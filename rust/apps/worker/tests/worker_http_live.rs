@@ -2635,3 +2635,221 @@ async fn w2b_gvisor_cleans_stale_owned_probe_and_checks_a_second_runtime() {
     assert_eq!(engine.started.len(), 2);
     assert!(!engine.containers.contains_key(&probe_name()));
 }
+
+#[tokio::test]
+async fn wfix_fallback_rechecks_the_inspected_id_and_copy_before_start() {
+    let listed = managed(
+        "honeygain",
+        "renamed",
+        "id-hg",
+        json!({}),
+        json!({"NetworkMode":"bridge"}),
+    );
+    for (id, labels, mode) in [
+        (
+            "id-worker",
+            json!({"cashpilot.managed":"true","cashpilot.service":"worker"}),
+            "bridge",
+        ),
+        ("id-worker", listed["Labels"].clone(), "bridge"),
+        (
+            "id-hg",
+            json!({"cashpilot.managed":"true","cashpilot.service":"HoneyGain"}),
+            "bridge",
+        ),
+        (
+            "id-hg",
+            json!({"cashpilot.managed":"True","cashpilot.service":"honeygain"}),
+            "bridge",
+        ),
+        ("id-hg", json!({"cashpilot.managed":"true"}), "bridge"),
+        ("id-hg", json!({"cashpilot.service":"honeygain"}), "bridge"),
+        (
+            "id-hg",
+            json!({"cashpilot.managed":"true","cashpilot.service":"honeygain","cashpilot.instance":"2"}),
+            "bridge",
+        ),
+        (
+            "id-hg",
+            json!({"cashpilot.managed":"true","cashpilot.service":"honeygain","cashpilot.proxy":"7"}),
+            "container:sidecar",
+        ),
+    ] {
+        let mut fake = FakeDockerState::default();
+        fake.containers.insert("renamed".into(), listed.clone());
+        fake.containers.insert(
+            "cashpilot-worker".into(),
+            json!({"Id":"id-worker","State":"running"}),
+        );
+        let inspected =
+            json!({"Id":id,"Config":{"Labels":labels},"HostConfig":{"NetworkMode":mode}});
+        fake.replies.insert(
+            "GET /containers/id-hg/json".into(),
+            (StatusCode::OK, inspected.to_string().into_bytes()),
+        );
+        let h = harness(fake, |_| {}).await;
+        let (status, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/start",
+            TOK,
+            None,
+        )
+        .await;
+        let engine = h.fake.lock().unwrap();
+        assert!(
+            engine
+                .requests
+                .iter()
+                .any(|path| path == "GET /containers/id-hg/json")
+        );
+        assert!(engine.started.is_empty(), "{:?}", engine.started);
+        assert!(!engine.requests.iter().any(|path| path.ends_with("/start")));
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, json!({"detail":"Container for honeygain not found"}));
+    }
+}
+
+#[tokio::test]
+async fn wfix_unfiltered_list_cannot_choose_an_image_or_start_a_container() {
+    for labels in [
+        json!({"cashpilot.managed":"true","cashpilot.service":"worker"}),
+        json!({"cashpilot.managed":"True","cashpilot.service":"honeygain"}),
+        json!({}),
+    ] {
+        let mut fake = FakeDockerState::default();
+        let mut wrong = managed(
+            "worker",
+            "cashpilot-worker",
+            "id-worker",
+            json!({}),
+            json!({}),
+        );
+        wrong["Labels"] = labels;
+        fake.containers
+            .insert("cashpilot-worker".into(), wrong.clone());
+        fake.replies.insert(
+            "GET /containers/json".into(),
+            (StatusCode::OK, json!([wrong]).to_string().into_bytes()),
+        );
+        let h = harness(fake, |_| {}).await;
+        for action in ["image-check", "start"] {
+            let (code, _) = send(
+                &h.app,
+                Method::POST,
+                &format!("/api/containers/honeygain/{action}"),
+                TOK,
+                None,
+            )
+            .await;
+            let engine = h.fake.lock().unwrap();
+            assert!(engine.pulled_images.is_empty() && engine.started.is_empty());
+            assert!(!engine.requests.iter().any(|r| r.contains("id-worker")));
+            assert_eq!(code, StatusCode::NOT_FOUND);
+        }
+    }
+}
+
+#[tokio::test]
+async fn wfix_image_check_redacts_before_the_400_character_cut() {
+    for pull in [true, false] {
+        let mut fake = FakeDockerState::default();
+        fake.containers.insert(
+            "cashpilot-honeygain".into(),
+            managed(
+                "honeygain",
+                "cashpilot-honeygain",
+                "id-hg",
+                json!({}),
+                json!({}),
+            ),
+        );
+        let login = "é".repeat(425);
+        let error = format!(
+            "registry https://user:{login}@example.invalid/v2/blob HTTPS://store.invalid/file?X-Signature=hidden&part=2 {}",
+            "ß".repeat(500)
+        );
+        let route = if pull {
+            "POST /images/create"
+        } else {
+            "GET /images/honeygain:latest/json"
+        };
+        fake.replies.insert(
+            route.into(),
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"message":error}).to_string().into_bytes(),
+            ),
+        );
+        let h = harness(fake, |_| {}).await;
+        let (status, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await;
+        let engine = h.fake.lock().unwrap();
+        assert!(engine.requests.iter().any(|s| s.starts_with(route)));
+        assert!(engine.created.is_empty() && engine.removed.is_empty());
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        let operation = if pull { "check" } else { "inspect" };
+        let expected = format!(
+            "Could not {operation} honeygain:latest: registry https://<redacted>@example.invalid/v2/blob HTTPS://store.invalid/file?<redacted> {}",
+            "ß".repeat(500)
+        );
+        assert_eq!(
+            body,
+            json!({"detail":{"error":"image_check_failed","message":expected.chars().take(400).collect::<String>()}})
+        );
+    }
+}
+
+#[tokio::test]
+async fn wfix_changed_extra_copy_is_not_removed_with_its_volumes() {
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "renamed".into(),
+        managed(
+            "honeygain",
+            "renamed",
+            "id-extra",
+            json!({"cashpilot.instance":"2"}),
+            json!({}),
+        ),
+    );
+    let mut changed = managed(
+        "worker",
+        "cashpilot-worker",
+        "id-extra",
+        json!({"cashpilot.instance":"2"}),
+        json!({}),
+    );
+    let volume = "cashpilot-secret-worker";
+    changed["Mounts"] = json!([{"Destination":"/run/cashpilot-secret","Name":volume}]);
+    fake.volumes.insert(volume.into(), json!({"Name":volume}));
+    fake.replies.insert(
+        "GET /containers/id-extra/json".into(),
+        (StatusCode::OK, changed.to_string().into_bytes()),
+    );
+    let h = harness(fake, |_| {}).await;
+    let (status, _) = send(
+        &h.app,
+        Method::DELETE,
+        "/api/containers/honeygain",
+        TOK,
+        None,
+    )
+    .await;
+    let engine = h.fake.lock().unwrap();
+    assert!(
+        engine
+            .requests
+            .iter()
+            .any(|path| path == "GET /containers/id-extra/json")
+    );
+    assert!(engine.removed.is_empty() && engine.removed_volumes.is_empty());
+    assert!(engine.containers.contains_key("renamed") && engine.volumes.contains_key(volume));
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

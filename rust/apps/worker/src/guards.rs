@@ -120,6 +120,22 @@ pub fn is_proxied(c: &Value) -> bool {
         && network_mode(c).starts_with("container:")
 }
 
+/// Docker filters select candidates, not authority to mutate them. A list
+/// uses Labels and an inspect uses Config.Labels. Reject conflicting views.
+pub(crate) fn service_copy(c: &Value, slug: &str) -> bool {
+    if let (Some(listed), Some(inspected)) = (c.get("Labels"), c.pointer("/Config/Labels"))
+        && listed != inspected
+    {
+        return false;
+    }
+    is_managed(c) && label(c, LABEL_SERVICE) == Some(slug) && !is_proxied(c)
+}
+
+/// A fresh inspect must still describe the exact copy selected by the list.
+pub(crate) fn same_copy(c: &Value, slug: &str, instance: i64, id: &str) -> bool {
+    c["Id"] == id && service_copy(c, slug) && instance_of(c) == instance
+}
+
 /// The name a lookup failure reports, as `ContainerNotFoundError` words it.
 pub fn not_found_text(slug: &str, instance: i64) -> String {
     if instance <= 1 {
@@ -155,7 +171,7 @@ pub async fn find_container(
     let direct = state.docker.inspect_container(&name).await;
     state.record_docker_result(&direct);
     match direct {
-        Ok(c) if is_managed(&c) && !is_proxied(&c) && instance_of(&c) == instance => {
+        Ok(c) if service_copy(&c, slug) && instance_of(&c) == instance => {
             return Ok(c);
         }
         Ok(_) | Err(DockerError::NotFound(_)) => {}
@@ -171,7 +187,7 @@ pub async fn find_container(
     state.record_docker_result(&listed);
     let listed = listed.map_err(Lookup::Docker)?;
     for c in listed {
-        if is_proxied(&c) || instance_of(&c) != instance {
+        if !service_copy(&c, slug) || instance_of(&c) != instance {
             continue;
         }
         let Some(id) = c.get("Id").and_then(Value::as_str) else {
@@ -180,8 +196,8 @@ pub async fn find_container(
         let full = state.docker.inspect_container(id).await;
         state.record_docker_result(&full);
         match full {
-            Ok(found) => return Ok(found),
-            Err(DockerError::NotFound(_)) => continue,
+            Ok(found) if same_copy(&found, slug, instance, id) => return Ok(found),
+            Ok(_) | Err(DockerError::NotFound(_)) => continue,
             Err(err) => return Err(Lookup::Docker(err)),
         }
     }

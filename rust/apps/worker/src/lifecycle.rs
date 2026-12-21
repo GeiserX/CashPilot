@@ -235,7 +235,7 @@ pub async fn service_instances(state: &WorkerState, slug: &str) -> Result<Vec<Va
     state.record_docker_result(&res);
     let mut found: Vec<Value> = res?
         .into_iter()
-        .filter(|c| !guards::is_proxied(c))
+        .filter(|c| guards::service_copy(c, slug))
         .collect();
     found.sort_by_key(guards::instance_of);
     Ok(found)
@@ -655,8 +655,8 @@ async fn remove_extra_instances(
         let id = container_id(&extra).to_owned();
         // The list answer has no mount names of its own copy volumes in every engine: read it.
         let full = match state.docker.inspect_container(&id).await {
-            Ok(c) => c,
-            Err(DockerError::NotFound(_)) => continue,
+            Ok(c) if guards::same_copy(&c, slug, n, &id) => c,
+            Ok(_) | Err(DockerError::NotFound(_)) => continue,
             Err(err) => return Err(docker_failure(state, err)),
         };
         let volume = secret_volume_of(&full);
@@ -705,7 +705,8 @@ async fn proxied_copies(state: &WorkerState, slug: &str) -> Result<Vec<String>, 
     Ok(res?
         .iter()
         .filter(|c| {
-            label(c, LABEL_PROXY).is_some()
+            guards::is_managed(c)
+                && label(c, LABEL_PROXY).is_some()
                 && label(c, LABEL_ROLE) != Some(ROLE_TUNNEL)
                 && label(c, LABEL_SERVICE) == Some(slug)
         })
