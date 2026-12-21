@@ -9,7 +9,7 @@ source_hash: 9ef2e3b24524
 
 شغّل XMRig على CPU لتعدين Tari RandomX.
 
-في CashPilot، افتح الكتالوج واختر التعدين ثم Kryptex Pool (Tari RandomX). أدخل اسم مستخدم التعدين واسم العامل ثم انشره.
+في CashPilotClub، افتح الكتالوج واختر التعدين ثم Kryptex Pool (Tari RandomX). أدخل اسم مستخدم التعدين واسم العامل ثم انشره.
 
 تحقّق من الأسهم المقبولة في إحصاءات Kryptex Pool الخاصة باسم مستخدم التعدين لديك.
 

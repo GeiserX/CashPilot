@@ -9,7 +9,7 @@ source_hash: 9ef2e3b24524
 
 Patakbuhin ang XMRig sa iyong CPU para magmina ng Tari RandomX.
 
-Sa CashPilot, buksan ang Catalog, piliin ang Mining at pagkatapos ang Kryptex Pool (Tari RandomX). Ilagay ang mining username at pangalan ng worker, saka i-deploy.
+Sa CashPilotClub, buksan ang Catalog, piliin ang Mining at pagkatapos ang Kryptex Pool (Tari RandomX). Ilagay ang mining username at pangalan ng worker, saka i-deploy.
 
 Tingnan ang mga tinanggap na share sa stats ng Kryptex Pool para sa iyong mining username.
 
