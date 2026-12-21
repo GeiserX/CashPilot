@@ -370,6 +370,61 @@ fn first_join_ignores_another_folders_legacy_keychain() {
     );
 }
 
+/// A first join from a folder with no client ID yet stages its credential with no owner
+/// tag, as Go 2.x does, but it is this build's: it carries this build's origin. So with
+/// another folder's shared 1.x enrolment account in the keychain and no 1.x file here,
+/// the stopped join is no carry-over. The folder goes back to the not-joined state, and
+/// neither this start nor the next takes it for a 1.x folder (Go has no repair; its
+/// publication order is `pairing.go:97-112`).
+#[test]
+fn an_untagged_first_join_this_build_staged_is_no_1x_carry_over() {
+    let dir = TempDir::new().unwrap();
+    let before = serde_json::to_vec_pretty(&DesktopConfig {
+        mode: "lead".to_owned(),
+        first_run_complete: true,
+        ..DesktopConfig::default()
+    })
+    .unwrap();
+    fs::write(dir.path().join(CONFIG_FILE), &before).unwrap();
+    let kc = FakeKeychain::new(true);
+    kc.set(
+        KEYRING_SERVICE,
+        ACCOUNT_LEGACY_ENROL,
+        &Secret::new(["legacy", "enrol", "value"].join("-")),
+    )
+    .unwrap();
+    let store = PairingStore::new(dir.path(), &kc);
+    store.set_stop_after_marker(true);
+    assert!(store.publish_pairing("", NEW, false, cred("wk-1")).is_err());
+    let staged: Value =
+        serde_json::from_slice(&fs::read(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap()).unwrap();
+    assert_eq!(staged["revision"], marker(dir.path()).as_str());
+    assert!(staged.get("owner").is_none(), "no client ID, no owner tag");
+
+    for start in 0..2 {
+        let repaired = PairingStore::new(dir.path(), &kc)
+            .repair_interrupted_publication(false)
+            .unwrap();
+        let expected = if start == 0 {
+            PublicationRepair::RolledBack
+        } else {
+            PublicationRepair::Nothing
+        };
+        assert_eq!(repaired, expected, "start {start}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap(),
+            String::from_utf8(before.clone()).unwrap(),
+            "start {start}: config.json is back to its exact earlier bytes"
+        );
+        let (cfg, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            detect_desktop_1x(dir.path(), &cfg),
+            None,
+            "start {start}: not a 1.x folder"
+        );
+    }
+}
+
 /// A staged credential for the marker's revision but tagged for another folder (or
 /// with this folder's owner unknown) proves nothing: rolled back, never adopted.
 #[test]

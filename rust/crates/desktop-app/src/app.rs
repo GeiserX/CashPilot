@@ -2565,15 +2565,34 @@ const PAIRING_CREDENTIAL_LIMIT: usize = 64 * 1024;
 /// Pairing credential as Desktop 4.0 writes it: the runtime fields plus `owner`, the
 /// client ID of the data folder that wrote it. The OS keychain slots are shared by
 /// every data folder of one OS account; `owner` lets a folder leave another folder's
-/// credential alone. Readers that do not know `owner` ignore it.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+/// credential alone. Readers that do not know `owner` ignore it. With no owner, it
+/// carries this build's `origin` instead, so a startup repair never takes it for the
+/// untagged credential a Go 2.x carry-over stages
+/// (`cashpilot_desktop_runtime::config::staged_by_go`).
 struct OwnedPairingCredential<'a> {
     revision: &'a str,
     worker: &'a str,
     enrolment: &'a str,
-    #[serde(skip_serializing_if = "str::is_empty")]
     owner: &'a str,
+}
+
+impl serde::Serialize for OwnedPairingCredential<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut out = serializer.serialize_struct("OwnedPairingCredential", 4)?;
+        out.serialize_field("revision", self.revision)?;
+        out.serialize_field("worker", self.worker)?;
+        out.serialize_field("enrolment", self.enrolment)?;
+        if self.owner.is_empty() {
+            out.serialize_field(
+                "origin",
+                cashpilot_desktop_runtime::config::UNTAGGED_CREDENTIAL_ORIGIN,
+            )?;
+        } else {
+            out.serialize_field("owner", self.owner)?;
+        }
+        out.end()
+    }
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -4467,22 +4486,21 @@ fn unreachable_keychain_slot(
     }
 }
 
-/// Whether `alternate`'s slot holds an untagged credential for `revision`, in this
-/// folder's fallback file or the shared keychain entry: what a Go 2.x publication
-/// stages before it marks `config.json` (`pairing.go:97-106`, `savePairingCredential`
-/// at `pairing.go:297-305`, with no owner field). Only then do the shared 1.x keychain
-/// accounts tie a carry-over to the interrupted publication; this build always tags
-/// its own credential. A store that cannot be read is an error.
+/// Whether `alternate`'s slot holds, in this folder's fallback file or the shared
+/// keychain entry, the credential a Go 2.x publication stages for `revision` before it
+/// marks `config.json` (`pairing.go:97-106`, `savePairingCredential` at
+/// `pairing.go:297-305`, with no owner field): untagged, and without the origin this
+/// build writes on an untagged credential
+/// (`cashpilot_desktop_runtime::config::staged_by_go`). Only then do the shared 1.x
+/// keychain accounts tie a carry-over to the interrupted publication. A store that
+/// cannot be read is an error.
 fn staged_untagged_for_revision(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     alternate: bool,
     revision: &str,
 ) -> Result<bool, String> {
-    let untagged = |raw: &str| {
-        parse_stored_pairing_credential(raw)
-            .is_ok_and(|(cred, tag)| cred.revision == revision && tag.is_empty())
-    };
+    let untagged = |raw: &str| cashpilot_desktop_runtime::config::staged_by_go(raw, revision);
     let (account, fallback) = pairing_slot(alternate);
     let fallback_held = match read_secret(&FallbackOnly, app_dir, account, fallback) {
         Ok(Some(secret)) if untagged(secret.expose()) => return Ok(true),
@@ -6885,17 +6903,102 @@ mod tests {
             first_run_complete: true,
             ..DesktopConfig::default()
         });
-        let go_staged = serde_json::to_string(&OwnedPairingCredential {
-            revision: "rev-first",
-            worker: "",
-            enrolment: "",
-            owner: "",
-        })
-        .unwrap();
+        // Go's bytes (`pairing.go:297-305`): no owner and no origin.
+        let go_staged = r#"{"revision":"rev-first","worker":"","enrolment":""}"#.to_owned();
         let err = start(dir.path(), Some(go_staged)).expect_err("a 1.x folder is refused");
         assert!(err.contains("Desktop 1.x"), "{err}");
         assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
         assert!(read_pairing_file(dir.path()).unwrap().is_none());
+    }
+
+    /// A first join from a folder whose client ID cannot be read stages an untagged
+    /// credential in its own fallback file. That record is this build's (it carries
+    /// this build's origin), not a Go 2.x carry-over. So once the damaged client ID is
+    /// gone, with another folder's shared 1.x enrolment account in the keychain and no
+    /// 1.x file here, the start rolls the join back to the not-joined state, and this
+    /// start and the next both run instead of refusing a 1.x folder.
+    #[test]
+    fn interrupted_untagged_first_join_this_build_staged_is_no_1x_carry_over() {
+        use crate::traits::Keychain;
+        const NEW: &str = "https://new-hub.example.test:8443";
+        let dir = tempfile::TempDir::new().unwrap();
+        write_config_atomic(
+            dir.path(),
+            &DesktopConfig {
+                mode: "lead".to_owned(),
+                first_run_complete: true,
+                ..DesktopConfig::default()
+            },
+        )
+        .unwrap();
+        let id_file = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        std::fs::create_dir_all(id_file.parent().unwrap()).unwrap();
+        std::fs::write(&id_file, "not json").unwrap();
+        assert_eq!(pairing_owner_id(dir.path()), "");
+        let kc = Arc::new(FakeKeychain::default());
+        kc.set(
+            KEYRING_SERVICE,
+            cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_ENROL,
+            &Secret::new(["legacy", "enrol", "value"].join("-")),
+        )
+        .unwrap();
+
+        // The process stops right after the config marker: what config.json and the
+        // staged slot hold when pairing.json would be written is put back after the
+        // writer's own rollback.
+        let (_, fallback) = pairing_slot(true);
+        let at_marker = std::cell::RefCell::new(None);
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        publish_pairing_locked_with(
+            dir.path(),
+            &KeychainBackendAdapter(kc.as_ref()),
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            NEW,
+            "enr-first",
+            "",
+            false,
+            |_, _| {
+                *at_marker.borrow_mut() = Some((
+                    std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+                    std::fs::read(dir.path().join(fallback)).unwrap(),
+                ));
+                Err("stopped after the marker".to_owned())
+            },
+        )
+        .expect_err("the publication stops");
+        let (marked, staged) = at_marker.into_inner().expect("the marker was written");
+        std::fs::write(dir.path().join(CONFIG_FILE), marked).unwrap();
+        std::fs::write(dir.path().join(fallback), &staged).unwrap();
+        let staged: serde_json::Value = serde_json::from_slice(&staged).unwrap();
+        assert!(staged.get("owner").is_none(), "no owner ID, no owner tag");
+        assert!(read_pairing_file(dir.path()).unwrap().is_none());
+        std::fs::remove_file(&id_file).unwrap();
+
+        for start in 0..2 {
+            let mut engines = engines_with(
+                Arc::new(crate::traits::FakeLanFence::default()),
+                Arc::new(crate::traits::FakeFirewall::new(true)),
+            );
+            engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            if let Err(err) = app.startup(StartupOptions::new(dir.path())) {
+                panic!("start {start} must run: {err}");
+            }
+            let (cfg, _) = load_config(dir.path()).unwrap();
+            assert_eq!(
+                (
+                    cfg.pairing_revision.as_str(),
+                    cfg.upstream_url.as_str(),
+                    cfg.mode.as_str()
+                ),
+                ("", "", "lead"),
+                "start {start}: back to the not-joined state"
+            );
+            assert!(read_pairing_file(dir.path()).unwrap().is_none());
+        }
     }
 
     /// An interrupted join whose proof can only sit in an unreachable keychain is left

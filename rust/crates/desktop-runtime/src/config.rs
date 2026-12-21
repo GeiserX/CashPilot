@@ -372,10 +372,9 @@ pub fn pairing_json(p: &Pairing) -> Vec<u8> {
 /// this build's publication leaves them in place (`desktop-fleet` `finish_publication`),
 /// where Go deletes them on every publication (`pairing.go:118-123`). Alone they are no
 /// evidence that this folder's interrupted publication was a carry-over, so a caller
-/// sets `shared_allowed` only when the publication itself staged an untagged credential
-/// for the marker's revision: Go stages its credential before it marks `config.json`
-/// (`pairing.go:97-106`) and never tags it, while this build always tags its own. This
-/// folder's own 1.x files always count.
+/// sets `shared_allowed` only when the publication itself staged a Go 2.x credential
+/// for the marker's revision ([`staged_by_go`]): Go stages its credential before it
+/// marks `config.json` (`pairing.go:97-106`). This folder's own 1.x files always count.
 ///
 /// An error means the carry-over cannot be told apart from no carry-over (an
 /// unreadable keychain, `pairing.json` or file, or a malformed worker key generation),
@@ -390,6 +389,31 @@ pub fn legacy_1x_carry_over_present(
     let enrol = legacy_enrolment_key(app_dir, backend, shared)?;
     let worker = legacy_worker_key_present(app_dir, backend, server_url, shared)?;
     Ok(!enrol.is_empty() || worker)
+}
+
+/// The `origin` a pairing credential this build writes carries when it has no owner tag
+/// (no client ID could be read or made for the folder). Go 2.x writes the credential
+/// with neither field (`savePairingCredential`, `pairing.go:297-305`, which marshals
+/// only `revision`, `worker` and `enrolment`), and Go's reader ignores fields it does not
+/// know, so a record with neither is Go's and a record with either is this build's.
+pub const UNTAGGED_CREDENTIAL_ORIGIN: &str = "desktop-4";
+
+/// Whether `raw` is a pairing credential for `revision` that Go 2.x staged: no owner tag
+/// and no [`UNTAGGED_CREDENTIAL_ORIGIN`]. Both startup repairs use it to tie the shared
+/// 1.x keychain accounts to an interrupted publication ([`legacy_1x_carry_over_present`]).
+/// A record that does not parse is not Go's.
+pub fn staged_by_go(raw: &str, revision: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Staged {
+        #[serde(default)]
+        revision: String,
+        #[serde(default)]
+        owner: String,
+        #[serde(default)]
+        origin: String,
+    }
+    serde_json::from_str::<Staged>(raw)
+        .is_ok_and(|s| s.revision == revision && s.owner.is_empty() && s.origin.is_empty())
 }
 
 /// Whether `pairing.json` holds a revision. One that cannot be read or parsed is an

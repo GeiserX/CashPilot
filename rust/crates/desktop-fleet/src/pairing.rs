@@ -41,7 +41,8 @@ use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
-    PairingCredential, decide_interrupted_publication, legacy_1x_carry_over_present, pairing_json,
+    PairingCredential, UNTAGGED_CREDENTIAL_ORIGIN, decide_interrupted_publication,
+    legacy_1x_carry_over_present, pairing_json, staged_by_go,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
@@ -204,7 +205,9 @@ impl<'a> PairingStore<'a> {
 
     /// Stage `cred` in `p`'s slot: this folder's own fallback file only. The shared
     /// keychain entry may hold another data folder's credential, so it is never written
-    /// here (see the module notes).
+    /// here (see the module notes). With no owner ID to tag it with, the credential
+    /// carries this build's origin instead, so a startup repair never takes it for a
+    /// Go 2.x carry-over ([`staged_by_go`]).
     fn save_credential(
         &self,
         p: &Pairing,
@@ -212,11 +215,17 @@ impl<'a> PairingStore<'a> {
     ) -> Result<(), PairingStoreError> {
         let (_account, _fallback_name, fallback) = self.credential_slot(p);
         let owner = self.owner_id();
+        let origin = if owner.is_empty() {
+            UNTAGGED_CREDENTIAL_ORIGIN.to_owned()
+        } else {
+            String::new()
+        };
         let raw = serde_json::to_string(&StoredCredential {
             revision: cred.revision.clone(),
             worker: cred.worker.clone(),
             enrolment: cred.enrolment.clone(),
             owner,
+            origin,
         })
         .map_err(|e| PairingStoreError::Io(format!("encode pairing credential: {e}")))?;
         write_private_atomic(&fallback, raw.as_bytes())
@@ -992,17 +1001,14 @@ impl<'a> PairingStore<'a> {
             Err(e) => Err(unreadable(&e)),
         }
     }
-    /// Whether the slot `next` used holds an untagged credential for `next`'s revision:
-    /// what a Go 2.x publication stages before it marks `config.json`
-    /// (`pairing.go:97-106`, `savePairingCredential` at `pairing.go:297-305`, with no
-    /// owner field). Only then do the shared 1.x keychain accounts tie a carry-over to
-    /// this interrupted publication. An unreadable store is an error, so the repair
-    /// changes nothing.
+    /// Whether the slot `next` used holds a credential Go 2.x staged for `next`'s
+    /// revision before it marked `config.json` (`pairing.go:97-106`,
+    /// `savePairingCredential` at `pairing.go:297-305`): [`staged_by_go`], so not an
+    /// untagged one this build wrote. Only then do the shared 1.x keychain accounts tie
+    /// a carry-over to this interrupted publication. An unreadable store is an error, so
+    /// the repair changes nothing.
     fn staged_untagged(&self, next: &Pairing) -> Result<bool, PairingStoreError> {
-        let untagged = |raw: &str| {
-            serde_json::from_str::<StoredCredential>(raw)
-                .is_ok_and(|c| c.revision == next.revision && c.owner.is_empty())
-        };
+        let untagged = |raw: &str| staged_by_go(raw, &next.revision);
         let unreadable = |e: &dyn fmt::Display| {
             PairingStoreError::Io(format!("cannot check the staged pairing key: {e}"))
         };
@@ -1121,7 +1127,8 @@ impl CredentialRead {
 }
 
 /// A pairing credential as stored: the desktop app's owned format
-/// (`revision`, `worker`, `enrolment`, `owner`). Go writes no `owner`.
+/// (`revision`, `worker`, `enrolment`, `owner`). Go writes no `owner`; this build writes
+/// `origin` in its place when it has no owner ID ([`UNTAGGED_CREDENTIAL_ORIGIN`]).
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredCredential {
@@ -1133,12 +1140,15 @@ struct StoredCredential {
     enrolment: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     owner: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    origin: String,
 }
 
 enum CredentialOwner {
     /// This folder's tag; `retag` when it names this folder at a path it has left.
     Ours { retag: bool },
-    /// No tag: written by Go, or by this store with no owner ID to write.
+    /// No tag: written by Go, or by this store with no owner ID to write (then with
+    /// its origin).
     Untagged,
     /// Another folder's tag, or any tag when this folder's own ID is unknown.
     Foreign,
