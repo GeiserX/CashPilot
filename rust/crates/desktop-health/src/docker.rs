@@ -814,19 +814,6 @@ impl RunLogReader for DockerHealthAdapter {
     }
 }
 
-#[cfg(test)]
-mod bounded_log_tests {
-    use super::*;
-
-    #[test]
-    fn last_run_log_buffer_is_capped_at_eight_mib() {
-        let mut raw = Vec::new();
-        let chunk = vec![b'x'; MAX_LAST_RUN_LOG_BYTES + 1];
-        assert!(!append_bounded_log(&mut raw, &chunk));
-        assert_eq!(raw.len(), MAX_LAST_RUN_LOG_BYTES);
-    }
-}
-
 impl WindowReader for DockerHealthAdapter {
     fn logs_matching<'a>(
         &'a self,
@@ -1009,5 +996,18 @@ impl CopyRestarter for DockerHealthAdapter {
                 Ok(())
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod bounded_log_tests {
+    use super::*;
+
+    #[test]
+    fn last_run_log_buffer_is_capped_at_eight_mib() {
+        let mut raw = Vec::new();
+        let chunk = vec![b'x'; MAX_LAST_RUN_LOG_BYTES + 1];
+        assert!(!append_bounded_log(&mut raw, &chunk));
+        assert_eq!(raw.len(), MAX_LAST_RUN_LOG_BYTES);
     }
 }

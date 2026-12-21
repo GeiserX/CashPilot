@@ -775,6 +775,7 @@ impl ActivityEngine for DockerActivityEngine {
             let create_path = format!("/containers/create?name={}", percent_encode(&spec.name));
             // Always route through cleanup once create is attempted, even if cancellation
             // wins while Docker is processing the create request (Finding 7, Go `docker.go:330-345`).
+            let create_attempted = !cancel.is_cancelled();
             let mut create_cancelled = false;
             let container_id = if cancel.is_cancelled() {
                 create_cancelled = true;
@@ -814,14 +815,16 @@ impl ActivityEngine for DockerActivityEngine {
             // Guaranteed cleanup on every path (Go `docker.go:332-342`), bounded by a single
             // shared 15s deadline so total cleanup (including optional reconnect) never
             // exceeds `REMOVE_TIMEOUT` and fits cleanly inside `ActivityRunner`'s 30s drain.
-            let cleanup_ok = if create_cancelled {
+            let cleanup_ok = if !create_attempted {
                 true
             } else {
                 tokio::time::timeout(REMOVE_TIMEOUT, async {
-                    let target = if container_id.is_empty() {
+                    let target = if container_id.is_empty() && !create_cancelled {
                         owned_probe_id_on_session(&session, &spec.name, &spec.worker).await
-                    } else {
+                    } else if !container_id.is_empty() {
                         Some(container_id.clone())
+                    } else {
+                        None
                     };
                     if let Some(target) = target.as_deref()
                         && !create_cancelled
@@ -838,7 +841,17 @@ impl ActivityEngine for DockerActivityEngine {
                                 return false;
                             }
                             let retry_target = if container_id.is_empty() {
-                                owned_probe_id_on_session(&s2, &spec.name, &spec.worker).await
+                                let mut found = None;
+                                for attempt in 0..3 {
+                                    found =
+                                        owned_probe_id_on_session(&s2, &spec.name, &spec.worker)
+                                            .await;
+                                    if found.is_some() || attempt == 2 {
+                                        break;
+                                    }
+                                    tokio::time::sleep(Duration::from_millis(50)).await;
+                                }
+                                found
                             } else {
                                 Some(container_id.clone())
                             };
