@@ -1492,7 +1492,12 @@ async fn node_reads_run_only_in_the_copy_the_inspect_confirms() {
     // Copy 1's id inspects as copy 2; copy 2's id inspects as another service.
     e.inspect_as.insert(
         "mys1".into(),
-        container("mys1", "cashpilot-mysterium", "running", managed("mysterium", 2)),
+        container(
+            "mys1",
+            "cashpilot-mysterium",
+            "running",
+            managed("mysterium", 2),
+        ),
     );
     e.inspect_as.insert(
         "mys2".into(),
@@ -1554,7 +1559,10 @@ async fn node_earnings_reseal_the_worker_store() {
     let open = || cashpilot_store_worker::WorkerStore::open(&dir, "box-1", false).unwrap();
     let (store, first) = open();
     drop(store);
-    assert!(matches!(first.backup, cashpilot_backup::BackupOutcome::Created { .. }));
+    assert!(matches!(
+        first.backup,
+        cashpilot_backup::BackupOutcome::Created { .. }
+    ));
     let (st, body, _) = w.call(Method::GET, "/api/node-earnings", None, &[]).await;
     assert_eq!(st, StatusCode::OK);
     assert!(body["nodes"][0]["account_id"].is_string(), "{body}");

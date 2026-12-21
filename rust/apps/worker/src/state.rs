@@ -473,4 +473,3 @@ pub fn classify_outside_earners(
 pub fn ui_url_refused(raw: &str) -> bool {
     !cashpilot_enrollment_api::cleartext::bearer_allowed(raw)
 }
-

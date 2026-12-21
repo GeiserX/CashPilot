@@ -470,10 +470,23 @@ mod tests {
             router: build_worker_router_with_state(state.clone()),
             state: state.clone(),
         };
-        assert!(state.health.lock().unwrap().docker_unreachable_since.is_none());
+        assert!(
+            state
+                .health
+                .lock()
+                .unwrap()
+                .docker_unreachable_since
+                .is_none()
+        );
         let serving = tokio::spawn(bound.serve(std::future::pending()));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while state.health.lock().unwrap().docker_unreachable_since.is_none() {
+        while state
+            .health
+            .lock()
+            .unwrap()
+            .docker_unreachable_since
+            .is_none()
+        {
             assert!(
                 std::time::Instant::now() < deadline,
                 "no outage recorded while serving"

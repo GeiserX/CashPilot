@@ -42,9 +42,8 @@ pub fn parse_body(bytes: &[u8]) -> Result<PyJson, ApiError> {
 /// [`parse_body`] for a route that reads the body by hand (`await request.json()` or
 /// `json.loads`), where 3.x's `RecursionError` is no `ValueError` and so is its 500.
 pub fn parse_body_checked(bytes: &[u8]) -> Result<PyJson, BodyError> {
-    let text = std::str::from_utf8(bytes).map_err(|err| {
-        BodyError::Invalid(json_invalid(char_position(bytes, err.valid_up_to())))
-    })?;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|err| BodyError::Invalid(json_invalid(char_position(bytes, err.valid_up_to()))))?;
     let parsed = parse_python_json(text)
         .map_err(|err| BodyError::Invalid(json_invalid(char_position(bytes, err.offset))))?;
     if depth(&parsed) > MAX_BODY_DEPTH {

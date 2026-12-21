@@ -3058,10 +3058,20 @@ async fn a_failed_listing_stays_an_outage_until_a_listing_works() {
     let mut fake = FakeDockerState::default();
     fake.replies.insert(
         "GET /containers/json".into(),
-        (StatusCode::INTERNAL_SERVER_ERROR, br#"{"message":"containerd wedged"}"#.to_vec()),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            br#"{"message":"containerd wedged"}"#.to_vec(),
+        ),
     );
     let h = harness(fake, |_| {}).await;
-    let outage = |h: &Harness| h.state.health.lock().unwrap().docker_unreachable_since.is_some();
+    let outage = |h: &Harness| {
+        h.state
+            .health
+            .lock()
+            .unwrap()
+            .docker_unreachable_since
+            .is_some()
+    };
     let (st, body) = send(&h.app, Method::GET, "/api/containers", TOK, None).await;
     assert_eq!((st, body), (StatusCode::OK, json!([])));
     assert!(outage(&h), "a refused listing is an outage");
@@ -3069,7 +3079,11 @@ async fn a_failed_listing_stays_an_outage_until_a_listing_works() {
     let (st, _) = send(&h.app, Method::GET, "/api/status", TOK, None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(outage(&h), "a ping does not end a listing outage");
-    h.fake.lock().unwrap().replies.remove("GET /containers/json");
+    h.fake
+        .lock()
+        .unwrap()
+        .replies
+        .remove("GET /containers/json");
     let (st, _) = send(&h.app, Method::GET, "/api/containers", TOK, None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(!outage(&h), "a listing that works ends it");
@@ -3115,7 +3129,11 @@ async fn backup_verify_and_restore_take_a_bundle_of_the_largest_export() {
         serde_json::from_str::<Value>(&text).unwrap(),
         json!({"detail": "The restore request is larger than any backup can be"})
     );
-    let (st, _) = post("/api/containers/honeygain/backup/verify", vec![b' '; cap + 1]).await;
+    let (st, _) = post(
+        "/api/containers/honeygain/backup/verify",
+        vec![b' '; cap + 1],
+    )
+    .await;
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
@@ -3171,7 +3189,10 @@ async fn image_check_pulls_latest_matches_its_repository_and_marks_set_aside_cop
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(h.fake.lock().unwrap().pulled_images, ["acme/node:latest"]);
-    assert_eq!(body["latest"], json!({"id": "sha256:new", "digest": "sha256:right"}));
+    assert_eq!(
+        body["latest"],
+        json!({"id": "sha256:new", "digest": "sha256:right"})
+    );
     let copies = body["containers"].as_array().unwrap();
     assert_eq!(copies.len(), 2, "{body}");
     assert_eq!(copies[0]["digest"], "", "{body}");
@@ -3187,7 +3208,10 @@ async fn gvisor_failed_create_the_lookup_cannot_see_is_reported_as_a_leftover() 
     let mut fake = gvisor_engine();
     fake.replies.insert(
         "POST /containers/create".into(),
-        (StatusCode::INTERNAL_SERVER_ERROR, br#"{"message":"lost"}"#.to_vec()),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            br#"{"message":"lost"}"#.to_vec(),
+        ),
     );
     let (app, engine) = probe_app(fake).await;
     let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
