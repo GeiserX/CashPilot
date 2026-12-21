@@ -457,6 +457,12 @@ fn multipart_body_with_file(boundary: &str, file_bytes: usize) -> Vec<u8> {
     out
 }
 
+fn multipart_body_exact_total(boundary: &str, total: usize) -> Vec<u8> {
+    let empty_file = multipart_body_with_file(boundary, 0);
+    assert!(empty_file.len() <= total);
+    multipart_body_with_file(boundary, total - empty_file.len())
+}
+
 async fn post_login_raw(
     app: &Router,
     ip: &str,
@@ -934,5 +940,40 @@ async fn login_multipart_edge_cases_match_starlette() {
             post_login_raw_with_length(&app, ip, Some(&ct), under_cap.clone(), declared).await;
         assert_eq!(st, StatusCode::SEE_OTHER);
         assert!(cookie.is_some());
+    }
+
+    // The stream cap is inclusive. Exact-total bodies succeed with both an
+    // explicit length and a body with no Content-Length, while one extra byte
+    // is rejected before form parsing.
+    let exact_total = multipart_body_exact_total(boundary, LOGIN_CAP);
+    let one_over = multipart_body_exact_total(boundary, LOGIN_CAP + 1);
+    for (ip, body, declared, expected) in [
+        (
+            "127.0.1.45",
+            exact_total.clone(),
+            Some(LOGIN_CAP),
+            StatusCode::SEE_OTHER,
+        ),
+        ("127.0.1.46", exact_total, None, StatusCode::SEE_OTHER),
+        (
+            "127.0.1.47",
+            one_over.clone(),
+            Some(LOGIN_CAP + 1),
+            StatusCode::BAD_REQUEST,
+        ),
+        ("127.0.1.48", one_over, None, StatusCode::BAD_REQUEST),
+    ] {
+        let (st, _, cookie, text) =
+            post_login_raw_with_length(&app, ip, Some(&ct), body, declared).await;
+        assert_eq!(st, expected);
+        if expected == StatusCode::SEE_OTHER {
+            assert!(cookie.is_some());
+        } else {
+            assert!(cookie.is_none());
+            assert_eq!(
+                serde_json::from_str::<Value>(&text).unwrap(),
+                json!({"detail": "There was an error parsing the body"})
+            );
+        }
     }
 }
