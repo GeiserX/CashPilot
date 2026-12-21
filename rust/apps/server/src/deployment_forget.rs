@@ -54,6 +54,12 @@ pub enum WorkerArg {
     Overflow,
 }
 
+/// A record without per-worker placements can belong to any box, even
+/// when the request specifies one. Use the same scope on both reads.
+fn inventory_scope(placed: &[(i64, Option<String>)], worker_id: Option<i64>) -> Option<i64> {
+    if placed.is_empty() { None } else { worker_id }
+}
+
 /// Run every 3.x check, then forget under the transaction. `Ok(())` is
 /// `{"status": "forgotten"}`.
 pub fn forget(
@@ -62,20 +68,6 @@ pub fn forget(
     worker: &WorkerArg,
     now: DateTime<Utc>,
 ) -> Result<(), Refusal> {
-    let (fleet, placed, workers) = store
-        .with_connection(|conn| -> rusqlite::Result<_> {
-            Ok((
-                deployment(conn, slug)?,
-                placements(conn, slug)?,
-                placement::list_workers(conn)?,
-            ))
-        })
-        .map_err(|err| match err {
-            rusqlite::Error::FromSqlConversionFailure(..) => {
-                Refusal::Conflict("app.attn.no_missing_check", json!({}))
-            }
-            _ => Refusal::Internal,
-        })?;
     let worker_id = match worker {
         WorkerArg::All => None,
         WorkerArg::One(id) => Some(*id),
@@ -84,6 +76,19 @@ pub fn forget(
     };
     let overflow = matches!(worker, WorkerArg::Overflow);
 
+    let (fleet, placed, workers) = store
+        .with_connection(|conn| -> rusqlite::Result<_> {
+            let fleet = deployment(conn, slug)?;
+            let placed = placements(conn, slug)?;
+            let workers = placement::list_workers(conn, inventory_scope(&placed, worker_id))?;
+            Ok((fleet, placed, workers))
+        })
+        .map_err(|err| match err {
+            rusqlite::Error::FromSqlConversionFailure(..) => {
+                Refusal::Conflict("app.attn.no_missing_check", json!({}))
+            }
+            _ => Refusal::Internal,
+        })?;
     let running = placement::runs_on(&workers, slug);
     let names = || {
         running
@@ -245,7 +250,7 @@ fn forget_if_unchanged(
     if now_placed != placed {
         return Ok(Txn::Conflict("app.attn.no_missing_check"));
     }
-    let scope = if placed.is_empty() { None } else { worker_id };
+    let scope = inventory_scope(placed, worker_id);
     if overflow && scope.is_some() {
         return Ok(Txn::Overflow);
     }
@@ -411,11 +416,13 @@ fn deployed_on_another_worker(conn: &Connection, slug: &str, wid: i64) -> rusqli
     let rows: Vec<(Option<String>, Option<String>)> = stmt
         .query_map([wid], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    // Only other boxes remain here. As in 3.x, a malformed field on one
+    // must not veto removal of the checked placement.
     for (containers, info) in rows {
-        if placement::docker_lost(&placement::decode_info(info.as_deref())?) {
+        if placement::docker_lost(&placement::decode_info_lossy(info.as_deref())) {
             return Ok(true);
         }
-        if placement::decode_list(containers.as_deref())?
+        if placement::decode_list_lossy(containers.as_deref())
             .iter()
             .any(|e| e.get("slug").and_then(Value::as_str) == Some(slug))
         {
@@ -426,14 +433,14 @@ fn deployed_on_another_worker(conn: &Connection, slug: &str, wid: i64) -> rusqli
 }
 
 /// 3.x `database._runs_container`.
-fn runs_container(containers: Option<&str>, slug: &str, recorded: &str) -> rusqlite::Result<bool> {
-    Ok(placement::decode_list(containers)?.iter().any(|e| {
+fn runs_container(containers: Option<&str>, slug: &str, recorded: &str) -> bool {
+    placement::decode_list_lossy(containers).iter().any(|e| {
         e.get("slug").and_then(Value::as_str) == Some(slug)
             && e.get("container_id")
                 .filter(|v| placement::truthy(Some(v)))
                 .map(placement::py_str)
                 .is_some_and(|short| short.chars().count() >= 12 && recorded.starts_with(&short))
-    }))
+    })
 }
 
 /// 3.x `database._legacy_deployment_spec`.
@@ -461,7 +468,7 @@ fn legacy_spec(
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, containers) in workers {
-        if runs_container(containers.as_deref(), slug, &recorded)? {
+        if runs_container(containers.as_deref(), slug, &recorded) {
             return Ok(decode_spec(store, blob.as_deref())?.map(|spec| (id, spec)));
         }
     }
@@ -695,7 +702,7 @@ mod tests {
             (
                 deployment(conn, "honeygain").unwrap(),
                 placements(conn, "honeygain").unwrap(),
-                placement::list_workers(conn).unwrap(),
+                placement::list_workers(conn, None).unwrap(),
             )
         });
         let outcome = store.with_connection_mut(|conn| {

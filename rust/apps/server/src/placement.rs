@@ -85,12 +85,12 @@ impl Worker {
     }
 }
 
-/// 3.x `list_workers`: every row, `ORDER BY name`.
-pub fn list_workers(conn: &Connection) -> rusqlite::Result<Vec<Worker>> {
+/// Strict inventory for forget, scoped to the rows the transaction will recheck.
+pub fn list_workers(conn: &Connection, scope: Option<i64>) -> rusqlite::Result<Vec<Worker>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {WORKER_COLUMNS} FROM workers ORDER BY name"
+        "SELECT {WORKER_COLUMNS} FROM workers WHERE ?1 IS NULL OR id = ?1 ORDER BY name"
     ))?;
-    stmt.query_map([], Worker::from_row)?.collect()
+    stmt.query_map([scope], Worker::from_row)?.collect()
 }
 
 /// Read-route variant of [`list_workers`]. Per-row JSON corruption follows

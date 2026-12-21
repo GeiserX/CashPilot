@@ -1666,6 +1666,69 @@ async fn r01_unreadable_inventory_cannot_prove_absence() {
 }
 
 #[tokio::test]
+async fn r03_per_box_forget_ignores_unrelated_corrupt_worker() {
+    let e = env();
+    let target = worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+    managed(&e.store, OLD, None);
+    e.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) \
+             VALUES ('honeygain', ?1, '', ?2)",
+            rusqlite::params![target, OLD],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (name, client_id, url, status, key_confirmed, containers, apps, system_info, last_heartbeat) \
+             VALUES ('Unrelated', 'cid-unrelated', 'http://10.0.0.6:8081', 'offline', 1, '[]', '[', '{', ?1)",
+            rusqlite::params![OLD],
+        )
+        .unwrap();
+    });
+
+    worker(&e.store, "BadContainers", "offline", OLD, "[", COMPLETE);
+    let whole = send(
+        &e.app,
+        "DELETE",
+        "/api/deployments/honeygain",
+        Who::Cookie(&e.writer),
+        None,
+    )
+    .await;
+    assert_eq!(whole.status, StatusCode::CONFLICT);
+    kept(&e.store);
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployment_specs"), 1);
+
+    let scoped = send(
+        &e.app,
+        "DELETE",
+        &format!("/api/deployments/honeygain?worker_id={target}"),
+        Who::Cookie(&e.writer),
+        None,
+    )
+    .await;
+    assert_eq!(scoped.status, StatusCode::OK, "{}", scoped.text);
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployments"), 0);
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployment_specs"), 0);
+}
+
+#[tokio::test]
+async fn legacy_forget_checks_every_box_even_with_worker_id() {
+    let e = env();
+    managed(&e.store, OLD, None);
+    worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+    worker(&e.store, "Other", "online", FRESH, "[]", COMPLETE);
+    let url = "/api/deployments/honeygain?worker_id=1";
+    exec(&e.store, "UPDATE workers SET containers='[' WHERE id=2");
+    let refused = send(&e.app, "DELETE", url, Who::Cookie(&e.writer), None).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    kept(&e.store);
+    exec(&e.store, "UPDATE workers SET containers='[]' WHERE id=2");
+    let allowed = send(&e.app, "DELETE", url, Who::Cookie(&e.writer), None).await;
+    assert_eq!(allowed.status, StatusCode::OK, "{}", allowed.text);
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployments"), 0);
+}
+
+#[tokio::test]
 async fn r02_bad_spec_retains_route_and_identity_source() {
     let e = env();
     worker(&e.store, "B", "online", FRESH, "[]", COMPLETE);
