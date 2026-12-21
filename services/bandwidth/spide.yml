@@ -68,7 +68,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -91,7 +91,7 @@ rating:
     payout_terms: The terms let Spide cancel earned funds. Its published payout methods differ between
       pages.
     account_safety: The terms allow account closure and loss of earnings for disputed account details.
-    terms_fit: CashPilot does not run Spide. You use Spide’s own app.
+    terms_fit: CashPilotClub does not run Spide. You use Spide’s own app.
     traffic_transparency: The terms describe buyer uses such as market research and brand protection.
       We found no details on screening.
     privacy: Spide’s privacy policy lists device, location, and usage data.

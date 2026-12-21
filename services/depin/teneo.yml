@@ -97,7 +97,7 @@ rating:
     payout_terms: USDC only as seasonal draw prizes; points become non-transferable $AGENTIC
     account_safety: The terms allow Teneo to suspend access. We found no terms or recurring reports about
       whether confirmed prizes are kept after suspension.
-    terms_fit: CashPilot does not run Teneo. Use the Beacon app or the Beacon CLI.
+    terms_fit: CashPilotClub does not run Teneo. Use the Beacon app or the Beacon CLI.
     traffic_transparency: Vetted business customers, vetting not described
     privacy: Teneo describes collecting connection and device data, including metadata from jobs run by
       the background browser.

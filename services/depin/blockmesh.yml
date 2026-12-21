@@ -55,8 +55,8 @@ platforms: [browser-extension]
 
 collector:
   type: manual
-  notes: "Check points in the BlockMesh web dashboard (app.blockmesh.xyz/dashboard). CashPilot has no BlockMesh collector."
+  notes: "Check points in the BlockMesh web dashboard (app.blockmesh.xyz/dashboard). CashPilotClub has no BlockMesh collector."
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
