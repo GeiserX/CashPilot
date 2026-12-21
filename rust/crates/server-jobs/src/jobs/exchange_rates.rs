@@ -22,7 +22,8 @@
 //!   the way a 3.x `ValueError` does: earlier coins stay, the clock does not advance.
 //!   CoinGecko sends JSON numbers, not such strings.
 
-use std::collections::BTreeMap;
+use chrono::{Duration as ChronoDuration, NaiveDate, Utc};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -74,6 +75,15 @@ pub const CACHE_TTL_SECS: f64 = 900.0;
 pub const STALE_THRESHOLD_SECS: f64 = 2.0 * CACHE_TTL_SECS;
 /// Per-request HTTP timeout (`app/exchange_rates.py:102`, 15 seconds).
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Frankfurter fiat universe used by the daily income-rate hydration.
+pub const DAILY_FIAT_CURRENCIES: &[&str] = &[
+    "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR",
+    "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK",
+    "SGD", "THB", "TRY", "ZAR",
+];
+/// Daily cache span refreshed by the 15-minute exchange-rates job.
+pub const DAILY_HISTORY_DAYS: i64 = 365;
 
 fn unix_now() -> f64 {
     SystemTime::now()
@@ -242,6 +252,24 @@ impl LiveRates {
         self.refresh_at(client, overrides, unix_now()).await;
     }
 
+    /// Refresh the historical USD-to-fiat series from Frankfurter. A provider
+    /// failure leaves the previous series intact, matching 3.x's fail-closed
+    /// export path. The exchange-rates job calls this every 15 minutes.
+    pub async fn refresh_daily_fiat_at(
+        &self,
+        client: &HttpClient,
+        overrides: &EndpointOverrides,
+        start: NaiveDate,
+        end: NaiveDate,
+    ) {
+        let base = overrides.resolve(OVERRIDE_FIAT_KEY, DEFAULT_FRANKFURTER_BASE);
+        let Some(series) = fetch_daily_fiat(client, base, start, end).await else {
+            return;
+        };
+        let mut cache = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.daily_fiat.extend(series);
+    }
+
     /// Deterministic variant of [`Self::refresh`] that stamps successful fetches at `now`.
     pub async fn refresh_at(&self, client: &HttpClient, overrides: &EndpointOverrides, now: f64) {
         let http = if client.timeout() > HTTP_TIMEOUT {
@@ -405,12 +433,93 @@ async fn fetch_fiat(client: &HttpClient, base: &str) -> Option<BTreeMap<String, 
     Some(new_rates)
 }
 
+fn day_number(day: NaiveDate) -> i64 {
+    day.signed_duration_since(NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
+        .num_days()
+}
+
+/// Fetch the daily USD-to-fiat series used by income.csv. Frankfurter accepts
+/// the same inclusive date range and comma-separated `to` currencies. Invalid
+/// individual series are omitted so another fiat can still hydrate, while a
+/// malformed whole response leaves the cache untouched.
+async fn fetch_daily_fiat(
+    client: &HttpClient,
+    base: &str,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Option<BTreeMap<String, BTreeMap<i64, f64>>> {
+    if start > end {
+        return None;
+    }
+    let currencies = DAILY_FIAT_CURRENCIES.join(",");
+    let url = format!(
+        "{}/v1/{}..{}?from=USD&to={currencies}",
+        base.trim_end_matches('/'),
+        start.format("%Y-%m-%d"),
+        end.format("%Y-%m-%d"),
+    );
+    let response = client.get(&url, &[], None, true).await.ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    let payload: Value = serde_json::from_slice(&response.body).ok()?;
+    if payload.get("base").and_then(Value::as_str) != Some("USD") {
+        return None;
+    }
+    let dates = payload.get("rates")?.as_object()?;
+    let mut output: BTreeMap<String, BTreeMap<i64, f64>> = DAILY_FIAT_CURRENCIES
+        .iter()
+        .map(|&currency| (currency.to_owned(), BTreeMap::new()))
+        .collect();
+    let mut invalid = BTreeSet::new();
+    for (day_text, quoted) in dates {
+        let day = NaiveDate::parse_from_str(day_text, "%Y-%m-%d").ok()?;
+        if day_text.as_str() != day.format("%Y-%m-%d").to_string() || day > end {
+            return None;
+        }
+        let quoted = quoted.as_object()?;
+        for &currency in DAILY_FIAT_CURRENCIES {
+            let Some(raw) = quoted.get(currency) else {
+                continue;
+            };
+            let Some(rate) = raw.as_f64() else {
+                continue;
+            };
+            if !rate.is_finite() || rate <= 0.0 {
+                invalid.insert(currency);
+                continue;
+            }
+            output
+                .get_mut(currency)
+                .expect("daily fiat constant")
+                .insert(day_number(day), rate);
+        }
+    }
+    output.retain(|currency, series| {
+        !invalid.contains(currency.as_str())
+            && series
+                .keys()
+                .next()
+                .is_some_and(|opening| *opening <= day_number(start))
+    });
+    (!output.is_empty()).then_some(output)
+}
+
 /// Job 16: `exchange_rates` (`app/main.py:4071-4079`, `4150-4154`).
 /// Refreshes live CoinGecko + Frankfurter quotes into `jobs.rates` and mirrors
 /// USD-per-unit quotes into `jobs.health.exchange_rates_usd`. Never fails the
 /// scheduler run on upstream HTTP/network errors, matching 3.x `refresh()`.
 pub async fn run_exchange_rates(jobs: &ServerJobs) -> Outcome {
     jobs.rates.refresh(&jobs.client, &jobs.overrides).await;
+    let today = Utc::now().date_naive();
+    jobs.rates
+        .refresh_daily_fiat_at(
+            &jobs.client,
+            &jobs.overrides,
+            today - ChronoDuration::days(DAILY_HISTORY_DAYS),
+            today,
+        )
+        .await;
     let snap = jobs.rates.snapshot();
     if let Ok(mut h) = jobs.health.lock() {
         h.exchange_rates_usd.clear();

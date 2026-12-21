@@ -2298,3 +2298,41 @@ async fn exchange_rates_fullwidth_digit_price_stops_the_batch_and_freezes_the_cl
     assert_eq!(snap.crypto_usd.get("UPT"), Some(&1.0));
     assert_eq!(snap.crypto_last_fetch, QUOTE_T0);
 }
+
+#[tokio::test]
+async fn s7b_exchange_rates_job_hydrates_daily_fiat_series() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let mock = spawn_mock(Router::new().fallback(|uri: axum::http::Uri| async move {
+        if uri.path().starts_with("/v1/") {
+            axum::Json(json!({
+                "base": "USD",
+                "rates": {
+                    "2025-12-21": {"EUR": 0.90},
+                    "2026-12-15": {"EUR": 0.91}
+                }
+            }))
+        } else {
+            axum::Json(json!({"base":"USD", "rates":{"EUR":0.91}}))
+        }
+    }))
+    .await;
+    let jobs = ServerJobs::new(
+        store,
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &mock)
+            .with_base("exchange_rates_fiat", &mock),
+    );
+    let outcome = jobs::exchange_rates::run_exchange_rates(&jobs).await;
+    assert_eq!(outcome, Outcome::Success);
+    let snapshot = jobs.rates.cache_snapshot();
+    let series = snapshot.daily_fiat.get("EUR");
+    assert!(
+        series.is_some(),
+        "exchange_rates job must hydrate daily EUR rates"
+    );
+}
