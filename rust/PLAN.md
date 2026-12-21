@@ -23,11 +23,9 @@ This plan describes how B17b (scheduler, collector runtime, startup lifecycle) a
 - If a fatal startup step fails, `serve` exits non-zero before opening any listening socket.
 
 ## 3. Real Scheduler State in `/api/health` and the Bell (`/api/collector-alerts`)
-- Replace the static `scheduler_running: false` flag in `ServerRouterConfig` and the 501 stub on `/api/collector-alerts` / `/api/notifications` with a shared `Arc<SchedulerState>` (or watch channel) updated by the live B17b scheduler:
-  - `scheduler_running`: `true` only while the scheduler loop is alive and ticking.
-  - `collected`: `false` until the first collection cycle completes (never "healthy" at startup).
-  - `last_collection_finished`: `Instant` updated at the end of each cycle, so `last_run_age_seconds` and `collection_stale` are computed on every request rather than frozen at startup.
-  - `PUT /api/notifications`: stamps `updated_at` with live `Utc::now()` per request rather than a startup clock.
+- `/api/health` and `GET /api/collector-alerts` read the scheduler snapshot on each request. Health reports whether the scheduler answers. The bell combines collection history and persisted alerts with the snapshot’s collection flag and age.
+- `GET /api/notifications` reads the owner’s notification settings. `PUT /api/notifications` saves them and records the change in the audit log.
+- Remaining work is to feed the live collector’s in-memory alerts into the bell. See “Live collector bell state” in §7.
 
 ## 4. One SIGTERM / SIGINT Future for Both Listeners and Scheduler
 - A single `CancellationToken` (or broadcast shutdown channel) is driven by one `shutdown_signal()` future handling both `SIGINT` (`ctrl_c`) and Unix `SIGTERM`.
