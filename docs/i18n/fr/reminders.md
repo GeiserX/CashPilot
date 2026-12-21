@@ -6,12 +6,12 @@ source_hash: abde8791195b
 Certains fournisseurs reprennent l'argent qui attend trop longtemps. Un solde peut expirer après
 des mois sans activité. Une fenêtre pour réclamer peut se fermer. Un fournisseur peut bannir un
 compte, arrêter de payer ou fermer alors que votre solde est encore là.
-CashPilot lit déjà presque tout ce dont il a besoin pour voir venir ces situations. Le
+CashPilotClub lit déjà presque tout ce dont il a besoin pour voir venir ces situations. Le
 panneau **Money waiting** (Argent en attente) du tableau de bord indique quoi faire et avant quand, et
 vos canaux de notification reçoivent une notification push avant chaque échéance. Un rappel à
 date fixe, comme une fenêtre pour réclamer, apparaît aussi dans la cloche du tableau de bord.
 
-CashPilot ne réclame et ne retire jamais rien à votre place. Chaque rappel renvoie
+CashPilotClub ne réclame et ne retire jamais rien à votre place. Chaque rappel renvoie
 vers la page du fournisseur lui-même, et c'est là que vous agissez.
 
 ## Ce qu'il vous rappelle { #what-it-reminds-you-about }
@@ -30,24 +30,24 @@ menu **More** (Plus) de la ligne l'ouvre.
 | Bitping | Retirez votre solde | 12 mois après le dernier retrait |
 | Salad | Gagnez quelques Reward Points, ou dépensez votre solde | 12 mois après la dernière hausse du solde. En dépenser une partie ne remet pas ce délai à zéro. |
 
-**Retrait.** CashPilot vous prévient quand un solde atteint le minimum du
+**Retrait.** CashPilotClub vous prévient quand un solde atteint le minimum du
 fournisseur. Cela vaut pour chaque service dont il collecte les gains, sauf les services qui
 paient d'eux-mêmes. Un solde doit aussi valoir au moins 5 $, pour qu'un fournisseur
 avec un minimum de 5 centimes ne vous relance pas dès le premier centime. Quand le minimum du
-fournisseur est plus élevé, c'est ce minimum qui s'applique. Quand CashPilot ne peut pas
+fournisseur est plus élevé, c'est ce minimum qui s'applique. Quand CashPilotClub ne peut pas
 convertir le minimum ou le solde, il n'affiche rien. Il ne suppose jamais que
 vous pouvez retirer.
 
 **Expiration des identifiants.** Vous recevez une notification push avant qu'un jeton ou un cookie enregistré n'expire.
-CashPilot utilise la date d'expiration que l'identifiant indique lui-même. Quand il n'en indique
-aucune, CashPilot utilise la durée de vie habituelle de ce type d'identifiant, comptée
+CashPilotClub utilise la date d'expiration que l'identifiant indique lui-même. Quand il n'en indique
+aucune, CashPilotClub utilise la durée de vie habituelle de ce type d'identifiant, comptée
 à partir du jour où vous l'avez enregistré. Les propriétaires le voient déjà sous **Needs attention** (À traiter),
 avec un bouton **Renew** (Renouveler), donc le panneau ne le répète pas. Seuls les propriétaires reçoivent
 les rappels d'identifiants depuis l'API, comme pour le contrôle de santé des identifiants.
 Un identifiant que le fournisseur a refusé figure déjà dans la cloche et a déjà été notifié,
 donc il n'est pas notifié une seconde fois.
 
-**Votre export annuel des revenus.** Du 1er au 31 janvier, les propriétaires reçoivent un rappel pour télécharger l’export des revenus de l’année civile précédente si CashPilot a enregistré des revenus pour cette année.
+**Votre export annuel des revenus.** Du 1er au 31 janvier, les propriétaires reçoivent un rappel pour télécharger l’export des revenus de l’année civile précédente si CashPilotClub a enregistré des revenus pour cette année.
 [Export des revenus pour les impôts](income-export.md#the-yearly-reminder) indique quand le télécharger.
 
 ## Les services concernés { #which-services-it-covers }
@@ -76,18 +76,18 @@ cloche.
 
 ## Les dates et « ou plus tôt » { #dates-and-or-earlier }
 
-Les compteurs d'activité partent de ce que CashPilot a enregistré :
+Les compteurs d'activité partent de ce que CashPilotClub a enregistré :
 
 - la dernière fois que le solde a augmenté,
 - le dernier paiement,
 - ou le premier relevé égal ou supérieur au minimum.
 
-Parfois, le compteur a démarré avant le premier relevé de CashPilot. L'échéance réelle
-peut alors être plus proche que ce que CashPilot peut voir, et la ligne indique
+Parfois, le compteur a démarré avant le premier relevé de CashPilotClub. L'échéance réelle
+peut alors être plus proche que ce que CashPilotClub peut voir, et la ligne indique
 « avant le 3 oct. 2027 ou plus tôt ».
 
-CashPilot supprime l'historique des gains après 400 jours, et le compteur de Honeygain
-court sur 730 jours. CashPilot enregistre donc le début de chaque compteur la première fois qu'il
+CashPilotClub supprime l'historique des gains après 400 jours, et le compteur de Honeygain
+court sur 730 jours. CashPilotClub enregistre donc le début de chaque compteur la première fois qu'il
 le voit, et le garde une fois l'historique correspondant supprimé. Un paiement remet
 le compteur à zéro, sauf là où le fournisseur ne compte que les gains. C'est le cas de Salad : un
 paiement qui laisse un solde ne remet pas ses 12 mois à zéro.
@@ -139,9 +139,9 @@ endroit où ils apparaissent.
   rappel vu pour la première fois 5 jours avant son jour d'échéance notifie une seule fois, avec 5 jours restants.
 - Les notifications push attendent la fin des heures calmes, qui vont de 21:00 à 09:00 sauf si
   vous les modifiez dans **Settings** (Paramètres) > **Notifications** (Notifications)
-  ([ce que fait chaque choix](configuration.md#notifications)). CashPilot utilise le fuseau horaire
+  ([ce que fait chaque choix](configuration.md#notifications)). CashPilotClub utilise le fuseau horaire
   du premier propriétaire défini dans **Settings** (Paramètres), puis le `TZ` du conteneur, puis UTC.
-  Lors du premier contrôle après les heures calmes, CashPilot envoie l’avertissement en cours si le rappel est encore actif. Si les heures calmes se terminent après une échéance à date fixe, CashPilot retire le rappel sans envoyer la notification en attente.
+  Lors du premier contrôle après les heures calmes, CashPilotClub envoie l’avertissement en cours si le rappel est encore actif. Si les heures calmes se terminent après une échéance à date fixe, CashPilotClub retire le rappel sans envoyer la notification en attente.
 - Quand plus de 3 notifications push sont dues en même temps, vous recevez un seul résumé à la place. Cela
   arrive le jour de la mise à jour, quand tous les soldes au-dessus de leur minimum apparaissent
   ensemble.
@@ -156,7 +156,7 @@ endroit où ils apparaissent.
 
 Les règles se trouvent dans le fichier YAML de chaque service, sous `obligations:`.
 `services/_schema.yml` documente les champs. N'ajoutez une règle que lorsque les
-conditions ou la documentation du fournisseur l'énoncent elles-mêmes, et lorsque CashPilot peut voir le signal dont elle
+conditions ou la documentation du fournisseur l'énoncent elles-mêmes, et lorsque CashPilotClub peut voir le signal dont elle
 dépend. Le lien d'une règle doit se trouver sur le domaine du service lui-même, car de faux
 sites de réclamation existent précisément pour ces services. La CI échoue sur une règle invalide, et
 sur une règle datée dépassée de plus de 30 jours.
