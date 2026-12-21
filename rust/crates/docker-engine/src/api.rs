@@ -1070,9 +1070,9 @@ fn instance_of(labels: &BTreeMap<String, String>) -> u32 {
 /// Settle `name`'s set-aside container, if a deploy that did not finish left one of this
 /// copy of this service (Go `recoverSetAside`, `setaside.go:121-196`):
 /// - nothing holds `name`: the old container gets its name back, stopped;
-/// - an image update's check period did not finish (`unchecked`): the replacement goes,
-///   made, running or gone, and the old one comes back and runs again (a fence-gated one
-///   is left stopped for the fence guard);
+/// - an image update's check period, or the undo of a cancelled deploy, did not finish
+///   (`unchecked`): the replacement goes, made, running or gone, and the old one comes back
+///   and runs again (a fence-gated one is left stopped for the fence guard);
 /// - a replacement that never started holds it: that one goes, the old one comes back;
 /// - a replacement that started holds it: the old container goes, its volumes stay.
 ///
@@ -1143,7 +1143,7 @@ pub async fn recover_set_aside(
                 })?;
         }
         return Ok(format!(
-            "Undid the update of {name}: the app stopped before the new build passed its check, so the previous container is back."
+            "Undid the update of {name}, which did not finish, so the previous container is back."
         ));
     }
     if let Some(held) = &held {

@@ -2510,7 +2510,8 @@ mod tests {
     /// leaves the old container set aside with a mark. The next recovery then undoes the
     /// replacement and puts the old container back running; it never takes the replacement
     /// for a finished deploy and deletes the old one (Go keeps the mark of an undo that did
-    /// not finish, runtime.go:707-718, and recovery reads it, setaside.go:156-178).
+    /// not finish, runtime.go:707-718, and recovery reads it, setaside.go:156-178). Its note
+    /// does not speak of a check period, which this deploy never had.
     #[tokio::test]
     async fn cancelled_deploy_whose_undo_fails_is_undone_by_recovery_not_deleted() {
         let (engine, state, handle, _dir) = update_mock().await;
@@ -2551,7 +2552,7 @@ mod tests {
         s.close().await;
         assert_eq!(
             (
-                note.map(|n| n.contains("Undid")),
+                note.map(|n| n.contains("Undid") && !n.contains("check")),
                 holder_of_name(&state),
                 deleted_old(&state)
             ),
