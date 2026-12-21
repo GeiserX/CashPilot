@@ -123,6 +123,14 @@ impl RawLoginFields {
         };
         let username = text(self.username, "username", &mut errors);
         let password = text(self.password, "password", &mut errors);
+        if matches!(self.next, Some(RawField::File)) {
+            errors.push(json!({
+                "type": "string_type",
+                "loc": ["body", "next"],
+                "msg": "Input should be a valid string",
+                "input": null,
+            }));
+        }
         if !errors.is_empty() {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -281,22 +289,18 @@ fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, 
             || extract_header_param(disposition, "filename*").is_some();
 
         let marker = [&b"\r\n"[..], delimiter].concat();
-        let Some(pos) = find_subslice(rest, &marker) else {
-            // An EOF after a complete part is accepted by Starlette. Preserve the
-            // value so FastAPI can produce the same missing-field response.
-            if rest.len() > 1024 * 1024 {
-                return Err(bad_multipart_body());
+        let mut search_from = 0;
+        let pos = loop {
+            let Some(relative) = find_subslice(&rest[search_from..], &marker) else {
+                // python-multipart discards an unclosed trailing part at EOF.
+                return Ok(fields);
+            };
+            let candidate = search_from + relative;
+            let after = candidate + marker.len();
+            if rest[after..].starts_with(b"--") || rest[after..].starts_with(b"\r\n") {
+                break candidate;
             }
-            if is_file {
-                fields.set_file(&name);
-            } else {
-                field_count += 1;
-                if field_count > 1000 {
-                    return Err(bad_multipart_body());
-                }
-                fields.set_text(&name, latin1(rest));
-            }
-            return Ok(fields);
+            search_from = candidate + marker.len();
         };
         let value = &rest[..pos];
         if !is_file && value.len() > 1024 * 1024 {
