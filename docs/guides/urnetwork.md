@@ -4,7 +4,7 @@
 >
 > **Website:** [URnetwork](https://ur.io/c?bonus=1Q3G19)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,15 +36,15 @@ URnetwork is a decentralized VPN and bandwidth-sharing network. You earn by prov
 
 Sign up at [URnetwork](https://ur.io/c?bonus=1Q3G19).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Get your credentials
 
 The provider signs in with your URnetwork account email and password. Need an account? Sign up with [URnetwork](https://ur.io/c?bonus=1Q3G19). If you created the account with Google or Apple sign-in, set a password on it first: the headless provider has no browser to run an SSO flow in.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **URnetwork** row, or click **+ Add service** in the top bar and pick it there. Enter your email and password and click **Deploy URnetwork**. The provider authenticates on first start (`Jwt written to /root/.urnetwork/jwt` in its log), keeps the session in the `urnetwork-data` volume, and starts providing.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **URnetwork** row, or click **+ Add service** in the top bar and pick it there. Enter your email and password and click **Deploy URnetwork**. The provider authenticates on first start (`Jwt written to /root/.urnetwork/jwt` in its log), keeps the session in the `urnetwork-data` volume, and starts providing.
 
 ### 4. Get paid
 
@@ -56,7 +56,7 @@ URnetwork pays providers in SN25α, the token of Bittensor subnet 25. Settlement
 
 To claim directly, use an EVM gas key funded with TAO. SN25α goes to your coldkey. [URnetwork settlement API](https://ur.io/docs/api/other)
 
-> **Deployed URnetwork before and it never earned anything?** CashPilot releases before this fix asked for a `UR_AUTH_TOKEN` variable that the provider binary has never read, so the container simply ran unauthenticated (issue #344). Upgrade CashPilot, then **Deploy** URnetwork again from the catalog with your email and password.
+> **Deployed URnetwork before and it never earned anything?** CashPilotClub releases before this fix asked for a `UR_AUTH_TOKEN` variable that the provider binary has never read, so the container simply ran unauthenticated (issue #344). Upgrade CashPilotClub, then **Deploy** URnetwork again from the catalog with your email and password.
 
 ## Docker Configuration
 

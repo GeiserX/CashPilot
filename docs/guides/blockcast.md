@@ -4,7 +4,7 @@
 >
 > **Website:** [app.blockcast.network](https://app.blockcast.network/?referral-code=GQ5pYd)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -14,18 +14,18 @@ has not launched a token and its documentation notes that earning and tracking
 rewards are still coming soon.
 
 !!! warning "BEACON only — never enable RELAY"
-    CashPilot covers **BEACON only**. Never enable Blockcast's **RELAY** mode
+    CashPilotClub covers **BEACON only**. Never enable Blockcast's **RELAY** mode
     (`docker-compose.relay.yml`) on a home network: RELAY requires a stake and
     inbound ports `53`, `80`, `443`, and `2268` on your public IP, which breaks
-    CashPilot's LAN-fence isolation model.
+    CashPilotClub's LAN-fence isolation model.
 
-## Why CashPilot does not deploy it directly
+## Why CashPilotClub does not deploy it directly
 
 Blockcast's official
 [beacon-docker-compose](https://github.com/Blockcast/beacon-docker-compose)
 stack runs `blockcastd` (`blockcast/cdn_gateway_go`) as root (`0:0`) with
 `/var/run/docker.sock` mounted so its `compose_manager` can dynamically spawn
-`beacond` and `control-proxy`. CashPilot never mounts the host Docker socket
+`beacond` and `control-proxy`. CashPilotClub never mounts the host Docker socket
 into an earner container and never runs root earner orchestrators.
 
 If you want to run Blockcast BEACON, run it yourself on a dedicated, isolated
