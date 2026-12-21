@@ -1894,6 +1894,10 @@ async fn replace_container(
         if was_running
             && let Err(stop_err) = stop_container_by_name(session, &aside.old.id, stop_secs).await
         {
+            // Go inspects after a failed stop over its pooled client, so on a new
+            // connection (runtime.go:585-588, :323). A cut-off stop leaves the pinned one
+            // closed or busy; a redial that fails leaves the look to fail as Go's would.
+            let _ = session.redial().await;
             match inspect_raw(session, &aside.old.id).await {
                 Err(_) => {
                     let restored = put_back(session, &aside, fence_gated, name).await;
@@ -1913,6 +1917,8 @@ async fn replace_container(
         }
         progress(&format!("Setting {name} aside as {aside_name}"));
         if let Err(rename_err) = rename_container(session, &aside.old.id, &aside_name).await {
+            // putBack runs on new connections too (runtime.go:615-620, setaside.go:267-296).
+            let _ = session.redial().await;
             let restored = put_back(session, &aside, fence_gated, name).await;
             return Err(refused(rename_err, &restored));
         }

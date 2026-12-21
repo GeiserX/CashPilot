@@ -628,6 +628,10 @@ mod tests {
         hold: Option<(String, std::time::Duration)>,
         /// Every request as `METHOD path`, in arrival order.
         requests: Vec<String>,
+        /// The next stop happens, then its connection is dropped without an answer (once).
+        stop_cut_once: bool,
+        /// The next rename happens, then its connection is dropped without an answer (once).
+        rename_cut_once: bool,
     }
 
     fn mock_image_id(g: &MockDaemonState) -> String {
@@ -688,7 +692,17 @@ mod tests {
                                     }
 
                                     let resp = handle_mock(&st, method, &path, &query, &body_bytes);
-                                    Ok::<_, hyper::Error>(resp)
+                                    let cut = {
+                                        let mut g = st.lock().unwrap();
+                                        (path.ends_with("/stop")
+                                            && std::mem::take(&mut g.stop_cut_once))
+                                            || (path.ends_with("/rename")
+                                                && std::mem::take(&mut g.rename_cut_once))
+                                    };
+                                    if cut {
+                                        return Err(std::io::Error::other("cut off"));
+                                    }
+                                    Ok::<_, std::io::Error>(resp)
                                 }
                             }),
                         )
@@ -1947,6 +1961,87 @@ mod tests {
             assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
         }
         assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// D16. A stop Docker carried out but whose answer never came must not cost the
+    /// deploy its engine connection. Go inspects after a failed stop, and puts the old
+    /// container back, over its pooled client, so on a new connection (runtime.go:585-610,
+    /// :323, setaside.go:267-296); a node that did stop is replaced. Without the redial
+    /// both looks run on the cut-off pinned connection and the old container stays stopped.
+    #[tokio::test]
+    async fn cut_off_stop_still_checks_the_old_container_on_a_new_connection() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.stop_cut_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off stop");
+        assert!(res.is_ok(), "{:?}", res.err().map(|e| e.to_string()));
+        let g = state.lock().unwrap();
+        assert!(!g.stop_cut_once, "the stop was cut off");
+        let new = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_ne!(new["Id"], json!("old-1"), "the replacement went ahead");
+        assert_eq!(new["Status"], json!("running"));
+        drop(g);
+        handle.abort();
+    }
+
+    /// D16. A rename Docker carried out but whose answer never came: Go puts the old
+    /// container back over its pooled client, so on a new connection (runtime.go:615-620,
+    /// :323, setaside.go:267-296), and it runs again under its own name. Without the
+    /// redial the put-back runs on the cut-off pinned connection and the old container
+    /// stays set aside, stopped.
+    #[tokio::test]
+    async fn cut_off_rename_puts_the_old_container_back_on_a_new_connection() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.rename_cut_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off rename")
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        assert!(!g.rename_cut_once, "the rename was cut off");
+        let back = &g.containers["cashpilot-sia-hostd"];
+        assert_eq!(back["Id"], json!("old-1"), "{:?}", g.containers.keys());
+        assert_eq!(back["Status"], json!("running"));
+        assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        drop(g);
         handle.abort();
     }
 
