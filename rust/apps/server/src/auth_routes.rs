@@ -6,8 +6,8 @@ use std::{
 
 use axum::{
     Form, Json, Router,
-    body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, Extension, Query, State},
+    body::{Bytes, to_bytes},
+    extract::{ConnectInfo, DefaultBodyLimit, Extension, FromRequest, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -23,6 +23,35 @@ use crate::{
     captcha,
     metadata_routes::{t_detail, tr},
 };
+
+/// Hard upper bound for buffered login requests. Starlette has no total-body cap,
+/// so this is set above the theoretical 1000-part, 1 MiB-per-part corpus limit.
+pub(crate) const LOGIN_BODY_LIMIT: usize = 2 * 1024 * 1024 * 1024;
+
+struct LoginBody(Bytes);
+
+impl<S> FromRequest<S> for LoginBody
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(req: Request, _: &S) -> Result<Self, Self::Rejection> {
+        if req
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<usize>().ok())
+            .is_some_and(|length| length > LOGIN_BODY_LIMIT)
+        {
+            return Err(bad_multipart_body());
+        }
+        to_bytes(req.into_body(), LOGIN_BODY_LIMIT)
+            .await
+            .map(LoginBody)
+            .map_err(|_| bad_multipart_body())
+    }
+}
 
 #[derive(Deserialize)]
 struct LoginQuery {
@@ -594,7 +623,7 @@ fn redirect(location: &str) -> Response {
 pub(crate) fn routes(auth: Arc<AuthState>) -> Router {
     Router::new()
         .route("/login", get(get_login).post(post_login))
-        .layer(DefaultBodyLimit::disable())
+        .layer(DefaultBodyLimit::max(LOGIN_BODY_LIMIT))
         .route("/logout", post(post_logout))
         .route("/register", get(get_register).post(post_register))
         .route("/onboarding", get(get_onboarding))
@@ -624,9 +653,10 @@ async fn post_login(
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     base: Option<Extension<RequestBasePath>>,
-    body: Bytes,
+    body: LoginBody,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
+    let body = body.0;
     let peer = connect_info.map(|ci| ci.0.0);
     if !is_same_origin(&headers) {
         return t_detail(
