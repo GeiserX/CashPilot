@@ -390,16 +390,18 @@ impl DockerClient {
         all: bool,
         filters: Option<&Value>,
     ) -> Result<Vec<Value>, DockerError> {
-        let mut ser = url::form_urlencoded::Serializer::new(String::new());
-        if all {
-            ser.append_pair("all", "1");
-        }
-        if let Some(f) = filters {
-            let encoded = serde_json::to_string(f)
-                .map_err(|e| DockerError::Protocol(format!("failed to encode filters: {e}")))?;
-            ser.append_pair("filters", &encoded);
-        }
-        let query = ser.finish();
+        let query = {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            if all {
+                ser.append_pair("all", "1");
+            }
+            if let Some(f) = filters {
+                let encoded = serde_json::to_string(f)
+                    .map_err(|e| DockerError::Protocol(format!("failed to encode filters: {e}")))?;
+                ser.append_pair("filters", &encoded);
+            }
+            ser.finish()
+        };
         let path = if query.is_empty() {
             "/containers/json".to_owned()
         } else {
@@ -496,6 +498,19 @@ impl DockerClient {
         if resp.status == 404 || (200..=299).contains(&resp.status) {
             return Ok(());
         }
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Remove a container with its anonymous volumes (`DELETE /containers/{id}?force=1&v=1`),
+    /// as docker-py's `remove(force=True, v=True)`.
+    pub async fn remove_container_and_anonymous_volumes(
+        &self,
+        id_or_name: &str,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}?force=1&v=1");
+        let resp = self.request(Method::DELETE, &path, None).await?;
         Self::check_status(resp, id_or_name)?;
         Ok(())
     }
@@ -717,6 +732,27 @@ impl DockerClient {
         Ok(())
     }
 
+    /// Remove a volume even while a stopped container still names it
+    /// (`DELETE /volumes/{name}?force=1`), as docker-py's `Volume.remove(force=True)`.
+    /// Unlike [`Self::remove_volume`], a missing volume is [`DockerError::NotFound`].
+    pub async fn remove_volume_forced(&self, name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(name);
+        let path = format!("/volumes/{seg}?force=1");
+        let resp = self.request(Method::DELETE, &path, None).await?;
+        Self::check_status(resp, name)?;
+        Ok(())
+    }
+
+    /// Remove a volume, as docker-py's `Volume.remove()`: a missing volume is
+    /// [`DockerError::NotFound`].
+    pub async fn remove_volume_strict(&self, name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(name);
+        let path = format!("/volumes/{seg}");
+        let resp = self.request(Method::DELETE, &path, None).await?;
+        Self::check_status(resp, name)?;
+        Ok(())
+    }
+
     pub async fn list_networks(&self) -> Result<Vec<Value>, DockerError> {
         let resp = Self::check_status(
             self.request(Method::GET, "/networks", None).await?,
@@ -808,6 +844,418 @@ impl DockerClient {
         )?;
         Ok(())
     }
+
+    /// Fetch Docker daemon info (`GET /info`), used for available runtimes and daemon metadata.
+    pub async fn info(&self) -> Result<Value, DockerError> {
+        let resp = Self::check_status(self.request(Method::GET, "/info", None).await?, "info")?;
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from /info".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Restart a container (`POST /containers/{id}/restart`).
+    pub async fn restart_container(
+        &self,
+        id_or_name: &str,
+        stop_seconds: Option<u64>,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = match stop_seconds {
+            Some(secs) => format!("/containers/{seg}/restart?t={secs}"),
+            None => format!("/containers/{seg}/restart"),
+        };
+        let req_timeout = self.stop_request_timeout(stop_seconds);
+        let resp = self
+            .request_with_timeout(Method::POST, &path, None, req_timeout)
+            .await?;
+        if resp.status == 304 || (200..=299).contains(&resp.status) {
+            return Ok(());
+        }
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Rename a container (`POST /containers/{id}/rename?name=...`).
+    pub async fn rename_container(
+        &self,
+        id_or_name: &str,
+        new_name: &str,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let query: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("name", new_name)
+            .finish();
+        let path = format!("/containers/{seg}/rename?{query}");
+        let resp = self.request(Method::POST, &path, None).await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Read container stdout+stderr logs (`GET /containers/{id}/logs`) as text, for the 8081
+    /// logs routes. Demultiplexes Docker's 8-byte framed stream format when present, falling
+    /// back to raw UTF-8 lossy text for TTY containers or plain mock responses. The owner
+    /// migration reads logs with the strict [`Self::container_logs`] instead.
+    pub async fn container_logs_text(
+        &self,
+        id_or_name: &str,
+        tail: Option<usize>,
+        since: Option<i64>,
+        timestamps: bool,
+    ) -> Result<String, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let query = {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            ser.append_pair("stdout", "1");
+            ser.append_pair("stderr", "1");
+            if timestamps {
+                ser.append_pair("timestamps", "1");
+            }
+            if let Some(n) = tail {
+                ser.append_pair("tail", &n.to_string());
+            }
+            if let Some(ts) = since {
+                ser.append_pair("since", &ts.to_string());
+            }
+            ser.finish()
+        };
+        let path = format!("/containers/{seg}/logs?{query}");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
+        Ok(demux_docker_stream(&resp.body))
+    }
+
+    /// Open a request and return its status and unread body, for answers too large to buffer.
+    async fn open_stream(
+        &self,
+        method: Method,
+        path_and_query: &str,
+    ) -> Result<(u16, hyper::body::Incoming), DockerError> {
+        let uri: Uri = path_and_query
+            .parse()
+            .map_err(|e: http::uri::InvalidUri| DockerError::Protocol(e.to_string()))?;
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(HOST, HeaderValue::from_static("docker"))
+            .body(Full::new(Bytes::new()))
+            .map_err(|e| DockerError::Protocol(e.to_string()))?;
+        let res = match &self.endpoint {
+            #[cfg(unix)]
+            DockerEndpoint::Unix(path) => {
+                let stream = tokio::net::UnixStream::connect(path)
+                    .await
+                    .map_err(|e| DockerError::Connect(e.to_string()))?;
+                let (mut sender, conn) = http1::handshake(TokioIo::new(stream))
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?
+            }
+            #[cfg(not(unix))]
+            DockerEndpoint::Unix(_) => {
+                return Err(DockerError::InvalidEndpoint(
+                    "unix sockets are not supported on this platform".into(),
+                ));
+            }
+            DockerEndpoint::Tcp { host, port } => {
+                let stream = TcpStream::connect(format!("{host}:{port}"))
+                    .await
+                    .map_err(|e| DockerError::Connect(e.to_string()))?;
+                let (mut sender, conn) = http1::handshake(TokioIo::new(stream))
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?
+            }
+        };
+        Ok((res.status().as_u16(), res.into_body()))
+    }
+
+    /// Read a container's log window as a stream and hand each line to `on_line`, as 3.x
+    /// `orchestrator.grep_container_logs` reads it (`logs(stream=True, follow=False, since=...)`):
+    /// lines split on `\n` only, a record with no newline kept to its last
+    /// [`MAX_PENDING_LOG_BYTES`], so the window never sits in memory at once. Each read waits
+    /// at most the client's timeout, as docker-py's socket timeout does.
+    pub async fn container_log_lines<F>(
+        &self,
+        id_or_name: &str,
+        since: Option<i64>,
+        timestamps: bool,
+        mut on_line: F,
+    ) -> Result<(), DockerError>
+    where
+        F: FnMut(&str),
+    {
+        let seg = encode_path_segment(id_or_name);
+        let query = {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            ser.append_pair("stdout", "1");
+            ser.append_pair("stderr", "1");
+            if timestamps {
+                ser.append_pair("timestamps", "1");
+            }
+            if let Some(ts) = since {
+                ser.append_pair("since", &ts.to_string());
+            }
+            ser.finish()
+        };
+        let path = format!("/containers/{seg}/logs?{query}");
+        let (status, mut body) = timeout(self.timeout, self.open_stream(Method::GET, &path))
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        if !(200..=299).contains(&status) {
+            let bytes = timeout(
+                self.timeout,
+                Self::read_limited_body(body, self.max_response_bytes),
+            )
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+            Self::check_status(
+                DockerResponse {
+                    status,
+                    body: bytes,
+                },
+                id_or_name,
+            )?;
+            return Ok(());
+        }
+        let mut demux = StreamDemux::default();
+        let mut pending: Vec<u8> = Vec::new();
+        let mut payload: Vec<u8> = Vec::new();
+        loop {
+            let frame = timeout(self.timeout, body.frame())
+                .await
+                .map_err(|_| DockerError::Timeout)?;
+            let Some(frame) = frame else {
+                break;
+            };
+            let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
+            if let Ok(data) = frame.into_data() {
+                demux.push(&data, &mut payload);
+                drain_log_lines(&mut pending, &mut payload, &mut on_line);
+            }
+        }
+        demux.finish(&mut payload);
+        drain_log_lines(&mut pending, &mut payload, &mut on_line);
+        if !pending.is_empty() {
+            on_line(&String::from_utf8_lossy(&pending));
+        }
+        Ok(())
+    }
+
+    /// Inspect an image by ref or ID (`GET /images/{ref}/json`).
+    pub async fn inspect_image(&self, image_ref: &str) -> Result<Value, DockerError> {
+        let seg = encode_path_segment(image_ref);
+        let path = format!("/images/{seg}/json");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, image_ref)?;
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from image inspect".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`).
+    pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
+        let query = {
+            let (from_image, tag) = split_image_ref(image_ref);
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            ser.append_pair("fromImage", from_image);
+            // docker-py and 3.x pull `tag or "latest"`: Docker reads an empty tag as every tag
+            // of the repository. A digest reference already names one image.
+            match tag {
+                Some(t) => {
+                    ser.append_pair("tag", t);
+                }
+                None if !image_ref.contains('@') => {
+                    ser.append_pair("tag", "latest");
+                }
+                None => {}
+            }
+            ser.finish()
+        };
+        let path = format!("/images/create?{query}");
+        let resp = Self::check_status(self.request(Method::POST, &path, None).await?, image_ref)?;
+        // Docker streams newline-delimited JSON status objects. Every one must decode, as
+        // docker-py's `decode=True` stream requires; one that reports an error fails the pull.
+        let text = resp.text();
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let obj = serde_json::from_str::<Value>(trimmed).map_err(|_| {
+                DockerError::Protocol("a line of the image pull stream is not JSON".into())
+            })?;
+            if let Some(err) = obj.get("error").and_then(Value::as_str) {
+                return Err(DockerError::Api {
+                    status: 500,
+                    message: err.to_owned(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Create an exec instance inside a running container (`POST /containers/{id}/exec`).
+    pub async fn exec_create(
+        &self,
+        id_or_name: &str,
+        cmd: &[String],
+    ) -> Result<String, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/exec");
+        let body = serde_json::json!({
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Cmd": cmd,
+        });
+        let resp = Self::check_status(
+            self.request(Method::POST, &path, Some(&body)).await?,
+            id_or_name,
+        )?;
+        let value = resp.json()?;
+        let id = value
+            .get("Id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| DockerError::Protocol("missing or empty Id in /exec response".into()))?;
+        Ok(id.to_owned())
+    }
+
+    /// Start an exec instance and return its demultiplexed output (`POST /exec/{id}/start`).
+    pub async fn exec_start(&self, exec_id: &str) -> Result<String, DockerError> {
+        let seg = encode_path_segment(exec_id);
+        let path = format!("/exec/{seg}/start");
+        let body = serde_json::json!({
+            "Detach": false,
+            "Tty": false,
+        });
+        let resp = Self::check_status(
+            self.request(Method::POST, &path, Some(&body)).await?,
+            exec_id,
+        )?;
+        Ok(demux_docker_stream(&resp.body))
+    }
+
+    /// Run a command inside a container and return `(exit_code, output)`, as docker-py's
+    /// `container.exec_run(cmd)` does: stdout and stderr demultiplexed into one text, and the
+    /// exit code read back from the exec's inspect (`None` when Docker reports none).
+    pub async fn exec_run(
+        &self,
+        id_or_name: &str,
+        cmd: &[String],
+    ) -> Result<(Option<i64>, String), DockerError> {
+        let exec_id = self.exec_create(id_or_name, cmd).await?;
+        let output = self.exec_start(&exec_id).await?;
+        let inspect = self.exec_inspect(&exec_id).await?;
+        Ok((inspect.get("ExitCode").and_then(Value::as_i64), output))
+    }
+
+    /// Read a container path as Docker's tar archive (`GET /containers/{id}/archive?path=`),
+    /// refusing an archive larger than `max_bytes` with [`DockerError::ResponseTooLarge`].
+    pub async fn get_archive(
+        &self,
+        id_or_name: &str,
+        path: &str,
+        max_bytes: usize,
+    ) -> Result<Bytes, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let query: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("path", path)
+            .finish();
+        let capped = self.clone().with_max_response_bytes(max_bytes);
+        let resp = Self::check_status(
+            capped
+                .request(
+                    Method::GET,
+                    &format!("/containers/{seg}/archive?{query}"),
+                    None,
+                )
+                .await?,
+            id_or_name,
+        )?;
+        Ok(resp.body)
+    }
+
+    /// Pause a running container (`POST /containers/{id}/pause`).
+    pub async fn pause_container(&self, id_or_name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let resp = self
+            .request(Method::POST, &format!("/containers/{seg}/pause"), None)
+            .await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Unpause a paused container (`POST /containers/{id}/unpause`).
+    pub async fn unpause_container(&self, id_or_name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let resp = self
+            .request(Method::POST, &format!("/containers/{seg}/unpause"), None)
+            .await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Inspect an exec instance (`GET /exec/{id}/json`).
+    pub async fn exec_inspect(&self, exec_id: &str) -> Result<Value, DockerError> {
+        let seg = encode_path_segment(exec_id);
+        let path = format!("/exec/{seg}/json");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, exec_id)?;
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from exec inspect".into(),
+            ));
+        }
+        Ok(value)
+    }
+}
+
+/// Split an image reference into `(fromImage, optional tag)` for `/images/create`.
+/// Preserves `@sha256:...` digests in `fromImage` and avoids splitting a registry port `:5000`.
+fn split_image_ref(image_ref: &str) -> (&str, Option<&str>) {
+    if image_ref.contains('@') {
+        return (image_ref, None);
+    }
+    let after_slash = image_ref.rfind('/').map_or(0, |i| i + 1);
+    if let Some(colon) = image_ref[after_slash..].rfind(':') {
+        let idx = after_slash + colon;
+        (&image_ref[..idx], Some(&image_ref[idx + 1..]))
+    } else {
+        (image_ref, None)
+    }
+}
+
+/// Move `payload` onto `pending` and hand every complete `\n`-ended line to `on_line`; keep
+/// the unterminated rest to its last [`MAX_PENDING_LOG_BYTES`].
+fn drain_log_lines<F: FnMut(&str)>(pending: &mut Vec<u8>, payload: &mut Vec<u8>, on_line: &mut F) {
+    pending.append(payload);
+    let mut start = 0;
+    while let Some(nl) = pending[start..].iter().position(|b| *b == b'\n') {
+        on_line(&String::from_utf8_lossy(&pending[start..start + nl]));
+        start += nl + 1;
+    }
+    pending.drain(..start);
+    if pending.len() > MAX_PENDING_LOG_BYTES {
+        pending.drain(..pending.len() - MAX_PENDING_LOG_BYTES);
+    }
 }
 
 /// Join the payloads of Docker's multiplexed log stream (8-byte frame headers: stream type 0, 1 or
@@ -829,4 +1277,91 @@ pub fn demux_logs(raw: &[u8]) -> Result<Vec<u8>, DockerError> {
         rest = &rest[8 + len..];
     }
     Ok(out)
+}
+
+/// `orchestrator._MAX_PENDING_LOG_BYTES`: the most of one unterminated log record kept.
+pub const MAX_PENDING_LOG_BYTES: usize = 1 << 20;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum DemuxMode {
+    #[default]
+    Unknown,
+    Framed,
+    Raw,
+}
+
+/// Incremental demultiplexer for Docker's attach stream (8-byte header per frame:
+/// `[stream_type, 0, 0, 0, be_u32_len]`), as docker-py reads it frame by frame. A stream whose
+/// first eight bytes are no frame header is a TTY's raw stream and passes through as it is.
+/// A last frame cut short yields the bytes it has, as docker-py's read does.
+#[derive(Default)]
+pub struct StreamDemux {
+    mode: DemuxMode,
+    header: Vec<u8>,
+    remaining: usize,
+}
+
+fn is_frame_header(h: &[u8]) -> bool {
+    h.len() >= 8 && matches!(h[0], 0..=2) && h[1..4] == [0, 0, 0]
+}
+
+impl StreamDemux {
+    /// Feed `chunk`; the payload bytes it completes are appended to `out`.
+    pub fn push(&mut self, mut chunk: &[u8], out: &mut Vec<u8>) {
+        while !chunk.is_empty() {
+            match self.mode {
+                DemuxMode::Raw => {
+                    out.extend_from_slice(chunk);
+                    return;
+                }
+                DemuxMode::Framed if self.remaining > 0 => {
+                    let take = self.remaining.min(chunk.len());
+                    out.extend_from_slice(&chunk[..take]);
+                    self.remaining -= take;
+                    chunk = &chunk[take..];
+                }
+                DemuxMode::Unknown | DemuxMode::Framed => {
+                    let need = 8 - self.header.len();
+                    let take = need.min(chunk.len());
+                    self.header.extend_from_slice(&chunk[..take]);
+                    chunk = &chunk[take..];
+                    if self.header.len() < 8 {
+                        return;
+                    }
+                    if !is_frame_header(&self.header) {
+                        // Not a frame: a TTY stream from the start, or the rest of one that
+                        // stopped being framed. Either way the bytes are the log.
+                        self.mode = DemuxMode::Raw;
+                        out.append(&mut self.header);
+                        continue;
+                    }
+                    self.mode = DemuxMode::Framed;
+                    self.remaining = u32::from_be_bytes([
+                        self.header[4],
+                        self.header[5],
+                        self.header[6],
+                        self.header[7],
+                    ]) as usize;
+                    self.header.clear();
+                }
+            }
+        }
+    }
+
+    /// End of stream: a header that never completed is raw text if nothing was framed.
+    pub fn finish(&mut self, out: &mut Vec<u8>) {
+        if self.mode == DemuxMode::Unknown {
+            out.append(&mut self.header);
+        }
+        self.header.clear();
+    }
+}
+
+/// Demultiplex a whole buffered attach stream (see [`StreamDemux`]).
+pub fn demux_docker_stream(raw: &[u8]) -> String {
+    let mut demux = StreamDemux::default();
+    let mut out = Vec::with_capacity(raw.len());
+    demux.push(raw, &mut out);
+    demux.finish(&mut out);
+    String::from_utf8_lossy(&out).into_owned()
 }
