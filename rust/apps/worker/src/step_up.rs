@@ -88,7 +88,9 @@ pub fn sign(
     nonce: &str,
 ) -> Result<String, StepUpError> {
     if worker_key.is_empty() {
-        return Err(StepUpError("No per-worker key to sign with.".to_owned()));
+        return Err(StepUpError(
+            "No per-worker key to sign the approval with".to_owned(),
+        ));
     }
     let issued = now.unwrap_or_else(now_unix);
     let exp = issued + ttl;
@@ -117,63 +119,63 @@ pub fn check(
 ) -> Result<(), StepUpError> {
     let Some(wk) = worker_key.filter(|k| !k.is_empty()) else {
         return Err(StepUpError(
-            "This worker is still on the shared fleet key and cannot verify password confirmations."
+            "This worker is still on the shared fleet key, so it cannot check a password confirmation. Let it finish enrolling (one heartbeat), then try again."
                 .to_owned(),
         ));
     };
     let Some(raw) = token.filter(|t| !t.is_empty()) else {
         return Err(StepUpError(
-            "The password confirmation is missing or malformed.".to_owned(),
+            "The password confirmation is missing or malformed".to_owned(),
         ));
     };
     let Some((body, mac)) = raw.split_once('.') else {
         return Err(StepUpError(
-            "The password confirmation is missing or malformed.".to_owned(),
+            "The password confirmation is missing or malformed".to_owned(),
         ));
     };
     if mac.contains('.') {
         return Err(StepUpError(
-            "The password confirmation is missing or malformed.".to_owned(),
+            "The password confirmation is missing or malformed".to_owned(),
         ));
     }
     let key = derive_key(wk);
     let expected = hex::encode(hmac::sign(&key, body.as_bytes()).as_ref());
     if !ct_eq_secret(mac, &expected) {
         return Err(StepUpError(
-            "The password confirmation was not signed for this worker.".to_owned(),
+            "The password confirmation was not signed by this worker's UI".to_owned(),
         ));
     }
     let decoded = URL_SAFE_NO_PAD
         .decode(body)
-        .map_err(|_| StepUpError("The password confirmation is malformed.".to_owned()))?;
+        .map_err(|_| StepUpError("The password confirmation is malformed".to_owned()))?;
     let payload: Value = serde_json::from_slice(&decoded)
-        .map_err(|_| StepUpError("The password confirmation is malformed.".to_owned()))?;
+        .map_err(|_| StepUpError("The password confirmation is malformed".to_owned()))?;
     let Some(obj) = payload.as_object() else {
         return Err(StepUpError(
-            "The password confirmation is malformed.".to_owned(),
+            "The password confirmation is malformed".to_owned(),
         ));
     };
     let current = now.unwrap_or_else(now_unix);
     let Some(exp) = obj.get("exp").and_then(Value::as_i64) else {
         return Err(StepUpError(
-            "The password confirmation has expired. Confirm again.".to_owned(),
+            "The password confirmation has expired; confirm again".to_owned(),
         ));
     };
     if exp <= current {
         return Err(StepUpError(
-            "The password confirmation has expired. Confirm again.".to_owned(),
+            "The password confirmation has expired; confirm again".to_owned(),
         ));
     }
     if exp - current > MAX_TTL_SECONDS {
         return Err(StepUpError(
-            "The password confirmation claims too long a lifetime.".to_owned(),
+            "The password confirmation claims too long a life".to_owned(),
         ));
     }
     let a = obj.get("a").and_then(Value::as_str);
     let t = obj.get("t").and_then(Value::as_str);
     if a != Some(action) || t != Some(target) {
         return Err(StepUpError(
-            "The password confirmation was given for another action.".to_owned(),
+            "The password confirmation was given for another action".to_owned(),
         ));
     }
     let Some(nonce) = obj
@@ -182,14 +184,14 @@ pub fn check(
         .filter(|s| !s.is_empty())
     else {
         return Err(StepUpError(
-            "The password confirmation is malformed.".to_owned(),
+            "The password confirmation is malformed".to_owned(),
         ));
     };
     let mut used = store.used.lock().unwrap_or_else(|e| e.into_inner());
     used.retain(|_, until| *until > current);
     if used.contains_key(nonce) {
         return Err(StepUpError(
-            "The password confirmation was already used. Confirm again.".to_owned(),
+            "The password confirmation was already used; confirm again".to_owned(),
         ));
     }
     used.insert(nonce.to_owned(), exp);

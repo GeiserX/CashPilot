@@ -4,9 +4,12 @@
 
 pub mod container_routes;
 pub mod docs;
+pub mod guards;
 pub mod health;
+pub mod i18n;
 pub mod isolation_routes;
 pub mod lenient;
+pub mod lifecycle;
 pub mod proxied_routes;
 pub mod read_routes;
 pub mod state;
@@ -353,6 +356,11 @@ pub async fn bind(
     }
     if let Some(ui_url) = env.raw("CASHPILOT_UI_URL").map(str::trim) {
         state.ui_url = ui_url.to_owned();
+    }
+    // `orchestrator.upgrade_locked` reads it as it is: set to anything but `managed`, it locks.
+    state.upgrade_mode = env.raw("CASHPILOT_UPGRADE_MODE").map(ToOwned::to_owned);
+    if let Some(path) = env.raw("CP_PROXY_DIGEST_PATH").filter(|s| !s.is_empty()) {
+        state.proxy_digest_path = std::path::PathBuf::from(path);
     }
     if let Some(raw) = env.raw("CASHPILOT_PROXIED_ONLY") {
         let lower = raw.trim().to_ascii_lowercase();

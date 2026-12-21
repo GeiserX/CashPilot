@@ -5,27 +5,31 @@ use std::{
     net::IpAddr,
     path::PathBuf,
     sync::{
-        Mutex,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
 
+use cashpilot_catalog::Catalog;
+
 use cashpilot_health::{Docker as HealthDocker, Heartbeat, HeartbeatError, Worker as WorkerHealth};
 use cashpilot_worker_runtime::{
-    DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint, DockerError, MANAGED_LABEL, PROXY_SOCKET_DIR,
+    DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint, DockerError, MANAGED_LABEL,
+    PROXY_POLICY_DIGEST_PATH, PROXY_SOCKET_DIR,
 };
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::{WorkerAuthConfig, step_up::NonceReplayStore};
+use crate::{
+    WorkerAuthConfig,
+    guards::{SlugWork, labels, name_of},
+    step_up::NonceReplayStore,
+};
 
-pub const LABEL_SERVICE: &str = "cashpilot.service";
+pub use crate::guards::{LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE};
 pub const LABEL_DEPLOYED_BY: &str = "cashpilot.deployed-by";
 pub const LABEL_CATEGORY: &str = "cashpilot.category";
-pub const LABEL_INSTANCE: &str = "cashpilot.instance";
-pub const LABEL_PROXIED: &str = "cashpilot.proxied";
-pub const LABEL_PROXY_ID: &str = "cashpilot.proxy-id";
 pub const ISOLATION_NETWORK: &str = "cashpilot-isolated";
 pub const MAX_INSTANCES: i64 = 10;
 
@@ -123,6 +127,44 @@ pub struct WorkerState {
     pub gvisor_check_busy: AtomicBool,
     pub step_up_nonces: NonceReplayStore,
     pub proxy_start_key: [u8; 32],
+    /// This worker's own catalog (the bundled `services/`), which every guard reads.
+    pub catalog: Arc<Catalog>,
+    /// `socket.gethostname()`: how `_self_container` finds the worker's own container.
+    pub hostname: String,
+    /// `CASHPILOT_UPGRADE_MODE` as set (None when unset).
+    pub upgrade_mode: Option<String>,
+    /// The host's raw Docker socket path, as the compose files mount it.
+    pub raw_socket: PathBuf,
+    /// Where the socket proxy writes its policy digest (`CP_PROXY_DIGEST_PATH`).
+    pub proxy_digest_path: PathBuf,
+    pub slug_work: Mutex<SlugWork>,
+    pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// `orchestrator.GATED_DEPLOY_LOCK`.
+    pub gated_lock: tokio::sync::Mutex<()>,
+}
+
+/// The catalog the worker image ships, as 3.x's worker reads `services/`.
+pub fn bundled_catalog() -> Arc<Catalog> {
+    static CATALOG: LazyLock<Arc<Catalog>> = LazyLock::new(|| {
+        let loaded = Catalog::load_entries(
+            cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b)),
+            cashpilot_bundled_assets::ratings_yml(),
+        );
+        Arc::new(loaded.unwrap_or_else(|_| {
+            Catalog::load_entries(std::iter::empty(), Some(b"{}".as_slice()))
+                .expect("an empty catalog always loads")
+        }))
+    });
+    CATALOG.clone()
+}
+
+/// `socket.gethostname()` on the Linux host the worker runs on.
+fn own_hostname() -> String {
+    ["/proc/sys/kernel/hostname", "/etc/hostname"]
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default()
 }
 
 impl WorkerState {
@@ -158,6 +200,14 @@ impl WorkerState {
             gvisor_check_busy: AtomicBool::new(false),
             step_up_nonces: NonceReplayStore::default(),
             proxy_start_key,
+            catalog: bundled_catalog(),
+            hostname: own_hostname(),
+            upgrade_mode: None,
+            raw_socket: PathBuf::from("/var/run/docker.sock"),
+            proxy_digest_path: PathBuf::from(PROXY_POLICY_DIGEST_PATH),
+            slug_work: Mutex::new(SlugWork::default()),
+            route_locks: Mutex::new(HashMap::new()),
+            gated_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -176,15 +226,20 @@ impl WorkerState {
     pub fn record_docker_result<T>(&self, res: &Result<T, DockerError>) {
         let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
         match res {
-            Ok(_) | Err(DockerError::NotFound(_) | DockerError::Api { .. }) => {
+            // A response too large to keep is still Docker answering.
+            Ok(_)
+            | Err(
+                DockerError::NotFound(_)
+                | DockerError::Api { .. }
+                | DockerError::ResponseTooLarge { .. },
+            ) => {
                 tracker.docker_unreachable_since = None;
             }
             Err(
                 DockerError::Connect(_)
                 | DockerError::Timeout
                 | DockerError::Protocol(_)
-                | DockerError::InvalidEndpoint(_)
-                | DockerError::ResponseTooLarge { .. },
+                | DockerError::InvalidEndpoint(_),
             ) => {
                 tracker
                     .docker_unreachable_since
@@ -226,22 +281,41 @@ impl WorkerState {
         }
     }
 
-    /// Recompute `earners_outside`, `earners_outside_restarting`, and `earners_outside_stopped`
-    /// from the live Docker daemon, matching `app/lan_fence.py:1700-1740` (item 10 / #1414).
-    pub async fn refresh_outside_earners(&self, target_network: &str) -> Result<(), DockerError> {
+    /// `lan_fence.refresh_outside`: recount the earners outside the fence after a deploy or a
+    /// removal. Legacy mode counts the earners on Docker's default bridge; `on` and `operator`
+    /// count those outside the fence's network; with no mode (off, or never resolved) nothing
+    /// is recounted. Never fails the caller.
+    pub async fn refresh_outside_earners(&self) {
+        let (mode, network) = {
+            let iso = self.isolation.lock().unwrap_or_else(|e| e.into_inner());
+            (iso.mode.clone(), iso.network.clone())
+        };
+        let target = match (mode.as_deref(), network) {
+            (Some("legacy"), _) => None,
+            (Some("on" | "operator"), Some(net)) if !net.is_empty() => Some(net),
+            _ => return,
+        };
         let filters = json!({ "label": [format!("{MANAGED_LABEL}=true")] });
         let res = self
             .docker
             .list_containers_with_filters(true, Some(&filters))
             .await;
         self.record_docker_result(&res);
-        let containers = res?;
-        let (running, restarting, stopped) = classify_outside_earners(&containers, target_network);
+        let Ok(containers) = res else {
+            return;
+        };
+        let outside: Vec<Value> = match target {
+            Some(net) => containers
+                .into_iter()
+                .filter(|c| outside_network(c, &net))
+                .collect(),
+            None => containers.into_iter().filter(on_default_bridge).collect(),
+        };
+        let (running, restarting, stopped) = split_by_state(&outside);
         let mut iso = self.isolation.lock().unwrap_or_else(|e| e.into_inner());
         iso.earners_outside = running;
         iso.earners_outside_restarting = restarting;
         iso.earners_outside_stopped = stopped;
-        Ok(())
     }
 
     pub fn try_acquire_isolation_check(&self) -> bool {
@@ -265,84 +339,82 @@ impl WorkerState {
     }
 }
 
-/// Classify CashPilot-managed containers outside `target_network` into
-/// `(earners_outside, earners_outside_restarting, earners_outside_stopped)`
-/// matching `app/lan_fence.py:1700-1740` and #1414 (`paused` counts as stopped;
-/// running > restarting > stopped deduplication).
-pub fn classify_outside_earners(
-    containers: &[Value],
-    target_network: &str,
-) -> (Vec<String>, Vec<String>, Vec<String>) {
+fn networks_of(c: &Value) -> BTreeSet<&str> {
+    c.get("NetworkSettings")
+        .and_then(|ns| ns.get("Networks"))
+        .and_then(Value::as_object)
+        .map(|m| m.keys().map(String::as_str).collect())
+        .unwrap_or_default()
+}
+
+/// `lan_fence._outside_containers`: a managed container counts as outside `network` unless it
+/// is on that network alone and was created for it. Host, none and `container:` modes have no
+/// network of their own and are skipped.
+fn outside_network(c: &Value, network: &str) -> bool {
+    let mode = c
+        .pointer("/HostConfig/NetworkMode")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("bridge");
+    if matches!(mode, "host" | "none") || mode.starts_with("container:") {
+        return false;
+    }
+    let nets = networks_of(c);
+    !(nets.len() == 1 && nets.contains(network) && mode == network)
+}
+
+/// `lan_fence._on_default_bridge`.
+fn on_default_bridge(c: &Value) -> bool {
+    let mode = c
+        .pointer("/HostConfig/NetworkMode")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    matches!(mode, "bridge" | "default") || networks_of(c).contains("bridge")
+}
+
+/// `lan_fence._set_outside`: running, restarting and stopped earners apart (#1414), each
+/// named by its service label or its container name, running > restarting > stopped.
+fn split_by_state(containers: &[Value]) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut running = BTreeSet::new();
     let mut restarting = BTreeSet::new();
     let mut stopped = BTreeSet::new();
-
     for c in containers {
-        let labels = c.get("Labels").and_then(Value::as_object);
-        if labels
-            .and_then(|m| m.get(LABEL_PROXIED))
-            .and_then(Value::as_str)
-            == Some("true")
-        {
-            continue;
-        }
-        let host_net_mode = c
-            .get("HostConfig")
-            .and_then(|h| h.get("NetworkMode"))
-            .and_then(Value::as_str)
-            .unwrap_or("default");
-        if matches!(host_net_mode, "host" | "none") || host_net_mode.starts_with("container:") {
-            continue;
-        }
-        let nets: BTreeSet<&str> = c
-            .get("NetworkSettings")
-            .and_then(|ns| ns.get("Networks"))
-            .and_then(Value::as_object)
-            .map(|m| m.keys().map(String::as_str).collect())
-            .unwrap_or_default();
-
-        let on_target_only =
-            nets.len() == 1 && nets.contains(target_network) && host_net_mode == target_network;
-        if on_target_only {
-            continue;
-        }
-
-        let name = labels
+        let name = labels(c)
             .and_then(|m| m.get(LABEL_SERVICE))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
-            .or_else(|| {
-                c.get("Names")
-                    .and_then(Value::as_array)
-                    .and_then(|a| a.first())
-                    .and_then(Value::as_str)
-                    .map(|s| s.trim_start_matches('/').to_owned())
-            })
-            .unwrap_or_default();
-        if name.is_empty() {
-            continue;
-        }
-
-        let state = c.get("State").and_then(Value::as_str).unwrap_or_default();
-        if state.eq_ignore_ascii_case("running") {
-            running.insert(name);
-        } else if state.eq_ignore_ascii_case("restarting") {
-            restarting.insert(name);
-        } else {
-            // `paused`, `exited`, `created`, `dead` all count as stopped (Python never pauses earners).
-            stopped.insert(name);
-        }
+            .unwrap_or_else(|| name_of(c));
+        match c.get("State").and_then(Value::as_str).unwrap_or_default() {
+            "running" => running.insert(name),
+            "restarting" => restarting.insert(name),
+            // `paused`, `exited`, `created`, `dead` all count as stopped.
+            _ => stopped.insert(name),
+        };
     }
-
     restarting.retain(|n| !running.contains(n));
     stopped.retain(|n| !running.contains(n) && !restarting.contains(n));
-
     (
         running.into_iter().collect(),
         restarting.into_iter().collect(),
         stopped.into_iter().collect(),
     )
+}
+
+/// Classify CashPilot-managed containers outside `target_network` into
+/// `(earners_outside, earners_outside_restarting, earners_outside_stopped)`,
+/// matching `lan_fence._outside_containers` + `_set_outside` (#1414: `paused` counts as
+/// stopped; running > restarting > stopped).
+pub fn classify_outside_earners(
+    containers: &[Value],
+    target_network: &str,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let outside: Vec<Value> = containers
+        .iter()
+        .filter(|c| outside_network(c, target_network))
+        .cloned()
+        .collect();
+    split_by_state(&outside)
 }
 
 /// Returns true iff `raw` is a plain `http://` URL pointing to a public (non-private) host,

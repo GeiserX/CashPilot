@@ -9,8 +9,11 @@ publish.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 base64 = "0.22"
 cashpilot-backup = { path = "../../crates/backup" }
+cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
+cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-health = { path = "../../crates/health" }
+cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-server-auth = { path = "../../crates/server-auth" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-worker = { path = "../../crates/store-worker" }
@@ -22,7 +25,7 @@ ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 url = "2"
 

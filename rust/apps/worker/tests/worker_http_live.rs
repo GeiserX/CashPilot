@@ -40,6 +40,37 @@ struct FakeDockerState {
     restarted: Vec<String>,
     stopped: Vec<String>,
     started: Vec<String>,
+    /// Containers removed, by name.
+    removed: Vec<String>,
+    /// Every `/containers/create` call: the body with the requested `name`.
+    created: Vec<Value>,
+    /// `t` of every stop and restart, by container name.
+    stop_timeouts: Vec<(String, String)>,
+    /// Named volumes Docker knows (`GET /volumes/{name}`).
+    volumes: HashMap<String, Value>,
+    /// Every image pull fails, as an unreachable registry makes it.
+    pull_fails: bool,
+}
+
+/// The container a Docker path names: by name, or by full id.
+fn resolve(guard: &FakeDockerState, id: &str) -> Option<String> {
+    if guard.containers.contains_key(id) {
+        return Some(id.to_owned());
+    }
+    guard
+        .containers
+        .iter()
+        .find(|(_, c)| c.get("Id").and_then(Value::as_str) == Some(id))
+        .map(|(k, _)| k.clone())
+}
+
+/// Docker's label filter: every `key=value` and bare `key` must match.
+fn labels_match(c: &Value, filters: &[String]) -> bool {
+    let labels = c.get("Labels").and_then(Value::as_object);
+    filters.iter().all(|f| match f.split_once('=') {
+        Some((k, v)) => labels.and_then(|m| m.get(k)).and_then(Value::as_str) == Some(v),
+        None => labels.is_some_and(|m| m.contains_key(f.as_str())),
+    })
 }
 
 fn make_docker_frame(stream: u8, payload: &[u8]) -> Vec<u8> {
@@ -85,32 +116,23 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    let label_filter: Option<String> = params
+                    let label_filters: Vec<String> = params
                         .get("filters")
                         .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
                         .and_then(|v| {
-                            v.get("label")
-                                .and_then(Value::as_array)
-                                .and_then(|a| a.first())
-                                .and_then(Value::as_str)
-                                .map(ToOwned::to_owned)
-                        });
+                            v.get("label").and_then(Value::as_array).map(|a| {
+                                a.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(ToOwned::to_owned)
+                                    .collect()
+                            })
+                        })
+                        .unwrap_or_default();
                     let mut list = Vec::new();
                     for c in guard.containers.values() {
-                        if let Some(ref lf) = label_filter
-                            && let Some((k, v)) = lf.split_once('=')
-                        {
-                            let matched = c
-                                .get("Labels")
-                                .and_then(Value::as_object)
-                                .and_then(|m| m.get(k))
-                                .and_then(Value::as_str)
-                                == Some(v);
-                            if !matched {
-                                continue;
-                            }
+                        if labels_match(c, &label_filters) {
+                            list.push(c.clone());
                         }
-                        list.push(c.clone());
                     }
                     Json(Value::Array(list)).into_response()
                 },
@@ -131,6 +153,9 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                         .cloned()
                         .unwrap_or_else(|| "unnamed".to_owned());
                     let spec: Value = serde_json::from_slice(&body).unwrap_or_default();
+                    let mut recorded = spec.clone();
+                    recorded["name"] = json!(name);
+                    guard.created.push(recorded);
                     let id = format!("cid-{name}-1234567890ab");
                     let entry = json!({
                         "Id": id,
@@ -156,12 +181,7 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    if let Some(c) = guard.containers.get(&id).or_else(|| {
-                        guard
-                            .containers
-                            .values()
-                            .find(|c| c.get("Id").and_then(Value::as_str) == Some(id.as_str()))
-                    }) {
+                    if let Some(c) = resolve(&guard, &id).and_then(|k| guard.containers.get(&k)) {
                         let running =
                             c.get("State").and_then(Value::as_str) == Some("running");
                         let mut full = c.clone();
@@ -184,16 +204,7 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    let key = if guard.containers.contains_key(&id) {
-                        Some(id.clone())
-                    } else {
-                        guard
-                            .containers
-                            .iter()
-                            .find(|(_, c)| c.get("Id").and_then(Value::as_str) == Some(id.as_str()))
-                            .map(|(k, _)| k.clone())
-                    };
-                    if let Some(k) = key {
+                    if let Some(k) = resolve(&guard, &id) {
                         if let Some(c) = guard.containers.get_mut(&k) {
                             c["State"] = json!("running");
                         }
@@ -211,14 +222,20 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
         .route(
             "/containers/{id}/stop",
             post(
-                |State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>| async move {
+                |State(st): State<Arc<Mutex<FakeDockerState>>>,
+                 Path(id): Path<String>,
+                 Query(params): Query<HashMap<String, String>>| async move {
                     let mut guard = st.lock().unwrap();
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    if let Some(c) = guard.containers.get_mut(&id) {
-                        c["State"] = json!("exited");
-                        guard.stopped.push(id);
+                    if let Some(k) = resolve(&guard, &id) {
+                        if let Some(c) = guard.containers.get_mut(&k) {
+                            c["State"] = json!("exited");
+                        }
+                        let t = params.get("t").cloned().unwrap_or_default();
+                        guard.stop_timeouts.push((k.clone(), t));
+                        guard.stopped.push(k);
                         return StatusCode::NO_CONTENT.into_response();
                     }
                     (
@@ -232,13 +249,17 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
         .route(
             "/containers/{id}/restart",
             post(
-                |State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>| async move {
+                |State(st): State<Arc<Mutex<FakeDockerState>>>,
+                 Path(id): Path<String>,
+                 Query(params): Query<HashMap<String, String>>| async move {
                     let mut guard = st.lock().unwrap();
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    if guard.containers.contains_key(&id) {
-                        guard.restarted.push(id);
+                    if let Some(k) = resolve(&guard, &id) {
+                        let t = params.get("t").cloned().unwrap_or_default();
+                        guard.stop_timeouts.push((k.clone(), t));
+                        guard.restarted.push(k);
                         return StatusCode::NO_CONTENT.into_response();
                     }
                     (
@@ -257,7 +278,9 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    if guard.containers.remove(&id).is_some() {
+                    if let Some(k) = resolve(&guard, &id) {
+                        guard.containers.remove(&k);
+                        guard.removed.push(k);
                         return StatusCode::NO_CONTENT.into_response();
                     }
                     (
@@ -276,7 +299,7 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    if let Some(bytes) = guard.logs.get(&id) {
+                    if let Some(bytes) = resolve(&guard, &id).and_then(|k| guard.logs.get(&k)) {
                         return (StatusCode::OK, bytes.clone()).into_response();
                     }
                     (
@@ -292,8 +315,28 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
             delete(
                 |State(st): State<Arc<Mutex<FakeDockerState>>>, Path(name): Path<String>| async move {
                     let mut guard = st.lock().unwrap();
+                    if guard.volumes.remove(&name).is_none() {
+                        return (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({"message": "no such volume"})),
+                        )
+                            .into_response();
+                    }
                     guard.removed_volumes.push(name);
                     StatusCode::NO_CONTENT.into_response()
+                },
+            )
+            .get(
+                |State(st): State<Arc<Mutex<FakeDockerState>>>, Path(name): Path<String>| async move {
+                    let guard = st.lock().unwrap();
+                    match guard.volumes.get(&name) {
+                        Some(v) => Json(v.clone()).into_response(),
+                        None => (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({"message": "no such volume"})),
+                        )
+                            .into_response(),
+                    }
                 },
             ),
         )
@@ -335,6 +378,13 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                 |State(st): State<Arc<Mutex<FakeDockerState>>>,
                  Query(params): Query<HashMap<String, String>>| async move {
                     let mut guard = st.lock().unwrap();
+                    if guard.pull_fails {
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"message": "pull access denied"})),
+                        )
+                            .into_response();
+                    }
                     let from = params.get("fromImage").cloned().unwrap_or_default();
                     let tag = params.get("tag").cloned();
                     let full = match tag {
@@ -493,9 +543,9 @@ async fn read_routes_match_3x_vectors_against_fake_docker() {
             "Labels": {
                 "cashpilot.managed": "true",
                 "cashpilot.service": "honeygain",
-                "cashpilot.proxied": "true",
-                "cashpilot.proxy-id": "7"
-            }
+                "cashpilot.proxy": "7"
+            },
+            "HostConfig": {"NetworkMode": "container:tunnel7id"}
         }),
     );
     let mut framed_logs = make_docker_frame(1, b"2026-12-20T00:00:01Z INFO started\n");
@@ -509,7 +559,10 @@ async fn read_routes_match_3x_vectors_against_fake_docker() {
         .insert("cashpilot-honeygain-p7".into(), framed_logs);
 
     let docker = spawn_fake_docker(Arc::new(Mutex::new(fake))).await;
-    let state = Arc::new(WorkerState::new(default_auth(), docker));
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    ws.data_dir = tmp.path().to_path_buf();
+    let state = Arc::new(ws);
     let app = build_worker_router_with_state(state);
     let tok = Some("worker-own-key-test");
 
@@ -642,10 +695,24 @@ async fn read_routes_match_3x_vectors_against_fake_docker() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body, json!({"probes": []}));
 
+    // No own container visible: `self_update_info`'s defaults, in its exact shape.
     let (st, body) = send(&app, Method::GET, "/api/update/info", tok, None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["can_update"], false);
-    assert_eq!(body["method"], "manual");
+    assert_eq!(
+        body,
+        json!({
+            "compose_managed": false,
+            "working_dir": "",
+            "project": "",
+            "worker_image": "",
+            "ui_image": "",
+            "updater_running": false,
+            "docker_access": "socket",
+            "proxy_policy_current": null,
+            "proxy_policy_fix": null,
+            "upgrade_lock": false,
+        })
+    );
 }
 
 #[tokio::test]
@@ -699,7 +766,10 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
 
     let docker_state = Arc::new(Mutex::new(fake));
     let docker = spawn_fake_docker(docker_state.clone()).await;
-    let state = Arc::new(WorkerState::new(default_auth(), docker));
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    ws.data_dir = tmp.path().to_path_buf();
+    let state = Arc::new(ws);
     let app = build_worker_router_with_state(state.clone());
     let tok = Some("worker-own-key-test");
 
@@ -750,7 +820,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["floating"], true);
     assert_eq!(body["latest"]["digest"], "sha256:deadbeef");
 
-    // deploy-checked: stale expected_container -> 409 deploy_target_changed
+    // deploy-checked: the checks pass, then the unported deploy refuses with nothing changed.
     let (st, body) = send(
         &app,
         Method::POST,
@@ -759,8 +829,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"wrong-id"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::CONFLICT);
-    assert_eq!(body["detail"]["error"], "deploy_target_changed");
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
 
     // deploy: privileged: true -> 403
     let (st, _) = send(
@@ -786,7 +856,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["detail"][0]["type"], "finite_number");
     assert_eq!(body["detail"][0]["loc"], json!(["body", "settle_seconds"]));
 
-    // deploy: success
+    // deploy: never reported as done, never touches Docker
     let (st, body) = send(
         &app,
         Method::POST,
@@ -795,8 +865,18 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"cid-old-111"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "deployed");
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    {
+        let fake = docker_state.lock().unwrap();
+        assert!(fake.created.is_empty(), "{:?}", fake.created);
+        assert!(fake.removed.is_empty(), "{:?}", fake.removed);
+        // Only image-check's pull above: the deploy pulled nothing.
+        assert_eq!(
+            fake.pulled_images,
+            vec!["honeygain/honeygain:latest".to_owned()]
+        );
+    }
 
     // DELETE instance 2
     let (st, body) = send(
@@ -808,7 +888,14 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "removed");
+    assert_eq!(
+        body,
+        json!({"status": "removed", "container": "cashpilot-honeygain-2"})
+    );
+    assert_eq!(
+        docker_state.lock().unwrap().removed,
+        vec!["cashpilot-honeygain-2".to_owned()]
+    );
 
     // DELETE missing instance -> 404 copy_not_found
     let (st, body) = send(
@@ -821,6 +908,10 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
     assert_eq!(body["detail"]["error"], "copy_not_found");
+    assert_eq!(
+        body["detail"]["message"],
+        "Instance 2 of honeygain not found"
+    );
 
     // wallet-seed without step-up -> 403 step_up_rejected
     let (st, body) = send(
@@ -951,6 +1042,14 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    let removed = docker_state.lock().unwrap().removed.clone();
+    assert_eq!(
+        removed,
+        vec![
+            "cashpilot-honeygain-2".to_owned(),
+            "cashpilot-honeygain".to_owned()
+        ]
+    );
 }
 
 #[tokio::test]
@@ -997,16 +1096,48 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         }),
     );
 
-    let docker = spawn_fake_docker(Arc::new(Mutex::new(fake))).await;
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        json!({
+            "Id": "cid-honeygain",
+            "Names": ["/cashpilot-honeygain"],
+            "Image": "honeygain:latest",
+            "State": "running",
+            "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"},
+            "HostConfig": {"NetworkMode": "bridge"},
+            "NetworkSettings": {"Networks": {"bridge": {}}}
+        }),
+    );
+
+    let docker_state = Arc::new(Mutex::new(fake));
+    let docker = spawn_fake_docker(docker_state.clone()).await;
     let tmp = tempfile::tempdir().unwrap();
     let mut ws = WorkerState::new(default_auth(), docker);
     ws.secure_vm_of = Some("host-box".to_owned());
     ws.secure_vm_ask_dir = tmp.path().to_path_buf();
+    ws.data_dir = tmp.path().to_path_buf();
+    // Legacy mode: `lan_fence.refresh_outside` counts the earners on the default bridge.
+    ws.isolation.lock().unwrap().mode = Some("legacy".to_owned());
     let state = Arc::new(ws);
     let app = build_worker_router_with_state(state.clone());
     let tok = Some("worker-own-key-test");
 
-    // POST /api/isolation with lenient_json (NaN in extra field is valid Python JSON!)
+    // A removal recounts the earners outside the fence (`lan_fence.refresh_outside`).
+    let (st, _) = send(&app, Method::DELETE, "/api/containers/honeygain", tok, None).await;
+    assert_eq!(st, StatusCode::OK);
+    {
+        let iso = state.isolation.lock().unwrap();
+        assert_eq!(iso.earners_outside, vec!["earnapp".to_owned()]);
+        // Item 10 (#1414): restarting earner reported separately from stopped; paused counts as stopped
+        assert_eq!(iso.earners_outside_restarting, vec!["pawns".to_owned()]);
+        assert_eq!(
+            iso.earners_outside_stopped,
+            vec!["traffmonetizer".to_owned()]
+        );
+    }
+
+    // POST /api/isolation with lenient_json (NaN in extra field is valid Python JSON!): the
+    // fence cannot be written here, so it is never reported as applied.
     let (st, body) = send(
         &app,
         Method::POST,
@@ -1015,13 +1146,11 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         Some(r#"{"enable": true, "ignored": NaN}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["mode"], "on");
-    assert_eq!(body["network"], "cashpilot-isolated");
-    assert_eq!(body["earners_outside"], json!(["earnapp"]));
-    // Item 10 (#1414): restarting earner reported separately from stopped; paused counts as stopped
-    assert_eq!(body["earners_outside_restarting"], json!(["pawns"]));
-    assert_eq!(body["earners_outside_stopped"], json!(["traffmonetizer"]));
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(
+        body["detail"],
+        "The LAN fence could not be applied on this host: this worker cannot write the fence's firewall table yet"
+    );
 
     // POST /api/isolation with enable: false -> 400
     let (st, _) = send(
@@ -1037,7 +1166,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     // POST /api/isolation-check & /api/layers/gvisor-check
     let (st, body) = send(&app, Method::POST, "/api/isolation-check", tok, None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["mode"], "on");
+    assert_eq!(body["mode"], "legacy");
 
     let (st, body) = send(&app, Method::POST, "/api/layers/gvisor-check", tok, None).await;
     assert_eq!(st, StatusCode::OK);
@@ -1054,42 +1183,34 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     assert_eq!(st, StatusCode::CONFLICT);
     assert_eq!(body["detail"]["error"], "self_update_unavailable");
 
-    // Proxied lifecycle: deploy -> stop -> start-checked -> restart -> delete
-    let (st, body) = send(
-        &app,
-        Method::POST,
-        "/api/proxied/honeygain/7/deploy",
-        tok,
-        Some(r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "deployed");
+    // Proxied lifecycle: every mutating route checks its request, then refuses with nothing
+    // done, because proxy_tunnel is not ported.
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            "/api/proxied/honeygain/7/deploy",
+            Some(
+                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#,
+            ),
+        ),
+        (Method::POST, "/api/proxied/honeygain/7/stop", None),
+        (
+            Method::POST,
+            "/api/proxied/honeygain/7/restart",
+            Some(r#"{"report_stopped":true}"#),
+        ),
+        (Method::POST, "/api/proxied/honeygain/7/start", None),
+        (Method::DELETE, "/api/proxied/honeygain/7", None),
+    ] {
+        let (st, body) = send(&app, method, uri, tok, body).await;
+        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{uri}: {body}");
+        assert_eq!(
+            body["detail"]["error"], "not_implemented_in_rust_yet",
+            "{uri}"
+        );
+    }
 
-    let (st, body) = send(
-        &app,
-        Method::POST,
-        "/api/proxied/honeygain/7/stop",
-        tok,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "stopped");
-
-    // Restart while stopped with report_stopped=true -> 409 proxied_copy_stopped
-    let (st, body) = send(
-        &app,
-        Method::POST,
-        "/api/proxied/honeygain/7/restart",
-        tok,
-        Some(r#"{"report_stopped":true}"#),
-    )
-    .await;
-    assert_eq!(st, StatusCode::CONFLICT);
-    assert_eq!(body["detail"]["error"], "proxied_copy_stopped");
-
-    // start-checked with bad group_approval -> 409 invalid_proxy_start_approval
+    // start-checked with bad group_approval -> 409 invalid_proxy_start_approval, 3.x text
     let (st, body) = send(
         &app,
         Method::POST,
@@ -1100,8 +1221,12 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     .await;
     assert_eq!(st, StatusCode::CONFLICT);
     assert_eq!(body["detail"]["error"], "invalid_proxy_start_approval");
+    assert_eq!(
+        body["detail"]["message"],
+        "This approval does not match the requested copies. Click Start again to review them."
+    );
 
-    // start-checked with valid HMAC group_approval -> 200 started
+    // start-checked with a valid HMAC group_approval passes the check, then refuses.
     let mut targets = BTreeMap::new();
     targets.insert("earner".to_owned(), "cid-1".to_owned());
     let mac = step_up::sign_proxy_start(&state.proxy_start_key, "honeygain", 7, &targets);
@@ -1115,37 +1240,14 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         )),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "started");
-
-    // start (legacy URL) -> 200 started
-    let (st, body) = send(
-        &app,
-        Method::POST,
-        "/api/proxied/honeygain/7/start",
-        tok,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "started");
-
-    // restart while running -> 200 restarted
-    let (st, body) = send(
-        &app,
-        Method::POST,
-        "/api/proxied/honeygain/7/restart",
-        tok,
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "restarted");
-
-    // DELETE proxied
-    let (st, body) = send(&app, Method::DELETE, "/api/proxied/honeygain/7", tok, None).await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["status"], "removed");
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    {
+        let fake = docker_state.lock().unwrap();
+        assert!(fake.created.is_empty());
+        assert!(fake.started.is_empty());
+        assert!(fake.networks.is_empty(), "no fence network is made");
+    }
 
     // POST /api/proxy-test with lenient_json NaN -> 422 finite_number
     let (st, body) = send(
@@ -1158,4 +1260,798 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["detail"][0]["type"], "finite_number");
+}
+
+// ---------------------------------------------------------------------------
+// The guards 3.x runs around every Docker call, proved by what the fake engine records.
+// ---------------------------------------------------------------------------
+
+fn managed(slug: &str, name: &str, id: &str, extra_labels: Value, host_config: Value) -> Value {
+    let mut labels = json!({
+        "cashpilot.managed": "true",
+        "cashpilot.service": slug,
+    });
+    if let (Some(base), Some(extra)) = (labels.as_object_mut(), extra_labels.as_object()) {
+        for (k, v) in extra {
+            base.insert(k.clone(), v.clone());
+        }
+    }
+    json!({
+        "Id": id,
+        "Names": [format!("/{name}")],
+        "Image": format!("{slug}:latest"),
+        "ImageID": "sha256:img",
+        "State": "running",
+        "Labels": labels,
+        "HostConfig": host_config,
+        "NetworkSettings": {"Networks": {"bridge": {}}},
+        "Mounts": []
+    })
+}
+
+struct Harness {
+    app: Router,
+    state: Arc<WorkerState>,
+    fake: Arc<Mutex<FakeDockerState>>,
+    _tmp: tempfile::TempDir,
+}
+
+async fn harness(fake: FakeDockerState, tune: impl FnOnce(&mut WorkerState)) -> Harness {
+    let fake = Arc::new(Mutex::new(fake));
+    let docker = spawn_fake_docker(fake.clone()).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    ws.data_dir = tmp.path().to_path_buf();
+    tune(&mut ws);
+    let state = Arc::new(ws);
+    Harness {
+        app: build_worker_router_with_state(state.clone()),
+        state,
+        fake,
+        _tmp: tmp,
+    }
+}
+
+const TOK: Option<&str> = Some("worker-own-key-test");
+
+fn assert_docker_untouched(fake: &Arc<Mutex<FakeDockerState>>) {
+    let f = fake.lock().unwrap();
+    assert!(f.started.is_empty(), "started {:?}", f.started);
+    assert!(f.stopped.is_empty(), "stopped {:?}", f.stopped);
+    assert!(f.restarted.is_empty(), "restarted {:?}", f.restarted);
+    assert!(f.removed.is_empty(), "removed {:?}", f.removed);
+    assert!(f.created.is_empty(), "created {:?}", f.created);
+    assert!(
+        f.removed_volumes.is_empty(),
+        "removed volumes {:?}",
+        f.removed_volumes
+    );
+    assert!(f.pulled_images.is_empty(), "pulled {:?}", f.pulled_images);
+}
+
+/// B2: `_find_container` accepts only a managed, unproxied copy of the slug, so the worker,
+/// the UI, the socket proxy and an unlabelled `cashpilot-*` container are never acted on.
+#[tokio::test]
+async fn platform_and_unlabelled_containers_are_never_acted_on() {
+    let mut fake = FakeDockerState::default();
+    for (name, labels) in [
+        (
+            "cashpilot-worker",
+            json!({"com.docker.compose.service": "cashpilot-worker"}),
+        ),
+        (
+            "cashpilot-ui",
+            json!({"com.docker.compose.service": "cashpilot-ui"}),
+        ),
+        (
+            "cashpilot-socket-proxy",
+            json!({"com.docker.compose.service": "cashpilot-socket-proxy"}),
+        ),
+        // Carries the service label but not cashpilot.managed: not CashPilot's.
+        (
+            "cashpilot-lookalike",
+            json!({"cashpilot.service": "lookalike"}),
+        ),
+    ] {
+        fake.containers.insert(
+            name.into(),
+            json!({
+                "Id": format!("id-{name}"),
+                "Names": [format!("/{name}")],
+                "Image": "x:1",
+                "State": "running",
+                "Labels": labels,
+                "HostConfig": {"NetworkMode": "bridge"},
+                "Mounts": [{"Type": "volume", "Name": format!("{name}-data"), "Destination": "/data"}]
+            }),
+        );
+        fake.logs
+            .insert(name.into(), make_docker_frame(1, b"secret line\n"));
+        fake.volumes.insert(
+            format!("{name}-data"),
+            json!({"Name": format!("{name}-data")}),
+        );
+    }
+    let h = harness(fake, |_| {}).await;
+    for slug in ["worker", "ui", "socket-proxy", "lookalike"] {
+        let not_found = format!("Container for {slug} not found");
+        for action in ["start", "stop", "restart"] {
+            let (st, body) = send(
+                &h.app,
+                Method::POST,
+                &format!("/api/containers/{slug}/{action}"),
+                TOK,
+                None,
+            )
+            .await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{action} {slug}: {body}");
+            assert_eq!(body["detail"], not_found.as_str());
+        }
+        let (st, body) = send(
+            &h.app,
+            Method::DELETE,
+            &format!("/api/containers/{slug}?delete_volumes=true"),
+            TOK,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "delete {slug}: {body}");
+        let (st, body) = send(
+            &h.app,
+            Method::GET,
+            &format!("/api/containers/{slug}/logs"),
+            TOK,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "logs {slug}: {body}");
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            &format!("/api/containers/{slug}/deploy"),
+            TOK,
+            Some(r#"{"image":"alpine:3"}"#),
+        )
+        .await;
+        assert_ne!(st, StatusCode::OK, "deploy {slug}: {body}");
+    }
+    assert_docker_untouched(&h.fake);
+    assert_eq!(h.fake.lock().unwrap().containers.len(), 4);
+}
+
+/// B2: Start and Restart refuse on a CASHPILOT_PROXIED_ONLY worker (`_require_route`), and
+/// Stop and Restart use the catalog's stop timeout (Storj: 300 s), not a fixed 10 s.
+#[tokio::test]
+async fn proxied_only_refuses_start_and_stop_uses_catalog_timeout() {
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "cashpilot-storj".into(),
+        managed(
+            "storj",
+            "cashpilot-storj",
+            "id-storj",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "id-hg",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h = harness(fake, |ws| ws.proxied_only = true).await;
+    for action in ["start", "restart"] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            &format!("/api/containers/honeygain/{action}"),
+            TOK,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{action}: {body}");
+        assert_eq!(body["detail"]["error"], "proxied_only");
+        assert_eq!(
+            body["detail"]["message"],
+            "This worker runs services only through a proxy (CASHPILOT_PROXIED_ONLY is set on it), so honeygain was not started from its own IP. Deploy it with a route through one of your proxies."
+        );
+    }
+    assert_docker_untouched(&h.fake);
+
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/storj/stop",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let f = h.fake.lock().unwrap();
+    assert_eq!(
+        f.stop_timeouts,
+        vec![("cashpilot-storj".to_owned(), "300".to_owned())]
+    );
+}
+
+/// B3: a delete with its data refuses the catalog's critical volumes unless the owner's
+/// approval names exactly the reviewed set, and `only_if_restore_unfinished` removes nothing
+/// when no restore is unfinished.
+#[tokio::test]
+async fn delete_keeps_critical_volumes_and_unfinished_restore_rules() {
+    let mut fake = FakeDockerState::default();
+    let mut myst = managed(
+        "mysterium",
+        "cashpilot-mysterium",
+        "id-myst",
+        json!({}),
+        json!({"NetworkMode": "bridge"}),
+    );
+    myst["Mounts"] = json!([{
+        "Type": "volume",
+        "Name": "mysterium-data",
+        "Destination": "/var/lib/mysterium-node/"
+    }]);
+    fake.containers.insert("cashpilot-mysterium".into(), myst);
+    fake.volumes.insert(
+        "mysterium-data".into(),
+        json!({"Name": "mysterium-data", "CreatedAt": "2024-01-02T03:04:05Z"}),
+    );
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "id-hg",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h = harness(fake, |_| {}).await;
+
+    let (st, body) = send(
+        &h.app,
+        Method::DELETE,
+        "/api/containers/mysterium?delete_volumes=true",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"]["error"], "critical_volume");
+    assert_eq!(
+        body["detail"]["message"],
+        "Refusing to delete critical volume(s) for mysterium: /var/lib/mysterium-node"
+    );
+    assert_eq!(body["detail"]["blocked"][0]["volume"], "mysterium-data");
+    assert_eq!(
+        body["detail"]["critical_set"],
+        "mysterium-data@2024-01-02T03:04:05Z"
+    );
+    assert_eq!(
+        body["detail"]["hint"],
+        "Nothing was removed. Back up the listed volumes first. To proceed anyway, repeat the request with allow_delete_critical=true."
+    );
+
+    let (st, body) = send(
+        &h.app,
+        Method::DELETE,
+        "/api/containers/honeygain?only_if_restore_unfinished=true",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"]["error"], "restore_cleared");
+    assert_docker_untouched(&h.fake);
+
+    // An approval for another set: the data changed since the review, nothing goes.
+    let stale = step_up::sign(
+        "worker-own-key-test",
+        ACTION_DELETE_CRITICAL,
+        &step_up::delete_target("mysterium", &h.state.client_id, Some("mysterium-data@old")),
+        300,
+        None,
+        "nonce-stale",
+    )
+    .unwrap();
+    let resp = h
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/containers/mysterium?delete_volumes=true&allow_delete_critical=true&critical_set=mysterium-data@old")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(step_up::APPROVAL_HEADER, stale)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    assert_docker_untouched(&h.fake);
+
+    // The approval names the reviewed set: the node is stopped, removed, its volume deleted.
+    let set = "mysterium-data@2024-01-02T03:04:05Z";
+    let ok = step_up::sign(
+        "worker-own-key-test",
+        ACTION_DELETE_CRITICAL,
+        &step_up::delete_target("mysterium", &h.state.client_id, Some(set)),
+        300,
+        None,
+        "nonce-ok",
+    )
+    .unwrap();
+    let resp = h
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri(format!(
+                    "/api/containers/mysterium?delete_volumes=true&allow_delete_critical=true&critical_set={set}"
+                ))
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(step_up::APPROVAL_HEADER, ok)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let f = h.fake.lock().unwrap();
+    assert_eq!(f.stopped, vec!["cashpilot-mysterium".to_owned()]);
+    assert_eq!(f.removed, vec!["cashpilot-mysterium".to_owned()]);
+    assert_eq!(f.removed_volumes, vec!["mysterium-data".to_owned()]);
+}
+
+/// B4: the LAN fence is never reported applied when no rule was written, and no network is
+/// made for it.
+#[tokio::test]
+async fn isolation_never_reports_an_unwritten_fence() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/isolation",
+        TOK,
+        Some(r#"{"enable":true}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    let iso = h.state.isolation.lock().unwrap();
+    assert_eq!(iso.fence["state"], "failed");
+    assert_ne!(iso.mode.as_deref(), Some("on"));
+    assert!(h.fake.lock().unwrap().networks.is_empty());
+}
+
+/// B5: a box upgraded from 3.x is read with 3.x's labels (`cashpilot.proxy`, the shared
+/// `cashpilot-tunnel-p<id>`), and the proxied routes refuse before touching anything.
+#[tokio::test]
+async fn proxied_copies_use_3x_labels_and_fail_closed() {
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "id-hg",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    fake.containers.insert(
+        "cashpilot-honeygain-p3".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain-p3",
+            "id-hg-p3",
+            json!({"cashpilot.proxy": "3"}),
+            json!({"NetworkMode": "container:id-tunnel-p3"}),
+        ),
+    );
+    fake.containers.insert(
+        "cashpilot-tunnel-p3".into(),
+        managed(
+            "tunnel",
+            "cashpilot-tunnel-p3",
+            "id-tunnel-p3",
+            json!({"cashpilot.proxy": "3", "cashpilot.role": "tunnel"}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h = harness(fake, |_| {}).await;
+
+    let (st, body) = send(&h.app, Method::GET, "/api/containers", TOK, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let names: Vec<&str> = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["cashpilot-honeygain"]);
+
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            "/api/proxied/honeygain/3/deploy",
+            Some(
+                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#,
+            ),
+        ),
+        (Method::POST, "/api/proxied/honeygain/3/stop", None),
+        (Method::POST, "/api/proxied/honeygain/3/start", None),
+        (Method::POST, "/api/proxied/honeygain/3/restart", None),
+        (Method::DELETE, "/api/proxied/honeygain/3", None),
+        // The service removal would leave its proxied copy running: refused whole.
+        (Method::DELETE, "/api/containers/honeygain", None),
+    ] {
+        let (st, resp) = send(&h.app, method, uri, TOK, body).await;
+        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{uri}: {resp}");
+    }
+    assert_docker_untouched(&h.fake);
+    assert_eq!(h.fake.lock().unwrap().containers.len(), 3);
+
+    // Proxied logs read the earner by its 3.x labels.
+    h.fake.lock().unwrap().logs.insert(
+        "cashpilot-honeygain-p3".into(),
+        make_docker_frame(1, b"copy line\n"),
+    );
+    let (st, body) = send(
+        &h.app,
+        Method::GET,
+        "/api/proxied/honeygain/3/logs",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["logs"], "copy line\n");
+    let (st, body) = send(
+        &h.app,
+        Method::GET,
+        "/api/proxied/honeygain/4/logs",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert_eq!(
+        body["detail"],
+        "No proxied copy of honeygain through proxy 4 on this worker"
+    );
+}
+
+/// B6: `/api/update/info` answers 3.x's shape, read from the worker's own container, never
+/// from another compose project's `worker` service.
+#[tokio::test]
+async fn update_info_reads_the_workers_own_container() {
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "otherapp-worker-1".into(),
+        json!({
+            "Id": "id-other",
+            "Names": ["/otherapp-worker-1"],
+            "State": "running",
+            "Labels": {
+                "com.docker.compose.service": "worker",
+                "com.docker.compose.project": "otherapp",
+                "com.docker.compose.project.working_dir": "/srv/otherapp"
+            }
+        }),
+    );
+    fake.containers.insert(
+        "cashpilot-worker".into(),
+        json!({
+            "Id": "id-self",
+            "Names": ["/cashpilot-worker"],
+            "State": "running",
+            "Labels": {},
+            "Config": {
+                "Image": "drumsergio/cashpilot-worker:3.4.0",
+                "Labels": {
+                    "com.docker.compose.project": "cashpilot",
+                    "com.docker.compose.project.working_dir": "/opt/cashpilot",
+                    "com.docker.compose.service": "cashpilot-worker"
+                }
+            }
+        }),
+    );
+    fake.containers.insert(
+        "cashpilot-ui".into(),
+        json!({
+            "Id": "id-ui",
+            "Names": ["/cashpilot-ui"],
+            "State": "running",
+            "Labels": {},
+            "Config": {"Image": "drumsergio/cashpilot:3.4.0", "Labels": {}}
+        }),
+    );
+    let h = harness(fake, |_| {}).await;
+    let (st, body) = send(&h.app, Method::GET, "/api/update/info", TOK, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({
+            "compose_managed": true,
+            "working_dir": "/opt/cashpilot",
+            "project": "cashpilot",
+            "worker_image": "drumsergio/cashpilot-worker:3.4.0",
+            "ui_image": "drumsergio/cashpilot:3.4.0",
+            "updater_running": false,
+            "docker_access": "socket",
+            "proxy_policy_current": null,
+            "proxy_policy_fix": null,
+            "upgrade_lock": false,
+        })
+    );
+}
+
+/// B7: a log window larger than a buffered answer may be is read as a stream: the matching
+/// lines come back, `\r` kept as 3.x keeps it, and Docker is not marked unreachable.
+#[tokio::test]
+async fn log_grep_streams_a_large_window() {
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "cashpilot-mysterium".into(),
+        managed(
+            "mysterium",
+            "cashpilot-mysterium",
+            "id-myst",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let mut logs = Vec::new();
+    for i in 0..6000 {
+        let line = if i % 1000 == 7 {
+            format!(
+                "2026-12-20T00:00:{:02}Z session {i} established\r\n",
+                i % 60
+            )
+        } else {
+            format!(
+                "2026-12-20T00:00:{:02}Z noise {i} {}\n",
+                i % 60,
+                "x".repeat(40)
+            )
+        };
+        logs.extend(make_docker_frame(1, line.as_bytes()));
+    }
+    assert!(logs.len() > 256 * 1024);
+    fake.logs.insert("cashpilot-mysterium".into(), logs);
+    let fake = Arc::new(Mutex::new(fake));
+    let docker = spawn_fake_docker(fake.clone())
+        .await
+        .with_max_response_bytes(64 * 1024);
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    ws.data_dir = tmp.path().to_path_buf();
+    let state = Arc::new(ws);
+    let app = build_worker_router_with_state(state.clone());
+
+    let (st, body) = send(
+        &app,
+        Method::GET,
+        "/api/containers/mysterium/logs?match=session&since_hours=24&lines=2",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["filtered"], true);
+    assert_eq!(
+        body["logs"],
+        "2026-12-20T00:00:47Z session 4007 established\r\n2026-12-20T00:00:27Z session 5007 established\r"
+    );
+    assert!(
+        state
+            .health
+            .lock()
+            .unwrap()
+            .docker_unreachable_since
+            .is_none(),
+        "a large log window must not read as a Docker outage"
+    );
+}
+
+/// B1: `_validate_deploy_spec` refuses before Docker is touched, and a deploy that passes the
+/// checks is not reported as done (the old container stays, nothing is pulled or created).
+#[tokio::test]
+async fn deploy_spec_checks_refuse_and_nothing_is_replaced() {
+    let mut fake = FakeDockerState {
+        runtimes: vec!["runc".into()],
+        pull_fails: true,
+        ..Default::default()
+    };
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "id-hg",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h = harness(fake, |_| {}).await;
+    let cases: [(&str, StatusCode, &str); 9] = [
+        (
+            r#"{"image":"honeygain/honeygain:latest","cap_add":["SYS_ADMIN","net_admin"]}"#,
+            StatusCode::FORBIDDEN,
+            "Blocked capabilities: NET_ADMIN, SYS_ADMIN",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","network_mode":"host"}"#,
+            StatusCode::FORBIDDEN,
+            "Network mode 'host' is not allowed for 'honeygain'",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","network_mode":"container:cashpilot-worker"}"#,
+            StatusCode::FORBIDDEN,
+            "Network mode 'container:cashpilot-worker' is not allowed",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","runtime":"kata"}"#,
+            StatusCode::BAD_REQUEST,
+            "This host's Docker daemon does not provide a 'kata' runtime. Available: ['runc'].",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","env":{"NVIDIA_VISIBLE_DEVICES":"all","nvidia_x":"1"}}"#,
+            StatusCode::FORBIDDEN,
+            "CashPilotClub sets the NVIDIA_ variables itself; refused: NVIDIA_VISIBLE_DEVICES, nvidia_x",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","volumes":{"/root/.ssh":{"bind":"/keys"}}}"#,
+            StatusCode::FORBIDDEN,
+            "Volume mount '/root/.ssh' is blocked",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","volumes":{"cashpilot-docker-api":{"bind":"/run/d"}}}"#,
+            StatusCode::FORBIDDEN,
+            "Volume 'cashpilot-docker-api' is the worker's Docker socket",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","instance":"11"}"#,
+            StatusCode::BAD_REQUEST,
+            "instance must be between 1 and 10",
+        ),
+        (
+            r#"{"image":"alpine:3"}"#,
+            StatusCode::FORBIDDEN,
+            "'mysterium' runs only the image this worker's catalog pins",
+        ),
+    ];
+    for (i, (spec, status, text)) in cases.iter().enumerate() {
+        let slug = if i == 8 { "mysterium" } else { "honeygain" };
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            &format!("/api/containers/{slug}/deploy-checked"),
+            TOK,
+            Some(spec),
+        )
+        .await;
+        assert_eq!(st, *status, "{spec}: {body}");
+        assert_eq!(body["detail"], *text, "{spec}");
+    }
+    // Passes the checks; the pull would fail. Whatever happens, the old container stays.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/deploy-checked",
+        TOK,
+        Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"id-hg"}"#),
+    )
+    .await;
+    assert_ne!(st, StatusCode::OK, "{body}");
+    assert_docker_untouched(&h.fake);
+    assert!(
+        h.fake
+            .lock()
+            .unwrap()
+            .containers
+            .contains_key("cashpilot-honeygain")
+    );
+}
+
+/// The texts 3.x answers with, byte for byte.
+#[tokio::test]
+async fn error_texts_match_3x() {
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "id-hg",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h = harness(fake, |_| {}).await;
+
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/start?instance=11",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(body["detail"], "instance must be between 1 and 10");
+
+    // A step-up signed with another key: 3.x's text, then "Nothing was removed."
+    let forged = step_up::sign(
+        "another-key",
+        ACTION_DELETE_CRITICAL,
+        &step_up::delete_target("honeygain", &h.state.client_id, None),
+        300,
+        None,
+        "nonce-forged",
+    )
+    .unwrap();
+    let resp = h
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/containers/honeygain?delete_volumes=true&allow_delete_critical=true")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(step_up::APPROVAL_HEADER, forged)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!(
+        body["detail"]["message"],
+        "The password confirmation was not signed by this worker's UI. Nothing was removed."
+    );
+
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/3/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","runtime_choice":"gvisor"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["detail"],
+        "A copy routed through a proxy runs under Docker's default runtime. Choosing gVisor for it is not supported yet; deploy it without a runtime choice."
+    );
+
+    // Docker down: the deploy-target lookup says so in 3.x's words, and the container list is
+    // an empty list (3.x `get_status_light`), never a 503.
+    h.fake.lock().unwrap().down = true;
+    let (st, body) = send(
+        &h.app,
+        Method::GET,
+        "/api/containers/honeygain/deploy-checked",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        body["detail"],
+        "Could not look up the deploy container in Docker."
+    );
+    let (st, body) = send(&h.app, Method::GET, "/api/containers", TOK, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(body, json!([]));
 }

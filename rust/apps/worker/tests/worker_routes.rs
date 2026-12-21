@@ -209,7 +209,8 @@ async fn all_45_worker_routes_from_compat_enforce_auth_and_are_wired_live() {
             );
         }
 
-        // Authenticated with own key: NO route returns 501 Not Implemented anymore.
+        // Authenticated with own key: every route is wired. Only the routes whose 3.x work is
+        // not ported yet (rust/PLAN.md, CARRIED) answer 501, and then with the refusal envelope.
         if !(method == Method::GET && path == "/api/health") {
             let auth_resp = app
                 .clone()
@@ -223,16 +224,27 @@ async fn all_45_worker_routes_from_compat_enforce_auth_and_are_wired_live() {
                 )
                 .await
                 .unwrap();
+            let status = auth_resp.status();
             assert_ne!(
-                auth_resp.status(),
-                StatusCode::NOT_IMPLEMENTED,
-                "wired worker route {method} {path} must not return 501"
-            );
-            assert_ne!(
-                auth_resp.status(),
+                status,
                 StatusCode::METHOD_NOT_ALLOWED,
                 "wired worker route {method} {path} must be registered for its method"
             );
+            if status == StatusCode::NOT_IMPLEMENTED {
+                let fails_closed = path.starts_with("/api/proxied/")
+                    && !(method == Method::GET
+                        && (path.ends_with("/deploy") || path.ends_with("/logs")));
+                assert!(
+                    fails_closed,
+                    "only the unported proxied copy routes refuse here, not {method} {path}"
+                );
+                let body = to_bytes(auth_resp.into_body(), 16 * 1024).await.unwrap();
+                let json: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(
+                    json["detail"]["error"], "not_implemented_in_rust_yet",
+                    "{method} {path}"
+                );
+            }
         }
     }
 }

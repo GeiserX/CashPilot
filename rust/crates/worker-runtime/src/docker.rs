@@ -502,6 +502,19 @@ impl DockerClient {
         Ok(())
     }
 
+    /// Remove a container with its anonymous volumes (`DELETE /containers/{id}?force=1&v=1`),
+    /// as docker-py's `remove(force=True, v=True)`.
+    pub async fn remove_container_and_anonymous_volumes(
+        &self,
+        id_or_name: &str,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}?force=1&v=1");
+        let resp = self.request(Method::DELETE, &path, None).await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
     pub async fn create_container(&self, name: &str, body: &Value) -> Result<String, DockerError> {
         let encoded: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("name", name)
@@ -719,6 +732,27 @@ impl DockerClient {
         Ok(())
     }
 
+    /// Remove a volume even while a stopped container still names it
+    /// (`DELETE /volumes/{name}?force=1`), as docker-py's `Volume.remove(force=True)`.
+    /// Unlike [`Self::remove_volume`], a missing volume is [`DockerError::NotFound`].
+    pub async fn remove_volume_forced(&self, name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(name);
+        let path = format!("/volumes/{seg}?force=1");
+        let resp = self.request(Method::DELETE, &path, None).await?;
+        Self::check_status(resp, name)?;
+        Ok(())
+    }
+
+    /// Remove a volume, as docker-py's `Volume.remove()`: a missing volume is
+    /// [`DockerError::NotFound`].
+    pub async fn remove_volume_strict(&self, name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(name);
+        let path = format!("/volumes/{seg}");
+        let resp = self.request(Method::DELETE, &path, None).await?;
+        Self::check_status(resp, name)?;
+        Ok(())
+    }
+
     pub async fn list_networks(&self) -> Result<Vec<Value>, DockerError> {
         let resp = Self::check_status(
             self.request(Method::GET, "/networks", None).await?,
@@ -892,6 +926,135 @@ impl DockerClient {
         Ok(demux_docker_stream(&resp.body))
     }
 
+    /// Open a request and return its status and unread body, for answers too large to buffer.
+    async fn open_stream(
+        &self,
+        method: Method,
+        path_and_query: &str,
+    ) -> Result<(u16, hyper::body::Incoming), DockerError> {
+        let uri: Uri = path_and_query
+            .parse()
+            .map_err(|e: http::uri::InvalidUri| DockerError::Protocol(e.to_string()))?;
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(HOST, HeaderValue::from_static("docker"))
+            .body(Full::new(Bytes::new()))
+            .map_err(|e| DockerError::Protocol(e.to_string()))?;
+        let res = match &self.endpoint {
+            #[cfg(unix)]
+            DockerEndpoint::Unix(path) => {
+                let stream = tokio::net::UnixStream::connect(path)
+                    .await
+                    .map_err(|e| DockerError::Connect(e.to_string()))?;
+                let (mut sender, conn) = http1::handshake(TokioIo::new(stream))
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?
+            }
+            #[cfg(not(unix))]
+            DockerEndpoint::Unix(_) => {
+                return Err(DockerError::InvalidEndpoint(
+                    "unix sockets are not supported on this platform".into(),
+                ));
+            }
+            DockerEndpoint::Tcp { host, port } => {
+                let stream = TcpStream::connect(format!("{host}:{port}"))
+                    .await
+                    .map_err(|e| DockerError::Connect(e.to_string()))?;
+                let (mut sender, conn) = http1::handshake(TokioIo::new(stream))
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|e| DockerError::Protocol(e.to_string()))?
+            }
+        };
+        Ok((res.status().as_u16(), res.into_body()))
+    }
+
+    /// Read a container's log window as a stream and hand each line to `on_line`, as 3.x
+    /// `orchestrator.grep_container_logs` reads it (`logs(stream=True, follow=False, since=...)`):
+    /// lines split on `\n` only, a record with no newline kept to its last
+    /// [`MAX_PENDING_LOG_BYTES`], so the window never sits in memory at once. Each read waits
+    /// at most the client's timeout, as docker-py's socket timeout does.
+    pub async fn container_log_lines<F>(
+        &self,
+        id_or_name: &str,
+        since: Option<i64>,
+        timestamps: bool,
+        mut on_line: F,
+    ) -> Result<(), DockerError>
+    where
+        F: FnMut(&str),
+    {
+        let seg = encode_path_segment(id_or_name);
+        let query = {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            ser.append_pair("stdout", "1");
+            ser.append_pair("stderr", "1");
+            if timestamps {
+                ser.append_pair("timestamps", "1");
+            }
+            if let Some(ts) = since {
+                ser.append_pair("since", &ts.to_string());
+            }
+            ser.finish()
+        };
+        let path = format!("/containers/{seg}/logs?{query}");
+        let (status, mut body) = timeout(self.timeout, self.open_stream(Method::GET, &path))
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        if !(200..=299).contains(&status) {
+            let bytes = timeout(
+                self.timeout,
+                Self::read_limited_body(body, self.max_response_bytes),
+            )
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+            Self::check_status(
+                DockerResponse {
+                    status,
+                    body: bytes,
+                },
+                id_or_name,
+            )?;
+            return Ok(());
+        }
+        let mut demux = StreamDemux::default();
+        let mut pending: Vec<u8> = Vec::new();
+        let mut payload: Vec<u8> = Vec::new();
+        loop {
+            let frame = timeout(self.timeout, body.frame())
+                .await
+                .map_err(|_| DockerError::Timeout)?;
+            let Some(frame) = frame else {
+                break;
+            };
+            let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
+            if let Ok(data) = frame.into_data() {
+                demux.push(&data, &mut payload);
+                drain_log_lines(&mut pending, &mut payload, &mut on_line);
+            }
+        }
+        demux.finish(&mut payload);
+        drain_log_lines(&mut pending, &mut payload, &mut on_line);
+        if !pending.is_empty() {
+            on_line(&String::from_utf8_lossy(&pending));
+        }
+        Ok(())
+    }
+
     /// Inspect an image by ref or ID (`GET /images/{ref}/json`).
     pub async fn inspect_image(&self, image_ref: &str) -> Result<Value, DockerError> {
         let seg = encode_path_segment(image_ref);
@@ -1009,35 +1172,18 @@ fn split_image_ref(image_ref: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// Demultiplex Docker's multiplexed stdout/stderr stream (8-byte header per frame:
-/// `[stream_type (1=stdout, 2=stderr), 0, 0, 0, be_u32_len]`).
-/// If the payload does not match valid framing, returns lossy UTF-8 of the raw bytes.
-pub fn demux_docker_stream(raw: &[u8]) -> String {
-    if raw.is_empty() {
-        return String::new();
+/// Move `payload` onto `pending` and hand every complete `\n`-ended line to `on_line`; keep
+/// the unterminated rest to its last [`MAX_PENDING_LOG_BYTES`].
+fn drain_log_lines<F: FnMut(&str)>(pending: &mut Vec<u8>, payload: &mut Vec<u8>, on_line: &mut F) {
+    pending.append(payload);
+    let mut start = 0;
+    while let Some(nl) = pending[start..].iter().position(|b| *b == b'\n') {
+        on_line(&String::from_utf8_lossy(&pending[start..start + nl]));
+        start += nl + 1;
     }
-    let mut out = Vec::with_capacity(raw.len());
-    let mut pos = 0;
-    let mut valid_frames = 0usize;
-    while pos + 8 <= raw.len() {
-        let stream_type = raw[pos];
-        if !matches!(stream_type, 0..=2) || raw[pos + 1..pos + 4] != [0, 0, 0] {
-            return String::from_utf8_lossy(raw).into_owned();
-        }
-        let len =
-            u32::from_be_bytes([raw[pos + 4], raw[pos + 5], raw[pos + 6], raw[pos + 7]]) as usize;
-        pos += 8;
-        if pos + len > raw.len() {
-            return String::from_utf8_lossy(raw).into_owned();
-        }
-        out.extend_from_slice(&raw[pos..pos + len]);
-        pos += len;
-        valid_frames += 1;
-    }
-    if pos == raw.len() && valid_frames > 0 {
-        String::from_utf8_lossy(&out).into_owned()
-    } else {
-        String::from_utf8_lossy(raw).into_owned()
+    pending.drain(..start);
+    if pending.len() > MAX_PENDING_LOG_BYTES {
+        pending.drain(..pending.len() - MAX_PENDING_LOG_BYTES);
     }
 }
 
@@ -1060,4 +1206,91 @@ pub fn demux_logs(raw: &[u8]) -> Result<Vec<u8>, DockerError> {
         rest = &rest[8 + len..];
     }
     Ok(out)
+}
+
+/// `orchestrator._MAX_PENDING_LOG_BYTES`: the most of one unterminated log record kept.
+pub const MAX_PENDING_LOG_BYTES: usize = 1 << 20;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum DemuxMode {
+    #[default]
+    Unknown,
+    Framed,
+    Raw,
+}
+
+/// Incremental demultiplexer for Docker's attach stream (8-byte header per frame:
+/// `[stream_type, 0, 0, 0, be_u32_len]`), as docker-py reads it frame by frame. A stream whose
+/// first eight bytes are no frame header is a TTY's raw stream and passes through as it is.
+/// A last frame cut short yields the bytes it has, as docker-py's read does.
+#[derive(Default)]
+pub struct StreamDemux {
+    mode: DemuxMode,
+    header: Vec<u8>,
+    remaining: usize,
+}
+
+fn is_frame_header(h: &[u8]) -> bool {
+    h.len() >= 8 && matches!(h[0], 0..=2) && h[1..4] == [0, 0, 0]
+}
+
+impl StreamDemux {
+    /// Feed `chunk`; the payload bytes it completes are appended to `out`.
+    pub fn push(&mut self, mut chunk: &[u8], out: &mut Vec<u8>) {
+        while !chunk.is_empty() {
+            match self.mode {
+                DemuxMode::Raw => {
+                    out.extend_from_slice(chunk);
+                    return;
+                }
+                DemuxMode::Framed if self.remaining > 0 => {
+                    let take = self.remaining.min(chunk.len());
+                    out.extend_from_slice(&chunk[..take]);
+                    self.remaining -= take;
+                    chunk = &chunk[take..];
+                }
+                DemuxMode::Unknown | DemuxMode::Framed => {
+                    let need = 8 - self.header.len();
+                    let take = need.min(chunk.len());
+                    self.header.extend_from_slice(&chunk[..take]);
+                    chunk = &chunk[take..];
+                    if self.header.len() < 8 {
+                        return;
+                    }
+                    if !is_frame_header(&self.header) {
+                        // Not a frame: a TTY stream from the start, or the rest of one that
+                        // stopped being framed. Either way the bytes are the log.
+                        self.mode = DemuxMode::Raw;
+                        out.append(&mut self.header);
+                        continue;
+                    }
+                    self.mode = DemuxMode::Framed;
+                    self.remaining = u32::from_be_bytes([
+                        self.header[4],
+                        self.header[5],
+                        self.header[6],
+                        self.header[7],
+                    ]) as usize;
+                    self.header.clear();
+                }
+            }
+        }
+    }
+
+    /// End of stream: a header that never completed is raw text if nothing was framed.
+    pub fn finish(&mut self, out: &mut Vec<u8>) {
+        if self.mode == DemuxMode::Unknown {
+            out.append(&mut self.header);
+        }
+        self.header.clear();
+    }
+}
+
+/// Demultiplex a whole buffered attach stream (see [`StreamDemux`]).
+pub fn demux_docker_stream(raw: &[u8]) -> String {
+    let mut demux = StreamDemux::default();
+    let mut out = Vec::with_capacity(raw.len());
+    demux.push(raw, &mut out);
+    demux.finish(&mut out);
+    String::from_utf8_lossy(&out).into_owned()
 }

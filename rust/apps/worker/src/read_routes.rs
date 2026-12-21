@@ -31,13 +31,19 @@ use cashpilot_worker_runtime::{DockerError, MANAGED_LABEL};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::state::{
-    LABEL_CATEGORY, LABEL_DEPLOYED_BY, LABEL_INSTANCE, LABEL_PROXIED, LABEL_SERVICE, MAX_INSTANCES,
-    WorkerState,
+use crate::{
+    guards::{
+        LABEL_PROXY, LABEL_ROLE, ROLE_TUNNEL, detail, docker_failure, docker_unreachable_text,
+        find_container, internal_server_error, is_managed, is_proxied, label, lookup_failure,
+    },
+    i18n::t,
+    state::{
+        LABEL_CATEGORY, LABEL_DEPLOYED_BY, LABEL_INSTANCE, LABEL_SERVICE, MAX_INSTANCES,
+        WorkerState,
+    },
 };
 
 pub const RUNTIME_NOTE: &str = "Selecting a non-default runtime is an advanced, unsupported choice. It is not a hardening recommendation — see the docs for why.";
-pub const MANUAL_UPDATE_CMD: &str = "docker compose pull && docker compose up -d";
 
 pub fn routes() -> Router<Arc<WorkerState>> {
     Router::new()
@@ -75,9 +81,9 @@ pub fn proxied_earner_name(slug: &str, proxy_id: i64) -> String {
     format!("cashpilot-{slug}-p{proxy_id}")
 }
 
-/// Proxied tunnel container naming convention matching `app/proxy_tunnel.py:tunnel_name`.
-pub fn proxied_tunnel_name(slug: &str, proxy_id: i64) -> String {
-    format!("cashpilot-tunnel-{slug}-p{proxy_id}")
+/// A proxy's shared tunnel, `app/proxy_tunnel.py:tunnel_name` (`cashpilot-tunnel-p<id>`).
+pub fn proxied_tunnel_name(proxy_id: i64) -> String {
+    format!("cashpilot-tunnel-p{proxy_id}")
 }
 
 pub fn validate_instance(instance: i64) -> Result<(), (StatusCode, Json<Value>)> {
@@ -85,7 +91,7 @@ pub fn validate_instance(instance: i64) -> Result<(), (StatusCode, Json<Value>)>
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({
-                "detail": format!("Instance must be between 1 and {MAX_INSTANCES}")
+                "detail": format!("instance must be between 1 and {MAX_INSTANCES}")
             })),
         ));
     }
@@ -166,14 +172,11 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
     let raw_list = res?;
     let mut rows = Vec::new();
     for c in raw_list {
-        let labels = c.get("Labels").and_then(Value::as_object);
-        if labels
-            .and_then(|m| m.get(LABEL_PROXIED))
-            .and_then(Value::as_str)
-            == Some("true")
-        {
+        // `get_status_light` lists proxied copies and tunnels apart (`is_proxied`).
+        if is_proxied(&c) {
             continue;
         }
+        let labels = c.get("Labels").and_then(Value::as_object);
         let slug = labels
             .and_then(|m| m.get(LABEL_SERVICE))
             .and_then(Value::as_str)
@@ -353,15 +356,10 @@ async fn api_worker_status(State(state): State<Arc<WorkerState>>) -> Json<Value>
     }))
 }
 
+/// `get_status_light` answers an empty list when Docker cannot be reached or cannot list,
+/// and marks the outage for the health check; the route never answers 503 for it.
 async fn api_list_containers(State(state): State<Arc<WorkerState>>) -> Response {
-    match list_managed_containers(&state).await {
-        Ok(rows) => Json(rows).into_response(),
-        Err(err) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": err.to_string()})),
-        )
-            .into_response(),
-    }
+    Json(list_managed_containers(&state).await.unwrap_or_default()).into_response()
 }
 
 async fn lookup_deploy_target(
@@ -380,7 +378,7 @@ async fn lookup_deploy_target(
         Err(DockerError::NotFound(_)) => Ok("none".to_owned()),
         Err(_) => Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": "Could not look up the deploy target in Docker"})),
+            Json(json!({"detail": t("worker.could_not_look_up_deploy", json!({}))})),
         )),
     }
 }
@@ -427,88 +425,73 @@ fn compile_log_filter(
     match_pat: &str,
     since_hours: f64,
 ) -> Result<Option<Regex>, (StatusCode, Json<Value>)> {
-    if match_pat.is_empty() || since_hours <= 0.0 || !since_hours.is_finite() {
+    // `not since_hours <= 0`: NaN passes in 3.x as well, and then reads no window.
+    if match_pat.is_empty() || since_hours <= 0.0 {
         return Ok(None);
     }
     if match_pat.chars().count() > 200 {
         return Err((
             StatusCode::BAD_REQUEST,
-            Json(json!({"detail": "match is too long"})),
+            Json(json!({"detail": t("worker.match_too_long", json!({}))})),
         ));
     }
     Regex::new(match_pat).map(Some).map_err(|_| {
         (
             StatusCode::BAD_REQUEST,
-            Json(json!({"detail": "match is not a valid regular expression"})),
+            Json(json!({"detail": t("worker.match_not_valid_regular_expression", json!({}))})),
         )
     })
 }
 
-async fn fetch_logs(
+/// Why a log read failed: 3.x maps each to its route's own answer.
+enum LogFailure {
+    Docker(DockerError),
+    /// `collections.deque(maxlen=lines)` with a negative `lines`.
+    NegativeMaxlen,
+}
+
+/// `orchestrator.get_service_logs`: the last `lines` lines (all of them for a negative
+/// count, as docker-py sends `tail=all` then).
+async fn tail_logs(state: &WorkerState, id: &str, lines: i64) -> Result<String, LogFailure> {
+    let tail = usize::try_from(lines).ok();
+    let res = state.docker.container_logs(id, tail, None, true).await;
+    state.record_docker_result(&res);
+    res.map_err(LogFailure::Docker)
+}
+
+/// `orchestrator.grep_container_logs`: the window since `since_hours` read as a stream,
+/// split on `\n`, filtered line by line and only the last `lines` matches kept, so a large
+/// window never sits in memory at once and never reads as an unreachable Docker.
+async fn grep_logs(
     state: &WorkerState,
-    name: &str,
-    not_found_msg: String,
-    lines: usize,
-    filter: Option<Regex>,
+    id: &str,
+    re: &Regex,
     since_hours: f64,
-) -> Response {
-    if let Some(re) = filter {
-        let clamped_hours = since_hours.min(24.0);
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-        let since = now.saturating_sub((clamped_hours * 3600.0) as i64);
-        let res = state
-            .docker
-            .container_logs(name, None, Some(since), true)
-            .await;
-        state.record_docker_result(&res);
-        match res {
-            Ok(raw) => {
-                let mut kept: VecDeque<&str> = VecDeque::with_capacity(lines.min(1000));
-                for line in raw.lines() {
-                    if re.is_match(line) {
-                        if kept.len() == lines {
-                            kept.pop_front();
-                        }
-                        kept.push_back(line);
-                    }
+    lines: i64,
+) -> Result<String, LogFailure> {
+    let Ok(cap) = usize::try_from(lines) else {
+        return Err(LogFailure::NegativeMaxlen);
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+    let since = (now - since_hours * 3600.0) as i64;
+    let mut kept: VecDeque<String> = VecDeque::with_capacity(cap.min(1000));
+    let res = state
+        .docker
+        .container_log_lines(id, Some(since), true, |line| {
+            if cap > 0 && re.is_match(line) {
+                if kept.len() == cap {
+                    kept.pop_front();
                 }
-                let joined = kept.into_iter().collect::<Vec<_>>().join("\n");
-                Json(json!({"logs": joined, "filtered": true})).into_response()
+                kept.push_back(line.to_owned());
             }
-            Err(DockerError::NotFound(_)) => (
-                StatusCode::NOT_FOUND,
-                Json(json!({"detail": not_found_msg})),
-            )
-                .into_response(),
-            Err(err) => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"detail": err.to_string()})),
-            )
-                .into_response(),
-        }
-    } else {
-        let res = state
-            .docker
-            .container_logs(name, Some(lines), None, true)
-            .await;
-        state.record_docker_result(&res);
-        match res {
-            Ok(logs) => Json(json!({"logs": logs})).into_response(),
-            Err(DockerError::NotFound(_)) => (
-                StatusCode::NOT_FOUND,
-                Json(json!({"detail": not_found_msg})),
-            )
-                .into_response(),
-            Err(err) => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"detail": err.to_string()})),
-            )
-                .into_response(),
-        }
-    }
+        })
+        .await;
+    state.record_docker_result(&res);
+    res.map_err(LogFailure::Docker)?;
+    Ok(kept.into_iter().collect::<Vec<_>>().join("\n"))
 }
 
 async fn api_container_logs(
@@ -516,36 +499,142 @@ async fn api_container_logs(
     Path(slug): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    let instance = match parse_query_i64(&params, "instance", 1) {
+    let lines = match parse_query_i64(&params, "lines", 50) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    if let Err(err) = validate_instance(instance) {
-        return err.into_response();
-    }
-    let lines = match parse_query_i64(&params, "lines", 50) {
-        Ok(v) => v.clamp(1, 1000) as usize,
+    let instance = match parse_query_i64(&params, "instance", 1) {
+        Ok(v) => v,
         Err(err) => return err.into_response(),
     };
     let since_hours = match parse_query_f64(&params, "since_hours", 0.0) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
+    if let Err(err) = validate_instance(instance) {
+        return err.into_response();
+    }
     let match_pat = params.get("match").map(String::as_str).unwrap_or("");
     let filter = match compile_log_filter(match_pat, since_hours) {
         Ok(f) => f,
         Err(err) => return err.into_response(),
     };
-    let name = container_name(&slug, instance);
-    fetch_logs(
-        &state,
-        &name,
-        format!("Container for {slug} not found"),
-        lines,
-        filter,
-        since_hours,
-    )
-    .await
+    // `_find_container`: only the managed copy `instance` of this slug, never the worker,
+    // the UI, the socket proxy, an unlabelled `cashpilot-*` container or a proxied copy.
+    let container = match find_container(&state, &slug, instance).await {
+        Ok(c) => c,
+        Err(err) => return lookup_failure(&state, err),
+    };
+    let id = container.get("Id").and_then(Value::as_str).unwrap_or("");
+    let lines = lines.min(1000);
+    let read = match &filter {
+        Some(re) => grep_logs(&state, id, re, since_hours.min(24.0), lines).await,
+        None => tail_logs(&state, id, lines).await,
+    };
+    match read {
+        Ok(logs) if filter.is_some() => {
+            Json(json!({"logs": logs, "filtered": true})).into_response()
+        }
+        Ok(logs) => Json(json!({"logs": logs})).into_response(),
+        // `except ValueError` in the route: 404 with the exception's text.
+        Err(LogFailure::NegativeMaxlen) => {
+            detail(StatusCode::NOT_FOUND, "maxlen must be non-negative")
+        }
+        Err(LogFailure::Docker(err)) => docker_failure(&state, err),
+    }
+}
+
+/// `orchestrator.proxy_refusal`: the socket proxy's refusal as a sentence, or None.
+pub fn proxy_refusal(err: &DockerError) -> Option<String> {
+    let DockerError::Api {
+        status: 403,
+        message,
+    } = err
+    else {
+        return None;
+    };
+    let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !message.contains("sockguard") && !message.contains("policy denied") {
+        return None;
+    }
+    let reason: String = message.chars().take(300).collect();
+    let mut text = t("worker.socket_proxy_refused", json!({"reason": reason}));
+    let lower = reason.to_lowercase();
+    if lower.contains("bind") || lower.contains("mount") {
+        text.push(' ');
+        text.push_str(&t(
+            "worker.socket_proxy_bind_hint",
+            json!({"env": "CASHPILOT_PROXY_BIND_MOUNTS"}),
+        ));
+    }
+    Some(text)
+}
+
+/// `worker_api._proxy_http_error` for the Docker failures a proxied read can meet.
+pub fn proxy_docker_error(state: &WorkerState, err: DockerError) -> Response {
+    match err {
+        DockerError::Connect(_)
+        | DockerError::Timeout
+        | DockerError::Protocol(_)
+        | DockerError::InvalidEndpoint(_) => detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            docker_unreachable_text(state),
+        ),
+        DockerError::Api { .. } | DockerError::NotFound(_) => {
+            if let Some(refusal) = proxy_refusal(&err) {
+                return detail(StatusCode::FORBIDDEN, refusal);
+            }
+            let reason = match &err {
+                DockerError::Api { message, .. } => message.clone(),
+                other => other.to_string(),
+            };
+            let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+            let reason: String = reason.chars().take(300).collect();
+            detail(
+                StatusCode::CONFLICT,
+                t("worker.docker_refused_container", json!({"reason": reason})),
+            )
+        }
+        DockerError::ResponseTooLarge { .. } => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
+    }
+}
+
+/// `proxy_tunnel._earner_or_raise`: the copy's earner, labelled as 3.x labels it
+/// (`cashpilot.managed=true`, `cashpilot.service=<slug>`, `cashpilot.proxy=<id>`, not a tunnel).
+pub async fn proxied_earner(
+    state: &WorkerState,
+    slug: &str,
+    proxy_id: i64,
+) -> Result<Value, Response> {
+    let res = state
+        .docker
+        .inspect_container(&proxied_earner_name(slug, proxy_id))
+        .await;
+    state.record_docker_result(&res);
+    let found = match res {
+        Ok(c) => Some(c),
+        Err(DockerError::NotFound(_)) => None,
+        Err(err) => return Err(proxy_docker_error(state, err)),
+    };
+    if let Some(c) = found {
+        let ours = is_managed(&c)
+            && label(&c, LABEL_SERVICE) == Some(slug)
+            && label(&c, LABEL_PROXY) == Some(proxy_id.to_string().as_str())
+            && label(&c, LABEL_ROLE) != Some(ROLE_TUNNEL);
+        if ours {
+            return Ok(c);
+        }
+    }
+    Err(detail(
+        StatusCode::NOT_FOUND,
+        t(
+            "err.proxy_tunnel.no_proxied_copy_through_proxy",
+            json!({"slug": slug, "proxy_id": proxy_id}),
+        ),
+    ))
 }
 
 async fn api_proxied_logs(
@@ -558,7 +647,7 @@ async fn api_proxied_logs(
         Err(err) => return err.into_response(),
     };
     let lines = match parse_query_i64(&params, "lines", 50) {
-        Ok(v) => v.clamp(1, 1000) as usize,
+        Ok(v) => v.clamp(1, 1000),
         Err(err) => return err.into_response(),
     };
     let since_hours = match parse_query_f64(&params, "since_hours", 0.0) {
@@ -570,16 +659,23 @@ async fn api_proxied_logs(
         Ok(f) => f,
         Err(err) => return err.into_response(),
     };
-    let name = proxied_earner_name(&slug, proxy_id);
-    fetch_logs(
-        &state,
-        &name,
-        format!("Proxied copy of {slug} through proxy {proxy_id} not found"),
-        lines,
-        filter,
-        since_hours,
-    )
-    .await
+    let earner = match proxied_earner(&state, &slug, proxy_id).await {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let id = earner.get("Id").and_then(Value::as_str).unwrap_or("");
+    let read = match &filter {
+        Some(re) => grep_logs(&state, id, re, since_hours.min(24.0), lines).await,
+        None => tail_logs(&state, id, lines).await,
+    };
+    match read {
+        Ok(logs) if filter.is_some() => {
+            Json(json!({"logs": logs, "filtered": true})).into_response()
+        }
+        Ok(logs) => Json(json!({"logs": logs})).into_response(),
+        Err(LogFailure::NegativeMaxlen) => internal_server_error(),
+        Err(LogFailure::Docker(err)) => proxy_docker_error(&state, err),
+    }
 }
 
 async fn api_runtimes(State(state): State<Arc<WorkerState>>) -> Response {
@@ -622,57 +718,237 @@ async fn api_health_probes(State(_state): State<Arc<WorkerState>>) -> Json<Value
     Json(json!({"probes": []}))
 }
 
-async fn api_update_info(State(state): State<Arc<WorkerState>>) -> Response {
-    let res = state.docker.ping().await;
-    state.record_docker_result(&res);
-    if let Err(err) = res {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": err.to_string()})),
-        )
-            .into_response();
+/// `version.current()`: `CASHPILOT_VERSION`, or `dev`.
+fn release_current() -> String {
+    std::env::var("CASHPILOT_VERSION")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "dev".to_owned())
+}
+
+fn is_release_digits(part: &str) -> bool {
+    !part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `version.display()`: `v<X.Y...>` for a release, the raw value otherwise.
+fn release_display() -> String {
+    let value = release_current();
+    let text = value.trim();
+    let text = text.strip_prefix('v').unwrap_or(text);
+    let release = !matches!(text, "" | "dev" | "latest");
+    let parts: Vec<&str> = text.split('.').collect();
+    if release && parts.len() >= 2 && parts[..2].iter().all(|p| is_release_digits(p)) {
+        format!("v{text}")
+    } else {
+        value
     }
-    // Check if the worker container carries Docker Compose labels.
-    let containers = state.docker.list_containers(true).await.unwrap_or_default();
-    let own = containers.iter().find(|c| {
-        c.get("Labels")
-            .and_then(Value::as_object)
-            .and_then(|l| l.get("com.docker.compose.service"))
-            .and_then(Value::as_str)
-            .is_some_and(|svc| svc.contains("worker"))
-    });
-    if let Some(c) = own {
-        let labels = c.get("Labels").and_then(Value::as_object);
-        let project = labels
-            .and_then(|l| l.get("com.docker.compose.project"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let working_dir = labels
-            .and_then(|l| l.get("com.docker.compose.project.working_dir"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let config_files = labels
-            .and_then(|l| l.get("com.docker.compose.project.config_files"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if !project.is_empty() && !working_dir.is_empty() {
-            return Json(json!({
-                "can_update": true,
-                "method": "compose",
-                "compose_project": project,
-                "working_dir": working_dir,
-                "config_files": config_files,
-                "manual_command": MANUAL_UPDATE_CMD,
-                "reason": "",
-            }))
-            .into_response();
+}
+
+/// `orchestrator._self_container`: the worker's own container by hostname, then by its
+/// documented name. Any error reads as "not this one".
+async fn self_container(state: &WorkerState) -> Option<Value> {
+    for candidate in [state.hostname.as_str(), "cashpilot-worker"] {
+        if candidate.is_empty() {
+            continue;
+        }
+        let res = state.docker.inspect_container(candidate).await;
+        state.record_docker_result(&res);
+        if let Ok(c) = res {
+            return Some(c);
         }
     }
-    Json(json!({
-        "can_update": false,
-        "method": "manual",
-        "manual_command": MANUAL_UPDATE_CMD,
-        "reason": "This worker was not started with Docker Compose, so it cannot update itself.",
-    }))
-    .into_response()
+    None
+}
+
+fn compose_label<'a>(c: &'a Value, key: &str) -> &'a str {
+    c.pointer("/Config/Labels")
+        .and_then(|l| l.get(key))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+}
+
+fn config_image(c: &Value) -> String {
+    c.pointer("/Config/Image")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned()
+}
+
+/// This process's effective uid, effective gid and supplementary groups, from
+/// `/proc/self/status` (the worker runs on Linux).
+fn process_ids() -> Option<(u32, u32, Vec<u32>)> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let field = |name: &str| -> Option<Vec<u32>> {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .map(|rest| {
+                rest.split_whitespace()
+                    .filter_map(|v| v.parse().ok())
+                    .collect()
+            })
+    };
+    let uid = *field("Uid:")?.get(1)?;
+    let gid = *field("Gid:")?.get(1)?;
+    Some((uid, gid, field("Groups:").unwrap_or_default()))
+}
+
+/// `orchestrator.raw_socket_usable`: the raw socket is mounted here and this process may
+/// write it (`os.access(W_OK)`), judged by the file's owner, group and mode.
+fn raw_socket_usable(path: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let Ok(meta) = std::fs::metadata(path) else {
+            return false;
+        };
+        if !meta.file_type().is_socket() {
+            return false;
+        }
+        let Some((uid, gid, groups)) = process_ids() else {
+            // No /proc: connect() succeeds exactly when the socket is writable to us.
+            return std::os::unix::net::UnixStream::connect(path).is_ok();
+        };
+        let mode = meta.mode();
+        if uid == 0 {
+            return true;
+        }
+        if meta.uid() == uid {
+            mode & 0o200 != 0
+        } else if meta.gid() == gid || groups.contains(&meta.gid()) {
+            mode & 0o020 != 0
+        } else {
+            mode & 0o002 != 0
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// `orchestrator.proxy_policy_current`: None when not proxied, else whether the digest the
+/// socket proxy wrote matches this worker's policy.
+fn proxy_policy_current(state: &WorkerState) -> Option<bool> {
+    if !state.docker_proxied {
+        return None;
+    }
+    let Ok(expected) = cashpilot_socket_policy::digest() else {
+        return Some(false);
+    };
+    let Ok(actual) = std::fs::read_to_string(&state.proxy_digest_path) else {
+        return Some(false);
+    };
+    let actual = actual.trim();
+    Some(!actual.is_empty() && actual == expected)
+}
+
+/// `orchestrator.proxy_policy_fix`: how to bring the proxy's policy up to this image's.
+fn proxy_policy_fix(state: &WorkerState, compose_managed: bool) -> Value {
+    if proxy_policy_current(state) != Some(false) {
+        return Value::Null;
+    }
+    let current = release_current();
+    let parts: Vec<&str> = current.split('.').collect();
+    let release = parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let tag = if release { current.as_str() } else { "latest" };
+    let reference = if release {
+        format!("v{current}")
+    } else {
+        "main".to_owned()
+    };
+    if !compose_managed {
+        return json!({
+            "kind": "unraid",
+            "release": release_display(),
+            "command": format!("drumsergio/cashpilot-socket-proxy:{tag}"),
+            "url": format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docs/app-stores.md#unraid-community-applications"),
+        });
+    }
+    json!({
+        "kind": "compose",
+        "release": release_display(),
+        "command": "docker compose pull cashpilot-socket-proxy cashpilot-worker",
+        "url": format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docker-compose.yml"),
+        "recreate": "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker",
+    })
+}
+
+/// `orchestrator.upgrade_locked`: `CASHPILOT_UPGRADE_MODE` set and not `managed`.
+fn upgrade_locked(state: &WorkerState) -> bool {
+    match state.upgrade_mode.as_deref() {
+        None | Some("") => false,
+        Some(raw) => raw.trim().to_lowercase() != "managed",
+    }
+}
+
+/// `GET /api/update/info`, `orchestrator.self_update_info`: what an update here would do.
+async fn api_update_info(State(state): State<Arc<WorkerState>>) -> Response {
+    // `_get_client` pings first: an unreachable daemon is the route's 503.
+    let ping = state.docker.ping().await;
+    state.record_docker_result(&ping);
+    if ping.is_err() {
+        return detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            docker_unreachable_text(&state),
+        );
+    }
+    let locked = upgrade_locked(&state);
+    let me = self_container(&state).await;
+    let docker_access = if !state.docker_proxied {
+        "socket"
+    } else if raw_socket_usable(&state.raw_socket) {
+        "proxy_and_socket"
+    } else {
+        "proxy"
+    };
+    // `_worker_compose_managed`: from the project label; unknown counts as Compose.
+    let fix_compose = me
+        .as_ref()
+        .is_none_or(|c| !compose_label(c, "com.docker.compose.project").is_empty());
+    let mut info = json!({
+        "compose_managed": false,
+        "working_dir": "",
+        "project": "",
+        "worker_image": "",
+        "ui_image": "",
+        "updater_running": false,
+        "docker_access": docker_access,
+        "proxy_policy_current": proxy_policy_current(&state),
+        "proxy_policy_fix": proxy_policy_fix(&state, fix_compose),
+        "upgrade_lock": locked,
+    });
+    if let Some(c) = &me {
+        let working_dir = compose_label(c, "com.docker.compose.project.working_dir");
+        info["compose_managed"] = json!(!working_dir.is_empty());
+        info["working_dir"] = json!(working_dir);
+        info["project"] = json!(compose_label(c, "com.docker.compose.project"));
+        info["worker_image"] = json!(config_image(c));
+    }
+    let ui = state.docker.inspect_container("cashpilot-ui").await;
+    state.record_docker_result(&ui);
+    match ui {
+        Ok(c) => info["ui_image"] = json!(config_image(&c)),
+        Err(DockerError::NotFound(_)) => {}
+        Err(err @ DockerError::Api { .. }) => {
+            info["ui_by_hand"] = json!(proxy_refusal(&err).is_some());
+        }
+        Err(err) => return docker_failure(&state, err),
+    }
+    let updater = state.docker.inspect_container("cashpilot-updater").await;
+    state.record_docker_result(&updater);
+    match updater {
+        Ok(c) => {
+            info["updater_running"] =
+                json!(c.pointer("/State/Status").and_then(Value::as_str) == Some("running"));
+        }
+        Err(DockerError::NotFound(_) | DockerError::Api { .. }) => {}
+        Err(err) => return docker_failure(&state, err),
+    }
+    Json(info).into_response()
 }

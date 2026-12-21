@@ -22,13 +22,9 @@ use axum::{
     routing::post,
 };
 use cashpilot_server_auth::{ct_eq_secret, parse_bearer};
-use cashpilot_worker_runtime::DockerError;
 use serde_json::{Value, json};
 
-use crate::{
-    lenient,
-    state::{ISOLATION_NETWORK, WorkerState},
-};
+use crate::{lenient, state::WorkerState};
 
 pub fn routes() -> Router<Arc<WorkerState>> {
     Router::new()
@@ -83,70 +79,30 @@ async fn api_isolation(State(state): State<Arc<WorkerState>>, body: Bytes) -> Re
             .into_response();
     }
 
-    // Ensure `cashpilot-isolated` network exists via Docker Engine API.
-    let net_res = state.docker.inspect_network(ISOLATION_NETWORK).await;
-    state.record_docker_result(&net_res);
-    match net_res {
-        Ok(_) => {}
-        Err(DockerError::NotFound(_)) => {
-            let create_res = state
-                .docker
-                .create_network(&json!({
-                    "Name": ISOLATION_NETWORK,
-                    "Driver": "bridge",
-                    "CheckDuplicate": true,
-                    "Labels": {
-                        "cashpilot.managed": "true"
-                    }
-                }))
-                .await;
-            state.record_docker_result(&create_res);
-            if let Err(err) = create_res {
-                return (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(json!({"detail": format!("The worker's Docker daemon did not answer: {err}")})),
-                )
-                    .into_response();
-            }
-        }
-        Err(_) => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"detail": "The worker's Docker daemon did not answer."})),
-            )
-                .into_response();
-        }
-    }
-
-    if state
-        .refresh_outside_earners(ISOLATION_NETWORK)
-        .await
-        .is_err()
-    {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": "The worker's Docker daemon did not answer."})),
-        )
-            .into_response();
-    }
-
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs_f64();
-    let payload = {
-        let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
-        iso.mode = Some("on".to_owned());
-        iso.network = Some(ISOLATION_NETWORK.to_owned());
-        iso.fence = json!({
-            "state": "applied",
-            "backend": "nft",
-            "error": "",
-            "applied_at": now,
-        });
-        iso.to_json()
-    };
-    Json(payload).into_response()
+    // 3.x `lan_fence.enable` then refuses Podman and runs `apply_fence`: it creates the
+    // network and writes the nftables table through a privileged helper container, and only
+    // a table that reads back complete counts as applied. This worker cannot run that helper
+    // yet (rust/PLAN.md, CARRIED `lan_fence`). Answered as 3.x answers a fence it could not
+    // apply: `_set_fence("failed")`, then 409 "The LAN fence could not be applied on this
+    // host: ...". No network is created and the mode is not switched, so nothing reports
+    // the fence as present.
+    let reason = "this worker cannot write the fence's firewall table yet";
+    let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+    let applied_at = iso.fence.get("applied_at").cloned().unwrap_or(Value::Null);
+    iso.fence = json!({
+        "state": "failed",
+        "backend": null,
+        "error": reason,
+        "applied_at": applied_at,
+    });
+    drop(iso);
+    (
+        StatusCode::CONFLICT,
+        Json(json!({
+            "detail": format!("The LAN fence could not be applied on this host: {reason}")
+        })),
+    )
+        .into_response()
 }
 
 async fn api_isolation_check(State(state): State<Arc<WorkerState>>) -> Response {

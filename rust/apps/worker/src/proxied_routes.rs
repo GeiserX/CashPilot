@@ -21,13 +21,14 @@ use axum::{
     routing::{delete, post},
 };
 use cashpilot_server_auth::ct_eq_secret;
-use cashpilot_worker_runtime::{DockerError, MANAGED_LABEL, OWNER, OWNER_LABEL};
 use serde_json::{Map, Value, json};
 
 use crate::{
+    guards::{detail, not_ported},
+    i18n::t,
     lenient,
-    read_routes::{parse_path_i64, proxied_earner_name, proxied_tunnel_name},
-    state::{LABEL_PROXIED, LABEL_PROXY_ID, LABEL_SERVICE, WorkerState},
+    read_routes::parse_path_i64,
+    state::WorkerState,
     step_up,
 };
 
@@ -93,25 +94,36 @@ fn validate_proxy_object(proxy: &Map<String, Value>) -> Result<(), Response> {
     Ok(())
 }
 
-fn map_proxy_docker_err(err: DockerError, not_found_msg: String) -> Response {
-    match err {
-        DockerError::NotFound(_) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"detail": not_found_msg})),
-        )
-            .into_response(),
-        DockerError::Api {
-            status: 403,
-            message,
-        } => (StatusCode::FORBIDDEN, Json(json!({"detail": message}))).into_response(),
-        DockerError::Api { message, .. } => {
-            (StatusCode::CONFLICT, Json(json!({"detail": message}))).into_response()
+/// The proxied copy paths need `app/proxy_tunnel.py` (the tunnel sidecar, its shared
+/// namespace, the start/stop markers and the recovery rules), which this worker does not
+/// carry yet. Each such route checks its request as 3.x does and then refuses, before any
+/// Docker call, instead of reporting work it did not do. CARRIED in `rust/PLAN.md`.
+fn proxied_not_ported(slug: &str, proxy_id: i64) -> Response {
+    not_ported(format!(
+        "This worker cannot manage the copy of {slug} through proxy {proxy_id} yet: its proxied \
+         copy support is not ported. Nothing was changed."
+    ))
+}
+
+/// Count a running copy deploy for as long as the guard lives (`_copy_deploys`).
+struct CopyDeploy<'a> {
+    state: &'a WorkerState,
+    key: (String, i64),
+}
+
+impl Drop for CopyDeploy<'_> {
+    fn drop(&mut self) {
+        let mut deploys = self
+            .state
+            .copy_deploys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = deploys.get_mut(&self.key) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                deploys.remove(&self.key);
+            }
         }
-        other => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": other.to_string()})),
-        )
-            .into_response(),
     }
 }
 
@@ -152,32 +164,25 @@ async fn api_proxied_deploy(
         return lenient::validation_error(json!(["body", "proxy"]), "missing", "Field required")
             .into_response();
     };
-    if earner.get("runtime_choice").is_some_and(|v| !v.is_null()) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({
-                "detail": "A copy routed through a proxy runs under Docker's default runtime."
-            })),
-        )
-            .into_response();
-    }
-    if let Err(resp) = validate_proxy_object(proxy) {
-        return resp;
-    }
-    let Some(image) = earner
+    if earner
         .get("image")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-    else {
+        .is_none_or(str::is_empty)
+    {
         return lenient::validation_error(
             json!(["body", "earner", "image"]),
             "missing",
             "Field required",
         )
         .into_response();
-    };
-
+    }
+    if earner.get("runtime_choice").is_some_and(|v| !v.is_null()) {
+        return detail(
+            StatusCode::BAD_REQUEST,
+            t("worker.copy_routed_through_proxy_runs", json!({})),
+        );
+    }
     let key = (slug.clone(), proxy_id);
     {
         let removals = state
@@ -185,148 +190,35 @@ async fn api_proxied_deploy(
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         if removals.get(&key).copied().unwrap_or(0) > 0 {
-            return (
+            return detail(
                 StatusCode::CONFLICT,
-                Json(json!({
-                    "detail": format!("A removal of {slug} through proxy {proxy_id} is running on this worker")
-                })),
-            )
-                .into_response();
+                t(
+                    "worker.removal_through_proxy_running_worker",
+                    json!({"slug": slug, "proxy_id": proxy_id}),
+                ),
+            );
         }
     }
     {
         let mut deploys = state.copy_deploys.lock().unwrap_or_else(|e| e.into_inner());
         *deploys.entry(key.clone()).or_insert(0) += 1;
-        let mut starts = state.copy_starts.lock().unwrap_or_else(|e| e.into_inner());
-        *starts.entry(key.clone()).or_insert(0) += 1;
     }
-
-    let earner_name = proxied_earner_name(&slug, proxy_id);
-    let tunnel_name = proxied_tunnel_name(&slug, proxy_id);
-
-    let expected_container = obj
-        .get("expected_container")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    let result = async {
-        let existing = state.docker.inspect_container(&earner_name).await;
-        state.record_docker_result(&existing);
-        let existing_id = match existing {
-            Ok(info) => info
-                .get("Id")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned),
-            Err(DockerError::NotFound(_)) => None,
-            Err(err) => {
-                return Err(map_proxy_docker_err(
-                    err,
-                    format!("Proxied copy {earner_name} not found"),
-                ));
-            }
-        };
-        if let Some(expected) = expected_container {
-            let actual = existing_id.as_deref().unwrap_or("none");
-            if expected != actual {
-                return Err((
-                    StatusCode::CONFLICT,
-                    Json(json!({
-                        "detail": {
-                            "error": "deploy_target_changed",
-                            "message": "The existing container changed since the deploy was planned.",
-                            "expected_container": expected,
-                            "current_container": actual
-                        }
-                    })),
-                )
-                    .into_response());
-            }
-        }
-        if existing_id.is_some() {
-            let _ = state.docker.stop_container(&earner_name, Some(10)).await;
-            let _ = state.docker.remove_container(&earner_name, true).await;
-        }
-        let mut labels = Map::new();
-        labels.insert(MANAGED_LABEL.to_owned(), Value::String("true".to_owned()));
-        labels.insert(LABEL_SERVICE.to_owned(), Value::String(slug.clone()));
-        labels.insert(OWNER_LABEL.to_owned(), Value::String(OWNER.to_owned()));
-        labels.insert(LABEL_PROXIED.to_owned(), Value::String("true".to_owned()));
-        labels.insert(
-            LABEL_PROXY_ID.to_owned(),
-            Value::String(proxy_id.to_string()),
-        );
-        let create_body = json!({
-            "Image": image,
-            "Labels": Value::Object(labels),
-            "HostConfig": {
-                "NetworkMode": format!("container:{tunnel_name}"),
-                "RestartPolicy": {"Name": "unless-stopped"}
-            }
-        });
-        let created = state
-            .docker
-            .create_container(&earner_name, &create_body)
-            .await;
-        state.record_docker_result(&created);
-        let cid = created
-            .map_err(|err| map_proxy_docker_err(err, format!("Proxied copy {earner_name} not found")))?;
-        let started = state.docker.start_container(&cid).await;
-        state.record_docker_result(&started);
-        started.map_err(|err| {
-            map_proxy_docker_err(err, format!("Proxied copy {earner_name} not found"))
-        })?;
-        Ok(Json(json!({
-            "status": "deployed",
-            "container_id": cid,
-            "earner": earner_name,
-            "tunnel": tunnel_name,
-        }))
-        .into_response())
+    let _deploying = CopyDeploy { state: &state, key };
+    if let Err(resp) = validate_proxy_object(proxy) {
+        return resp;
     }
-    .await;
-
-    {
-        let mut deploys = state.copy_deploys.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(count) = deploys.get_mut(&key) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                deploys.remove(&key);
-            }
-        }
-    }
-
-    match result {
-        Ok(resp) => resp,
-        Err(resp) => resp,
-    }
+    proxied_not_ported(&slug, proxy_id)
 }
 
 async fn api_proxied_stop(
-    State(state): State<Arc<WorkerState>>,
+    State(_state): State<Arc<WorkerState>>,
     Path((slug, raw_proxy_id)): Path<(String, String)>,
 ) -> Response {
     let proxy_id = match parse_path_i64(&raw_proxy_id, "proxy_id") {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let earner = proxied_earner_name(&slug, proxy_id);
-    let tunnel = proxied_tunnel_name(&slug, proxy_id);
-    let res = state.docker.stop_container(&earner, Some(10)).await;
-    state.record_docker_result(&res);
-    if let Err(err) = res {
-        return map_proxy_docker_err(
-            err,
-            format!("Proxied copy of {slug} through proxy {proxy_id} not found"),
-        );
-    }
-    let _ = state.docker.stop_container(&tunnel, Some(10)).await;
-    Json(json!({
-        "status": "stopped",
-        "earner": earner,
-        "tunnel": tunnel,
-    }))
-    .into_response()
+    proxied_not_ported(&slug, proxy_id)
 }
 
 async fn api_proxied_start(
@@ -362,7 +254,9 @@ async fn api_proxied_start(
                 let expected_mac =
                     step_up::sign_proxy_start(&state.proxy_start_key, &slug, proxy_id, &targets);
                 if proof.len() != 64
-                    || !proof.bytes().all(|b| b.is_ascii_hexdigit())
+                    || !proof
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
                     || !ct_eq_secret(proof, &expected_mac)
                 {
                     return (
@@ -370,7 +264,7 @@ async fn api_proxied_start(
                         Json(json!({
                             "detail": {
                                 "error": "invalid_proxy_start_approval",
-                                "message": "The approval does not match the requested containers."
+                                "message": t("worker.approval_does_not_match_requested", json!({})),
                             }
                         })),
                     )
@@ -384,28 +278,11 @@ async fn api_proxied_start(
             }
         }
     }
-
-    let earner = proxied_earner_name(&slug, proxy_id);
-    let tunnel = proxied_tunnel_name(&slug, proxy_id);
-    let _ = state.docker.start_container(&tunnel).await;
-    let res = state.docker.start_container(&earner).await;
-    state.record_docker_result(&res);
-    if let Err(err) = res {
-        return map_proxy_docker_err(
-            err,
-            format!("Proxied copy of {slug} through proxy {proxy_id} not found"),
-        );
-    }
-    Json(json!({
-        "status": "started",
-        "earner": earner,
-        "tunnel": tunnel,
-    }))
-    .into_response()
+    proxied_not_ported(&slug, proxy_id)
 }
 
 async fn api_proxied_restart(
-    State(state): State<Arc<WorkerState>>,
+    State(_state): State<Arc<WorkerState>>,
     Path((slug, raw_proxy_id)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
@@ -413,63 +290,10 @@ async fn api_proxied_restart(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let report_stopped = match lenient::parse_optional_body(&body) {
-        Ok(Some(parsed)) => lenient::pyjson_to_value_lossy(&parsed)
-            .get("report_stopped")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        Ok(None) => false,
-        Err(err) => return err.into_response(),
-    };
-
-    let earner = proxied_earner_name(&slug, proxy_id);
-    let inspect_res = state.docker.inspect_container(&earner).await;
-    state.record_docker_result(&inspect_res);
-    match inspect_res {
-        Ok(info) => {
-            let running = info
-                .get("State")
-                .and_then(|s| s.get("Running"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            if !running {
-                let msg = format!("Proxied copy {earner} is not running");
-                if report_stopped {
-                    return (
-                        StatusCode::CONFLICT,
-                        Json(json!({
-                            "detail": {
-                                "error": "proxied_copy_stopped",
-                                "message": msg
-                            }
-                        })),
-                    )
-                        .into_response();
-                }
-                return (StatusCode::CONFLICT, Json(json!({"detail": msg}))).into_response();
-            }
-        }
-        Err(err) => {
-            return map_proxy_docker_err(
-                err,
-                format!("Proxied copy of {slug} through proxy {proxy_id} not found"),
-            );
-        }
+    if let Err(err) = lenient::parse_optional_body(&body) {
+        return err.into_response();
     }
-
-    let res = state.docker.restart_container(&earner, Some(10)).await;
-    state.record_docker_result(&res);
-    if let Err(err) = res {
-        return map_proxy_docker_err(
-            err,
-            format!("Proxied copy of {slug} through proxy {proxy_id} not found"),
-        );
-    }
-    Json(json!({
-        "status": "restarted",
-        "earner": earner,
-    }))
-    .into_response()
+    proxied_not_ported(&slug, proxy_id)
 }
 
 async fn api_proxied_remove(
@@ -484,74 +308,17 @@ async fn api_proxied_remove(
     {
         let deploys = state.copy_deploys.lock().unwrap_or_else(|e| e.into_inner());
         if deploys.get(&key).copied().unwrap_or(0) > 0 {
-            return (
+            // 503 keeps the removal pending in the UI, which asks again with each heartbeat.
+            return detail(
                 StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({
-                    "detail": format!("A deploy of {slug} through proxy {proxy_id} is still running on this worker")
-                })),
-            )
-                .into_response();
-        }
-        let mut removals = state
-            .copy_removals
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        *removals.entry(key.clone()).or_insert(0) += 1;
-    }
-
-    let earner = proxied_earner_name(&slug, proxy_id);
-    let tunnel = proxied_tunnel_name(&slug, proxy_id);
-    let mut removed: Vec<String> = Vec::new();
-    let mut first_err: Option<DockerError> = None;
-
-    for cname in [&earner, &tunnel] {
-        let inspect = state.docker.inspect_container(cname).await;
-        state.record_docker_result(&inspect);
-        match inspect {
-            Ok(_) => {
-                let _ = state.docker.stop_container(cname, Some(10)).await;
-                match state.docker.remove_container(cname, true).await {
-                    Ok(()) => removed.push(cname.to_owned()),
-                    Err(err) => {
-                        if first_err.is_none() {
-                            first_err = Some(err);
-                        }
-                    }
-                }
-            }
-            Err(DockerError::NotFound(_)) => {}
-            Err(err) => {
-                if first_err.is_none() {
-                    first_err = Some(err);
-                }
-            }
+                t(
+                    "worker.deploy_through_proxy_still_running",
+                    json!({"slug": slug, "proxy_id": proxy_id}),
+                ),
+            );
         }
     }
-
-    {
-        let mut removals = state
-            .copy_removals
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(count) = removals.get_mut(&key) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                removals.remove(&key);
-            }
-        }
-    }
-
-    if let Some(err) = first_err {
-        return map_proxy_docker_err(
-            err,
-            format!("Proxied copy of {slug} through proxy {proxy_id} not found"),
-        );
-    }
-    Json(json!({
-        "status": "removed",
-        "containers": removed,
-    }))
-    .into_response()
+    proxied_not_ported(&slug, proxy_id)
 }
 
 async fn api_proxy_test(State(state): State<Arc<WorkerState>>, body: Bytes) -> Response {
