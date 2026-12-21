@@ -1076,8 +1076,16 @@ impl DockerClient {
             let (from_image, tag) = split_image_ref(image_ref);
             let mut ser = url::form_urlencoded::Serializer::new(String::new());
             ser.append_pair("fromImage", from_image);
-            if let Some(t) = tag {
-                ser.append_pair("tag", t);
+            // docker-py and 3.x pull `tag or "latest"`: Docker reads an empty tag as every tag
+            // of the repository. A digest reference already names one image.
+            match tag {
+                Some(t) => {
+                    ser.append_pair("tag", t);
+                }
+                None if !image_ref.contains('@') => {
+                    ser.append_pair("tag", "latest");
+                }
+                None => {}
             }
             ser.finish()
         };

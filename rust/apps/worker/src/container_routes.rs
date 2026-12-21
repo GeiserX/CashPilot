@@ -193,26 +193,42 @@ fn is_floating_ref(image_ref: &str) -> bool {
     !image_ref.is_empty() && !image_ref.contains("@sha256:") && !image_ref.starts_with("sha256:")
 }
 
-fn repo_digest_for_ref(img: &Value, image_ref: &str) -> String {
-    let repo = image_ref
-        .split('@')
-        .next()
-        .unwrap_or(image_ref)
-        .split(':')
-        .next()
-        .unwrap_or(image_ref);
-    let Some(digests) = img.get("RepoDigests").and_then(Value::as_array) else {
-        return String::new();
-    };
-    for d in digests {
-        if let Some(s) = d.as_str()
-            && let Some((_, sha)) = s.split_once('@')
-            && (s.starts_with(repo) || digests.len() == 1)
-        {
-            return sha.to_owned();
-        }
+/// `orchestrator._repo_name`: a repository as Docker Hub spells it in full, so two spellings
+/// of one repository compare equal.
+fn repo_name(name: &str) -> String {
+    let mut parts: Vec<&str> = name.split('/').collect();
+    if parts[0] == "index.docker.io" {
+        parts[0] = "docker.io";
     }
-    String::new()
+    if parts.len() == 1
+        || (!parts[0].contains('.') && !parts[0].contains(':') && parts[0] != "localhost")
+    {
+        parts.insert(0, "docker.io");
+    }
+    if parts[0] == "docker.io" && parts.len() == 2 {
+        parts.insert(1, "library");
+    }
+    parts.join("/")
+}
+
+/// `orchestrator._repo_digest`: the registry digest `img` was pulled as for the repository of
+/// `image_ref`, or "" when none is that repository's: no digest beats a wrong one.
+fn repo_digest_for_ref(img: &Value, image_ref: &str) -> String {
+    // The tag goes, a registry port stays: only a colon after the last slash starts a tag.
+    let repo = match image_ref.rfind(':') {
+        Some(colon) if Some(colon) > image_ref.rfind('/') => &image_ref[..colon],
+        _ => image_ref,
+    };
+    let want = repo_name(repo);
+    img.get("RepoDigests")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|d| d.split_once('@'))
+        .find(|(name, _)| repo_name(name) == want)
+        .map(|(_, sha)| sha.to_owned())
+        .unwrap_or_default()
 }
 
 /// worker_api.api_image_check and log_redaction.redact_urls. A signed
@@ -350,13 +366,19 @@ async fn api_image_check(
         } else {
             String::new()
         };
-        copies.push(json!({
+        let mut copy = json!({
             "instance": instance,
             "container_id": cid,
             "status": status,
             "image_id": image_id,
             "digest": digest,
-        }));
+        });
+        // Running under its set-aside name: started by hand after an update could not give it
+        // its name back. The update consumer skips it rather than updating it.
+        if crate::guards::name_of(c) == format!("{}-replaced", container_name(&slug, instance)) {
+            copy["set_aside"] = json!(true);
+        }
+        copies.push(copy);
     }
 
     Json(json!({
@@ -474,4 +496,32 @@ async fn api_restore(
         })),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod repo_digest_tests {
+    use super::*;
+
+    /// `_repo_digest` on the same inputs: the whole repository must match, a registry port is
+    /// part of it, and another repository's digest is never reported.
+    #[test]
+    fn repo_digest_matches_the_whole_repository() {
+        let img = json!({"RepoDigests": [
+            "acme/node-tools@sha256:tools",
+            "registry.example:5000/acme/node@sha256:ported",
+            "docker.io/library/node@sha256:hub",
+        ]});
+        assert_eq!(repo_digest_for_ref(&img, "acme/node:latest"), "");
+        assert_eq!(repo_digest_for_ref(&img, "node:22"), "sha256:hub");
+        assert_eq!(
+            repo_digest_for_ref(&img, "registry.example:5000/acme/node:1.2"),
+            "sha256:ported"
+        );
+        assert_eq!(
+            repo_digest_for_ref(&img, "registry.example:5000/acme/node"),
+            "sha256:ported"
+        );
+        let other = json!({"RepoDigests": ["acme/node-tools@sha256:tools"]});
+        assert_eq!(repo_digest_for_ref(&other, "acme/node"), "");
+    }
 }

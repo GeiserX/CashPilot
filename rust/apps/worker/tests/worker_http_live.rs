@@ -3118,3 +3118,64 @@ async fn backup_verify_and_restore_take_a_bundle_of_the_largest_export() {
     let (st, _) = post("/api/containers/honeygain/backup/verify", vec![b' '; cap + 1]).await;
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
 }
+
+/// The image check pulls a tagless reference as `latest`, reports only its own repository's
+/// digest, and marks a running copy under its set-aside name (`check_image` on the same
+/// inputs).
+#[tokio::test]
+async fn image_check_pulls_latest_matches_its_repository_and_marks_set_aside_copies() {
+    let mut fake = FakeDockerState::default();
+    let mut first = managed(
+        "honeygain",
+        "cashpilot-honeygain",
+        "id-hg",
+        json!({}),
+        json!({}),
+    );
+    first["Image"] = json!("acme/node");
+    let mut replaced = managed(
+        "honeygain",
+        "cashpilot-honeygain-2-replaced",
+        "id-hg2",
+        json!({"cashpilot.instance": "2"}),
+        json!({}),
+    );
+    replaced["Image"] = json!("acme/node");
+    replaced["ImageID"] = json!("sha256:img2");
+    fake.containers.insert("cashpilot-honeygain".into(), first);
+    fake.containers
+        .insert("cashpilot-honeygain-2-replaced".into(), replaced);
+    fake.images.insert(
+        "acme/node".into(),
+        json!({"Id": "sha256:new", "RepoDigests": [
+            "acme/node-tools@sha256:wrong",
+            "docker.io/acme/node@sha256:right",
+        ]}),
+    );
+    fake.images.insert(
+        "sha256:img".into(),
+        json!({"Id": "sha256:img", "RepoDigests": ["acme/node-tools@sha256:other"]}),
+    );
+    fake.images.insert(
+        "sha256:img2".into(),
+        json!({"Id": "sha256:img2", "RepoDigests": ["acme/node@sha256:old"]}),
+    );
+    let h = harness(fake, |_| {}).await;
+    let (status, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(h.fake.lock().unwrap().pulled_images, ["acme/node:latest"]);
+    assert_eq!(body["latest"], json!({"id": "sha256:new", "digest": "sha256:right"}));
+    let copies = body["containers"].as_array().unwrap();
+    assert_eq!(copies.len(), 2, "{body}");
+    assert_eq!(copies[0]["digest"], "", "{body}");
+    assert!(copies[0].get("set_aside").is_none(), "{body}");
+    assert_eq!(copies[1]["digest"], "sha256:old", "{body}");
+    assert_eq!(copies[1]["set_aside"], true, "{body}");
+}
