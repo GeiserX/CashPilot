@@ -5,7 +5,7 @@ source_hash: 9ef2e3b24524
 
 [Crea un account Kryptex](https://pool.kryptex.com/?ref=2444cca8). Usa il nome utente di mining da Profile.
 
-<small>Link referral: il maintainer di CashPilotClub può guadagnare una commissione grazie a questo link, il che aiuta a mantenere CashPilotClub gratuito e a garantirne la manutenzione.</small>
+<small>Link referral: il maintainer di CashPilot può guadagnare una commissione grazie a questo link, il che aiuta a mantenere CashPilot gratuito e a garantirne la manutenzione.</small>
 
 Esegui XMRig sulla tua CPU per minare Tari RandomX.
 
