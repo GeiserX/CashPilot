@@ -92,7 +92,7 @@ docker:
   command: ""
   network_mode: ""
   setup: >
-    On deploy, CashPilot creates a new wallet on the machine that runs the
+    On deploy, CashPilotClub creates a new wallet on the machine that runs the
     node and shows its seed phrase once: write it down. To use a wallet you
     already have, paste its seed phrase instead. After the deploy, send some
     Siacoin to the node's wallet for collateral and fees, then add the
@@ -155,7 +155,7 @@ payout:
   notes: >
     Funds live in the seed-controlled Sia wallet inside the node. The seed
     phrase lives only in hostd's data volume on the machine that runs it;
-    CashPilot never stores it. The phrase you write down when the wallet is
+    CashPilotClub never stores it. The phrase you write down when the wallet is
     created is the only recovery path.
 
 disclosure:

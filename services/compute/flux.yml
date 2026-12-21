@@ -60,7 +60,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -83,7 +83,7 @@ rating:
     payout_terms: Smallest node tier locks 1,000 FLUX as collateral
     account_safety: Flux documents automatic deactivation for nodes below the availability or performance
       threshold. We did not establish how often it happens.
-    terms_fit: CashPilot does not run Flux. Operators set up their own FluxNode.
+    terms_fit: CashPilotClub does not run Flux. Operators set up their own FluxNode.
     traffic_transparency: Flux describes what customers deploy. We found no published description of screening
       customers.
     privacy: Open-source daemon (MIT)
