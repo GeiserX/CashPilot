@@ -850,6 +850,9 @@ fn check_warns_when_docker_is_unreachable() {
 
 /// An owner-scoped proxy can hide a pre-3.0 container before the worker can
 /// inspect it, so check must stay non-clean and give the raw-socket command.
+/// Unix only: the owner proxy is a unix socket, and on other platforms the worker refuses every
+/// `unix://` Docker host before it could look for one.
+#[cfg(unix)]
 #[test]
 fn check_warns_when_owner_proxy_is_unreachable() {
     // A socket path this test owns and nothing listens on, so a real owner proxy on the host
