@@ -2201,7 +2201,7 @@ async fn auth_i18n_login_errors_and_retry_after() {
 }
 
 #[tokio::test]
-async fn auth_i18n_login_origin() {
+async fn auth_login_origin_unauthenticated_deviation() {
     let e = env();
     let form = Some("application/x-www-form-urlencoded");
     let r = send_full(
@@ -2219,7 +2219,10 @@ async fn auth_i18n_login_origin() {
     )
     .await;
     assert_eq!(r.status, 403);
-    assert_eq!(r.json(), detail("Solicitud entre sitios rechazada"));
+    assert_eq!(
+        r.json(),
+        json!({"detail": "Solicitud entre sitios rechazada"})
+    );
 }
 
 #[tokio::test]
