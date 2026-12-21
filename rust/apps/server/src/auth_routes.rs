@@ -6,8 +6,8 @@ use std::{
 
 use axum::{
     Form, Json, Router,
-    body::{Bytes, to_bytes},
-    extract::{ConnectInfo, DefaultBodyLimit, Extension, FromRequest, Query, Request, State},
+    body::{Body, to_bytes},
+    extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -21,34 +21,9 @@ use serde_json::{Value, json};
 
 use crate::captcha;
 
-/// Hard upper bound for buffered login requests. Starlette has no total-body cap,
-/// so this is set above the theoretical 1000-part, 1 MiB-per-part corpus limit.
-pub(crate) const LOGIN_BODY_LIMIT: usize = 2 * 1024 * 1024 * 1024;
-
-struct LoginBody(Bytes);
-
-impl<S> FromRequest<S> for LoginBody
-where
-    S: Send + Sync,
-{
-    type Rejection = Response;
-
-    async fn from_request(req: Request, _: &S) -> Result<Self, Self::Rejection> {
-        if req
-            .headers()
-            .get(header::CONTENT_LENGTH)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<usize>().ok())
-            .is_some_and(|length| length > LOGIN_BODY_LIMIT)
-        {
-            return Err(bad_multipart_body());
-        }
-        to_bytes(req.into_body(), LOGIN_BODY_LIMIT)
-            .await
-            .map(LoginBody)
-            .map_err(|_| bad_multipart_body())
-    }
-}
+/// Buffered safety cap for login requests. 3.x has no total-body cap, so this
+/// is documented as a deviation while keeping anonymous request memory bounded.
+pub(crate) const LOGIN_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct LoginQuery {
@@ -192,6 +167,15 @@ fn bad_multipart_body() -> Response {
 
 fn bad_multipart_detail(detail: &'static str) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({ "detail": detail }))).into_response()
+}
+
+fn login_media_type(headers: &HeaderMap) -> String {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(header_parts)
+        .and_then(|parts| parts.first().map(|part| part.trim().to_ascii_lowercase()))
+        .unwrap_or_default()
 }
 
 /// Split a MIME header's semicolon-delimited parameters, retaining semicolons in quotes.
@@ -393,10 +377,7 @@ fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Respo
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let media_type = header_parts(ct_raw)
-        .first()
-        .map(|part| part.trim().to_ascii_lowercase())
-        .unwrap_or_default();
+    let media_type = login_media_type(headers);
 
     let mut fields = RawLoginFields::default();
     if media_type == "application/x-www-form-urlencoded" {
@@ -619,7 +600,6 @@ fn redirect(location: &str) -> Response {
 pub(crate) fn routes(auth: Arc<AuthState>) -> Router {
     Router::new()
         .route("/login", get(get_login).post(post_login))
-        .layer(DefaultBodyLimit::max(LOGIN_BODY_LIMIT))
         .route("/logout", post(post_logout))
         .route("/register", get(get_register).post(post_register))
         .route("/onboarding", get(get_onboarding))
@@ -649,10 +629,9 @@ async fn post_login(
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     base: Option<Extension<RequestBasePath>>,
-    body: LoginBody,
+    body: Body,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
-    let body = body.0;
     let peer = connect_info.map(|ci| ci.0.0);
     if !is_same_origin(&headers) {
         return (
@@ -661,6 +640,19 @@ async fn post_login(
         )
             .into_response();
     }
+    if !matches!(
+        login_media_type(&headers).as_str(),
+        "application/x-www-form-urlencoded" | "multipart/form-data"
+    ) {
+        return match parse_login_form(&headers, &[]) {
+            Ok(_) => unreachable!("empty unsupported form must reject"),
+            Err(response) => response,
+        };
+    }
+    let body = match to_bytes(body, LOGIN_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return bad_multipart_body(),
+    };
     let form = match parse_login_form(&headers, &body) {
         Ok(form) => form,
         Err(resp) => return resp,
