@@ -56,16 +56,9 @@ async fn mount_redirect(request: Request) -> Response {
 fn slash_redirect(request: &Request, path: &str) -> Response {
     let uri = request.uri();
     let base = fixture(request)["base_path"].as_str().unwrap_or_default();
-    let host = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .or_else(|| uri.authority().map(|a| a.as_str()));
-    let origin = host
-        .map(|host| format!("{}://{host}", uri.scheme_str().unwrap_or("http")))
-        .unwrap_or_default();
+    // An origin-form request has no scheme. Let the browser retain its origin.
     let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
-    axum::response::Redirect::temporary(&format!("{origin}{base}{path}{query}")).into_response()
+    axum::response::Redirect::temporary(&format!("{base}{path}{query}")).into_response()
 }
 
 async fn not_found() -> Response {

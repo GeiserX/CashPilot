@@ -500,3 +500,33 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
         assert_eq!(slice.len(), 1);
     }
 }
+
+#[tokio::test]
+async fn review_redirect_keeps_browser_scheme() {
+    let (status, headers, _) = send(
+        "GET",
+        "/static?v=abc",
+        json!({"base_path":"/dash"}),
+        &[("host", "example.org")],
+    )
+    .await;
+    assert_eq!(status, 307);
+    assert_eq!(headers["location"], "/dash/static/?v=abc");
+}
+
+#[tokio::test]
+async fn review_if_range_requires_bundle_tag() {
+    let fetch = |validator: &str| {
+        cashpilot_assets_api::routes_bundled().oneshot(
+            Request::get("/static/favicon.svg")
+                .header("range", "bytes=0-2")
+                .header("if-range", validator)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let full = fetch("Wed, 01 Jan 2020 00:00:00 GMT").await.unwrap();
+    assert_eq!(full.status(), 200);
+    let tag = full.headers()["etag"].to_str().unwrap();
+    assert_eq!(fetch(tag).await.unwrap().status(), 206);
+}

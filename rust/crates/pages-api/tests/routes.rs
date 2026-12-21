@@ -369,3 +369,18 @@ async fn avatar_escapes_account_text_and_uses_unicode_initial() {
     assert!(html.contains(r#"value="es" lang="es" dir="ltr" selected"#));
     assert!(!html.contains("álix <a>"));
 }
+
+#[tokio::test]
+async fn review_refusal_and_page_use_their_3x_cookie_sources() {
+    let fields = [
+        ("cookie", "cp-lang=es"),
+        ("cookie", "session=x"),
+        ("accept-language", "en"),
+    ];
+    let (res, body) = request("/settings", Some("viewer"), json!({}), &fields).await;
+    assert_eq!(res.status, 403);
+    assert_eq!(body, r#"{"detail":"Owner access required"}"#);
+    let (res, html) = request("/setup", Some("viewer"), json!({}), &fields).await;
+    assert_eq!(res.status, 200);
+    assert!(html.contains("Añadir servicios"));
+}

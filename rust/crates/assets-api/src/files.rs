@@ -189,9 +189,11 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
     let range = headers
         .get(header::RANGE)
         .filter(|_| {
-            headers
-                .get(header::IF_RANGE)
-                .is_none_or(|v| v == etag_value || modified.as_deref().is_some_and(|m| v == m))
+            headers.get(header::IF_RANGE).is_none_or(|v| {
+                v == etag_value
+                    || (fixture(request).get("assets").is_some()
+                        && modified.as_deref().is_some_and(|m| v == m))
+            })
         })
         .and_then(|v| v.to_str().ok());
     let media = HeaderValue::from_str(&media).ok()?;

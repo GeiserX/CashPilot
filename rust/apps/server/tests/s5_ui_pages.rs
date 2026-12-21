@@ -368,7 +368,11 @@ async fn asset_slash_redirects_match_3x() {
         let (status, headers, body) = send(&env.app, Method::GET, path, None, None, &[]).await;
         assert_eq!(expected[0], status.as_u16(), "{path}");
         assert_eq!(
-            expected[1],
+            expected[1]
+                .as_str()
+                .unwrap()
+                .strip_prefix("http://testserver")
+                .unwrap(),
             headers[header::LOCATION].to_str().unwrap(),
             "{path}"
         );

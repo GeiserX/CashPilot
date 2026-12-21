@@ -113,14 +113,15 @@ pub fn forget(
     let managed = fleet
         .as_ref()
         .is_some_and(|d| d.2.as_deref() != Some("external"));
-    let legacy = managed && placed.is_empty();
-    if legacy && !running.is_empty() {
+    // Without placement rows any box could own the record, including an external one.
+    let unplaced = placed.is_empty();
+    if unplaced && !running.is_empty() {
         return Err(Refusal::Conflict(
             "api.still_runs_remove_there_instead",
             json!({"slug": slug, "names": names()}),
         ));
     }
-    let deployed_at = if managed && (worker_id.is_none() || legacy) {
+    let deployed_at = if managed && (worker_id.is_none() || unplaced) {
         placement::sqlite_time(fleet.as_ref().and_then(|d| d.1.as_deref()))
     } else {
         None
@@ -132,7 +133,7 @@ pub fn forget(
     let no_check = || Refusal::Conflict("app.attn.no_missing_check", json!({}));
     for w in &workers {
         let wid = w.id;
-        let in_scope = worker_id.is_none() || legacy || Some(wid) == worker_id;
+        let in_scope = worker_id.is_none() || unplaced || Some(wid) == worker_id;
         if in_scope && placement::routed_moves(w, None).iter().any(|s| s == slug) {
             return Err(no_check());
         }
@@ -140,7 +141,7 @@ pub fn forget(
             None => placed.iter().any(|(p, _)| *p == wid),
             Some(id) => id == wid,
         };
-        if !legacy && !target {
+        if !unplaced && !target {
             continue;
         }
         let info = &w.info;
@@ -172,7 +173,7 @@ pub fn forget(
             return Err(no_check());
         }
     }
-    if worker_id.is_none() && (managed || !placed.is_empty()) {
+    if worker_id.is_none() || unplaced {
         let (_, blind, partial) = placement::fleet_inventory(&workers);
         if !blind.is_empty() || !partial.is_empty() {
             return Err(no_check());

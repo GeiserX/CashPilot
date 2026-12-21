@@ -9,6 +9,8 @@
 //! pydantic's lax int/bool/str/Literal coercion, and the 422 rendering.
 //! Errors are ordered path, query, body, like FastAPI.
 
+use std::collections::HashMap;
+
 use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
@@ -65,6 +67,8 @@ impl PyInt {
 /// A value as Python's `json.loads` returns it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PyVal {
+    /// Decoded, but too deep for the 3.x validation error encoder.
+    TooDeep,
     Null,
     Bool(bool),
     Int(PyInt),
@@ -92,6 +96,7 @@ pub enum JsonError {
     Syntax { msg: &'static str, pos: usize },
     // CPython raises ValueError, distinct from JSONDecodeError.
     IntegerTooLong,
+    RecursionLimit,
 }
 
 /// `json.detect_encoding` plus `bytes.decode(enc, "surrogatepass")`. `None`
@@ -226,7 +231,7 @@ fn starts(s: &[char], idx: usize, lit: &str) -> bool {
     idx + n <= s.len() && s[idx..idx + n].iter().copied().eq(lit.chars())
 }
 
-fn scan_once(s: &[char], idx: usize) -> Result<(PyVal, usize), Scan> {
+fn scan_scalar(s: &[char], idx: usize) -> Result<(PyVal, usize), Scan> {
     if idx >= s.len() {
         return Err(Scan::Stop(idx));
     }
@@ -235,8 +240,6 @@ fn scan_once(s: &[char], idx: usize) -> Result<(PyVal, usize), Scan> {
             let (text, end) = scan_string(s, idx + 1)?;
             return Ok((PyVal::Str(text), end));
         }
-        '{' => return parse_object(s, idx + 1),
-        '[' => return parse_array(s, idx + 1),
         'n' if starts(s, idx, "null") => return Ok((PyVal::Null, idx + 4)),
         't' if starts(s, idx, "true") => return Ok((PyVal::Bool(true), idx + 4)),
         'f' if starts(s, idx, "false") => return Ok((PyVal::Bool(false), idx + 5)),
@@ -395,67 +398,142 @@ fn skip_ws(s: &[char], mut idx: usize) -> usize {
     idx
 }
 
-fn parse_object(s: &[char], start: usize) -> Result<(PyVal, usize), Scan> {
-    let mut pairs: Dict = Vec::new();
-    let mut idx = skip_ws(s, start);
-    if idx >= s.len() || s[idx] != '}' {
-        loop {
-            if idx >= s.len() || s[idx] != '"' {
-                return Err(err(
-                    "Expecting property name enclosed in double quotes",
-                    idx,
-                ));
-            }
-            let (key, next) = scan_string(s, idx + 1)?;
-            idx = skip_ws(s, next);
-            if idx >= s.len() || s[idx] != ':' {
-                return Err(err("Expecting ':' delimiter", idx));
-            }
-            idx = skip_ws(s, idx + 1);
-            let (value, next) = scan_once(s, idx)?;
-            match pairs.iter_mut().find(|(k, _)| *k == key) {
-                Some(slot) => slot.1 = value,
-                None => pairs.push((key, value)),
-            }
-            idx = skip_ws(s, next);
-            if idx < s.len() && s[idx] == '}' {
-                break;
-            }
-            if idx >= s.len() || s[idx] != ',' {
-                return Err(err("Expecting ',' delimiter", idx));
-            }
-            let comma = idx;
-            idx = skip_ws(s, idx + 1);
-            if idx < s.len() && s[idx] == '}' {
-                return Err(err("Illegal trailing comma before end of object", comma));
-            }
-        }
-    }
-    Ok((PyVal::Dict(pairs), idx + 1))
+// CPython 3.14 guards the native stack in _json. On the pinned 3.x
+// ASGI oracle (8 MiB stack) the first failing request had 57,854 open
+// containers. FastAPI can ignore a deeply nested extra field, but cannot
+// echo one beyond Python's recursion budget in a validation error.
+const MAX_JSON_DEPTH: usize = 57_853;
+const MAX_ERROR_DEPTH: usize = 985;
+
+enum Frame {
+    Array(Vec<PyVal>),
+    Object {
+        pairs: Dict,
+        slots: HashMap<String, usize>,
+        key: String,
+    },
 }
 
-fn parse_array(s: &[char], start: usize) -> Result<(PyVal, usize), Scan> {
-    let mut values = Vec::new();
-    let mut idx = skip_ws(s, start);
-    if idx >= s.len() || s[idx] != ']' {
-        loop {
-            let (value, next) = scan_once(s, idx)?;
-            values.push(value);
-            idx = skip_ws(s, next);
-            if idx < s.len() && s[idx] == ']' {
-                break;
+fn object_key(s: &[char], idx: usize) -> Result<(String, usize), Scan> {
+    if s.get(idx) != Some(&'"') {
+        return Err(err(
+            "Expecting property name enclosed in double quotes",
+            idx,
+        ));
+    }
+    let (key, next) = scan_string(s, idx + 1)?;
+    let colon = skip_ws(s, next);
+    if s.get(colon) != Some(&':') {
+        return Err(err("Expecting ':' delimiter", colon));
+    }
+    Ok((key, skip_ws(s, colon + 1)))
+}
+
+/// A heap stack keeps both valid and malformed requests off the native stack.
+/// Continue checking syntax beyond the error encoder's limit without building
+/// a recursive value that would itself overflow on clone or drop.
+fn scan_once(s: &[char], mut idx: usize) -> Result<(PyVal, usize), Scan> {
+    let mut stack = Vec::new();
+    'value: loop {
+        let mut value = match s.get(idx) {
+            Some('[' | '{') => {
+                if stack.len() >= MAX_JSON_DEPTH {
+                    return Err(Scan::Error(JsonError::RecursionLimit));
+                }
+                let object = s[idx] == '{';
+                idx = skip_ws(s, idx + 1);
+                let close = if object { '}' } else { ']' };
+                if s.get(idx) == Some(&close) {
+                    idx += 1;
+                    if stack.len() >= MAX_ERROR_DEPTH {
+                        PyVal::TooDeep
+                    } else if object {
+                        PyVal::Dict(Vec::new())
+                    } else {
+                        PyVal::List(Vec::new())
+                    }
+                } else {
+                    stack.push(if object {
+                        let (key, next) = object_key(s, idx)?;
+                        idx = next;
+                        Frame::Object {
+                            pairs: Vec::new(),
+                            slots: HashMap::new(),
+                            key,
+                        }
+                    } else {
+                        Frame::Array(Vec::new())
+                    });
+                    continue;
+                }
             }
-            if idx >= s.len() || s[idx] != ',' {
+            _ => {
+                let (value, end) = scan_scalar(s, idx)?;
+                idx = end;
+                value
+            }
+        };
+        loop {
+            let depth = stack.len();
+            let Some(frame) = stack.last_mut() else {
+                return Ok((value, idx));
+            };
+            let (close, trailing) = match frame {
+                Frame::Array(items) => {
+                    if depth <= MAX_ERROR_DEPTH {
+                        items.push(value);
+                    }
+                    (']', "Illegal trailing comma before end of array")
+                }
+                Frame::Object { pairs, slots, key } => {
+                    if depth <= MAX_ERROR_DEPTH {
+                        if let Some(&slot) = slots.get(key) {
+                            pairs[slot].1 = value;
+                        } else {
+                            slots.insert(key.clone(), pairs.len());
+                            pairs.push((std::mem::take(key), value));
+                        }
+                    }
+                    ('}', "Illegal trailing comma before end of object")
+                }
+            };
+            idx = skip_ws(s, idx);
+            if s.get(idx) == Some(&close) {
+                idx += 1;
+                let completed = stack.pop().unwrap();
+                value = if depth > MAX_ERROR_DEPTH {
+                    PyVal::TooDeep
+                } else {
+                    match completed {
+                        Frame::Array(items) => PyVal::List(items),
+                        Frame::Object { pairs, .. } => PyVal::Dict(pairs),
+                    }
+                };
+                continue;
+            }
+            if s.get(idx) != Some(&',') {
                 return Err(err("Expecting ',' delimiter", idx));
             }
             let comma = idx;
             idx = skip_ws(s, idx + 1);
-            if idx < s.len() && s[idx] == ']' {
-                return Err(err("Illegal trailing comma before end of array", comma));
+            if s.get(idx) == Some(&close) {
+                return Err(err(trailing, comma));
             }
+            if let Frame::Object { key, .. } = frame {
+                (*key, idx) = object_key(s, idx)?;
+            }
+            continue 'value;
         }
     }
-    Ok((PyVal::List(values), idx + 1))
+}
+
+fn exceeds_error_depth(v: &PyVal) -> bool {
+    match v {
+        PyVal::TooDeep => true,
+        PyVal::List(items) => items.iter().any(exceeds_error_depth),
+        PyVal::Dict(pairs) => pairs.iter().any(|(_, v)| exceeds_error_depth(v)),
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -541,7 +619,7 @@ fn write_val(out: &mut String, v: &PyVal, mode: Dumps) {
         Dumps::SortedStorage => (", ", ": ", true),
     };
     match v {
-        PyVal::Null => out.push_str("null"),
+        PyVal::Null | PyVal::TooDeep => out.push_str("null"),
         PyVal::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         PyVal::Int(i) => out.push_str(&i.text),
         PyVal::Float(f) if f.is_finite() => out.push_str(&py_float_repr(*f)),
@@ -638,6 +716,9 @@ impl Errors {
     pub fn into_response(self) -> Response {
         let mut out = String::from("{\"detail\":[");
         for (i, e) in self.0.iter().enumerate() {
+            if exceeds_error_depth(&e.input) {
+                return internal_server_error();
+            }
             if i > 0 {
                 out.push(',');
             }
@@ -937,7 +1018,7 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
         return parse_failure();
     };
     match py_json_loads(&text) {
-        Err(JsonError::IntegerTooLong) => parse_failure(),
+        Err(JsonError::IntegerTooLong | JsonError::RecursionLimit) => parse_failure(),
         Ok(PyVal::Dict(d)) => Body::Object(d),
         Ok(other) => {
             errs.push(
@@ -1134,7 +1215,7 @@ pub fn dict_type_at(v: &PyVal, at: &[&str], errs: &mut Errors) {
 /// Convert parsed JSON to `serde_json` (finite floats only; others become null).
 pub fn to_serde(v: &PyVal) -> serde_json::Value {
     match v {
-        PyVal::Null => serde_json::Value::Null,
+        PyVal::Null | PyVal::TooDeep => serde_json::Value::Null,
         PyVal::Bool(b) => serde_json::Value::Bool(*b),
         PyVal::Int(i) => i
             .small
@@ -1276,6 +1357,32 @@ mod tests {
         assert_eq!(
             lax_int_str(&"9".repeat(4301)).unwrap_err().0,
             "int_parsing_size"
+        );
+    }
+
+    #[test]
+    fn review_repeated_keys_keep_first_position() {
+        let value = py_json_loads(r#"{"b":1,"a":2,"\u0062":3,"c":4,"a":5}"#).unwrap();
+        assert_eq!(py_dumps(&value, Dumps::Response), r#"{"b":3,"a":5,"c":4}"#);
+    }
+
+    #[test]
+    fn review_wide_object_finishes_quickly() {
+        use std::time::{Duration, Instant};
+        let fields = (0..40_000)
+            .map(|i| format!(r#""key{i}":0"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let raw = format!("{{{fields}}}");
+        let start = Instant::now();
+        let PyVal::Dict(pairs) = py_json_loads(&raw).unwrap() else {
+            panic!()
+        };
+        assert_eq!(pairs.len(), 40_000);
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "wide object took {:?}",
+            start.elapsed()
         );
     }
 }

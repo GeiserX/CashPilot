@@ -122,23 +122,6 @@ fn title_case_arg(arg_name: &str) -> String {
         .join(" ")
 }
 
-/// The normal config accessor substitutes a blank for an unreadable secret.
-/// Collector visibility needs to distinguish this from a genuinely empty login.
-fn collector_setting(store: &ServerStore, key: &str) -> Result<Option<String>, StoreError> {
-    let raw = store.with_connection(|conn| {
-        conn.query_row("SELECT value FROM config WHERE key=?1", [key], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional()
-    })?;
-    match raw {
-        Some(v) if cashpilot_store_server::is_secret_config_key(key) => {
-            Ok(Some(store.fernet().decrypt_value(&v)?))
-        }
-        other => Ok(other),
-    }
-}
-
 /// Port of `app/main.py:api_collectors_meta` (`GET /api/collectors/meta`).
 async fn get_collectors_meta(State(state): State<MetaState>) -> Response {
     let cat = live_routes::load_catalog();
@@ -180,7 +163,7 @@ async fn get_collectors_meta(State(state): State<MetaState>) -> Response {
             let mut has_saved = false;
             for arg in args {
                 let key = format!("{slug}_{}", arg.trim_start_matches('?'));
-                let Ok(value) = collector_setting(&state.store, &key) else {
+                let Ok(value) = state.store.get_config(&key) else {
                     return internal_server_error();
                 };
                 has_saved |= value.is_some_and(|v| !v.is_empty());
@@ -288,7 +271,9 @@ async fn get_import_drafts(State(state): State<MetaState>) -> Response {
         let mut out = Vec::new();
         for row in rows {
             let (slug, source, enc, imported_at) = row?;
-            let map = decrypted_object(&state.store, &enc)?;
+            let Some(map) = decrypted_object(&state.store, &enc) else {
+                continue;
+            };
             let mut keys: Vec<String> = map.keys().cloned().collect();
             keys.sort();
             let name = cat
@@ -483,8 +468,18 @@ fn config_object(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Map
 }
 
 fn image_settings(store: &ServerStore) -> rusqlite::Result<Value> {
-    let data = store.with_connection(|conn| config_object(conn, IMAGE_UPDATES_KEY))?;
-    Ok(parse_image_update_settings(&Value::Object(data)))
+    let raw: Option<String> = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT value FROM config WHERE key=?1",
+            [IMAGE_UPDATES_KEY],
+            |r| r.get(0),
+        )
+        .optional()
+    })?;
+    let data = raw
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    Ok(parse_image_update_settings(&data))
 }
 
 fn parse_image_update_settings(data: &Value) -> Value {
@@ -539,12 +534,9 @@ const IMAGE_UPDATE_FEATURE: &str = "image_updates";
 const IMAGE_UPDATE_CLEARED_KEY: &str = "image_updates_cleared";
 const IMAGE_UPDATE_PUSHED_KEY: &str = "image_updates_pushed";
 
-fn decrypted_object(store: &ServerStore, blob: &str) -> rusqlite::Result<Map<String, Value>> {
-    let plain = store
-        .fernet()
-        .decrypt_value(blob)
-        .map_err(|_| rusqlite::Error::InvalidQuery)?;
-    stored_object(&plain)
+fn decrypted_object(store: &ServerStore, blob: &str) -> Option<Map<String, Value>> {
+    let plain = store.fernet().decrypt_value(blob).ok()?;
+    stored_object(&plain).ok()
 }
 
 fn custom_service_names(
@@ -553,11 +545,15 @@ fn custom_service_names(
 ) -> rusqlite::Result<BTreeMap<String, Value>> {
     let mut stmt =
         conn.prepare("SELECT slug, definition_encrypted FROM custom_services ORDER BY slug")?;
-    stmt.query_map([], |r| {
-        let mut definition = decrypted_object(store, &r.get::<_, String>(1)?)?;
-        Ok((r.get(0)?, definition.remove("name").unwrap_or(Value::Null)))
-    })?
-    .collect()
+    let mut names = BTreeMap::new();
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let slug: String = row.get(0)?;
+        if let Some(mut definition) = decrypted_object(store, &row.get::<_, String>(1)?) {
+            names.insert(slug, definition.remove("name").unwrap_or(Value::Null));
+        }
+    }
+    Ok(names)
 }
 
 /// `custom_names.get(slug) or catalog name or slug`.

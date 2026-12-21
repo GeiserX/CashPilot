@@ -1086,6 +1086,13 @@ async fn f10_validation_matches_the_3x_oracle() {
         "INSERT INTO workers (name, client_id, containers, system_info, status) \
          VALUES ('Box', 'box', '[]', '{\"docker_available\":true}', 'online')",
     );
+    // Rust deliberately needs fleet-wide proof for an unplaced record
+    // (PLAN.md). Pin zzz to the oracle's incomplete box so the 155 cases
+    // still distinguish a request for worker 1 from unrelated worker ids.
+    exec(
+        &e.store,
+        "INSERT INTO deployment_specs(slug,worker_id,spec_encrypted) VALUES('zzz',1,'{}')",
+    );
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("fixtures/s4_validation_oracle.json")).unwrap();
     let mut failures = Vec::new();
@@ -1924,11 +1931,19 @@ async fn r06_failed_refresh_keeps_both_maps_and_last_run() {
         );
     }
     e.store.set_config("image_updates", "{").unwrap();
-    assert_eq!(save().await.status, 500);
-    assert_eq!(
-        e.store.get_config("image_updates").unwrap().as_deref(),
-        Some("{")
-    );
+    // Malformed settings can be repaired even while the bell is unavailable.
+    assert_eq!(save().await.status, 200);
+    let repaired: Value =
+        serde_json::from_str(&e.store.get_config("image_updates").unwrap().unwrap()).unwrap();
+    assert_eq!(repaired["mode"], "notify");
+    assert_eq!(repaired["hour"], 3);
+    assert!(repaired.get("last_run").is_none());
+    for key in keys {
+        assert_eq!(
+            e.store.get_config(key).unwrap().as_deref(),
+            Some(r#"{"1|storj":1}"#)
+        );
+    }
 }
 
 #[tokio::test]
@@ -2404,4 +2419,420 @@ async fn auth_i18n_worker_challenge_matches_on_both_listeners() {
         assert_eq!(r.challenge.as_deref(), Some("Bearer"));
         assert_eq!(r.json(), detail("Clave de API no válida"));
     }
+}
+
+#[tokio::test]
+async fn review_external_forget_requires_complete_fleet() {
+    let e = env();
+    managed(&e.store, FRESH, None);
+    exec(&e.store, "UPDATE deployments SET status='external'");
+    worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+    worker(
+        &e.store,
+        "Other",
+        "online",
+        FRESH,
+        "[]",
+        &COMPLETE.replace("\"containers_listed\":true", "\"containers_listed\":false"),
+    );
+    let url = "/api/deployments/honeygain?worker_id=1";
+    let refused = send(&e.app, "DELETE", url, Who::Cookie(&e.writer), None).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.json(), detail(NO_CHECK));
+    kept(&e.store);
+    exec(
+        &e.store,
+        "UPDATE workers SET system_info=(SELECT system_info FROM workers WHERE id=1)",
+    );
+    // The managed deployment grace period does not apply to an external record.
+    assert_eq!(
+        send(&e.app, "DELETE", url, Who::Cookie(&e.writer), None)
+            .await
+            .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn review_depth_precedes_auth() {
+    let e = env();
+    for (method, url, start, end) in [
+        ("PATCH", "/api/users/1", "[", "]"),
+        ("POST", "/api/activity/delete", r#"{"x":"#, "}"),
+    ] {
+        let raw = format!("{}0{}", start.repeat(100_000), end.repeat(100_000));
+        let r = send_full(
+            &e.app,
+            method,
+            url,
+            Who::Anon,
+            Some(raw.as_bytes()),
+            Some("application/json"),
+            &[],
+        )
+        .await;
+        assert_eq!(r.status, 400);
+        assert_eq!(r.json(), detail("There was an error parsing the body"));
+    }
+}
+
+#[test]
+fn review_login_rechecks_after_verification() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(login_during_demotion());
+}
+
+async fn login_during_demotion() {
+    let e = env();
+    let login = e.app.clone().oneshot(
+        Request::post("/login")
+            .header(header::HOST, "localhost")
+            .header(header::ORIGIN, "http://localhost")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from("username=owner&password=StrongPass123%21"))
+            .unwrap(),
+    );
+    tokio::pin!(login);
+    // Suspend login at the bcrypt await. Queue a fence on the single blocking
+    // worker so verification has finished before the demotion commits.
+    tokio::select! { biased; _ = &mut login => panic!("expected bcrypt await"), () = std::future::ready(()) => {} }
+    tokio::task::spawn_blocking(|| {}).await.unwrap();
+    exec(&e.store, "UPDATE users SET role='owner' WHERE id=2");
+    assert_eq!(
+        send(
+            &e.app,
+            "PATCH",
+            "/api/users/1",
+            Who::Bearer(ADMIN_KEY),
+            Some(json!({"role":"viewer"}))
+        )
+        .await
+        .status,
+        200
+    );
+    let response = login.await.unwrap();
+    let cookie = response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    assert_eq!(
+        send(&e.app, "GET", "/api/users", Who::Cookie(cookie), None)
+            .await
+            .status,
+        403
+    );
+}
+
+#[tokio::test]
+async fn review_self_password_uses_committed_role() {
+    let e = env();
+    exec(&e.store,"UPDATE users SET role='owner' WHERE id=2;
+        CREATE TRIGGER demote AFTER UPDATE OF password ON users BEGIN UPDATE users SET role='viewer' WHERE id=NEW.id; END;");
+    let req = Request::post("/api/users/me/password")
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::COOKIE, &e.owner)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"current_password":"StrongPass123!","new_password":"ReplacementPass123!"})
+                .to_string(),
+        ))
+        .unwrap();
+    let response = e.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), 200);
+    let cookie = response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    assert_eq!(
+        send(&e.app, "GET", "/api/users", Who::Cookie(cookie), None)
+            .await
+            .status,
+        403
+    );
+}
+
+#[tokio::test]
+async fn review_admin_cannot_delete_sole_owner() {
+    let e = env();
+    let r = send(
+        &e.app,
+        "DELETE",
+        "/api/users/1",
+        Who::Bearer(ADMIN_KEY),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 400);
+    assert_eq!(r.json(), detail("Cannot remove the last owner"));
+    assert_eq!(
+        count(&e.store, "SELECT COUNT(*) FROM users WHERE role='owner'"),
+        1
+    );
+    assert_eq!(
+        count(&e.store, "SELECT COUNT(*) FROM session_revocations"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn review_demotion_checks_owner_at_write() {
+    let e = env();
+    // Force the competing demotion at the old gap between the owner count and UPDATE.
+    exec(&e.store,"UPDATE users SET role='owner' WHERE id=2;
+        CREATE TRIGGER competing AFTER INSERT ON session_revocations BEGIN UPDATE users SET role='viewer' WHERE id=1; END;");
+    let r = send(
+        &e.app,
+        "PATCH",
+        "/api/users/2",
+        Who::Cookie(&e.owner),
+        Some(json!({"role":"writer"})),
+    )
+    .await;
+    assert_eq!(r.status, 400);
+    assert_eq!(r.json(), detail("Cannot remove the last owner"));
+    assert_eq!(
+        count(&e.store, "SELECT COUNT(*) FROM users WHERE role='owner'"),
+        2
+    );
+    assert_eq!(
+        count(&e.store, "SELECT COUNT(*) FROM session_revocations"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn review_bcrypt_yields_to_executor() {
+    let e = env();
+    for (url, body) in [
+        (
+            "/api/users/me/password",
+            json!({"current_password":"wrong","new_password":"NewPassword123!"}),
+        ),
+        (
+            "/api/users/2/password",
+            json!({"new_password":"NewPassword123!"}),
+        ),
+    ] {
+        let request = send(&e.app, "POST", url, Who::Cookie(&e.owner), Some(body));
+        tokio::pin!(request);
+        tokio::select! { biased; _ = &mut request => panic!("bcrypt ran synchronously on {url}"), () = std::future::ready(()) => {} }
+        assert_eq!(
+            request.await.status,
+            if url.contains("/me/") { 403 } else { 200 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn review_bad_credential_is_empty() {
+    let e = env();
+    exec(
+        &e.store,
+        "INSERT OR REPLACE INTO config(key,value) VALUES ('iproyal_password','enc:bad')",
+    );
+    assert!(!collector_slugs(&e).await.contains(&"iproyal".to_owned()));
+    e.store.set_config("iproyal_email", "present").unwrap();
+    assert!(collector_slugs(&e).await.contains(&"iproyal".to_owned()));
+}
+
+#[tokio::test]
+async fn review_bad_draft_is_skipped() {
+    let e = env();
+    exec(
+        &e.store,
+        r#"INSERT INTO import_drafts(slug,source,env_encrypted) VALUES ('bad','test','enc:bad'),('good','test','{"A":"value"}')"#,
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/import/drafts",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json().as_array().unwrap().len(), 1);
+    assert_eq!(r.json()[0]["keys"], json!(["A"]));
+}
+
+#[tokio::test]
+async fn review_bad_custom_service_is_skipped() {
+    let e = env();
+    exec(
+        &e.store,
+        "INSERT INTO custom_services(slug,definition_encrypted) VALUES ('bad','enc:bad')",
+    );
+    assert_eq!(
+        send(
+            &e.app,
+            "GET",
+            "/api/image-updates",
+            Who::Cookie(&e.owner),
+            None
+        )
+        .await
+        .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn review_bad_settings_can_be_replaced() {
+    let e = env();
+    for value in ["{", "[]"] {
+        e.store.set_config("image_updates", value).unwrap();
+        let r = send(
+            &e.app,
+            "GET",
+            "/api/image-updates",
+            Who::Cookie(&e.owner),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 200);
+        assert_eq!(r.json()["settings"]["mode"], "off");
+        let r = send(
+            &e.app,
+            "PUT",
+            "/api/image-updates",
+            Who::Cookie(&e.owner),
+            Some(json!({"mode":"notify","hour":5})),
+        )
+        .await;
+        assert_eq!(r.status, 200);
+        assert_eq!(r.json()["settings"]["mode"], "notify");
+    }
+}
+
+#[tokio::test]
+async fn review_export_errors_use_locale() {
+    let e = env();
+    for (query, expected) in [
+        ("start=bad", "start debe tener el formato YYYY-MM-DD."),
+        (
+            "currency=xyz",
+            "La moneda debe tener tres letras mayúsculas, como USD.",
+        ),
+    ] {
+        let r = send_full(
+            &e.app,
+            "GET",
+            &format!("/api/earnings/income.csv?{query}"),
+            Who::Cookie(&e.owner),
+            None,
+            None,
+            &[("accept-language", "es")],
+        )
+        .await;
+        assert_eq!(r.status, 400);
+        assert_eq!(r.json(), detail(expected));
+    }
+}
+
+#[tokio::test]
+async fn review_deep_extra_is_ignored_but_validation_cannot_echo_it() {
+    let e = env();
+    let nested = format!("{}0{}", r#"{"x":"#.repeat(10_000), "}".repeat(10_000));
+    for (field, status) in [("ignored", 404), ("role", 500)] {
+        let raw = format!(r#"{{"role":"viewer","{field}":{nested}}}"#);
+        let r = send_full(
+            &e.app,
+            "PATCH",
+            "/api/users/42",
+            Who::Bearer(ADMIN_KEY),
+            Some(raw.as_bytes()),
+            Some("application/json"),
+            &[],
+        )
+        .await;
+        assert_eq!(r.status, status);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_two_owners_cannot_demote_each_other() {
+    let e = env();
+    exec(&e.store, "UPDATE users SET role='owner' WHERE id=2");
+    let req = Request::post("/login")
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("username=writer&password=StrongPass123%21"))
+        .unwrap();
+    let response = e.app.clone().oneshot(req).await.unwrap();
+    let other = response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    let attempt = |cookie: String, target: &'static str| {
+        let router = e.app.clone();
+        let gate = gate.clone();
+        tokio::spawn(async move {
+            gate.wait().await;
+            send(
+                &router,
+                "PATCH",
+                target,
+                Who::Cookie(&cookie),
+                Some(json!({"role":"viewer"})),
+            )
+            .await
+            .status
+        })
+    };
+    let first = attempt(e.owner.clone(), "/api/users/2");
+    let second = attempt(other, "/api/users/1");
+    let statuses = [first.await.unwrap(), second.await.unwrap()];
+    assert_eq!(
+        statuses.iter().filter(|s| s.is_success()).count(),
+        1,
+        "{statuses:?}"
+    );
+    assert_eq!(
+        count(&e.store, "SELECT COUNT(*) FROM users WHERE role='owner'"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn review_missing_record_also_needs_fleet_proof() {
+    let e = env();
+    worker(
+        &e.store,
+        "Box",
+        "online",
+        FRESH,
+        "[]",
+        r#"{"docker_available":true}"#,
+    );
+    let r = send(
+        &e.app,
+        "DELETE",
+        "/api/deployments/zzz?worker_id=5",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.json(), detail(NO_CHECK));
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM config WHERE key='_removed_deployment:zzz'"
+        ),
+        0
+    );
 }

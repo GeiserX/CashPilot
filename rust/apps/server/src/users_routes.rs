@@ -19,7 +19,7 @@ use axum::{
     routing::{get, patch, post},
 };
 use cashpilot_server_auth::{
-    AuthMethod, AuthState, GuardDeferred, Principal, RequestBasePath, hash_password,
+    AuthMethod, AuthState, GuardDeferred, Principal, RequestBasePath, Role, hash_password,
     verify_password,
 };
 use cashpilot_store_server::ServerStore;
@@ -53,30 +53,115 @@ fn is_signed_in_user(principal: Option<&Principal>) -> bool {
     principal.is_some_and(|p| p.method == AuthMethod::Session && p.uid > 0)
 }
 
-fn persist_session_revocation(
-    store: &ServerStore,
+/// Called with the store connection locked, after checking the password. A
+/// concurrent demotion or deletion either precedes this read or revokes the
+/// resulting cookie. Binding the hash also rejects an intervening reset.
+pub(crate) fn issue_session(
+    conn: &rusqlite::Transaction<'_>,
+    auth: &AuthState,
+    uid: i64,
+    verified_hash: &str,
+) -> rusqlite::Result<Option<String>> {
+    let row = conn
+        .query_row(
+            "SELECT username, role FROM users WHERE id=?1 AND password=?2",
+            rusqlite::params![uid, verified_hash],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?;
+    Ok(row.and_then(|(name, role)| {
+        Role::parse(&role).map(|role| auth.sessions.create_token(uid, &name, role))
+    }))
+}
+
+/// Serialize the owner check, the durable cutoff and the write. A refusal
+/// rolls back the cutoff and does not sign the target out.
+fn change_account(
+    state: &UsersState,
+    headers: &HeaderMap,
+    user_id: i64,
+    current: Option<&Principal>,
+    role: Option<&str>,
+) -> Response {
+    let result = state
+        .store
+        .with_connection_mut(|conn| write_account(conn, &state.auth, user_id, current, role));
+
+    match result {
+        Ok(Ok(status)) => Json(json!({"status":status})).into_response(),
+        Ok(Err((status, key))) => t_err(headers, status, key),
+        Err(_) => internal_server_error(),
+    }
+}
+
+type AccountResult = Result<&'static str, (StatusCode, &'static str)>;
+
+fn write_account(
+    conn: &mut rusqlite::Connection,
     auth: &AuthState,
     user_id: i64,
-    revoked_at: f64,
-) -> Result<(), String> {
-    store.with_connection(|conn| {
-        conn.execute(
-            "INSERT INTO session_revocations (user_id, revoked_before) \
-             VALUES (?1, ?2) \
-             ON CONFLICT(user_id) DO UPDATE SET revoked_before = excluded.revoked_before \
+    current: Option<&Principal>,
+    role: Option<&str>,
+) -> rusqlite::Result<AccountResult> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id=?1)",
+        [user_id],
+        |r| r.get(0),
+    )?;
+    if !exists {
+        return Ok(Err((StatusCode::NOT_FOUND, "api.user_not_found")));
+    }
+    if role == Some("owner") && !is_signed_in_user(current) {
+        return Ok(Err((
+            StatusCode::FORBIDDEN,
+            "api.sign_dashboard_owner_make_someone",
+        )));
+    }
+    if role.is_some_and(|r| r != "owner") && current.is_some_and(|p| p.uid == user_id) {
+        return Ok(Err((StatusCode::BAD_REQUEST, "api.cannot_demote_yourself")));
+    }
+    let revoked_at = now_unix_f64();
+    tx.execute(
+        "INSERT INTO session_revocations (user_id, revoked_before) VALUES (?1, ?2)
+             ON CONFLICT(user_id) DO UPDATE SET revoked_before = excluded.revoked_before
              WHERE excluded.revoked_before > session_revocations.revoked_before",
-            rusqlite::params![user_id, revoked_at],
-        )
-        .map_err(|e| format!("revoke sessions: {e}"))?;
-        conn.execute(
-            "DELETE FROM session_revocations WHERE revoked_before < ?1",
-            rusqlite::params![revoked_at - SESSION_MAX_AGE_SECONDS],
-        )
-        .map_err(|e| format!("prune revocations: {e}"))?;
-        Ok::<(), String>(())
-    })?;
+        rusqlite::params![user_id, revoked_at],
+    )?;
+    tx.execute(
+        "DELETE FROM session_revocations WHERE revoked_before < ?1",
+        [revoked_at - SESSION_MAX_AGE_SECONDS],
+    )?;
+
+    if role != Some("owner") {
+        let last_owner: bool = tx.query_row(
+            "SELECT role='owner' AND NOT EXISTS(SELECT 1 FROM users WHERE role='owner' AND id!=?1)
+                 FROM users WHERE id=?1",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        if last_owner {
+            return Ok(Err((
+                StatusCode::BAD_REQUEST,
+                "api.cannot_remove_last_owner",
+            )));
+        }
+    }
+    let status = if let Some(role) = role {
+        tx.execute(
+            "UPDATE users SET role=?1 WHERE id=?2",
+            rusqlite::params![role, user_id],
+        )?;
+        "updated"
+    } else {
+        tx.execute("DELETE FROM users WHERE id=?1", [user_id])?;
+        "deleted"
+    };
+    // Publish before commit so even a concurrent cookie-only check sees
+    // the cutoff by the time the mutation becomes visible.
     auth.sessions.set_user_pwd_epoch(user_id, revoked_at);
-    Ok(())
+    tx.commit()?;
+    Ok(Ok(status))
 }
 
 /// Port of `app/routers/users.py:api_list_users` (`GET /api/users`).
@@ -155,65 +240,7 @@ async fn update_user_role(
     };
 
     let current = principal.as_ref().map(|Extension(p)| p);
-    let Ok(target_role): rusqlite::Result<Option<String>> = state.store.with_connection(|conn| {
-        conn.query_row(
-            "SELECT role FROM users WHERE id = ?1",
-            rusqlite::params![user_id],
-            |r| r.get(0),
-        )
-        .optional()
-    }) else {
-        return internal_server_error();
-    };
-    let Some(existing_role) = target_role else {
-        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
-    };
-
-    if role == "owner" && !is_signed_in_user(current) {
-        return t_err(
-            &headers,
-            StatusCode::FORBIDDEN,
-            "api.sign_dashboard_owner_make_someone",
-        );
-    }
-    if current.is_some_and(|p| p.uid == user_id) && role != "owner" {
-        return t_err(
-            &headers,
-            StatusCode::BAD_REQUEST,
-            "api.cannot_demote_yourself",
-        );
-    }
-    if existing_role == "owner" && role != "owner" {
-        let Ok(owner_count): rusqlite::Result<i64> = state.store.with_connection(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM users WHERE role = 'owner'", [], |r| {
-                r.get(0)
-            })
-        }) else {
-            return internal_server_error();
-        };
-        if owner_count <= 1 {
-            return t_err(
-                &headers,
-                StatusCode::BAD_REQUEST,
-                "api.cannot_remove_last_owner",
-            );
-        }
-    }
-
-    let revoked_at = now_unix_f64();
-    if persist_session_revocation(&state.store, &state.auth, user_id, revoked_at).is_err() {
-        return internal_server_error();
-    }
-    let updated = state.store.with_connection(|conn| {
-        conn.execute(
-            "UPDATE users SET role = ?1 WHERE id = ?2",
-            rusqlite::params![role, user_id],
-        )
-    });
-    if updated.is_err() {
-        return internal_server_error();
-    }
-    (StatusCode::OK, Json(json!({ "status": "updated" }))).into_response()
+    change_account(&state, &headers, user_id, current, Some(&role))
 }
 
 /// Port of `app/routers/users.py:api_delete_user` (`DELETE /api/users/{user_id}`).
@@ -244,34 +271,7 @@ async fn delete_user(
     let Some(user_id) = user_id.small else {
         return internal_server_error();
     };
-    let Ok(exists) = state.store.with_connection(|conn| {
-        conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)",
-            rusqlite::params![user_id],
-            |r| r.get::<_, i64>(0),
-        )
-        .map(|n| n != 0)
-    }) else {
-        return internal_server_error();
-    };
-    if !exists {
-        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
-    }
-
-    let revoked_at = now_unix_f64();
-    if persist_session_revocation(&state.store, &state.auth, user_id, revoked_at).is_err() {
-        return internal_server_error();
-    }
-    let deleted = state.store.with_connection(|conn| {
-        conn.execute(
-            "DELETE FROM users WHERE id = ?1",
-            rusqlite::params![user_id],
-        )
-    });
-    if deleted.is_err() {
-        return internal_server_error();
-    }
-    (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response()
+    change_account(&state, &headers, user_id, None, None)
 }
 
 /// Port of `app/main.py:api_change_own_password` (`POST /api/users/me/password`).
@@ -309,22 +309,31 @@ async fn change_own_password(
             "api.api_key_sessions_cannot_change",
         );
     }
-    let Ok(record): rusqlite::Result<Option<(String, String)>> =
-        state.store.with_connection(|conn| {
-            conn.query_row(
-                "SELECT username, password FROM users WHERE id = ?1",
-                rusqlite::params![caller.uid],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-        })
+    let Ok(record): rusqlite::Result<Option<String>> = state.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT password FROM users WHERE id = ?1",
+            rusqlite::params![caller.uid],
+            |r| r.get(0),
+        )
+        .optional()
+    }) else {
+        return internal_server_error();
+    };
+    let Some(stored_hash) = record else {
+        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
+    };
+    let Ok((verified, current_password, stored_hash)) = tokio::task::spawn_blocking(move || {
+        (
+            verify_password(&current_password, &stored_hash),
+            current_password,
+            stored_hash,
+        )
+    })
+    .await
     else {
         return internal_server_error();
     };
-    let Some((username, stored_hash)) = record else {
-        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
-    };
-    if !verify_password(&current_password, &stored_hash) {
+    if !verified {
         return t_err(
             &headers,
             StatusCode::FORBIDDEN,
@@ -345,27 +354,43 @@ async fn change_own_password(
             "api.new_password_must_differ_current",
         );
     }
-    let Ok(hashed) = hash_password(&new_password) else {
+    let Ok(Ok(hashed)) = tokio::task::spawn_blocking(move || hash_password(&new_password)).await
+    else {
         return internal_server_error();
     };
-    let changed_at = now_unix_f64();
-    let updated = state.store.with_connection(|conn| {
-        conn.execute(
-            "UPDATE users SET password = ?1, password_changed_at = ?2 WHERE id = ?3",
-            rusqlite::params![hashed, changed_at, caller.uid],
-        )
-    });
-    if updated.is_err() {
-        return internal_server_error();
-    }
-    state
-        .auth
-        .sessions
-        .set_user_pwd_epoch(caller.uid, changed_at);
-    let token = state
-        .auth
-        .sessions
-        .create_token(caller.uid, &username, caller.role);
+    let result = state
+        .store
+        .with_connection_mut(|conn| -> rusqlite::Result<_> {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let changed_at = now_unix_f64();
+            let changed = tx.execute(
+                "UPDATE users SET password=?1, password_changed_at=?2 WHERE id=?3 AND password=?4",
+                rusqlite::params![hashed, changed_at, caller.uid, stored_hash],
+            )?;
+            if changed == 0 {
+                return Ok(None);
+            }
+            let Some(token) = issue_session(&tx, &state.auth, caller.uid, &hashed)? else {
+                return Ok(None);
+            };
+            state
+                .auth
+                .sessions
+                .set_user_pwd_epoch(caller.uid, changed_at);
+            tx.commit()?;
+            Ok(Some(token))
+        });
+    let token = match result {
+        Ok(Some(token)) => token,
+        Ok(None) => {
+            return t_err(
+                &headers,
+                StatusCode::FORBIDDEN,
+                "api.current_password_incorrect",
+            );
+        }
+        Err(_) => return internal_server_error(),
+    };
     let prefix = base_path.map(|Extension(p)| p.0).unwrap_or_default();
     let cookie = state
         .auth
@@ -431,7 +456,8 @@ async fn admin_set_password(
             "api.password_must_least_10_characters",
         );
     }
-    let Ok(hashed) = hash_password(&new_password) else {
+    let Ok(Ok(hashed)) = tokio::task::spawn_blocking(move || hash_password(&new_password)).await
+    else {
         return internal_server_error();
     };
     let changed_at = now_unix_f64();

@@ -90,31 +90,52 @@ pub struct Layout<'a> {
     saved: Option<&'a str>,
 }
 
+// Before _page runs, app/i18n LocaleMiddleware builds a dictionary of
+// headers. Only the final Cookie field participates in a refusal.
 pub(crate) fn request_language<'a>(
     headers: &'a HeaderMap,
     saved: Option<&str>,
 ) -> (&'static str, Option<&'a str>) {
-    let cookie = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|h| h.to_str().ok())
-        .flat_map(|h| h.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .filter_map(|(key, value)| (key == COOKIE).then_some(value))
-        .next_back();
-    let language = headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|h| h.to_str().ok());
+    let last = |name| {
+        headers
+            .get_all(name)
+            .iter()
+            .next_back()
+            .and_then(|h| h.to_str().ok())
+    };
+    let cookie = last(header::COOKIE).and_then(language_cookie);
     (
-        resolve_available(saved, cookie, language, render::installed),
+        resolve_available(
+            saved,
+            cookie,
+            last(header::ACCEPT_LANGUAGE),
+            render::installed,
+        ),
         cookie,
     )
+}
+
+fn language_cookie(raw: &str) -> Option<&str> {
+    raw.split(';')
+        .filter_map(|pair| pair.trim().split_once('='))
+        .filter_map(|(key, value)| (key == COOKIE).then_some(value.trim()))
+        .next_back()
 }
 
 impl<'a> Layout<'a> {
     pub fn new(headers: &'a HeaderMap, fixture: &'a Value, role: &'a str) -> Self {
         let saved = fixture["preferences"]["language"].as_str();
-        let (locale, cookie) = request_language(headers, saved);
+        // The rendered page calls i18n.from_request, which reads Starlette's
+        // merged request.cookies, unlike the pre-render middleware.
+        let cookie = headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|h| h.to_str().ok().and_then(language_cookie))
+            .next_back();
+        let language = headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|h| h.to_str().ok());
+        let locale = resolve_available(saved, cookie, language, render::installed);
         Self {
             base: base_path(fixture["base_path"].as_str().unwrap_or_default()),
             role,
@@ -232,4 +253,13 @@ impl<'a> Layout<'a> {
         }
         response
     }
+}
+
+#[test]
+fn review_language_uses_last_cookie_field() {
+    let mut headers = HeaderMap::new();
+    headers.append(header::COOKIE, "cp-lang=es".parse().unwrap());
+    headers.append(header::COOKIE, "other=value".parse().unwrap());
+    headers.insert(header::ACCEPT_LANGUAGE, "fr".parse().unwrap());
+    assert_eq!(request_language(&headers, None), ("fr", None));
 }

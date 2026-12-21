@@ -348,31 +348,31 @@ async fn post_login(
 
     let user_row = auth.store.with_connection(|conn| {
         conn.query_row(
-            "SELECT id, username, password, role FROM users WHERE username = ?1",
+            "SELECT id, password FROM users WHERE username = ?1",
             [&form.username],
-            |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                ))
-            },
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
         )
         .ok()
     });
 
     let verified = match user_row {
-        Some((uid, username, hash, role_str)) => {
+        Some((uid, hash)) => {
             let pw = form.password.clone();
-            let ok = tokio::task::spawn_blocking(move || verify_password(&pw, &hash))
-                .await
-                .unwrap_or(false);
-            if ok {
-                Role::parse(&role_str).map(|role| (uid, username, role))
-            } else {
-                None
-            }
+            let verified_hash =
+                tokio::task::spawn_blocking(move || verify_password(&pw, &hash).then_some(hash))
+                    .await
+                    .ok()
+                    .flatten();
+            verified_hash.and_then(|hash| {
+                auth.store.with_connection_mut(|conn| {
+                    let tx = conn
+                        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                        .ok()?;
+                    let token = crate::users_routes::issue_session(&tx, &auth, uid, &hash).ok()?;
+                    tx.commit().ok()?;
+                    token
+                })
+            })
         }
         None => {
             let pw = form.password.clone();
@@ -381,7 +381,7 @@ async fn post_login(
         }
     };
 
-    let Some((uid, username, role)) = verified else {
+    let Some(token) = verified else {
         crate::metrics_bridge::record_login(false);
         return render_login_page(
             &prefix,
@@ -394,7 +394,6 @@ async fn post_login(
 
     auth.rate_limiter.clear(&resolved_ip, &form.username);
     crate::metrics_bridge::record_login(true);
-    let token = auth.sessions.create_token(uid, &username, role);
     let dest = next_safe.unwrap_or_else(|| "/".to_owned());
     let mut resp = redirect(&format!("{prefix}{dest}"));
     let cookie_val = auth
@@ -589,7 +588,7 @@ async fn post_register(
         // Atomic first-owner creation: check "no users yet" and insert in one BEGIN IMMEDIATE
         // transaction so concurrent requests cannot race into creating two owners.
         enum FirstOwnerOutcome {
-            Created(i64),
+            Created(String),
             AlreadyExists,
             DbError,
         }
@@ -617,16 +616,16 @@ async fn post_register(
             }
             let uid = conn.last_insert_rowid();
             let _ = conn.execute("DELETE FROM config WHERE key = '_setup_token'", []);
+            let token = auth.sessions.create_token(uid, &form.username, Role::Owner);
             if conn.execute_batch("COMMIT").is_err() {
                 let _ = conn.execute_batch("ROLLBACK");
                 return FirstOwnerOutcome::DbError;
             }
-            FirstOwnerOutcome::Created(uid)
+            FirstOwnerOutcome::Created(token)
         });
 
         return match outcome {
-            FirstOwnerOutcome::Created(uid) => {
-                let token = auth.sessions.create_token(uid, &form.username, Role::Owner);
+            FirstOwnerOutcome::Created(token) => {
                 let mut resp = redirect(&format!("{prefix}/"));
                 let cookie_val = auth
                     .sessions

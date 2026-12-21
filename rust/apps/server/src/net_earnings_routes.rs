@@ -11,7 +11,7 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::State,
-    http::{Method, StatusCode, Uri, header},
+    http::{HeaderMap, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{any, post},
 };
@@ -31,7 +31,7 @@ use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::live_routes;
+use crate::{live_routes, metadata_routes::t_detail};
 
 /// Maximum length of a single field in `audit_events` (`app/database.py:7446`).
 const AUDIT_FIELD_MAX: usize = 300;
@@ -94,6 +94,7 @@ fn cpu_reading(v: &Value) -> Result<Option<f64>, HistoryError> {
         Value::Null => return Ok(None),
         Value::Number(n) => n.as_f64(),
         Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::String(t) if t.is_empty() => Some(0.0),
         Value::String(t) => Some(
             t.trim()
                 .parse::<f64>()
@@ -284,10 +285,6 @@ struct IncomeState {
     fixed_now: Option<DateTime<Utc>>,
 }
 
-fn error_json(status: StatusCode, detail: &str) -> Response {
-    (status, Json(json!({ "detail": detail }))).into_response()
-}
-
 fn is_iso_date_shape(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 10
@@ -298,63 +295,57 @@ fn is_iso_date_shape(s: &str) -> bool {
         && b[8..10].iter().all(u8::is_ascii_digit)
 }
 
-fn invalid_date_response(start: &str, end: &str) -> Response {
+fn invalid_date_response(headers: &HeaderMap, start: &str, end: &str) -> Response {
     for (name, value) in [("start", start), ("end", end)] {
         if value.is_empty() {
             continue;
         }
-        if !is_iso_date_shape(value) {
-            return error_json(
-                StatusCode::BAD_REQUEST,
-                &format!("{name} must use YYYY-MM-DD."),
-            );
-        }
-        if value.starts_with("0000-") || parse_day(value).is_err() {
-            return error_json(
-                StatusCode::BAD_REQUEST,
-                &format!("{name} must be a real calendar date."),
-            );
-        }
+        let key = if !is_iso_date_shape(value) {
+            "api.must_use_yyyy_mm_dd"
+        } else if value.starts_with("0000-") || parse_day(value).is_err() {
+            "api.must_real_calendar_date"
+        } else {
+            continue;
+        };
+        return t_detail(headers, StatusCode::BAD_REQUEST, key, &json!({"name":name}));
     }
-    (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+    crate::pycompat::internal_server_error()
 }
 
-fn export_error_response(reason: ExportError, start: &str, end: &str, currency: &str) -> Response {
-    let detail = match reason {
-        ExportError::UnknownFormat => {
-            "format must be one of cashpilot, koinly-cash, koinly-accrual."
-        }
-        ExportError::InvalidDate => return invalid_date_response(start, end),
-        ExportError::FutureEnd => "The end date cannot be in the future (UTC).",
+fn export_error_response(
+    headers: &HeaderMap,
+    reason: ExportError,
+    start: &str,
+    end: &str,
+    currency: &str,
+) -> Response {
+    let (key, params) = match reason {
+        ExportError::UnknownFormat => (
+            "api.income_format_unknown",
+            json!({"formats":"cashpilot, koinly-cash, koinly-accrual"}),
+        ),
+        ExportError::InvalidDate => return invalid_date_response(headers, start, end),
+        ExportError::FutureEnd => ("api.end_date_cannot_future_utc", json!({})),
         ExportError::ReversedRange
             if currency.len() == 3 && currency.bytes().all(|c| c.is_ascii_uppercase()) =>
         {
-            "The start date must be on or before the end date."
+            ("api.start_date_must_before_end", json!({}))
         }
         ExportError::InvalidCurrency | ExportError::ReversedRange => {
-            "Currency must have three uppercase letters, such as USD."
+            ("api.currency_must_have_three_uppercase", json!({}))
         }
-        ExportError::NoFinishedMonth => concat!(
-            "No whole, finished UTC month in this range can go in the file. ",
-            "The current month is left out until it ends, and a month is left out ",
-            "if the 400-day deletion can remove one of its readings."
-        ),
-        ExportError::UnknownFiat => {
-            return error_json(
-                StatusCode::BAD_REQUEST,
-                &format!(
-                    "No daily ECB rate for {currency} in this date range. Export in USD or choose a supported currency."
-                ),
-            );
-        }
+        ExportError::NoFinishedMonth => ("api.koinly_no_finished_month", json!({"days":400})),
+        ExportError::UnknownFiat => ("api.no_daily_ecb_rate_date", json!({"currency":currency})),
         ExportError::RatesUnavailable => {
-            return error_json(
+            return t_detail(
+                headers,
                 StatusCode::BAD_GATEWAY,
-                "Could not get the daily exchange rates. Try again or export in USD.",
+                "api.could_not_get_daily_exchange",
+                &json!({}),
             );
         }
     };
-    error_json(StatusCode::BAD_REQUEST, detail)
+    t_detail(headers, StatusCode::BAD_REQUEST, key, &params)
 }
 
 struct OwnedPayoutRow {
@@ -371,6 +362,7 @@ struct OwnedPayoutRow {
 /// Port of `app/main.py:api_income_csv` (`GET /api/earnings/income.csv`).
 async fn get_income_csv(
     State(state): State<IncomeState>,
+    headers: HeaderMap,
     method: Method,
     uri: Uri,
     principal: Option<Extension<Principal>>,
@@ -399,7 +391,9 @@ async fn get_income_csv(
     let today = now_day(state.fixed_now);
     let req = match ExportRequest::server(start_raw, end_raw, currency, format, today) {
         Ok(r) => r,
-        Err(reason) => return export_error_response(reason, start_raw, end_raw, currency),
+        Err(reason) => {
+            return export_error_response(&headers, reason, start_raw, end_raw, currency);
+        }
     };
     let (win_start, win_end) = req.window();
 
@@ -518,7 +512,9 @@ async fn get_income_csv(
         Err(ExportError::InvalidDate) => {
             return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
         }
-        Err(reason) => return export_error_response(reason, start_raw, end_raw, currency),
+        Err(reason) => {
+            return export_error_response(&headers, reason, start_raw, end_raw, currency);
+        }
     };
 
     let first_str = iso_day(win_start.or(csv.first_day).unwrap_or(win_end));
@@ -649,4 +645,10 @@ pub(crate) fn routes(
         )
         .with_state(income_state)
         .merge(net_router)
+}
+
+#[test]
+fn review_only_empty_cpu_is_zero() {
+    assert_eq!(cpu_reading(&json!("")).unwrap(), Some(0.0));
+    assert!(cpu_reading(&json!("  ")).is_err());
 }
