@@ -4,7 +4,7 @@
 >
 > **Website:** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,15 +36,15 @@ ProxyLite monetizes your internet traffic by sharing bandwidth with verified org
 
 Sign up at [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ). Open the link, then sign in with Google or VK on the site in the same browser window before you install the app, so the referral is kept.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Get your credentials
 
 After signing up in step 1, your User ID is visible in your ProxyLite dashboard. It's a numeric ID (e.g. `521465`).
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyLite** row, or click **+ Add service** in the top bar and pick it there. Paste your User ID, then click **Deploy ProxyLite**.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **ProxyLite** row, or click **+ Add service** in the top bar and pick it there. Paste your User ID, then click **Deploy ProxyLite**.
 
 ## Docker Configuration
 

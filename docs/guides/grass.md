@@ -4,7 +4,7 @@
 >
 > **Website:** [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -18,7 +18,7 @@ Grass is a decentralized network that lets you sell your unused bandwidth for AI
 | Payout frequency | Epoch-based distribution |
 | Payment methods | Crypto (USDC for Stage 2) |
 
-> Earns Grass Points. Stage 2 allocations are paid in **USDC** and must be claimed in your Grass dashboard before **2027-01-22** (or earlier if all allocations are claimed first); unclaimed rewards are forfeited. Claim only on the official Grass site, through the link on the Grass card in CashPilot. Browser extension or desktop app required.
+> Earns Grass Points. Stage 2 allocations are paid in **USDC** and must be claimed in your Grass dashboard before **2027-01-22** (or earlier if all allocations are claimed first); unclaimed rewards are forfeited. Claim only on the official Grass site, through the link on the Grass card in CashPilotClub. Browser extension or desktop app required.
 
 ## Requirements
 
@@ -36,15 +36,15 @@ Grass is a decentralized network that lets you sell your unused bandwidth for AI
 
 Sign up at [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub
 
-CashPilot cannot deploy Grass. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Install the Grass browser extension or app (Windows, macOS, Android or iOS) and log in.
+CashPilotClub cannot deploy Grass. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Install the Grass browser extension or app (Windows, macOS, Android or iOS) and log in.
 
-### 3. Track earnings in CashPilot
+### 3. Track earnings in CashPilotClub
 
-CashPilot can read your Grass points. Open **Settings**, find Grass under **Earnings collection**, paste the access token from your browser's Local Storage for your Grass dashboard (the hint under the field says where to find it) and click **Save credentials**.
+CashPilotClub can read your Grass points. Open **Settings**, find Grass under **Earnings collection**, paste the access token from your browser's Local Storage for your Grass dashboard (the hint under the field says where to find it) and click **Save credentials**.
 
 ## Docker Configuration
 

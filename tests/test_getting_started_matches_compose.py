@@ -4,7 +4,7 @@ A fresh-install sweep found three gaps on this page: the container table
 missed the one-shot ``cashpilot-migrate`` (so its ``Exited (0)`` looked like a
 failure), the prerequisites gave no Compose version although the file needs
 2.23.1 for its inline config, and nothing said that a Docker host holds one
-CashPilot. The page also told users to move series by editing tags, with no
+CashPilotClub. The page also told users to move series by editing tags, with no
 UI-first order and no link to UPGRADING.md.
 """
 
@@ -56,7 +56,7 @@ def test_the_page_says_one_cashpilot_per_docker_host():
 
 def test_every_compose_file_says_one_cashpilot_per_docker_host():
     for name in ("docker-compose.yml", "docker-compose.worker.yml"):
-        assert "ONE CashPilot per Docker host" in (ROOT / name).read_text(encoding="utf-8"), name
+        assert "ONE CashPilotClub per Docker host" in (ROOT / name).read_text(encoding="utf-8"), name
 
 
 def test_moving_series_sends_the_reader_to_upgrading_ui_first():

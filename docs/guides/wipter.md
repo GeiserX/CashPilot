@@ -4,7 +4,7 @@
 >
 > **Website:** [Wipter](https://wipter.com/register?via=FB1373FBDA)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,15 +36,15 @@ Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and And
 
 Sign up at [Wipter](https://wipter.com/register?via=FB1373FBDA).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Install the app
 
 Create the account with the link in step 1 before you open the app. Use **Download** on the Wipter website to get the app for Windows, macOS, Linux or Android. Then sign in with your account. The app shares your bandwidth while it runs.
 
-### 3. CashPilot
+### 3. CashPilotClub
 
-There is no Docker image, so CashPilot cannot deploy Wipter. CashPilot has no earnings collector for it either; check your balance in the Wipter app.
+There is no Docker image, so CashPilotClub cannot deploy Wipter. CashPilotClub has no earnings collector for it either; check your balance in the Wipter app.
 
 ## Docker Configuration
 

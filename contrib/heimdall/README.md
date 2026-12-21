@@ -41,7 +41,7 @@ are deleted. Steps 1–2 are a web form and cannot be scripted.
 
    | Field | Value |
    |---|---|
-   | Name | `CashPilot` |
+   | Name | `CashPilotClub` |
    | Website | `https://github.com/GeiserX/CashPilot` |
    | Licence | `GNU General Public License v3.0 or later` |
    | Description | Self-hosted passive income orchestrator. Deploy, manage and monitor bandwidth-sharing, DePIN, storage and GPU compute containers from one dashboard, with every service's earnings tracked in one place. |
@@ -56,9 +56,14 @@ are deleted. Steps 1–2 are a web form and cannot be scripted.
    them". **It does not.** The value is simply `sha1(lowercase app name)`:
 
    ```console
-   $ printf 'cashpilot' | sha1sum
-   5b7c085bf60518c8e7261473688a98200e60847b
+   $ printf 'cashpilotclub' | sha1sum
+   741b56726eb9efaf35f4b3978c73b28db893dfee
    ```
+
+   Existing hand-installed setups registered under `cashpilot` keep their
+   legacy `appid` (`5b7c085bf60518c8e7261473688a98200e60847b`), and the PSR-4
+   class (`App\SupportedApps\CashPilot\CashPilot` in `CashPilot.php`) stays
+   unchanged.
 
    That matches the `appid` in `app.json` exactly, and the same relation holds
    for Grafana, Vaultwarden and Home Assistant. Knowing it means the whole

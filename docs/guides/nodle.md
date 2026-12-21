@@ -4,7 +4,7 @@
 >
 > **Website:** [Nodle](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,7 +36,7 @@ Nodle uses smartphone Bluetooth to create IoT infrastructure. The app passively 
 
 Nodle is mobile-only and uses your phone's Bluetooth to detect nearby IoT devices. There is no Docker image.
 
-To join through the CashPilot invite, open [the invite link](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) on your phone, install Nodle from there, then open the link again so the app reads the invite.
+To join through the CashPilotClub invite, open [the invite link](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) on your phone, install Nodle from there, then open the link again so the app reads the invite.
 
 ### 2. Create a wallet
 

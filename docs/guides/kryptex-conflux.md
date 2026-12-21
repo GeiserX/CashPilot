@@ -2,7 +2,7 @@
 
 [Create a Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Use your mining username from Profile.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 Run lolMiner on your GPU to mine Conflux. Check your balance in the Kryptex dashboard.
 
