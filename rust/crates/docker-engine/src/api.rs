@@ -2094,6 +2094,9 @@ async fn replace_container(
     // or the start removes the new container and puts the old one back (:724, :626-646).
     if let Err(err) = cancellable(ctx.cancel, start_container_by_name(session, &created_id)).await {
         if matches!(err, ContainerError::Cancelled) {
+            // A start cut off in flight leaves the pinned connection finished; Go rolls back
+            // on its pooled client (runtime.go:630-631), so redial the checked engine first.
+            let _ = session.redial().await;
             let _ = roll_back(
                 session,
                 ContainerError::Cancelled,

@@ -2153,11 +2153,16 @@ mod tests {
 
     /// Go creates and starts on the deploy's ctx (runtime.go:652, :723): a cancel during
     /// the set-aside rename makes no replacement, and one during the create removes the
-    /// new container before any start. Either way the old one runs again under its name
-    /// and nothing old is deleted (rollBack, runtime.go:626-646).
+    /// new container before any start, and one during the start removes it after. Each way
+    /// the old one runs again under its name and nothing old is deleted (rollBack,
+    /// runtime.go:626-646).
     #[tokio::test]
     async fn cancel_during_rename_or_create_puts_the_old_container_back() {
-        for (step, creates) in [("/rename", 0), ("/containers/create", 1)] {
+        for (step, creates) in [
+            ("/rename", 0),
+            ("/containers/create", 1),
+            ("cid-0001/start", 1),
+        ] {
             let (engine, state, handle) = start_mock_daemon().await;
             let engine = engine.with_settle_timing(fast_timing());
             let dir = tempfile::tempdir().unwrap();
@@ -2186,11 +2191,15 @@ mod tests {
                 "{step}: creates"
             );
             let g = state.lock().unwrap();
-            assert!(
-                !g.requests
+            // A cancel during the start cuts that request; any other step sends none.
+            let replacement_starts = usize::from(step.ends_with("/start"));
+            assert_eq!(
+                g.requests
                     .iter()
-                    .any(|r| r.contains("/start") && !r.contains("old-1")),
-                "{step}: the replacement was started: {:?}",
+                    .filter(|r| r.contains("/start") && !r.contains("old-1"))
+                    .count(),
+                replacement_starts,
+                "{step}: replacement starts: {:?}",
                 g.requests
             );
             assert!(
