@@ -93,7 +93,7 @@ pub type BoxedStream = Box<dyn AsyncStream>;
 ///
 /// Never redials on its own: once the peer closes the connection, the next request fails
 /// with `TransportError::Closed` before anything of it is sent, and `EngineSession` goes on
-/// over a new connection it checks reaches the same engine.
+/// over a new connection, checked to reach the same engine when the engine can be checked.
 pub struct PinnedConnection {
     sender: Mutex<Option<http1::SendRequest<Full<Bytes>>>>,
     host_header: String,
@@ -230,7 +230,7 @@ impl PinnedConnection {
     }
 
     /// Carry on over `fresh` in place of this connection, which is closed. The caller
-    /// checks that `fresh` reaches the same engine (`EngineSession::redial`).
+    /// opens `fresh` to the same engine (`EngineSession::redial`).
     pub(crate) async fn replace_with(&self, fresh: PinnedConnection) {
         let mut sender = self.sender.lock().await;
         let mut driver = self.driver_task.lock().await;

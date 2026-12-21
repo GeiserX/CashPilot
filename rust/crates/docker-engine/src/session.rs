@@ -318,8 +318,8 @@ impl EngineSession {
             // The engine closed the connection after its last answer (`Connection: close`,
             // or a request before this one was cut off), so nothing of this request was
             // sent. Go's pooled client goes on over a new connection (runtime.go:1486);
-            // this goes on over one checked as `open_pinned` checks it. An engine that
-            // cannot be checked is not redialled, and a second close is returned as is.
+            // this goes on over one checked as `redial` checks it, and a second close is
+            // returned as is.
             Err(TransportError::Closed(msg)) => {
                 if let Err(err) = self.redial().await {
                     return Err(TransportError::Closed(format!(
@@ -339,15 +339,21 @@ impl EngineSession {
     /// request cut off mid-flight also does; Go talks through a pooled client
     /// (runtime.go:1486), so its next request rides a new connection, and this is the
     /// pinned equivalent. An engine that cannot be checked (no daemon ID, no socket
-    /// identity) is not redialled.
+    /// identity) was opened by `open`, which checked nothing, so it is reopened the same
+    /// way at the same address, as Go's pooled client reconnects: a proxy that serves one
+    /// request per connection (Go `enginesession.Open`) closes after every answer.
     pub async fn redial(&self) -> Result<(), SessionError> {
-        let fresh = Self::open_pinned(
-            &self.target,
-            &self.engine_ref.api_version,
-            &self.engine_ref,
-            &self.env,
-        )
-        .await?;
+        let fresh = if self.engine_ref.is_verifiable() {
+            Self::open_pinned(
+                &self.target,
+                &self.engine_ref.api_version,
+                &self.engine_ref,
+                &self.env,
+            )
+            .await?
+        } else {
+            Self::open(&self.target, &self.engine_ref.api_version, &self.env).await?
+        };
         self.conn.replace_with(fresh.conn).await;
         Ok(())
     }

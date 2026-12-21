@@ -621,6 +621,8 @@ mod tests {
         hold_after: Option<(String, std::time::Duration)>,
         /// `/info` gives a new ID on each read, so the engine cannot be checked by its ID.
         unstable_id: bool,
+        /// Every new connection is closed at once, before it is read.
+        refuse_connections: bool,
         /// The next container delete whose path contains this is refused, and the
         /// container stays (once).
         refuse_delete_once: Option<String>,
@@ -689,6 +691,10 @@ mod tests {
                 let Ok((stream, _)) = listener.accept().await else {
                     break;
                 };
+                if state_srv.lock().unwrap().refuse_connections {
+                    drop(stream);
+                    continue;
+                }
                 let st = Arc::clone(&state_srv);
                 tokio::spawn(async move {
                     let io = TokioIo::new(stream);
@@ -2268,6 +2274,84 @@ mod tests {
         assert_eq!(status, json!("running"));
         assert_eq!(requests_with(&state, "DELETE /v1.45/containers/old-1"), 1);
         handle.abort();
+    }
+
+    /// The same closing answers on an engine whose ID cannot be checked, as a proxy that
+    /// serves one request per connection. Go's pooled client reconnects to the same address
+    /// with no check (runtime.go:1486), and so does the session, which checked nothing when
+    /// it opened: a cancel at the stop, the rename or a checked create puts the old container
+    /// back under its name, and with no cancel the update goes through.
+    #[tokio::test]
+    async fn closing_answers_on_an_unchecked_engine_do_not_strand_the_deploy() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for (step, cancelled) in [
+            ("/stop", true),
+            ("/rename", true),
+            ("/containers/create", true),
+            ("/containers/create", false),
+        ] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.unstable_id = true;
+                g.close_once = Some(step.to_owned());
+                if cancelled {
+                    g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                }
+            }
+            let mut spec = update_spec();
+            spec.settle_seconds = 0;
+            spec.expect_image = Some("sha256:new".to_owned());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let res = if cancelled {
+                let (res, ()) = tokio::join!(
+                    engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                    cancel_when_seen(&state, step, &cancel),
+                );
+                res
+            } else {
+                engine.deploy(&held, &spec, &|_| {}, cancel).await
+            };
+            let closed = state.lock().unwrap().close_once.is_none();
+            let (names, holder) = holder_of_name(&state);
+            let holder = holder.map(|(id, status)| (id == json!("old-1"), status));
+            got.push((
+                step,
+                cancelled,
+                res.map(|_| ()).map_err(|e| e.to_string()),
+                closed,
+                names,
+                holder,
+                deleted_old(&state),
+            ));
+            let names = vec!["cashpilot-sia-hostd".to_owned()];
+            want.push(if cancelled {
+                (
+                    step,
+                    true,
+                    Err(ContainerError::Cancelled.to_string()),
+                    true,
+                    names,
+                    Some((true, json!("running"))),
+                    false,
+                )
+            } else {
+                (
+                    step,
+                    false,
+                    Ok(()),
+                    true,
+                    names,
+                    Some((false, json!("running"))),
+                    true,
+                )
+            });
+            handle.abort();
+        }
+        assert_eq!(got, want);
     }
 
     /// D16. A stop Docker carried out but whose answer never came must not cost the
