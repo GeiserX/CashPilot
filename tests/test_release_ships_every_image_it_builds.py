@@ -13,6 +13,7 @@ for v1.70.0).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 DRIFT = (
     "tests/test_compose_image_pins.py::TestTheComposePinTracksReleases::test_the_pin_matches_the_newest_released_series"
 )
+_QUOTED_PATH_RE = re.compile(r"'([^']+)'")
 
 
 def _release() -> dict:
@@ -37,7 +39,11 @@ def _built_dockerfiles() -> list[str]:
     for job in doc["jobs"].values():
         for step in job.get("steps") or []:
             f = (step.get("with") or {}).get("file")
-            if f:
+            if not f:
+                continue
+            if "${{" in f:
+                files.extend(_QUOTED_PATH_RE.findall(f))
+            else:
                 files.append(f)
     return files
 

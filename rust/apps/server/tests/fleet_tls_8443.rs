@@ -154,6 +154,7 @@ async fn fleet_tls_8443_mounts_authenticated_routes_v4_and_moves_android_client_
         collect_interval_minutes: 60,
         trusted_proxy: false,
         scheduler: None,
+        rates: None,
         fixed_now: None,
     })
     .unwrap();
@@ -434,6 +435,7 @@ async fn desktop_client_id_move_persists_and_retries_idempotently() {
         collect_interval_minutes: 60,
         trusted_proxy: false,
         scheduler: None,
+        rates: None,
         fixed_now: None,
     })
     .unwrap();
@@ -568,6 +570,7 @@ async fn heartbeat_fleet_exits_lists_other_boxes_public_ipv4_and_excludes_phones
         collect_interval_minutes: 60,
         trusted_proxy: false,
         scheduler: None,
+        rates: None,
         fixed_now: None,
     })
     .unwrap();
@@ -695,6 +698,7 @@ async fn heartbeat_sanitizes_malformed_entries_and_import_trims_dates() {
         collect_interval_minutes: 60,
         trusted_proxy: false,
         scheduler: None,
+        rates: None,
         fixed_now: None,
     })
     .unwrap();
