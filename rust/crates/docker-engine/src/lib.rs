@@ -597,6 +597,9 @@ mod tests {
         fail_create: bool,
         /// A create makes the container but answers 500, as when the reply is lost.
         create_lost_reply: bool,
+        /// The next create's answer says `Connection: close`, so the daemon closes the
+        /// connection after it (once).
+        create_close_once: bool,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -698,9 +701,18 @@ mod tests {
                                         }
                                     }
 
-                                    let resp = handle_mock(&st, method, &path, &query, &body_bytes);
+                                    let mut resp =
+                                        handle_mock(&st, method, &path, &query, &body_bytes);
                                     let cut = {
                                         let mut g = st.lock().unwrap();
+                                        if path.ends_with("/containers/create")
+                                            && std::mem::take(&mut g.create_close_once)
+                                        {
+                                            resp.headers_mut().insert(
+                                                hyper::header::CONNECTION,
+                                                hyper::header::HeaderValue::from_static("close"),
+                                            );
+                                        }
                                         if path.ends_with("/stop")
                                             && std::mem::take(&mut g.stop_hides_state_once)
                                         {
@@ -1985,6 +1997,56 @@ mod tests {
             assert!(!g.containers.contains_key("cashpilot-pawns-replaced"));
             assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
         }
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// A create that failed with a whole answer that closes the connection (a 500 with
+    /// `Connection: close`) leaves the pinned connection finished all the same. The
+    /// reconcile redials the checked engine first, as for a cut-off create, so the
+    /// replacement Docker made goes and the old container runs again under its name.
+    #[tokio::test]
+    async fn failed_create_that_closes_the_connection_still_puts_the_old_one_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let old_id = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        {
+            let mut g = state.lock().unwrap();
+            g.create_lost_reply = true;
+            g.create_close_once = true;
+        }
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("injected lost create reply"), "{err}");
+        {
+            let g = state.lock().unwrap();
+            assert!(
+                !g.create_close_once,
+                "the create answer closed the connection"
+            );
+            let back = &g.containers["cashpilot-pawns"];
+            assert_eq!(back["Id"].as_str(), Some(old_id.as_str()), "{err}");
+            assert_eq!(back["Status"], json!("running"));
+            assert!(!g.containers.contains_key("cashpilot-pawns-replaced"));
+            assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        }
+        // One create per deploy: the failed one is never sent again.
+        assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 2);
         assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
         handle.abort();
     }

@@ -1938,9 +1938,6 @@ async fn replace_container(
     // 11. Create the replacement.
     progress(&format!("Creating {name}"));
     let create_path = format!("/containers/create?name={}", encode_seg(name));
-    // The create's connection failed (lost, or no answer in time): Docker may have made
-    // the container all the same.
-    let mut create_cut_off = false;
     let created_id = match async {
         let create_resp = session
             .request(
@@ -1951,10 +1948,7 @@ async fn replace_container(
                 DEFAULT_REQUEST_TIMEOUT,
             )
             .await
-            .map_err(|e| {
-                create_cut_off = true;
-                map_transport_err(e)
-            })?;
+            .map_err(map_transport_err)?;
         check_status(&create_resp, &format!("create {name}"))?;
         #[derive(Deserialize)]
         struct CreateResp {
@@ -1974,9 +1968,11 @@ async fn replace_container(
             // Go runtime.go:656-671: a create can fail after Docker made the container (a
             // reply that never arrived). One of ours under the name that does not run is
             // that one, so the roll-back removes it before it puts the old one back.
-            if create_cut_off && set_aside.is_some() {
-                // Go looks over its pooled client, so on a new connection (runtime.go:323);
-                // the cut-off pinned one would fail the look. The create is never sent again.
+            if set_aside.is_some() {
+                // Go looks over its pooled client, so on a usable connection (runtime.go:323).
+                // A cut-off create, or a whole answer that closed the connection, leaves the
+                // pinned one finished, so redial the checked engine first; a redial that fails
+                // keeps the pinned one. The create is never sent again.
                 let _ = session.redial().await;
             }
             // Only positive evidence makes the holder that one: a State that says it does
