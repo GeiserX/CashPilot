@@ -43,7 +43,7 @@ pub struct ServerRouterConfig {
     /// Shared live exchange rates refreshed by `Job::ExchangeRates` for `/metrics`,
     /// Dashboard (`/api/earnings/*`), Payouts (`/api/earnings/payouts`,
     /// `/api/services/{slug}/payout-progress`) and `/api/exchange-rates`.
-    /// `None` starts with an empty quote cache (USD-only; non-USD falls back as in 3.x).
+    /// `None` starts with a USD-only quote cache and no daily export HTTP provider.
     pub rates: Option<LiveRates>,
     /// Optional frozen UTC clock for deterministic tests and parity gates.
     /// `None` uses the real system clock (`Utc::now()`).

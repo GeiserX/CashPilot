@@ -88,6 +88,7 @@ pub async fn acquire_deploy_lock_waiting(
     worker_id: Option<i64>,
 ) -> Result<DeployLockGuard, DeployLockError> {
     loop {
+        // Tokio Notify::notified guarantees notify_waiters from creation, even before first poll.
         let notified = deploy_lock_notify().notified();
         match acquire_deploy_lock(slug, worker_id) {
             Ok(guard) => return Ok(guard),
@@ -866,5 +867,27 @@ mod tests {
             }),
             1
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn release_between_busy_and_first_poll_wakes_deploy_waiter() {
+        let slug = "release-before-poll";
+        let owner = acquire_deploy_lock(slug, Some(1)).unwrap();
+        let notified = deploy_lock_notify().notified();
+        assert!(matches!(
+            acquire_deploy_lock(slug, Some(1)),
+            Err(DeployLockError::Busy)
+        ));
+
+        // Reproduce the exact gap in the loop without relying on task scheduling.
+        let waiter = async {
+            notified.await;
+            acquire_deploy_lock_waiting(slug, Some(1)).await
+        };
+        drop(owner);
+        let _next = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("release before first poll must wake the waiter")
+            .unwrap();
     }
 }

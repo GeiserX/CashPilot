@@ -706,7 +706,15 @@ async fn f04_income_csv_never_prices_history_at_one_live_quote() {
         fiat: [("EUR".to_owned(), 0.95)].into(),
         crypto_usd: Default::default(),
     });
-    let e = setup(Some(now()), Some(rates), true);
+    assert_export_without_provider(setup(Some(now()), Some(rates), true)).await;
+}
+
+#[tokio::test]
+async fn unconfigured_router_refuses_non_usd_history_without_audit() {
+    assert_export_without_provider(env()).await;
+}
+
+async fn assert_export_without_provider(e: Env) {
     exec(
         &e.store,
         "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, account_id) \

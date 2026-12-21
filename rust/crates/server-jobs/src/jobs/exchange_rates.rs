@@ -170,14 +170,19 @@ impl Default for LiveRates {
 }
 
 impl LiveRates {
+    /// An empty cache has no daily HTTP transport. Production supplies one via
+    /// ServerJobs::new so exports share the configured provider endpoints.
     pub fn new() -> Self {
-        Self::with_provider(HttpClient::default(), EndpointOverrides::new())
+        Self {
+            inner: Arc::new(Mutex::new(ExchangeRatesCache::new())),
+            daily_provider: None,
+        }
     }
 
     pub fn with_provider(client: HttpClient, overrides: EndpointOverrides) -> Self {
         Self {
-            inner: Arc::new(Mutex::new(ExchangeRatesCache::new())),
             daily_provider: Some(Arc::new(DailyProvider { client, overrides })),
+            ..Self::new()
         }
     }
 
@@ -518,6 +523,14 @@ pub async fn run_exchange_rates(jobs: &ServerJobs) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unconfigured_rates_have_no_daily_transport() {
+        // Check before any fetch. Even a failed DNS lookup would escape the fixture.
+        for rates in [LiveRates::new(), LiveRates::default()] {
+            assert!(rates.daily_provider.is_none());
+        }
+    }
 
     /// Expected values are CPython 3.15.0 `float(s)` output.
     #[test]
