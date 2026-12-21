@@ -234,6 +234,14 @@ fn detail(d: &str) -> Value {
 async fn r00_read_routes_skip_one_corrupt_worker_row() {
     let e = env();
     worker(&e.store, "Corrupt", "offline", OLD, "[", COMPLETE);
+    worker(
+        &e.store,
+        "CorruptInfo",
+        "offline",
+        OLD,
+        r#"[{"slug":"storj"}]"#,
+        "{",
+    );
     for (method, path, who) in [
         ("GET", "/api/fleet/summary", Who::Bearer(READONLY_KEY)),
         ("GET", "/api/earnings/net?days=30", Who::Cookie(&e.owner)),
@@ -247,6 +255,11 @@ async fn r00_read_routes_skip_one_corrupt_worker_row() {
             "{method} {path}: {}",
             reply.text
         );
+        if path == "/api/fleet/summary" {
+            let summary = reply.json();
+            assert_eq!(summary["total_workers"], 2);
+            assert_eq!(summary["unreachable_containers"], 1);
+        }
     }
 }
 
