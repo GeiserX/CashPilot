@@ -16,7 +16,7 @@ fn test_owner_pw() -> String {
 }
 
 use cashpilot_collectors_live::{ClaimOutcome, ClaimResult};
-use cashpilot_server::outside::{Client, Failure, Settings};
+use cashpilot_server::outside::{Client, Failure, Live, Settings};
 use cashpilot_store_server::FernetKey;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,11 +25,23 @@ type Config = BTreeMap<String, String>;
 struct Fake {
     calls: AtomicUsize,
     lookups: AtomicUsize,
+    block: std::sync::atomic::AtomicBool,
+    unavailable: std::sync::atomic::AtomicBool,
+    started: tokio::sync::Notify,
+    release: tokio::sync::Notify,
 }
 #[async_trait::async_trait]
 impl Client for Fake {
-    async fn reward(&self, _: &Config, check: bool) -> ClaimOutcome {
+    async fn reward(&self, slug: &str, _: &Config, check: bool) -> Result<ClaimOutcome, Failure> {
+        assert_eq!(slug, "mysterium");
+        if self.unavailable.load(Ordering::SeqCst) {
+            return Err(Failure::Unavailable);
+        }
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if self.block.load(Ordering::SeqCst) {
+            self.started.notify_one();
+            self.release.notified().await;
+        }
         let mut result = ClaimOutcome::new(if check {
             ClaimResult::Due
         } else {
@@ -37,10 +49,14 @@ impl Client for Fake {
         });
         result.amount = Some(2.25);
         result.currency = Some("MYST");
-        result
+        Ok(result)
     }
-    async fn nodes(&self, _: &Config) -> Vec<Value> {
-        vec![json!({"name":"one"}), json!({"name":"two"})]
+    async fn nodes(&self, slug: &str, _: &Config) -> Result<Vec<Value>, Failure> {
+        assert_eq!(slug, "mysterium");
+        if self.unavailable.load(Ordering::SeqCst) {
+            return Err(Failure::Unavailable);
+        }
+        Ok(vec![json!({"name":"one"}), json!({"name":"two"})])
     }
     async fn download(&self, _: &str) -> Result<Vec<u8>, Failure> {
         Err(Failure::Unavailable)
@@ -298,7 +314,8 @@ async fn send_json(
         assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store")
     }
     let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
-    let parsed: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(null));
+    let parsed: Value = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| json!(std::str::from_utf8(&bytes).unwrap()));
     (status, parsed)
 }
 
@@ -769,4 +786,277 @@ async fn proxy_view_never_echoes_tunnel_credentials() {
     assert_eq!(proxy["wg"], json!({"peer":"áéíóúñçΔ","mtu":1400}));
     assert_eq!(proxy["cap"]["cap_bytes"], 1000000);
     assert_eq!(proxy["cap"]["threshold_pct"], 80);
+}
+
+#[tokio::test]
+async fn open_claim_persists_while_adapter_is_busy() {
+    let env = setup();
+    let owner = Some(env.owner_cookie.as_str());
+    let resume = send_json(
+        &env.app,
+        Method::POST,
+        "/api/claims/mysterium/resume",
+        owner,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(resume.0, StatusCode::OK);
+    env.fake.block.store(true, Ordering::SeqCst);
+    let adapter = send_json(
+        &env.app,
+        Method::POST,
+        "/api/claims/mysterium/check",
+        owner,
+        None,
+        None,
+    );
+    let concurrent = async {
+        env.fake.started.notified().await;
+        let open = || {
+            send_json(
+                &env.app,
+                Method::POST,
+                "/api/claims/honeygain/claim",
+                Some(&env.writer_cookie),
+                None,
+                None,
+            )
+        };
+        let fixtures = oracle();
+        let expected = fixtures["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["path"] == "/api/claims/honeygain/claim")
+            .unwrap();
+        let mut after = snapshot(&env.store);
+        let (status, result) = open().await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(result, expected["response"]);
+        after["claim_log"] = expected["changes"]["claim_log"].clone();
+        assert_eq!(snapshot(&env.store), after);
+        env.store.with_connection(|db| {
+            db.execute_batch(
+                "CREATE TRIGGER deny_open BEFORE INSERT ON claim_log WHEN NEW.result='opened'
+             BEGIN SELECT RAISE(ABORT,'write failed'); END;",
+            )
+            .unwrap()
+        });
+        let (status, body) = open().await;
+        assert_eq!(json!(status.as_u16()), fixtures["failed_open"]["status"]);
+        assert_eq!(body, fixtures["failed_open"]["response"]);
+        assert_eq!(snapshot(&env.store), after);
+        env.store.with_connection(|db| {
+            db.execute_batch(
+                "DROP TRIGGER deny_open;
+             CREATE TRIGGER ignore_open BEFORE INSERT ON claim_log WHEN NEW.result='opened'
+             BEGIN SELECT RAISE(IGNORE); END;",
+            )
+            .unwrap()
+        });
+        assert_eq!(open().await.0, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(snapshot(&env.store), after);
+        env.fake.release.notify_one();
+    };
+    let (response, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(adapter, concurrent)
+    })
+    .await
+    .expect("manual claim must not wait for the adapter");
+    assert_eq!(response.0, StatusCode::OK);
+    assert_eq!(env.fake.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn unknown_public_ip_never_reaches_an_outside_client() {
+    for mode in ["local", "online"] {
+        let env = setup_mode(mode, true);
+        // One address belongs only to a phone. The other has never appeared in the fleet.
+        let oracle = oracle();
+        let cases = oracle["unknown"][mode].as_array().unwrap();
+        assert_eq!(cases.len(), 2);
+        for case in cases {
+            let before = snapshot(&env.store);
+            let (status, body) = send_json(
+                &env.app,
+                Method::POST,
+                case["path"].as_str().unwrap(),
+                Some(&env.owner_cookie),
+                None,
+                Some(case["body"].clone()),
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{mode} {}", case["body"]);
+            assert_eq!(json!(status.as_u16()), case["status"]);
+            assert_eq!(body, case["response"]);
+            assert_eq!(snapshot(&env.store), before);
+        }
+        tokio::task::yield_now().await;
+        assert_eq!(env.fake.lookups.load(Ordering::SeqCst), 0);
+        assert!(!env._dir.path().join("ipq-cache.sqlite").exists());
+    }
+}
+
+#[tokio::test]
+async fn missing_reward_login_is_fallible() {
+    for config in incomplete_logins() {
+        assert!(matches!(
+            Live.reward("mysterium", &config, false).await,
+            Err(Failure::Unavailable)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn missing_node_login_is_fallible() {
+    for config in incomplete_logins() {
+        assert!(matches!(
+            Live.nodes("mysterium", &config).await,
+            Err(Failure::Unavailable)
+        ));
+    }
+}
+
+fn incomplete_logins() -> [Config; 3] {
+    [
+        Config::new(),
+        Config::from([("mysterium_email".into(), "owner@example.invalid".into())]),
+        Config::from([("mysterium_password".into(), test_owner_pw())]),
+    ]
+}
+
+#[tokio::test]
+async fn unsupported_provider_cannot_borrow_another_login() {
+    let config = Config::from([
+        ("mysterium_email".into(), "owner@example.invalid".into()),
+        ("mysterium_password".into(), test_owner_pw()),
+    ]);
+    assert!(matches!(
+        Live.nodes("honeygain", &config).await,
+        Err(Failure::Unavailable)
+    ));
+    assert!(matches!(
+        Live.reward("honeygain", &config, true).await,
+        Err(Failure::Unavailable)
+    ));
+}
+
+#[tokio::test]
+async fn failed_provider_resolution_is_an_error_without_writes() {
+    let env = setup();
+    let owner = Some(env.owner_cookie.as_str());
+    assert_eq!(
+        send_json(
+            &env.app,
+            Method::POST,
+            "/api/claims/mysterium/resume",
+            owner,
+            None,
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    env.fake.unavailable.store(true, Ordering::SeqCst);
+    let before = snapshot(&env.store);
+    for (method, path) in [
+        (Method::GET, "/api/services/mysterium/per-node-earnings"),
+        (Method::POST, "/api/claims/mysterium/check"),
+        (Method::POST, "/api/claims/mysterium/claim"),
+    ] {
+        let (status, body) = send_json(&env.app, method, path, owner, None, None).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        assert!(!body.to_string().contains(&test_owner_pw()));
+        assert_eq!(snapshot(&env.store), before);
+    }
+}
+
+#[tokio::test]
+async fn unreadable_rows_cannot_be_reported_as_empty() {
+    let mut wrong = vec![];
+    for (sql, path, expected) in [
+        (
+            "UPDATE proxies SET definition_encrypted='enc:unreadable'",
+            "proxies",
+            500,
+        ),
+        ("UPDATE proxies SET state='{'", "proxies", 500),
+        (
+            "UPDATE proxied_copies SET acknowledged='{}'",
+            "proxies",
+            500,
+        ),
+        (
+            "UPDATE workers SET system_info='{'",
+            "fleet/egress-groups",
+            500,
+        ),
+        (
+            "UPDATE workers SET containers='{'",
+            "settings/earner-secrets",
+            500,
+        ),
+        ("UPDATE workers SET containers='{'", "claims", 503),
+        (
+            "UPDATE config SET value='enc:unreadable' WHERE key='mysterium_password'",
+            "services/mysterium/per-node-earnings",
+            500,
+        ),
+        ("DROP TABLE user_preferences", "obligations", 503),
+        (
+            "UPDATE import_drafts SET env_encrypted='enc:unreadable'",
+            "import/preview",
+            500,
+        ),
+    ] {
+        let env = setup();
+        env.store
+            .with_connection(|db| db.execute_batch(sql).unwrap());
+        let (method, body) = if path == "import/preview" {
+            (
+                Method::POST,
+                Some(
+                    json!({"source":"money4band","files":[{"name":".env","content":"REPOCKET_APIKEY=sample-other"}]}),
+                ),
+            )
+        } else {
+            (Method::GET, None)
+        };
+        let (status, _) = send_json(
+            &env.app,
+            method,
+            &format!("/api/{path}"),
+            Some(&env.owner_cookie),
+            None,
+            body,
+        )
+        .await;
+        if status.as_u16() != expected {
+            wrong.push((path, sql, status));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[tokio::test]
+async fn malformed_cached_answer_is_not_an_empty_score() {
+    let env = setup_mode("online", true);
+    let cache = rusqlite::Connection::open(env._dir.path().join("ipq-cache.sqlite")).unwrap();
+    cache.execute_batch(
+        "CREATE TABLE answers(ip TEXT, source TEXT, data TEXT, at REAL, ok INTEGER, fails INTEGER, next_at REAL);
+         INSERT INTO answers VALUES('8.8.8.8','proxycheck','{',0,1,0,0);"
+    ).unwrap();
+    let (status, _) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/ip-scores",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(env.fake.lookups.load(Ordering::SeqCst), 0);
 }

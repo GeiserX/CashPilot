@@ -978,6 +978,10 @@ fn get_all_config_reads_blobs_and_survives_an_unreadable_secret() {
         )
         .unwrap();
     });
+    assert!(matches!(
+        store.get_all_config_strict(),
+        Err(cashpilot_store_server::StoreError::Fernet(_))
+    ));
     let all = store
         .get_all_config()
         .expect("one unreadable secret must not fail the bulk read");

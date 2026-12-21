@@ -2125,9 +2125,7 @@
       "status": 200
     },
     {
-      "body": {
-        "result": "claimed"
-      },
+      "body": null,
       "changes": {
         "claim_log": [
           {
@@ -4148,6 +4146,16 @@
       "status": 200
     }
   ],
+  "failed_open": {
+    "body": null,
+    "changes": {},
+    "data_copy": false,
+    "method": "POST",
+    "path": "/api/claims/honeygain/claim",
+    "response": "Internal Server Error",
+    "role": "writer",
+    "status": 500
+  },
   "now": "2026-12-26T13:14:15+00:00",
   "online": [
     {
@@ -4960,6 +4968,68 @@
             }
           ]
         }
+      }
+    ]
+  },
+  "unknown": {
+    "local": [
+      {
+        "body": {
+          "ip": "1.1.1.1"
+        },
+        "changes": {},
+        "data_copy": true,
+        "method": "POST",
+        "path": "/api/ip-scores/refresh",
+        "response": {
+          "detail": "That address is not an egress of this fleet"
+        },
+        "role": "owner",
+        "status": 404
+      },
+      {
+        "body": {
+          "ip": "8.8.4.4"
+        },
+        "changes": {},
+        "data_copy": true,
+        "method": "POST",
+        "path": "/api/ip-scores/refresh",
+        "response": {
+          "detail": "That address is not an egress of this fleet"
+        },
+        "role": "owner",
+        "status": 404
+      }
+    ],
+    "online": [
+      {
+        "body": {
+          "ip": "1.1.1.1"
+        },
+        "changes": {},
+        "data_copy": true,
+        "method": "POST",
+        "path": "/api/ip-scores/refresh",
+        "response": {
+          "detail": "That address is not an egress of this fleet"
+        },
+        "role": "owner",
+        "status": 404
+      },
+      {
+        "body": {
+          "ip": "8.8.4.4"
+        },
+        "changes": {},
+        "data_copy": true,
+        "method": "POST",
+        "path": "/api/ip-scores/refresh",
+        "response": {
+          "detail": "That address is not an egress of this fleet"
+        },
+        "role": "owner",
+        "status": 404
       }
     ]
   }

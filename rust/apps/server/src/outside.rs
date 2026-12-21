@@ -1,9 +1,7 @@
 //! The only upstream boundary used by the interactive routes.
 pub use crate::ip_checks::Settings;
 use async_trait::async_trait;
-use cashpilot_collectors_live::{
-    ClaimOutcome, EndpointOverrides, HttpClient, MysteriumClaimAdapter, providers::mysterium,
-};
+use cashpilot_collectors_live::{ClaimOutcome, EndpointOverrides, HttpClient, providers};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
@@ -16,8 +14,13 @@ pub enum Failure {
 }
 #[async_trait]
 pub trait Client: Send + Sync {
-    async fn reward(&self, config: &Config, check: bool) -> ClaimOutcome;
-    async fn nodes(&self, config: &Config) -> Vec<Value>;
+    async fn reward(
+        &self,
+        slug: &str,
+        config: &Config,
+        check: bool,
+    ) -> Result<ClaimOutcome, Failure>;
+    async fn nodes(&self, slug: &str, config: &Config) -> Result<Vec<Value>, Failure>;
     async fn download(&self, url: &str) -> Result<Vec<u8>, Failure>;
     async fn lookup(&self, id: &str, ip: &str, key: &str) -> Result<Value, Failure>;
 }
@@ -25,25 +28,30 @@ pub trait Client: Send + Sync {
 pub struct Live;
 #[async_trait]
 impl Client for Live {
-    async fn reward(&self, config: &Config, check: bool) -> ClaimOutcome {
-        let adapter =
-            MysteriumClaimAdapter::new(&config["mysterium_email"], &config["mysterium_password"]);
+    async fn reward(
+        &self,
+        slug: &str,
+        config: &Config,
+        check: bool,
+    ) -> Result<ClaimOutcome, Failure> {
+        let adapter = providers::claim_adapter(slug, config).ok_or(Failure::Unavailable)?;
         let http = HttpClient::new(Duration::from_secs(30));
         let endpoints = EndpointOverrides::new();
-        if check {
+        Ok(if check {
             adapter.status(&http, &endpoints).await
         } else {
             adapter.claim(&http, &endpoints).await
-        }
+        })
     }
-    async fn nodes(&self, config: &Config) -> Vec<Value> {
-        mysterium::per_node(
-            &config["mysterium_email"],
-            &config["mysterium_password"],
+    async fn nodes(&self, slug: &str, config: &Config) -> Result<Vec<Value>, Failure> {
+        providers::per_node(
+            slug,
+            config,
             &HttpClient::new(Duration::from_secs(30)),
             &EndpointOverrides::new(),
         )
         .await
+        .ok_or(Failure::Unavailable)
     }
     async fn download(&self, url: &str) -> Result<Vec<u8>, Failure> {
         let secure = url.to_ascii_lowercase().starts_with("https:");

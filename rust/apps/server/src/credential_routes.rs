@@ -58,19 +58,19 @@ async fn confirm(
         .get::<ConnectInfo<SocketAddr>>()
         .map(|v| v.0);
     let ip = client_ip(req.headers(), peer, auth.trusted_proxy).unwrap_or_else(|| "unknown".into());
-    let body = axum::body::to_bytes(req.into_body(), 2 * 1024 * 1024)
-        .await
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .unwrap_or_default();
     let denied = |error: &str, message: &str| {
         failure(
             StatusCode::FORBIDDEN,
             json!({"error":error,"message":message}),
         )
     };
+    let required = || denied("step_up_required", prompt);
+    let bytes = axum::body::to_bytes(req.into_body(), 2 * 1024 * 1024)
+        .await
+        .map_err(|_| required())?;
+    let body = serde_json::from_slice::<Value>(&bytes).map_err(|_| required())?;
     let Some(password) = body["step_up_password"].as_str().filter(|p| !p.is_empty()) else {
-        return Err(denied("step_up_required", prompt));
+        return Err(required());
     };
     let audit = |outcome: &str, detail: &str| {
         add_audit_event(
@@ -209,10 +209,10 @@ async fn earners(State(auth): State<Arc<AuthState>>) -> Answer {
     rows.sort_by(|a, b| a.name.cmp(&b.name));
     let mut result = vec![];
     for w in rows {
-        let (info, containers) = serde_json::from_str::<Value>(&w.system_info_json)
-            .and_then(|i| serde_json::from_str::<Value>(&w.containers_json).map(|c| (i, c)))
-            .unwrap_or_else(|_| (Value::Null, json!([])));
-        let mut known = containers.as_array().is_some_and(Vec::is_empty) || containers.is_null();
+        let info = crate::stored_json::object(&w.system_info_json).map_err(|_| unavailable())?;
+        let containers =
+            crate::stored_json::array(&w.containers_json).map_err(|_| unavailable())?;
+        let mut known = containers.as_array().is_some_and(Vec::is_empty);
         let (mut file, mut config) = (0, 0);
         for c in containers.as_array().into_iter().flatten() {
             if !c["shape"].is_object() {

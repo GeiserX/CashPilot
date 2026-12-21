@@ -497,10 +497,11 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
                 "The upload is larger than 256 KiB.",
             )
         })?;
-    let body = serde_json::from_slice::<Value>(&bytes)
-        .ok()
-        .filter(Value::is_object)
-        .ok_or_else(|| bad("Expected a JSON object."))?;
+    let body =
+        serde_json::from_slice::<Value>(&bytes).map_err(|_| bad("Expected a JSON object."))?;
+    if !body.is_object() {
+        return Err(bad("Expected a JSON object."));
+    }
     let mut selected = vec![];
     if apply {
         for v in items(&body["slugs"]) {
@@ -525,7 +526,7 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
     let rows = rows(&mut u, if apply { &body["extra"] } else { &Value::Null })?;
     let _guard = state.lock.lock().await;
     let db = &state.store;
-    let config = db.get_all_config().map_err(internal)?;
+    let config = db.get_all_config_strict().map_err(internal)?;
     let is_set = |k: &String| config.get(k).is_some_and(|v| !v.is_empty());
     if !apply {
         let mut public = vec![];
@@ -548,11 +549,9 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
                             |row| row.get::<_, String>(0),
                         )
                         .optional()?
-                        .is_some_and(|v| {
-                            db.fernet().decrypt_value(&v).is_ok_and(|t| {
-                                serde_json::from_str::<Value>(&t).is_ok_and(|v| v.is_object())
-                            })
-                        });
+                        .map(|text| crate::stored_json::encrypted_object(db, &text))
+                        .transpose()?
+                        .is_some();
                     Ok((deployed, draft))
                 })
                 .map_err(internal)?;

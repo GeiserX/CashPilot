@@ -35,6 +35,7 @@ pub mod router;
 pub mod s6a_support;
 pub mod status_routes;
 pub mod store_bridge;
+mod stored_json;
 pub mod ui_routes;
 pub mod users_routes;
 

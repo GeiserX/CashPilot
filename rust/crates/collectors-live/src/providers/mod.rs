@@ -28,6 +28,43 @@ use cashpilot_collectors::{Context, Output};
 
 use crate::transport::{EndpointOverrides, HttpClient};
 
+/// Claim capability is independent of whether the owner has configured a login.
+pub fn has_claim_adapter(slug: &str) -> bool {
+    matches!(slug, "mysterium")
+}
+
+pub fn claim_adapter(
+    slug: &str,
+    config: &BTreeMap<String, String>,
+) -> Option<mysterium::MysteriumClaimAdapter> {
+    if !has_claim_adapter(slug) {
+        return None;
+    }
+    let (mut args, _) = crate::collector_kwargs(slug, config);
+    Some(mysterium::MysteriumClaimAdapter::new(
+        args.remove("email")?,
+        args.remove("password")?,
+    ))
+}
+
+/// Resolve the catalog's per-node capability through the requested collector.
+/// None indicates a missing implementation or login. A configured collector
+/// can legitimately report an empty breakdown.
+pub async fn per_node(
+    slug: &str,
+    config: &BTreeMap<String, String>,
+    client: &HttpClient,
+    overrides: &EndpointOverrides,
+) -> Option<Vec<serde_json::Value>> {
+    let (args, _) = crate::collector_kwargs(slug, config);
+    match slug {
+        "mysterium" => Some(
+            mysterium::per_node(args.get("email")?, args.get("password")?, client, overrides).await,
+        ),
+        _ => None,
+    }
+}
+
 /// Execute one live provider collector by slug.
 pub async fn collect(
     slug: &str,

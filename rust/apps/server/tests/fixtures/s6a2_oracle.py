@@ -39,6 +39,7 @@ def generate():
         CASHPILOT_ADMIN_API_KEY="a" * 40,
         CASHPILOT_READONLY_API_KEY="r" * 40,
         CASHPILOT_API_KEY="f" * 40,
+        CASHPILOT_METRICS_TOKEN="m" * 40,
         CASHPILOT_ENCRYPTION_KEY_FILE="",
         CASHPILOT_ENCRYPTION_KEY="",
     )
@@ -251,6 +252,42 @@ def generate():
             )
             print(resp.status_code, role, path)
 
+        # Pending the S4 GuardDeferred rebase. Keep these separate from the
+        # replay until both body and query validation run before the role guard.
+        validation = []
+        for method, path, body in (
+            ("POST", "ip-scores/refresh", {}),
+            ("POST", "obligations/honeygain/cash-out", {}),
+            ("POST", "claims/honeygain/mark", {}),
+            ("PUT", "claims/honeygain/auto", {"enabled": "no"}),
+            ("GET", "claims/honeygain/log?limit=bad", None),
+            ("GET", "fleet/egress-groups?check_ip_quality=oops", None),
+        ):
+            statuses = {}
+            for role in ("anonymous", "owner", "writer", "viewer", "reader", "admin", "fleet", "metrics", "invalid"):
+                run(method, path, role, body)
+                case = cases.pop()
+                assert not case["changes"]
+                statuses[role] = case["status"]
+            validation.append(dict(method=method, path=case["path"], body=body, statuses=statuses))
+        Path(__file__).with_name("s6a2_validation.json").write_text(
+            json.dumps(validation, indent=2, sort_keys=True) + "\n"
+        )
+
+        unknown = {}
+        for mode in ("local", "online"):
+            with (
+                patch.dict(os.environ, CASHPILOT_IP_CHECKS=mode),
+                patch.object(ip_quality, "queue", side_effect=AssertionError("unexpected outbound lookup")) as queue,
+            ):
+                unknown[mode] = []
+                for address in ("1.1.1.1", "8.8.4.4"):
+                    run("POST", "ip-scores/refresh", body={"ip": address})
+                    case = cases.pop()
+                    assert case["status"] == 404 and not case["changes"]
+                    unknown[mode].append(case)
+                queue.assert_not_called()
+
         for p in ("settings/encryption-key", "settings/earner-secrets"):
             for role in ("owner", "writer", "viewer", "reader", "admin", "anonymous", "fleet"):
                 run("GET", p, role)
@@ -291,8 +328,14 @@ def generate():
             run("POST", "obligations/honeygain/" + rule, "writer", dict(action=action))
         run("POST", "obligations/mysterium/claim-monthly-rewards-pool", "writer", dict(action="snooze", days=1))
         run("GET", "claims", "reader")
-        for op in ("claim", "mark"):
-            run("POST", "claims/honeygain/" + op, "writer", dict(result="claimed"))
+        # The provider lock stays held while the user opens their own browser.
+        asyncio.run(claims.claim_lock.acquire())
+        try:
+            run("POST", "claims/honeygain/claim", "writer")
+            assert cases[-1]["changes"]["claim_log"][-1]["result"] == "opened"
+        finally:
+            claims.claim_lock.release()
+        run("POST", "claims/honeygain/mark", "writer", dict(result="claimed"))
         for path in ("log?limit=1", "log?limit=bad", "log"):
             run("GET", "claims/honeygain/" + path)
         run("PUT", "claims/honeygain/auto", body={"enabled": True})
@@ -369,9 +412,28 @@ def generate():
             cache.close()
         online = cases[online_start:]
         del cases[online_start:]
+        conn.executescript(
+            "CREATE TRIGGER deny_open BEFORE INSERT ON claim_log WHEN NEW.result='opened' "
+            "BEGIN SELECT RAISE(ABORT,'write failed'); END;"
+        )
+        asyncio.run(claims.claim_lock.acquire())
+        try:
+            run("POST", "claims/honeygain/claim", "writer")
+            failed_open = cases.pop()
+            assert failed_open["status"] == 500 and not failed_open["changes"]
+        finally:
+            claims.claim_lock.release()
         Path(__file__).with_suffix(".json").write_text(
             json.dumps(
-                dict(now=now.isoformat(), seed=seed, cases=cases, online=online, cached=cached),
+                dict(
+                    now=now.isoformat(),
+                    seed=seed,
+                    cases=cases,
+                    online=online,
+                    cached=cached,
+                    unknown=unknown,
+                    failed_open=failed_open,
+                ),
                 indent=2,
                 sort_keys=True,
             )

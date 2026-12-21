@@ -3,6 +3,7 @@ use crate::{
     ip_checks::{Checks, Settings, build_asn},
     live_routes::load_catalog,
     outside::Client,
+    stored_json,
 };
 use axum::{
     Extension, Json, Router,
@@ -95,11 +96,7 @@ fn workers(ctx: &Checks) -> Result<Vec<Worker>, Error> {
                 "SELECT id,client_id,name,system_info,containers,apps FROM workers ORDER BY name",
             )?;
             stmt.query_map([], |r| {
-                let parse = |idx: usize| -> rusqlite::Result<Value> {
-                    let text = r.get::<_, Option<String>>(idx)?.unwrap_or_default();
-                    Ok(serde_json::from_str(&text).unwrap_or_default())
-                };
-                let info = parse(3)?;
+                let info = stored_json::object(&r.get::<_, String>(3)?)?;
                 let phone = info["device_type"] == "android"
                     || s(&info["os"]).trim().eq_ignore_ascii_case("android");
                 Ok(Worker {
@@ -111,8 +108,8 @@ fn workers(ctx: &Checks) -> Result<Vec<Worker>, Error> {
                     phone,
                     ip: public(&info["egress_ip"]),
                     info,
-                    containers: parse(4)?,
-                    apps: parse(5)?,
+                    containers: stored_json::array(&r.get::<_, String>(4)?)?,
+                    apps: stored_json::array(&r.get::<_, String>(5)?)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()
@@ -169,7 +166,7 @@ async fn groups(State(ctx): State<Ctx>, Query(q): Query<BTreeMap<String, String>
         }
     };
     let workers = workers(&ctx)?;
-    let config = ctx.store.get_all_config().map_err(failed)?;
+    let config = ctx.store.get_all_config_strict().map_err(failed)?;
     let mut groups: Vec<_> = groups_of(&workers).into_iter().collect();
     groups.sort_by_key(|(ip, w)| (ip.is_none(), Reverse(w.len()), ip.clone()));
     let (mut shared, mut unknown) = (0, 0);
@@ -235,21 +232,8 @@ fn proxies(ctx: &Checks) -> Result<Vec<Proxy>, Error> {
             let mut rows = stmt.query([])?;
             let mut out = vec![];
             while let Some(row) = rows.next()? {
-                let Some(def) = ctx
-                    .store
-                    .fernet()
-                    .decrypt_value(&row.get::<_, String>(1)?)
-                    .ok()
-                    .and_then(|v| serde_json::from_str::<Value>(&v).ok())
-                    .filter(Value::is_object)
-                else {
-                    continue;
-                };
-                let mut state: Value =
-                    serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or_default();
-                if !state.is_object() {
-                    state = json!({})
-                }
+                let def = stored_json::encrypted_object(&ctx.store, &row.get::<_, String>(1)?)?;
+                let state = stored_json::object(&row.get::<_, String>(2)?)?;
                 let rotating = def["rotating"] == true;
                 let ip = public(
                     &state[if rotating {
@@ -389,27 +373,32 @@ fn proxy_view(p: &Proxy, copies: Vec<Value>) -> Value {
 }
 async fn inventory(State(ctx): State<Ctx>) -> Answer {
     let workers = workers(&ctx)?;
-    let config = ctx.store.get_all_config().map_err(failed)?;
+    let config = ctx.store.get_all_config_strict().map_err(failed)?;
     let all = proxies(&ctx)?;
     let rotating = all.iter().filter(|p| p.rotating).map(|p| p.id).collect();
     let mut views = vec![];
     for p in all {
-        let copies=ctx.store.with_connection(|db|->rusqlite::Result<Vec<_>>{
-            let mut stmt=db.prepare(
-                "SELECT worker_id,slug,stopped_by_cap,removing_since,acknowledged
-                 FROM proxied_copies WHERE proxy_id=? ORDER BY worker_id,slug")?;
-            stmt.query_map([p.id],|r| {
-                let since=r.get::<_,Option<String>>(3)?;
-                let acknowledged=r.get::<_,String>(4)?;
-                Ok(json!({
-                    "worker_id":r.get::<_,i64>(0)?,
-                    "slug":r.get::<_,String>(1)?,
-                    "stopped_by_cap":r.get::<_,bool>(2)?,
-                    "removing":since.is_some_and(|v|!v.is_empty()),
-                    "acknowledged":serde_json::from_str::<Vec<Value>>(&acknowledged).unwrap_or_default()
-                }))
-            })?.collect()
-        }).map_err(failed)?;
+        let copies = ctx
+            .store
+            .with_connection(|db| -> rusqlite::Result<Vec<_>> {
+                let mut stmt = db.prepare(
+                    "SELECT worker_id,slug,stopped_by_cap,removing_since,acknowledged
+                 FROM proxied_copies WHERE proxy_id=? ORDER BY worker_id,slug",
+                )?;
+                stmt.query_map([p.id], |r| {
+                    let since = r.get::<_, Option<String>>(3)?;
+                    let acknowledged = r.get::<_, String>(4)?;
+                    Ok(json!({
+                        "worker_id":r.get::<_,i64>(0)?,
+                        "slug":r.get::<_,String>(1)?,
+                        "stopped_by_cap":r.get::<_,bool>(2)?,
+                        "removing":since.is_some_and(|v|!v.is_empty()),
+                        "acknowledged":stored_json::array(&acknowledged)?
+                    }))
+                })?
+                .collect()
+            })
+            .map_err(failed)?;
         let mut v = proxy_view(&p, copies);
         v["same_as_lines"] = json!(
             p.ip.as_deref()
@@ -455,7 +444,7 @@ async fn scores(
             }
         }
     }
-    let cfg = ctx.store.get_all_config().map_err(failed)?;
+    let cfg = ctx.store.get_all_config_strict().map_err(failed)?;
     if req.method() == axum::http::Method::POST {
         let body = cashpilot_claims_api::validation::body(req)
             .await
@@ -471,8 +460,8 @@ async fn scores(
                 }]),
             ));
         }
-        let ip = public(&body["ip"])
-            .filter(|ip| known.contains_key(ip))
+        let (ip, (hint, _)) = public(&body["ip"])
+            .and_then(|ip| known.get_key_value(&ip))
             .ok_or_else(|| {
                 error(
                     StatusCode::NOT_FOUND,
@@ -480,7 +469,7 @@ async fn scores(
                 )
             })?;
         return Ok(Json(
-            ctx.score(&ip, known[&ip].0, &cfg, true, true, false)
+            ctx.score(ip, hint, &cfg, true, true, false)
                 .map_err(failed)?,
         ));
     }
@@ -493,7 +482,7 @@ async fn scores(
     Ok(Json(json!({"scores":result,"mode":ctx.mode(&cfg)})))
 }
 async fn checks(State(ctx): State<Ctx>) -> Answer {
-    let config = ctx.store.get_all_config().map_err(failed)?;
+    let config = ctx.store.get_all_config_strict().map_err(failed)?;
     Ok(Json(ctx.status(&config).map_err(failed)?))
 }
 async fn refresh(State(ctx): State<Ctx>) -> Answer {
@@ -523,13 +512,14 @@ async fn refresh(State(ctx): State<Ctx>) -> Answer {
     Ok(Json(ctx.asn_status()))
 }
 async fn nodes(State(ctx): State<Ctx>, Path(slug): Path<String>) -> Answer {
-    let config = ctx.store.get_all_config().map_err(failed)?;
+    let config = ctx.store.get_all_config_strict().map_err(failed)?;
     if load_catalog()
         .get(&slug)
         .is_some_and(|svc| svc.data()["collector"]["per_node_earnings"] == true)
-        && cashpilot_collectors_live::has_credentials(&slug, &config)
     {
-        return Ok(Json(Value::Array(ctx.client.nodes(&config).await)));
+        return Ok(Json(Value::Array(
+            ctx.client.nodes(&slug, &config).await.map_err(failed)?,
+        )));
     }
     Ok(Json(json!([])))
 }

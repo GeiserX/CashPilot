@@ -842,6 +842,23 @@ impl ServerStore {
     /// A single unreadable secret returns `""` instead of failing the whole list (M6).
     /// Non-text SQLite values are stringified (N7).
     pub fn list_config_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>, StoreError> {
+        self.read_config_prefix(prefix, |value| Ok(self.decrypt_lossy(value)))
+    }
+
+    /// Interactive operations must distinguish an unreadable saved login from
+    /// a missing one, especially before deciding an import may replace it.
+    pub fn get_all_config_strict(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, String>, StoreError> {
+        let rows = self.read_config_prefix("", |value| Ok(self.fernet.decrypt_value(value)?))?;
+        Ok(rows.into_iter().collect())
+    }
+
+    fn read_config_prefix(
+        &self,
+        prefix: &str,
+        decrypt: impl Fn(&str) -> Result<String, StoreError>,
+    ) -> Result<Vec<(String, String)>, StoreError> {
         let rows: Vec<(String, String)> = self.with_connection(|db| {
             let mut stmt = db.prepare("SELECT key, value FROM config ORDER BY key")?;
             let mapped = stmt.query_map([], |row| {
@@ -856,7 +873,7 @@ impl ServerStore {
         for (key, val) in rows {
             if key.starts_with(prefix) {
                 let decoded = if is_secret_config_key(&key) {
-                    self.decrypt_lossy(&val)
+                    decrypt(&val)?
                 } else {
                     val
                 };

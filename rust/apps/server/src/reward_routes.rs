@@ -16,7 +16,7 @@ use cashpilot_collectors_live::{collector_args, login_fingerprint};
 use cashpilot_server_auth::Principal;
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, FixedOffset, Utc};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -38,7 +38,7 @@ fn s(v: &Value) -> &str {
 fn list(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten()
 }
-fn local(db: &Connection, now: DateTime<Utc>) -> DateTime<FixedOffset> {
+fn local(db: &Connection, now: DateTime<Utc>) -> rusqlite::Result<DateTime<FixedOffset>> {
     // Like _obligations_now, a missing preference or timezone lookup failure falls back to TZ.
     let zone = db
         .query_row(
@@ -47,7 +47,7 @@ fn local(db: &Connection, now: DateTime<Utc>) -> DateTime<FixedOffset> {
             [],
             |r| r.get::<_, String>(0),
         )
-        .ok();
+        .optional()?;
     let offset = zone
         .into_iter()
         .chain(std::env::var("TZ"))
@@ -62,7 +62,7 @@ fn local(db: &Connection, now: DateTime<Utc>) -> DateTime<FixedOffset> {
             )
         })
         .unwrap_or_else(|| FixedOffset::east_opt(0).unwrap());
-    now.with_timezone(&offset)
+    Ok(now.with_timezone(&offset))
 }
 fn records(db: &Connection, sql: &str) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = db.prepare(sql)?;
@@ -185,7 +185,7 @@ fn snapshot(
     let reminders = matches!(op, Op::Act | Op::Reminders);
     let mut scene = Scene {
         now: Some(now.fixed_offset()),
-        local_now: Some(local(db, now)),
+        local_now: Some(local(db, now)?),
         ..Default::default()
     };
     let mut accounts = Accounts::default();
@@ -202,20 +202,15 @@ fn snapshot(
     // Keep the uncertainty until a deployment or a balance proves presence.
     let mut uncertain_docker = false;
     let mut uncertain_android = false;
-    let mut uncertain_all = false;
     for w in records(db, "SELECT containers,apps,system_info,status FROM workers")? {
-        let parsed = |field: &str| serde_json::from_str::<Value>(s(&w[field])).unwrap_or_default();
-        let info = parsed("system_info");
-        if !info.is_object() {
-            uncertain_all = true;
-            continue;
-        }
+        let info = crate::stored_json::object(s(&w["system_info"]))?;
         let phone = info["device_type"] == "android"
             || s(&info["os"]).trim().eq_ignore_ascii_case("android");
-        let inventory = parsed(if phone { "apps" } else { "containers" });
+        let inventory =
+            crate::stored_json::array(s(&w[if phone { "apps" } else { "containers" }]))?;
         let malformed =
             |v: &Value| !v.is_object() || !(v["slug"].is_null() || v["slug"].is_string());
-        let broken = !inventory.is_array() || list(&inventory).any(malformed);
+        let broken = list(&inventory).any(malformed);
         let routed = &info["proxied"];
         if phone {
             uncertain_android |= broken || info["apps_listed"] == false;
@@ -302,8 +297,7 @@ fn snapshot(
     for svc in load_catalog().services() {
         let slug = svc.slug();
         let data = svc.data();
-        if uncertain_all
-            || (uncertain_docker && !s(&data["docker"]["image"]).is_empty())
+        if (uncertain_docker && !s(&data["docker"]["image"]).is_empty())
             || (uncertain_android && list(&data["platforms"]).any(|v| v == "android"))
         {
             scene.unknown.insert(slug.to_owned());
@@ -330,7 +324,7 @@ fn snapshot(
             scene.observations.insert(
                 slug.into(),
                 Observation {
-                    adapter: slug == "mysterium",
+                    adapter: cashpilot_collectors_live::providers::has_claim_adapter(slug),
                     account: accounts.id(fp.as_deref()),
                     ..Default::default()
                 },
@@ -382,6 +376,27 @@ fn snapshot(
     }
     Ok((scene, accounts))
 }
+fn insert_log(db: &Connection, entry: &Entry, accounts: &Accounts) -> rusqlite::Result<()> {
+    let count = db.execute(
+        "INSERT INTO claim_log(slug,at,trigger,result,amount,currency,detail,actor,login_fp)
+             VALUES (?,?,?,?,?,?,?,?,?)",
+        params![
+            entry.slug,
+            entry.at,
+            entry.trigger,
+            entry.result,
+            entry.amount,
+            entry.currency,
+            entry.detail,
+            entry.actor,
+            accounts.fp(entry.account)
+        ],
+    )?;
+    if count != 1 {
+        return Err(rusqlite::Error::StatementChangedRows(count));
+    }
+    Ok(())
+}
 fn persist(
     db: &Connection,
     scene: &Scene,
@@ -429,21 +444,7 @@ fn persist(
         )?;
     }
     for entry in after.claim_log.iter().skip(before.claim_log.len()) {
-        db.execute(
-            "INSERT INTO claim_log(slug,at,trigger,result,amount,currency,detail,actor,login_fp)
-             VALUES (?,?,?,?,?,?,?,?,?)",
-            params![
-                entry.slug,
-                entry.at,
-                entry.trigger,
-                entry.result,
-                entry.amount,
-                entry.currency,
-                entry.detail,
-                entry.actor,
-                accounts.fp(entry.account)
-            ],
-        )?;
+        insert_log(db, entry, accounts)?;
     }
     // Match the catalog order used when 3.x inserts newly observed anchors.
     for service in &scene.services {
@@ -524,7 +525,7 @@ fn failed(op: Op) -> Response {
     if matches!(op, Op::Claims | Op::Reminders | Op::Act) {
         engine::Failure(StatusCode::SERVICE_UNAVAILABLE, json!("Could not check")).into_response()
     } else {
-        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
     }
 }
 async fn handle(
@@ -578,7 +579,7 @@ async fn handle(
         Some(ctx.lock.lock().await)
     };
     let store = &ctx.store;
-    let Ok(config) = store.get_all_config() else {
+    let Ok(config) = store.get_all_config_strict() else {
         return failed(op);
     };
     let now = ctx.fixed.unwrap_or_else(Utc::now);
@@ -601,7 +602,9 @@ async fn handle(
             return failed(op);
         };
         let check = matches!(op, Op::Check);
-        let out = ctx.client.reward(&config, check).await;
+        let Ok(out) = ctx.client.reward(slug, &config, check).await else {
+            return failed(op);
+        };
         let value = json!({"result":out.result.as_str(),"amount":out.amount,"currency":out.currency,"retry_after":out.retry_after,"detail":out.detail});
         if check {
             obs.status = Some(value)
@@ -611,7 +614,28 @@ async fn handle(
         memory = scene.seed.clone();
         (result, intents) = engine::evaluate(&scene, &mut memory, &caller, op, slug, rule, &body);
     }
-    if guard.is_some() {
+    // A browser open is independent of the adapter lock (claims.py:450).
+    // During a live call append only this event, never replay a stale snapshot
+    // of the provider's consent, cooldown or status.
+    if guard.is_none()
+        && matches!(op, Op::Claim)
+        && result.as_ref().is_ok_and(|v| v["manual"] == "open")
+    {
+        let Some(entry) = memory
+            .claim_log
+            .get(scene.seed.claim_log.len()..)
+            .and_then(|rows| rows.last())
+            .filter(|row| row.slug == slug && row.result == "opened" && row.trigger == "manual")
+        else {
+            return failed(op);
+        };
+        if store
+            .with_connection(|db| insert_log(db, entry, &accounts))
+            .is_err()
+        {
+            return failed(op);
+        }
+    } else if guard.is_some() {
         let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
             let tx = db.transaction()?;
             persist(&tx, &scene, &memory, &accounts)?;
