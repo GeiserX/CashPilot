@@ -107,7 +107,7 @@ cashout:
     Telegram or Skype) before the first withdrawal. A request pays whole
     dollars and the cents stay in the balance.
 
-platforms: [docker, windows, macos, android]
+platforms: [docker, windows, macos]
 
 collector:
   type: api
