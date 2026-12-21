@@ -406,6 +406,33 @@ async fn synthetic_callers_cannot_be_selected_by_query_and_viewers_cannot_mutate
 }
 
 #[tokio::test]
+async fn payout_progress_prices_a_zero_token_quote() {
+    let mut context = Context::default();
+    context.services.insert(
+        "zero".into(),
+        Service {
+            cashout: Cashout {
+                min_amount: Some(5.0),
+                currency: "ZERO",
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    context.rates.crypto_usd.insert("ZERO".into(), 0.0);
+    let app = demo_router(context, now, |db| {
+        db.execute(
+            "INSERT INTO earnings(platform,balance,currency,date,created_at)              VALUES ('zero',1.0,'USD','2026-03-01','2026-03-01')",
+            [],
+        )
+        .map(|_| ())
+    })
+    .unwrap();
+    let data = get(&app, "/api/services/zero/payout-progress").await;
+    assert_eq!(data["min_amount"], 0.0);
+}
+
+#[tokio::test]
 async fn mapped_progress_keeps_twelve_held_and_reports_sixty_percent_of_ten() {
     let mut context = Context::default();
     context.services.insert(

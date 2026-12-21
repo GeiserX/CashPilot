@@ -30,6 +30,14 @@ fn quote(table: &[(&str, f64)], code: &str) -> Option<f64> {
         .filter(|rate| rate.is_finite() && *rate > 0.0)
 }
 
+fn token_quote(table: &[(&str, f64)], code: &str) -> Option<f64> {
+    table
+        .iter()
+        .find(|(unit, _)| unit.eq_ignore_ascii_case(code))
+        .map(|&(_, rate)| rate)
+        .filter(|rate| rate.is_finite() && *rate >= 0.0)
+}
+
 impl Rates<'_> {
     fn fiat(&self, currency: &str) -> Option<f64> {
         if currency.eq_ignore_ascii_case("USD") {
@@ -42,7 +50,7 @@ impl Rates<'_> {
     fn to_usd(self, value: f64, currency: &str) -> Option<f64> {
         let result = if currency.eq_ignore_ascii_case("USD") {
             value
-        } else if let Some(rate) = quote(self.usd_per_token, currency) {
+        } else if let Some(rate) = token_quote(self.usd_per_token, currency) {
             value * rate
         } else {
             value / self.fiat(currency)?
@@ -140,7 +148,7 @@ impl Cashout<'_> {
             return Some(minimum);
         }
         let converted = rates.to_usd(minimum, source)? / rates.to_usd(1.0, target)?;
-        (converted.is_finite() && converted > 0.0).then_some(converted)
+        (converted.is_finite() && converted >= 0.0).then_some(converted)
     }
 
     fn meets(self, balance: f64, minimum: f64) -> bool {
