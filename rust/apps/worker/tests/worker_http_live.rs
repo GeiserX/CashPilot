@@ -3220,6 +3220,63 @@ async fn gvisor_failed_create_the_lookup_cannot_see_leaves_no_leftover() {
     assert!(engine.lock().unwrap().started.is_empty());
 }
 
+/// A probe Docker created but that its name no longer finds (renamed by another client) is
+/// found by the ID the create returned, as 3.x keeps the `containers.run` handle, and removed
+/// once its labels say it is ours: nothing is left behind and nothing is started.
+#[tokio::test]
+async fn gvisor_created_probe_the_name_lookup_misses_is_removed_by_its_id() {
+    let mut fake = gvisor_engine();
+    fake.replies.insert(
+        format!("GET /containers/{}/json", probe_name()),
+        (
+            StatusCode::NOT_FOUND,
+            br#"{"message":"No such container"}"#.to_vec(),
+        ),
+    );
+    let (app, engine) = probe_app(fake).await;
+    let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(body["state"], "red", "{body}");
+    assert!(body.get("leftovers").is_none(), "{body}");
+    let engine = engine.lock().unwrap();
+    assert!(engine.started.is_empty());
+    assert_eq!(engine.removed, [probe_name()]);
+    assert!(engine.requests.contains(&format!(
+        "DELETE /containers/{}?force=1&v=1",
+        "a".repeat(64)
+    )));
+}
+
+/// The same miss, but the container at the created ID does not carry our labels: it is never
+/// deleted, and the probe name is reported as a leftover.
+#[tokio::test]
+async fn gvisor_created_probe_with_foreign_labels_is_reported_not_removed() {
+    let mut fake = gvisor_engine();
+    let id = "a".repeat(64);
+    fake.replies.insert(
+        format!("GET /containers/{}/json", probe_name()),
+        (
+            StatusCode::NOT_FOUND,
+            br#"{"message":"No such container"}"#.to_vec(),
+        ),
+    );
+    fake.replies.insert(
+        format!("GET /containers/{id}/json"),
+        (
+            StatusCode::OK,
+            json!({"Id": id, "Name": "/renamed", "Config": {"Labels": {"cashpilot.probe": "gvisor-check", "cashpilot.probe.worker": "another-worker"}}})
+                .to_string()
+                .into_bytes(),
+        ),
+    );
+    let (app, engine) = probe_app(fake).await;
+    let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(body["state"], "red", "{body}");
+    assert_eq!(body["leftovers"], json!([probe_name()]), "{body}");
+    let engine = engine.lock().unwrap();
+    assert!(engine.started.is_empty());
+    assert!(engine.removed.is_empty(), "{:?}", engine.removed);
+}
+
 /// `/api/health` refuses a `CASHPILOT_UI_URL` exactly as `cleartext.bearer_allowed` does: an
 /// IP literal is judged as an address before a single-label name passes, and a scheme other
 /// than http or https is refused.

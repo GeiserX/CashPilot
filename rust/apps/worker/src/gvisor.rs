@@ -253,6 +253,28 @@ async fn owned(state: &WorkerState, name: &str) -> Result<Option<String>> {
     }
 }
 
+/// The probe a create answered for, by the full ID that create returned: used only when the
+/// name no longer finds it, and accepted only with both ownership labels.
+async fn owned_id(state: &WorkerState, id: &str) -> Result<Option<String>> {
+    if !full_id(id) {
+        return Err(invalid());
+    }
+    match get(state, &format!("/containers/{id}/json")).await {
+        Ok(container) => {
+            let labels = &container["Config"]["Labels"];
+            if container_id(&container)? != id
+                || labels["cashpilot.probe"] != "gvisor-check"
+                || labels["cashpilot.probe.worker"] != state.client_id
+            {
+                return Err(invalid());
+            }
+            Ok(Some(id.to_owned()))
+        }
+        Err(DockerError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 async fn remove(state: &WorkerState, id: &str) -> Result<()> {
     request(
         state,
@@ -389,9 +411,22 @@ async fn probe(
     // the labelled probe at our name, never an arbitrary ID from a bad reply.
     let id = match owned(state, name).await {
         Ok(Some(id)) => id,
-        // No probe at our name: nothing is left over (`gvisor_check._remove`: `except NotFound:
-        // pass`).
-        Ok(None) => return Err(invalid()),
+        Ok(None) => {
+            // A failed create and no probe at our name: nothing is left over
+            // (`gvisor_check._remove`: `except NotFound: pass`).
+            let Ok(created) = creation else {
+                return Err(invalid());
+            };
+            // Docker created a probe the name no longer finds. 3.x keeps the handle the create
+            // gave and removes by it, so look the probe up by that ID and remove it only once
+            // its labels say it is ours; one that cannot be confirmed gone is a leftover.
+            match owned_id(state, &created.id).await {
+                Ok(None) => (),
+                Ok(Some(id)) if remove(state, &id).await.is_ok() => (),
+                _ => leftovers.push(name.to_owned()),
+            }
+            return Err(invalid());
+        }
         Err(e) => {
             leftovers.push(name.to_owned());
             return Err(e);
