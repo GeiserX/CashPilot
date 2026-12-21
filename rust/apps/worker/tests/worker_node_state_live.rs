@@ -841,6 +841,46 @@ async fn wallet_seed_answers_3x_refusals() {
     );
 }
 
+#[tokio::test]
+async fn wallet_seed_refuses_a_file_over_the_read_cap_in_plain_words() {
+    // 3.x reads the archive with no limit and answers 200. The worker keeps its 32 MiB cap
+    // (rust/PLAN.md section 7) and says why it stopped, instead of a bare 500.
+    let mut e = Engine::default();
+    e.containers.push(container(
+        "sia1",
+        "cashpilot-sia-hostd",
+        "exited",
+        managed("sia-hostd", 1),
+    ));
+    let mut yaml = format!("recoveryPhrase: \"{}\"\n#", seed_words()).into_bytes();
+    yaml.resize(33 * 1024 * 1024, b'x');
+    yaml.push(b'\n');
+    e.archives.insert(
+        ("cashpilot-sia-hostd".into(), "/data/hostd.yml".into()),
+        ustar(&[("hostd.yml", b'0', &yaml, "")]),
+    );
+    let w = worker(e, vec![], None).await;
+    let (st, body, headers) = w
+        .call(
+            Method::POST,
+            "/api/containers/sia-hostd/wallet-seed",
+            None,
+            &[approval(&w.state, "sia-hostd", "big")],
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body,
+        json!({"detail": {"error": "wallet_file_too_large",
+                          "message": "The node's wallet file /data/hostd.yml is larger than 32 MB, so CashPilotClub did not read it. A seed file is a few hundred bytes: check that file. Nothing was read."}})
+    );
+    assert!(!body.to_string().contains("abandon"));
+    assert!(headers.get(header::CACHE_CONTROL).is_none());
+    let e = w.engine();
+    assert_eq!(e.archive_reads.len(), 1);
+    assert!(e.writes().is_empty(), "{:?}", e.writes());
+}
+
 // ---------------------------------------------------------------------------
 // backup and backup/verify
 // ---------------------------------------------------------------------------
@@ -1069,6 +1109,127 @@ async fn backup_never_pauses_or_reads_a_container_that_is_not_the_managed_copy()
         assert_eq!(st, StatusCode::BAD_REQUEST, "{slug}");
         assert_eq!(body, json!({"detail": text}));
     }
+    let e = w.engine();
+    assert!(e.paused.is_empty(), "{:?}", e.paused);
+    assert!(e.archive_reads.is_empty(), "{:?}", e.archive_reads);
+    assert!(e.writes().is_empty(), "{:?}", e.writes());
+}
+
+/// A managed copy of `slug` with the 3.x labels of `instance`, under `name`, running.
+fn copy(id: &str, name: &str, slug: &str, instance: u32) -> Value {
+    container(id, name, "running", managed(slug, instance))
+}
+
+#[tokio::test]
+async fn backup_and_wallet_seed_never_touch_a_copy_of_another_instance() {
+    // Both routes act on copy 1. Copy 2 sits under the name copy 1 would have
+    // (`cashpilot-<slug>`, the name-hit path), and copy 1 is only found by its labels.
+    let mut e = Engine::default();
+    for (slug, path) in [("mysterium", MYS_TARGET), ("sia-hostd", "/data/hostd.yml")] {
+        let state = if slug == "mysterium" {
+            mysterium_state(b"k")
+        } else {
+            hostd_file()
+        };
+        for name in [format!("cashpilot-{slug}"), format!("cashpilot-{slug}-a")] {
+            e.archives
+                .insert((name.clone(), path.to_owned()), state.clone());
+        }
+        e.containers.push(copy(
+            &format!("{slug}2"),
+            &format!("cashpilot-{slug}"),
+            slug,
+            2,
+        ));
+        e.containers.push(copy(
+            &format!("{slug}1"),
+            &format!("cashpilot-{slug}-a"),
+            slug,
+            1,
+        ));
+    }
+    e.volumes.insert(
+        "mysterium-data".into(),
+        json!({"Name": "mysterium-data", "CreatedAt": VOLUME_CREATED, "Labels": null}),
+    );
+    for c in &mut e.containers {
+        if c["Labels"]["cashpilot.service"] == "mysterium" {
+            c["Mounts"] =
+                json!([{"Type": "volume", "Name": "mysterium-data", "Destination": MYS_TARGET}]);
+        }
+    }
+    let w = worker(e, vec![], None).await;
+
+    let (st, body, _) = w
+        .call(
+            Method::POST,
+            "/api/containers/mysterium/backup",
+            Some(json!({"passphrase": passphrase()})),
+            &[],
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let (st, body, _) = w
+        .call(
+            Method::POST,
+            "/api/containers/sia-hostd/wallet-seed",
+            None,
+            &[approval(&w.state, "sia-hostd", "i1")],
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({"phrase": seed_words()}));
+    {
+        let e = w.engine();
+        assert_eq!(e.paused, ["cashpilot-mysterium-a"]);
+        assert_eq!(e.unpaused, ["cashpilot-mysterium-a"]);
+        assert_eq!(
+            e.archive_reads,
+            [
+                ("cashpilot-mysterium-a".to_owned(), MYS_TARGET.to_owned()),
+                (
+                    "cashpilot-sia-hostd-a".to_owned(),
+                    "/data/hostd.yml".to_owned()
+                ),
+            ]
+        );
+        assert!(e.writes().is_empty(), "{:?}", e.writes());
+    }
+
+    // Only copies 2 and 3 left, under their own names (the label-lookup path): copy 1 is not
+    // found, and neither other copy is paused or read.
+    let mut e = Engine::default();
+    for (slug, path) in [("mysterium", MYS_TARGET), ("sia-hostd", "/data/hostd.yml")] {
+        for n in [3, 2] {
+            let name = format!("cashpilot-{slug}-{n}");
+            e.archives
+                .insert((name.clone(), path.to_owned()), hostd_file());
+            e.containers
+                .push(copy(&format!("{slug}{n}"), &name, slug, n));
+        }
+    }
+    let w = worker(e, vec![], None).await;
+    let (st, body, _) = w
+        .call(
+            Method::POST,
+            "/api/containers/mysterium/backup",
+            Some(json!({"passphrase": passphrase()})),
+            &[],
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(body, json!({"detail": "Container for mysterium not found"}));
+    // 3.x lets ContainerNotFoundError escape the wallet-seed handler as a bare 500.
+    let (st, body, _) = w
+        .call(
+            Method::POST,
+            "/api/containers/sia-hostd/wallet-seed",
+            None,
+            &[approval(&w.state, "sia-hostd", "i2")],
+        )
+        .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body, json!("Internal Server Error"));
     let e = w.engine();
     assert!(e.paused.is_empty(), "{:?}", e.paused);
     assert!(e.archive_reads.is_empty(), "{:?}", e.archive_reads);
