@@ -60,7 +60,7 @@ fn invalid(location: &str, key: &str, value: &str, kind: &str) -> Value {
 /// pydantic's lax integer from a string: surrounding whitespace, an optional
 /// sign, ASCII digit groups joined by single underscores and an optional
 /// all-zero fraction. A value past i64 saturates for the callers' range checks.
-pub(crate) fn int_text(raw: &str) -> Option<i64> {
+pub fn int_text(raw: &str) -> Option<i64> {
     let text = raw.trim();
     let whole = match text.split_once('.') {
         Some((whole, fraction)) if !fraction.is_empty() && fraction.bytes().all(|b| b == b'0') => {

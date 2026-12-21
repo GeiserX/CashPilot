@@ -880,7 +880,7 @@ fn proxy_policy_fix(state: &WorkerState, compose_managed: bool) -> Value {
 }
 
 /// `orchestrator.upgrade_locked`: `CASHPILOT_UPGRADE_MODE` set and not `managed`.
-fn upgrade_locked(state: &WorkerState) -> bool {
+pub(crate) fn upgrade_locked(state: &WorkerState) -> bool {
     match state.upgrade_mode.as_deref() {
         None | Some("") => false,
         Some(raw) => raw.trim().to_lowercase() != "managed",

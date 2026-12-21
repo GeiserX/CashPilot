@@ -5,6 +5,7 @@
 pub mod container_routes;
 pub mod docs;
 pub mod guards;
+mod gvisor;
 pub mod health;
 pub mod i18n;
 pub mod isolation_routes;
@@ -348,6 +349,12 @@ pub async fn bind(
     });
     let mut state = WorkerState::new(auth_cfg, docker);
     state.data_dir = data_dir.clone();
+    state.helper_image = settings.helper_image(None, false);
+    state.container_dns = settings
+        .containers
+        .dns(Some(state::ISOLATION_NETWORK))
+        .map(|servers| servers.map(<[String]>::to_vec))
+        .map_err(|_| ());
     if let Ok(cid) = std::fs::read_to_string(data_dir.join(".worker_id")) {
         let trimmed = cid.trim();
         if !trimmed.is_empty() {

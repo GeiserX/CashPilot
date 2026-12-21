@@ -113,6 +113,9 @@ pub struct WorkerState {
     pub proxied_only: bool,
     pub container_runtime: Option<String>,
     pub container_network: Option<String>,
+    pub helper_image: Option<String>,
+    /// Invalid resolver settings matter only on a custom bridge.
+    pub container_dns: Result<Option<Vec<String>>, ()>,
     pub isolation_env: String,
     pub secure_vm_of: Option<String>,
     pub secure_vm_ask_dir: PathBuf,
@@ -186,6 +189,8 @@ impl WorkerState {
             proxied_only: false,
             container_runtime: None,
             container_network: None,
+            helper_image: None,
+            container_dns: Ok(None),
             isolation_env: "auto".to_owned(),
             secure_vm_of: None,
             secure_vm_ask_dir: PathBuf::from("/run/cashpilot-vm-ask"),
