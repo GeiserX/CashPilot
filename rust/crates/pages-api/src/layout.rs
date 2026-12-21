@@ -131,7 +131,12 @@ impl<'a> Layout<'a> {
             .get_all(header::COOKIE)
             .iter()
             .filter_map(|h| h.to_str().ok().and_then(language_cookie))
-            .next_back();
+            .next_back()
+            .map(|raw| {
+                raw.strip_prefix('"')
+                    .and_then(|v| v.strip_suffix('"'))
+                    .unwrap_or(raw)
+            });
         let language = headers
             .get(header::ACCEPT_LANGUAGE)
             .and_then(|h| h.to_str().ok());

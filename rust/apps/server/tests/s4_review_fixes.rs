@@ -1673,7 +1673,7 @@ async fn r01_unreadable_inventory_cannot_prove_absence() {
 }
 
 #[tokio::test]
-async fn r03_per_box_forget_ignores_unrelated_corrupt_worker() {
+async fn r03_corrupt_worker_blocks_only_fleet_removal() {
     let e = env();
     let target = worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
     managed(&e.store, OLD, None);
@@ -1714,7 +1714,7 @@ async fn r03_per_box_forget_ignores_unrelated_corrupt_worker() {
     )
     .await;
     assert_eq!(scoped.status, StatusCode::OK, "{}", scoped.text);
-    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployments"), 0);
+    kept(&e.store);
     assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployment_specs"), 0);
 }
 
@@ -2841,4 +2841,153 @@ async fn review_missing_record_also_needs_fleet_proof() {
         ),
         0
     );
+}
+
+#[test]
+fn pass2_reset_rechecks_actor_after_hashing() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(reset_during_account_change());
+}
+
+async fn reset_during_account_change() {
+    for mutation in [
+        "INSERT INTO session_revocations(user_id, revoked_before) VALUES (1, 1e10)",
+        "UPDATE users SET password_changed_at=1e10 WHERE id=1",
+        "UPDATE users SET role='viewer' WHERE id=1",
+        "DELETE FROM users WHERE id=1",
+    ] {
+        let e = env();
+        let hash = || text(&e.store, "SELECT password FROM users WHERE id=2");
+        let before = hash();
+        let reset = send(
+            &e.app,
+            "POST",
+            "/api/users/2/password",
+            Who::Cookie(&e.owner),
+            Some(json!({"new_password":format!("replacement-{}", 2)})),
+        );
+        tokio::pin!(reset);
+        // Pause the request at bcrypt and drain the only blocking worker.
+        tokio::select! { biased; _ = &mut reset => panic!("expected bcrypt await"), () = std::future::ready(()) => {} }
+        tokio::task::spawn_blocking(|| {}).await.unwrap();
+        exec(&e.store, mutation);
+        let r = reset.await;
+        assert_eq!(r.status, 401, "{mutation}");
+        assert_eq!(r.json(), detail("Not authenticated"));
+        assert_eq!(r.challenge.as_deref(), Some("Bearer"));
+        assert_eq!(hash(), before);
+        assert_eq!(
+            count(
+                &e.store,
+                "SELECT password_changed_at=0 FROM users WHERE id=2"
+            ),
+            1
+        );
+    }
+}
+
+#[tokio::test]
+async fn pass2_last_placement_keeps_unproven_fleet_record() {
+    let e = env();
+    worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+    worker(&e.store, "Other", "offline", OLD, "[]", COMPLETE);
+    managed(&e.store, OLD, Some(r#"{"env":{}}"#));
+    let spec = text(&e.store, "SELECT spec_encrypted FROM deployments");
+    for change in [
+        "containers='['",
+        "containers='{}'",
+        "containers='[null]'",
+        "containers='[{}]'",
+        "containers=''",
+        "system_info='[]'",
+        "system_info='{\"docker_available\":false}'",
+        "system_info='{'",
+        "apps='['",
+        "system_info='{}'",
+        "system_info='{\"docker_available\":true,\"containers_listed\":false}'",
+        "containers='[{\"slug\":\"honeygain\"}]'",
+    ] {
+        exec(
+            &e.store,
+            &format!(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
+             VALUES ('honeygain', 1, '', '{OLD}');
+             UPDATE workers SET containers='[]', apps='[]', system_info='{COMPLETE}' WHERE id=2;
+             UPDATE workers SET {change} WHERE id=2;"
+            ),
+        );
+        let r = send(
+            &e.app,
+            "DELETE",
+            "/api/deployments/honeygain?worker_id=1",
+            Who::Cookie(&e.writer),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 200, "{change}: {}", r.text);
+        assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployment_specs"), 0);
+        kept(&e.store);
+        assert_eq!(
+            text(&e.store, "SELECT spec_encrypted FROM deployments"),
+            spec,
+            "{change}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn pass2_scoped_forget_only_marks_proven_removal() {
+    for (other, remaining) in [(true, true), (true, false), (false, false)] {
+        let e = env();
+        worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+        managed(&e.store, OLD, None);
+        if other {
+            worker(
+                &e.store,
+                "Other",
+                "offline",
+                OLD,
+                if remaining { "[" } else { "[]" },
+                COMPLETE,
+            );
+        }
+        let placements = if remaining { 2 } else { 1 };
+        for wid in 1..=placements {
+            exec(
+                &e.store,
+                &format!(
+                    "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
+                 VALUES ('honeygain', {wid}, '', '{OLD}')"
+                ),
+            );
+        }
+        let r = send(
+            &e.app,
+            "DELETE",
+            "/api/deployments/honeygain?worker_id=1",
+            Who::Cookie(&e.writer),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 200);
+        assert_eq!(
+            count(&e.store, "SELECT COUNT(*) FROM deployment_specs"),
+            i64::from(remaining)
+        );
+        if remaining {
+            kept(&e.store);
+        } else {
+            assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployments"), 0);
+            assert!(
+                e.store
+                    .get_config("_removed_deployment:honeygain")
+                    .unwrap()
+                    .is_some()
+            );
+        }
+    }
 }

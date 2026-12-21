@@ -405,10 +405,36 @@ async fn change_own_password(
     resp
 }
 
+/// Revalidate the signed cookie against both durable cutoffs and the in-memory
+/// session state while the reset transaction excludes concurrent account writes.
+fn current_owner(
+    tx: &rusqlite::Transaction<'_>,
+    auth: &AuthState,
+    actor: &Principal,
+    headers: &HeaderMap,
+    prefix: &str,
+) -> rusqlite::Result<bool> {
+    let cutoff: Option<f64> = tx
+        .query_row(
+            "SELECT MAX(COALESCE(u.password_changed_at, 0), COALESCE(r.revoked_before, 0))
+             FROM users u LEFT JOIN session_revocations r ON r.user_id=u.id
+             WHERE u.id=?1 AND u.role='owner'",
+            [actor.uid],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(cutoff) = cutoff else {
+        return Ok(false);
+    };
+    auth.sessions.set_user_pwd_epoch(actor.uid, cutoff);
+    Ok(auth.sessions.authenticate_cookie(headers, prefix).as_ref() == Some(actor))
+}
+
 /// Port of `app/main.py:api_admin_set_password` (`POST /api/users/{user_id}/password`).
 async fn admin_set_password(
     State(state): State<UsersState>,
-    principal: Option<Extension<Principal>>,
+    Extension(actor): Extension<Principal>,
+    base_path: Option<Extension<RequestBasePath>>,
     headers: HeaderMap,
     Path(raw_id): Path<String>,
     bytes: Bytes,
@@ -441,7 +467,7 @@ async fn admin_set_password(
     let Some(role) = target_role else {
         return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
-    let admin_key = !is_signed_in_user(principal.as_ref().map(|Extension(p)| p));
+    let admin_key = !is_signed_in_user(Some(&actor));
     if role == "owner" && admin_key {
         return t_err(
             &headers,
@@ -460,41 +486,49 @@ async fn admin_set_password(
     else {
         return internal_server_error();
     };
-    let changed_at = now_unix_f64();
-    let sql = if admin_key {
-        "UPDATE users SET password = ?1, password_changed_at = ?2 WHERE id = ?3 AND role != 'owner'"
-    } else {
-        "UPDATE users SET password = ?1, password_changed_at = ?2 WHERE id = ?3"
-    };
-    let rows_changed = state
-        .store
-        .with_connection(|conn| conn.execute(sql, rusqlite::params![hashed, changed_at, user_id]));
-    match rows_changed {
-        Ok(0) => {
-            let Ok(still_exists) = state.store.with_connection(|conn| {
-                conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)",
-                    rusqlite::params![user_id],
-                    |r| r.get::<_, i64>(0),
-                )
-                .map(|n| n != 0)
-            }) else {
-                return internal_server_error();
-            };
-            if !still_exists {
-                return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
-            }
-            return t_err(
-                &headers,
-                StatusCode::FORBIDDEN,
-                "api.sign_dashboard_set_owner_s",
-            );
+    let prefix = base_path.map(|Extension(p)| p.0).unwrap_or_default();
+    let result = state.store.with_connection_mut(|conn| -> rusqlite::Result<AccountResult> {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if actor.method == AuthMethod::Session
+            && !current_owner(&tx, &state.auth, &actor, &headers, &prefix)?
+        {
+            return Ok(Err((StatusCode::UNAUTHORIZED, "api.not_authenticated")));
         }
-        Err(_) => return internal_server_error(),
-        Ok(_) => {}
+        let changed_at = now_unix_f64();
+        let changed = tx.execute(
+            "UPDATE users SET password=?1, password_changed_at=?2 WHERE id=?3 AND (?4 OR role!='owner')",
+            rusqlite::params![hashed, changed_at, user_id, !admin_key],
+        )?;
+        if changed == 0 {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM users WHERE id=?1)",
+                [user_id],
+                |r| r.get(0),
+            )?;
+            return Ok(Err(if exists {
+                (StatusCode::FORBIDDEN, "api.sign_dashboard_set_owner_s")
+            } else {
+                (StatusCode::NOT_FOUND, "api.user_not_found")
+            }));
+        }
+        state.auth.sessions.set_user_pwd_epoch(user_id, changed_at);
+        tx.commit()?;
+        Ok(Ok("password_set"))
+    });
+    match result {
+        Ok(Ok(status)) => Json(json!({"status":status})).into_response(),
+        Ok(Err((status, key))) => {
+            let mut response = t_err(&headers, status, key);
+            if status == StatusCode::UNAUTHORIZED {
+                response.headers_mut().insert(
+                    header::WWW_AUTHENTICATE,
+                    axum::http::HeaderValue::from_static("Bearer"),
+                );
+            }
+            response
+        }
+        Err(_) => internal_server_error(),
     }
-    state.auth.sessions.set_user_pwd_epoch(user_id, changed_at);
-    (StatusCode::OK, Json(json!({ "status": "password_set" }))).into_response()
 }
 
 pub(crate) fn routes(store: Arc<ServerStore>, auth: Arc<AuthState>) -> Router {

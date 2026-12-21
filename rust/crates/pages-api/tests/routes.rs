@@ -384,3 +384,14 @@ async fn review_refusal_and_page_use_their_3x_cookie_sources() {
     assert_eq!(res.status, 200);
     assert!(html.contains("Añadir servicios"));
 }
+
+#[tokio::test]
+async fn pass2_quoted_language_only_applies_to_rendered_page() {
+    let fields = [("cookie", r#"cp-lang="es""#), ("accept-language", "en")];
+    let (res, body) = request("/settings", Some("viewer"), json!({}), &fields).await;
+    assert_eq!(res.status, 403);
+    assert_eq!(body, r#"{"detail":"Owner access required"}"#);
+    let (res, html) = request("/setup", Some("viewer"), json!({}), &fields).await;
+    assert_eq!(res.status, 200);
+    assert!(html.contains("Añadir servicios"));
+}
