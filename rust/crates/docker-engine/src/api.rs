@@ -2234,6 +2234,11 @@ async fn undo_cancelled(
     )
     .await;
     if clear_mark_unless_aside_remains(session, settling, name, aside).await {
+        // The old container is still set aside, or may be: the next recovery must undo
+        // the replacement, not take it for a finished deploy and delete the old one. Go
+        // keeps the mark of an update it could not undo (runtime.go:707-718) and recovery
+        // reads it (setaside.go:156); a plain deploy gets one here too.
+        let _ = settling.mark(name);
         return undone;
     }
     let Some(aside) = aside else {

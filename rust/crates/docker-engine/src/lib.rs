@@ -621,6 +621,9 @@ mod tests {
         hold_after: Option<(String, std::time::Duration)>,
         /// `/info` gives a new ID on each read, so the engine cannot be checked by its ID.
         unstable_id: bool,
+        /// The next container delete whose path contains this is refused, and the
+        /// container stays (once).
+        refuse_delete_once: Option<String>,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -1100,6 +1103,16 @@ mod tests {
             (Method::DELETE, p) if p.starts_with("/containers/") => {
                 let target = p.trim_start_matches("/containers/");
                 let mut g = st.lock().unwrap();
+                if g.refuse_delete_once
+                    .as_deref()
+                    .is_some_and(|pat| p.contains(pat))
+                {
+                    g.refuse_delete_once = None;
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected removal failure"}),
+                    );
+                }
                 g.containers
                     .retain(|name, c| name != target && c["Id"] != target);
                 hyper::Response::builder()
@@ -2491,6 +2504,67 @@ mod tests {
             handle.abort();
         }
         assert_eq!(got, want);
+    }
+
+    /// A cancelled ordinary deploy whose undo cannot remove the replacement says so, and
+    /// leaves the old container set aside with a mark. The next recovery then undoes the
+    /// replacement and puts the old container back running; it never takes the replacement
+    /// for a finished deploy and deletes the old one (Go keeps the mark of an undo that did
+    /// not finish, runtime.go:707-718, and recovery reads it, setaside.go:156-178).
+    #[tokio::test]
+    async fn cancelled_deploy_whose_undo_fails_is_undone_by_recovery_not_deleted() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "cid-0001/start".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "cid-0001/start", &cancel),
+        );
+        match res {
+            Err(ContainerError::Failed(msg)) => {
+                assert!(msg.contains("cashpilot-sia-hostd-replaced"), "{msg}")
+            }
+            other => panic!("the failed undo is not shown: {other:?}"),
+        }
+        assert!(
+            state.lock().unwrap().refuse_delete_once.is_none(),
+            "the removal was refused"
+        );
+        let s = engine.open_engine_session().await.unwrap();
+        let note = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        assert_eq!(
+            (
+                note.map(|n| n.contains("Undid")),
+                holder_of_name(&state),
+                deleted_old(&state)
+            ),
+            (
+                Ok(true),
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false
+            )
+        );
+        handle.abort();
     }
 
     /// Go Start, Stop and Restart pass ctx into each engine call (runtime.go:794-857,
