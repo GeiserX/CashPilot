@@ -641,11 +641,7 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                     }
                     // An inspection that did not finish says nothing about what is
                     // pending, so the report must not read as a clean host.
-                    None => report.findings.push(if owner_proxy {
-                        owner_proxy_visibility_finding()
-                    } else {
-                        docker_inspection_finding()
-                    }),
+                    None => report.findings.push(docker_inspection_finding()),
                 }
             }
             let output = if json {
@@ -666,9 +662,10 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
 
 fn owner_scoped_proxy_endpoint(endpoint: &cashpilot_worker_runtime::DockerEndpoint) -> bool {
     match endpoint {
-        cashpilot_worker_runtime::DockerEndpoint::Unix(path) => path
-            .parent()
-            .is_some_and(|dir| dir.starts_with(cashpilot_worker_runtime::PROXY_SOCKET_DIR)),
+        cashpilot_worker_runtime::DockerEndpoint::Unix(path) => path.parent().is_some_and(|dir| {
+            dir.starts_with(cashpilot_worker_runtime::PROXY_SOCKET_DIR)
+                || dir.file_name().and_then(|name| name.to_str()) == Some("cashpilot-docker")
+        }),
         cashpilot_worker_runtime::DockerEndpoint::Tcp { .. } => false,
     }
 }

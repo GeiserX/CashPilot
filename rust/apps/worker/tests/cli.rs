@@ -2,7 +2,7 @@
 use std::{
     ffi::OsString,
     fs,
-    io::Write,
+    io::{Read, Write},
     path::PathBuf,
     process::{Command, Stdio},
 };
@@ -483,11 +483,11 @@ struct MockDocker {
     host: String,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
+    socket_path: Option<std::path::PathBuf>,
 }
 
 impl MockDocker {
     fn start(fleet: Fleet) -> Self {
-        use std::io::{BufRead, BufReader, Read};
         use std::net::TcpListener;
         use std::sync::atomic::Ordering;
         use std::time::Duration;
@@ -501,7 +501,7 @@ impl MockDocker {
         let stopped = stop.clone();
         let handle = std::thread::spawn(move || {
             while !stopped.load(Ordering::SeqCst) {
-                let mut stream = match listener.accept() {
+                let stream = match listener.accept() {
                     Ok((stream, _)) => stream,
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(10));
@@ -511,67 +511,49 @@ impl MockDocker {
                 };
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut req_line = String::new();
-                let _ = reader.read_line(&mut req_line);
-                let mut content_len: usize = 0;
-                loop {
-                    let mut line = String::new();
-                    let n = reader.read_line(&mut line).unwrap_or(0);
-                    if n == 0 || line == "\r\n" || line == "\n" {
-                        break;
-                    }
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.trim().eq_ignore_ascii_case("content-length")
-                    {
-                        content_len = v.trim().parse().unwrap_or(0);
-                    }
-                }
-                if content_len > 0 {
-                    let mut discard = vec![0u8; content_len];
-                    let _ = reader.read_exact(&mut discard);
-                }
-                let path = req_line.split_whitespace().nth(1).unwrap_or("/");
-                let status = match (fleet, path) {
-                    (Fleet::VolumeInspectFails, p) if p.starts_with("/volumes/") => {
-                        "500 Internal Server Error"
-                    }
-                    _ => "200 OK",
-                };
-                let body = match (fleet, path) {
-                    (Fleet::LegacyContainer, p) if p.starts_with("/containers/json") => {
-                        r#"[{"Id":"c3","Names":["/cashpilot-legacy"],"Labels":{"cashpilot.managed":"true"},"Mounts":[]}]"#
-                    }
-                    (Fleet::DirectContainer, p) if p.starts_with("/containers/json") => {
-                        r#"[{"Id":"c2","Names":["/cashpilot-honeygain"],"Labels":{"cashpilot.deployed-by":"direct"},"Mounts":[]}]"#
-                    }
-                    (_, p) if p.starts_with("/containers/json") => {
-                        r#"[{"Id":"c1","Names":["/cashpilot-mysterium"],"Labels":{"cashpilot.deployed-by":"worker"},"Mounts":[{"Type":"volume","Name":"cashpilot-mysterium-data"}]}]"#
-                    }
-                    (Fleet::LabelledVolume, p)
-                        if p.starts_with("/volumes/cashpilot-mysterium-data") =>
-                    {
-                        r#"{"Name":"cashpilot-mysterium-data","Labels":{"cashpilot.deployed-by":"worker"}}"#
-                    }
-                    (_, p) if p.starts_with("/volumes/cashpilot-mysterium-data") => {
-                        r#"{"Name":"cashpilot-mysterium-data","Labels":{}}"#
-                    }
-                    _ => r#"{}"#,
-                };
-                let resp = format!(
-                    "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    status,
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(resp.as_bytes());
-                let _ = stream.flush();
+                handle_mock_request(stream.try_clone().unwrap(), stream, fleet);
             }
         });
         Self {
             host: format!("tcp://{addr}"),
             stop,
             handle: Some(handle),
+            socket_path: None,
+        }
+    }
+
+    #[cfg(unix)]
+    fn start_unix(fleet: Fleet, socket_path: &std::path::Path) -> Self {
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::Ordering;
+        use std::time::Duration;
+
+        let listener = UnixListener::bind(socket_path).expect("bind mock Docker Unix socket");
+        listener
+            .set_nonblocking(true)
+            .expect("non-blocking listener");
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = stop.clone();
+        let handle = std::thread::spawn(move || {
+            while !stopped.load(Ordering::SeqCst) {
+                let stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                handle_mock_request(stream.try_clone().unwrap(), stream, fleet);
+            }
+        });
+        Self {
+            host: format!("unix://{}", socket_path.display()),
+            stop,
+            handle: Some(handle),
+            socket_path: Some(socket_path.to_owned()),
         }
     }
 }
@@ -582,7 +564,64 @@ impl Drop for MockDocker {
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
+        if let Some(path) = &self.socket_path {
+            let _ = std::fs::remove_file(path);
+        }
     }
+}
+
+fn handle_mock_request<R: Read, W: std::io::Write>(reader: R, mut stream: W, fleet: Fleet) {
+    use std::io::{BufRead, BufReader};
+
+    let mut reader = BufReader::new(reader);
+    let mut req_line = String::new();
+    let _ = reader.read_line(&mut req_line);
+    let mut content_len: usize = 0;
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).unwrap_or(0);
+        if n == 0 || line == "\r\n" || line == "\n" {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("content-length")
+        {
+            content_len = v.trim().parse().unwrap_or(0);
+        }
+    }
+    if content_len > 0 {
+        let mut discard = vec![0u8; content_len];
+        let _ = reader.read_exact(&mut discard);
+    }
+    let path = req_line.split_whitespace().nth(1).unwrap_or("/");
+    let status = match (fleet, path) {
+        (Fleet::VolumeInspectFails, p) if p.starts_with("/volumes/") => "500 Internal Server Error",
+        _ => "200 OK",
+    };
+    let body = match (fleet, path) {
+        (Fleet::LegacyContainer, p) if p.starts_with("/containers/json") => {
+            r#"[{"Id":"c3","Names":["/cashpilot-legacy"],"Labels":{"cashpilot.managed":"true"},"Mounts":[]}]"#
+        }
+        (Fleet::DirectContainer, p) if p.starts_with("/containers/json") => {
+            r#"[{"Id":"c2","Names":["/cashpilot-honeygain"],"Labels":{"cashpilot.deployed-by":"direct"},"Mounts":[]}]"#
+        }
+        (_, p) if p.starts_with("/containers/json") => {
+            r#"[{"Id":"c1","Names":["/cashpilot-mysterium"],"Labels":{"cashpilot.deployed-by":"worker"},"Mounts":[{"Type":"volume","Name":"cashpilot-mysterium-data"}]}]"#
+        }
+        (Fleet::LabelledVolume, p) if p.starts_with("/volumes/cashpilot-mysterium-data") => {
+            r#"{"Name":"cashpilot-mysterium-data","Labels":{"cashpilot.deployed-by":"worker"}}"#
+        }
+        (_, p) if p.starts_with("/volumes/cashpilot-mysterium-data") => {
+            r#"{"Name":"cashpilot-mysterium-data","Labels":{}}"#
+        }
+        _ => r#"{}"#,
+    };
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(resp.as_bytes());
+    let _ = stream.flush();
 }
 
 /// Run `cashpilot-worker check` against `docker_host` with a clean environment, killed after
@@ -810,13 +849,37 @@ fn check_warns_when_docker_is_unreachable() {
 /// An owner-scoped proxy can hide a pre-3.0 container before the worker can
 /// inspect it, so check must stay non-clean and give the raw-socket command.
 #[test]
-fn check_warns_when_owner_proxy_hides_pre_3_0_containers() {
+fn check_warns_when_owner_proxy_is_unreachable() {
     let (code, report, text) = check_at(
         "unix:///run/cashpilot-docker/docker.sock",
-        "owner-proxy-hidden",
+        "owner-proxy-unreachable",
     );
     assert_eq!(code, Some(2), "{report:#}");
+    assert_eq!(warnings_with_key(&report, "docker"), [UNINSPECTED_WARNING]);
+    assert!(
+        text.contains(&format!("  - {UNINSPECTED_WARNING}\n")),
+        "{text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn check_warns_when_live_owner_proxy_hides_pre_3_0_containers() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket_dir = dir.path().join("cashpilot-docker");
+    fs::create_dir(&socket_dir).unwrap();
+    let socket = socket_dir.join("docker.sock");
+    let docker = MockDocker::start_unix(Fleet::LegacyContainer, &socket);
+    let (code, report, text) = check_at(&docker.host, "owner-proxy-live");
+    assert_eq!(code, Some(2), "{report:#}");
     assert_eq!(warnings_with_key(&report, "docker"), [OWNER_PROXY_WARNING]);
+    assert_eq!(
+        warnings_with_key(&report, "containers"),
+        [
+            "1 pre-3.0 container has no owner label and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (after a backup) to recreate it."
+        ],
+        "{report:#}"
+    );
     assert!(
         text.contains(&format!("  - {OWNER_PROXY_WARNING}\n")),
         "{text}"
