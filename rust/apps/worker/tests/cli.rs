@@ -852,8 +852,12 @@ fn check_warns_when_docker_is_unreachable() {
 /// inspect it, so check must stay non-clean and give the raw-socket command.
 #[test]
 fn check_warns_when_owner_proxy_is_unreachable() {
+    // A socket path this test owns and nothing listens on, so a real owner proxy on the host
+    // is never asked.
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("cashpilot-docker").join("docker.sock");
     let (code, report, text) = check_at(
-        "unix:///run/cashpilot-docker/docker.sock",
+        &format!("unix://{}", socket.display()),
         "owner-proxy-unreachable",
     );
     assert_eq!(code, Some(2), "{report:#}");
