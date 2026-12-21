@@ -930,14 +930,8 @@ async fn login_multipart_edge_cases_match_starlette() {
         ("127.0.1.43", Some(LOGIN_CAP + 1)),
         ("127.0.1.44", Some(1)),
     ] {
-        let (st, _, cookie, _) = post_login_raw_with_length(
-            &app,
-            ip,
-            Some(&ct),
-            under_cap.clone(),
-            declared,
-        )
-        .await;
+        let (st, _, cookie, _) =
+            post_login_raw_with_length(&app, ip, Some(&ct), under_cap.clone(), declared).await;
         assert_eq!(st, StatusCode::SEE_OTHER);
         assert!(cookie.is_some());
     }
