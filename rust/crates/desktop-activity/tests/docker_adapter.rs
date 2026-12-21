@@ -168,6 +168,16 @@ async fn start_mock_docker() -> (
                                                     "cashpilot.probe": "activity",
                                                     "cashpilot.probe.worker": "desktop-test"
                                                 }
+                                            },
+                                            {
+                                                "Id": "same-name-unrelated",
+                                                "Names": ["/cashpilot-activity-probe-old"],
+                                                "State": "exited",
+                                                "Created": 1700000001,
+                                                "Labels": {
+                                                    "cashpilot.managed": "true",
+                                                    "cashpilot.runtime": "existing-docker"
+                                                }
                                             }
                                         ])
                                         .to_string()
@@ -233,6 +243,20 @@ async fn start_mock_docker() -> (
                                     "Id": "stale-probe-1",
                                     "Name": "/cashpilot-activity-probe-old",
                                     "State": { "FinishedAt": "2026-12-01T00:00:00Z" }
+                                })
+                                .to_string()
+                                .into_bytes(),
+                            ),
+                            ("GET", "/containers/same-name-unrelated/json") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!({
+                                    "Id": "same-name-unrelated",
+                                    "Name": "/cashpilot-activity-probe-old",
+                                    "Config": { "Labels": {
+                                        "cashpilot.managed": "true",
+                                        "cashpilot.runtime": "existing-docker"
+                                    } }
                                 })
                                 .to_string()
                                 .into_bytes(),
@@ -395,6 +419,7 @@ async fn docker_activity_engine_runs_full_round_and_sweeps_stale_probes() {
     {
         let st = state.lock().unwrap();
         assert!(st.removed_ids.iter().any(|id| id == "stale-probe-1"));
+        assert!(!st.removed_ids.iter().any(|id| id == "same-name-unrelated"));
         assert!(st.removed_ids.iter().any(|id| id == "probe-cid-1"));
         assert_eq!(st.created_bodies.len(), 1);
         assert_eq!(st.created_bodies[0]["Image"], HELPER_IMAGE);
@@ -424,7 +449,7 @@ async fn docker_activity_engine_runs_full_round_and_sweeps_stale_probes() {
 }
 
 #[tokio::test]
-async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftover() {
+async fn d09_finding7_delayed_post_cancel_visibility_still_cleans_owned_probe() {
     use tokio::sync::Notify;
 
     let create_received = Arc::new(Notify::new());
@@ -433,6 +458,8 @@ async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftov
     let cleanup_seen_srv = Arc::clone(&cleanup_seen);
     let fail_cleanup = Arc::new(Mutex::new(true));
     let fail_cleanup_srv = Arc::clone(&fail_cleanup);
+    let inspect_attempts = Arc::new(Mutex::new(0u8));
+    let inspect_attempts_srv = Arc::clone(&inspect_attempts);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -445,51 +472,60 @@ async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftov
             let notified = Arc::clone(&create_received_srv);
             let cleaned = Arc::clone(&cleanup_seen_srv);
             let fail_rm = Arc::clone(&fail_cleanup_srv);
+            let attempts = Arc::clone(&inspect_attempts_srv);
             tokio::spawn(async move {
                 while let Some((method, target, _body)) = read_full_http_request(&mut stream).await
                 {
                     let (path_only, _q) = target.split_once('?').unwrap_or((&target, ""));
                     let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
-                    let (status, extra_headers, resp_body): (&str, &str, Vec<u8>) =
-                        match (method.as_str(), stripped) {
-                            ("GET", "/_ping") => {
-                                ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec())
-                            }
-                            ("GET", "/info") => (
-                                "200 OK",
-                                "Content-Type: application/json\r\n",
-                                br#"{"ID":"MOCK-ACT-CANCEL"}"#.to_vec(),
-                            ),
-                            ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => (
-                                "200 OK",
-                                "Content-Type: application/json\r\n",
-                                br#"{"Id":"probe-cid-old","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker","cashpilot.probe":"activity","cashpilot.probe.worker":"desktop-test"}}}"#.to_vec(),
-                            ),
-                            ("POST", "/containers/create") => {
-                                // Daemon accepts create, notifies test, and holds response while caller cancels.
-                                notified.notify_one();
-                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    let (status, extra_headers, resp_body): (&str, &str, Vec<u8>) = match (
+                        method.as_str(),
+                        stripped,
+                    ) {
+                        ("GET", "/_ping") => ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec()),
+                        ("GET", "/info") => (
+                            "200 OK",
+                            "Content-Type: application/json\r\n",
+                            br#"{"ID":"MOCK-ACT-CANCEL"}"#.to_vec(),
+                        ),
+                        ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => {
+                            let mut count = attempts.lock().unwrap();
+                            *count += 1;
+                            if *count <= 2 {
+                                ("404 Not Found", "", Vec::new())
+                            } else {
                                 (
-                                    "201 Created",
-                                    "Content-Type: application/json\r\n",
-                                    br#"{"Id":"probe-cid-late"}"#.to_vec(),
-                                )
-                            }
-                            ("DELETE", p) if p.starts_with("/containers/") => {
-                                let id = p.trim_start_matches("/containers/").to_owned();
-                                cleaned.lock().unwrap().push(id);
-                                if *fail_rm.lock().unwrap() {
-                                    (
-                                        "500 Internal Server Error",
+                                        "200 OK",
                                         "Content-Type: application/json\r\n",
-                                        br#"{"message":"remove failed"}"#.to_vec(),
+                                        br#"{"Id":"probe-cid-old","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker","cashpilot.probe":"activity","cashpilot.probe.worker":"desktop-test"}}}"#.to_vec(),
                                     )
-                                } else {
-                                    ("204 No Content", "", Vec::new())
-                                }
                             }
-                            _ => ("404 Not Found", "", Vec::new()),
-                        };
+                        }
+                        ("POST", "/containers/create") => {
+                            // Daemon accepts create, notifies test, and holds response while caller cancels.
+                            notified.notify_one();
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                            (
+                                "201 Created",
+                                "Content-Type: application/json\r\n",
+                                br#"{"Id":"probe-cid-late"}"#.to_vec(),
+                            )
+                        }
+                        ("DELETE", p) if p.starts_with("/containers/") => {
+                            let id = p.trim_start_matches("/containers/").to_owned();
+                            cleaned.lock().unwrap().push(id);
+                            if *fail_rm.lock().unwrap() {
+                                (
+                                    "500 Internal Server Error",
+                                    "Content-Type: application/json\r\n",
+                                    br#"{"message":"remove failed"}"#.to_vec(),
+                                )
+                            } else {
+                                ("204 No Content", "", Vec::new())
+                            }
+                        }
+                        _ => ("404 Not Found", "", Vec::new()),
+                    };
                     let header = format!(
                         "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n",
                         resp_body.len()
@@ -546,9 +582,67 @@ async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftov
         seen.iter()
             .filter(|n| n.as_str() == "probe-cid-old")
             .count()
-            >= 2,
-        "expected both pre-remove and post-cancel cleanup DELETE calls, got {seen:?}"
+            >= 1,
+        "expected post-cancel cleanup DELETE call, got {seen:?}"
+    );
+    assert!(
+        *inspect_attempts.lock().unwrap() >= 3,
+        "expected delayed inspect visibility before cleanup"
     );
 
     handle.abort();
+}
+
+#[tokio::test]
+async fn d09_finding7_pre_post_cancel_does_not_delete_or_report_leftover() {
+    let (docker, state, handle) = start_mock_docker().await;
+    let engine = DockerActivityEngine::new(docker);
+    let spec = ProbeSpec {
+        name: "cashpilot-activity-probe-pre-cancel".to_owned(),
+        owner_id: "earner-aaa111222333".to_owned(),
+        kind: "netns".to_owned(),
+        worker: "desktop-test".to_owned(),
+        context: Default::default(),
+    };
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+
+    let (_out, leftover, err) = engine.run_probe(&spec, cancel).await;
+    assert!(!leftover);
+    assert_eq!(err.unwrap().reason, "run_error");
+    assert!(state.lock().unwrap().removed_ids.is_empty());
+    handle.abort();
+}
+
+#[tokio::test]
+async fn d09_finding7_same_name_unrelated_container_is_never_deleted() {
+    let (docker, state, handle) = start_mock_docker().await;
+    let engine = DockerActivityEngine::new(docker);
+    let spec = ProbeSpec {
+        name: "cashpilot-activity-probe-unrelated".to_owned(),
+        owner_id: "earner-aaa111222333".to_owned(),
+        kind: "netns".to_owned(),
+        worker: "desktop-test".to_owned(),
+        context: Default::default(),
+    };
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+
+    let (_out, leftover, _) = engine.run_probe(&spec, cancel).await;
+    assert!(!leftover);
+    assert!(state.lock().unwrap().removed_ids.is_empty());
+    handle.abort();
+}
+
+#[tokio::test]
+async fn d09_finding7_different_daemon_reconnect_is_refused() {
+    let (docker_a, _state_a, handle_a) = start_mock_docker().await;
+    let (docker_b, _state_b, handle_b) = start_mock_docker().await;
+    let session_a = docker_a.open_engine_session().await.unwrap();
+    let session_b = docker_b.open_engine_session().await.unwrap();
+    assert!(!session_b.engine_ref().same_as(session_a.engine_ref()));
+    session_a.close().await;
+    session_b.close().await;
+    handle_a.abort();
+    handle_b.abort();
 }

@@ -809,7 +809,7 @@ impl ActivityEngine for DockerActivityEngine {
             let outcome = if create_cancelled || container_id.is_empty() {
                 Err(ProbeError::new("run_error"))
             } else {
-                run_created_probe(&self.engine, &session, &container_id, &cancel).await
+                run_created_probe(&session, &container_id, &cancel).await
             };
 
             // Guaranteed cleanup on every path (Go `docker.go:332-342`), bounded by a single
@@ -882,7 +882,6 @@ impl ActivityEngine for DockerActivityEngine {
 }
 
 async fn fetch_probe_logs_bounded(
-    _engine: &DockerEngine,
     session: &EngineSession,
     id: &str,
     cancel: &CancellationToken,
@@ -910,7 +909,6 @@ async fn fetch_probe_logs_bounded(
 }
 
 async fn run_created_probe(
-    engine: &DockerEngine,
     session: &EngineSession,
     id: &str,
     cancel: &CancellationToken,
@@ -958,7 +956,7 @@ async fn run_created_probe(
         Err(_) => return Err(ProbeError::new("timeout")),
     }
 
-    fetch_probe_logs_bounded(engine, session, id, cancel).await
+    fetch_probe_logs_bounded(session, id, cancel).await
 }
 
 #[cfg(test)]

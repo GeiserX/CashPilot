@@ -1,6 +1,11 @@
 //! Parity and error-handling tests for B19h rows B08 (`PreviewImport`) and B09 (`ApplyImport`).
 
 use cashpilot_catalog::Catalog;
+use cashpilot_desktop_app::{
+    DesktopApp, EmptyCatalogProvider, Engines, NoopEventSink, NoopSchedulerProvider,
+    NoopUpstreamProvider, OsKeychainEngine, UnavailableContainerRuntime, UnavailableFirewall,
+    UnavailableLanFence, UnavailablePairingEnroller, UnavailableServiceRegistrar,
+};
 use cashpilot_desktop_backup::host::AppContext;
 use cashpilot_desktop_backup::importers::{
     FIELD_IMPORTED, FIELD_INVALID, FIELD_PLACEHOLDER, FIELD_RETYPE, ImportApplyRequest,
@@ -12,6 +17,8 @@ use rusqlite::Connection;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::{Arc, Barrier, mpsc};
+use std::time::Duration;
 
 struct FakeApp {
     ready_err: Option<String>,
@@ -54,6 +61,12 @@ impl AppContext for FakeApp {
         Ok(self.creds.borrow().get(slug).cloned().unwrap_or_default())
     }
     fn emit_error(&self, _scope: &str, _err: &str) {}
+    fn with_explicit_credential_saves_lock<R>(
+        &self,
+        f: impl FnOnce(&mut BTreeMap<String, u64>) -> Result<R, String>,
+    ) -> Result<R, String> {
+        f(&mut BTreeMap::new())
+    }
 }
 
 struct FakeImportHost {
@@ -670,6 +683,12 @@ fn b09_finding5_refuses_concurrent_credential_update_during_apply() {
             Ok(self.creds.borrow().get(slug).cloned().unwrap_or_default())
         }
         fn emit_error(&self, _scope: &str, _err: &str) {}
+        fn with_explicit_credential_saves_lock<R>(
+            &self,
+            f: impl FnOnce(&mut BTreeMap<String, u64>) -> Result<R, String>,
+        ) -> Result<R, String> {
+            f(&mut BTreeMap::new())
+        }
     }
     impl ImportHost for InterleavingHost {
         fn get_service(&self, slug: &str) -> Option<ImportCatalogService> {
@@ -752,6 +771,43 @@ fn b09_finding5_refuses_concurrent_credential_update_during_apply() {
         host.inner.saved.borrow().is_empty(),
         "concurrently updated credentials must never be overwritten"
     );
+}
+
+#[test]
+fn b09_finding5_desktop_app_credential_lock_serializes_writes() {
+    let app = Arc::new(DesktopApp::new(
+        Engines {
+            runtime: Arc::new(UnavailableContainerRuntime),
+            lan_fence: Arc::new(UnavailableLanFence),
+            keychain: Arc::new(OsKeychainEngine),
+            registrar: Arc::new(UnavailableServiceRegistrar),
+            firewall: Arc::new(UnavailableFirewall),
+            pairing: Arc::new(UnavailablePairingEnroller),
+            catalog: Arc::new(EmptyCatalogProvider),
+            scheduler: Arc::new(NoopSchedulerProvider),
+            upstream: Arc::new(NoopUpstreamProvider),
+        },
+        Arc::new(NoopEventSink),
+    ));
+    let entered = Arc::new(Barrier::new(2));
+    let (tx, rx) = mpsc::channel();
+    let held = app.lock_explicit_credential_saves().unwrap();
+    let entered_for_thread = Arc::clone(&entered);
+    let app_for_thread = Arc::clone(&app);
+    std::thread::spawn(move || {
+        entered_for_thread.wait();
+        let result = AppContext::with_explicit_credential_saves_lock(&*app_for_thread, |saves| {
+            *saves.entry("honeygain".to_owned()).or_insert(0) += 1;
+            Ok(())
+        });
+        tx.send(result).unwrap();
+    });
+    entered.wait();
+    assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+    drop(held);
+    assert!(rx.recv_timeout(Duration::from_secs(1)).unwrap().is_ok());
+    let saves = app.lock_explicit_credential_saves().unwrap();
+    assert_eq!(saves.get("honeygain"), Some(&1));
 }
 
 #[test]

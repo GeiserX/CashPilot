@@ -3190,7 +3190,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     if !serves_another_folder
         && (registration_on_disk
             || rollback_state.had_registration
-            || rollback_state.prior_service_active)
+            || rollback_state.prior_service_active
+            || rollback_state.prior_job_loaded)
     {
         rollback_state.fence_pending = true;
         if let Err(err) = write_fence_rollback_state(ctx.app_dir, &rollback_state) {
@@ -3224,7 +3225,18 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 if unloaded {
                     rollback_state.unloaded_job = true;
                     if let Err(err) = write_fence_rollback_state(ctx.app_dir, &rollback_state) {
-                        return refuse(ctx, "registration_failed", err, Vec::new());
+                        let status = if result == RewriteResult::Rewritten {
+                            RegistrationStatus::Rewritten
+                        } else {
+                            RegistrationStatus::Unchanged
+                        };
+                        return refuse_with(
+                            ctx,
+                            "registration_failed",
+                            err,
+                            Vec::new(),
+                            published_status(ctx, &before_fence, status),
+                        );
                     }
                 }
                 result
@@ -3256,7 +3268,13 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 if unloaded {
                     rollback_state.unloaded_job = true;
                     if let Err(err) = write_fence_rollback_state(ctx.app_dir, &rollback_state) {
-                        return refuse(ctx, "registration_failed", err, Vec::new());
+                        return refuse_with(
+                            ctx,
+                            "registration_failed",
+                            err,
+                            Vec::new(),
+                            published_status(ctx, &before_fence, RegistrationStatus::Unchanged),
+                        );
                     }
                 }
             }

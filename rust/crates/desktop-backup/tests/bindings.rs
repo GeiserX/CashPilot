@@ -104,6 +104,12 @@ impl AppContext for App {
             .borrow_mut()
             .push((scope.to_owned(), err.to_owned()));
     }
+    fn with_explicit_credential_saves_lock<R>(
+        &self,
+        f: impl FnOnce(&mut BTreeMap<String, u64>) -> Result<R, String>,
+    ) -> Result<R, String> {
+        f(&mut BTreeMap::new())
+    }
 }
 
 /// Go's test catalog: `keeper` keeps a node identity, `plain` keeps nothing.

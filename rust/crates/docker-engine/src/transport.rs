@@ -439,6 +439,7 @@ impl PinnedConnection {
             .map_err(|e| TransportError::ConnectionLost(format!("send_request failed: {e}")))?;
         let status = resp.status();
         let mut body = resp.into_body();
+        let mut stopped_early = false;
         loop {
             let next = tokio::time::timeout_at(deadline, body.frame())
                 .await
@@ -449,7 +450,16 @@ impl PinnedConnection {
             if let Some(data) = frame.data_ref()
                 && !on_chunk(data)
             {
+                stopped_early = true;
                 break;
+            }
+        }
+        if stopped_early {
+            drop(body);
+            *guard = None;
+            drop(guard);
+            if let Some(handle) = self.driver_task.lock().await.take() {
+                handle.abort();
             }
         }
         Ok(status)
@@ -1028,6 +1038,63 @@ mod tests {
         assert!(matches!(second, TransportError::Closed(_)), "{second:?}");
         assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
         conn.close().await;
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn stream_early_stop_invalidates_the_pinned_sender() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let io = TokioIo::new(stream);
+            let _ = hyper::server::conn::http1::Builder::new()
+                .serve_connection(
+                    io,
+                    service_fn(|_req| async {
+                        Ok::<_, hyper::Error>(
+                            hyper::Response::builder()
+                                .status(StatusCode::OK)
+                                .body(Full::new(Bytes::from(vec![b'x'; 4096])))
+                                .unwrap(),
+                        )
+                    }),
+                )
+                .await;
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let conn = PinnedConnection::connect(&target).await.unwrap();
+        let status = conn
+            .stream(
+                Method::GET,
+                "/logs",
+                None,
+                None,
+                &[],
+                Duration::from_secs(5),
+                |_| false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        let err = conn
+            .request(
+                Method::GET,
+                "/follow-up",
+                None,
+                None,
+                &[],
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, TransportError::ConnectionLost(_)), "{err}");
         server.abort();
     }
 

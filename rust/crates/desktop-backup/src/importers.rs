@@ -14,7 +14,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 /// Byte-for-byte copy of `app/importers/sources.yml` (`internal/importers/sources.go:26`).
 pub const SOURCES_YAML: &str = include_str!("../../../../app/importers/sources.yml");
@@ -1674,14 +1674,6 @@ where
 pub trait ImportHost {
     fn get_service(&self, slug: &str) -> Option<ImportCatalogService>;
     fn is_deployed(&self, slug: &str) -> bool;
-    /// Hold the shared credential writer lock across the read-validate-save sequence
-    /// (Go `a.credentialsMu.Lock()`, `importers_binding.go:79-80`).
-    fn with_credentials_lock<R>(&self, f: impl FnOnce() -> R) -> R {
-        static CREDENTIALS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        let lock = CREDENTIALS_LOCK.get_or_init(|| Mutex::new(()));
-        let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        f()
-    }
     fn validate_credentials(
         &self,
         slug: &str,
@@ -1760,123 +1752,120 @@ pub fn apply_import(
         kept: Vec<String>,
     }
 
-    // Hold the shared credential lock from the first read through the entire save loop
-    // (Go `importers_binding.go:79-80`), and additionally re-check stored credentials
-    // before each write so an interleaved update can never be silently overwritten.
-    app.with_explicit_credential_saves_lock(|| host.with_credentials_lock(|| {
-        let mut todo: Vec<Pending> = Vec::new();
-        let mut seen: HashSet<&str> = HashSet::new();
+    // Read and validate under the shared counter lock. The lock is released before
+    // `save_credentials`, because a concrete host writer may acquire the same lock.
+    let mut todo: Vec<Pending> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
 
-        for slug in &req.slugs {
-            if !seen.insert(slug.as_str()) {
-                continue;
-            }
-            let Some(&row) = by_slug.get(slug.as_str()) else {
-                let short: String = slug.chars().take(60).collect();
-                return Err((
-                    ImportResult::default(),
-                    i18n::t(&locale, "go.app.import.notInFiles", &[("slug", &short)]),
-                ));
-            };
-            if row.state != ROW_READY {
-                return Err((
-                    ImportResult::default(),
-                    i18n::t(
-                        &locale,
-                        "go.app.import.notReady",
-                        &[("name", &row.name), ("reason", &row.reason)],
-                    ),
-                ));
-            }
-            let stored = app.credentials(slug).map_err(|e| {
-                let prefix = i18n::t(&locale, "go.app.import.readFailed", &[("name", &row.name)]);
-                (ImportResult::default(), format!("{prefix}: {e}"))
-            })?;
-            let expected_stored = stored.clone();
-            let mut merged = stored;
-            let mut kept: Vec<String> = Vec::new();
-            let mut filled = false;
-            for (k, v) in &row.env {
-                if let Some(existing) = merged.get(k)
-                    && !existing.is_empty()
-                {
-                    if existing != v {
-                        kept.push(k.clone());
+    for slug in &req.slugs {
+        if !seen.insert(slug.as_str()) {
+            continue;
+        }
+        let Some(&row) = by_slug.get(slug.as_str()) else {
+            let short: String = slug.chars().take(60).collect();
+            return Err((
+                ImportResult::default(),
+                i18n::t(&locale, "go.app.import.notInFiles", &[("slug", &short)]),
+            ));
+        };
+        if row.state != ROW_READY {
+            return Err((
+                ImportResult::default(),
+                i18n::t(
+                    &locale,
+                    "go.app.import.notReady",
+                    &[("name", &row.name), ("reason", &row.reason)],
+                ),
+            ));
+        }
+        let pending = app
+            .with_explicit_credential_saves_lock(|_saves| {
+                let stored = app.credentials(slug).map_err(|e| {
+                    let prefix =
+                        i18n::t(&locale, "go.app.import.readFailed", &[("name", &row.name)]);
+                    format!("{prefix}: {e}")
+                })?;
+                let expected_stored = stored.clone();
+                let mut merged = stored;
+                let mut kept: Vec<String> = Vec::new();
+                let mut filled = false;
+                for (k, v) in &row.env {
+                    if let Some(existing) = merged.get(k)
+                        && !existing.is_empty()
+                    {
+                        if existing != v {
+                            kept.push(k.clone());
+                        }
+                        continue;
                     }
-                    continue;
+                    merged.insert(k.clone(), v.clone());
+                    filled = true;
                 }
-                merged.insert(k.clone(), v.clone());
-                filled = true;
-            }
-            kept.sort();
-            // A saved value that differs from the file next to a value filled from the file
-            // would pair one account's email with another's password (`importers_binding.go:125-129`).
-            if filled && !kept.is_empty() {
-                let fields_str = kept.join(", ");
-                return Err((
-                    ImportResult::default(),
-                    i18n::t(
+                kept.sort();
+                if filled && !kept.is_empty() {
+                    let fields_str = kept.join(", ");
+                    return Err(i18n::t(
                         &locale,
                         "go.app.import.differs",
                         &[("name", &row.name), ("fields", &fields_str)],
-                    ),
-                ));
-            }
-            if let Err(err) = host.validate_credentials(slug, &merged) {
-                return Err((ImportResult::default(), format!("{}: {err}", row.name)));
-            }
-            todo.push(Pending {
-                slug: slug.clone(),
-                expected_stored,
-                values: merged,
-                kept,
-            });
-        }
+                    ));
+                }
+                host.validate_credentials(slug, &merged)
+                    .map_err(|err| format!("{}: {err}", row.name))?;
+                Ok(Pending {
+                    slug: slug.clone(),
+                    expected_stored,
+                    values: merged,
+                    kept,
+                })
+            })
+            .map_err(|e| (ImportResult::default(), e))?;
+        todo.push(pending);
+    }
 
-        let mut result = ImportResult::default();
-        for p in todo {
-            // Re-verify stored credentials have not changed since pre-check (atomic conflict detection).
-            let current = app.credentials(&p.slug).map_err(|e| {
-                (
-                    result.clone(),
-                    format!("credentials for {} became unreadable before save: {e}", p.slug),
-                )
-            })?;
+    let mut result = ImportResult::default();
+    for p in todo {
+        // Re-read and reserve an explicit-save sequence number atomically. Reserving
+        // before the host write makes a deploy that started earlier skip its stale form,
+        // while releasing the lock avoids deadlock when the host writer uses the same lock.
+        app.with_explicit_credential_saves_lock(|saves| {
+            let current = app.credentials(&p.slug)?;
             if current != p.expected_stored {
-                return Err((
-                    result,
-                    format!(
-                        "credentials for {} changed concurrently during import; refusing to overwrite",
-                        p.slug
-                    ),
+                return Err(format!(
+                    "credentials for {} changed concurrently during import; refusing to overwrite",
+                    p.slug
                 ));
             }
-            if let Err(err) = host.save_credentials(&p.slug, &p.values) {
-                let done = if result.saved.is_empty() {
-                    i18n::t(&locale, "go.app.import.nothingSaved", &[])
-                } else {
-                    let slugs_str = result.saved.join(", ");
-                    i18n::t(
-                        &locale,
-                        "go.app.import.alreadySaved",
-                        &[("slugs", &slugs_str)],
-                    )
-                };
-                let msg = i18n::t(
+            *saves.entry(p.slug.clone()).or_insert(0) += 1;
+            Ok(())
+        })
+        .map_err(|e| (result.clone(), e))?;
+
+        if let Err(err) = host.save_credentials(&p.slug, &p.values) {
+            let done = if result.saved.is_empty() {
+                i18n::t(&locale, "go.app.import.nothingSaved", &[])
+            } else {
+                let slugs_str = result.saved.join(", ");
+                i18n::t(
                     &locale,
-                    "go.app.import.saveFailed",
-                    &[("slug", &p.slug), ("done", &done)],
-                );
-                return Err((result, format!("{msg}: {err}")));
-            }
-            host.clear_removed_mark(&p.slug);
-            result.saved.push(p.slug.clone());
-            if !p.kept.is_empty() {
-                result.kept.insert(p.slug, p.kept);
-            }
+                    "go.app.import.alreadySaved",
+                    &[("slugs", &slugs_str)],
+                )
+            };
+            let msg = i18n::t(
+                &locale,
+                "go.app.import.saveFailed",
+                &[("slug", &p.slug), ("done", &done)],
+            );
+            return Err((result, format!("{msg}: {err}")));
         }
-        Ok(result)
-    }))
+        host.clear_removed_mark(&p.slug);
+        result.saved.push(p.slug.clone());
+        if !p.kept.is_empty() {
+            result.kept.insert(p.slug, p.kept);
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

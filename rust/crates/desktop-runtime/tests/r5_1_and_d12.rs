@@ -157,6 +157,7 @@ struct FakeRegistrar {
     service_running: Mutex<bool>,
     fail_capture: Mutex<Option<String>>,
     fail_rollback: Mutex<Option<String>>,
+    captured_exe_override: Mutex<Option<String>>,
     /// Simulate disk plist already current (`Unchanged`) while an older loaded job was unloaded.
     disk_already_current_loaded_old: Mutex<bool>,
 }
@@ -172,6 +173,7 @@ impl FakeRegistrar {
             service_running: Mutex::new(active),
             fail_capture: Mutex::new(None),
             fail_rollback: Mutex::new(None),
+            captured_exe_override: Mutex::new(None),
             disk_already_current_loaded_old: Mutex::new(false),
         }
     }
@@ -186,6 +188,7 @@ impl FakeRegistrar {
             service_running: Mutex::new(loaded_without_plist),
             fail_capture: Mutex::new(None),
             fail_rollback: Mutex::new(None),
+            captured_exe_override: Mutex::new(None),
             disk_already_current_loaded_old: Mutex::new(false),
         }
     }
@@ -204,7 +207,15 @@ impl HelperRegistrar for FakeRegistrar {
         if let Some(err) = self.fail_capture.lock().unwrap().clone() {
             return Err(err);
         }
-        let prior_exe = self.exe.lock().unwrap().clone();
+        if self.captured_exe_override.lock().unwrap().is_some() {
+            return Err("loaded launchd executable differs from disk registration".to_owned());
+        }
+        let prior_exe = self
+            .captured_exe_override
+            .lock()
+            .unwrap()
+            .clone()
+            .or_else(|| self.exe.lock().unwrap().clone());
         let had_registration = prior_exe.is_some();
         let prior_content = self.content.lock().unwrap().clone();
         let prior_service_active = *self.service_running.lock().unwrap();
@@ -765,11 +776,46 @@ fn d12_finding2_and_3_plistless_unreadable_mismatch_stopped_and_failed_rollback(
         .with_fault(TakeoverFault::SnapshotDamagedAfterWrite);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.registration, RegistrationStatus::Unchanged);
         assert_eq!(reg.rollback_calls.lock().unwrap().len(), 1);
         assert!(
             !*reg.service_running.lock().unwrap(),
             "previously stopped service must remain stopped after rollback"
         );
+    }
+
+    // Case C2 (Finding 2): loaded executable differs from the registration on disk ->
+    // refuse before unloading the loaded job.
+    {
+        let dir = TempDir::new().unwrap();
+        let _ = seed_legacy_2x(&dir);
+        let kc = FakeKeychain::with_master_key(&MasterKey::generate().unwrap());
+        let procs = FakeProcessTable::default();
+        let reg = FakeRegistrar::registered(legacy_exe, &legacy_content, true);
+        *reg.captured_exe_override.lock().unwrap() =
+            Some("/Applications/Other.app/Contents/MacOS/CashPilot".to_owned());
+        let clock = FakeClock::new(4_000_000);
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            dir.path(),
+            None,
+            &env,
+            404,
+            None,
+            own_exe,
+            4_000_000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+        .with_free_disk_bytes(Ok(10 * 1024 * 1024 * 1024));
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.reason, "registration_failed");
+        assert_eq!(*reg.fence_calls.lock().unwrap(), 0);
+        assert!(*reg.service_running.lock().unwrap());
     }
 
     // Case D (Finding 3): Rollback restart failure surfaces error, keeps recovery markers,
@@ -818,4 +864,21 @@ fn d12_finding2_and_3_plistless_unreadable_mismatch_stopped_and_failed_rollback(
             "fence-rollback.json must be retained when rollback fails"
         );
     }
+}
+
+#[test]
+fn d12_loaded_but_idle_job_keeps_loaded_state_separate_from_running() {
+    let state = FenceRollbackState {
+        prior_exe: Some("/Applications/Legacy.app/Contents/MacOS/CashPilot".to_owned()),
+        prior_content: Some("legacy".to_owned()),
+        had_registration: true,
+        prior_service_active: false,
+        prior_job_loaded: true,
+        unloaded_job: false,
+        fence_pending: true,
+    };
+    let encoded = serde_json::to_vec(&state).unwrap();
+    let decoded: FenceRollbackState = serde_json::from_slice(&encoded).unwrap();
+    assert!(decoded.prior_job_loaded);
+    assert!(!decoded.prior_service_active);
 }
