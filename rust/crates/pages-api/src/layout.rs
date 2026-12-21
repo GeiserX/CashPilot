@@ -224,10 +224,9 @@ impl<'a> Layout<'a> {
             },
         );
         let version = self.fixture["version"].as_str().unwrap_or("dev").to_owned();
-        let worker_image = version
-            .trim_start_matches('v')
-            .rsplit_once('.')
-            .map(|(series, _)| format!("drumsergio/cashpilot-worker:{series}"));
+        let worker_image = self.fixture["version_series"]
+            .as_str()
+            .map(|series| format!("drumsergio/cashpilot-worker:{series}"));
         let fleet = self.fixture["fleet_identity"].clone();
         let ids: Vec<_> = THEMES["themes"]
             .as_array()

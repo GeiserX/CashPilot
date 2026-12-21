@@ -968,13 +968,45 @@ fn is_desktop_info(si: &Value) -> bool {
     si.get("device_type").and_then(Value::as_str) == Some("desktop")
 }
 
-/// Release version matching `app/version.py:current()` (`CASHPILOT_VERSION` or `"dev"`).
-pub(crate) fn current_release_version() -> String {
-    std::env::var("CASHPILOT_VERSION")
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "dev".to_owned())
+/// Snapshot of app/version.py current(), display() and series() for this server.
+pub(crate) struct Release {
+    pub current: String,
+    pub display: String,
+    pub series: Option<String>,
+}
+
+static RELEASE: OnceLock<Release> = OnceLock::new();
+
+impl Release {
+    fn new(current: &str) -> Self {
+        let series = version_series(current);
+        let display = if series.is_some() && !current.starts_with('v') {
+            format!("v{current}")
+        } else {
+            current.to_owned()
+        };
+        Self {
+            current: current.to_owned(),
+            display,
+            series,
+        }
+    }
+}
+
+/// The CLI has already read the environment into ServerSettings.
+pub fn install_release(current: &str) {
+    RELEASE.get_or_init(|| Release::new(current));
+}
+
+pub(crate) fn release() -> &'static Release {
+    // Direct router hosts build without the CLI. The version route initializes
+    // this once during construction, before the first request.
+    RELEASE.get_or_init(|| {
+        let raw = std::env::var("CASHPILOT_VERSION").ok();
+        Release::new(cashpilot_config::ServerSettings::release_version(
+            raw.as_deref(),
+        ))
+    })
 }
 
 fn is_ascii_release_digits(part: &str) -> bool {
@@ -1192,7 +1224,7 @@ fn build_worker_json(
     obj.insert("locked_out".to_owned(), json!(locked_out));
 
     if include_fleet_fields {
-        let ui_version = current_release_version();
+        let ui_version = &release().current;
         let worker_ver = system_info.get("version").and_then(Value::as_str);
         let reference: Option<&str> = if android || is_desktop_info(&system_info) {
             None

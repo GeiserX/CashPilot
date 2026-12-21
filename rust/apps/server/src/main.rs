@@ -74,6 +74,7 @@ fn main() -> ExitCode {
         }
     }
 
+    cashpilot_server::store_bridge::install_release(&settings.common.version);
     if is_disposable {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
