@@ -1,5 +1,6 @@
 //! Synthetic deployment decisions. No worker transport or production state.
 #![forbid(unsafe_code)]
+pub mod drift;
 mod plan;
 mod preflight;
 mod risk;
@@ -85,6 +86,7 @@ fn filter_deploy_messages(mut table: Value) -> Value {
                 "disclosure.",
                 "preflight.",
                 "lan_isolation.",
+                "reason.fence.move.",
                 "i18n.list_",
             ]
             .iter()

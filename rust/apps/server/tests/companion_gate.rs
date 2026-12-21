@@ -92,6 +92,7 @@ fn setup_companion_server_with_clock(
         collect_interval_minutes: 60,
         trusted_proxy: false,
         scheduler: None,
+        rates: None,
         fixed_now,
     })
     .unwrap();

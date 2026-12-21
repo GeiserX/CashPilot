@@ -54,31 +54,8 @@ pub const PURGE_BUDGET_SECS: u64 = 60;
 /// Rate backfill history window (`app/exchange_rates.py:HISTORY_DAYS = 365`).
 pub const RATE_BACKFILL_HISTORY_DAYS: i64 = 365;
 const DAY_MS: i64 = 86_400_000;
-const DEFAULT_COINGECKO_BASE: &str = "https://api.coingecko.com";
 
-/// All 20 crypto currencies mapped to CoinGecko IDs (`app/exchange_rates.py:CRYPTO_IDS`).
-pub const CRYPTO_IDS: &[(&str, &str)] = &[
-    ("MYST", "mysterium"),
-    ("ANYONE", "airtor-protocol"),
-    ("UPT", "uprock"),
-    ("USDT", "tether"),
-    ("USDC", "usd-coin"),
-    ("BTC", "bitcoin"),
-    ("XMR", "monero"),
-    ("KAS", "kaspa"),
-    ("ETC", "ethereum-classic"),
-    ("PRL", "pearl-2"),
-    ("QTC", "quantus"),
-    ("RVN", "ravencoin"),
-    ("ERG", "ergo"),
-    ("XEL", "xelis"),
-    ("QUAI", "quai-network"),
-    ("BNB", "binancecoin"),
-    ("DOGE", "dogecoin"),
-    ("LTC", "litecoin"),
-    ("SHIB", "shiba-inu"),
-    ("TRX", "tron"),
-];
+pub use super::exchange_rates::{CRYPTO_IDS, DEFAULT_COINGECKO_BASE};
 
 fn coingecko_id(currency: &str) -> Option<&'static str> {
     let upper = currency.trim().to_ascii_uppercase();

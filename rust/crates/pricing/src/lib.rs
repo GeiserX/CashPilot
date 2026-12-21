@@ -99,6 +99,20 @@ impl Rates {
         }
     }
 
+    /// Server conversion, 3.x `exchange_rates.to_usd`: a token quote the server holds
+    /// prices the amount whatever its sign, 0 included; only a non-finite quote is
+    /// skipped. Fiat still needs a positive rate. [`Self::to_usd`] keeps the desktop
+    /// rule, which prices with positive quotes only.
+    pub fn server_to_usd(&self, amount: f64, unit: &str) -> Option<f64> {
+        if unit != "USD"
+            && !is_points(unit)
+            && let Some(usd) = self.crypto_usd.get(unit).filter(|q| q.is_finite())
+        {
+            return finite(amount * usd);
+        }
+        self.to_usd(amount, unit)
+    }
+
     /// Server classification follows the fiat table. A missing code denotes USD.
     pub fn is_fiat(&self, unit: Option<&str>) -> bool {
         let unit = unit.unwrap_or_default().trim().to_ascii_uppercase();
