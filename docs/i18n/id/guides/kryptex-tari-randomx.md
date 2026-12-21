@@ -9,7 +9,7 @@ source_hash: 9ef2e3b24524
 
 Jalankan XMRig pada CPU Anda untuk menambang Tari RandomX.
 
-Di CashPilot, buka Katalog, pilih Penambangan lalu Kryptex Pool (Tari RandomX). Masukkan nama pengguna penambangan dan nama worker, lalu jalankan penambang.
+Di CashPilotClub, buka Katalog, pilih Penambangan lalu Kryptex Pool (Tari RandomX). Masukkan nama pengguna penambangan dan nama worker, lalu jalankan penambang.
 
 Periksa share yang diterima di statistik Kryptex Pool untuk nama pengguna penambangan Anda.
 
