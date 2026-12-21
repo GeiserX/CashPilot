@@ -63,6 +63,7 @@ struct TestEnv {
     app: axum::Router,
     owner_cookie: String,
     writer_cookie: String,
+    owner2_cookie: String,
     viewer_cookie: String,
 }
 
@@ -122,6 +123,10 @@ fn setup_server(trusted_proxy: bool, seed_owner: bool) -> TestEnv {
         .auth
         .sessions
         .create_token(3, "viewer", Role::Viewer);
+    let owner2_tok = routers
+        .auth
+        .sessions
+        .create_token(4, "another", Role::Owner);
 
     TestEnv {
         _dir: dir,
@@ -129,6 +134,7 @@ fn setup_server(trusted_proxy: bool, seed_owner: bool) -> TestEnv {
         app: routers.ui,
         owner_cookie: format!("cashpilot_session={owner_tok}"),
         writer_cookie: format!("cashpilot_session={writer_tok}"),
+        owner2_cookie: format!("cashpilot_session={owner2_tok}"),
         viewer_cookie: format!("cashpilot_session={viewer_tok}"),
     }
 }
@@ -212,47 +218,55 @@ async fn role_by_route_matrix_from_compat_jsonl() {
     let reference: Value =
         serde_json::from_str(include_str!("../../../compat/pages-http/s5.json")).unwrap();
 
-    // A live worker, a sample and another owner make all four valid
-    // requests actionable if a handler loses its deferred guard.
+    // Use a fresh, complete inventory after the deployment grace period.
+    // The second owner can change or delete user 1 without targeting itself.
     env.store.with_connection(|conn| {
         conn.execute_batch(
-            "INSERT INTO workers(name,client_id,url,status,system_info,containers)
-             VALUES('B','cid-B','http://localhost','online','{}','[]');
+            "INSERT INTO workers(name,client_id,url,status,system_info,containers,last_heartbeat)
+             VALUES('B','cid-B','http://localhost','online','{\"docker_available\":true,\"containers_listed\":true,\"proxied\":[],\"proxied_listed\":true,\"routes_read\":true}','[]',datetime('now'));
              INSERT INTO activity_samples(worker_id,container,window_end,status) VALUES(1,'c',1,'ok');
-             INSERT INTO deployments(slug,container_id,status) VALUES('honeygain','','running');
+             INSERT INTO deployments(slug,container_id,deployed_at,status) VALUES('honeygain','',datetime('now','-1 day'),'running');
              INSERT INTO enrollment_tokens(token_hash,name,expires_at) VALUES('matrix-token','Matrix token',datetime('now','+1 hour'));
              INSERT INTO users(username,password,role) SELECT 'another',password,'owner' FROM users WHERE id=1;"
         ).unwrap();
     });
     let stored = || {
         env.store.with_connection(|conn| {
-        conn.query_row(
-            "SELECT (SELECT count(*) FROM enrollment_tokens), (SELECT count(*) FROM session_revocations),
-                    (SELECT role FROM users WHERE id=1), (SELECT count(*) FROM activity_samples),
-                    (SELECT value FROM config WHERE key='worker_cid-B_activity'), (SELECT count(*) FROM audit_events),
-                    (SELECT count(*) FROM deployments), (SELECT count(*) FROM enrollment_tokens)",
-            [],
-            |r| Ok(json!({
-                "tokens": r.get::<_,i64>(0)?,
-                "revocations": r.get::<_,i64>(1)?,
-                "role": r.get::<_,String>(2)?,
-                "samples": r.get::<_,i64>(3)?,
-                "enabled": r.get::<_,Option<String>>(4)?,
-                "audits": r.get::<_,i64>(5)?,
-                "deployments": r.get::<_,i64>(6)?,
-                "enrollment_tokens": r.get::<_,i64>(7)?,
-            })),
-        ).unwrap()
-    })
+            conn.query_row(
+                "SELECT (SELECT count(*) FROM enrollment_tokens), (SELECT count(*) FROM session_revocations),
+                        (SELECT role FROM users WHERE id=1), (SELECT count(*) FROM users), (SELECT count(*) FROM activity_samples),
+                        (SELECT value FROM config WHERE key='worker_cid-B_activity'), (SELECT count(*) FROM audit_events),
+                        (SELECT count(*) FROM deployments), (SELECT revoked_at IS NOT NULL FROM enrollment_tokens WHERE id=1)",
+                [],
+                |r| Ok(json!({
+                    "tokens": r.get::<_,i64>(0)?,
+                    "revocations": r.get::<_,i64>(1)?,
+                    "role": r.get::<_,Option<String>>(2)?,
+                    "users": r.get::<_,i64>(3)?,
+                    "samples": r.get::<_,i64>(4)?,
+                    "enabled": r.get::<_,Option<String>>(5)?,
+                    "audits": r.get::<_,i64>(6)?,
+                    "deployments": r.get::<_,i64>(7)?,
+                    "revoked": r.get::<_,Option<bool>>(8)?,
+                })),
+            ).unwrap()
+        })
     };
+    let mut controls = Vec::new();
     let mut tested = 0;
     for (method, path) in routes {
         let class = classify_server_route(&method, &path);
+        let route = (method.as_str(), path.as_str());
+        assert_eq!(
+            validates_before_guard(&method, &path),
+            BODY_FIRST_S4.contains(&route) || GUARD_DEFERRED_S4.contains(&route),
+            "deferred guard coverage for {method} {path}"
+        );
 
         // 3.x validates these bodies before any guard, the fleet-key refusal
         // included, so an empty body gets 422 from every caller (S4 review
         // finding 10).
-        if BODY_FIRST_S4.contains(&(method.as_str(), path.as_str())) {
+        if BODY_FIRST_S4.contains(&route) {
             tested += 1;
             let body = match path.as_str() {
                 "/api/fleet/enrollment-tokens" => {
@@ -263,6 +277,15 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 "/api/activity/delete" => json!({"worker_id":1}),
                 _ => unreachable!(),
             };
+            let valid_request = |auth: Option<&str>, cookie: Option<&str>| {
+                let mut request = build_req(&method, &path, auth, cookie);
+                request
+                    .headers_mut()
+                    .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+                *request.body_mut() = Body::from(body.to_string());
+                request
+            };
+            controls.push(valid_request(None, Some(&env.owner2_cookie)));
             let before = stored();
             for (auth, cookie) in [
                 (None, None),
@@ -282,11 +305,7 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "{method} {path}"
                 );
-                let mut request = build_req(&method, &path, auth.as_deref(), cookie);
-                request
-                    .headers_mut()
-                    .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
-                *request.body_mut() = Body::from(body.to_string());
+                let request = valid_request(auth.as_deref(), cookie);
                 let resp = env.app.clone().oneshot(request).await.unwrap();
                 let expected = if auth.is_none() && cookie.is_none() {
                     StatusCode::UNAUTHORIZED
@@ -299,8 +318,13 @@ async fn role_by_route_matrix_from_compat_jsonl() {
             continue;
         }
 
-        if GUARD_DEFERRED_S4.contains(&(method.as_str(), path.as_str())) {
-            assert!(validates_before_guard(&method, &path), "{method} {path}");
+        if GUARD_DEFERRED_S4.contains(&route) {
+            let allowed = if path == "/api/deployments/honeygain" {
+                &env.writer_cookie
+            } else {
+                &env.owner2_cookie
+            };
+            controls.push(build_req(&method, &path, None, Some(allowed)));
             let before = stored();
             for (auth, cookie) in [
                 (None, None),
@@ -495,13 +519,44 @@ async fn role_by_route_matrix_from_compat_jsonl() {
         }
     }
     assert_eq!(tested, BODY_FIRST_S4.len());
-    for route in GUARD_DEFERRED_S4 {
+    // Exercise the exact same inputs after all denials. Read before revocation
+    // and PATCH before DELETE, independent of the order of the route inventory.
+    assert_eq!(
+        controls.len(),
+        BODY_FIRST_S4.len() + GUARD_DEFERRED_S4.len()
+    );
+    for &(verb, uri) in BODY_FIRST_S4.iter().chain(GUARD_DEFERRED_S4) {
         assert!(
-            load_server_routes_from_compat()
+            controls
                 .iter()
-                .any(|(m, p)| { m.as_str() == route.0 && p == route.1 }),
-            "missing route {route:?}"
+                .any(|r| r.method().as_str() == verb && r.uri().path() == uri),
+            "missing control for {verb} {uri}"
         );
+    }
+    controls.sort_by_key(|r| r.method() == Method::DELETE);
+    for request in controls {
+        let method = request.method().clone();
+        let path = request.uri().path().to_owned();
+        let before = stored();
+        let allowed = env.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(allowed.status(), StatusCode::OK, "allowed {method} {path}");
+        let after = stored();
+        let (field, from, to) = match (method.as_str(), path.as_str()) {
+            ("GET", _) => {
+                assert_eq!(after, before, "read {method} {path} changed storage");
+                continue;
+            }
+            ("POST", "/api/fleet/enrollment-tokens") => ("tokens", json!(1), json!(2)),
+            ("DELETE", "/api/fleet/enrollment-tokens/1") => ("revoked", json!(false), json!(true)),
+            ("PATCH", "/api/users/1") => ("role", json!("owner"), json!("writer")),
+            ("DELETE", "/api/users/1") => ("users", json!(4), json!(3)),
+            ("POST", "/api/activity/settings") => ("enabled", Value::Null, json!("true")),
+            ("POST", "/api/activity/delete") => ("samples", json!(1), json!(0)),
+            ("DELETE", "/api/deployments/honeygain") => ("deployments", json!(1), json!(0)),
+            _ => panic!("missing control for {method} {path}"),
+        };
+        assert_eq!(before[field], from, "fixture for {method} {path}");
+        assert_eq!(after[field], to, "allowed {method} {path}");
     }
 }
 
