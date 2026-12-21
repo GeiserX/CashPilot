@@ -21,7 +21,7 @@ kendisinin tuttuğu yerde bu, ana makinede root demektir.
 
 Unraid bir lisans gerektirir. Henüz lisansınız yoksa [referans bağlantımız](https://unraid.net/pricing?via=b4de8c) üzerinden satın alabilirsiniz. Referans bağlantısı: CashPilotClub lisans bedelinin %10'unu kazanır, size ek maliyeti yoktur.
 
-Apps sekmesinde **CashPilotClub** araması yapın ve üç şablonu kurun:
+Apps sekmesinde **CashPilot** araması yapın ve üç şablonu kurun:
 `cashpilot` (pano), `cashpilot-socket-proxy` ve `cashpilot-worker`.
 
 1. `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) şablonunu kurun. `/var/run/docker.sock` yolunu salt okunur bağlayan tek kapsayıcı budur. Ağı yoktur ve sockguard politikası ile özeti imajın içinde gelir.
@@ -77,7 +77,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar pan
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub, TrueNAS **community** treninde yer alır. Apps'i, ardından Discover Apps'i açın
-ve **CashPilotClub** araması yapın.
+ve **CashPilot** araması yapın.
 
 Uygulama tanımı
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot adresinde tutulur ve

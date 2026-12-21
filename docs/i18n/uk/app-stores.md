@@ -22,7 +22,7 @@ CashPilotClub можна встановити з магазину застосу
 
 Для Unraid потрібна ліцензія. Якщо у вас її ще немає, ви можете купити її за нашим [реферальним посиланням](https://unraid.net/pricing?via=b4de8c). Реферальне посилання: CashPilotClub отримує 10% вартості ліцензії, без додаткових витрат для вас.
 
-Знайдіть **CashPilotClub** на вкладці Apps і встановіть три шаблони:
+Знайдіть **CashPilot** на вкладці Apps і встановіть три шаблони:
 `cashpilot` (панель), `cashpilot-socket-proxy` і `cashpilot-worker`.
 
 1. Установіть `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Це єдиний контейнер, який монтує `/var/run/docker.sock`, лише для читання. Він не має мережі, а політика sockguard і її дайджест вбудовані в образ.
@@ -78,7 +78,7 @@ Community Applications ніколи не змінює встановлений �
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub є в train **community** TrueNAS. Відкрийте Apps, потім Discover Apps,
-і знайдіть **CashPilotClub**.
+і знайдіть **CashPilot**.
 
 Визначення застосунку підтримується за адресою
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot і закріплює

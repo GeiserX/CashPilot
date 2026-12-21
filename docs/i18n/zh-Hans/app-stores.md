@@ -22,7 +22,7 @@ socket，那就相当于主机上的 root。
 
 Unraid 需要许可证。如果你还没有，可以通过我们的[推荐链接](https://unraid.net/pricing?via=b4de8c)购买。推荐链接：CashPilotClub 会获得许可证价格的 10%，不会让你多花任何钱。
 
-在 Apps 标签页中搜索 **CashPilotClub**，并安装三个模板：
+在 Apps 标签页中搜索 **CashPilot**，并安装三个模板：
 `cashpilot`（仪表板）、`cashpilot-socket-proxy` 和 `cashpilot-worker`。
 
 1. 安装 `cashpilot-socket-proxy`（`drumsergio/cashpilot-socket-proxy`）。它是唯一挂载 `/var/run/docker.sock` 的容器，只读挂载，没有网络，镜像内置了 sockguard 策略及其摘要。
@@ -78,7 +78,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板把仪表板�
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub 位于 TrueNAS 的 **community** train（应用渠道）中。打开 Apps，再打开 Discover Apps，
-然后搜索 **CashPilotClub**。
+然后搜索 **CashPilot**。
 
 应用定义维护在
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot ，并固定

@@ -22,7 +22,7 @@ Docker прямо в воркер.
 
 Для Unraid нужна лицензия. Если у вас её ещё нет, вы можете купить её по нашей [реферальной ссылке](https://unraid.net/pricing?via=b4de8c). Реферальная ссылка: CashPilotClub получает 10% стоимости лицензии, без дополнительных затрат для вас.
 
-Найдите **CashPilotClub** на вкладке Apps и установите три шаблона:
+Найдите **CashPilot** на вкладке Apps и установите три шаблона:
 `cashpilot` (панель), `cashpilot-socket-proxy` и `cashpilot-worker`.
 
 1. Установите `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Это единственный контейнер, который монтирует `/var/run/docker.sock`, только для чтения. У него нет сети, а политика sockguard и её дайджест встроены в образ.
@@ -78,7 +78,7 @@ Community Applications никогда не изменяет установлен
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub есть в train **community** TrueNAS. Откройте Apps, затем Discover Apps,
-и найдите **CashPilotClub**.
+и найдите **CashPilot**.
 
 Определение приложения поддерживается в
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot и закрепляет

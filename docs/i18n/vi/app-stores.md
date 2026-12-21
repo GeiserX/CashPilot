@@ -22,7 +22,7 @@ socket, điều đó tương đương quyền root trên máy chủ.
 
 Unraid cần giấy phép. Nếu bạn chưa có, bạn có thể mua qua [liên kết giới thiệu](https://unraid.net/pricing?via=b4de8c) của chúng tôi. Liên kết giới thiệu: CashPilotClub nhận 10% giá giấy phép, bạn không mất thêm chi phí nào.
 
-Tìm **CashPilotClub** trong thẻ Apps và cài ba template:
+Tìm **CashPilot** trong thẻ Apps và cài ba template:
 `cashpilot` (bảng điều khiển), `cashpilot-socket-proxy` và `cashpilot-worker`.
 
 1. Cài `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Đây là container duy nhất gắn `/var/run/docker.sock`, chỉ đọc, không có mạng, và có sẵn chính sách sockguard cùng digest của nó trong image.
@@ -78,7 +78,7 @@ Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid ghim bả
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub có trong train **community** của TrueNAS. Mở Apps, rồi Discover Apps,
-và tìm **CashPilotClub**.
+và tìm **CashPilot**.
 
 Định nghĩa ứng dụng được duy trì tại
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot và ghim

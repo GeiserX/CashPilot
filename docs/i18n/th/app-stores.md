@@ -23,7 +23,7 @@ socket เอง นั่นเท่ากับเป็น root บนโฮ
 
 Unraid ต้องใช้ไลเซนส์ หากคุณยังไม่มี สามารถซื้อได้ผ่าน[ลิงก์แนะนำ](https://unraid.net/pricing?via=b4de8c)ของเรา ลิงก์แนะนำ: CashPilotClub ได้รับ 10% ของราคาไลเซนส์ โดยไม่มีค่าใช้จ่ายเพิ่มสำหรับคุณ
 
-ค้นหา **CashPilotClub** ในแท็บ Apps แล้วติดตั้งสามเทมเพลต:
+ค้นหา **CashPilot** ในแท็บ Apps แล้วติดตั้งสามเทมเพลต:
 `cashpilot` (แดชบอร์ด), `cashpilot-socket-proxy` และ `cashpilot-worker`
 
 1. ติดตั้ง `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) ซึ่งเป็นคอนเทนเนอร์เดียวที่เมานต์ `/var/run/docker.sock` แบบอ่านอย่างเดียว ไม่มีเครือข่าย และมีนโยบาย sockguard พร้อมไดเจสต์ฝังมาในอิมเมจ
@@ -79,7 +79,7 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub อยู่ใน train **community** ของ TrueNAS เปิด Apps แล้วไปที่ Discover Apps
-และค้นหา **CashPilotClub**
+และค้นหา **CashPilot**
 
 นิยามแอปดูแลอยู่ที่
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot และปักหมุด
