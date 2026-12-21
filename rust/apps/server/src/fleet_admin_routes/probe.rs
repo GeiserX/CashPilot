@@ -158,9 +158,10 @@ impl ProbeTarget {
                 _ => failure(),
             })?;
         match answer.status {
+            401 => Err(msg("api.worker_refused_our_key")),
             status if status >= 400 => Err(refusal(status, &answer.json())),
             _ if answer.json().get("client_id").and_then(Value::as_str) == Some(cid) => Ok(()),
-            _ => Err(super::worker_failure_text(answer.status)),
+            _ => Err(failure()),
         }
     }
 }

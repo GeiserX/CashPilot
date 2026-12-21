@@ -3265,5 +3265,13 @@ async fn s7b_confirmed_probe_mismatched_client_id_is_unreachable() {
     for body in [r#"{"client_id":"another-worker"}"#, "not json"] {
         let worker = worker_reply(body, StatusCode::OK).await;
         assert_eq!(worker["reachable"], false);
+        assert_eq!(worker["error"], "Worker communication failed");
     }
+    let worker = worker_reply("", StatusCode::UNAUTHORIZED).await;
+    assert!(
+        worker["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("The worker refused the key")
+    );
 }
