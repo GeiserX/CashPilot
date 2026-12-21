@@ -79,7 +79,7 @@ cashout:
   min_amount: null
   currency: USD
 
-platforms: [docker, windows, macos, linux]
+platforms: [docker, windows, macos, linux, android]
 
 collector:
   type: manual

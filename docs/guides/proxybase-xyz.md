@@ -39,7 +39,7 @@ Source: [ProxyBase's referral program rules](https://proxybase.xyz/referrals).
 | Minimum bandwidth | None |
 | GPU required | No |
 | Minimum storage | None |
-| Supported platforms | Docker (amd64/arm64), Linux, macOS, Windows |
+| Supported platforms | Docker (amd64/arm64), Linux, macOS, Windows, Android (direct APK) |
 
 ## Setup Instructions
 
