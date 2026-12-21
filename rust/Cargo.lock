@@ -2175,7 +2175,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
- "jiff 0.2.46",
  "jiff 1.1.1",
  "ring",
  "rusqlite",

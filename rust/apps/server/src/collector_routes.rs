@@ -20,7 +20,6 @@ use cashpilot_notifications::{Channels, DeviceMasks, LocalTime};
 use cashpilot_server_auth::{AuthMethod, Principal, Role};
 use cashpilot_store_server::{ServerStore, StoreError as DataError};
 use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
-use jiff_collector as jiff;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -115,7 +114,7 @@ fn obligations_local(
     if let Some((zone_name, tz)) = resolved_name
         && let Ok(ts) = jiff::Timestamp::from_second(now.timestamp())
     {
-        let zoned = ts.to_zoned(tz);
+        let zoned = ts.to_zoned_datetime(tz);
         let dt = zoned.datetime();
         let weekday = (dt.weekday().to_monday_zero_offset()) as u8;
         let local_time = LocalTime::new(weekday, dt.hour() as u8, dt.minute() as u8);
