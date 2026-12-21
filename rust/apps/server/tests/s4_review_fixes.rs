@@ -11,8 +11,8 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode, header},
 };
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::secrets::Secret;
-use cashpilot_income_export::parse_day;
 use cashpilot_server::router::{ServerRouterConfig, build_routers};
 use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy, hash_password};
 use cashpilot_server_jobs::LiveRates;
@@ -2996,18 +2996,54 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
 
 // ---------------------------------------------------------------- S7a carried parity
 
+async fn daily_fixture() -> LiveRates {
+    use axum::{Json, response::IntoResponse};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let served = Arc::new(AtomicBool::new(false));
+    let mock = Router::new().fallback(move |uri: axum::http::Uri| {
+        let served = served.clone();
+        async move {
+            match uri.to_string().as_str() {
+                "/v1/2026-11-03..2026-11-30?from=USD&to=EUR"
+                    if !served.swap(true, Ordering::SeqCst) =>
+                {
+                    Json(json!({"base":"USD","rates":{"2026-11-03":{"EUR":0.91}}})).into_response()
+                }
+                "/v1/2024-06-03..2024-06-30?from=USD&to=EUR" => {
+                    Json(json!({"base":"USD","rates":{"2024-06-01":{"EUR":0.93}}})).into_response()
+                }
+                "/v1/2026-11-03..2026-11-30?from=USD&to=XYZ" => {
+                    Json(json!({"base":"USD","rates":{"2026-11-03":{"XYZ":0.83}}})).into_response()
+                }
+                s if s.ends_with("to=ZZZ") || s.ends_with("to=JPY") => {
+                    StatusCode::NOT_FOUND.into_response()
+                }
+                _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let cfg =
+        cashpilot_config::Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    cashpilot_server_jobs::ServerJobs::new(
+        ServerStore::open(dir.path(), OpenOptions::default())
+            .unwrap()
+            .0,
+        cashpilot_config::ServerSettings::read(&cfg)
+            .into_result()
+            .unwrap(),
+        HttpClient::default(),
+        EndpointOverrides::new().with_base("exchange_rates_fiat", format!("http://{addr}")),
+    )
+    .rates
+}
+
 #[tokio::test]
 async fn s7a_daily_rates_convert_and_audit_once() {
-    let rates = LiveRates::from_rates(cashpilot_pricing::Rates {
-        fiat: Default::default(),
-        crypto_usd: Default::default(),
-    });
-    rates.set_daily_fiat_rates(
-        "EUR",
-        [(parse_day("2026-11-03").unwrap(), 0.91)]
-            .into_iter()
-            .collect(),
-    );
+    let rates = daily_fixture().await;
     let e = setup(Some(now()), Some(rates), true);
     exec(
         &e.store,
@@ -3052,6 +3088,22 @@ async fn s7a_daily_rates_convert_and_audit_once() {
         count(
             &e.store,
             "SELECT COUNT(*) FROM audit_events WHERE action = 'income_export'"
+        ),
+        1
+    );
+    let failed = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=EUR",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(failed.status, 502, "{}", failed.text);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action='income_export'"
         ),
         1
     );

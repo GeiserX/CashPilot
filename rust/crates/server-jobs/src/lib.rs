@@ -101,11 +101,11 @@ impl ServerJobs {
         Self {
             store,
             settings: Arc::new(settings),
-            client,
-            overrides,
+            client: client.clone(),
+            overrides: overrides.clone(),
             catalog: Arc::new(load_default_catalog()),
             health: Arc::new(Mutex::new(health)),
-            rates: LiveRates::new(),
+            rates: LiveRates::with_provider(client, overrides),
         }
     }
 

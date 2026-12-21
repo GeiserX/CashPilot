@@ -286,45 +286,6 @@ struct IncomeState {
     fixed_now: Option<DateTime<Utc>>,
 }
 
-/// Frankfurter's supported fiat universe. Unknown three-letter codes are a 400,
-/// while a known series that could not be fetched is a 502.
-fn supported_daily_fiat(currency: &str) -> bool {
-    matches!(
-        currency,
-        "AUD"
-            | "BGN"
-            | "BRL"
-            | "CAD"
-            | "CHF"
-            | "CNY"
-            | "CZK"
-            | "DKK"
-            | "EUR"
-            | "GBP"
-            | "HKD"
-            | "HUF"
-            | "IDR"
-            | "ILS"
-            | "INR"
-            | "ISK"
-            | "JPY"
-            | "KRW"
-            | "MXN"
-            | "MYR"
-            | "NOK"
-            | "NZD"
-            | "PHP"
-            | "PLN"
-            | "RON"
-            | "SEK"
-            | "SGD"
-            | "THB"
-            | "TRY"
-            | "USD"
-            | "ZAR"
-    )
-}
-
 fn is_iso_date_shape(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 10
@@ -540,18 +501,20 @@ async fn get_income_csv(
         })
         .collect();
 
-    // 3.x prices every row at its own day's ECB rate, supplied by the daily
-    // series cache. Unknown fiats are rejected as 400 and unavailable series as
-    // 502 before the audit is written. One live quote is never a daily rate.
-    let daily_rates = state.rates.clone();
-    let csv = match req.build(&providers, &payouts, |unit, first, last| {
-        if !supported_daily_fiat(unit) {
-            return Err(ExportError::UnknownFiat);
-        }
-        daily_rates
-            .daily_fiat_rates(unit, first, last)
-            .ok_or(ExportError::RatesUnavailable)
-    }) {
+    use cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError;
+    let csv = match req
+        .build_async(&providers, &payouts, |first, last| async move {
+            state
+                .rates
+                .fetch_daily_fiat_on_demand(currency, first, last)
+                .await
+                .map_err(|err| match err {
+                    DailyFiatError::UnknownFiat => ExportError::UnknownFiat,
+                    DailyFiatError::Unavailable => ExportError::RatesUnavailable,
+                })
+        })
+        .await
+    {
         Ok(c) => c,
         Err(ExportError::InvalidDate) => {
             return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();

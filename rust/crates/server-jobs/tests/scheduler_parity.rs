@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use axum::{
     Json, Router,
+    response::IntoResponse,
     routing::{get, post},
 };
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
@@ -13,7 +14,7 @@ use cashpilot_server_jobs::{
     IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, ServerJobs, ServerStoreStamps, jobs,
 };
 use cashpilot_store_server::{NewEarning, OpenOptions, SETUP_TOKEN_LOG_MARKER, ServerStore};
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use rusqlite::Connection;
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -2300,23 +2301,18 @@ async fn exchange_rates_fullwidth_digit_price_stops_the_batch_and_freezes_the_cl
 }
 
 #[tokio::test]
-async fn s7b_exchange_rates_job_hydrates_daily_fiat_series() {
+async fn s7c_exchange_rates_job_refreshes_quotes_without_export_cache() {
     let dir = tempfile::tempdir().unwrap();
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
-    let mock = spawn_mock(Router::new().fallback(|uri: axum::http::Uri| async move {
-        if uri.path().starts_with("/v1/") {
-            axum::Json(json!({
-                "base": "USD",
-                "rates": {
-                    "2025-12-21": {"EUR": 0.90},
-                    "2026-12-15": {"EUR": 0.91}
-                }
-            }))
-        } else {
-            axum::Json(json!({"base":"USD", "rates":{"EUR":0.91}}))
+    let daily_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = daily_calls.clone();
+    let mock = spawn_mock(Router::new().fallback(move |uri: axum::http::Uri| {
+        if uri.path().contains("..") {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
+        async { Json(json!({"base":"USD", "rates":{"EUR":0.91}})) }
     }))
     .await;
     let jobs = ServerJobs::new(
@@ -2328,11 +2324,7 @@ async fn s7b_exchange_rates_job_hydrates_daily_fiat_series() {
             .with_base("exchange_rates_fiat", &mock),
     );
     let outcome = jobs::exchange_rates::run_exchange_rates(&jobs).await;
+    assert_eq!(daily_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(jobs.rates.snapshot().fiat.get("EUR"), Some(&0.91));
     assert_eq!(outcome, Outcome::Success);
-    let snapshot = jobs.rates.cache_snapshot();
-    let series = snapshot.daily_fiat.get("EUR");
-    assert!(
-        series.is_some(),
-        "exchange_rates job must hydrate daily EUR rates"
-    );
 }

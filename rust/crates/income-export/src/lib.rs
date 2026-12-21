@@ -139,6 +139,28 @@ impl Request {
             Some(day) if self.currency == "USD" => Rates::from([(day, 1.0)]),
             Some(day) => rates_from(&self.currency, day, self.end)?,
         };
+        self.render(&records, rates)
+    }
+
+    /// Like build, with an asynchronous daily provider. The ledger selects the
+    /// opening day before any HTTP request, even for an unbounded query.
+    pub async fn build_async<F: Future<Output = Result<Rates, Error>>>(
+        &self,
+        providers: &[Provider<'_>],
+        payouts: &[Payout<'_>],
+        rates_from: impl FnOnce(Day, Day) -> F,
+    ) -> Result<Csv, Error> {
+        let records = self.records(providers, payouts)?;
+        let rates = match records.first() {
+            None => Rates::new(),
+            Some(row) if self.currency == "USD" => Rates::from([(row.day, 1.0)]),
+            Some(row) => rates_from(row.day, self.end).await?,
+        };
+        self.render(&records, rates)
+    }
+
+    fn render(&self, records: &[Record<'_>], rates: Rates) -> Result<Csv, Error> {
+        let first_day = records.first().map(|r| r.day);
         let name = match self.format {
             Format::CashPilot | Format::Desktop => "income",
             Format::KoinlyCash => "koinly-cash",

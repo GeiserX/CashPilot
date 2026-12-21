@@ -22,8 +22,8 @@
 //!   the way a 3.x `ValueError` does: earlier coins stay, the clock does not advance.
 //!   CoinGecko sends JSON numbers, not such strings.
 
-use chrono::{Duration as ChronoDuration, NaiveDate, Utc};
-use std::collections::{BTreeMap, BTreeSet};
+use chrono::NaiveDate;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -76,15 +76,6 @@ pub const STALE_THRESHOLD_SECS: f64 = 2.0 * CACHE_TTL_SECS;
 /// Per-request HTTP timeout (`app/exchange_rates.py:102`, 15 seconds).
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Frankfurter fiat universe used by the daily income-rate hydration.
-pub const DAILY_FIAT_CURRENCIES: &[&str] = &[
-    "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR",
-    "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK",
-    "SGD", "THB", "TRY", "ZAR",
-];
-/// Daily cache span refreshed by the 15-minute exchange-rates job.
-pub const DAILY_HISTORY_DAYS: i64 = 365;
-
 fn unix_now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -104,8 +95,6 @@ pub struct ExchangeRatesCache {
     pub fiat_last_fetch: f64,
     /// Aggregate clock: `min(crypto_last_fetch, fiat_last_fetch)`.
     pub last_fetch: f64,
-    /// Stub-able daily USD-to-fiat series used by income.csv. The scheduler may hydrate this later.
-    pub daily_fiat: BTreeMap<String, BTreeMap<i64, f64>>,
 }
 
 impl Default for ExchangeRatesCache {
@@ -124,7 +113,6 @@ impl ExchangeRatesCache {
             crypto_last_fetch: 0.0,
             fiat_last_fetch: 0.0,
             last_fetch: 0.0,
-            daily_fiat: BTreeMap::new(),
         }
     }
 
@@ -139,22 +127,6 @@ impl ExchangeRatesCache {
     /// the amount even when it is 0 or negative.
     pub fn to_usd(&self, amount: f64, currency: &str) -> Option<f64> {
         self.rates().server_to_usd(amount, currency)
-    }
-
-    /// Return the daily USD-to-fiat series covering the requested export range.
-    pub fn daily_fiat_rates(
-        &self,
-        currency: &str,
-        first: i64,
-        last: i64,
-    ) -> Option<BTreeMap<i64, f64>> {
-        let series = self.daily_fiat.get(currency)?;
-        let mut filtered = BTreeMap::new();
-        if let Some((&day, &rate)) = series.range(..=first).next_back() {
-            filtered.insert(day, rate);
-        }
-        filtered.extend(series.range(first..=last).map(|(&d, &r)| (d, r)));
-        (!filtered.is_empty()).then_some(filtered)
     }
 
     /// Port of `app/exchange_rates.py:rates_stale` (`277-288`).
@@ -173,11 +145,22 @@ impl ExchangeRatesCache {
     }
 }
 
-/// Shared, thread-safe in-memory quote cache fed by `Job::ExchangeRates` and read
-/// by `/metrics` and collectors.
-#[derive(Debug, Clone)]
+/// Transport for per-export history, separate from the scheduled quote cache.
+struct DailyProvider {
+    client: HttpClient,
+    overrides: EndpointOverrides,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DailyFiatError {
+    UnknownFiat,
+    Unavailable,
+}
+
+#[derive(Clone)]
 pub struct LiveRates {
     inner: Arc<Mutex<ExchangeRatesCache>>,
+    daily_provider: Option<Arc<DailyProvider>>,
 }
 
 impl Default for LiveRates {
@@ -188,8 +171,13 @@ impl Default for LiveRates {
 
 impl LiveRates {
     pub fn new() -> Self {
+        Self::with_provider(HttpClient::default(), EndpointOverrides::new())
+    }
+
+    pub fn with_provider(client: HttpClient, overrides: EndpointOverrides) -> Self {
         Self {
             inner: Arc::new(Mutex::new(ExchangeRatesCache::new())),
+            daily_provider: Some(Arc::new(DailyProvider { client, overrides })),
         }
     }
 
@@ -202,7 +190,45 @@ impl LiveRates {
         cache.crypto_usd = rates.crypto_usd;
         Self {
             inner: Arc::new(Mutex::new(cache)),
+            // A snapshot has no transport and cannot trigger external HTTP.
+            daily_provider: None,
         }
+    }
+
+    pub async fn fetch_daily_fiat_on_demand(
+        &self,
+        currency: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<BTreeMap<i64, f64>, DailyFiatError> {
+        if currency == "USD" {
+            return Ok([(start, 1.0)].into_iter().collect());
+        }
+        let first = NaiveDate::from_num_days_from_ce_opt(
+            i32::try_from(
+                start
+                    .checked_add(719_163)
+                    .ok_or(DailyFiatError::Unavailable)?,
+            )
+            .map_err(|_| DailyFiatError::Unavailable)?,
+        )
+        .ok_or(DailyFiatError::Unavailable)?;
+        let last = NaiveDate::from_num_days_from_ce_opt(
+            i32::try_from(
+                end.checked_add(719_163)
+                    .ok_or(DailyFiatError::Unavailable)?,
+            )
+            .map_err(|_| DailyFiatError::Unavailable)?,
+        )
+        .ok_or(DailyFiatError::Unavailable)?;
+        let provider = self
+            .daily_provider
+            .as_ref()
+            .ok_or(DailyFiatError::Unavailable)?;
+        let base = provider
+            .overrides
+            .resolve(OVERRIDE_FIAT_KEY, DEFAULT_FRANKFURTER_BASE);
+        fetch_daily_fiat_currency(&provider.client, base, currency, first, last).await
     }
 
     pub fn snapshot(&self) -> Rates {
@@ -226,48 +252,9 @@ impl LiveRates {
             .to_usd(amount, currency)
     }
 
-    /// Install a deterministic daily series. Production hydration can replace this cache entry.
-    pub fn set_daily_fiat_rates(&self, currency: impl Into<String>, rates: BTreeMap<i64, f64>) {
-        self.inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .daily_fiat
-            .insert(currency.into(), rates);
-    }
-
-    pub fn daily_fiat_rates(
-        &self,
-        currency: &str,
-        first: i64,
-        last: i64,
-    ) -> Option<BTreeMap<i64, f64>> {
-        self.inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .daily_fiat_rates(currency, first, last)
-    }
-
     /// Port of `app/exchange_rates.py:refresh` (`90-125`).
     pub async fn refresh(&self, client: &HttpClient, overrides: &EndpointOverrides) {
         self.refresh_at(client, overrides, unix_now()).await;
-    }
-
-    /// Refresh the historical USD-to-fiat series from Frankfurter. A provider
-    /// failure leaves the previous series intact, matching 3.x's fail-closed
-    /// export path. The exchange-rates job calls this every 15 minutes.
-    pub async fn refresh_daily_fiat_at(
-        &self,
-        client: &HttpClient,
-        overrides: &EndpointOverrides,
-        start: NaiveDate,
-        end: NaiveDate,
-    ) {
-        let base = overrides.resolve(OVERRIDE_FIAT_KEY, DEFAULT_FRANKFURTER_BASE);
-        let Some(series) = fetch_daily_fiat(client, base, start, end).await else {
-            return;
-        };
-        let mut cache = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        cache.daily_fiat.extend(series);
     }
 
     /// Deterministic variant of [`Self::refresh`] that stamps successful fetches at `now`.
@@ -438,71 +425,64 @@ fn day_number(day: NaiveDate) -> i64 {
         .num_days()
 }
 
-/// Fetch the daily USD-to-fiat series used by income.csv. Frankfurter accepts
-/// the same inclusive date range and comma-separated `to` currencies. Invalid
-/// individual series are omitted so another fiat can still hydrate, while a
-/// malformed whole response leaves the cache untouched.
-async fn fetch_daily_fiat(
+async fn fetch_daily_fiat_currency(
     client: &HttpClient,
     base: &str,
+    currency: &str,
     start: NaiveDate,
     end: NaiveDate,
-) -> Option<BTreeMap<String, BTreeMap<i64, f64>>> {
+) -> Result<BTreeMap<i64, f64>, DailyFiatError> {
     if start > end {
-        return None;
+        return Err(DailyFiatError::Unavailable);
     }
-    let currencies = DAILY_FIAT_CURRENCIES.join(",");
     let url = format!(
-        "{}/v1/{}..{}?from=USD&to={currencies}",
+        "{}/v1/{}..{}?from=USD&to={currency}",
         base.trim_end_matches('/'),
         start.format("%Y-%m-%d"),
         end.format("%Y-%m-%d"),
     );
-    let response = client.get(&url, &[], None, true).await.ok()?;
+    let response = client
+        .clone()
+        .with_timeout(HTTP_TIMEOUT)
+        .get(&url, &[], None, false)
+        .await
+        .map_err(|_| DailyFiatError::Unavailable)?;
+    if response.status == 404 {
+        return Err(DailyFiatError::UnknownFiat);
+    }
     if response.status != 200 {
-        return None;
+        return Err(DailyFiatError::Unavailable);
     }
-    let payload: Value = serde_json::from_slice(&response.body).ok()?;
+    let payload: Value =
+        serde_json::from_slice(&response.body).map_err(|_| DailyFiatError::Unavailable)?;
     if payload.get("base").and_then(Value::as_str) != Some("USD") {
-        return None;
+        return Err(DailyFiatError::Unavailable);
     }
-    let dates = payload.get("rates")?.as_object()?;
-    let mut output: BTreeMap<String, BTreeMap<i64, f64>> = DAILY_FIAT_CURRENCIES
-        .iter()
-        .map(|&currency| (currency.to_owned(), BTreeMap::new()))
-        .collect();
-    let mut invalid = BTreeSet::new();
+    let dates = payload
+        .get("rates")
+        .and_then(Value::as_object)
+        .ok_or(DailyFiatError::Unavailable)?;
+    let mut output = BTreeMap::new();
     for (day_text, quoted) in dates {
-        let day = NaiveDate::parse_from_str(day_text, "%Y-%m-%d").ok()?;
+        let day = NaiveDate::parse_from_str(day_text, "%Y-%m-%d")
+            .map_err(|_| DailyFiatError::Unavailable)?;
         if day_text.as_str() != day.format("%Y-%m-%d").to_string() || day > end {
-            return None;
+            return Err(DailyFiatError::Unavailable);
         }
-        let quoted = quoted.as_object()?;
-        for &currency in DAILY_FIAT_CURRENCIES {
-            let Some(raw) = quoted.get(currency) else {
-                continue;
-            };
-            let Some(rate) = raw.as_f64() else {
-                continue;
-            };
-            if !rate.is_finite() || rate <= 0.0 {
-                invalid.insert(currency);
-                continue;
-            }
-            output
-                .get_mut(currency)
-                .expect("daily fiat constant")
-                .insert(day_number(day), rate);
+        let raw = quoted
+            .as_object()
+            .and_then(|object| object.get(currency))
+            .ok_or(DailyFiatError::Unavailable)?;
+        let Some(rate) = raw.as_f64() else { continue };
+        if !rate.is_finite() || rate <= 0.0 {
+            return Err(DailyFiatError::Unavailable);
         }
+        output.insert(day_number(day), rate);
     }
-    output.retain(|currency, series| {
-        !invalid.contains(currency.as_str())
-            && series
-                .keys()
-                .next()
-                .is_some_and(|opening| *opening <= day_number(start))
-    });
-    (!output.is_empty()).then_some(output)
+    if output.is_empty() {
+        return Err(DailyFiatError::Unavailable);
+    }
+    Ok(output)
 }
 
 /// Job 16: `exchange_rates` (`app/main.py:4071-4079`, `4150-4154`).
@@ -511,15 +491,6 @@ async fn fetch_daily_fiat(
 /// scheduler run on upstream HTTP/network errors, matching 3.x `refresh()`.
 pub async fn run_exchange_rates(jobs: &ServerJobs) -> Outcome {
     jobs.rates.refresh(&jobs.client, &jobs.overrides).await;
-    let today = Utc::now().date_naive();
-    jobs.rates
-        .refresh_daily_fiat_at(
-            &jobs.client,
-            &jobs.overrides,
-            today - ChronoDuration::days(DAILY_HISTORY_DAYS),
-            today,
-        )
-        .await;
     let snap = jobs.rates.snapshot();
     if let Ok(mut h) = jobs.health.lock() {
         h.exchange_rates_usd.clear();
