@@ -630,6 +630,8 @@ mod tests {
         requests: Vec<String>,
         /// The next stop happens, then its connection is dropped without an answer (once).
         stop_cut_once: bool,
+        /// After the next stop, every container is inspected without its State (once).
+        stop_hides_state_once: bool,
         /// The next rename happens, then its connection is dropped without an answer (once).
         rename_cut_once: bool,
         /// The next create happens, then its connection is dropped without an answer (once).
@@ -699,6 +701,13 @@ mod tests {
                                     let resp = handle_mock(&st, method, &path, &query, &body_bytes);
                                     let cut = {
                                         let mut g = st.lock().unwrap();
+                                        if path.ends_with("/stop")
+                                            && std::mem::take(&mut g.stop_hides_state_once)
+                                        {
+                                            for c in g.containers.values_mut() {
+                                                c["NoState"] = json!(true);
+                                            }
+                                        }
                                         (path.ends_with("/stop")
                                             && std::mem::take(&mut g.stop_cut_once))
                                             || (path.ends_with("/rename")
@@ -2015,6 +2024,52 @@ mod tests {
         let new = g.containers.get("cashpilot-sia-hostd").unwrap();
         assert_ne!(new["Id"], json!("old-1"), "the replacement went ahead");
         assert_eq!(new["Status"], json!("running"));
+        drop(g);
+        handle.abort();
+    }
+
+    /// A failed stop whose look comes back without a State is not taken as stopped: Go
+    /// refuses the replacement when the State is missing (runtime.go:602), and the old
+    /// container keeps its name.
+    #[tokio::test]
+    async fn failed_stop_with_no_state_in_the_look_is_not_replaced() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.stop_cut_once = true;
+            g.stop_hides_state_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off stop");
+        let err = res
+            .expect_err("a look with no State proves nothing")
+            .to_string();
+        assert!(err.contains("was not replaced"), "{err}");
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(
+            g.requests
+                .iter()
+                .filter(|r| r.contains("/containers/create"))
+                .count(),
+            0,
+            "no replacement was created"
+        );
         drop(g);
         handle.abort();
     }

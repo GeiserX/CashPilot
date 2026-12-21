@@ -1913,7 +1913,8 @@ async fn replace_container(
                         &restored,
                     ));
                 }
-                Ok(still) if still.state.runs_or_restarts() => {
+                // A look with no State is not taken as stopped (Go runtime.go:602).
+                Ok(still) if !still.state.reported || still.state.runs_or_restarts() => {
                     return Err(ContainerError::Failed(format!(
                         "could not stop {name}, and it still runs, so it was not replaced: {stop_err}"
                     )));
