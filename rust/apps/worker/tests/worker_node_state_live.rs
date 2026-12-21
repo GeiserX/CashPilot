@@ -55,6 +55,11 @@ struct Engine {
     archive_reads: Vec<(String, String)>,
     paused: Vec<String>,
     unpaused: Vec<String>,
+    /// What inspecting an id answers instead of the container listed under it: an engine or
+    /// proxy whose answers disagree.
+    inspect_as: HashMap<String, Value>,
+    /// Answer every list with every container, whatever the label filter asked.
+    ignore_filters: bool,
 }
 
 fn name_of(c: &Value) -> String {
@@ -155,28 +160,31 @@ async fn handle(
                 .containers
                 .iter()
                 .filter(|c| {
-                    filters.iter().all(|f| match f.split_once('=') {
-                        Some((k, v)) => c["Labels"][k] == v,
-                        None => c["Labels"].get(f).is_some(),
-                    })
+                    e.ignore_filters
+                        || filters.iter().all(|f| match f.split_once('=') {
+                            Some((k, v)) => c["Labels"][k] == v,
+                            None => c["Labels"].get(f).is_some(),
+                        })
                 })
                 .cloned()
                 .collect();
             Json(list).into_response()
         }
-        ("GET", ["containers", id, "json"]) => match e.find(id) {
-            Some(i) => {
-                let c = &e.containers[i];
-                Json(json!({
-                    "Id": c["Id"],
-                    "Name": format!("/{}", name_of(c)),
-                    "State": {"Status": c["State"], "Running": c["State"] == "running"},
-                    "Config": {"Labels": c["Labels"]},
-                    "HostConfig": c["HostConfig"],
-                    "Mounts": c["Mounts"],
-                }))
-                .into_response()
-            }
+        ("GET", ["containers", id, "json"]) => match e
+            .inspect_as
+            .get(*id)
+            .cloned()
+            .or_else(|| e.find(id).map(|i| e.containers[i].clone()))
+        {
+            Some(found) => Json(json!({
+                "Id": found["Id"],
+                "Name": format!("/{}", name_of(&found)),
+                "State": {"Status": found["State"], "Running": found["State"] == "running"},
+                "Config": {"Labels": found["Labels"]},
+                "HostConfig": found["HostConfig"],
+                "Mounts": found["Mounts"],
+            }))
+            .into_response(),
             None => not_found("container"),
         },
         ("POST", ["containers", id, "exec"]) => match e.find(id) {
@@ -1234,6 +1242,103 @@ async fn backup_and_wallet_seed_never_touch_a_copy_of_another_instance() {
     assert!(e.paused.is_empty(), "{:?}", e.paused);
     assert!(e.archive_reads.is_empty(), "{:?}", e.archive_reads);
     assert!(e.writes().is_empty(), "{:?}", e.writes());
+}
+
+/// What inspecting the listed copy answers instead, given the slug and the platform's container.
+type InspectAs = fn(&str, &Value) -> Option<Value>;
+
+#[tokio::test]
+async fn backup_and_wallet_seed_refuse_when_docker_names_another_container() {
+    // Copy 1 is found only by its labels (`cashpilot-<slug>-a`). Then Docker's answers
+    // disagree: inspecting the listed id describes the platform's own container or copy 2,
+    // or the list ignores its label filter and returns a hand-made container. Each time the
+    // routes find no copy 1 and pause, read and write nothing.
+    let worker_record = container(
+        "self",
+        "cashpilot-worker",
+        "running",
+        json!({"com.docker.compose.service": "cashpilot-worker"}),
+    );
+    let cases: [(&str, InspectAs, bool); 3] = [
+        (
+            "inspect names the platform's container",
+            |_, w| Some(w.clone()),
+            false,
+        ),
+        (
+            "inspect names copy 2",
+            |slug, _| {
+                Some(copy(
+                    &format!("{slug}-a"),
+                    &format!("cashpilot-{slug}-a"),
+                    slug,
+                    2,
+                ))
+            },
+            false,
+        ),
+        ("the list ignores its label filter", |_, _| None, true),
+    ];
+    for (case, inspect_as, ignore_filters) in cases {
+        let mut e = Engine {
+            ignore_filters,
+            ..Engine::default()
+        };
+        e.containers.push(worker_record.clone());
+        for (slug, path) in [("mysterium", MYS_TARGET), ("sia-hostd", "/data/hostd.yml")] {
+            e.archives
+                .insert(("cashpilot-worker".into(), path.to_owned()), hostd_file());
+            let name = if ignore_filters {
+                // Hand-made: the service's label, no managed label.
+                let hand = format!("cashpilot-{slug}-h");
+                e.containers.push(container(
+                    &format!("{slug}-h"),
+                    &hand,
+                    "running",
+                    json!({"cashpilot.service": slug, "cashpilot.instance": "1"}),
+                ));
+                hand
+            } else {
+                let listed = format!("cashpilot-{slug}-a");
+                e.containers
+                    .push(copy(&format!("{slug}-a"), &listed, slug, 1));
+                if let Some(other) = inspect_as(slug, &worker_record) {
+                    e.inspect_as.insert(format!("{slug}-a"), other);
+                }
+                listed
+            };
+            e.archives.insert((name, path.to_owned()), hostd_file());
+        }
+        let w = worker(e, vec![], None).await;
+        let (st, body, _) = w
+            .call(
+                Method::POST,
+                "/api/containers/mysterium/backup",
+                Some(json!({"passphrase": passphrase()})),
+                &[],
+            )
+            .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{case}: {body}");
+        assert_eq!(
+            body,
+            json!({"detail": "Container for mysterium not found"}),
+            "{case}"
+        );
+        let (st, body, _) = w
+            .call(
+                Method::POST,
+                "/api/containers/sia-hostd/wallet-seed",
+                None,
+                &[approval(&w.state, "sia-hostd", case)],
+            )
+            .await;
+        assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{case}: {body}");
+        assert_eq!(body, json!("Internal Server Error"), "{case}");
+        let e = w.engine();
+        assert!(e.paused.is_empty(), "{case}: {:?}", e.paused);
+        assert!(e.archive_reads.is_empty(), "{case}: {:?}", e.archive_reads);
+        assert!(e.writes().is_empty(), "{case}: {:?}", e.writes());
+    }
 }
 
 #[tokio::test]
