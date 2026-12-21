@@ -1,24 +1,20 @@
-//! Decode persisted documents without exposing their contents in errors.
-//! An unreadable row cannot establish that a worker or credential is absent.
+//! Decode one persisted document. Callers read SQL columns with `?` first:
+//! an absent document can be tolerated where a failed query cannot.
 use cashpilot_store_server::ServerStore;
 use serde_json::{Map, Value};
 
-pub fn object(text: &str) -> rusqlite::Result<Value> {
+pub fn object(text: &str) -> Option<Value> {
     serde_json::from_str::<Map<String, Value>>(text)
+        .ok()
         .map(Value::Object)
-        .map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
-pub fn array(text: &str) -> rusqlite::Result<Value> {
+pub fn array(text: &str) -> Option<Value> {
     serde_json::from_str::<Vec<Value>>(text)
+        .ok()
         .map(Value::Array)
-        .map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
-pub fn encrypted_object(store: &ServerStore, text: &str) -> rusqlite::Result<Value> {
-    let plain = store
-        .fernet()
-        .decrypt_value(text)
-        .map_err(|_| rusqlite::Error::InvalidQuery)?;
-    object(&plain)
+pub fn encrypted_object(store: &ServerStore, text: &str) -> Option<Value> {
+    object(&store.fernet().decrypt_value(text).ok()?)
 }

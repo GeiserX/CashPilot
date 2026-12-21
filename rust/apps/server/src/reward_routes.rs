@@ -177,15 +177,16 @@ fn add_credentials(
 }
 fn snapshot(
     db: &Connection,
-    config: &Config,
+    settings: &cashpilot_store_server::store::ConfigSnapshot,
     op: Op,
     now: DateTime<Utc>,
     rates: &cashpilot_server_jobs::LiveRates,
 ) -> rusqlite::Result<(Scene, Accounts)> {
+    let config = &settings.values;
     let reminders = matches!(op, Op::Act | Op::Reminders);
     let mut scene = Scene {
         now: Some(now.fixed_offset()),
-        local_now: Some(local(db, now)?),
+        local_now: reminders.then(|| local(db, now)).transpose()?,
         ..Default::default()
     };
     let mut accounts = Accounts::default();
@@ -202,15 +203,19 @@ fn snapshot(
     // Keep the uncertainty until a deployment or a balance proves presence.
     let mut uncertain_docker = false;
     let mut uncertain_android = false;
+    let mut uncertain_all = false;
     for w in records(db, "SELECT containers,apps,system_info,status FROM workers")? {
-        let info = crate::stored_json::object(s(&w["system_info"]))?;
+        let Some(info) = crate::stored_json::object(s(&w["system_info"])) else {
+            uncertain_all = true;
+            continue;
+        };
         let phone = info["device_type"] == "android"
             || s(&info["os"]).trim().eq_ignore_ascii_case("android");
-        let inventory =
-            crate::stored_json::array(s(&w[if phone { "apps" } else { "containers" }]))?;
+        let inventory = crate::stored_json::array(s(&w[if phone { "apps" } else { "containers" }]))
+            .unwrap_or(Value::Null);
         let malformed =
             |v: &Value| !v.is_object() || !(v["slug"].is_null() || v["slug"].is_string());
-        let broken = list(&inventory).any(malformed);
+        let broken = !inventory.is_array() || list(&inventory).any(malformed);
         let routed = &info["proxied"];
         if phone {
             uncertain_android |= broken || info["apps_listed"] == false;
@@ -297,23 +302,36 @@ fn snapshot(
     for svc in load_catalog().services() {
         let slug = svc.slug();
         let data = svc.data();
-        if (uncertain_docker && !s(&data["docker"]["image"]).is_empty())
-            || (uncertain_android && list(&data["platforms"]).any(|v| v == "android"))
+        if !used.contains(slug)
+            && (uncertain_all
+                || (uncertain_docker && !s(&data["docker"]["image"]).is_empty())
+                || (uncertain_android && list(&data["platforms"]).any(|v| v == "android")))
         {
             scene.unknown.insert(slug.to_owned());
         }
-        let on_account = list(&data["referral"]["account_fields"]).all(|k| {
-            config
-                .get(&format!("{slug}_{}", s(k)))
-                .is_some_and(|v| !v.trim().is_empty())
+        // As in _off_account, a definitely missing field takes precedence
+        // over an unreadable one. Only the latter leaves eligibility unknown.
+        let mut account_unreadable = false;
+        let account_present = list(&data["referral"]["account_fields"]).all(|field| {
+            let key = format!("{slug}_{}", s(field));
+            if settings.unreadable_keys.contains(&key) {
+                account_unreadable = true;
+                return true;
+            }
+            config.get(&key).is_some_and(|v| !v.trim().is_empty())
         });
+        let on_account = account_present && !account_unreadable;
+        if used.contains(slug) && account_present && account_unreadable {
+            scene.unknown.insert(slug.to_owned());
+        }
         if used.contains(slug)
             && (on_account
                 || reminders
-                    && facts
-                        .get(slug)
-                        .and_then(|f| f.balance)
-                        .is_some_and(|v| v > 0.))
+                    && (account_present
+                        || facts
+                            .get(slug)
+                            .and_then(|f| f.balance)
+                            .is_some_and(|v| v > 0.)))
         {
             let mut f = facts.remove(slug).unwrap_or_default();
             f.collected = collector_args(slug).is_some();
@@ -325,6 +343,10 @@ fn snapshot(
                 slug.into(),
                 Observation {
                     adapter: cashpilot_collectors_live::providers::has_claim_adapter(slug),
+                    unreadable_login: settings.unreadable_keys.iter().any(|key| {
+                        key.strip_prefix(slug)
+                            .is_some_and(|field| field.starts_with('_'))
+                    }),
                     account: accounts.id(fp.as_deref()),
                     ..Default::default()
                 },
@@ -579,12 +601,12 @@ async fn handle(
         Some(ctx.lock.lock().await)
     };
     let store = &ctx.store;
-    let Ok(config) = store.get_all_config_strict() else {
+    let Ok(settings) = store.config_snapshot() else {
         return failed(op);
     };
     let now = ctx.fixed.unwrap_or_else(Utc::now);
     let Ok((mut scene, accounts)) =
-        store.with_connection(|db| snapshot(db, &config, op, now, &ctx.rates))
+        store.with_connection(|db| snapshot(db, &settings, op, now, &ctx.rates))
     else {
         return failed(op);
     };
@@ -602,7 +624,7 @@ async fn handle(
             return failed(op);
         };
         let check = matches!(op, Op::Check);
-        let Ok(out) = ctx.client.reward(slug, &config, check).await else {
+        let Ok(out) = ctx.client.reward(slug, &settings.values, check).await else {
             return failed(op);
         };
         let value = json!({"result":out.result.as_str(),"amount":out.amount,"currency":out.currency,"retry_after":out.retry_after,"detail":out.detail});

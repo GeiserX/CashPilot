@@ -96,7 +96,8 @@ fn workers(ctx: &Checks) -> Result<Vec<Worker>, Error> {
                 "SELECT id,client_id,name,system_info,containers,apps FROM workers ORDER BY name",
             )?;
             stmt.query_map([], |r| {
-                let info = stored_json::object(&r.get::<_, String>(3)?)?;
+                let info =
+                    stored_json::object(&r.get::<_, String>(3)?).unwrap_or_else(|| json!({}));
                 let phone = info["device_type"] == "android"
                     || s(&info["os"]).trim().eq_ignore_ascii_case("android");
                 Ok(Worker {
@@ -108,8 +109,9 @@ fn workers(ctx: &Checks) -> Result<Vec<Worker>, Error> {
                     phone,
                     ip: public(&info["egress_ip"]),
                     info,
-                    containers: stored_json::array(&r.get::<_, String>(4)?)?,
-                    apps: stored_json::array(&r.get::<_, String>(5)?)?,
+                    containers: stored_json::array(&r.get::<_, String>(4)?)
+                        .unwrap_or_else(|| json!([])),
+                    apps: stored_json::array(&r.get::<_, String>(5)?).unwrap_or_else(|| json!([])),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()
@@ -166,7 +168,7 @@ async fn groups(State(ctx): State<Ctx>, Query(q): Query<BTreeMap<String, String>
         }
     };
     let workers = workers(&ctx)?;
-    let config = ctx.store.get_all_config_strict().map_err(failed)?;
+    let config = ctx.store.get_all_config().map_err(failed)?;
     let mut groups: Vec<_> = groups_of(&workers).into_iter().collect();
     groups.sort_by_key(|(ip, w)| (ip.is_none(), Reverse(w.len()), ip.clone()));
     let (mut shared, mut unknown) = (0, 0);
@@ -232,8 +234,15 @@ fn proxies(ctx: &Checks) -> Result<Vec<Proxy>, Error> {
             let mut rows = stmt.query([])?;
             let mut out = vec![];
             while let Some(row) = rows.next()? {
-                let def = stored_json::encrypted_object(&ctx.store, &row.get::<_, String>(1)?)?;
-                let state = stored_json::object(&row.get::<_, String>(2)?)?;
+                let id: i64 = row.get(0)?;
+                let Some(def) =
+                    stored_json::encrypted_object(&ctx.store, &row.get::<_, String>(1)?)
+                else {
+                    eprintln!("Skipping unreadable proxy {id}");
+                    continue;
+                };
+                let state =
+                    stored_json::object(&row.get::<_, String>(2)?).unwrap_or_else(|| json!({}));
                 let rotating = def["rotating"] == true;
                 let ip = public(
                     &state[if rotating {
@@ -243,7 +252,7 @@ fn proxies(ctx: &Checks) -> Result<Vec<Proxy>, Error> {
                     }],
                 );
                 out.push(Proxy {
-                    id: row.get(0)?,
+                    id,
                     def,
                     state,
                     ip,
@@ -373,7 +382,7 @@ fn proxy_view(p: &Proxy, copies: Vec<Value>) -> Value {
 }
 async fn inventory(State(ctx): State<Ctx>) -> Answer {
     let workers = workers(&ctx)?;
-    let config = ctx.store.get_all_config_strict().map_err(failed)?;
+    let config = ctx.store.get_all_config().map_err(failed)?;
     let all = proxies(&ctx)?;
     let rotating = all.iter().filter(|p| p.rotating).map(|p| p.id).collect();
     let mut views = vec![];
@@ -393,7 +402,7 @@ async fn inventory(State(ctx): State<Ctx>) -> Answer {
                         "slug":r.get::<_,String>(1)?,
                         "stopped_by_cap":r.get::<_,bool>(2)?,
                         "removing":since.is_some_and(|v|!v.is_empty()),
-                        "acknowledged":stored_json::array(&acknowledged)?
+                        "acknowledged":stored_json::array(&acknowledged).unwrap_or_else(|| json!([]))
                     }))
                 })?
                 .collect()
@@ -444,7 +453,7 @@ async fn scores(
             }
         }
     }
-    let cfg = ctx.store.get_all_config_strict().map_err(failed)?;
+    let cfg = ctx.store.get_all_config().map_err(failed)?;
     if req.method() == axum::http::Method::POST {
         let body = cashpilot_claims_api::validation::body(req)
             .await
@@ -482,7 +491,7 @@ async fn scores(
     Ok(Json(json!({"scores":result,"mode":ctx.mode(&cfg)})))
 }
 async fn checks(State(ctx): State<Ctx>) -> Answer {
-    let config = ctx.store.get_all_config_strict().map_err(failed)?;
+    let config = ctx.store.get_all_config().map_err(failed)?;
     Ok(Json(ctx.status(&config).map_err(failed)?))
 }
 async fn refresh(State(ctx): State<Ctx>) -> Answer {
@@ -511,12 +520,32 @@ async fn refresh(State(ctx): State<Ctx>) -> Answer {
         .map_err(|_| problem())?;
     Ok(Json(ctx.asn_status()))
 }
+fn can_query_nodes(slug: &str, declared: bool, config: &BTreeMap<String, String>) -> bool {
+    declared
+        && cashpilot_collectors_live::has_credentials(slug, config)
+        && cashpilot_collectors_live::providers::node_provider(slug).is_some()
+}
+
+#[test]
+fn declared_breakdown_needs_a_collector_implementation() {
+    let config = BTreeMap::from([
+        ("honeygain_email".into(), "owner@example.invalid".into()),
+        ("honeygain_password".into(), "fixture".into()),
+    ]);
+    assert!(cashpilot_collectors_live::has_credentials(
+        "honeygain",
+        &config
+    ));
+    assert!(!can_query_nodes("honeygain", true, &config));
+    assert!(!can_query_nodes("without-collector", true, &config));
+}
+
 async fn nodes(State(ctx): State<Ctx>, Path(slug): Path<String>) -> Answer {
-    let config = ctx.store.get_all_config_strict().map_err(failed)?;
-    if load_catalog()
+    let config = ctx.store.get_all_config().map_err(failed)?;
+    let declared = load_catalog()
         .get(&slug)
-        .is_some_and(|svc| svc.data()["collector"]["per_node_earnings"] == true)
-    {
+        .is_some_and(|svc| svc.data()["collector"]["per_node_earnings"] == true);
+    if can_query_nodes(&slug, declared, &config) {
         return Ok(Json(Value::Array(
             ctx.client.nodes(&slug, &config).await.map_err(failed)?,
         )));

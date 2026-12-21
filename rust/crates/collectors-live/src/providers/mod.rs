@@ -47,6 +47,18 @@ pub fn claim_adapter(
     ))
 }
 
+/// A catalog declaration can precede its collector implementation.
+pub enum NodeProvider {
+    Mysterium,
+}
+
+pub fn node_provider(slug: &str) -> Option<NodeProvider> {
+    match slug {
+        "mysterium" => Some(NodeProvider::Mysterium),
+        _ => None,
+    }
+}
+
 /// Resolve the catalog's per-node capability through the requested collector.
 /// None indicates a missing implementation or login. A configured collector
 /// can legitimately report an empty breakdown.
@@ -57,11 +69,10 @@ pub async fn per_node(
     overrides: &EndpointOverrides,
 ) -> Option<Vec<serde_json::Value>> {
     let (args, _) = crate::collector_kwargs(slug, config);
-    match slug {
-        "mysterium" => Some(
+    match node_provider(slug)? {
+        NodeProvider::Mysterium => Some(
             mysterium::per_node(args.get("email")?, args.get("password")?, client, overrides).await,
         ),
-        _ => None,
     }
 }
 

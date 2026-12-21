@@ -364,10 +364,9 @@ impl Checks {
                         )
                         .optional()?
                     {
-                        let value = data
-                            .as_deref()
-                            .map(crate::stored_json::object)
-                            .transpose()?;
+                        // A damaged provider blob has no usable score. Keep the
+                        // row's freshness and retry metadata (ip_quality.read_cache).
+                        let value = data.and_then(|text| serde_json::from_str::<Value>(&text).ok());
                         answers.push(json!({"id":id,"data":value,"at":at,"ok":ok}));
                     }
                     ask |= used < limit && pause == 0 && due(&db, ip, id, force, now)?;
@@ -415,7 +414,7 @@ impl Checks {
         ))
     }
     async fn refresh_custom(&self, ip: &str) {
-        let Ok(config) = self.store.get_all_config_strict() else {
+        let Ok(config) = self.store.get_all_config() else {
             eprintln!("IP checks: configuration read failed");
             return;
         };
@@ -451,7 +450,7 @@ impl Checks {
             }
             let config = self
                 .store
-                .get_all_config_strict()
+                .get_all_config()
                 .map_err(|_| rusqlite::Error::InvalidQuery)?;
             if self.mode(&config) != "online" {
                 return Ok(());

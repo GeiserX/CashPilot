@@ -25,6 +25,7 @@ type Config = BTreeMap<String, String>;
 struct Fake {
     calls: AtomicUsize,
     lookups: AtomicUsize,
+    node_calls: AtomicUsize,
     block: std::sync::atomic::AtomicBool,
     unavailable: std::sync::atomic::AtomicBool,
     started: tokio::sync::Notify,
@@ -51,7 +52,11 @@ impl Client for Fake {
         result.currency = Some("MYST");
         Ok(result)
     }
-    async fn nodes(&self, slug: &str, _: &Config) -> Result<Vec<Value>, Failure> {
+    async fn nodes(&self, slug: &str, config: &Config) -> Result<Vec<Value>, Failure> {
+        self.node_calls.fetch_add(1, Ordering::SeqCst);
+        if !cashpilot_collectors_live::has_credentials(slug, config) {
+            return Err(Failure::Unavailable);
+        }
         assert_eq!(slug, "mysterium");
         if self.unavailable.load(Ordering::SeqCst) {
             return Err(Failure::Unavailable);
@@ -70,7 +75,7 @@ impl Client for Fake {
 fn oracle() -> Value {
     serde_json::from_str(include_str!("fixtures/s6a2_oracle.json")).unwrap()
 }
-fn seed(db: &rusqlite::Connection, key: &FernetKey) {
+fn seed(db: &rusqlite::Connection, key: &FernetKey, login: bool) {
     let hash = hash_password(&test_owner_pw()).unwrap();
     db.execute_batch(include_str!("fixtures/s6a2_oracle.sql"))
         .unwrap();
@@ -78,6 +83,14 @@ fn seed(db: &rusqlite::Connection, key: &FernetKey) {
         .unwrap();
     for (table, rows) in oracle()["seed"].as_object().unwrap() {
         for row in rows.as_array().unwrap() {
+            if !login
+                && table == "config"
+                && row["key"]
+                    .as_str()
+                    .is_some_and(|k| k.starts_with("mysterium_"))
+            {
+                continue;
+            }
             let mut names = vec![];
             let mut values = vec![];
             for (k, v) in row.as_object().unwrap() {
@@ -148,6 +161,10 @@ fn snapshot(store: &ServerStore) -> Value {
                             Text(_) => json!(row.get::<_, String>(i)?),
                             Blob(_) => panic!("unexpected blob"),
                         };
+                        if value == "enc:unreadable" {
+                            obj[k] = value;
+                            continue;
+                        }
                         if k == "env_encrypted" {
                             assert!(value.as_str().unwrap().starts_with("enc:"));
                             value = serde_json::from_str(
@@ -197,11 +214,14 @@ fn setup() -> Env {
     setup_mode("local", true)
 }
 fn setup_mode(mode: &str, backup: bool) -> Env {
+    setup_login(mode, backup, true)
+}
+fn setup_login(mode: &str, backup: bool, login: bool) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let key = FernetKey::generate().unwrap();
     std::fs::write(dir.path().join(".fernet_key"), key.as_base64()).unwrap();
     let db = rusqlite::Connection::open(dir.path().join("cashpilot.db")).unwrap();
-    seed(&db, &key);
+    seed(&db, &key, login);
     drop(db);
     let (store, _) = ServerStore::open(
         dir.path(),
@@ -973,90 +993,180 @@ async fn failed_provider_resolution_is_an_error_without_writes() {
     }
 }
 
-#[tokio::test]
-async fn unreadable_rows_cannot_be_reported_as_empty() {
-    let mut wrong = vec![];
-    for (sql, path, expected) in [
-        (
-            "UPDATE proxies SET definition_encrypted='enc:unreadable'",
-            "proxies",
-            500,
-        ),
-        ("UPDATE proxies SET state='{'", "proxies", 500),
-        (
-            "UPDATE proxied_copies SET acknowledged='{}'",
-            "proxies",
-            500,
-        ),
-        (
-            "UPDATE workers SET system_info='{'",
-            "fleet/egress-groups",
-            500,
-        ),
-        (
-            "UPDATE workers SET containers='{'",
-            "settings/earner-secrets",
-            500,
-        ),
-        ("UPDATE workers SET containers='{'", "claims", 503),
-        (
-            "UPDATE config SET value='enc:unreadable' WHERE key='mysterium_password'",
-            "services/mysterium/per-node-earnings",
-            500,
-        ),
-        ("DROP TABLE user_preferences", "obligations", 503),
-        (
-            "UPDATE import_drafts SET env_encrypted='enc:unreadable'",
-            "import/preview",
-            500,
-        ),
-    ] {
-        let env = setup();
-        env.store
-            .with_connection(|db| db.execute_batch(sql).unwrap());
-        let (method, body) = if path == "import/preview" {
-            (
-                Method::POST,
-                Some(
-                    json!({"source":"money4band","files":[{"name":".env","content":"REPOCKET_APIKEY=sample-other"}]}),
-                ),
-            )
-        } else {
-            (Method::GET, None)
-        };
-        let (status, _) = send_json(
+/// Start from pristine 3.x data for each fault. Compare every request's full
+/// response and logical database delta, including any revocation of consent.
+async fn replay_recovery(name: &str) {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/s6a2_recovery.json")).unwrap();
+    let scenario = &fixture["scenarios"][name];
+    let cache = scenario["cache_sql"].as_str().unwrap();
+    let env = setup_login(
+        if cache.is_empty() { "local" } else { "online" },
+        true,
+        name != "no_login",
+    );
+    env.store
+        .with_connection(|db| db.execute_batch(scenario["sql"].as_str().unwrap()).unwrap());
+    if !cache.is_empty() {
+        let db = rusqlite::Connection::open(env._dir.path().join("ipq-cache.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE answers(ip TEXT, source TEXT, data TEXT, at REAL, ok INTEGER, fails INTEGER, next_at REAL, PRIMARY KEY(ip,source));
+             CREATE TABLE budget(source TEXT PRIMARY KEY, day TEXT, used INTEGER, paused_until REAL);"
+        ).unwrap();
+        db.execute_batch(cache).unwrap();
+    }
+    let mut errors = vec![];
+    for index in scenario["requests"].as_array().unwrap() {
+        let case = &fixture["traces"][index.as_u64().unwrap() as usize];
+        let path = case["path"].as_str().unwrap();
+        let before = snapshot(&env.store);
+        let (status, response) = send_json(
             &env.app,
-            method,
-            &format!("/api/{path}"),
+            case["method"].as_str().unwrap().parse().unwrap(),
+            path,
             Some(&env.owner_cookie),
             None,
-            body,
+            (!case["body"].is_null()).then(|| case["body"].clone()),
         )
         .await;
-        if status.as_u16() != expected {
-            wrong.push((path, sql, status));
+        let mut changes = snapshot(&env.store);
+        changes
+            .as_object_mut()
+            .unwrap()
+            .retain(|k, v| before[k] != *v);
+        assert!(!response.to_string().contains("enc:unreadable"));
+        assert_eq!(case["status"], 200);
+        if matches!(name, "target" | "broken_draft") && path == "/api/import/apply" {
+            // The Python trace shows the unreadable data being replaced.
+            assert!(case["changes"]["import_drafts"].is_array());
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(changes, json!({}));
+            continue;
+        }
+        if name == "timezone_sql" && path == "/api/obligations" {
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(changes, json!({}));
+            continue;
+        }
+        let mut diffs = vec![];
+        compare("response", &response, &case["response"], &mut diffs);
+        compare("changes", &changes, &case["changes"], &mut diffs);
+        if status != StatusCode::OK || !diffs.is_empty() {
+            errors.push(format!("{name} {path} {status} {diffs:?}"));
         }
     }
-    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    assert_eq!(
+        env.fake.node_calls.load(Ordering::SeqCst),
+        usize::from(name == "unrelated")
+    );
+    assert_eq!(env.fake.lookups.load(Ordering::SeqCst), 0);
+}
+
+macro_rules! recovery_tests {
+    ($($name:ident),+ $(,)?) => {
+        $(#[tokio::test]
+        async fn $name() {
+            super::replay_recovery(stringify!($name)).await;
+        })+
+    };
+}
+
+mod recovery {
+    recovery_tests!(
+        no_login,
+        bad_login,
+        no_collector,
+        no_breakdown,
+        unrelated,
+        draft,
+        target,
+        partial,
+        broken_draft,
+        other_key,
+        system_info,
+        containers,
+        apps,
+        absent,
+        uncertain_apps,
+        uncertain_system_info,
+        uncertain_containers,
+        proxy,
+        state,
+        ack,
+        cache,
+        no_timezone,
+        timezone_sql,
+    );
 }
 
 #[tokio::test]
-async fn malformed_cached_answer_is_not_an_empty_score() {
-    let env = setup_mode("online", true);
-    let cache = rusqlite::Connection::open(env._dir.path().join("ipq-cache.sqlite")).unwrap();
-    cache.execute_batch(
-        "CREATE TABLE answers(ip TEXT, source TEXT, data TEXT, at REAL, ok INTEGER, fails INTEGER, next_at REAL);
-         INSERT INTO answers VALUES('8.8.8.8','proxycheck','{',0,1,0,0);"
-    ).unwrap();
-    let (status, _) = send_json(
+async fn failed_queries_do_not_become_empty_lists() {
+    let env = setup();
+    for (table, path) in [
+        ("proxied_copies", "/api/proxies"),
+        ("proxies", "/api/ip-scores"),
+        ("workers", "/api/fleet/egress-groups"),
+        ("workers", "/api/settings/earner-secrets"),
+        ("config", "/api/ip-checks"),
+    ] {
+        env.store.with_connection(|db| {
+            db.execute_batch(&format!(
+                "SAVEPOINT damaged; ALTER TABLE {table} RENAME TO broken"
+            ))
+            .unwrap()
+        });
+        let (status, _) = send_json(
+            &env.app,
+            Method::GET,
+            path,
+            Some(&env.owner_cookie),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        env.store.with_connection(|db| {
+            db.execute_batch("ROLLBACK TO damaged; RELEASE damaged")
+                .unwrap()
+        });
+    }
+}
+
+#[tokio::test]
+async fn recheck_import_login_after_draft_commit() {
+    let env = setup();
+    // Simulate a Settings write between the two independent commits.
+    env.store.with_connection(|db| {
+        db.execute_batch(
+            "CREATE TRIGGER changed AFTER INSERT ON import_drafts WHEN NEW.slug='honeygain'
+         BEGIN INSERT INTO config(key,value) VALUES('honeygain_password','enc:unreadable'); END;",
+        )
+        .unwrap()
+    });
+    let traces = oracle();
+    let payload = traces["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["path"] == "/api/import/apply" && c["status"] == 200)
+        .unwrap()["body"]
+        .clone();
+    let (status, result) = send_json(
         &env.app,
-        Method::GET,
-        "/api/ip-scores",
+        Method::POST,
+        "/api/import/apply",
         Some(&env.owner_cookie),
         None,
-        None,
+        Some(payload),
     )
     .await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(env.fake.lookups.load(Ordering::SeqCst), 0);
+    assert!(!result.to_string().contains("enc:unreadable"));
+    env.store.with_connection(|db| {
+        let preserved: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM config WHERE key='honeygain_password' AND value='enc:unreadable')
+             AND NOT EXISTS(SELECT 1 FROM config WHERE key='honeygain_email')
+             AND EXISTS(SELECT 1 FROM import_drafts WHERE slug='honeygain')", [], |r| r.get(0)).unwrap();
+        assert!(preserved);
+    });
 }

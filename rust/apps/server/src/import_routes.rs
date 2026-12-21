@@ -526,7 +526,7 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
     let rows = rows(&mut u, if apply { &body["extra"] } else { &Value::Null })?;
     let _guard = state.lock.lock().await;
     let db = &state.store;
-    let config = db.get_all_config_strict().map_err(internal)?;
+    let config = db.get_all_config().map_err(internal)?;
     let is_set = |k: &String| config.get(k).is_some_and(|v| !v.is_empty());
     if !apply {
         let mut public = vec![];
@@ -549,9 +549,14 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
                             |row| row.get::<_, String>(0),
                         )
                         .optional()?
-                        .map(|text| crate::stored_json::encrypted_object(db, &text))
-                        .transpose()?
-                        .is_some();
+                        .is_some_and(|text| {
+                            let readable =
+                                crate::stored_json::encrypted_object(db, &text).is_some();
+                            if !readable {
+                                eprintln!("Skipping unreadable import draft for {slug}");
+                            }
+                            readable
+                        });
                     Ok((deployed, draft))
                 })
                 .map_err(internal)?;
@@ -619,44 +624,82 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
             .fernet()
             .encrypt_value(&r.env.to_string())
             .map_err(|_| failure(&saved))?;
-        db.with_connection(|c| {
-            c.execute(
-                "INSERT INTO import_drafts(slug,source,env_encrypted) VALUES (?,?,?)
+        let set_login = !r.keys.is_empty() && !r.keys.keys().any(is_set);
+        let login_available = |tx: &rusqlite::Transaction<'_>| -> std::result::Result<bool, cashpilot_store_server::StoreError> {
+            for key in r.keys.keys() {
+                if db.get_config_checked_in(tx, key)?.is_some_and(|v| !v.is_empty()) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
+        // Validate only documents this service would overwrite. Prior services
+        // keep their own commits, as in the 3.x partial-save contract.
+        let save_login = db
+            .with_connection_mut(
+                |c| -> std::result::Result<bool, cashpilot_store_server::StoreError> {
+                    let tx =
+                        c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let previous = tx
+                        .query_row(
+                            "SELECT env_encrypted FROM import_drafts WHERE slug=?",
+                            [slug],
+                            |row| row.get::<_, String>(0),
+                        )
+                        .optional()?;
+                    if previous.is_some_and(|text| {
+                        crate::stored_json::encrypted_object(db, &text).is_none()
+                    }) {
+                        return Err(cashpilot_store_server::StoreError::ConfigWriteSkipped);
+                    }
+                    let save_login = set_login && login_available(&tx)?;
+                    tx.execute(
+                        "INSERT INTO import_drafts(slug,source,env_encrypted) VALUES (?,?,?)
              ON CONFLICT(slug) DO UPDATE SET source=excluded.source,
              env_encrypted=excluded.env_encrypted,imported_at=datetime('now')",
-                rusqlite::params![slug, u.source, blob],
+                        rusqlite::params![slug, u.source, blob],
+                    )?;
+                    tx.commit()?;
+                    Ok(save_login)
+                },
             )
-        })
-        .map_err(|_| failure(&saved))?;
+            .map_err(|_| failure(&saved))?;
         saved.push(slug);
-        if !r.keys.is_empty() && !r.keys.keys().any(is_set) {
+        if save_login {
             let mut merged = config.clone();
             merged.extend(r.keys.clone());
             let complete =
                 cashpilot_collectors_live::fully_configured_slugs(&merged).contains(slug);
             // Drafts commit independently. A collector login and its wait marker
             // must commit together so a retry can never start collection early.
-            db.with_connection_mut(
-                |c| -> std::result::Result<(), cashpilot_store_server::StoreError> {
-                    let tx =
-                        c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    for (k, v) in &r.keys {
-                        db.set_config_with_scope_in(&tx, k, v, false)?
-                    }
-                    if complete {
-                        tx.execute(
-                            "INSERT OR REPLACE INTO config(key,value,updated_at)
+            let wrote_login = db
+                .with_connection_mut(
+                    |c| -> std::result::Result<bool, cashpilot_store_server::StoreError> {
+                        let tx =
+                            c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                        // Settings may have changed after the independent draft commit.
+                        if !login_available(&tx)? {
+                            return Ok(false);
+                        }
+                        for (k, v) in &r.keys {
+                            db.set_config_with_scope_in(&tx, k, v, false)?
+                        }
+                        if complete {
+                            tx.execute(
+                                "INSERT OR REPLACE INTO config(key,value,updated_at)
                         SELECT ?,datetime('now'),datetime('now')
                         WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug=?)",
-                            rusqlite::params![format!("_import_waiting:{slug}"), slug],
-                        )?;
-                    }
-                    tx.commit()?;
-                    Ok(())
-                },
-            )
-            .map_err(|_| failure(&saved))?;
-            collectors.push(slug)
+                                rusqlite::params![format!("_import_waiting:{slug}"), slug],
+                            )?;
+                        }
+                        tx.commit()?;
+                        Ok(true)
+                    },
+                )
+                .map_err(|_| failure(&saved))?;
+            if wrote_login {
+                collectors.push(slug)
+            }
         }
     }
     Ok(Json(json!({"saved":saved,"collectors_set":collectors})).into_response())

@@ -209,10 +209,22 @@ async fn earners(State(auth): State<Arc<AuthState>>) -> Answer {
     rows.sort_by(|a, b| a.name.cmp(&b.name));
     let mut result = vec![];
     for w in rows {
-        let info = crate::stored_json::object(&w.system_info_json).map_err(|_| unavailable())?;
-        let containers =
-            crate::stored_json::array(&w.containers_json).map_err(|_| unavailable())?;
-        let mut known = containers.as_array().is_some_and(Vec::is_empty);
+        // 3.x discards both fields of this worker on a JSON syntax error.
+        let decode = |text: &str, empty: Value| {
+            if text.is_empty() {
+                Ok(empty)
+            } else {
+                serde_json::from_str::<Value>(text)
+            }
+        };
+        let (info, containers) = match (
+            decode(&w.system_info_json, json!({})),
+            decode(&w.containers_json, json!([])),
+        ) {
+            (Ok(info), Ok(containers)) => (info, containers),
+            _ => (json!({}), json!([])),
+        };
+        let mut known = containers.as_array().is_some_and(Vec::is_empty) || containers.is_null();
         let (mut file, mut config) = (0, 0);
         for c in containers.as_array().into_iter().flatten() {
             if !c["shape"].is_object() {

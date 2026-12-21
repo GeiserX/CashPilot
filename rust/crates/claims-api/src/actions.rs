@@ -37,6 +37,16 @@ impl Desk<'_> {
             &mut self.memory.obligation_state,
             today,
         );
+        for item in &mut evaluation.items {
+            let slug = s(&item["slug"]);
+            let referral = &self.scene.service(slug)["referral"];
+            if self.scene.unknown.contains(slug)
+                && !s(&referral["code"]).is_empty()
+                && !s(&referral["signup_url"]).is_empty()
+            {
+                item["url"] = json!("");
+            }
+        }
         if self.user.role != "owner" {
             evaluation.items.retain(|i| i["kind"] != "credential");
             evaluation
@@ -213,6 +223,7 @@ impl Desk<'_> {
                     }
                     Some(reward) => match rewards::unavailable(reward, obs) {
                         Some("no_credentials") if !scene.unknown.contains(slug) => "not_listed",
+                        Some("no_credentials") if obs.unreadable_login => return None,
                         Some(reason) => reason,
                         None if !scene.unknown.contains(slug) => "not_listed",
                         None if row["account"].as_u64() != obs.account => "login_changed",

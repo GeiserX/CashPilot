@@ -55,6 +55,7 @@ def generate():
     ip_quality.time = Mock(wraps=time)
     ip_quality.time.time.return_value = now.timestamp()
     claims._now = lambda: now
+    real_obligations_now = main._obligations_now
     main._obligations_now = AsyncMock(return_value=now)
     catalog.load_services()
     asyncio.run(db.init_db())
@@ -208,6 +209,9 @@ def generate():
                         obj.pop(k, None)
                     if table == "audit_events":
                         obj.pop("at", None)
+                    if obj.get("env_encrypted") == "enc:unreadable" or obj.get("value") == "enc:unreadable":
+                        rows.append(obj)
+                        continue
                     if table == "import_drafts":
                         obj["env_encrypted"] = json.loads(db.decrypt_value(obj["env_encrypted"]))
                     if table == "config":
@@ -251,6 +255,153 @@ def generate():
                 )
             )
             print(resp.status_code, role, path)
+
+        # Isolate each damaged row from every other scenario. Both runtimes
+        # execute the same SQL against the original seeded database.
+        pristine = sqlite3.connect(":memory:")
+        conn.backup(pristine)
+        recovery = {}
+        upload = dict(
+            source="money4band",
+            files=[
+                dict(
+                    name=".env",
+                    content="HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+                )
+            ],
+            slugs=["honeygain"],
+        )
+        nodes = "services/mysterium/per-node-earnings"
+        network = ("fleet/egress-groups", "proxies", "ip-scores", ("ip-scores/refresh", {"ip": "8.8.8.8"}))
+        imports = (("import/preview", upload), ("import/apply", upload))
+
+        def probe(name, sql, *requests, cache_sql=""):
+            pristine.backup(conn)
+            conn.executescript(sql)
+            with (
+                patch.object(ip_quality, "_seen_marked", {}),
+                patch.object(ip_quality, "cache_path", return_value=root / (name + ".sqlite")),
+                patch.dict(os.environ, CASHPILOT_IP_CHECKS="online" if cache_sql else "local"),
+                patch.object(ip_quality, "queue", return_value=False),
+                patch.object(
+                    MystNodesCollector, "get_per_node_earnings", return_value=[{"name": "one"}, {"name": "two"}]
+                ),
+            ):
+                if cache_sql:
+                    cache = ip_quality._cache()
+                    cache.executescript(cache_sql)
+                    cache.close()
+                start = len(cases)
+                for request in requests:
+                    if isinstance(request, tuple):
+                        path, body = request
+                        run("POST", path, body=body)
+                    else:
+                        run("GET", request)
+                recovery[name] = dict(sql=sql, cache_sql=cache_sql, cases=cases[start:])
+                del cases[start:]
+
+        probe("no_login", "DELETE FROM config WHERE key IN ('mysterium_email','mysterium_password');", nodes)
+        probe(
+            "bad_login",
+            "UPDATE config SET value='enc:unreadable' WHERE key='mysterium_password';",
+            nodes,
+            "claims",
+            "obligations",
+        )
+        # Catalog declarations can outlive an implementation.
+        with patch.object(catalog, "get_service", return_value={"collector": {"per_node_earnings": True}}):
+            probe("no_collector", "", "services/without-collector/per-node-earnings")
+            probe(
+                "no_breakdown",
+                "INSERT INTO config(key,value) VALUES('honeygain_email','a'),('honeygain_password','b');",
+                "services/honeygain/per-node-earnings",
+            )
+        unrelated = "INSERT INTO config(key,value) VALUES('unrelated_password','enc:unreadable');"
+        probe(
+            "unrelated",
+            unrelated,
+            *network,
+            "ip-checks",
+            nodes,
+            "claims",
+            "obligations",
+            "claims/honeygain/log",
+            ("claims/honeygain/claim", None),
+            ("obligations/honeygain/cash-out", {"action": "mute"}),
+            *imports,
+        )
+        probe("draft", "UPDATE import_drafts SET env_encrypted='enc:unreadable' WHERE slug='repocket';", imports[0])
+        target = "INSERT INTO config(key,value) VALUES('honeygain_password','enc:unreadable');"
+        probe("target", target, *imports)
+        probe(
+            "broken_draft",
+            "INSERT INTO import_drafts(slug,source,env_encrypted) VALUES('honeygain','money4band','enc:unreadable');",
+            *imports,
+        )
+        probe("partial", target + "INSERT INTO config(key,value) VALUES('honeygain_email','existing');", *imports)
+        probe("other_key", "INSERT INTO config(key,value) VALUES('honeygain_token','enc:unreadable');", imports[1])
+        for field, worker in (("system_info", 1), ("containers", 1), ("apps", 3)):
+            probe(
+                field,
+                f"UPDATE workers SET {field}='{{' WHERE id={worker};",
+                *network,
+                "settings/earner-secrets",
+                "claims",
+                "obligations",
+            )
+        # Without other evidence of presence, unreadable inventory must preserve
+        # consent. The identical healthy inventory permits consent to lapse.
+        absent = (
+            "DELETE FROM deployments WHERE slug='mysterium'; DELETE FROM earnings WHERE platform='mysterium'; "
+            'DELETE FROM workers WHERE id > 2; UPDATE workers SET system_info=\'{"device_type":"desktop"}\' WHERE id=1;'
+        )
+        probe("absent", absent, "claims")
+        probe(
+            "uncertain_apps",
+            absent + """UPDATE workers SET system_info='{"device_type":"android"}',apps='{' WHERE id=1;""",
+            "claims",
+        )
+        for field in ("system_info", "containers"):
+            probe("uncertain_" + field, absent + f"UPDATE workers SET {field}='{{' WHERE id=1;", "claims")
+        probe("proxy", "UPDATE proxies SET definition_encrypted='enc:unreadable' WHERE id=1;", *network)
+        probe("state", "UPDATE proxies SET state='{' WHERE id=2;", *network)
+        probe("ack", "UPDATE proxied_copies SET acknowledged='{' WHERE proxy_id=1;", "proxies")
+        stamp = int(now.timestamp())
+        probe(
+            "cache",
+            "",
+            *network,
+            cache_sql=(
+                "INSERT INTO answers VALUES "
+                f"('8.8.8.8','proxycheck','{{',{stamp},1,0,{stamp + 86400}),"
+                f"('9.9.9.9','proxycheck','{{\"risk\":12}}',{stamp},1,0,{stamp + 86400});"
+                f"INSERT INTO budget VALUES('proxycheck','{now.date()}',1,{stamp + 3600});"
+            ),
+        )
+
+        class Frozen(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz)
+
+        with patch.object(main, "datetime", Frozen), patch.object(main, "_obligations_now", real_obligations_now):
+            probe("no_timezone", "DELETE FROM user_preferences;", "obligations")
+            probe("timezone_sql", "DROP TABLE user_preferences;", "claims", "obligations")
+        pristine.backup(conn)
+        pristine.close()
+        # Intern identical complete responses and deltas, including the status.
+        traces = []
+        for scenario in recovery.values():
+            indexes = []
+            for case in scenario.pop("cases"):
+                if case not in traces:
+                    traces.append(case)
+                indexes.append(traces.index(case))
+            scenario["requests"] = indexes
+        Path(__file__).with_name("s6a2_recovery.json").write_text(
+            json.dumps(dict(scenarios=recovery, traces=traces), indent=2, sort_keys=True) + "\n"
+        )
 
         # Pending the S4 GuardDeferred rebase. Keep these separate from the
         # replay until both body and query validation run before the role guard.
