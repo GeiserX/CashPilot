@@ -168,26 +168,28 @@ async fn handle_env_info(
         )
             .into_response());
     }
-    authorize(caller, true)?;
+    authorize(request.headers(), caller, true)?;
     let labels = (state.labels)(request.headers());
     let payload = environment::live_info(|k| (state.lookup)(k), &labels);
     Ok(Json(payload).into_response())
 }
 
-fn authorize(caller: Option<Extension<Caller>>, owner: bool) -> Result<(), Failure> {
-    let Some(Extension(caller)) = caller else {
-        return Err(Failure(
-            StatusCode::UNAUTHORIZED,
-            json!("Not authenticated"),
-        ));
-    };
-    let message = match caller.role.as_str() {
-        "reader" => "Read-only token",
-        "fleet" => "The fleet key only enrolls workers",
-        role if owner && role != "owner" => "Owner access required",
+fn authorize(
+    headers: &HeaderMap,
+    caller: Option<Extension<Caller>>,
+    owner: bool,
+) -> Result<(), Failure> {
+    let (status, key) = match caller.as_ref().map(|Extension(c)| c.role.as_str()) {
+        None => (StatusCode::UNAUTHORIZED, "api.not_authenticated"),
+        Some("reader") => (StatusCode::FORBIDDEN, "api.read_only_token"),
+        Some("fleet") => (StatusCode::FORBIDDEN, "api.fleet_key_only_enrolls_workers"),
+        Some(role) if owner && role != "owner" => {
+            (StatusCode::FORBIDDEN, "api.owner_access_required")
+        }
         _ => return Ok(()),
     };
-    Err(Failure(StatusCode::FORBIDDEN, json!(message)))
+    let messages = cashpilot_server_auth::request_messages(headers);
+    Err(Failure(status, json!(messages.t(key, &Value::Null))))
 }
 
 async fn handle(
@@ -217,7 +219,7 @@ async fn handle(
     } else {
         None
     };
-    authorize(caller, path != STATUS)?;
+    authorize(&parts.headers, caller, path != STATUS)?;
     let Extension(Fixture(f)) = fixture.unwrap_or_else(|| Extension(Fixture::default()));
     match path {
         STATUS => Ok(Json(release::status(&f["release"])).into_response()),
