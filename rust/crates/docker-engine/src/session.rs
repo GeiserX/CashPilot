@@ -493,6 +493,7 @@ mod tests {
     use hyper_util::rt::TokioIo;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     #[tokio::test]
@@ -750,6 +751,101 @@ mod tests {
             panic!("a 500 ping must not open a session");
         };
         assert!(matches!(err, SessionError::PingFailed(_)), "{err}");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn engine_session_streams_multiple_chunks_and_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            loop {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = stream.read(&mut chunk).await.unwrap();
+                    if n == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                let first = String::from_utf8_lossy(&request);
+                let path = first.split_whitespace().nth(1).unwrap_or_default();
+                match path {
+                    "/_ping" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nAPI-Version: 1.45\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nOK")
+                            .await
+                            .unwrap();
+                    }
+                    "/v1.45/info" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 23\r\nConnection: keep-alive\r\n\r\n{\"ID\":\"SESSION-STREAM\"}")
+                            .await
+                            .unwrap();
+                    }
+                    "/v1.45/logs" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n3\r\none\r\n3\r\ntwo\r\n0\r\n\r\n")
+                            .await
+                            .unwrap();
+                    }
+                    "/v1.45/timeout" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n3\r\nfoo\r\n")
+                            .await
+                            .unwrap();
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                    }
+                    _ => {
+                        stream
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n")
+                            .await
+                            .unwrap();
+                    }
+                }
+            }
+        });
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let session = EngineSession::open(&target, "", &ResolveEnv::default())
+            .await
+            .unwrap();
+        let mut received = Vec::new();
+        let status = session
+            .stream(
+                Method::GET,
+                "/logs",
+                None,
+                None,
+                Duration::from_secs(2),
+                |chunk| {
+                    received.extend_from_slice(chunk);
+                    true
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(received, b"onetwo");
+        let error = session
+            .stream(
+                Method::GET,
+                "/timeout",
+                None,
+                None,
+                Duration::from_millis(100),
+                |_| true,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, TransportError::Timeout(_)), "{error}");
+        session.close().await;
         server.abort();
     }
 

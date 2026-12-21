@@ -1177,6 +1177,24 @@ mod tests {
             .unwrap();
         assert_eq!(resp.status, StatusCode::OK);
         assert_eq!(resp.body.as_ref(), b"TLS-OK");
+        let mut streamed = Vec::new();
+        let status = conn
+            .stream(
+                Method::GET,
+                "/logs",
+                None,
+                None,
+                &[],
+                Duration::from_secs(5),
+                |chunk| {
+                    streamed.extend_from_slice(chunk);
+                    true
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(streamed, b"TLS-OK");
         server.abort();
     }
 

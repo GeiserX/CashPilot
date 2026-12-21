@@ -15,6 +15,7 @@ use cashpilot_desktop_runtime::{
         ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable, RegistrationStatus,
         RewriteResult, StopSignal, TAKEOVER_LOG_REL, TAKEOVER_RUN_DIR, TakeoverContext,
         TakeoverFault, TakeoverState, read_takeover_consent_log, read_takeover_record,
+        verify_loaded_executable_matches_registration,
     },
     upgrade::{BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE},
 };
@@ -160,6 +161,9 @@ struct FakeRegistrar {
     captured_exe_override: Mutex<Option<String>>,
     /// Simulate disk plist already current (`Unchanged`) while an older loaded job was unloaded.
     disk_already_current_loaded_old: Mutex<bool>,
+    fail_fence_once: Mutex<Option<String>>,
+    detailed_unloaded_override: Mutex<Option<bool>>,
+    prior_job_loaded_override: Mutex<Option<bool>>,
 }
 
 impl FakeRegistrar {
@@ -175,6 +179,9 @@ impl FakeRegistrar {
             fail_rollback: Mutex::new(None),
             captured_exe_override: Mutex::new(None),
             disk_already_current_loaded_old: Mutex::new(false),
+            fail_fence_once: Mutex::new(None),
+            detailed_unloaded_override: Mutex::new(None),
+            prior_job_loaded_override: Mutex::new(None),
         }
     }
 
@@ -190,6 +197,9 @@ impl FakeRegistrar {
             fail_rollback: Mutex::new(None),
             captured_exe_override: Mutex::new(None),
             disk_already_current_loaded_old: Mutex::new(false),
+            fail_fence_once: Mutex::new(None),
+            detailed_unloaded_override: Mutex::new(None),
+            prior_job_loaded_override: Mutex::new(None),
         }
     }
 }
@@ -207,15 +217,13 @@ impl HelperRegistrar for FakeRegistrar {
         if let Some(err) = self.fail_capture.lock().unwrap().clone() {
             return Err(err);
         }
-        if self.captured_exe_override.lock().unwrap().is_some() {
-            return Err("loaded launchd executable differs from disk registration".to_owned());
+        let prior_exe = self.exe.lock().unwrap().clone();
+        if let (Some(actual), Some(expected)) = (
+            self.captured_exe_override.lock().unwrap().clone(),
+            prior_exe.as_deref(),
+        ) {
+            verify_loaded_executable_matches_registration(&actual, expected)?;
         }
-        let prior_exe = self
-            .captured_exe_override
-            .lock()
-            .unwrap()
-            .clone()
-            .or_else(|| self.exe.lock().unwrap().clone());
         let had_registration = prior_exe.is_some();
         let prior_content = self.content.lock().unwrap().clone();
         let prior_service_active = *self.service_running.lock().unwrap();
@@ -224,7 +232,11 @@ impl HelperRegistrar for FakeRegistrar {
             prior_content,
             had_registration,
             prior_service_active,
-            prior_job_loaded: prior_service_active,
+            prior_job_loaded: self
+                .prior_job_loaded_override
+                .lock()
+                .unwrap()
+                .unwrap_or(prior_service_active),
             unloaded_job: false,
             fence_pending: false,
         })
@@ -251,9 +263,19 @@ impl HelperRegistrar for FakeRegistrar {
         exec_path: &str,
         args: &[String],
     ) -> Result<(RewriteResult, bool), String> {
+        if let Some(err) = self.fail_fence_once.lock().unwrap().take() {
+            *self.exe.lock().unwrap() = Some(exec_path.to_owned());
+            *self.content.lock().unwrap() = Some(format!("fenced:{exec_path}"));
+            return Err(err);
+        }
         let loaded_old = *self.disk_already_current_loaded_old.lock().unwrap();
         let res = self.fence_launch_authority(exec_path, args)?;
-        Ok((res, res == RewriteResult::Rewritten || loaded_old))
+        let unloaded = self
+            .detailed_unloaded_override
+            .lock()
+            .unwrap()
+            .unwrap_or(res == RewriteResult::Rewritten || loaded_old);
+        Ok((res, unloaded))
     }
 
     fn fence_unregistered_launch_authority(
@@ -691,7 +713,9 @@ fn d12_finding2_and_3_plistless_unreadable_mismatch_stopped_and_failed_rollback(
         let _ = seed_legacy_2x(&dir);
         let kc = FakeKeychain::with_master_key(&MasterKey::generate().unwrap());
         let procs = FakeProcessTable::default();
-        let reg = FakeRegistrar::empty(true); // loaded job, no plist on disk
+        let reg = FakeRegistrar::empty(true); // loaded but idle job, no plist on disk
+        *reg.service_running.lock().unwrap() = false;
+        *reg.prior_job_loaded_override.lock().unwrap() = Some(true);
         let clock = FakeClock::new(4_000_000);
         let ctx = TakeoverContext::new(
             CallerRole::Window,
@@ -713,7 +737,7 @@ fn d12_finding2_and_3_plistless_unreadable_mismatch_stopped_and_failed_rollback(
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "registration_failed");
         assert_eq!(*reg.unregistered_fences.lock().unwrap(), 0);
-        assert!(*reg.service_running.lock().unwrap());
+        assert!(!*reg.service_running.lock().unwrap());
     }
 
     // Case B (Finding 2): Unreadable prior registration -> refuse BEFORE fencing.
@@ -868,17 +892,107 @@ fn d12_finding2_and_3_plistless_unreadable_mismatch_stopped_and_failed_rollback(
 
 #[test]
 fn d12_loaded_but_idle_job_keeps_loaded_state_separate_from_running() {
-    let state = FenceRollbackState {
-        prior_exe: Some("/Applications/Legacy.app/Contents/MacOS/CashPilot".to_owned()),
-        prior_content: Some("legacy".to_owned()),
-        had_registration: true,
-        prior_service_active: false,
-        prior_job_loaded: true,
-        unloaded_job: false,
-        fence_pending: true,
-    };
-    let encoded = serde_json::to_vec(&state).unwrap();
-    let decoded: FenceRollbackState = serde_json::from_slice(&encoded).unwrap();
-    assert!(decoded.prior_job_loaded);
-    assert!(!decoded.prior_service_active);
+    let dir = TempDir::new().unwrap();
+    let _ = seed_legacy_2x(&dir);
+    let own_exe = "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop";
+    let legacy_exe = "/Applications/CashPilot2.app/Contents/MacOS/CashPilot";
+    let legacy_content = format!("legacy:{legacy_exe}");
+    let kc = FakeKeychain::with_master_key(&MasterKey::generate().unwrap());
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::registered(legacy_exe, &legacy_content, false);
+    *reg.prior_job_loaded_override.lock().unwrap() = Some(true);
+    let env = BTreeMap::new();
+    let clock = FakeClock::new(4_500_000);
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        dir.path(),
+        None,
+        &env,
+        407,
+        None,
+        own_exe,
+        4_500_000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    )
+    .with_free_disk_bytes(Ok(10 * 1024 * 1024 * 1024))
+    .with_fault(TakeoverFault::SnapshotDamagedAfterWrite);
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    let rollback = reg.rollback_calls.lock().unwrap();
+    assert_eq!(rollback.len(), 1);
+    assert!(rollback[0].prior_job_loaded);
+    assert!(!rollback[0].prior_service_active);
+    assert!(rollback[0].fence_pending);
+}
+
+#[test]
+fn d12_failed_reload_identical_retry_rolls_back_durable_fence() {
+    let dir = TempDir::new().unwrap();
+    let _ = seed_legacy_2x(&dir);
+    let own_exe = "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop";
+    let legacy_exe = "/Applications/CashPilot2.app/Contents/MacOS/CashPilot";
+    let legacy_content = format!("legacy:{legacy_exe}");
+    let kc = FakeKeychain::with_master_key(&MasterKey::generate().unwrap());
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::registered(legacy_exe, &legacy_content, true);
+    *reg.fail_fence_once.lock().unwrap() = Some("daemon-reload failed".to_owned());
+    let env = BTreeMap::new();
+    let clock = FakeClock::new(5_000_000);
+    let first = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        dir.path(),
+        None,
+        &env,
+        405,
+        None,
+        own_exe,
+        5_000_000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    )
+    .with_free_disk_bytes(Ok(10 * 1024 * 1024 * 1024));
+    let first_out = takeover::run(&first).unwrap();
+    assert_eq!(first_out.state, TakeoverState::Refused);
+    assert!(
+        dir.path()
+            .join(TAKEOVER_RUN_DIR)
+            .join(FENCE_ROLLBACK_FILE)
+            .exists()
+    );
+
+    *reg.disk_already_current_loaded_old.lock().unwrap() = true;
+    *reg.detailed_unloaded_override.lock().unwrap() = Some(false);
+    let second = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        dir.path(),
+        None,
+        &env,
+        406,
+        None,
+        own_exe,
+        5_000_000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    )
+    .with_free_disk_bytes(Ok(10 * 1024 * 1024 * 1024))
+    .with_fault(TakeoverFault::SnapshotDamagedAfterWrite);
+    let second_out = takeover::run(&second).unwrap();
+    assert_eq!(second_out.state, TakeoverState::Refused);
+    assert_eq!(second_out.registration, RegistrationStatus::Unchanged);
+    assert_eq!(reg.rollback_calls.lock().unwrap().len(), 1);
+    assert_eq!(reg.registered_exe().unwrap().as_deref(), Some(legacy_exe));
+    assert_eq!(
+        reg.registration_content().unwrap().as_deref(),
+        Some(legacy_content.as_str())
+    );
 }

@@ -5,7 +5,9 @@ use cashpilot_desktop_activity::{
 };
 use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -261,6 +263,20 @@ async fn start_mock_docker() -> (
                                 .to_string()
                                 .into_bytes(),
                             ),
+                            ("GET", "/containers/cashpilot-activity-probe-unrelated/json") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!({
+                                    "Id": "same-name-unrelated",
+                                    "Name": "/cashpilot-activity-probe-unrelated",
+                                    "Config": { "Labels": {
+                                        "cashpilot.managed": "true",
+                                        "cashpilot.runtime": "existing-docker"
+                                    } }
+                                })
+                                .to_string()
+                                .into_bytes(),
+                            ),
                             ("GET", "/networks/net-bridge-1") => (
                                 "200 OK",
                                 "Content-Type: application/json\r\n",
@@ -449,6 +465,36 @@ async fn docker_activity_engine_runs_full_round_and_sweeps_stale_probes() {
 }
 
 #[tokio::test]
+async fn d09_finding8_large_probe_stream_is_bounded_and_cleanup_reconnects() {
+    let (docker, state, handle) = start_mock_docker().await;
+    state.lock().unwrap().probe_stdout = docker_mux_frame(1, &vec![b'x'; (1 << 20) + 4096]);
+    let engine = DockerActivityEngine::new(docker);
+    let spec = ProbeSpec {
+        name: "cashpilot-activity-probe-large-stream".to_owned(),
+        owner_id: "earner-aaa111222333".to_owned(),
+        kind: "netns".to_owned(),
+        worker: "desktop-test".to_owned(),
+        context: Default::default(),
+    };
+    let (out, leftover, error) = engine.run_probe(&spec, CancellationToken::new()).await;
+    assert!(!leftover, "bounded early stop must reconnect and clean up");
+    assert!(
+        error.is_none(),
+        "partial bounded stdout should remain decodable"
+    );
+    assert!(out.len() <= 1 << 20);
+    assert!(
+        state
+            .lock()
+            .unwrap()
+            .removed_ids
+            .iter()
+            .any(|id| id == "probe-cid-1")
+    );
+    handle.abort();
+}
+
+#[tokio::test]
 async fn d09_finding7_delayed_post_cancel_visibility_still_cleans_owned_probe() {
     use tokio::sync::Notify;
 
@@ -626,23 +672,131 @@ async fn d09_finding7_same_name_unrelated_container_is_never_deleted() {
         context: Default::default(),
     };
     let cancel = CancellationToken::new();
-    cancel.cancel();
 
-    let (_out, leftover, _) = engine.run_probe(&spec, cancel).await;
+    let (_out, leftover, err) = engine.run_probe(&spec, cancel).await;
     assert!(!leftover);
-    assert!(state.lock().unwrap().removed_ids.is_empty());
+    assert!(
+        err.is_none(),
+        "probe should run after unrelated same-name inspect"
+    );
+    assert!(
+        !state
+            .lock()
+            .unwrap()
+            .removed_ids
+            .iter()
+            .any(|id| id == "same-name-unrelated")
+    );
     handle.abort();
 }
 
 #[tokio::test]
 async fn d09_finding7_different_daemon_reconnect_is_refused() {
-    let (docker_a, _state_a, handle_a) = start_mock_docker().await;
-    let (docker_b, _state_b, handle_b) = start_mock_docker().await;
-    let session_a = docker_a.open_engine_session().await.unwrap();
-    let session_b = docker_b.open_engine_session().await.unwrap();
-    assert!(!session_b.engine_ref().same_as(session_a.engine_ref()));
-    session_a.close().await;
-    session_b.close().await;
-    handle_a.abort();
-    handle_b.abort();
+    use tokio::sync::Notify;
+
+    let create_received = Arc::new(Notify::new());
+    let create_received_srv = Arc::clone(&create_received);
+    let connection_count = Arc::new(AtomicUsize::new(0));
+    let connection_count_srv = Arc::clone(&connection_count);
+    let deletes = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
+    let deletes_srv = Arc::clone(&deletes);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let daemon = connection_count_srv.fetch_add(1, Ordering::SeqCst) + 1;
+            let notified = Arc::clone(&create_received_srv);
+            let deleted = Arc::clone(&deletes_srv);
+            tokio::spawn(async move {
+                while let Some((method, target, _body)) = read_full_http_request(&mut stream).await
+                {
+                    let (path_only, _) = target.split_once('?').unwrap_or((&target, ""));
+                    let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+                    let (status, extra, body): (&str, &str, Vec<u8>) =
+                        match (method.as_str(), stripped) {
+                            ("GET", "/_ping") => {
+                                ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec())
+                            }
+                            ("GET", "/info") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                format!(r#"{{"ID":"MOCK-ACT-DAEMON-{daemon}"}}"#).into_bytes(),
+                            ),
+                            ("POST", "/containers/create") => {
+                                notified.notify_one();
+                                tokio::time::sleep(Duration::from_secs(5)).await;
+                                (
+                                    "201 Created",
+                                    "Content-Type: application/json\r\n",
+                                    br#"{"Id":"probe-cid-late"}"#.to_vec(),
+                                )
+                            }
+                            ("DELETE", p) if p.starts_with("/containers/") => {
+                                deleted.lock().unwrap().push((
+                                    daemon,
+                                    p.trim_start_matches("/containers/").to_owned(),
+                                ));
+                                ("204 No Content", "", Vec::new())
+                            }
+                            _ => ("404 Not Found", "", Vec::new()),
+                        };
+                    let header = format!(
+                        "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                        body.len()
+                    );
+                    if stream.write_all(header.as_bytes()).await.is_err()
+                        || stream.write_all(&body).await.is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    let endpoint = ResolvedEndpoint {
+        target: EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        },
+        context: "different-daemon".to_owned(),
+        api_version: "1.45".to_owned(),
+        named: true,
+        given: format!("tcp://127.0.0.1:{}", addr.port()),
+    };
+    let engine = DockerActivityEngine::new(Arc::new(DockerEngine::with_endpoint(
+        endpoint,
+        ResolveEnv::default(),
+    )));
+    let spec = ProbeSpec {
+        name: "cashpilot-activity-probe-daemon-change".to_owned(),
+        owner_id: "earner-aaa111222333".to_owned(),
+        kind: "netns".to_owned(),
+        worker: "desktop-test".to_owned(),
+        context: Default::default(),
+    };
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        create_received.notified().await;
+        trigger.cancel();
+    });
+    let (_out, leftover, error) = engine.run_probe(&spec, cancel).await;
+    assert!(
+        leftover,
+        "a daemon identity change must leave cleanup unproven"
+    );
+    assert_eq!(error.unwrap().reason, "run_error");
+    assert!(
+        deletes
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(daemon, _)| *daemon != 2)
+    );
+    handle.abort();
 }

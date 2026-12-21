@@ -1,18 +1,26 @@
 //! Live Docker & Catalog adapter integration tests for `desktop-health` (D10, Findings 4 & 8).
 
+use bytes::Bytes;
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::SlugLocker;
 use cashpilot_desktop_health::{
     CatalogServiceLookup, CopyRestarter, CopyWindowReader, DockerHealthAdapter, LogReader,
-    RestartPolicy, Restarter, RunLogReader, ServiceLookup, WindowReader,
+    MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunLogReader, ServiceLookup, WindowReader,
 };
-use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
+use cashpilot_docker_engine::{
+    DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint, TlsPaths,
+};
+use http_body_util::Full;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
 use regex::Regex;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Default)]
@@ -299,6 +307,32 @@ async fn docker_health_adapter_covers_all_six_traits_and_catalog_lookup() {
     );
     assert!(state.lock().unwrap().last_logs_query.contains("until="));
 
+    state.lock().unwrap().log_payload =
+        docker_mux_frame(1, &vec![b'x'; MAX_LAST_RUN_LOG_BYTES + 4096]);
+    let capped = adapter
+        .last_run_logs("proxybase", 20, cancel.clone())
+        .await
+        .unwrap();
+    // The bounded raw buffer may retain the eight-byte Docker framing header when
+    // the cap cuts through a frame. The payload itself is still capped at 8 MiB.
+    assert!(capped.len() <= MAX_LAST_RUN_LOG_BYTES + 8);
+
+    let large_lines = (0..200_000)
+        .map(|i| format!("2026-12-20T18:00:00Z match-{i}\n"))
+        .collect::<String>();
+    state.lock().unwrap().log_payload = docker_mux_frame(1, large_lines.as_bytes());
+    let large_matched = adapter
+        .logs_matching(
+            "proxybase",
+            Duration::from_secs(3600),
+            &Regex::new("match-").unwrap(),
+            3,
+            cancel.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(large_matched.lines().count(), 3);
+
     // Restore small logs for windowed filter check
     state.lock().unwrap().log_payload = docker_mux_frame(
         1,
@@ -359,6 +393,137 @@ async fn docker_health_adapter_covers_all_six_traits_and_catalog_lookup() {
     );
 
     handle.abort();
+}
+
+#[tokio::test]
+async fn d10_finding8_ssh_logs_are_refused_before_dial() {
+    let endpoint = ResolvedEndpoint {
+        target: EndpointTarget::Ssh {
+            user: None,
+            host: "example.invalid".to_owned(),
+            port: None,
+            raw: "ssh://example.invalid".to_owned(),
+        },
+        context: "ssh-test".to_owned(),
+        api_version: "1.45".to_owned(),
+        named: true,
+        given: "ssh://example.invalid".to_owned(),
+    };
+    let engine = Arc::new(DockerEngine::with_endpoint(endpoint, ResolveEnv::default()));
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    let error = adapter
+        .logs_matching(
+            "proxybase",
+            Duration::from_secs(3600),
+            &Regex::new("match").unwrap(),
+            2,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("SSH"));
+}
+
+#[tokio::test]
+async fn d10_finding8_tls_logs_matching_streams() {
+    let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let cert_pem = cert.cert.pem();
+    let key_pem = cert.key_pair.serialize_pem();
+    let tmp = tempfile::tempdir().unwrap();
+    let ca_path = tmp.path().join("ca.pem");
+    std::fs::write(&ca_path, &cert_pem).unwrap();
+    let mut cert_reader = std::io::Cursor::new(cert_pem.as_bytes());
+    let server_certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let mut key_reader = std::io::Cursor::new(key_pem.as_bytes());
+    let server_key: PrivateKeyDer<'static> = rustls_pemfile::private_key(&mut key_reader)
+        .unwrap()
+        .unwrap();
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server_cfg = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(server_certs, server_key)
+        .unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(server_cfg));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let tls_stream = acceptor.accept(stream).await.unwrap();
+        let io = TokioIo::new(tls_stream);
+        hyper::server::conn::http1::Builder::new()
+            .serve_connection(
+                io,
+                service_fn(|req| async move {
+                    let path = req.uri().path();
+                    let (status, body) = if path == "/_ping" {
+                        (http::StatusCode::OK, Bytes::from_static(b"OK"))
+                    } else if path.ends_with("/info") {
+                        (
+                            http::StatusCode::OK,
+                            Bytes::from_static(br#"{"ID":"TLS-HEALTH"}"#),
+                        )
+                    } else if path.ends_with("/json") {
+                        (
+                            http::StatusCode::OK,
+                            Bytes::from_static(
+                                br#"{"Id":"earner-cid-1","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker"}},"State":{"Status":"running","StartedAt":"2026-12-20T18:00:00Z","FinishedAt":"2026-12-20T17:59:55Z"}}"#,
+                            ),
+                        )
+                    } else if path.ends_with("/logs") {
+                        (
+                            http::StatusCode::OK,
+                            Bytes::from(docker_mux_frame(1, b"2026-12-20T18:00:00Z tls-match\n")),
+                        )
+                    } else {
+                        (http::StatusCode::NOT_FOUND, Bytes::new())
+                    };
+                    Ok::<_, hyper::Error>(
+                        hyper::Response::builder()
+                            .status(status)
+                            .body(Full::new(body))
+                            .unwrap(),
+                    )
+                }),
+            )
+            .await
+            .unwrap();
+    });
+    let endpoint = ResolvedEndpoint {
+        target: EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: Some(TlsPaths {
+                ca: Some(ca_path),
+                cert: None,
+                key: None,
+                skip_verify: false,
+            }),
+        },
+        context: "tls-health".to_owned(),
+        api_version: "1.45".to_owned(),
+        named: true,
+        given: format!("tcp://127.0.0.1:{}", addr.port()),
+    };
+    let engine = Arc::new(DockerEngine::with_endpoint(endpoint, ResolveEnv::default()));
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    let output = adapter
+        .logs_matching(
+            "proxybase",
+            Duration::from_secs(3600),
+            &Regex::new("tls-match").unwrap(),
+            1,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(output.contains("tls-match"));
+    server.abort();
 }
 
 #[tokio::test]

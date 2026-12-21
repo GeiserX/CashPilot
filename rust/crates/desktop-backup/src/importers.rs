@@ -1679,6 +1679,9 @@ pub trait ImportHost {
         slug: &str,
         values: &BTreeMap<String, String>,
     ) -> Result<(), String>;
+    /// Save while `AppContext::with_explicit_credential_saves_lock` is held.
+    /// Implementations must use an unlocked store write helper and must not
+    /// reacquire the explicit-save mutex.
     fn save_credentials(&self, slug: &str, values: &BTreeMap<String, String>)
     -> Result<(), String>;
     fn clear_removed_mark(&self, slug: &str);
@@ -1751,35 +1754,38 @@ pub fn apply_import(
         values: BTreeMap<String, String>,
         kept: Vec<String>,
     }
+    struct LockedOutcome {
+        result: ImportResult,
+        clear_removed: Vec<String>,
+        error: Option<String>,
+    }
 
-    // Read and validate under the shared counter lock. The lock is released before
-    // `save_credentials`, because a concrete host writer may acquire the same lock.
-    let mut todo: Vec<Pending> = Vec::new();
-    let mut seen: HashSet<&str> = HashSet::new();
+    // Keep one explicit-save lock across validation and every credential write. This
+    // closes the read/write race and lets the save counter advance only after success.
+    let outcome = app
+        .with_explicit_credential_saves_lock(|saves| {
+            let mut todo: Vec<Pending> = Vec::new();
+            let mut seen: HashSet<&str> = HashSet::new();
 
-    for slug in &req.slugs {
-        if !seen.insert(slug.as_str()) {
-            continue;
-        }
-        let Some(&row) = by_slug.get(slug.as_str()) else {
-            let short: String = slug.chars().take(60).collect();
-            return Err((
-                ImportResult::default(),
-                i18n::t(&locale, "go.app.import.notInFiles", &[("slug", &short)]),
-            ));
-        };
-        if row.state != ROW_READY {
-            return Err((
-                ImportResult::default(),
-                i18n::t(
-                    &locale,
-                    "go.app.import.notReady",
-                    &[("name", &row.name), ("reason", &row.reason)],
-                ),
-            ));
-        }
-        let pending = app
-            .with_explicit_credential_saves_lock(|_saves| {
+            for slug in &req.slugs {
+                if !seen.insert(slug.as_str()) {
+                    continue;
+                }
+                let Some(&row) = by_slug.get(slug.as_str()) else {
+                    let short: String = slug.chars().take(60).collect();
+                    return Err(i18n::t(
+                        &locale,
+                        "go.app.import.notInFiles",
+                        &[("slug", &short)],
+                    ));
+                };
+                if row.state != ROW_READY {
+                    return Err(i18n::t(
+                        &locale,
+                        "go.app.import.notReady",
+                        &[("name", &row.name), ("reason", &row.reason)],
+                    ));
+                }
                 let stored = app.credentials(slug).map_err(|e| {
                     let prefix =
                         i18n::t(&locale, "go.app.import.readFailed", &[("name", &row.name)]);
@@ -1812,60 +1818,68 @@ pub fn apply_import(
                 }
                 host.validate_credentials(slug, &merged)
                     .map_err(|err| format!("{}: {err}", row.name))?;
-                Ok(Pending {
+                todo.push(Pending {
                     slug: slug.clone(),
                     expected_stored,
                     values: merged,
                     kept,
-                })
-            })
-            .map_err(|e| (ImportResult::default(), e))?;
-        todo.push(pending);
-    }
-
-    let mut result = ImportResult::default();
-    for p in todo {
-        // Re-read and reserve an explicit-save sequence number atomically. Reserving
-        // before the host write makes a deploy that started earlier skip its stale form,
-        // while releasing the lock avoids deadlock when the host writer uses the same lock.
-        app.with_explicit_credential_saves_lock(|saves| {
-            let current = app.credentials(&p.slug)?;
-            if current != p.expected_stored {
-                return Err(format!(
-                    "credentials for {} changed concurrently during import; refusing to overwrite",
-                    p.slug
-                ));
+                });
             }
-            *saves.entry(p.slug.clone()).or_insert(0) += 1;
-            Ok(())
-        })
-        .map_err(|e| (result.clone(), e))?;
 
-        if let Err(err) = host.save_credentials(&p.slug, &p.values) {
-            let done = if result.saved.is_empty() {
-                i18n::t(&locale, "go.app.import.nothingSaved", &[])
-            } else {
-                let slugs_str = result.saved.join(", ");
-                i18n::t(
-                    &locale,
-                    "go.app.import.alreadySaved",
-                    &[("slugs", &slugs_str)],
-                )
-            };
-            let msg = i18n::t(
-                &locale,
-                "go.app.import.saveFailed",
-                &[("slug", &p.slug), ("done", &done)],
-            );
-            return Err((result, format!("{msg}: {err}")));
-        }
-        host.clear_removed_mark(&p.slug);
-        result.saved.push(p.slug.clone());
-        if !p.kept.is_empty() {
-            result.kept.insert(p.slug, p.kept);
-        }
+            let mut result = ImportResult::default();
+            let mut clear_removed = Vec::new();
+            for p in todo {
+                let current = app.credentials(&p.slug)?;
+                if current != p.expected_stored {
+                    return Err(format!(
+                        "credentials for {} changed concurrently during import; refusing to overwrite",
+                        p.slug
+                    ));
+                }
+                if let Err(err) = host.save_credentials(&p.slug, &p.values) {
+                    let done = if result.saved.is_empty() {
+                        i18n::t(&locale, "go.app.import.nothingSaved", &[])
+                    } else {
+                        let slugs_str = result.saved.join(", ");
+                        i18n::t(
+                            &locale,
+                            "go.app.import.alreadySaved",
+                            &[("slugs", &slugs_str)],
+                        )
+                    };
+                    let msg = i18n::t(
+                        &locale,
+                        "go.app.import.saveFailed",
+                        &[("slug", &p.slug), ("done", &done)],
+                    );
+                    return Ok(LockedOutcome {
+                        result,
+                        clear_removed,
+                        error: Some(format!("{msg}: {err}")),
+                    });
+                }
+                *saves.entry(p.slug.clone()).or_insert(0) += 1;
+                clear_removed.push(p.slug.clone());
+                result.saved.push(p.slug.clone());
+                if !p.kept.is_empty() {
+                    result.kept.insert(p.slug, p.kept);
+                }
+            }
+            Ok(LockedOutcome {
+                result,
+                clear_removed,
+                error: None,
+            })
+        })
+        .map_err(|e| (ImportResult::default(), e))?;
+
+    for slug in &outcome.clear_removed {
+        host.clear_removed_mark(slug);
     }
-    Ok(result)
+    if let Some(error) = outcome.error {
+        return Err((outcome.result, error));
+    }
+    Ok(outcome.result)
 }
 
 #[cfg(test)]

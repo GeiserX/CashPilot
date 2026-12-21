@@ -5186,6 +5186,46 @@ pub fn parse_launchctl_print_job(out: &str) -> Result<LoadedJobBinding, String> 
     Ok(binding)
 }
 
+/// Verify that a loaded supervisor job still points at the registration on disk.
+pub fn verify_loaded_executable_matches_registration(
+    actual: &str,
+    expected: &str,
+) -> Result<(), String> {
+    if std::path::Path::new(actual).eq(std::path::Path::new(expected)) {
+        Ok(())
+    } else {
+        Err(format!(
+            "loaded launchd executable {actual} differs from disk registration {expected}"
+        ))
+    }
+}
+
+#[cfg(test)]
+mod loaded_executable_tests {
+    use super::verify_loaded_executable_matches_registration;
+
+    #[test]
+    fn matching_loaded_executable_is_accepted() {
+        assert!(
+            verify_loaded_executable_matches_registration(
+                "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop",
+                "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop",
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn mismatched_loaded_executable_is_refused() {
+        let error = verify_loaded_executable_matches_registration(
+            "/Applications/Other.app/Contents/MacOS/cashpilot-desktop",
+            "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop",
+        )
+        .unwrap_err();
+        assert!(error.contains("differs from disk registration"));
+    }
+}
+
 /// The data folder the loaded launchd job serves, from its own `launchctl print`
 /// output, the user domain's variables (`launchctl getenv`) and the account home.
 pub fn loaded_job_folder(
@@ -6395,12 +6435,8 @@ impl HelperRegistrar for OsHelperRegistrar {
                                 "cannot reconstruct loaded launchd executable before fencing"
                                     .to_owned()
                             })?;
-                        if let Some(expected) = prior_exe.as_deref()
-                            && !std::path::Path::new(&actual).eq(std::path::Path::new(expected))
-                        {
-                            return Err(format!(
-                                "loaded launchd executable {actual} differs from disk registration {expected}"
-                            ));
+                        if let Some(expected) = prior_exe.as_deref() {
+                            verify_loaded_executable_matches_registration(&actual, expected)?;
                         }
                     }
                     (loaded.is_some(), loaded.unwrap_or(false))

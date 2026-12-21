@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Barrier, mpsc};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 struct FakeApp {
@@ -773,9 +773,8 @@ fn b09_finding5_refuses_concurrent_credential_update_during_apply() {
     );
 }
 
-#[test]
-fn b09_finding5_desktop_app_credential_lock_serializes_writes() {
-    let app = Arc::new(DesktopApp::new(
+fn real_desktop_app() -> Arc<DesktopApp> {
+    Arc::new(DesktopApp::new(
         Engines {
             runtime: Arc::new(UnavailableContainerRuntime),
             lan_fence: Arc::new(UnavailableLanFence),
@@ -788,26 +787,184 @@ fn b09_finding5_desktop_app_credential_lock_serializes_writes() {
             upstream: Arc::new(NoopUpstreamProvider),
         },
         Arc::new(NoopEventSink),
-    ));
-    let entered = Arc::new(Barrier::new(2));
-    let (tx, rx) = mpsc::channel();
-    let held = app.lock_explicit_credential_saves().unwrap();
-    let entered_for_thread = Arc::clone(&entered);
-    let app_for_thread = Arc::clone(&app);
-    std::thread::spawn(move || {
-        entered_for_thread.wait();
-        let result = AppContext::with_explicit_credential_saves_lock(&*app_for_thread, |saves| {
-            *saves.entry("honeygain".to_owned()).or_insert(0) += 1;
-            Ok(())
+    ))
+}
+
+struct DesktopLockApp {
+    app: Arc<DesktopApp>,
+    creds: std::sync::Mutex<BTreeMap<String, BTreeMap<String, String>>>,
+}
+
+impl AppContext for DesktopLockApp {
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn locale(&self) -> String {
+        "en".to_owned()
+    }
+    fn now(&self) -> i64 {
+        1_760_000_000
+    }
+    fn hostname(&self) -> String {
+        "test-host".to_owned()
+    }
+    fn with_conn<T>(&self, _f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
+        Err("unused".to_owned())
+    }
+    fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+        Ok(self
+            .creds
+            .lock()
+            .map_err(|_| "test credentials lock poisoned".to_owned())?
+            .get(slug)
+            .cloned()
+            .unwrap_or_default())
+    }
+    fn emit_error(&self, _scope: &str, _err: &str) {}
+    fn with_explicit_credential_saves_lock<R>(
+        &self,
+        f: impl FnOnce(&mut BTreeMap<String, u64>) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut guard = self.app.lock_explicit_credential_saves()?;
+        f(&mut guard)
+    }
+}
+
+struct BoundaryHost {
+    services: BTreeMap<String, ImportCatalogService>,
+    app: Arc<DesktopApp>,
+    saved: std::sync::Mutex<BTreeMap<String, BTreeMap<String, String>>>,
+    acquired_after_save: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
+    fail_save: bool,
+}
+
+impl BoundaryHost {
+    fn new(app: Arc<DesktopApp>, fail_save: bool) -> Self {
+        Self {
+            services: FakeImportHost::sample().services,
+            app,
+            saved: std::sync::Mutex::new(BTreeMap::new()),
+            acquired_after_save: std::sync::Mutex::new(None),
+            fail_save,
+        }
+    }
+
+    fn wait_for_post_save_lock(&self) {
+        let receiver = self.acquired_after_save.lock().unwrap().take().unwrap();
+        receiver
+            .recv_timeout(Duration::from_secs(1))
+            .expect("lock waiter must acquire after apply_import releases the write lock");
+    }
+}
+
+impl ImportHost for BoundaryHost {
+    fn get_service(&self, slug: &str) -> Option<ImportCatalogService> {
+        self.services.get(slug).cloned()
+    }
+    fn is_deployed(&self, slug: &str) -> bool {
+        slug == "honeygain"
+    }
+    fn validate_credentials(
+        &self,
+        _slug: &str,
+        _values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    fn save_credentials(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        let (tx, rx) = mpsc::channel();
+        let app = Arc::clone(&self.app);
+        std::thread::spawn(move || {
+            let _guard = app.lock_explicit_credential_saves().unwrap();
+            tx.send(()).unwrap();
         });
-        tx.send(result).unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "credential lock must remain held across host.save_credentials"
+        );
+        *self.acquired_after_save.lock().unwrap() = Some(rx);
+        if self.fail_save {
+            return Err("disk full".to_owned());
+        }
+        self.saved
+            .lock()
+            .unwrap()
+            .insert(slug.to_owned(), values.clone());
+        Ok(())
+    }
+    fn clear_removed_mark(&self, _slug: &str) {}
+}
+
+#[test]
+fn b09_finding5_apply_import_holds_real_lock_at_write_boundary() {
+    let desktop = real_desktop_app();
+    let app = Arc::new(DesktopLockApp {
+        app: Arc::clone(&desktop),
+        creds: std::sync::Mutex::new(BTreeMap::new()),
     });
-    entered.wait();
+    let host = Arc::new(BoundaryHost::new(Arc::clone(&desktop), false));
+    let request = || ImportApplyRequest {
+        source: "auto".to_owned(),
+        files: vec![ImportFile {
+            name: "user-config.json".to_owned(),
+            content: serde_json::json!({
+                "apps": { "honeygain": {
+                    "enabled": true,
+                    "email": "alice@example.invalid",
+                    "password": "alpha-phrase-value"
+                }}
+            })
+            .to_string(),
+        }],
+        slugs: vec!["honeygain".to_owned()],
+        extra: BTreeMap::new(),
+    };
+
+    let held = desktop.lock_explicit_credential_saves().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let app_for_thread = Arc::clone(&app);
+    let host_for_thread = Arc::clone(&host);
+    std::thread::spawn(move || {
+        tx.send(apply_import(
+            &*app_for_thread,
+            &*host_for_thread,
+            &request(),
+        ))
+        .unwrap();
+    });
     assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
     drop(held);
-    assert!(rx.recv_timeout(Duration::from_secs(1)).unwrap().is_ok());
-    let saves = app.lock_explicit_credential_saves().unwrap();
-    assert_eq!(saves.get("honeygain"), Some(&1));
+    let result = rx.recv_timeout(Duration::from_secs(1)).unwrap().unwrap();
+    assert_eq!(result.saved, vec!["honeygain"]);
+    host.wait_for_post_save_lock();
+    assert_eq!(
+        desktop
+            .lock_explicit_credential_saves()
+            .unwrap()
+            .get("honeygain"),
+        Some(&1)
+    );
+
+    let failing_desktop = real_desktop_app();
+    let failing_app = DesktopLockApp {
+        app: Arc::clone(&failing_desktop),
+        creds: std::sync::Mutex::new(BTreeMap::new()),
+    };
+    let failing_host = BoundaryHost::new(Arc::clone(&failing_desktop), true);
+    let (_result, error) = apply_import(&failing_app, &failing_host, &request()).unwrap_err();
+    assert!(error.contains("disk full"));
+    failing_host.wait_for_post_save_lock();
+    assert_eq!(
+        failing_desktop
+            .lock_explicit_credential_saves()
+            .unwrap()
+            .get("honeygain"),
+        None
+    );
 }
 
 #[test]

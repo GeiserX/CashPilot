@@ -1501,13 +1501,17 @@ dependencies = [
  "hyper",
  "hyper-util",
  "if-addrs",
+ "rcgen",
  "regex",
  "rusqlite",
+ "rustls",
+ "rustls-pemfile",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
 ]
 
