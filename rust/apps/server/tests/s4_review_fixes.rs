@@ -3064,6 +3064,15 @@ async fn s7a_confirmed_probe_returns_reachability_result() {
         &e.store,
         "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, client_id, expires_at) VALUES ('hash', 'box', 'announce', 'client-1', '2027-01-01 00:00:00'); INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at) VALUES ('box', 'http://127.0.0.1:1', 'client-1', 'online', 1, '2026-01-01 00:00:00');",
     );
+    let key = e.store.fernet().encrypt_value("probe-key").unwrap();
+    e.store
+        .with_connection(|conn| {
+            conn.execute(
+                "UPDATE workers SET api_key_enc = ?1 WHERE client_id = ?2",
+                rusqlite::params![key, "client-1"],
+            )
+        })
+        .unwrap();
     let r = send(
         &e.app,
         "GET",
@@ -3075,6 +3084,78 @@ async fn s7a_confirmed_probe_returns_reachability_result() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.json()["worker"]["reachable"], false);
     assert_eq!(r.json()["worker"]["url"], "http://127.0.0.1:1");
+    assert_eq!(
+        r.json()["worker"]["error"],
+        "Worker URL points to loopback/link-local/unspecified address"
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert!(r.json()["worker"].get("api_key_enc").is_none());
+    for (url, status, expected) in [
+        ("", "offline", "This device only reports"),
+        ("http://127.0.0.1:1", "offline", "Worker is offline"),
+        (
+            "https://169.254.169.254",
+            "online",
+            "Worker URL points to a cloud metadata address",
+        ),
+        (
+            "https://[::ffff:127.0.0.1]",
+            "online",
+            "Worker URL points to loopback",
+        ),
+        (
+            "http://example.org",
+            "online",
+            "This worker's address is plain",
+        ),
+        ("ftp://worker", "online", "Invalid worker URL scheme"),
+    ] {
+        exec(
+            &e.store,
+            &format!("UPDATE workers SET url='{url}', status='{status}'"),
+        );
+        let r = send(
+            &e.app,
+            "GET",
+            "/api/fleet/enrollment-tokens/1?probe=true",
+            Who::Cookie(&e.owner),
+            None,
+        )
+        .await;
+        assert!(
+            r.json()["worker"]["error"]
+                .as_str()
+                .unwrap()
+                .starts_with(expected),
+            "{}",
+            r.text
+        );
+    }
+    exec(
+        &e.store,
+        "UPDATE workers SET url='http://10.0.0.5',api_key_enc=NULL,status='online'",
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert!(
+        r.json()["worker"]["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("This server has not finished joining")
+    );
 }
 
 #[tokio::test]
@@ -3129,25 +3210,34 @@ fn s7a_forget_observes_shared_deploy_lock() {
     ));
 }
 
-#[tokio::test]
-async fn s7b_confirmed_probe_matching_client_id_is_reachable() {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::thread;
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+// Select the host's own LAN address without sending any datagram. A
+// loopback worker URL is refused by 3.x before the HTTP request.
+async fn worker_reply(body: &'static str, status: StatusCode) -> Value {
+    use std::net::UdpSocket;
+    let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.connect("192.0.2.1:9").unwrap();
+    let ip = socket.local_addr().unwrap().ip();
+    let listener = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let handle = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0_u8; 2048];
-        let _ = stream.read(&mut request);
-        let body = r#"{"client_id":"client-1"}"#;
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
-    });
+    let mock = Router::new().route(
+        "/api/status",
+        axum::routing::get(move |headers: axum::http::HeaderMap| async move {
+            if headers.get("authorization").and_then(|v| v.to_str().ok())
+                != Some("Bearer probe-key")
+                || headers.get("accept-language").and_then(|v| v.to_str().ok()) != Some("en")
+            {
+                return (StatusCode::UNAUTHORIZED, "");
+            }
+            (status, body)
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
     let e = env();
+    let key = e.store.fernet().encrypt_value("probe-key").unwrap();
     exec(
         &e.store,
         &format!(
-            "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, client_id, expires_at) VALUES ('hash', 'box', 'announce', 'client-1', '2027-01-01 00:00:00'); INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at) VALUES ('box', 'http://{addr}', 'client-1', 'online', 1, '2026-01-01 00:00:00');"
+            "INSERT INTO enrollment_tokens (token_hash,name,upgrade_mode,client_id,expires_at) VALUES ('hash','box','announce','client-1','2027-01-01 00:00:00'); INSERT INTO workers(name,url,client_id,status,key_confirmed,key_issued_at,api_key_enc) VALUES ('box','http://{addr}','client-1','online',1,'2026-01-01 00:00:00','{key}');"
         ),
     );
     let r = send(
@@ -3158,41 +3248,22 @@ async fn s7b_confirmed_probe_matching_client_id_is_reachable() {
         None,
     )
     .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.json()["worker"]["reachable"], true);
-    handle.join().unwrap();
+    server.abort();
+    assert_eq!(r.status, 200, "{}", r.text);
+    r.json()["worker"].clone()
+}
+
+#[tokio::test]
+async fn s7b_confirmed_probe_matching_client_id_is_reachable() {
+    let worker = worker_reply(r#"{"client_id":"client-1"}"#, StatusCode::OK).await;
+    assert_eq!(worker["reachable"], true, "{worker}");
+    assert!(worker.get("url").is_none() && worker.get("api_key_enc").is_none());
 }
 
 #[tokio::test]
 async fn s7b_confirmed_probe_mismatched_client_id_is_unreachable() {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::thread;
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let handle = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0_u8; 2048];
-        let _ = stream.read(&mut request);
-        let body = r#"{"client_id":"another-worker"}"#;
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
-    });
-    let e = env();
-    exec(
-        &e.store,
-        &format!(
-            "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, client_id, expires_at) VALUES ('hash', 'box', 'announce', 'client-1', '2027-01-01 00:00:00'); INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at) VALUES ('box', 'http://{addr}', 'client-1', 'online', 1, '2026-01-01 00:00:00');"
-        ),
-    );
-    let r = send(
-        &e.app,
-        "GET",
-        "/api/fleet/enrollment-tokens/1?probe=true",
-        Who::Cookie(&e.owner),
-        None,
-    )
-    .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.json()["worker"]["reachable"], false);
-    handle.join().unwrap();
+    for body in [r#"{"client_id":"another-worker"}"#, "not json"] {
+        let worker = worker_reply(body, StatusCode::OK).await;
+        assert_eq!(worker["reachable"], false);
+    }
 }

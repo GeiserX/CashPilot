@@ -9,6 +9,7 @@
 //! - `DELETE /api/fleet/enrollment-tokens/{token_id}` (`app/main.py:17755`)
 //! - `GET /api/audit` (`app/main.py:17769`)
 //! - `DELETE /api/deployments/{slug}` (`app/main.py:8425`)
+mod probe;
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -425,7 +426,7 @@ async fn get_enrollment_token(
             .optional()? else { return Ok(None) };
         let worker = if let Some(cid) = row.client_id.as_deref() {
             conn.query_row(
-                "SELECT id, name, COALESCE(status, 'offline'), key_issued_at, COALESCE(key_confirmed, 0), url \
+                "SELECT id, name, COALESCE(status, 'offline'), key_issued_at, COALESCE(key_confirmed, 0), COALESCE(url,''), api_key_enc, system_info \
                  FROM workers WHERE client_id = ?1",
                 rusqlite::params![cid],
                 |r| {
@@ -435,13 +436,13 @@ async fn get_enrollment_token(
                     let issued_at: Option<String> = r.get(3)?;
                     let confirmed: bool = r.get::<_, i64>(4)? != 0;
                     let url: String = r.get(5)?;
-                    Ok(json!({
+                    let target = probe::ProbeTarget { url, encrypted_key:r.get(6)?, info:r.get(7)? };
+                    Ok((json!({
                         "id": id,
                         "name": name,
                         "status": status,
-                        "url": url,
                         "enrollment": enrollment_state(issued_at.as_deref(), confirmed, now),
-                    }))
+                    }),target))
                 },
             )
             .optional()?
@@ -451,7 +452,7 @@ async fn get_enrollment_token(
     let Ok(loaded) = loaded else {
         return internal_server_error();
     };
-    let Some((row, worker)) = loaded else {
+    let Some((row, loaded_worker)) = loaded else {
         return t_detail(
             &headers,
             StatusCode::NOT_FOUND,
@@ -461,39 +462,25 @@ async fn get_enrollment_token(
     };
     let mut view = token_view(&row, now);
     if let Some(obj) = view.as_object_mut() {
-        let mut worker = worker.unwrap_or(Value::Null);
-        if probe && worker["enrollment"] == "confirmed" {
-            let url = worker["url"]
-                .as_str()
-                .unwrap_or_default()
-                .trim_end_matches('/')
-                .to_owned();
-            let endpoint = format!("{url}/api/status");
-            let client = state
-                .worker_client
-                .clone()
-                .with_timeout(Duration::from_secs(5));
-            let result = client.get(&endpoint, &[], None, false).await;
-            let reachable = result.as_ref().is_ok_and(|answer| {
-                answer.status == 200
-                    && answer.json().get("client_id").and_then(Value::as_str)
-                        == row.client_id.as_deref()
-            });
-            if let Some(worker_obj) = worker.as_object_mut() {
-                worker_obj.insert("reachable".to_owned(), json!(reachable));
-                if !reachable {
-                    worker_obj.insert("url".to_owned(), json!(url));
-                    let error = match result {
-                        Ok(answer) => worker_failure_text(answer.status),
-                        Err(_) => tr(&headers, "api.worker_communication_failed", &json!({})),
-                    };
-                    worker_obj.insert("error".to_owned(), json!(error));
-                } else {
-                    worker_obj.remove("url");
+        let mut worker = Value::Null;
+        if let Some((mut view, target)) = loaded_worker {
+            if probe && view["enrollment"] == "confirmed" {
+                let result = target
+                    .probe(
+                        view["status"] == "online",
+                        row.client_id.as_deref().unwrap_or_default(),
+                        &state.store,
+                        &state.worker_client,
+                        &headers,
+                    )
+                    .await;
+                view["reachable"] = json!(result.is_ok());
+                if let Err(error) = result {
+                    view["url"] = json!(target.url);
+                    view["error"] = json!(error);
                 }
             }
-        } else if let Some(worker_obj) = worker.as_object_mut() {
-            worker_obj.remove("url");
+            worker = view;
         }
         obj.insert("worker".to_owned(), worker);
     }
