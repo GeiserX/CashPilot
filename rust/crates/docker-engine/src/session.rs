@@ -115,6 +115,9 @@ pub struct EngineSession {
     conn: PinnedConnection,
     engine_ref: EngineRef,
     session_id: String,
+    /// Where and how the session was opened, kept for `redial`.
+    target: EndpointTarget,
+    env: ResolveEnv,
 }
 
 impl fmt::Debug for EngineSession {
@@ -245,6 +248,8 @@ impl EngineSession {
                 socket_id,
             },
             session_id,
+            target: target.clone(),
+            env: env.clone(),
         })
     }
 
@@ -301,6 +306,23 @@ impl EngineSession {
         self.conn
             .request(method, &path, body, content_type, &[], timeout)
             .await
+    }
+
+    /// Go on over a new connection to the same engine, checked as `open_pinned` checks
+    /// it. A request cut off mid-flight leaves a pinned connection closed or busy; Go's
+    /// deploy talks through a pooled client (runtime.go:323 `dockerClient()`), so its
+    /// next request rides a new connection, and this is the pinned equivalent. An engine
+    /// that cannot be checked (no daemon ID, no socket identity) is not redialled.
+    pub async fn redial(&self) -> Result<(), SessionError> {
+        let fresh = Self::open_pinned(
+            &self.target,
+            &self.engine_ref.api_version,
+            &self.engine_ref,
+            &self.env,
+        )
+        .await?;
+        self.conn.replace_with(fresh.conn).await;
+        Ok(())
     }
 
     pub async fn close(&self) {

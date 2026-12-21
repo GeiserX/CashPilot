@@ -224,6 +224,18 @@ impl PinnedConnection {
         })
     }
 
+    /// Carry on over `fresh` in place of this connection, which is closed. The caller
+    /// checks that `fresh` reaches the same engine (`EngineSession::redial`).
+    pub(crate) async fn replace_with(&self, fresh: PinnedConnection) {
+        let mut sender = self.sender.lock().await;
+        let mut driver = self.driver_task.lock().await;
+        if let Some(old) = driver.take() {
+            old.abort();
+        }
+        *sender = fresh.sender.into_inner();
+        *driver = fresh.driver_task.into_inner();
+    }
+
     /// Close this pinned connection so all subsequent requests fail with `ConnectionLost`.
     pub async fn close(&self) {
         let mut sender = self.sender.lock().await;
