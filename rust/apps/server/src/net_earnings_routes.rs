@@ -562,7 +562,7 @@ async fn get_income_csv(
 
 /// 3.x `_obligation_zone`: an IANA zone, or none when unset, UTC or unknown.
 /// Python's ZoneInfo keys are case-sensitive, so the name must match exactly.
-fn obligation_zone(name: Option<&str>) -> Option<jiff::tz::TimeZone> {
+pub(crate) fn obligation_zone(name: Option<&str>) -> Option<jiff::tz::TimeZone> {
     let name = name.filter(|n| !n.is_empty())?;
     let stripped = name.trim_matches(crate::pycompat::py_space);
     if stripped.to_uppercase() == "UTC" {

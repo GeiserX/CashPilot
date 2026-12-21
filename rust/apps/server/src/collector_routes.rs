@@ -28,6 +28,7 @@ use crate::{
     deployed::messages_for,
     eligibility::{Eligibility, compute_eligibility, py_truthy},
     live_routes::{catalog_overlay_for, load_catalog, resolve_locale},
+    net_earnings_routes::obligation_zone,
 };
 
 const TAX_REMINDER_KEY: &str = "tax_export_reminder_done";
@@ -104,14 +105,11 @@ fn obligations_local(
         })
         .flatten();
 
-    let resolved_name = [owner_tz, std::env::var("TZ").ok()]
-        .into_iter()
-        .flatten()
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("UTC"))
-        .find_map(|name| jiff::tz::TimeZone::get(&name).ok().map(|tz| (name, tz)));
+    let zone = obligation_zone(owner_tz.as_deref())
+        .or_else(|| obligation_zone(std::env::var("TZ").ok().as_deref()));
 
-    if let Some((zone_name, tz)) = resolved_name
+    if let Some(tz) = zone
+        && let Some(zone_name) = tz.iana_name().map(str::to_owned)
         && let Ok(ts) = jiff::Timestamp::from_second(now.timestamp())
     {
         let zoned = ts.to_zoned_datetime(tz);
