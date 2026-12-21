@@ -4,8 +4,8 @@
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_earnings::{Exchange, ManualClock, RateSource};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 const COINGECKO_BODY: &str = r#"{"mysterium":{"usd":0.25}}"#;
 const FRANKFURTER_BODY: &str = r#"{"amount":1,"base":"USD","rates":{"EUR":0.9,"GBP":0.8}}"#;
@@ -15,8 +15,8 @@ const FRANKFURTER_BODY: &str = r#"{"amount":1,"base":"USD","rates":{"EUR":0.9,"G
 struct Toggle {
     cg_fail: AtomicBool,
     fr_fail: AtomicBool,
-    /// Frankfurter answers 200 with a JSON array instead of an object.
-    fr_array: AtomicBool,
+    /// Frankfurter answers 200 with this body instead of the good one.
+    fr_body: Mutex<Option<&'static str>>,
     down: AtomicBool,
     hits: AtomicUsize,
 }
@@ -35,8 +35,8 @@ impl RateSource for Toggle {
         } else {
             Ok(if self.fr_fail.load(Ordering::SeqCst) {
                 (500, vec![])
-            } else if self.fr_array.load(Ordering::SeqCst) {
-                (200, b"[]".to_vec())
+            } else if let Some(body) = *self.fr_body.lock().unwrap() {
+                (200, body.as_bytes().to_vec())
             } else {
                 (200, FRANKFURTER_BODY.as_bytes().to_vec())
             })
@@ -182,14 +182,27 @@ fn convertible_requires_a_positive_rate() {
 }
 
 /// Go decodes Frankfurter into a struct, so a 200 with an array is an error
-/// and the rates it held stay (`exchange.go:383-398`).
+/// and the rates it held stay (`exchange.go:383-398`). `null`, `{}` and an
+/// empty or `null` `rates` decode cleanly in Go and leave USD only; here they
+/// are refused too, so the held EUR rate and its age stay.
 #[tokio::test]
-async fn a_frankfurter_array_keeps_the_held_rates() {
-    let (ex, src, clock) = service();
-    ex.refresh().await.unwrap();
-    clock.advance_ms(31 * 60 * 1000);
-    src.fr_array.store(true, Ordering::SeqCst);
-    assert!(ex.refresh().await.is_err());
-    assert_cache_preserved(&ex);
-    assert!(ex.stale(), "a failed fiat read must not look fresh");
+async fn a_frankfurter_answer_without_rates_keeps_the_held_rates() {
+    for body in [
+        "[]",
+        "5",
+        "null",
+        "{}",
+        r#"{"rates":null}"#,
+        r#"{"rates":{}}"#,
+    ] {
+        let (ex, src, clock) = service();
+        ex.refresh().await.unwrap();
+        clock.advance_ms(31 * 60 * 1000);
+        *src.fr_body.lock().unwrap() = Some(body);
+        assert!(ex.refresh().await.is_err(), "{body} must fail the refresh");
+        assert_cache_preserved(&ex);
+        assert!(ex.stale(), "{body}: a failed fiat read must not look fresh");
+        let snap = serde_json::to_value(ex.snapshot()).unwrap();
+        assert_eq!(snap["lastUpdated"], "2026-11-02T12:00:00Z", "{body}");
+    }
 }
