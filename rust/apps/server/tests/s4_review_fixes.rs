@@ -226,7 +226,12 @@ async fn r00_read_routes_skip_one_corrupt_worker_row() {
         ("GET", "/api/image-updates", Who::Cookie(&e.owner)),
     ] {
         let reply = send(&e.app, method, path, who, None).await;
-        assert_eq!(reply.status, StatusCode::OK, "{method} {path}: {}", reply.text);
+        assert_eq!(
+            reply.status,
+            StatusCode::OK,
+            "{method} {path}: {}",
+            reply.text
+        );
     }
 }
 
@@ -1529,14 +1534,24 @@ async fn r12_deferred_guard_preserves_fastapi_body_parse_400() {
     )
     .await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-    assert_eq!(reply.text, r#"{"detail":"There was an error parsing the body"}"#);
+    assert_eq!(
+        reply.text,
+        r#"{"detail":"There was an error parsing the body"}"#
+    );
 }
 
 #[tokio::test]
 async fn r13_fleet_summary_database_failure_has_starlette_body() {
     let e = env();
     exec(&e.store, "ALTER TABLE workers RENAME TO held_workers");
-    let reply = send(&e.app, "GET", "/api/fleet/summary", Who::Bearer(READONLY_KEY), None).await;
+    let reply = send(
+        &e.app,
+        "GET",
+        "/api/fleet/summary",
+        Who::Bearer(READONLY_KEY),
+        None,
+    )
+    .await;
     assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(reply.text, "Internal Server Error");
 }

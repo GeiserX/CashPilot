@@ -496,9 +496,12 @@ async fn role_by_route_matrix_from_compat_jsonl() {
     }
     assert_eq!(tested, BODY_FIRST_S4.len());
     for route in GUARD_DEFERRED_S4 {
-        assert!(load_server_routes_from_compat().iter().any(|(m, p)| {
-            m.as_str() == route.0 && p == route.1
-        }), "missing route {route:?}");
+        assert!(
+            load_server_routes_from_compat()
+                .iter()
+                .any(|(m, p)| { m.as_str() == route.0 && p == route.1 }),
+            "missing route {route:?}"
+        );
     }
 }
 

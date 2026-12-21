@@ -602,7 +602,9 @@ pub async fn enforce_server_auth(
                     .headers()
                     .contains_key("x-cashpilot-body-parse-reject")
             {
-                response.headers_mut().remove("x-cashpilot-body-parse-reject");
+                response
+                    .headers_mut()
+                    .remove("x-cashpilot-body-parse-reject");
                 response
             } else {
                 denial

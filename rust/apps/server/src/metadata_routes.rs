@@ -398,7 +398,10 @@ async fn post_backup_confirm(
     else {
         return t(StatusCode::BAD_REQUEST, "api.worker_id_must_number");
     };
-    let Ok(workers) = state.store.with_connection(crate::placement::list_workers_read) else {
+    let Ok(workers) = state
+        .store
+        .with_connection(crate::placement::list_workers_read)
+    else {
         return crate::pycompat::internal_server_error();
     };
     let Some(worker_id) = worker_id.small.filter(|id| {

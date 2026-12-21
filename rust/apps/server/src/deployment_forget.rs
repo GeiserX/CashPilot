@@ -668,16 +668,15 @@ fn deploy_records(
     Ok(records)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cashpilot_store_server::OpenOptions;
+    use cashpilot_store_server::{OpenOptions, ServerStore as Store};
 
     #[test]
     fn transaction_rereads_inventory_before_forget() {
         let dir = tempfile::tempdir().unwrap();
-        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let (store, _) = Store::open(dir.path(), OpenOptions::default()).unwrap();
         store.with_connection(|conn| {
             conn.execute(
                 "INSERT INTO deployments (slug, container_id, status) VALUES ('honeygain', '', 'running')",
@@ -716,7 +715,10 @@ mod tests {
                 &workers,
             )
         });
-        assert!(matches!(outcome, Ok(Txn::Conflict("app.attn.no_missing_check"))));
+        assert!(matches!(
+            outcome,
+            Ok(Txn::Conflict("app.attn.no_missing_check"))
+        ));
         assert_eq!(
             store.with_connection(|conn| {
                 conn.query_row(
