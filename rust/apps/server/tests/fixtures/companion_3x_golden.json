@@ -1057,7 +1057,8 @@
           },
           "platforms": [
             "docker",
-            "linux"
+            "linux",
+            "android"
           ],
           "collector": {
             "type": "api",
@@ -1277,8 +1278,7 @@
           "platforms": [
             "docker",
             "windows",
-            "macos",
-            "android"
+            "macos"
           ],
           "collector": {
             "type": "api",
@@ -2966,7 +2966,8 @@
             "docker",
             "windows",
             "macos",
-            "linux"
+            "linux",
+            "android"
           ],
           "collector": {
             "type": "manual",
@@ -4451,7 +4452,8 @@
             "docker",
             "linux",
             "macos",
-            "windows"
+            "windows",
+            "android"
           ],
           "collector": {
             "type": "manual",
@@ -14554,7 +14556,8 @@
           },
           "platforms": [
             "docker",
-            "linux"
+            "linux",
+            "android"
           ],
           "collector": {
             "type": "api",
@@ -14774,8 +14777,7 @@
           "platforms": [
             "docker",
             "windows",
-            "macos",
-            "android"
+            "macos"
           ],
           "collector": {
             "type": "api",
@@ -16463,7 +16465,8 @@
             "docker",
             "windows",
             "macos",
-            "linux"
+            "linux",
+            "android"
           ],
           "collector": {
             "type": "manual",
@@ -17948,7 +17951,8 @@
             "docker",
             "linux",
             "macos",
-            "windows"
+            "windows",
+            "android"
           ],
           "collector": {
             "type": "manual",
@@ -28783,7 +28787,8 @@
           },
           "platforms": [
             "docker",
-            "linux"
+            "linux",
+            "android"
           ],
           "collector": {
             "type": "api",
@@ -29181,8 +29186,7 @@
           "platforms": [
             "docker",
             "windows",
-            "macos",
-            "android"
+            "macos"
           ],
           "collector": {
             "type": "api",
@@ -32209,7 +32213,8 @@
             "docker",
             "windows",
             "macos",
-            "linux"
+            "linux",
+            "android"
           ],
           "collector": {
             "type": "manual",
@@ -34142,7 +34147,8 @@
             "docker",
             "linux",
             "macos",
-            "windows"
+            "windows",
+            "android"
           ],
           "collector": {
             "type": "manual",
