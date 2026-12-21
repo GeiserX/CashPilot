@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # ऐप स्टोर { #app-stores }
 
-आप कई होम-सर्वर सिस्टम के ऐप स्टोर से CashPilot इंस्टॉल कर सकते हैं।
+आप कई होम-सर्वर सिस्टम के ऐप स्टोर से CashPilotClub इंस्टॉल कर सकते हैं।
 स्थानीय वर्कर वाले पैकेज डैशबोर्ड (`drumsergio/cashpilot`) और वर्कर
 (`drumsergio/cashpilot-worker`) इंस्टॉल करते हैं। वर्कर सेवा कंटेनरों को शुरू और बंद
 करता है। Unraid टेम्पलेट और CasaOS व Runtipi पैकेज भी
@@ -22,7 +22,7 @@ socket रखता है, वहाँ यह होस्ट पर root क�
 
 Unraid के लिए लाइसेंस चाहिए। अगर आपके पास अभी लाइसेंस नहीं है, तो आप इसे हमारे [रेफ़रल लिंक](https://unraid.net/pricing?via=b4de8c) से ख़रीद सकते हैं। रेफ़रल लिंक: CashPilotClub को लाइसेंस का 10% मिलता है, इससे आपको कोई अतिरिक्त ख़र्च नहीं होता।
 
-Apps टैब में **CashPilot** खोजें और तीन टेम्पलेट इंस्टॉल करें:
+Apps टैब में **CashPilotClub** खोजें और तीन टेम्पलेट इंस्टॉल करें:
 `cashpilot` (डैशबोर्ड), `cashpilot-socket-proxy` और `cashpilot-worker`।
 
 1. `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) इंस्टॉल करें। यह अकेला कंटेनर है जो `/var/run/docker.sock` को केवल-पढ़ने के लिए माउंट करता है। इसका कोई नेटवर्क नहीं है, और sockguard नीति व उसका डाइजेस्ट इमेज में ही शामिल हैं।
@@ -77,13 +77,13 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid पर मौजूद ट
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot TrueNAS की **community** train में है। Apps खोलें, फिर Discover Apps,
-और **CashPilot** खोजें।
+CashPilotClub TrueNAS की **community** train में है। Apps खोलें, फिर Discover Apps,
+और **CashPilotClub** खोजें।
 
 ऐप की परिभाषा
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot पर रखी जाती है और
 एक सटीक इमेज digest पिन करती है। TrueNAS के अपने bots इसे नए रिलीज़ पर ले जाते हैं, इसलिए यह
-सबसे नए CashPilot से कुछ रिलीज़ पीछे हो सकती है।
+सबसे नए CashPilotClub से कुछ रिलीज़ पीछे हो सकती है।
 
 ## समीक्षा की प्रतीक्षा में { #waiting-for-review }
 
@@ -110,7 +110,7 @@ proxy policy `main` का पालन करती है; अगर वर्
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Umbrel का CashPilot पैकेज Umbrel के ऐप गेटवे से डैशबोर्ड इंस्टॉल करता है। पहली बार खोलते समय Umbrel का दिखाया पासवर्ड CashPilot सेटअप टोकन के रूप में इस्तेमाल करें। CashPilot मालिक का अपना पासवर्ड चुनें। सेवाएँ चलाने के लिए फ़्लीट पेज से अलग Linux मशीन या वर्चुअल मशीन के वर्कर को जोड़ें।
+Umbrel का CashPilotClub पैकेज Umbrel के ऐप गेटवे से डैशबोर्ड इंस्टॉल करता है। पहली बार खोलते समय Umbrel का दिखाया पासवर्ड CashPilotClub सेटअप टोकन के रूप में इस्तेमाल करें। CashPilotClub मालिक का अपना पासवर्ड चुनें। सेवाएँ चलाने के लिए फ़्लीट पेज से अलग Linux मशीन या वर्चुअल मशीन के वर्कर को जोड़ें।
 
 ## तैयार, अभी जमा नहीं किया गया { #prepared-not-yet-submitted }
 
@@ -122,7 +122,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 **Settings**, **App stores** के अंतर्गत GeiserX ऐप स्टोर जोड़ें:
 https://github.com/GeiserX/runtipi-appstore
 
-इसका CashPilot ऐप वही socket proxy इंस्टॉल करता है। यह अपने पुराने संस्करणों के सेवा नाम
+इसका CashPilotClub ऐप वही socket proxy इंस्टॉल करता है। यह अपने पुराने संस्करणों के सेवा नाम
 और डेटा फ़ोल्डर बनाए रखता है, इसलिए अपडेट उन्हें उसी जगह बदल देता है।
 
 ## अन्य सिस्टम { #other-systems }

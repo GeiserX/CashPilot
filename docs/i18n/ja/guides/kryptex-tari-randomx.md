@@ -5,11 +5,11 @@ source_hash: 9ef2e3b24524
 
 [Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Profile に表示されるマイニングユーザー名を使います。
 
-<small>紹介リンク: CashPilot のメンテナーはこのリンクから手数料を得る場合があり、それが CashPilot を無料で維持・保守する助けになります。</small>
+<small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があり、それが CashPilotClub を無料で維持・保守する助けになります。</small>
 
 CPU で XMRig を実行して Tari RandomX をマイニングします。
 
-CashPilot のカタログで「マイニング」、「Kryptex Pool (Tari RandomX)」の順に選びます。マイニングユーザー名とワーカー名を入力してデプロイします。
+CashPilotClub のカタログで「マイニング」、「Kryptex Pool (Tari RandomX)」の順に選びます。マイニングユーザー名とワーカー名を入力してデプロイします。
 
 Kryptex Pool の統計で自分のマイニングユーザー名を検索し、受理済みのシェアを確認します。
 

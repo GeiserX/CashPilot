@@ -5,11 +5,11 @@ source_hash: 9ef2e3b24524
 
 [Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile.
 
-<small>Doorverwijzingslink: de onderhouder van CashPilot kan er een commissie mee verdienen, wat helpt om CashPilot gratis en onderhouden te houden.</small>
+<small>Doorverwijzingslink: de onderhouder van CashPilotClub kan er een commissie mee verdienen, wat helpt om CashPilotClub gratis en onderhouden te houden.</small>
 
 Start XMRig op je CPU om Tari RandomX te minen.
 
-Open in CashPilot de catalogus, kies Mining en dan Kryptex Pool (Tari RandomX). Vul de mijnbouwgebruikersnaam en workernaam in en start de miner.
+Open in CashPilotClub de catalogus, kies Mining en dan Kryptex Pool (Tari RandomX). Vul de mijnbouwgebruikersnaam en workernaam in en start de miner.
 
 Bekijk de geaccepteerde shares in de statistieken van Kryptex Pool voor je mininggebruikersnaam.
 
