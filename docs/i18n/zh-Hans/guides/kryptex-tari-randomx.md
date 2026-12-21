@@ -9,7 +9,7 @@ source_hash: 9ef2e3b24524
 
 在 CPU 上运行 XMRig 来挖掘 Tari RandomX。
 
-在 CashPilot 中打开目录，选择挖矿，然后选择 Kryptex Pool (Tari RandomX)。输入挖矿用户名和工作进程名称，然后部署。
+在 CashPilotClub 中打开目录，选择挖矿，然后选择 Kryptex Pool (Tari RandomX)。输入挖矿用户名和工作进程名称，然后部署。
 
 在 Kryptex Pool 的统计页面中查找你的挖矿用户名，查看已接受的份额。
 
