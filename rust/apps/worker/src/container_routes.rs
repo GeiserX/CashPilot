@@ -22,8 +22,8 @@ use std::{
 
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::{Path, Query, State},
+    body::{Body, Bytes},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, post},
@@ -70,9 +70,16 @@ pub fn routes() -> Router<Arc<WorkerState>> {
         )
         .route(
             "/api/containers/{slug}/backup/verify",
-            post(crate::state_backup::api_backup_verify),
+            // 3.x reads this body whole, with no limit (rust/PLAN.md section 7): a bundle of
+            // the largest export must fit, so it gets the restore cap, not axum's 2 MiB.
+            post(crate::state_backup::api_backup_verify)
+                .layer(DefaultBodyLimit::max(crate::state_backup::MAX_RESTORE_BODY)),
         )
-        .route("/api/containers/{slug}/restore", post(api_restore))
+        // `api_restore` counts the body itself, as `_read_capped` does.
+        .route(
+            "/api/containers/{slug}/restore",
+            post(api_restore).layer(DefaultBodyLimit::disable()),
+        )
 }
 
 fn parse_query_bool(
@@ -372,8 +379,16 @@ async fn api_restore(
     State(state): State<Arc<WorkerState>>,
     Path(slug): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Response {
+    // `_read_capped(request, MAX_RESTORE_BODY)`: a larger body is refused as it arrives.
+    let Ok(body) = axum::body::to_bytes(body, crate::state_backup::MAX_RESTORE_BODY).await else {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({"detail": crate::i18n::t("worker.restore_request_larger_than_any", json!({}))})),
+        )
+            .into_response();
+    };
     // `api_restore` reads the body with `json.loads` by hand: a body too deep to parse raises
     // `RecursionError`, which its `except ValueError` does not catch, so 3.x answers 500.
     let parsed = match lenient::parse_body_checked(&body) {

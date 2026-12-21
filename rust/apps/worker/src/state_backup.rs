@@ -33,6 +33,10 @@ use crate::{
 
 /// The largest export (`orchestrator.MAX_BACKUP_BYTES`).
 pub const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
+/// The largest restore request read (`worker_api.MAX_RESTORE_BODY`): a bundle of the largest
+/// export in base64, plus the deploy spec. Backup verify takes the same bundle, so it shares
+/// the cap.
+pub const MAX_RESTORE_BODY: usize = (MAX_BACKUP_BYTES + 1024 * 1024) * 4 / 3 + 256 * 1024;
 /// The most file data a restore unpacks (`state_backup.MAX_ARCHIVE_BYTES`).
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 /// The most entries a restore accepts (`state_backup.MAX_ARCHIVE_ENTRIES`).

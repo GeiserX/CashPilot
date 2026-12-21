@@ -3074,3 +3074,47 @@ async fn a_failed_listing_stays_an_outage_until_a_listing_works() {
     assert_eq!(st, StatusCode::OK);
     assert!(!outage(&h), "a listing that works ends it");
 }
+
+/// A backup of a few MiB verifies and restores through the HTTP routes: their bodies may hold a
+/// bundle of the largest export in base64 (`worker_api.MAX_RESTORE_BODY`), not axum's 2 MiB, and
+/// a restore past that cap gets 3.x's 413.
+#[tokio::test]
+async fn backup_verify_and_restore_take_a_bundle_of_the_largest_export() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let post = |path: &str, body: Vec<u8>| {
+        let req = Request::post(path)
+            .header(header::AUTHORIZATION, format!("Bearer {}", TOK.unwrap()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let app = h.app.clone();
+        async move {
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+            (status, String::from_utf8_lossy(&bytes).into_owned())
+        }
+    };
+    let bundle = "A".repeat(3 * 1024 * 1024);
+    let body = json!({"passphrase": "pw", "bundle_b64": bundle, "approval": "x"}).to_string();
+    for path in [
+        "/api/containers/honeygain/backup/verify",
+        "/api/containers/honeygain/restore",
+    ] {
+        let (st, text) = post(path, body.clone().into_bytes()).await;
+        assert_ne!(st, StatusCode::PAYLOAD_TOO_LARGE, "{path}: {text}");
+        assert!(text.starts_with("{\"detail\""), "{path}: {text}");
+    }
+    let (st, text) = post("/api/containers/honeygain/restore", body.into_bytes()).await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{text}");
+    let cap = cashpilot_worker::state_backup::MAX_RESTORE_BODY;
+    assert_eq!(cap, (64 * 1024 * 1024 + 1024 * 1024) * 4 / 3 + 256 * 1024);
+    let (st, text) = post("/api/containers/honeygain/restore", vec![b' '; cap + 1]).await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).unwrap(),
+        json!({"detail": "The restore request is larger than any backup can be"})
+    );
+    let (st, _) = post("/api/containers/honeygain/backup/verify", vec![b' '; cap + 1]).await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+}
