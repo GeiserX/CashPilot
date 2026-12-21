@@ -686,7 +686,28 @@ async fn login_multipart_edge_cases_match_starlette() {
     let (st, _, _, text) =
         post_login_raw(&app, "127.0.1.7", Some(&ct), truncated.into_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(text.contains("password"));
+    let truncated_json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        truncated_json["detail"],
+        json!([
+            {"type": "missing", "loc": ["body", "username"], "msg": "Field required", "input": null},
+            {"type": "missing", "loc": ["body", "password"], "msg": "Field required", "input": null},
+        ])
+    );
+
+    let truncated_password = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{}",
+        test_password()
+    );
+    let (st, _, cookie, _) = post_login_raw(
+        &app,
+        "127.0.1.71",
+        Some(&ct),
+        truncated_password.into_bytes(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(cookie.is_none());
 
     let quoted_boundary = "a;b";
     let quoted_ct = format!("multipart/form-data; boundary=\"{quoted_boundary}\"");
@@ -708,6 +729,13 @@ async fn login_multipart_edge_cases_match_starlette() {
         .as_bytes(),
     );
     let (st, _, _, _) = post_login_raw(&app, "127.0.1.9", Some(&ct), invalid_utf8).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    let suffix_value = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\na\r\n--{boundary}foo\r\nx\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nx\r\n--{boundary}--\r\n"
+    );
+    let (st, _, _, _) =
+        post_login_raw(&app, "127.0.1.91", Some(&ct), suffix_value.into_bytes()).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
     let mut oversized = multipart_body(boundary, &[("username", "owner_user"), ("password", "x")]);
@@ -738,6 +766,16 @@ async fn login_multipart_edge_cases_match_starlette() {
         post_login_raw(&app, "127.0.1.12", Some(&ct), file_user.into_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(text.contains("string_type"));
+
+    let file_next = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"next\"; filename=\"f.txt\"\r\nContent-Type: text/plain\r\n\r\n/\r\n--{boundary}--\r\n",
+        test_password()
+    );
+    let (st, _, cookie, text) =
+        post_login_raw(&app, "127.0.1.14", Some(&ct), file_next.into_bytes()).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(cookie.is_none());
+    assert!(text.contains("\"next\""));
 
     let duplicate_file = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"username\"; filename=\"f.txt\"\r\n\r\nx\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nx\r\n--{boundary}--\r\n"
