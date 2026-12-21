@@ -500,6 +500,16 @@ fn seal_matches(data_dir: &Path) -> Result<bool, WorkerStoreError> {
     Ok(recorded.trim() == live_seal(data_dir)?)
 }
 
+/// Record the sealed files as they are now, when a seal already exists: for a process that
+/// writes `.node-accounts.db` itself without holding the [`WorkerStore`], so its own write is
+/// not later read as a 3.x worker's out-of-band change. Best effort, as [`WorkerStore`]'s own
+/// reseal is.
+pub fn reseal_existing(data_dir: &Path) {
+    if fs::symlink_metadata(seal_path(data_dir)).is_ok() {
+        let _ = write_seal(data_dir);
+    }
+}
+
 fn write_seal(data_dir: &Path) -> Result<(), WorkerStoreError> {
     atomic_write_synced(&seal_path(data_dir), live_seal(data_dir)?.as_bytes(), 0o600)?;
     Ok(())

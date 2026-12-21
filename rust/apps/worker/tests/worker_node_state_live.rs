@@ -1476,3 +1476,92 @@ async fn restore_refuses_before_its_approval_is_spent_or_docker_is_touched() {
         .is_ok()
     );
 }
+
+/// A copy whose inspect no longer describes the listed one is never read from: no command runs
+/// in it and no row names it. A copy Docker cannot inspect fails its service's listing, as
+/// docker-py's `containers.list` does, and the other services are still read.
+#[tokio::test]
+async fn node_reads_run_only_in_the_copy_the_inspect_confirms() {
+    let mut e = reader_fleet();
+    let node = hex40("cd");
+    let answer = format!(r#"{{"id":"{node}"}}"#);
+    for name in ["cashpilot-mysterium", "cashpilot-mysterium-2"] {
+        e.exec_outputs
+            .insert(name.into(), (Some(0), answer.clone().into_bytes()));
+    }
+    // Copy 1's id inspects as copy 2; copy 2's id inspects as another service.
+    e.inspect_as.insert(
+        "mys1".into(),
+        container("mys1", "cashpilot-mysterium", "running", managed("mysterium", 2)),
+    );
+    e.inspect_as.insert(
+        "mys2".into(),
+        container(
+            "mys2",
+            "cashpilot-mysterium-2",
+            "running",
+            managed("anyone-protocol", 2),
+        ),
+    );
+    let w = worker(e, vec![], None).await;
+    for (route, key) in [
+        ("/api/payout-addresses", "addresses"),
+        ("/api/node-earnings", "nodes"),
+        ("/api/health-probes", "probes"),
+    ] {
+        let (st, body, _) = w.call(Method::GET, route, None, &[]).await;
+        assert_eq!(st, StatusCode::OK, "{route}: {body}");
+        let rows = body[key].as_array().cloned().unwrap_or_default();
+        assert!(
+            rows.iter().all(|r| r["slug"] != "mysterium"),
+            "{route}: {body}"
+        );
+    }
+    let e = w.engine();
+    assert!(
+        !e.exec_log
+            .iter()
+            .any(|(name, _)| name.starts_with("cashpilot-mysterium")),
+        "{:?}",
+        e.exec_log
+    );
+    assert!(
+        e.calls.iter().any(|c| c == "GET /containers/mys1/json"),
+        "{:?}",
+        e.calls
+    );
+}
+
+/// The worker's own write to `.node-accounts.db` keeps the pre-4.0.0 snapshot current: the
+/// next start does not read it as a 3.x worker's change.
+#[tokio::test]
+async fn node_earnings_reseal_the_worker_store() {
+    let mut e = reader_fleet();
+    let node = hex40("ef");
+    let answer = format!(
+        concat!(
+            r#"{{"id":"{node}","earnings_tokens":{{"wei":"1","ether":"1.5","human":"x"}},"#,
+            r#""earnings_total_tokens":{{"wei":"2","ether":"10.25","human":"y"}}}}"#,
+            "\n",
+            r#"{{"items":[]}}"#
+        ),
+        node = node
+    );
+    e.exec_outputs
+        .insert("cashpilot-mysterium".into(), (Some(0), answer.into_bytes()));
+    let w = worker(e, vec![], None).await;
+    let dir = w.state.data_dir.clone();
+    let open = || cashpilot_store_worker::WorkerStore::open(&dir, "box-1", false).unwrap();
+    let (store, first) = open();
+    drop(store);
+    assert!(matches!(first.backup, cashpilot_backup::BackupOutcome::Created { .. }));
+    let (st, body, _) = w.call(Method::GET, "/api/node-earnings", None, &[]).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body["nodes"][0]["account_id"].is_string(), "{body}");
+    let (_store, again) = open();
+    assert_eq!(
+        again.backup,
+        cashpilot_backup::BackupOutcome::AlreadyExists,
+        "the worker's own account write marked the snapshot stale and took another"
+    );
+}

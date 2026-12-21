@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 
 use crate::{
-    guards::{id_of as id, instance_of, status_of as status},
+    guards::{self, id_of as id, instance_of, status_of as status},
     lifecycle::service_instances,
     state::WorkerState,
     tar,
@@ -65,10 +65,27 @@ async fn exec(state: &WorkerState, container: &str, cmd: &[String], limit: Durat
     }
 }
 
+/// `orchestrator.service_instances` as docker-py answers it: `containers.list` inspects every
+/// listed copy, and a copy it cannot inspect fails the whole listing. A copy whose inspect no
+/// longer describes the listed one (another id, service or copy, unmanaged or proxied) is never
+/// read from: the read runs in the copy the row names, or not at all.
+async fn inspected_copies(state: &WorkerState, slug: &str) -> Result<Vec<Value>, DockerError> {
+    let mut copies = Vec::new();
+    for listed in service_instances(state, slug).await? {
+        let res = state.docker.inspect_container(id(&listed)).await;
+        state.record_docker_result(&res);
+        let inspected = res?;
+        if guards::same_copy(&inspected, slug, instance_of(&listed), id(&listed)) {
+            copies.push(inspected);
+        }
+    }
+    Ok(copies)
+}
+
 /// Copies of `slug` that run, or `None` when Docker could not list them: one service never
 /// fails the rest (`except Exception: continue`).
 async fn running(state: &WorkerState, slug: &str) -> Option<Vec<Value>> {
-    let copies = service_instances(state, slug).await.ok()?;
+    let copies = inspected_copies(state, slug).await.ok()?;
     Some(
         copies
             .into_iter()
@@ -217,7 +234,12 @@ fn node_accounts(data_dir: &Path, rows: &mut [Value]) -> rusqlite::Result<()> {
         )?;
         row["account_id"] = json!(account);
     }
-    tx.commit()
+    tx.commit()?;
+    drop(db);
+    // The worker's own write: reseal, so the next start does not read it as a 3.x worker's
+    // change and mark the pre-4.0.0 snapshot stale (`WorkerStore::node_account_id` does too).
+    cashpilot_store_worker::reseal_existing(data_dir);
+    Ok(())
 }
 
 pub async fn api_node_earnings(State(state): State<Arc<WorkerState>>) -> Response {
@@ -325,7 +347,7 @@ pub async fn api_health_probes(State(state): State<Arc<WorkerState>>) -> Respons
             resume.service.get_or_insert_with(|| slug.to_owned());
             break;
         };
-        let listed = timeout(budget, service_instances(&state, slug)).await;
+        let listed = timeout(budget, inspected_copies(&state, slug)).await;
         drop(slot);
         let copies = match listed {
             Err(_) => {
