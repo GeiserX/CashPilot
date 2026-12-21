@@ -2094,20 +2094,15 @@ async fn replace_container(
     // or the start removes the new container and puts the old one back (:724, :626-646).
     if let Err(err) = cancellable(ctx.cancel, start_container_by_name(session, &created_id)).await {
         if matches!(err, ContainerError::Cancelled) {
-            // A start cut off in flight leaves the pinned connection finished; Go rolls back
-            // on its pooled client (runtime.go:630-631), so redial the checked engine first.
-            let _ = session.redial().await;
-            let _ = roll_back(
+            return Err(undo_cancelled(
                 session,
-                ContainerError::Cancelled,
-                Some(&created_id),
+                ctx.settling,
+                &created_id,
                 set_aside.as_ref(),
                 fence_gated,
                 name,
             )
-            .await;
-            clear_mark_unless_aside_remains(session, ctx.settling, name, set_aside.as_ref()).await;
-            return Err(ContainerError::Cancelled);
+            .await);
         }
         // Go runtime.go:724: a GPU error at start says what to do.
         let err = roll_back(
@@ -2127,20 +2122,37 @@ async fn replace_container(
             "Watching {name} for {} s before the previous container is removed",
             spec.settle_seconds
         ));
-        if let Err(why) = settle(
-            session,
-            &created_id,
-            name,
-            &signals,
-            spec.settle_seconds,
-            since,
-            ctx.timing,
-        )
-        .await
-        {
+        // Go settles on the deploy's ctx and rolls back when it is cancelled
+        // (imageupdate.go:215-216, runtime.go:731-732).
+        let checked_out = cancellable(ctx.cancel, async {
+            settle(
+                session,
+                &created_id,
+                name,
+                &signals,
+                spec.settle_seconds,
+                since,
+                ctx.timing,
+            )
+            .await
+            .map_err(ContainerError::Failed)
+        })
+        .await;
+        if matches!(checked_out, Err(ContainerError::Cancelled)) {
+            return Err(undo_cancelled(
+                session,
+                ctx.settling,
+                &created_id,
+                set_aside.as_ref(),
+                fence_gated,
+                name,
+            )
+            .await);
+        }
+        if let Err(why) = checked_out {
             let err = roll_back(
                 session,
-                ContainerError::Failed(why),
+                why,
                 Some(&created_id),
                 set_aside.as_ref(),
                 fence_gated,
@@ -2185,6 +2197,32 @@ async fn replace_container(
         instance: inst,
         ..ContainerInfo::default()
     })
+}
+
+/// Undo a deploy cancelled once its replacement exists: remove the new container, put the
+/// old one back and take the mark away (Go rollBack, runtime.go:626-646, :699-707). A cancel
+/// can cut a start or a look in flight and leave the pinned connection finished; Go rolls
+/// back on its pooled client (runtime.go:630-631), so the checked engine is redialled first.
+async fn undo_cancelled(
+    session: &EngineSession,
+    settling: &SettlingMarks,
+    created_id: &str,
+    aside: Option<&SetAside>,
+    gated: bool,
+    name: &str,
+) -> ContainerError {
+    let _ = session.redial().await;
+    let _ = roll_back(
+        session,
+        ContainerError::Cancelled,
+        Some(created_id),
+        aside,
+        gated,
+        name,
+    )
+    .await;
+    clear_mark_unless_aside_remains(session, settling, name, aside).await;
+    ContainerError::Cancelled
 }
 
 /// Take the check-period mark away once the update is undone, unless the old container is

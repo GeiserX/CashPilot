@@ -2153,15 +2153,35 @@ mod tests {
 
     /// Go creates and starts on the deploy's ctx (runtime.go:652, :723): a cancel during
     /// the set-aside rename makes no replacement, and one during the create removes the
-    /// new container before any start, and one during the start removes it after. Each way
-    /// the old one runs again under its name and nothing old is deleted (rollBack,
-    /// runtime.go:626-646).
+    /// new container before any start, and one during the start or the check period removes
+    /// it after. Each way the old one runs again under its name and nothing old is deleted
+    /// (rollBack, runtime.go:626-646; settle returns on the cancel, imageupdate.go:215-216,
+    /// and the deploy rolls back, runtime.go:731-732).
     #[tokio::test]
     async fn cancel_during_rename_or_create_puts_the_old_container_back() {
-        for (step, creates) in [
-            ("/rename", 0),
-            ("/containers/create", 1),
-            ("cid-0001/start", 1),
+        // (case, request held and for how long, request the cancel waits for, creates sent,
+        // replacement starts sent). In the check period the cancel comes once the start is
+        // answered and cuts the first look. That hold is short enough for every look to
+        // pass, so without the cancel the update would pass and delete the old container.
+        for (step, hold, hold_ms, cancel_on, creates, starts) in [
+            ("/rename", "/rename", 300, "/rename", 0, 0),
+            (
+                "/containers/create",
+                "/containers/create",
+                300,
+                "/containers/create",
+                1,
+                0,
+            ),
+            (
+                "cid-0001/start",
+                "cid-0001/start",
+                300,
+                "cid-0001/start",
+                1,
+                1,
+            ),
+            ("check period", "cid-0001/json", 100, "cid-0001/start", 1, 1),
         ] {
             let (engine, state, handle) = start_mock_daemon().await;
             let engine = engine.with_settle_timing(fast_timing());
@@ -2174,7 +2194,7 @@ mod tests {
                     desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
                 );
                 g.image_id = Some("sha256:new".to_owned());
-                g.hold = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                g.hold = Some((hold.to_owned(), std::time::Duration::from_millis(hold_ms)));
             }
             let spec = update_spec();
             let locker = SlugLocker::new();
@@ -2182,7 +2202,7 @@ mod tests {
             let cancel = CancellationToken::new();
             let (res, ()) = tokio::join!(
                 engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
-                cancel_when_seen(&state, step, &cancel),
+                cancel_when_seen(&state, cancel_on, &cancel),
             );
             assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled), "{step}");
             assert_eq!(
@@ -2191,14 +2211,12 @@ mod tests {
                 "{step}: creates"
             );
             let g = state.lock().unwrap();
-            // A cancel during the start cuts that request; any other step sends none.
-            let replacement_starts = usize::from(step.ends_with("/start"));
             assert_eq!(
                 g.requests
                     .iter()
                     .filter(|r| r.contains("/start") && !r.contains("old-1"))
                     .count(),
-                replacement_starts,
+                starts,
                 "{step}: replacement starts: {:?}",
                 g.requests
             );
