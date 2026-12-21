@@ -3042,6 +3042,26 @@ async fn daily_fixture() -> LiveRates {
 }
 
 #[tokio::test]
+async fn s7d_provider_decides_currency_support() {
+    let e = setup(Some(now()), Some(daily_fixture().await), true);
+    exec(
+        &e.store,
+        "INSERT INTO payouts(platform,amount,currency,fx_rate_usd,detected_at,confirmed) VALUES('honeygain',12,'USD',1,'2026-11-03 08:00:00',1)",
+    );
+    for (unit, status) in [("JPY", 400), ("XYZ", 200)] {
+        let r = send(
+            &e.app,
+            "GET",
+            &format!("/api/earnings/income.csv?end=2026-11-30&currency={unit}"),
+            Who::Cookie(&e.owner),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, status, "{}", r.text);
+    }
+}
+
+#[tokio::test]
 async fn s7a_daily_rates_convert_and_audit_once() {
     let rates = daily_fixture().await;
     let e = setup(Some(now()), Some(rates), true);

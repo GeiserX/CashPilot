@@ -473,7 +473,7 @@ async fn fetch_daily_fiat_currency(
             .as_object()
             .and_then(|object| object.get(currency))
             .ok_or(DailyFiatError::Unavailable)?;
-        let Some(rate) = raw.as_f64() else { continue };
+        let rate = raw.as_f64().ok_or(DailyFiatError::Unavailable)?;
         if !rate.is_finite() || rate <= 0.0 {
             return Err(DailyFiatError::Unavailable);
         }
