@@ -556,9 +556,8 @@ pub async fn enforce_server_auth(
                 }
                 return login_redirect(&base_path, &path, query.as_deref());
             };
-            if p.role == Role::Fleet {
-                return forbidden_api(&tr("api.fleet_key_only_enrolls_workers"));
-            }
+            // 3.x pages accept every authenticated principal. Owner-only
+            // views enforce their own role check, including for fleet keys.
             Ok(p)
         }
         AccessClass::Reader => match principal {

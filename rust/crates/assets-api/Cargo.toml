@@ -12,6 +12,8 @@ cashpilot-i18n = { path = "../i18n" }
 flate2 = "1"
 form_urlencoded = "1"
 httpdate = "1"
+md5 = "0.8"
+ryu = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 

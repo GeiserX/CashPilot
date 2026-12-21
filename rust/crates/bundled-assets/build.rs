@@ -172,6 +172,22 @@ fn main() {
     collect_locales(&root.join("app/i18n"), &mut locales);
     write_bundle(&out_dir.join("locales.bin.gz"), &locales);
 
+    let mut templates = BTreeMap::new();
+    for name in [
+        "base.html",
+        "dashboard.html",
+        "api_docs.html",
+        "_theme_prepaint.html",
+        "_language_picker.html",
+        "_base_path.html",
+        "_i18n_scripts.html",
+    ] {
+        let path = root.join("app/templates").join(name);
+        println!("cargo:rerun-if-changed={}", path.display());
+        templates.insert(name.to_owned(), fs::read(path).expect("read page template"));
+    }
+    write_bundle(&out_dir.join("templates.bin.gz"), &templates);
+
     let themes_src = root.join("app/themes.json");
     println!("cargo:rerun-if-changed={}", themes_src.display());
     let themes =
@@ -181,6 +197,21 @@ fn main() {
     let mut static_files = BTreeMap::new();
     collect_static(&root.join("app/static"), Path::new(""), &mut static_files);
     write_bundle(&out_dir.join("static.bin.gz"), &static_files);
+    // Preserve the source file clock alongside the bytes. The bundle itself
+    // has no per-entry timestamps and its build date is not a validator.
+    let mut mtimes = BTreeMap::new();
+    for key in static_files.keys() {
+        let modified = fs::metadata(root.join("app/static").join(key))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let since_epoch = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("static source predates epoch");
+        let nanos = u64::try_from(since_epoch.as_nanos()).expect("source file time fits u64");
+        mtimes.insert(key.clone(), nanos.to_le_bytes().to_vec());
+    }
+    write_bundle(&out_dir.join("static-times.bin.gz"), &mtimes);
 
     let openapi_src = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
         .join("../../compat/http/openapi.json");

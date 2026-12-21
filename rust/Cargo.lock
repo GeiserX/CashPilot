@@ -888,7 +888,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
- "html-escape",
+ "cashpilot-pages-api",
  "indexmap 2.14.2",
  "regex",
  "serde",
@@ -933,6 +933,8 @@ dependencies = [
  "flate2",
  "form_urlencoded",
  "httpdate",
+ "md5",
+ "ryu",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
@@ -1850,6 +1852,7 @@ name = "cashpilot-pages-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-catalog-ui",
@@ -1859,7 +1862,9 @@ dependencies = [
  "cashpilot-preferences-ui",
  "cashpilot-ui",
  "form_urlencoded",
+ "getrandom 0.3.4",
  "leptos",
+ "minijinja",
  "serde_json",
  "tokio",
  "tower",
@@ -2161,6 +2166,7 @@ dependencies = [
  "cashpilot-store-server",
  "cashpilot-web",
  "chrono",
+ "flate2",
  "hex",
  "hyper",
  "hyper-util",
@@ -4979,10 +4985,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
+name = "md5"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "memo-map"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5449c8c750f1a07ea702bbd212bd999fceece9b3d1508b17023b3e174583124b"
 
 [[package]]
 name = "memoffset"
@@ -4998,6 +5016,17 @@ name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
+
+[[package]]
+name = "minijinja"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
+dependencies = [
+ "memo-map",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "minimal-lexical"

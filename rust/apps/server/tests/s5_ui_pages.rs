@@ -42,7 +42,7 @@ fn setup(seed_users: bool) -> TestEnv {
         let hash = hash_password(&pw).unwrap();
         store.with_connection(|conn| {
             conn.execute(
-                "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
+                "INSERT INTO users (username, password, role) VALUES ('alice', ?1, 'owner')",
                 rusqlite::params![hash],
             )
             .unwrap();
@@ -81,7 +81,7 @@ fn setup(seed_users: bool) -> TestEnv {
     })
     .unwrap();
 
-    let owner_tok = routers.auth.sessions.create_token(1, "owner", Role::Owner);
+    let owner_tok = routers.auth.sessions.create_token(1, "alice", Role::Owner);
     let writer_tok = routers
         .auth
         .sessions
@@ -112,7 +112,7 @@ async fn send(
     let mut builder = Request::builder()
         .method(method)
         .uri(uri)
-        .header(header::HOST, "localhost:8080");
+        .header(header::HOST, "testserver");
     if let Some(c) = cookie {
         builder = builder.header(header::COOKIE, c);
     }
@@ -211,7 +211,7 @@ async fn owner_renders_all_html_pages_and_import_redirects() {
             "Content-Type for {path}"
         );
         let text = String::from_utf8(body).unwrap();
-        assert!(text.starts_with("<!doctype html>"), "doctype on {path}");
+        assert!(text.starts_with("<!DOCTYPE html>"), "doctype on {path}");
         assert!(
             text.contains(r#"data-theme="dark""#),
             "saved theme on {path}"
@@ -241,64 +241,209 @@ async fn owner_renders_all_html_pages_and_import_redirects() {
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
 }
 
-/// Role gates: non-owners (viewer, writer, reader) can view `/`, `/setup`, `/catalog`, `/fleet`,
-/// but are refused 403 on owner-only pages (`/settings`, `/import`, `/payouts`, `/activity`, `/api/docs`).
-/// Fleet key is refused 403 on all pages.
+fn oracle() -> Value {
+    serde_json::from_str(include_str!("../../../compat/pages-http/s5.json")).unwrap()
+}
+
+fn credentials<'a>(env: &'a TestEnv, role: &str) -> (Option<&'a str>, Option<String>) {
+    match role {
+        "owner" => (Some(&env.owner_cookie), None),
+        "viewer" => (Some(&env.viewer_cookie), None),
+        "writer" => (Some(&env.writer_cookie), None),
+        "reader" => (None, Some(format!("Bearer {READONLY_KEY}"))),
+        "fleet" => (None, Some(format!("Bearer {FLEET_KEY}"))),
+        _ => panic!("unexpected oracle role {role}"),
+    }
+}
+
 #[tokio::test]
 async fn page_role_gates_match_3x() {
     let env = setup(true);
-
-    // Viewer & writer can open general pages
-    for cookie in [&env.viewer_cookie, &env.writer_cookie] {
-        for path in ["/", "/setup", "/catalog", "/fleet"] {
-            let (status, headers, _) =
-                send(&env.app, Method::GET, path, Some(cookie), None, &[]).await;
-            assert_eq!(status, StatusCode::OK, "non-owner allowed on {path}");
-            assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
-        }
-    }
-
-    // Owner-only pages reject viewer, writer, and readonly bearer with 403
-    for path in ["/settings", "/import", "/payouts", "/activity", "/api/docs"] {
-        for (cookie, auth, label) in [
-            (Some(env.viewer_cookie.as_str()), None, "viewer"),
-            (Some(env.writer_cookie.as_str()), None, "writer"),
-            (None, Some(format!("Bearer {READONLY_KEY}")), "reader"),
-        ] {
-            let (status, _, body) =
+    for (role, pages) in oracle()["pages"].as_object().unwrap() {
+        let (cookie, auth) = credentials(&env, role);
+        for (path, expected) in pages.as_object().unwrap() {
+            let (status, headers, body) =
                 send(&env.app, Method::GET, path, cookie, auth.as_deref(), &[]).await;
+            assert_eq!(expected[0], status.as_u16(), "{role} {path}");
             assert_eq!(
-                status,
-                StatusCode::FORBIDDEN,
-                "{label} must get 403 on {path}"
+                expected[1].as_str(),
+                headers.get(header::LOCATION).map(|h| h.to_str().unwrap())
             );
-            let json: Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(json["detail"], "Owner access required");
+            if status == StatusCode::FORBIDDEN {
+                assert_eq!(
+                    body,
+                    expected[2].as_str().unwrap().as_bytes(),
+                    "{role} {path}"
+                );
+            } else if status == StatusCode::OK {
+                assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+            }
         }
     }
+}
 
-    // Fleet key refused on every page
-    for path in [
-        "/",
-        "/setup",
-        "/catalog",
-        "/settings",
-        "/import",
-        "/payouts",
-        "/activity",
-        "/fleet",
-        "/api/docs",
-    ] {
-        let (status, _, _) = send(
+fn check_fragments(html: &str, expected: &Value, path: &str) {
+    assert!(!expected.as_array().unwrap().is_empty());
+    for line in expected.as_array().unwrap() {
+        assert!(
+            html.contains(line.as_str().unwrap()),
+            "{path} missing {line}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn dashboard_and_signed_in_menus_match_3x() {
+    let env = setup(true);
+    let reference = oracle();
+    for (role, pages) in reference["pages"].as_object().unwrap() {
+        let (cookie, auth) = credentials(&env, role);
+        for (path, expected) in pages.as_object().unwrap() {
+            if expected[0] != 200 {
+                continue;
+            }
+            let (status, _, body) = send(
+                &env.app,
+                Method::GET,
+                path,
+                cookie,
+                auth.as_deref(),
+                &[("accept-encoding", "identity")],
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{role} {path}");
+            let html = String::from_utf8(body).unwrap();
+            if path == "/" {
+                check_fragments(&html, &reference["dashboard"], path);
+            }
+            check_fragments(&html, &reference["menus"][role], path);
+        }
+    }
+}
+
+#[tokio::test]
+async fn spanish_docs_chrome_and_nonce_match_3x() {
+    let env = setup(true);
+    let reference = oracle();
+    let mut last = String::new();
+    for _ in 0..2 {
+        let (status, headers, body) = send(
+            &env.app,
+            Method::GET,
+            "/api/docs",
+            Some(&env.owner_cookie),
+            None,
+            &[("accept-language", "es")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        let html = String::from_utf8(body).unwrap();
+        check_fragments(&html, &reference["docs"], "/api/docs");
+        let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        let nonce = policy
+            .split_once("'nonce-")
+            .unwrap()
+            .1
+            .split_once('\'')
+            .unwrap()
+            .0;
+        assert!(!nonce.is_empty() && nonce != last);
+        assert_eq!(reference["csp"], policy.replace(nonce, "{nonce}"));
+        assert_eq!(
+            reference["nonce_count"],
+            html.matches(&format!(r#"<script nonce="{nonce}">"#))
+                .count()
+        );
+        last = nonce.to_owned();
+    }
+}
+
+#[tokio::test]
+async fn asset_slash_redirects_match_3x() {
+    let env = setup(false);
+    for (path, expected) in oracle()["redirects"].as_object().unwrap() {
+        let (status, headers, body) = send(&env.app, Method::GET, path, None, None, &[]).await;
+        assert_eq!(expected[0], status.as_u16(), "{path}");
+        assert_eq!(
+            expected[1],
+            headers[header::LOCATION].to_str().unwrap(),
+            "{path}"
+        );
+        assert!(body.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn asset_validators_and_encodings_match_3x() {
+    use std::io::Read;
+    let env = setup(false);
+    let live = std::env::var_os("S5_LIVE_ORACLE")
+        .map(|path| serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap());
+    let use_source_time = live.is_some();
+    let reference = live.unwrap_or_else(oracle);
+    let mut identity = Vec::new();
+    for case in reference["assets"].as_array().unwrap() {
+        let path = case[0].as_str().unwrap();
+        let encoding = case[1].as_str().unwrap();
+        let (status, headers, body) = send(
             &env.app,
             Method::GET,
             path,
             None,
-            Some(&format!("Bearer {FLEET_KEY}")),
-            &[],
+            None,
+            &[("accept-encoding", encoding)],
         )
         .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "fleet key on {path}");
+        assert_eq!(case[2], status.as_u16());
+        let tag = headers[header::ETAG].to_str().unwrap();
+        // A fresh checkout has a different source mtime. Compare the literal
+        // Starlette values when running alongside the live checkout oracle.
+        let dynamic = !use_source_time && path.starts_with("/static/");
+        for (key, value) in case[4].as_object().unwrap() {
+            let actual = headers.get(key).map(|v| v.to_str().unwrap());
+            if dynamic && key == "etag" {
+                assert_eq!(tag.len(), value.as_str().unwrap().len());
+            } else if dynamic && key == "last-modified" {
+                assert!(actual.unwrap().ends_with(" GMT"));
+            } else {
+                assert_eq!(actual, value.as_str(), "{path} {encoding} {key}");
+            }
+        }
+        assert_eq!(
+            body.len(),
+            headers[header::CONTENT_LENGTH]
+                .to_str()
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        );
+        if encoding == "identity" {
+            assert_eq!(case[3], body.len());
+            identity = body;
+        } else {
+            let mut decoded = Vec::new();
+            flate2::read::GzDecoder::new(&body[..])
+                .read_to_end(&mut decoded)
+                .unwrap();
+            assert_eq!(decoded, identity);
+        }
+        let validator = if dynamic {
+            tag
+        } else {
+            case[4]["etag"].as_str().unwrap()
+        };
+        let (status, _, body) = send(
+            &env.app,
+            Method::GET,
+            path,
+            None,
+            None,
+            &[("if-none-match", validator)],
+        )
+        .await;
+        assert_eq!(case[5], status.as_u16());
+        assert!(body.is_empty());
     }
 }
 

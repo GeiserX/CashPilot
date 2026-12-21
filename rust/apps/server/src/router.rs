@@ -322,7 +322,7 @@ pub fn build_routers_with_setup_token(
 
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
-        .merge(ui_routes::routes(cfg.store.clone()))
+        .merge(ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy))
         .merge(fleet_bridge::ui_worker_ingest_routes(auth.clone()))
         .merge(store_bridge::config_routes(cfg.store.clone()))
         .merge(store_bridge::worker_directory_routes(

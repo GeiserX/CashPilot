@@ -393,14 +393,21 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
         .await
         .unwrap();
     assert_eq!(response.status(), 200);
-    assert!(
-        !response.headers().contains_key("last-modified"),
-        "bundled static files must not emit a bogus 1970 Last-Modified header; got {:?}",
-        response.headers().get("last-modified")
-    );
+    let modified = response.headers()["last-modified"].clone();
+    let ims = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-modified-since", modified)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ims.status(), 304);
     let etag = response.headers()["etag"].to_str().unwrap().to_owned();
 
-    // An If-Modified-Since client must NOT get 304 forever for bundled files.
+    // An old If-Modified-Since cannot validate a more recent bundled file.
     let ims = app
         .clone()
         .oneshot(
@@ -414,7 +421,7 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
     assert_eq!(
         ims.status(),
         200,
-        "If-Modified-Since must not return 304 for bundled static files"
+        "stale If-Modified-Since must not return 304"
     );
     let body = to_bytes(ims.into_body(), 2_000_000).await.unwrap();
     assert!(!body.is_empty());

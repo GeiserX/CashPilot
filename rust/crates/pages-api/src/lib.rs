@@ -7,6 +7,8 @@ pub mod navigation;
 #[cfg(feature = "ssr")]
 mod http;
 #[cfg(feature = "ssr")]
+pub mod layout;
+#[cfg(feature = "ssr")]
 mod providers;
 #[cfg(feature = "ssr")]
 mod render;

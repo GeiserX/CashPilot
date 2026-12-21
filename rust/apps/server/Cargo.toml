@@ -78,6 +78,7 @@ tower = { version = "0.5", features = ["util"] }
 url = "2"
 
 [dev-dependencies]
+flate2 = "1"
 cashpilot-server = { path = ".", features = ["test-endpoints"] }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

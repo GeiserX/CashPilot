@@ -29,25 +29,43 @@ pub struct Caller {
 pub struct Fixture(pub Value);
 
 pub fn routes() -> Router {
+    common_routes().route("/static/{*path}", get(files::serve))
+}
+
+/// Public asset routes backed by the compile-time bundled static files and
+/// locale tables when no synthetic `Fixture` overrides them.
+pub fn routes_bundled() -> Router {
+    common_routes().route("/static/{*path}", get(files::serve_bundled))
+}
+
+fn common_routes() -> Router {
     Router::new()
-        .route("/static/{*path}", get(files::serve))
+        .route("/static", get(mount_redirect))
         .route("/static/", get(not_found))
+        .route("/i18n", get(mount_redirect))
         .route("/i18n/{*path}", get(bundles::serve))
         .route("/i18n/", get(bundles::not_found))
         .route("/docs", get(not_found))
         .route("/openapi.json", get(not_found))
 }
 
-/// Public asset routes backed by the compile-time bundled static files and
-/// locale tables when no synthetic `Fixture` overrides them.
-pub fn routes_bundled() -> Router {
-    Router::new()
-        .route("/static/{*path}", get(files::serve_bundled))
-        .route("/static/", get(not_found))
-        .route("/i18n/{*path}", get(bundles::serve))
-        .route("/i18n/", get(bundles::not_found))
-        .route("/docs", get(not_found))
-        .route("/openapi.json", get(not_found))
+async fn mount_redirect(request: Request) -> Response {
+    slash_redirect(&request, &format!("{}/", request.uri().path()))
+}
+
+fn slash_redirect(request: &Request, path: &str) -> Response {
+    let uri = request.uri();
+    let base = fixture(request)["base_path"].as_str().unwrap_or_default();
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .or_else(|| uri.authority().map(|a| a.as_str()));
+    let origin = host
+        .map(|host| format!("{}://{host}", uri.scheme_str().unwrap_or("http")))
+        .unwrap_or_default();
+    let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+    axum::response::Redirect::temporary(&format!("{origin}{base}{path}{query}")).into_response()
 }
 
 async fn not_found() -> Response {

@@ -1,0 +1,364 @@
+{
+  "pages": {
+    "owner": {
+      "/": [
+        200,
+        null,
+        ""
+      ],
+      "/setup": [
+        200,
+        null,
+        ""
+      ],
+      "/catalog": [
+        200,
+        null,
+        ""
+      ],
+      "/fleet": [
+        200,
+        null,
+        ""
+      ],
+      "/settings": [
+        200,
+        null,
+        ""
+      ],
+      "/import": [
+        307,
+        "/settings#set-import",
+        ""
+      ],
+      "/payouts": [
+        200,
+        null,
+        ""
+      ],
+      "/activity": [
+        200,
+        null,
+        ""
+      ],
+      "/api/docs": [
+        200,
+        null,
+        ""
+      ]
+    },
+    "writer": {
+      "/": [
+        200,
+        null,
+        ""
+      ],
+      "/setup": [
+        200,
+        null,
+        ""
+      ],
+      "/catalog": [
+        200,
+        null,
+        ""
+      ],
+      "/fleet": [
+        200,
+        null,
+        ""
+      ],
+      "/settings": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/import": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/payouts": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/activity": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/api/docs": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ]
+    },
+    "viewer": {
+      "/": [
+        200,
+        null,
+        ""
+      ],
+      "/setup": [
+        200,
+        null,
+        ""
+      ],
+      "/catalog": [
+        200,
+        null,
+        ""
+      ],
+      "/fleet": [
+        200,
+        null,
+        ""
+      ],
+      "/settings": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/import": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/payouts": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/activity": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/api/docs": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ]
+    },
+    "reader": {
+      "/": [
+        200,
+        null,
+        ""
+      ],
+      "/setup": [
+        200,
+        null,
+        ""
+      ],
+      "/catalog": [
+        200,
+        null,
+        ""
+      ],
+      "/fleet": [
+        200,
+        null,
+        ""
+      ],
+      "/settings": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/import": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/payouts": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/activity": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/api/docs": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ]
+    },
+    "fleet": {
+      "/": [
+        200,
+        null,
+        ""
+      ],
+      "/setup": [
+        200,
+        null,
+        ""
+      ],
+      "/catalog": [
+        200,
+        null,
+        ""
+      ],
+      "/fleet": [
+        200,
+        null,
+        ""
+      ],
+      "/settings": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/import": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/payouts": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/activity": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ],
+      "/api/docs": [
+        403,
+        null,
+        "{\"detail\":\"Owner access required\"}"
+      ]
+    }
+  },
+  "menus": {
+    "owner": [
+      "<button class=\"topbar-avatar\" id=\"avatar-toggle\" aria-label=\"User menu\">A</button>",
+      "<span class=\"avatar-dropdown-name\">alice</span>",
+      "<span class=\"badge badge-owner\">owner</span>"
+    ],
+    "writer": [
+      "<button class=\"topbar-avatar\" id=\"avatar-toggle\" aria-label=\"User menu\">W</button>",
+      "<span class=\"avatar-dropdown-name\">writer</span>",
+      "<span class=\"badge badge-writer\">writer</span>"
+    ],
+    "viewer": [
+      "<button class=\"topbar-avatar\" id=\"avatar-toggle\" aria-label=\"User menu\">V</button>",
+      "<span class=\"avatar-dropdown-name\">viewer</span>",
+      "<span class=\"badge badge-viewer\">viewer</span>"
+    ],
+    "reader": [
+      "<button class=\"topbar-avatar\" id=\"avatar-toggle\" aria-label=\"User menu\">R</button>",
+      "<span class=\"avatar-dropdown-name\">readonly</span>",
+      "<span class=\"badge badge-reader\">reader</span>"
+    ],
+    "fleet": [
+      "<button class=\"topbar-avatar\" id=\"avatar-toggle\" aria-label=\"User menu\">F</button>",
+      "<span class=\"avatar-dropdown-name\">fleet</span>",
+      "<span class=\"badge badge-fleet\">base.role.fleet</span>"
+    ]
+  },
+  "redirects": {
+    "/static": [
+      307,
+      "http://testserver/static/"
+    ],
+    "/i18n": [
+      307,
+      "http://testserver/i18n/"
+    ],
+    "/i18n/en.js/": [
+      307,
+      "http://testserver/i18n/en.js"
+    ],
+    "/i18n/es.js/?v=abc": [
+      307,
+      "http://testserver/i18n/es.js?v=abc"
+    ]
+  },
+  "assets": [
+    [
+      "/static/favicon.svg",
+      "identity",
+      200,
+      2824,
+      {
+        "etag": "\"7e708c1800e8a13000530851ca771a86\"",
+        "last-modified": "Fri, 18 Dec 2026 17:47:18 GMT",
+        "content-encoding": null,
+        "vary": "Accept-Encoding"
+      },
+      304
+    ],
+    [
+      "/static/favicon.svg",
+      "gzip",
+      200,
+      2824,
+      {
+        "etag": "\"7e708c1800e8a13000530851ca771a86\"",
+        "last-modified": "Fri, 18 Dec 2026 17:47:18 GMT",
+        "content-encoding": "gzip",
+        "vary": "Accept-Encoding"
+      },
+      304
+    ],
+    [
+      "/i18n/en.js",
+      "identity",
+      200,
+      324851,
+      {
+        "etag": "\"c4b0824c9d443555\"",
+        "last-modified": null,
+        "content-encoding": null,
+        "vary": "Accept-Encoding"
+      },
+      304
+    ],
+    [
+      "/i18n/en.js",
+      "gzip",
+      200,
+      324851,
+      {
+        "etag": "\"c4b0824c9d443555\"",
+        "last-modified": null,
+        "content-encoding": "gzip",
+        "vary": "Accept-Encoding"
+      },
+      304
+    ]
+  ],
+  "dashboard": [
+    "<button class=\"btn btn-ghost btn-sm\" data-action=\"refreshServices\" title=\"Refresh services (r)\" aria-keyshortcuts=\"r\">Refresh</button>",
+    "<section class=\"stats-grid money-strip\" aria-label=\"Earnings\">",
+    "<div class=\"stat-value highlight\" id=\"total-earnings\">—</div>",
+    "<div class=\"stat-value\" id=\"today-earnings\">—</div>",
+    "<div class=\"stat-value\" id=\"month-earnings\">—</div>",
+    "<button class=\"tab-btn chart-period-btn active\" data-days=\"7\" data-action=\"loadEarningsChart\" data-a1=\"7\">7 days</button>",
+    "<button class=\"tab-btn chart-period-btn\" data-days=\"30\" data-action=\"loadEarningsChart\" data-a1=\"30\">30 days</button>",
+    "<canvas id=\"earnings-chart\"></canvas>"
+  ],
+  "docs": [
+    "<html lang=\"es\" dir=\"ltr\" data-theme=\"classic\">",
+    "<title>Referencia de la API - CashPilotClub</title>",
+    "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/static/favicon.svg\">",
+    "<link rel=\"stylesheet\" href=\"/static/css/style.css?v=v0.1.0\">",
+    "<header class=\"topbar\">",
+    "<span class=\"avatar-dropdown-name\">alice</span>",
+    "<span class=\"badge badge-owner\">propietario</span>",
+    "<h1 class=\"page-title\">Referencia de la API</h1>",
+    "<p class=\"page-lede\">Todos los endpoints que responde este servidor de CashPilotClub, leídos de su esquema OpenAPI. Solo el propietario y la clave de API de administrador pueden abrir esta página y el esquema. 175 operaciones.</p>",
+    "<script src=\"/i18n/es.js?v=v0.1.0\"></script>",
+    "<script src=\"/static/js/app.js?v=v0.1.0\"></script>",
+    "<script src=\"/static/js/delegate.js?v=v0.1.0\"></script>"
+  ],
+  "csp": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+  "nonce_count": 3
+}

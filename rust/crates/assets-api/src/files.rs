@@ -6,7 +6,23 @@ use axum::{
 };
 use httpdate::parse_http_date;
 use serde_json::Value;
-use std::ops::Range;
+use std::{
+    ops::Range,
+    time::{Duration, UNIX_EPOCH},
+};
+
+// Starlette FileResponse uses the shortest decimal Python float (including
+// ".0" for whole seconds) and the uncompressed byte count. MD5 here is an
+// HTTP cache validator, never an integrity check.
+fn validators(mtime: Duration, len: usize) -> (String, String) {
+    let mut decimal = ryu::Buffer::new();
+    let seconds = decimal.format_finite(mtime.as_secs_f64());
+    let hash = md5::compute(format!("{seconds}-{len}"));
+    (
+        httpdate::fmt_http_date(UNIX_EPOCH + mtime),
+        format!(r#""{hash:x}""#),
+    )
+}
 
 fn media_type(path: &str) -> &'static str {
     match path.rsplit_once('.').map(|(_, ext)| ext) {
@@ -167,8 +183,9 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
         None if allow_bundled => {
             let bytes = cashpilot_bundled_assets::static_file(path)?.to_vec();
             let media = media_type(path).to_owned();
-            let etag = tag(&bytes);
-            (bytes, media, None, etag)
+            let (date, etag) =
+                validators(cashpilot_bundled_assets::static_mtime(path)?, bytes.len());
+            (bytes, media, Some(date), etag)
         }
         None => return None,
     };
@@ -236,4 +253,22 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
     }
     headers.insert(header::ETAG, etag_value);
     Some(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starlette_validators_match_frozen_favicon() {
+        let reference: Value =
+            serde_json::from_str(include_str!("../../../compat/pages-http/s5.json")).unwrap();
+        let case = &reference["assets"][0];
+        let (modified, etag) = validators(
+            Duration::new(1_797_616_038, 129_002_000),
+            case[3].as_u64().unwrap() as usize,
+        );
+        assert_eq!(case[4]["last-modified"], modified);
+        assert_eq!(case[4]["etag"], etag);
+    }
 }

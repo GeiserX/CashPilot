@@ -191,11 +191,13 @@ fn build_req(
 /// Blocker 14: Role-by-route matrix loaded from `rust/compat/http/routes.jsonl` (not a hand list).
 /// Proves that Reader cannot reach Auth/Writer/Owner/OwnerSession routes, Viewer cannot reach
 /// Writer/Owner/OwnerSession routes, Writer cannot reach Owner/OwnerSession routes,
-/// AdminBearer cannot reach OwnerSession routes, and Fleet key cannot reach UI/API routes.
+/// AdminBearer cannot reach OwnerSession routes, and fleet credentials only reach the general HTML pages among protected UI routes.
 #[tokio::test]
 async fn role_by_route_matrix_from_compat_jsonl() {
     let env = setup_server(false, true);
     let routes = load_server_routes_from_compat();
+    let reference: Value =
+        serde_json::from_str(include_str!("../../../compat/pages-http/s5.json")).unwrap();
 
     // A live worker, a sample and another owner make all four valid
     // requests actionable if a handler loses its deferred guard.
@@ -389,7 +391,7 @@ async fn role_by_route_matrix_from_compat_jsonl() {
             );
         }
 
-        // 6. Fleet key cannot reach UI/API routes
+        // 6. Fleet keys follow 3.x page policy and cannot access protected APIs.
         if matches!(
             class,
             AccessClass::Page
@@ -410,11 +412,19 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 ))
                 .await
                 .unwrap();
-            assert_eq!(
-                resp.status(),
-                StatusCode::FORBIDDEN,
-                "Fleet key must get 403 on {class:?} route {method} {path}"
-            );
+            if class == AccessClass::Page {
+                assert_eq!(
+                    reference["pages"]["fleet"][&path][0],
+                    resp.status().as_u16(),
+                    "fleet {method} {path}"
+                );
+            } else {
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::FORBIDDEN,
+                    "fleet {class:?} route {method} {path}"
+                );
+            }
         }
     }
     assert_eq!(tested, BODY_FIRST_S4.len());

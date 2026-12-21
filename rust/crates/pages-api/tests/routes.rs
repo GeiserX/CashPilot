@@ -59,8 +59,11 @@ async fn owner_navigation_tracks_the_current_page_and_preserves_tab_order() {
             res.headers[header::CONTENT_TYPE],
             "text/html; charset=utf-8"
         );
-        assert!(html.starts_with("<!doctype html>"));
-        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert_eq!(
+            html.matches("aria-current=\"page\"").count(),
+            usize::from(path == "/setup")
+        );
         let nav = html
             .split_once("<nav ")
             .unwrap()
@@ -90,16 +93,11 @@ async fn owner_navigation_tracks_the_current_page_and_preserves_tab_order() {
         assert_eq!(html.contains("id=\"set-import\""), path == "/settings");
         let link = html
             .split("<a ")
-            .find(|a| {
-                a.split('>')
-                    .next()
-                    .unwrap()
-                    .contains("aria-current=\"page\"")
-            })
+            .find(|a| a.split('>').next().unwrap().contains(" active\""))
             .unwrap();
         assert!(link.contains(&format!("href=\"{path}\"")));
         assert!(link.contains(" active\""));
-        assert!(!html.contains("<script"));
+        assert!(html.contains("<script nonce=\""));
     }
 }
 
@@ -352,4 +350,22 @@ async fn an_owner_can_submit_setup_with_every_service_unchecked() {
         !cleared.contains(" checked"),
         "an empty submission clears the default"
     );
+}
+
+#[tokio::test]
+async fn avatar_escapes_account_text_and_uses_unicode_initial() {
+    let (res, html) = request(
+        "/",
+        Some("viewer"),
+        json!({"username":"álix <a> & \"test\""}),
+        &[("cookie", "cp-lang=es")],
+    )
+    .await;
+    assert_eq!(res.status, 200);
+    assert!(
+        html.contains(r#"class="avatar-dropdown-name">álix &lt;a&gt; &amp; &#34;test&#34;</span>"#)
+    );
+    assert!(html.contains(">Á</button>"));
+    assert!(html.contains(r#"value="es" lang="es" dir="ltr" selected"#));
+    assert!(!html.contains("álix <a>"));
 }

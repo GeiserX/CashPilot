@@ -4,7 +4,7 @@ Run from the integrated candidate's `rust/` directory with a prepared
 lockfile, stable Rust and cached dependencies. Use a trusted, read-only
 CashPilot export at `../../server`, pinned to
 `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`, and its Python 3.13 environment.
-The candidate needs `services/`, `app/i18n/` and `app/themes.json` at the
+The candidate needs `services/`, `app/i18n/`, `app/templates/` and `app/themes.json` at the
 build checkout or in the sibling server export used by the catalog loader.
 
 ```sh
@@ -64,3 +64,23 @@ Use an offline runner without secrets. These checks exercise page policy
 after caller selection. They exclude authentication, sessions, anonymous
 routing, proxy trust and all access-pages endpoints. The login location
 is compared as text only. Neither client follows redirects.
+
+## S5 live server observations
+
+The S5 integration test uses the 3.x app in this checkout, a temporary SQLite
+database, three signed user sessions, and read-only and fleet bearer keys.
+Run the following from the checkout root in the 3.x Python environment.
+
+```sh
+gtimeout 300 python rust/compat/pages-http/s5.py </dev/null > /tmp/s5.json
+diff -u rust/compat/pages-http/s5.json /tmp/s5.json
+gtimeout 300 python rust/compat/pages-http/s5.py --live-mtime </dev/null > /tmp/s5-live.json
+```
+
+Set `S5_LIVE_ORACLE=/tmp/s5-live.json` when running the server's
+`s5_ui_pages` integration test to check the exact validators against a build
+from this checkout. The default oracle freezes the favicon mtime at the
+review checkout's timestamp and the release at 0.1.0. The assets unit test
+checks the frozen timestamp directly. S5 compares selected HTML fragments,
+status codes, denial bodies, redirect locations and representation headers.
+It compares decoded bytes across encodings because gzip streams can differ.
