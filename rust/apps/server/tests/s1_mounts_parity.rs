@@ -680,6 +680,37 @@ async fn login_multipart_edge_cases_match_starlette() {
         assert_eq!(st, expected, "multipart edge case {idx}");
     }
 
+    let missing_name =
+        format!("--{boundary}\r\nContent-Type: text/plain\r\n\r\nx\r\n--{boundary}--\r\n");
+    let (st, _, _, text) =
+        post_login_raw(&app, "127.0.1.30", Some(&ct), missing_name.into_bytes()).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(text.contains("The Content-Disposition header field \\\"name\\\" must be provided."));
+
+    let mut nine_headers = format!("--{boundary}\r\n").into_bytes();
+    for i in 0..9 {
+        nine_headers.extend_from_slice(format!("X-Test-{i}: x\r\n").as_bytes());
+    }
+    nine_headers.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"username\"\r\n\r\nowner_user\r\n--{boundary}--\r\n"
+        )
+        .as_bytes(),
+    );
+    let (st, _, _, _) = post_login_raw(&app, "127.0.1.31", Some(&ct), nine_headers).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let mut long_header = format!("--{boundary}\r\nX-Long: ").into_bytes();
+    long_header.extend(std::iter::repeat_n(b'x', 4225));
+    long_header.extend_from_slice(
+        format!(
+            "\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user\r\n--{boundary}--\r\n"
+        )
+        .as_bytes(),
+    );
+    let (st, _, _, _) = post_login_raw(&app, "127.0.1.32", Some(&ct), long_header).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
     let truncated = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user"
     );
@@ -745,8 +776,9 @@ async fn login_multipart_edge_cases_match_starlette() {
         .position(|w| w == marker)
         .unwrap();
     oversized.splice(at..at + 1, std::iter::repeat_n(b'x', 1024 * 1024 + 1));
-    let (st, _, _, _) = post_login_raw(&app, "127.0.1.10", Some(&ct), oversized).await;
+    let (st, _, _, text) = post_login_raw(&app, "127.0.1.10", Some(&ct), oversized).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(text.contains("Part exceeded maximum size of 1024KB."));
 
     let mut many = Vec::new();
     for i in 0..1001 {
@@ -756,8 +788,53 @@ async fn login_multipart_edge_cases_match_starlette() {
         );
     }
     many.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-    let (st, _, _, _) = post_login_raw(&app, "127.0.1.11", Some(&ct), many).await;
+    let (st, _, _, text) = post_login_raw(&app, "127.0.1.11", Some(&ct), many).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(text.contains("Too many fields. Maximum number of fields is 1000."));
+
+    let mut many_files = Vec::new();
+    for i in 0..1001 {
+        many_files.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"f{i}\"; filename=\"f.txt\"\r\n\r\nx\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    many_files.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    let (st, _, _, text) = post_login_raw(&app, "127.0.1.33", Some(&ct), many_files).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(text.contains("Too many files. Maximum number of files is 1000."));
+
+    let over_two_meg = multipart_body(
+        boundary,
+        &[
+            ("username", "owner_user"),
+            ("password", &"x".repeat(2 * 1024 * 1024)),
+        ],
+    );
+    let (st, _, _, text) = post_login_raw(&app, "127.0.1.34", Some(&ct), over_two_meg).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(text.contains("Part exceeded maximum size of 1024KB."));
+
+    let (st, _, _, text) = post_login_raw(
+        &app,
+        "127.0.1.35",
+        Some("multipart/form-data; boundary="),
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text.contains("Field required"));
+    let (st, _, _, text) = post_login_raw(
+        &app,
+        "127.0.1.36",
+        Some("multipart/form-data; boundary="),
+        b"junk".to_vec(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(text.contains("There was an error parsing the body"));
 
     let file_user = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"; filename=\"f.txt\"\r\nContent-Type: text/plain\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nx\r\n--{boundary}--\r\n"
@@ -766,6 +843,15 @@ async fn login_multipart_edge_cases_match_starlette() {
         post_login_raw(&app, "127.0.1.12", Some(&ct), file_user.into_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(text.contains("string_type"));
+
+    let filename_star = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"; filename*=utf-8''f.txt\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{}\r\n--{boundary}--\r\n",
+        test_password()
+    );
+    let (st, _, cookie, _) =
+        post_login_raw(&app, "127.0.1.15", Some(&ct), filename_star.into_bytes()).await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    assert!(cookie.is_some());
 
     let file_next = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"next\"; filename=\"f.txt\"\r\nContent-Type: text/plain\r\n\r\n/\r\n--{boundary}--\r\n",

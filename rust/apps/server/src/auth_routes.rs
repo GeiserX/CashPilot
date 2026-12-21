@@ -7,7 +7,7 @@ use std::{
 use axum::{
     Form, Json, Router,
     body::Bytes,
-    extract::{ConnectInfo, Extension, Query, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Extension, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -161,6 +161,10 @@ fn bad_multipart_body() -> Response {
         .into_response()
 }
 
+fn bad_multipart_detail(detail: &'static str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "detail": detail }))).into_response()
+}
+
 /// Split a MIME header's semicolon-delimited parameters, retaining semicolons in quotes.
 fn header_parts(value: &str) -> Vec<&str> {
     let bytes = value.as_bytes();
@@ -252,6 +256,7 @@ fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, 
     let mut rest = &body[delimiter.len()..];
     let mut fields = RawLoginFields::default();
     let mut field_count = 0usize;
+    let mut file_count = 0usize;
 
     loop {
         if rest.starts_with(b"--") {
@@ -279,20 +284,43 @@ fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, 
                 disposition = Some(value);
             }
         }
-        let Some(disposition) = disposition else {
+        if hdr_bytes
+            .split(|&byte| byte == b'\r' || byte == b'\n')
+            .any(|line| line.len() > 4224)
+            || hdr_text.split("\r\n").count() > 8
+        {
             return Err(bad_multipart_body());
+        }
+        let Some(disposition) = disposition else {
+            return Err(bad_multipart_detail(
+                "The Content-Disposition header field \"name\" must be provided.",
+            ));
         };
         let Some(name) = extract_header_param(disposition, "name") else {
-            return Err(bad_multipart_body());
+            return Err(bad_multipart_detail(
+                "The Content-Disposition header field \"name\" must be provided.",
+            ));
         };
-        let is_file = extract_header_param(disposition, "filename").is_some()
-            || extract_header_param(disposition, "filename*").is_some();
+        let is_file = extract_header_param(disposition, "filename").is_some();
+        if is_file {
+            file_count += 1;
+            if file_count > 1000 {
+                return Err(bad_multipart_detail(
+                    "Too many files. Maximum number of files is 1000.",
+                ));
+            }
+        }
 
         let marker = [&b"\r\n"[..], delimiter].concat();
         let mut search_from = 0;
         let pos = loop {
             let Some(relative) = find_subslice(&rest[search_from..], &marker) else {
                 // python-multipart discards an unclosed trailing part at EOF.
+                if !is_file && rest.len() > 1024 * 1024 {
+                    return Err(bad_multipart_detail(
+                        "Part exceeded maximum size of 1024KB.",
+                    ));
+                }
                 return Ok(fields);
             };
             let candidate = search_from + relative;
@@ -304,14 +332,18 @@ fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, 
         };
         let value = &rest[..pos];
         if !is_file && value.len() > 1024 * 1024 {
-            return Err(bad_multipart_body());
+            return Err(bad_multipart_detail(
+                "Part exceeded maximum size of 1024KB.",
+            ));
         }
         if is_file {
             fields.set_file(&name);
         } else {
             field_count += 1;
             if field_count > 1000 {
-                return Err(bad_multipart_body());
+                return Err(bad_multipart_detail(
+                    "Too many fields. Maximum number of fields is 1000.",
+                ));
             }
             fields.set_text(&name, latin1(value));
         }
@@ -343,13 +375,17 @@ fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Respo
             fields.set_text(&k, v.into_owned());
         }
     } else if media_type == "multipart/form-data" {
-        let Some(boundary) = extract_header_param(ct_raw, "boundary").filter(|b| !b.is_empty())
-        else {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "detail": "Missing boundary in multipart." })),
-            )
-                .into_response());
+        let boundary = match extract_header_param(ct_raw, "boundary") {
+            Some(boundary) if !boundary.is_empty() => boundary,
+            Some(_) if body.is_empty() => return fields.into_login_form(),
+            Some(_) => return Err(bad_multipart_body()),
+            None => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "detail": "Missing boundary in multipart." })),
+                )
+                    .into_response());
+            }
         };
         fields = parse_multipart_login(body, &boundary)?;
     }
@@ -554,6 +590,7 @@ fn redirect(location: &str) -> Response {
 pub(crate) fn routes(auth: Arc<AuthState>) -> Router {
     Router::new()
         .route("/login", get(get_login).post(post_login))
+        .layer(DefaultBodyLimit::disable())
         .route("/logout", post(post_logout))
         .route("/register", get(get_register).post(post_register))
         .route("/onboarding", get(get_onboarding))
