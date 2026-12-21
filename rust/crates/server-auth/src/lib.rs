@@ -31,7 +31,7 @@ use serde_json::json;
 pub use bearer::{AmbiguousKeysError, BearerKeys, BearerOutcome, ct_eq_secret, parse_bearer};
 pub use csrf::{is_same_origin, is_unsafe_method, should_refuse_csrf};
 pub use password::{DUMMY_HASH, hash_password, verify_password};
-pub use policy::{AccessClass, classify_server_route};
+pub use policy::{AccessClass, classify_server_route, validates_before_guard};
 pub use rate_limit::LoginRateLimiter;
 pub use session::{
     ItsDangerousSigner, SESSION_COOKIE, SESSION_COOKIE_PREFIXED, SESSION_MAX_AGE_SECS,
@@ -448,7 +448,15 @@ pub async fn enforce_server_auth(
 
     // 1. CSRF check on unsafe cookie-carrying requests (including mixed requests).
     if should_refuse_csrf(&method, request.headers(), &base_path) {
-        return forbidden_api("Cross-site request refused");
+        // 3.x app/main.py:4252-4264, texts from app/i18n/en.json:245,204.
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "detail": "Cross-site request refused",
+                "hint": "Behind a reverse proxy, pass the original Host header or send X-Forwarded-Host.",
+            })),
+        )
+            .into_response();
     }
 
     let class = classify_server_route(&method, &path);
@@ -481,111 +489,97 @@ pub async fn enforce_server_auth(
         return next.run(request).await;
     }
 
-    // 4. Resolve Bearer (strict: explicit invalid/ambiguous Authorization fails with 401
-    //    even alongside a valid session cookie) or fall back to session cookie.
+    // 4. Resolve the Bearer key, else the session cookie (3.x app/auth.py:160-190).
     let principal = match auth.bearer.authenticate_headers(request.headers()) {
         BearerOutcome::Matched(p) => Some(p),
-        BearerOutcome::Invalid => {
-            if class == AccessClass::Public {
-                None
-            } else {
-                return unauthorized_api("Not authenticated");
-            }
-        }
         BearerOutcome::Absent => auth
             .sessions
             .authenticate_cookie(request.headers(), &base_path),
     };
 
     // 5. Enforce route access class.
-    match class {
+    let decision = match class {
         AccessClass::Public => {
             if let Some(p) = principal {
                 request.extensions_mut().insert(p);
             }
-            next.run(request).await
+            return next.run(request).await;
         }
         AccessClass::Page => {
             let Some(p) = principal else {
                 return login_redirect(&base_path, &path, query.as_deref());
             };
             if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
+                return forbidden_api(FLEET_ONLY_ENROLLS);
             }
-            request.extensions_mut().insert(p);
-            next.run(request).await
+            Ok(p)
         }
-        AccessClass::Reader => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::Auth => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::Writer => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            if !matches!(p.role, Role::Owner | Role::Writer) {
-                return forbidden_api("Insufficient permissions");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::Owner => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            if p.role != Role::Owner {
-                return forbidden_api("Owner access required");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::OwnerSession => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            if p.role != Role::Owner || p.method != AuthMethod::Session {
-                return forbidden_api("Owner session required");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
+        AccessClass::Reader => match principal {
+            None => Err(unauthorized_api("Not authenticated")),
+            Some(p) if p.role == Role::Fleet => Err(forbidden_api(FLEET_ONLY_ENROLLS)),
+            Some(p) => Ok(p),
+        },
+        AccessClass::Auth => api_guard(principal, |_| None),
+        AccessClass::Writer => api_guard(principal, |p| {
+            (!matches!(p.role, Role::Owner | Role::Writer)).then_some("Insufficient permissions")
+        }),
+        AccessClass::Owner => api_guard(principal, |p| {
+            (p.role != Role::Owner).then_some("Owner access required")
+        }),
+        AccessClass::OwnerSession => api_guard(principal, |p| {
+            (p.role != Role::Owner || p.method != AuthMethod::Session)
+                .then_some("Owner session required")
+        }),
         AccessClass::Metrics | AccessClass::WorkerAuth => unreachable!(),
+    };
+
+    match decision {
+        Ok(p) => {
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        Err(denial) if validates_before_guard(&method, &path) => {
+            // FastAPI validates the typed parameters before the handler's own guard
+            // runs, so malformed input earns its 422 even from a caller the guard
+            // refuses. The handler validates, sees `GuardDeferred` and stops before
+            // any side effect; anything but its 422 becomes the guard's refusal.
+            request.extensions_mut().insert(GuardDeferred);
+            let response = next.run(request).await;
+            if response.status() == StatusCode::UNPROCESSABLE_ENTITY {
+                response
+            } else {
+                denial
+            }
+        }
+        Err(denial) => denial,
+    }
+}
+
+/// 3.x `api.fleet_key_only_enrolls_workers` (app/i18n/en.json:297).
+const FLEET_ONLY_ENROLLS: &str = "The fleet key only enrolls workers";
+
+/// Marker the middleware inserts on a [`validates_before_guard`] route when the
+/// guard refused the caller. The handler must validate its input, then return
+/// at once without any side effect when this marker is present.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuardDeferred;
+
+/// 3.x `deps._require_auth_api` (app/deps.py:161-180) plus a role test.
+fn api_guard(
+    principal: Option<Principal>,
+    refuse: impl FnOnce(&Principal) -> Option<&'static str>,
+) -> Result<Principal, Response> {
+    let Some(p) = principal else {
+        return Err(unauthorized_api("Not authenticated"));
+    };
+    if p.role == Role::Reader {
+        return Err(forbidden_api("Read-only token"));
+    }
+    if p.role == Role::Fleet {
+        return Err(forbidden_api(FLEET_ONLY_ENROLLS));
+    }
+    match refuse(&p) {
+        Some(detail) => Err(forbidden_api(detail)),
+        None => Ok(p),
     }
 }

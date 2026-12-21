@@ -12,18 +12,24 @@ use std::{
 
 use axum::{
     Extension, Json, Router,
+    body::Bytes,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, patch, post},
 };
 use cashpilot_server_auth::{
-    AuthMethod, AuthState, Principal, RequestBasePath, hash_password, verify_password,
+    AuthMethod, AuthState, GuardDeferred, Principal, RequestBasePath, hash_password,
+    verify_password,
 };
 use cashpilot_store_server::ServerStore;
 use rusqlite::OptionalExtension;
-use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::{
+    metadata_routes::t_detail,
+    pycompat::{Body, Dict, Errors, Model, internal_server_error, json_body, path_int},
+};
 
 const SESSION_MAX_AGE_SECONDS: f64 = 60.0 * 60.0 * 24.0 * 30.0;
 
@@ -99,24 +105,59 @@ async fn list_users(State(state): State<UsersState>) -> Response {
     }
 }
 
-#[derive(Deserialize)]
-struct UserRoleUpdate {
-    role: String,
+/// `HTTPException(status, t(key))` in the request's language.
+fn t_err(headers: &HeaderMap, status: StatusCode, key: &str) -> Response {
+    t_detail(headers, status, key, &json!({}))
+}
+
+/// The JSON body of a single-model 3.x route, or the response FastAPI gives.
+fn read_model(
+    headers: &HeaderMap,
+    bytes: &[u8],
+    errs: &mut Errors,
+) -> Result<Option<Dict>, Response> {
+    match json_body(headers, bytes, errs) {
+        Body::Object(d) => Ok(Some(d)),
+        Body::Invalid => Ok(None),
+        Body::Reject(resp) => Err(resp),
+    }
 }
 
 /// Port of `app/routers/users.py:api_update_user_role` (`PATCH /api/users/{user_id}`).
+/// FastAPI validates the path and body before the in-handler owner guard.
 async fn update_user_role(
     State(state): State<UsersState>,
-    Path(user_id): Path<i64>,
+    deferred: Option<Extension<GuardDeferred>>,
     principal: Option<Extension<Principal>>,
-    Json(body): Json<UserRoleUpdate>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    bytes: Bytes,
 ) -> Response {
-    if !matches!(body.role.as_str(), "viewer" | "writer" | "owner") {
-        return error_json(
+    let mut errs = Errors::new();
+    let user_id = path_int(&raw_id, "user_id", &mut errs);
+    let body = match read_model(&headers, &bytes, &mut errs) {
+        Ok(b) => b,
+        Err(resp) => return resp,
+    };
+    let role = body
+        .as_ref()
+        .and_then(|d| Model::new(d).str("role", &mut errs));
+    let (Some(user_id), Some(role), true) = (user_id, role, errs.is_empty()) else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !matches!(role.as_str(), "viewer" | "writer" | "owner") {
+        return t_err(
+            &headers,
             StatusCode::BAD_REQUEST,
-            "Role must be 'viewer', 'writer', or 'owner'",
+            "api.role_must_viewer_writer_owner",
         );
     }
+    let Some(user_id) = user_id.small else {
+        return internal_server_error();
+    };
 
     let current = principal.as_ref().map(|Extension(p)| p);
     let target_role: Option<String> = state.store.with_connection(|conn| {
@@ -129,19 +170,24 @@ async fn update_user_role(
         .unwrap_or(None)
     });
     let Some(existing_role) = target_role else {
-        return error_json(StatusCode::NOT_FOUND, "User not found");
+        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
 
-    if body.role == "owner" && !is_signed_in_user(current) {
-        return error_json(
+    if role == "owner" && !is_signed_in_user(current) {
+        return t_err(
+            &headers,
             StatusCode::FORBIDDEN,
-            "Sign in to the dashboard as an owner to make someone an owner",
+            "api.sign_dashboard_owner_make_someone",
         );
     }
-    if current.is_some_and(|p| p.uid == user_id) && body.role != "owner" {
-        return error_json(StatusCode::BAD_REQUEST, "Cannot demote yourself");
+    if current.is_some_and(|p| p.uid == user_id) && role != "owner" {
+        return t_err(
+            &headers,
+            StatusCode::BAD_REQUEST,
+            "api.cannot_demote_yourself",
+        );
     }
-    if existing_role == "owner" && body.role != "owner" {
+    if existing_role == "owner" && role != "owner" {
         let owner_count: i64 = state.store.with_connection(|conn| {
             conn.query_row("SELECT COUNT(*) FROM users WHERE role = 'owner'", [], |r| {
                 r.get(0)
@@ -149,22 +195,26 @@ async fn update_user_role(
             .unwrap_or(0)
         });
         if owner_count <= 1 {
-            return error_json(StatusCode::BAD_REQUEST, "Cannot remove the last owner");
+            return t_err(
+                &headers,
+                StatusCode::BAD_REQUEST,
+                "api.cannot_remove_last_owner",
+            );
         }
     }
 
     let revoked_at = now_unix_f64();
-    if let Err(e) = persist_session_revocation(&state.store, &state.auth, user_id, revoked_at) {
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    if persist_session_revocation(&state.store, &state.auth, user_id, revoked_at).is_err() {
+        return internal_server_error();
     }
     let updated = state.store.with_connection(|conn| {
         conn.execute(
             "UPDATE users SET role = ?1 WHERE id = ?2",
-            rusqlite::params![body.role, user_id],
+            rusqlite::params![role, user_id],
         )
     });
     if updated.is_err() {
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, "Failed to update role");
+        return internal_server_error();
     }
     (StatusCode::OK, Json(json!({ "status": "updated" }))).into_response()
 }
@@ -172,15 +222,31 @@ async fn update_user_role(
 /// Port of `app/routers/users.py:api_delete_user` (`DELETE /api/users/{user_id}`).
 async fn delete_user(
     State(state): State<UsersState>,
-    Path(user_id): Path<i64>,
+    deferred: Option<Extension<GuardDeferred>>,
     principal: Option<Extension<Principal>>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
 ) -> Response {
+    let mut errs = Errors::new();
+    let Some(user_id) = path_int(&raw_id, "user_id", &mut errs) else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if principal
         .as_ref()
-        .is_some_and(|Extension(p)| p.uid == user_id)
+        .is_some_and(|Extension(p)| Some(p.uid) == user_id.small)
     {
-        return error_json(StatusCode::BAD_REQUEST, "Cannot delete yourself");
+        return t_err(
+            &headers,
+            StatusCode::BAD_REQUEST,
+            "api.cannot_delete_yourself",
+        );
     }
+    let Some(user_id) = user_id.small else {
+        return internal_server_error();
+    };
     let exists: bool = state.store.with_connection(|conn| {
         conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)",
@@ -191,12 +257,12 @@ async fn delete_user(
             != 0
     });
     if !exists {
-        return error_json(StatusCode::NOT_FOUND, "User not found");
+        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     }
 
     let revoked_at = now_unix_f64();
-    if let Err(e) = persist_session_revocation(&state.store, &state.auth, user_id, revoked_at) {
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    if persist_session_revocation(&state.store, &state.auth, user_id, revoked_at).is_err() {
+        return internal_server_error();
     }
     let deleted = state.store.with_connection(|conn| {
         conn.execute(
@@ -205,32 +271,44 @@ async fn delete_user(
         )
     });
     if deleted.is_err() {
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, "Failed to delete user");
+        return internal_server_error();
     }
     (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response()
 }
 
-#[derive(Deserialize)]
-struct PasswordChange {
-    current_password: String,
-    new_password: String,
-}
-
 /// Port of `app/main.py:api_change_own_password` (`POST /api/users/me/password`).
+/// Its guard is a dependency, so the middleware's refusal comes first.
 async fn change_own_password(
     State(state): State<UsersState>,
     headers: HeaderMap,
     base_path: Option<Extension<RequestBasePath>>,
     principal: Option<Extension<Principal>>,
-    Json(body): Json<PasswordChange>,
+    bytes: Bytes,
 ) -> Response {
+    let mut errs = Errors::new();
+    let body = match read_model(&headers, &bytes, &mut errs) {
+        Ok(b) => b,
+        Err(resp) => return resp,
+    };
+    let fields = body.as_ref().map(|d| {
+        let m = Model::new(d);
+        (
+            m.str("current_password", &mut errs),
+            m.str("new_password", &mut errs),
+        )
+    });
+    let (Some((Some(current_password), Some(new_password))), true) = (fields, errs.is_empty())
+    else {
+        return errs.into_response();
+    };
     let Some(Extension(caller)) = principal else {
-        return error_json(StatusCode::UNAUTHORIZED, "Not authenticated");
+        return t_err(&headers, StatusCode::UNAUTHORIZED, "api.not_authenticated");
     };
     if caller.uid == 0 || caller.method == AuthMethod::Bearer {
-        return error_json(
+        return t_err(
+            &headers,
             StatusCode::BAD_REQUEST,
-            "API-key sessions cannot change a password",
+            "api.api_key_sessions_cannot_change",
         );
     }
     let record: Option<(String, String)> = state.store.with_connection(|conn| {
@@ -243,25 +321,31 @@ async fn change_own_password(
         .unwrap_or(None)
     });
     let Some((username, stored_hash)) = record else {
-        return error_json(StatusCode::NOT_FOUND, "User not found");
+        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
-    if !verify_password(&body.current_password, &stored_hash) {
-        return error_json(StatusCode::FORBIDDEN, "Current password is incorrect");
-    }
-    if body.new_password.chars().count() < 10 {
-        return error_json(
-            StatusCode::BAD_REQUEST,
-            "Password must be at least 10 characters",
+    if !verify_password(&current_password, &stored_hash) {
+        return t_err(
+            &headers,
+            StatusCode::FORBIDDEN,
+            "api.current_password_incorrect",
         );
     }
-    if body.new_password == body.current_password {
-        return error_json(
+    if new_password.chars().count() < 10 {
+        return t_err(
+            &headers,
             StatusCode::BAD_REQUEST,
-            "New password must differ from the current password",
+            "api.password_must_least_10_characters",
         );
     }
-    let Ok(hashed) = hash_password(&body.new_password) else {
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, "Failed to hash password");
+    if new_password == current_password {
+        return t_err(
+            &headers,
+            StatusCode::BAD_REQUEST,
+            "api.new_password_must_differ_current",
+        );
+    }
+    let Ok(hashed) = hash_password(&new_password) else {
+        return internal_server_error();
     };
     let changed_at = now_unix_f64();
     let updated = state.store.with_connection(|conn| {
@@ -271,10 +355,7 @@ async fn change_own_password(
         )
     });
     if updated.is_err() {
-        return error_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to update password",
-        );
+        return internal_server_error();
     }
     state
         .auth
@@ -298,18 +379,29 @@ async fn change_own_password(
     resp
 }
 
-#[derive(Deserialize)]
-struct AdminPasswordSet {
-    new_password: String,
-}
-
 /// Port of `app/main.py:api_admin_set_password` (`POST /api/users/{user_id}/password`).
 async fn admin_set_password(
     State(state): State<UsersState>,
-    Path(user_id): Path<i64>,
     principal: Option<Extension<Principal>>,
-    Json(body): Json<AdminPasswordSet>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    bytes: Bytes,
 ) -> Response {
+    let mut errs = Errors::new();
+    let user_id = path_int(&raw_id, "user_id", &mut errs);
+    let body = match read_model(&headers, &bytes, &mut errs) {
+        Ok(b) => b,
+        Err(resp) => return resp,
+    };
+    let new_password = body
+        .as_ref()
+        .and_then(|d| Model::new(d).str("new_password", &mut errs));
+    let (Some(user_id), Some(new_password), true) = (user_id, new_password, errs.is_empty()) else {
+        return errs.into_response();
+    };
+    let Some(user_id) = user_id.small else {
+        return internal_server_error();
+    };
     let target_role: Option<String> = state.store.with_connection(|conn| {
         conn.query_row(
             "SELECT role FROM users WHERE id = ?1",
@@ -320,23 +412,25 @@ async fn admin_set_password(
         .unwrap_or(None)
     });
     let Some(role) = target_role else {
-        return error_json(StatusCode::NOT_FOUND, "User not found");
+        return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
     let admin_key = !is_signed_in_user(principal.as_ref().map(|Extension(p)| p));
     if role == "owner" && admin_key {
-        return error_json(
+        return t_err(
+            &headers,
             StatusCode::FORBIDDEN,
-            "Sign in to the dashboard to set an owner's password",
+            "api.sign_dashboard_set_owner_s",
         );
     }
-    if body.new_password.chars().count() < 10 {
-        return error_json(
+    if new_password.chars().count() < 10 {
+        return t_err(
+            &headers,
             StatusCode::BAD_REQUEST,
-            "Password must be at least 10 characters",
+            "api.password_must_least_10_characters",
         );
     }
-    let Ok(hashed) = hash_password(&body.new_password) else {
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, "Failed to hash password");
+    let Ok(hashed) = hash_password(&new_password) else {
+        return internal_server_error();
     };
     let changed_at = now_unix_f64();
     let sql = if admin_key {
@@ -359,19 +453,15 @@ async fn admin_set_password(
                     != 0
             });
             if !still_exists {
-                return error_json(StatusCode::NOT_FOUND, "User not found");
+                return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
             }
-            return error_json(
+            return t_err(
+                &headers,
                 StatusCode::FORBIDDEN,
-                "Sign in to the dashboard to set an owner's password",
+                "api.sign_dashboard_set_owner_s",
             );
         }
-        Err(_) => {
-            return error_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Failed to update password",
-            );
-        }
+        Err(_) => return internal_server_error(),
         Ok(_) => {}
     }
     state.auth.sessions.set_user_pwd_epoch(user_id, changed_at);

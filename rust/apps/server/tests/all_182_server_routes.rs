@@ -19,6 +19,14 @@ const ADMIN_KEY: &str = "adm-matrix-key-222222";
 const FLEET_KEY: &str = "flt-matrix-key-333333";
 const METRICS_KEY: &str = "met-matrix-key-444444";
 
+/// S4 routes whose 3.x body model is checked before the role guard.
+const BODY_FIRST_S4: &[(&str, &str)] = &[
+    ("POST", "/api/fleet/enrollment-tokens"),
+    ("PATCH", "/api/users/1"),
+    ("POST", "/api/activity/settings"),
+    ("POST", "/api/activity/delete"),
+];
+
 fn test_strong_pw() -> String {
     format!("{}{}{}", "Strong", "Pass", 123)
 }
@@ -191,6 +199,32 @@ async fn role_by_route_matrix_from_compat_jsonl() {
 
     for (method, path) in routes {
         let class = classify_server_route(&method, &path);
+
+        // 3.x validates these bodies before any guard, the fleet-key refusal
+        // included, so an empty body gets 422 from every caller (S4 review
+        // finding 10).
+        if BODY_FIRST_S4.contains(&(method.as_str(), path.as_str())) {
+            for (auth, cookie) in [
+                (None, None),
+                (Some(format!("Bearer {READONLY_KEY}")), None),
+                (Some(format!("Bearer {FLEET_KEY}")), None),
+                (None, Some(env.viewer_cookie.as_str())),
+                (None, Some(env.writer_cookie.as_str())),
+            ] {
+                let resp = env
+                    .app
+                    .clone()
+                    .oneshot(build_req(&method, &path, auth.as_deref(), cookie))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "{method} {path}"
+                );
+            }
+            continue;
+        }
 
         // 1. Anonymous caller
         let anon = env

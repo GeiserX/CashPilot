@@ -1,0 +1,1552 @@
+[
+{
+"label": "path user no",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "query limit no",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "token get no",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "token del no",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "deploy worker_id no",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"worker_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "path user %205%20",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/%205%20",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"User not found\"}"
+},
+{
+"label": "query limit %205%20",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=%205%20",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "token get %205%20",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/%205%20",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "token del %205%20",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/%205%20",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "deploy worker_id %205%20",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=%205%20",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"forgotten\"}"
+},
+{
+"label": "path user +5",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/+5",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"User not found\"}"
+},
+{
+"label": "query limit +5",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=+5",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "token get +5",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/+5",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "token del +5",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/+5",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "deploy worker_id +5",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=+5",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"forgotten\"}"
+},
+{
+"label": "path user 5_0",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/5_0",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"User not found\"}"
+},
+{
+"label": "query limit 5_0",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=5_0",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "token get 5_0",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/5_0",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "token del 5_0",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/5_0",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "deploy worker_id 5_0",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=5_0",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"forgotten\"}"
+},
+{
+"label": "path user 1.0",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/1.0",
+"body": null,
+"ctype": "application/json",
+"status": 400,
+"resp": "{\"detail\":\"Cannot delete yourself\"}"
+},
+{
+"label": "query limit 1.0",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=1.0",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "token get 1.0",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/1.0",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "token del 1.0",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/1.0",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "deploy worker_id 1.0",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=1.0",
+"body": null,
+"ctype": "application/json",
+"status": 409,
+"resp": "{\"detail\":\"CashPilotClub could not check whether every recorded deployment still runs. Reload the page to try again.\"}"
+},
+{
+"label": "path user 99999999999999999999",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/99999999999999999999",
+"body": null,
+"ctype": "application/json",
+"status": 500,
+"resp": "Internal Server Error"
+},
+{
+"label": "query limit 99999999999999999999",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=99999999999999999999",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "token get 99999999999999999999",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/99999999999999999999",
+"body": null,
+"ctype": "application/json",
+"status": 500,
+"resp": "Internal Server Error"
+},
+{
+"label": "token del 99999999999999999999",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/99999999999999999999",
+"body": null,
+"ctype": "application/json",
+"status": 500,
+"resp": "Internal Server Error"
+},
+{
+"label": "deploy worker_id 99999999999999999999",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=99999999999999999999",
+"body": null,
+"ctype": "application/json",
+"status": 500,
+"resp": "Internal Server Error"
+},
+{
+"label": "path user -3",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/-3",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"User not found\"}"
+},
+{
+"label": "query limit -3",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=-3",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "token get -3",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/-3",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "token del -3",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/-3",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "deploy worker_id -3",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=-3",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"forgotten\"}"
+},
+{
+"label": "path user %D9%A3",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/users/%D9%A3",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"٣\"}]}"
+},
+{
+"label": "query limit %D9%A3",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=%D9%A3",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"٣\"}]}"
+},
+{
+"label": "token get %D9%A3",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/%D9%A3",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"٣\"}]}"
+},
+{
+"label": "token del %D9%A3",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/%D9%A3",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"٣\"}]}"
+},
+{
+"label": "deploy worker_id %D9%A3",
+"who": "owner",
+"m": "DELETE",
+"p": "/api/deployments/zzz?worker_id=%D9%A3",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"worker_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"٣\"}]}"
+},
+{
+"label": "limit dup",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=1&limit=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "limit dup2",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=no&limit=1",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "limit empty",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"\"}]}"
+},
+{
+"label": "limit 0",
+"who": "owner",
+"m": "GET",
+"p": "/api/audit?limit=0",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "[]"
+},
+{
+"label": "probe bad",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=bad",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"bool_parsing\",\"loc\":[\"query\",\"probe\"],\"msg\":\"Input should be a valid boolean, unable to interpret input\",\"input\":\"bad\"}]}"
+},
+{
+"label": "probe true",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=true",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "probe 1",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=1",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "probe yes",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=yes",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "probe on",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=on",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "probe TRUE",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=TRUE",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "probe 0",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=0",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "probe ",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"bool_parsing\",\"loc\":[\"query\",\"probe\"],\"msg\":\"Input should be a valid boolean, unable to interpret input\",\"input\":\"\"}]}"
+},
+{
+"label": "probe t",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/999?probe=t",
+"body": null,
+"ctype": "application/json",
+"status": 404,
+"resp": "{\"detail\":\"Enrollment token not found.\"}"
+},
+{
+"label": "probe+bad id",
+"who": "owner",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/no?probe=bad",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"},{\"type\":\"bool_parsing\",\"loc\":[\"query\",\"probe\"],\"msg\":\"Input should be a valid boolean, unable to interpret input\",\"input\":\"bad\"}]}"
+},
+{
+"label": "anon GET /api/audit?limit=no",
+"who": "anon",
+"m": "GET",
+"p": "/api/audit?limit=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "viewer GET /api/audit?limit=no",
+"who": "viewer",
+"m": "GET",
+"p": "/api/audit?limit=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "reader GET /api/audit?limit=no",
+"who": "reader",
+"m": "GET",
+"p": "/api/audit?limit=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "anon DELETE /api/users/no",
+"who": "anon",
+"m": "DELETE",
+"p": "/api/users/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "viewer DELETE /api/users/no",
+"who": "viewer",
+"m": "DELETE",
+"p": "/api/users/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "reader DELETE /api/users/no",
+"who": "reader",
+"m": "DELETE",
+"p": "/api/users/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "anon PATCH /api/users/no",
+"who": "anon",
+"m": "PATCH",
+"p": "/api/users/no",
+"body": "{\"role\": \"x\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "viewer PATCH /api/users/no",
+"who": "viewer",
+"m": "PATCH",
+"p": "/api/users/no",
+"body": "{\"role\": \"x\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "reader PATCH /api/users/no",
+"who": "reader",
+"m": "PATCH",
+"p": "/api/users/no",
+"body": "{\"role\": \"x\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "anon PATCH /api/users/2",
+"who": "anon",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"role\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "viewer PATCH /api/users/2",
+"who": "viewer",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"role\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "reader PATCH /api/users/2",
+"who": "reader",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"role\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "anon POST /api/users/me/password",
+"who": "anon",
+"m": "POST",
+"p": "/api/users/me/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 401,
+"resp": "{\"detail\":\"Not authenticated\"}"
+},
+{
+"label": "viewer POST /api/users/me/password",
+"who": "viewer",
+"m": "POST",
+"p": "/api/users/me/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"current_password\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"new_password\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "reader POST /api/users/me/password",
+"who": "reader",
+"m": "POST",
+"p": "/api/users/me/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Read-only token\"}"
+},
+{
+"label": "anon POST /api/users/2/password",
+"who": "anon",
+"m": "POST",
+"p": "/api/users/2/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 401,
+"resp": "{\"detail\":\"Not authenticated\"}"
+},
+{
+"label": "viewer POST /api/users/2/password",
+"who": "viewer",
+"m": "POST",
+"p": "/api/users/2/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Owner access required\"}"
+},
+{
+"label": "reader POST /api/users/2/password",
+"who": "reader",
+"m": "POST",
+"p": "/api/users/2/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Read-only token\"}"
+},
+{
+"label": "anon POST /api/users/no/password",
+"who": "anon",
+"m": "POST",
+"p": "/api/users/no/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 401,
+"resp": "{\"detail\":\"Not authenticated\"}"
+},
+{
+"label": "viewer POST /api/users/no/password",
+"who": "viewer",
+"m": "POST",
+"p": "/api/users/no/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Owner access required\"}"
+},
+{
+"label": "reader POST /api/users/no/password",
+"who": "reader",
+"m": "POST",
+"p": "/api/users/no/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Read-only token\"}"
+},
+{
+"label": "anon POST /api/fleet/enrollment-tokens",
+"who": "anon",
+"m": "POST",
+"p": "/api/fleet/enrollment-tokens",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"name\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"ui_url\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"address\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "viewer POST /api/fleet/enrollment-tokens",
+"who": "viewer",
+"m": "POST",
+"p": "/api/fleet/enrollment-tokens",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"name\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"ui_url\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"address\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "reader POST /api/fleet/enrollment-tokens",
+"who": "reader",
+"m": "POST",
+"p": "/api/fleet/enrollment-tokens",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"name\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"ui_url\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"address\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "anon GET /api/fleet/enrollment-tokens/no",
+"who": "anon",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "viewer GET /api/fleet/enrollment-tokens/no",
+"who": "viewer",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "reader GET /api/fleet/enrollment-tokens/no",
+"who": "reader",
+"m": "GET",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "anon DELETE /api/fleet/enrollment-tokens/no",
+"who": "anon",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "viewer DELETE /api/fleet/enrollment-tokens/no",
+"who": "viewer",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "reader DELETE /api/fleet/enrollment-tokens/no",
+"who": "reader",
+"m": "DELETE",
+"p": "/api/fleet/enrollment-tokens/no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"token_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "anon DELETE /api/deployments/x?worker_id=no",
+"who": "anon",
+"m": "DELETE",
+"p": "/api/deployments/x?worker_id=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"worker_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "viewer DELETE /api/deployments/x?worker_id=no",
+"who": "viewer",
+"m": "DELETE",
+"p": "/api/deployments/x?worker_id=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"worker_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "reader DELETE /api/deployments/x?worker_id=no",
+"who": "reader",
+"m": "DELETE",
+"p": "/api/deployments/x?worker_id=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"worker_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "anon PUT /api/image-updates",
+"who": "anon",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{}",
+"ctype": "application/json",
+"status": 401,
+"resp": "{\"detail\":\"Not authenticated\"}"
+},
+{
+"label": "viewer PUT /api/image-updates",
+"who": "viewer",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{}",
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Owner access required\"}"
+},
+{
+"label": "reader PUT /api/image-updates",
+"who": "reader",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{}",
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Read-only token\"}"
+},
+{
+"label": "anon POST /api/activity/settings",
+"who": "anon",
+"m": "POST",
+"p": "/api/activity/settings",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"enabled\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "viewer POST /api/activity/settings",
+"who": "viewer",
+"m": "POST",
+"p": "/api/activity/settings",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"enabled\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "reader POST /api/activity/settings",
+"who": "reader",
+"m": "POST",
+"p": "/api/activity/settings",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"enabled\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "anon POST /api/activity/delete",
+"who": "anon",
+"m": "POST",
+"p": "/api/activity/delete",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "viewer POST /api/activity/delete",
+"who": "viewer",
+"m": "POST",
+"p": "/api/activity/delete",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "reader POST /api/activity/delete",
+"who": "reader",
+"m": "POST",
+"p": "/api/activity/delete",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "anon GET /api/earnings/net?days=no",
+"who": "anon",
+"m": "GET",
+"p": "/api/earnings/net?days=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"days\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "viewer GET /api/earnings/net?days=no",
+"who": "viewer",
+"m": "GET",
+"p": "/api/earnings/net?days=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"days\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "reader GET /api/earnings/net?days=no",
+"who": "reader",
+"m": "GET",
+"p": "/api/earnings/net?days=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"days\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "anon GET /api/earnings/net?days=0",
+"who": "anon",
+"m": "GET",
+"p": "/api/earnings/net?days=0",
+"body": null,
+"ctype": "application/json",
+"status": 401,
+"resp": "{\"detail\":\"Not authenticated\"}"
+},
+{
+"label": "viewer GET /api/earnings/net?days=0",
+"who": "viewer",
+"m": "GET",
+"p": "/api/earnings/net?days=0",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"currency\":\"USD\",\"price_per_kwh\":null,\"cost_known\":false,\"cost_unknown_for\":[],\"gross_unknown_for\":[],\"services\":[],\"total_gross\":0.0,\"total_cost\":null,\"total_net\":null,\"negative_services\":[],\"window_days\":1,\"host_tdp_watts\":65.0}"
+},
+{
+"label": "reader GET /api/earnings/net?days=0",
+"who": "reader",
+"m": "GET",
+"p": "/api/earnings/net?days=0",
+"body": null,
+"ctype": "application/json",
+"status": 403,
+"resp": "{\"detail\":\"Read-only token\"}"
+},
+{
+"label": "patch body empty",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\"],\"msg\":\"Field required\",\"input\":null}]}"
+},
+{
+"label": "patch body malformed",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",1],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Expecting property name enclosed in double quotes\"}}]}"
+},
+{
+"label": "patch body malformed2",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": }",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",9],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Expecting value\"}}]}"
+},
+{
+"label": "patch body list",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "[]",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"model_attributes_type\",\"loc\":[\"body\"],\"msg\":\"Input should be a valid dictionary or object to extract fields from\",\"input\":[]}]}"
+},
+{
+"label": "patch body str",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "\"x\"",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"model_attributes_type\",\"loc\":[\"body\"],\"msg\":\"Input should be a valid dictionary or object to extract fields from\",\"input\":\"x\"}]}"
+},
+{
+"label": "patch body null",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "null",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"model_attributes_type\",\"loc\":[\"body\"],\"msg\":\"Input should be a valid dictionary or object to extract fields from\",\"input\":null}]}"
+},
+{
+"label": "patch body trailing",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"viewer\"} x",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",18],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Extra data\"}}]}"
+},
+{
+"label": "patch body nan",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": NaN}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"string_type\",\"loc\":[\"body\",\"role\"],\"msg\":\"Input should be a valid string\",\"input\":\"nan\"}]}"
+},
+{
+"label": "patch body dupkey",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"owner\",\"role\":\"viewer\"}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"updated\"}"
+},
+{
+"label": "patch body role5",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": 5}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"string_type\",\"loc\":[\"body\",\"role\"],\"msg\":\"Input should be a valid string\",\"input\":5}]}"
+},
+{
+"label": "patch body rolenull",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": null}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"string_type\",\"loc\":[\"body\",\"role\"],\"msg\":\"Input should be a valid string\",\"input\":null}]}"
+},
+{
+"label": "patch body badunicode",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"\\ud800\"}",
+"ctype": "application/json",
+"status": 400,
+"resp": "{\"detail\":\"Role must be viewer, writer, or owner\"}"
+},
+{
+"label": "patch body ctrl",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"a\u0001\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",10],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Invalid control character at\"}}]}"
+},
+{
+"label": "patch body unterminated",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"viewer",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",8],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Unterminated string starting at\"}}]}"
+},
+{
+"label": "patch body ws",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "   ",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",3],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Expecting value\"}}]}"
+},
+{
+"label": "patch body bom",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "ï»¿{\"role\":\"viewer\"}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"updated\"}"
+},
+{
+"label": "patch body lead",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": " \n{\"role\":\"viewer\"}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"updated\"}"
+},
+{
+"label": "patch body colon",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\" \"x\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",8],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Expecting ':' delimiter\"}}]}"
+},
+{
+"label": "patch body comma",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"x\" \"y\":1}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",12],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Expecting ',' delimiter\"}}]}"
+},
+{
+"label": "patch body esc",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"\\q\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",9],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Invalid \\\\escape\"}}]}"
+},
+{
+"label": "patch body bigint",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"viewer\",\"x\":1e999}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"status\":\"updated\"}"
+},
+{
+"label": "patch body single",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{'role':'x'}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",1],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Expecting property name enclosed in double quotes\"}}]}"
+},
+{
+"label": "patch body extra",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\":\"viewer\"}{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",17],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Extra data\"}}]}"
+},
+{
+"label": "patch body textplain",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": \"viewer\"}",
+"ctype": "text/plain",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"model_attributes_type\",\"loc\":[\"body\"],\"msg\":\"Input should be a valid dictionary or object to extract fields from\",\"input\":\"{\\\"role\\\": \\\"viewer\\\"}\"}]}"
+},
+{
+"label": "patch body noctype",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": \"viewer\"}",
+"ctype": null,
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"model_attributes_type\",\"loc\":[\"body\"],\"msg\":\"Input should be a valid dictionary or object to extract fields from\",\"input\":\"{\\\"role\\\": \\\"viewer\\\"}\"}]}"
+},
+{
+"label": "patch body form",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "role=viewer",
+"ctype": "application/x-www-form-urlencoded",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"model_attributes_type\",\"loc\":[\"body\"],\"msg\":\"Input should be a valid dictionary or object to extract fields from\",\"input\":\"role=viewer\"}]}"
+},
+{
+"label": "patch body json+x",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": \"writer\"}",
+"ctype": "application/vnd.x+json",
+"status": 200,
+"resp": "{\"status\":\"updated\"}"
+},
+{
+"label": "patch body json charset",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/2",
+"body": "{\"role\": \"writer\"}",
+"ctype": "application/json; charset=utf-8",
+"status": 200,
+"resp": "{\"status\":\"updated\"}"
+},
+{
+"label": "patch both bad",
+"who": "owner",
+"m": "PATCH",
+"p": "/api/users/no",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"},{\"type\":\"missing\",\"loc\":[\"body\",\"role\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "pw me {}",
+"who": "owner",
+"m": "POST",
+"p": "/api/users/me/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"current_password\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"new_password\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "pw me ints",
+"who": "owner",
+"m": "POST",
+"p": "/api/users/me/password",
+"body": "{\"current_password\": 1, \"new_password\": null}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"string_type\",\"loc\":[\"body\",\"current_password\"],\"msg\":\"Input should be a valid string\",\"input\":1},{\"type\":\"string_type\",\"loc\":[\"body\",\"new_password\"],\"msg\":\"Input should be a valid string\",\"input\":null}]}"
+},
+{
+"label": "pw admin {}",
+"who": "owner",
+"m": "POST",
+"p": "/api/users/2/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"new_password\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "pw admin bad id",
+"who": "owner",
+"m": "POST",
+"p": "/api/users/no/password",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"user_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"},{\"type\":\"missing\",\"loc\":[\"body\",\"new_password\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "enroll {}",
+"who": "owner",
+"m": "POST",
+"p": "/api/fleet/enrollment-tokens",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"name\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"ui_url\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"address\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "enroll types",
+"who": "owner",
+"m": "POST",
+"p": "/api/fleet/enrollment-tokens",
+"body": "{\"name\": 1, \"ui_url\": null, \"address\": [], \"hostname\": 5, \"upgrade_mode\": true}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"string_type\",\"loc\":[\"body\",\"name\"],\"msg\":\"Input should be a valid string\",\"input\":1},{\"type\":\"string_type\",\"loc\":[\"body\",\"ui_url\"],\"msg\":\"Input should be a valid string\",\"input\":null},{\"type\":\"string_type\",\"loc\":[\"body\",\"address\"],\"msg\":\"Input should be a valid string\",\"input\":[]},{\"type\":\"string_type\",\"loc\":[\"body\",\"hostname\"],\"msg\":\"Input should be a valid string\",\"input\":5},{\"type\":\"string_type\",\"loc\":[\"body\",\"upgrade_mode\"],\"msg\":\"Input should be a valid string\",\"input\":true}]}"
+},
+{
+"label": "img {}",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"mode\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"hour\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "img mode",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"auto\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"hour\"],\"msg\":\"Field required\",\"input\":{\"mode\":\"auto\"}}]}"
+},
+{
+"label": "img badmode",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"x\", \"hour\": 25}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"literal_error\",\"loc\":[\"body\",\"mode\"],\"msg\":\"Input should be 'off', 'notify' or 'auto'\",\"input\":\"x\",\"ctx\":{\"expected\":\"'off', 'notify' or 'auto'\"}},{\"type\":\"less_than_equal\",\"loc\":[\"body\",\"hour\"],\"msg\":\"Input should be less than or equal to 23\",\"input\":25,\"ctx\":{\"le\":23}}]}"
+},
+{
+"label": "img hour -1",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"auto\", \"hour\": -1}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"greater_than_equal\",\"loc\":[\"body\",\"hour\"],\"msg\":\"Input should be greater than or equal to 0\",\"input\":-1,\"ctx\":{\"ge\":0}}]}"
+},
+{
+"label": "img hour str",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"auto\", \"hour\": \"5\"}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"settings\":{\"mode\":\"auto\",\"hour\":5,\"workers\":{},\"services\":{}}}"
+},
+{
+"label": "img hour float",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"auto\", \"hour\": 5.5}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_from_float\",\"loc\":[\"body\",\"hour\"],\"msg\":\"Input should be a valid integer, got a number with a fractional part\",\"input\":5.5}]}"
+},
+{
+"label": "img hour bool",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"auto\", \"hour\": true}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"settings\":{\"mode\":\"auto\",\"hour\":1,\"workers\":{},\"services\":{}}}"
+},
+{
+"label": "img override",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"auto\", \"hour\": 3, \"workers\": {\"1\": \"x\", \"2\": null}, \"services\": {\"a\": 5}}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"literal_error\",\"loc\":[\"body\",\"workers\",\"1\"],\"msg\":\"Input should be 'off', 'notify' or 'auto'\",\"input\":\"x\",\"ctx\":{\"expected\":\"'off', 'notify' or 'auto'\"}},{\"type\":\"literal_error\",\"loc\":[\"body\",\"services\",\"a\"],\"msg\":\"Input should be 'off', 'notify' or 'auto'\",\"input\":5,\"ctx\":{\"expected\":\"'off', 'notify' or 'auto'\"}}]}"
+},
+{
+"label": "img workers list",
+"who": "owner",
+"m": "PUT",
+"p": "/api/image-updates",
+"body": "{\"mode\": \"auto\", \"hour\": 3, \"workers\": []}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"dict_type\",\"loc\":[\"body\",\"workers\"],\"msg\":\"Input should be a valid dictionary\",\"input\":[]}]}"
+},
+{
+"label": "act {}",
+"who": "owner",
+"m": "POST",
+"p": "/api/activity/settings",
+"body": "{}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"enabled\"],\"msg\":\"Field required\",\"input\":{}}]}"
+},
+{
+"label": "act coerce",
+"who": "owner",
+"m": "POST",
+"p": "/api/activity/settings",
+"body": "{\"worker_id\": \"1\", \"enabled\": \"yes\"}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"worker_id\":1,\"enabled\":true,\"deleted_raw\":0}"
+},
+{
+"label": "act bad",
+"who": "owner",
+"m": "POST",
+"p": "/api/activity/settings",
+"body": "{\"worker_id\": \"x\", \"enabled\": \"maybe\"}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"x\"},{\"type\":\"bool_parsing\",\"loc\":[\"body\",\"enabled\"],\"msg\":\"Input should be a valid boolean, unable to interpret input\",\"input\":\"maybe\"}]}"
+},
+{
+"label": "actdel coerce",
+"who": "owner",
+"m": "POST",
+"p": "/api/activity/delete",
+"body": "{\"worker_id\": \"1\"}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"worker_id\":1,\"deleted\":0}"
+},
+{
+"label": "actdel float",
+"who": "owner",
+"m": "POST",
+"p": "/api/activity/delete",
+"body": "{\"worker_id\": 1.0}",
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"worker_id\":1,\"deleted\":0}"
+},
+{
+"label": "actdel float2",
+"who": "owner",
+"m": "POST",
+"p": "/api/activity/delete",
+"body": "{\"worker_id\": 1.5}",
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_from_float\",\"loc\":[\"body\",\"worker_id\"],\"msg\":\"Input should be a valid integer, got a number with a fractional part\",\"input\":1.5}]}"
+},
+{
+"label": "net days no",
+"who": "owner",
+"m": "GET",
+"p": "/api/earnings/net?days=no",
+"body": null,
+"ctype": "application/json",
+"status": 422,
+"resp": "{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"query\",\"days\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"no\"}]}"
+},
+{
+"label": "net days 0",
+"who": "owner",
+"m": "GET",
+"p": "/api/earnings/net?days=0",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"currency\":\"USD\",\"price_per_kwh\":null,\"cost_known\":false,\"cost_unknown_for\":[],\"gross_unknown_for\":[],\"services\":[],\"total_gross\":0.0,\"total_cost\":null,\"total_net\":null,\"negative_services\":[],\"window_days\":1,\"host_tdp_watts\":65.0}"
+},
+{
+"label": "net days -1",
+"who": "owner",
+"m": "GET",
+"p": "/api/earnings/net?days=-1",
+"body": null,
+"ctype": "application/json",
+"status": 200,
+"resp": "{\"currency\":\"USD\",\"price_per_kwh\":null,\"cost_known\":false,\"cost_unknown_for\":[],\"gross_unknown_for\":[],\"services\":[],\"total_gross\":0.0,\"total_cost\":null,\"total_net\":null,\"negative_services\":[],\"window_days\":1,\"host_tdp_watts\":65.0}"
+}
+]

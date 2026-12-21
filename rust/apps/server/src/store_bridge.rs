@@ -958,7 +958,7 @@ fn is_desktop_info(si: &Value) -> bool {
 }
 
 /// Release version matching `app/version.py:current()` (`CASHPILOT_VERSION` or `"dev"`).
-fn current_release_version() -> String {
+pub(crate) fn current_release_version() -> String {
     std::env::var("CASHPILOT_VERSION")
         .ok()
         .map(|s| s.trim().to_owned())

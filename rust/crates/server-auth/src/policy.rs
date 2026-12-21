@@ -30,6 +30,34 @@ pub enum AccessClass {
     OwnerSession,
 }
 
+/// Routes whose 3.x handler calls its guard inside the function body, after
+/// FastAPI has validated the typed path, query and body parameters. On these an
+/// anonymous or under-privileged caller with malformed input gets FastAPI's 422,
+/// not the guard's 401/403 (3.x app/routers/users.py:39,71, app/main.py:8425,
+/// 12578, 17647, 17710, 17755, 17769, app/routers/activity.py:142,166). Routes
+/// that guard through `Depends` are not listed: there the guard runs first.
+pub fn validates_before_guard(method: &Method, path: &str) -> bool {
+    let trimmed = if path.len() > 1 {
+        path.trim_end_matches('/')
+    } else {
+        path
+    };
+    let segs: Vec<&str> = trimmed.trim_start_matches('/').split('/').collect();
+    matches!(
+        (method, segs.as_slice()),
+        (&Method::PATCH | &Method::DELETE, ["api", "users", _])
+            | (&Method::GET, ["api", "audit"])
+            | (&Method::GET, ["api", "earnings", "net"])
+            | (&Method::POST, ["api", "fleet", "enrollment-tokens"])
+            | (
+                &Method::GET | &Method::DELETE,
+                ["api", "fleet", "enrollment-tokens", _]
+            )
+            | (&Method::DELETE, ["api", "deployments", _])
+            | (&Method::POST, ["api", "activity", "settings" | "delete"])
+    )
+}
+
 /// Classify a `(method, path)` pair into its Python 3.x [`AccessClass`].
 ///
 /// Any unknown `/api/*` route fails closed to [`AccessClass::Owner`].

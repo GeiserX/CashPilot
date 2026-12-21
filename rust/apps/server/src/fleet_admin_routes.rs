@@ -13,8 +13,9 @@ use std::sync::Arc;
 
 use axum::{
     Extension, Json, Router,
-    extract::{Path, Query, State},
-    http::StatusCode,
+    body::Bytes,
+    extract::{Path, RawQuery, State},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
@@ -29,10 +30,19 @@ use cashpilot_server_auth::{AuthState, Principal, parse_utc_timestamp};
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
 use rusqlite::OptionalExtension;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{fleet_bridge::enrollment_state, net_earnings_routes::add_audit_event};
+use crate::{
+    deployment_forget::{self, Refusal, WorkerArg},
+    fleet_bridge::enrollment_state,
+    metadata_routes::{t_detail, tr},
+    net_earnings_routes::add_audit_event,
+    pycompat::{
+        Body, Errors, Model, PyInt, internal_server_error, json_body, path_int, query_bool,
+        query_int,
+    },
+};
+use cashpilot_server_auth::GuardDeferred;
 
 #[derive(Clone)]
 struct FleetAdminState {
@@ -48,7 +58,9 @@ fn error_json(status: StatusCode, detail: Value) -> Response {
 /// Port of `app/main.py:api_fleet_api_key` (`GET /api/fleet/api-key`).
 async fn get_fleet_api_key(State(state): State<FleetAdminState>) -> Response {
     let is_set = state.auth.bearer.fleet.is_some();
-    let env_set = std::env::var_os("CASHPILOT_FLEET_API_KEY").is_some_and(|v| !v.is_empty());
+    // 3.x `fleet_key.env_key()`: CASHPILOT_API_KEY unless unset or only blank.
+    let env_set = std::env::var("CASHPILOT_API_KEY")
+        .is_ok_and(|v| !v.trim_matches(crate::pycompat::py_space).is_empty());
     let source = if env_set {
         "env"
     } else if is_set {
@@ -124,86 +136,84 @@ fn token_view(row: &TokenRow, now: DateTime<Utc>) -> Value {
     })
 }
 
-#[derive(Deserialize)]
-struct EnrollmentTokenCreate {
-    name: String,
-    ui_url: String,
-    address: String,
-    #[serde(default)]
-    hostname: String,
-    #[serde(default = "default_upgrade_mode")]
-    upgrade_mode: String,
-}
-
-fn default_upgrade_mode() -> String {
-    "announce".to_owned()
-}
+/// 3.x `UPGRADE_MODES` (app/main.py:15231).
+const UPGRADE_MODES: [&str; 2] = ["announce", "managed"];
 
 /// Port of `app/main.py:api_create_enrollment_token` (`POST /api/fleet/enrollment-tokens`).
 async fn create_enrollment_token(
     State(state): State<FleetAdminState>,
+    deferred: Option<Extension<GuardDeferred>>,
     principal: Option<Extension<Principal>>,
-    Json(body): Json<EnrollmentTokenCreate>,
+    headers: HeaderMap,
+    bytes: Bytes,
 ) -> Response {
+    let mut errs = Errors::new();
+    let body = match json_body(&headers, &bytes, &mut errs) {
+        Body::Object(d) => Some(d),
+        Body::Invalid => None,
+        Body::Reject(resp) => return resp,
+    };
+    let fields = body.as_ref().map(|d| {
+        let m = Model::new(d);
+        (
+            m.str("name", &mut errs),
+            m.str("ui_url", &mut errs),
+            m.str("address", &mut errs),
+            m.str_or("hostname", "", &mut errs),
+            m.str_or("upgrade_mode", "announce", &mut errs),
+        )
+    });
+    let (Some((Some(name), Some(ui_url), Some(address), Some(hostname), Some(upgrade_mode))), true) =
+        (fields, errs.is_empty())
+    else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if state.auth.bearer.fleet.is_none() {
-        return error_json(
+        return t_detail(
+            &headers,
             StatusCode::SERVICE_UNAVAILABLE,
-            json!("Fleet key is not configured. Set CASHPILOT_FLEET_API_KEY first."),
+            "api.fleet_key_not_configured_set",
+            &json!({}),
         );
     }
-    if !matches!(body.upgrade_mode.as_str(), "announce" | "managed" | "off") {
-        return error_json(
+    if !UPGRADE_MODES.contains(&upgrade_mode.as_str()) {
+        return t_detail(
+            &headers,
             StatusCode::BAD_REQUEST,
-            json!("upgrade_mode must be 'announce', 'managed', or 'off'."),
+            "api.upgrade_mode_invalid",
+            &json!({}),
         );
     }
-    let name = match check_name(&body.name) {
-        Ok(v) => v,
-        Err(e) => {
-            return error_json(
-                StatusCode::BAD_REQUEST,
-                json!({
-                    "field": e.field,
-                    "message": "Server name must be 1 to 64 letters, digits, dots, dashes or underscores."
-                }),
-            );
-        }
+    let invalid = |field: &str| {
+        let key = match field {
+            "name" => "api.enroll_invalid_name",
+            "ui_url" => "api.enroll_invalid_ui_url",
+            "address" => "api.enroll_invalid_address",
+            _ => "api.enroll_invalid_hostname",
+        };
+        error_json(
+            StatusCode::BAD_REQUEST,
+            json!({ "field": field, "message": tr(&headers, key, &json!({})) }),
+        )
     };
-    let ui_url = match check_ui_url(&body.ui_url) {
+    let name = match check_name(&name) {
         Ok(v) => v,
-        Err(e) => {
-            return error_json(
-                StatusCode::BAD_REQUEST,
-                json!({
-                    "field": e.field,
-                    "message": "Dashboard URL must be an http:// or https:// address reachable from the new server."
-                }),
-            );
-        }
+        Err(e) => return invalid(e.field),
     };
-    let bind_ip = match check_bind_ip(&body.address) {
+    let ui_url = match check_ui_url(&ui_url) {
         Ok(v) => v,
-        Err(e) => {
-            return error_json(
-                StatusCode::BAD_REQUEST,
-                json!({
-                    "field": e.field,
-                    "message": "Address must be a private IPv4 address (10.x, 172.16-31.x, 192.168.x, or 100.64-127.x)."
-                }),
-            );
-        }
+        Err(e) => return invalid(e.field),
     };
-    let worker_host = match check_worker_host(&body.hostname, &bind_ip) {
+    let bind_ip = match check_bind_ip(&address) {
         Ok(v) => v,
-        Err(e) => {
-            return error_json(
-                StatusCode::BAD_REQUEST,
-                json!({
-                    "field": e.field,
-                    "message": "Hostname must be a valid private hostname."
-                }),
-            );
-        }
+        Err(e) => return invalid(e.field),
+    };
+    let worker_host = match check_worker_host(&hostname, &bind_ip) {
+        Ok(v) => v,
+        Err(e) => return invalid(e.field),
     };
 
     let Ok(token) = new_token() else {
@@ -216,7 +226,12 @@ async fn create_enrollment_token(
     let actor = principal.as_ref().map(|Extension(p)| p);
     let created_by = actor.map(|p| p.uid);
 
-    let inserted: Result<Option<TokenRow>, String> = state.store.with_connection(|conn| {
+    // 3.x `database.create_enrollment_token`: the count and the insert share one
+    // BEGIN IMMEDIATE write transaction.
+    let inserted: Result<Option<TokenRow>, String> = state.store.with_connection_mut(|conn| {
+        let conn = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin: {e}"))?;
         let live: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM enrollment_tokens \
@@ -231,7 +246,7 @@ async fn create_enrollment_token(
         conn.execute(
             "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, created_by, expires_at) \
              VALUES (?1, ?2, ?3, ?4, datetime('now', '+3600 seconds'))",
-            rusqlite::params![hash, name, body.upgrade_mode, created_by],
+            rusqlite::params![hash, name, upgrade_mode, created_by],
         )
         .map_err(|e| format!("insert enrollment token: {e}"))?;
         let id = conn.last_insert_rowid();
@@ -254,20 +269,21 @@ async fn create_enrollment_token(
                 },
             )
             .map_err(|e| format!("load enrollment token: {e}"))?;
+        conn.commit().map_err(|e| format!("commit: {e}"))?;
         Ok(Some(row))
     });
 
     let row = match inserted {
         Ok(Some(r)) => r,
         Ok(None) => {
-            return error_json(
+            return t_detail(
+                &headers,
                 StatusCode::CONFLICT,
-                json!(format!(
-                    "At most {MAX_LIVE} unused enrollment tokens can be live at once. Revoke one first."
-                )),
+                "api.enroll_too_many_tokens",
+                &json!({ "count": MAX_LIVE }),
             );
         }
-        Err(e) => return error_json(StatusCode::INTERNAL_SERVER_ERROR, json!(e)),
+        Err(_) => return internal_server_error(),
     };
 
     if let Err(e) = add_audit_event(
@@ -285,17 +301,19 @@ async fn create_enrollment_token(
                 rusqlite::params![row.id],
             )
         });
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, json!(e));
+        let _ = e;
+        return internal_server_error();
     }
 
-    let git_ref = compose_ref(Some(env!("CARGO_PKG_VERSION")));
+    // 3.x `enrollment.compose_ref()`: the running release (CASHPILOT_VERSION), else main.
+    let git_ref = compose_ref(Some(&crate::store_bridge::current_release_version()));
     let Ok(command) = build_command(&CommandSpec {
         token: &token,
         name: &name,
         ui_url: &ui_url,
         bind_ip: &bind_ip,
         worker_host: &worker_host,
-        managed: body.upgrade_mode == "managed",
+        managed: upgrade_mode == "managed",
         git_ref: &git_ref,
     }) else {
         return error_json(
@@ -320,7 +338,7 @@ async fn list_enrollment_tokens(State(state): State<FleetAdminState>) -> Respons
         let mut stmt = conn
             .prepare(
                 "SELECT id, name, upgrade_mode, created_at, expires_at, used_at, client_id, revoked_at \
-                 FROM enrollment_tokens ORDER BY id DESC LIMIT 100",
+                 FROM enrollment_tokens ORDER BY id DESC LIMIT 50",
             )
             .ok()?;
         let items = stmt
@@ -356,8 +374,24 @@ async fn list_enrollment_tokens(State(state): State<FleetAdminState>) -> Respons
 /// Port of `app/main.py:api_get_enrollment_token` (`GET /api/fleet/enrollment-tokens/{token_id}`).
 async fn get_enrollment_token(
     State(state): State<FleetAdminState>,
-    Path(token_id): Path<i64>,
+    deferred: Option<Extension<GuardDeferred>>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    RawQuery(query): RawQuery,
 ) -> Response {
+    let mut errs = Errors::new();
+    let token_id = path_int(&raw_id, "token_id", &mut errs);
+    let probe = query_bool(query.as_deref(), "probe", &mut errs);
+    let (Some(token_id), Some(probe), true) = (token_id, probe, errs.is_empty()) else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(token_id) = token_id.small else {
+        return internal_server_error();
+    };
+    let probe = probe.unwrap_or(false);
     let now = state.fixed_now.unwrap_or_else(Utc::now);
     let loaded = state.store.with_connection(|conn| {
         let row = conn
@@ -406,8 +440,25 @@ async fn get_enrollment_token(
         Some((row, worker))
     });
     let Some((row, worker)) = loaded else {
-        return error_json(StatusCode::NOT_FOUND, json!("Enrollment token not found."));
+        return t_detail(
+            &headers,
+            StatusCode::NOT_FOUND,
+            "api.enroll_token_not_found",
+            &json!({}),
+        );
     };
+    if probe
+        && worker
+            .as_ref()
+            .is_some_and(|w| w["enrollment"] == "confirmed")
+    {
+        // 3.x asks the worker for /api/status; the Rust server has no worker
+        // transport yet (rust/PLAN.md CARRIED), so it refuses rather than guess.
+        return error_json(
+            StatusCode::NOT_IMPLEMENTED,
+            json!("not_implemented_in_rust_yet"),
+        );
+    }
     let mut view = token_view(&row, now);
     if let Some(obj) = view.as_object_mut() {
         obj.insert("worker".to_owned(), worker.unwrap_or(Value::Null));
@@ -418,9 +469,21 @@ async fn get_enrollment_token(
 /// Port of `app/main.py:api_revoke_enrollment_token` (`DELETE /api/fleet/enrollment-tokens/{token_id}`).
 async fn revoke_enrollment_token(
     State(state): State<FleetAdminState>,
-    Path(token_id): Path<i64>,
+    deferred: Option<Extension<GuardDeferred>>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
     principal: Option<Extension<Principal>>,
 ) -> Response {
+    let mut errs = Errors::new();
+    let Some(token_id) = path_int(&raw_id, "token_id", &mut errs) else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(token_id) = token_id.small else {
+        return internal_server_error();
+    };
     let name: Option<String> = state.store.with_connection(|conn| {
         conn.query_row(
             "SELECT name FROM enrollment_tokens WHERE id = ?1",
@@ -431,28 +494,31 @@ async fn revoke_enrollment_token(
         .unwrap_or(None)
     });
     let Some(name) = name else {
-        return error_json(StatusCode::NOT_FOUND, json!("Enrollment token not found."));
+        return t_detail(
+            &headers,
+            StatusCode::NOT_FOUND,
+            "api.enroll_token_not_found",
+            &json!({}),
+        );
     };
+    // 3.x `database.revoke_enrollment_token`: unused and unrevoked, expired or not.
     let updated = state.store.with_connection(|conn| {
         conn.execute(
             "UPDATE enrollment_tokens SET revoked_at = datetime('now') \
-             WHERE id = ?1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')",
+             WHERE id = ?1 AND used_at IS NULL AND revoked_at IS NULL",
             rusqlite::params![token_id],
         )
     });
     match updated {
         Ok(0) => {
-            return error_json(
+            return t_detail(
+                &headers,
                 StatusCode::CONFLICT,
-                json!("This token can no longer be revoked."),
+                "api.enroll_token_not_revocable",
+                &json!({}),
             );
         }
-        Err(e) => {
-            return error_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!(format!("revoke enrollment token: {e}")),
-            );
-        }
+        Err(_) => return internal_server_error(),
         Ok(_) => {}
     }
     let actor = principal.as_ref().map(|Extension(p)| p);
@@ -468,22 +534,21 @@ async fn revoke_enrollment_token(
     (StatusCode::OK, Json(json!({ "status": "revoked" }))).into_response()
 }
 
-#[derive(Deserialize)]
-struct AuditQuery {
-    #[serde(default = "default_audit_limit")]
-    limit: i64,
-}
-
-fn default_audit_limit() -> i64 {
-    100
-}
-
 /// Port of `app/main.py:api_audit` (`GET /api/audit`).
 async fn get_audit(
     State(state): State<FleetAdminState>,
-    Query(query): Query<AuditQuery>,
+    deferred: Option<Extension<GuardDeferred>>,
+    RawQuery(query): RawQuery,
 ) -> Response {
-    let limit = query.limit.clamp(1, 1000);
+    let mut errs = Errors::new();
+    let Some(limit) = query_int(query.as_deref(), "limit", &mut errs) else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    // 3.x database.get_audit_events: max(1, min(limit, 1000)), any size.
+    let limit = limit.map_or(100, |l| l.clamp(1, 1000));
     let rows = state.store.with_connection(|conn| {
         let mut stmt = conn
             .prepare(
@@ -519,122 +584,36 @@ async fn get_audit(
     }
 }
 
-#[derive(Deserialize)]
-struct ForgetDeploymentQuery {
-    worker_id: Option<i64>,
-}
-
 /// Port of `app/main.py:api_forget_deployment` (`DELETE /api/deployments/{slug}`).
 async fn delete_deployment(
     State(state): State<FleetAdminState>,
+    deferred: Option<Extension<GuardDeferred>>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
-    Query(query): Query<ForgetDeploymentQuery>,
+    RawQuery(query): RawQuery,
 ) -> Response {
-    let worker_id = query.worker_id;
-    let running_on: Vec<(i64, String)> = state.store.with_connection(|conn| {
-        let mut stmt =
-            match conn.prepare("SELECT id, name, COALESCE(containers, '[]') FROM workers") {
-                Ok(s) => s,
-                Err(_) => return Vec::new(),
-            };
-        let rows = match stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        }) {
-            Ok(r) => r,
-            Err(_) => return Vec::new(),
-        };
-        let mut found = Vec::new();
-        for (wid, wname, c_raw) in rows.flatten() {
-            if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&c_raw) {
-                let has_slug = items.iter().any(|c| {
-                    c.get("slug").and_then(Value::as_str) == Some(slug.as_str())
-                        || c.get("service").and_then(Value::as_str) == Some(slug.as_str())
-                });
-                if has_slug {
-                    found.push((wid, wname));
-                }
-            }
-        }
-        found
-    });
-
-    if worker_id.is_none() && !running_on.is_empty() {
-        let names = running_on
-            .iter()
-            .map(|(_, n)| n.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        return error_json(
-            StatusCode::CONFLICT,
-            json!(format!(
-                "{slug} still runs on {names}. Remove it there instead."
-            )),
-        );
+    let mut errs = Errors::new();
+    let Some(worker_id) = query_int(query.as_deref(), "worker_id", &mut errs) else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
     }
-    if let Some(wid) = worker_id
-        && running_on.iter().any(|(id, _)| *id == wid)
-    {
-        return error_json(
-            StatusCode::CONFLICT,
-            json!(format!(
-                "{slug} still runs on that box. Remove it there instead."
-            )),
-        );
-    }
-
-    let result = state.store.with_connection(|conn| -> rusqlite::Result<()> {
-        if let Some(wid) = worker_id {
-            conn.execute(
-                "DELETE FROM deployment_specs WHERE slug = ?1 AND worker_id = ?2",
-                rusqlite::params![slug, wid],
-            )?;
-            let remaining: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM deployment_specs WHERE slug = ?1",
-                rusqlite::params![slug],
-                |r| r.get(0),
-            )?;
-            if remaining == 0 {
-                conn.execute(
-                    "DELETE FROM deployments WHERE slug = ?1",
-                    rusqlite::params![slug],
-                )?;
-            }
-        } else {
-            conn.execute(
-                "DELETE FROM deployment_specs WHERE slug = ?1",
-                rusqlite::params![slug],
-            )?;
-            conn.execute(
-                "DELETE FROM deployments WHERE slug = ?1",
-                rusqlite::params![slug],
-            )?;
+    let worker = match worker_id {
+        None => WorkerArg::All,
+        Some(PyInt {
+            small: Some(id), ..
+        }) => WorkerArg::One(id),
+        Some(_) => WorkerArg::Overflow,
+    };
+    let now = state.fixed_now.unwrap_or_else(Utc::now);
+    match deployment_forget::forget(&state.store, &slug, &worker, now) {
+        Ok(()) => (StatusCode::OK, Json(json!({ "status": "forgotten" }))).into_response(),
+        Err(Refusal::Conflict(key, params)) => {
+            error_json(StatusCode::CONFLICT, json!(tr(&headers, key, &params)))
         }
-        let still_recorded: i64 = conn.query_row(
-            "SELECT (SELECT COUNT(*) FROM deployments WHERE slug = ?1) + \
-             (SELECT COUNT(*) FROM deployment_specs WHERE slug = ?1)",
-            rusqlite::params![slug],
-            |r| r.get(0),
-        )?;
-        if still_recorded == 0 {
-            let _ = conn.execute(
-                "DELETE FROM alerts WHERE kind = 'missing' AND subject = ?1",
-                rusqlite::params![slug],
-            );
-        }
-        Ok(())
-    });
-
-    if let Err(e) = result {
-        return error_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!(format!("forget deployment: {e}")),
-        );
+        Err(Refusal::Overflow | Refusal::Internal) => internal_server_error(),
     }
-    (StatusCode::OK, Json(json!({ "status": "forgotten" }))).into_response()
 }
 
 pub(crate) fn routes(

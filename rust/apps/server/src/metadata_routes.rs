@@ -21,18 +21,18 @@ use std::{
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{Path, RawQuery, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use cashpilot_i18n::Catalog as Messages;
 use cashpilot_store_server::ServerStore;
-use rusqlite::OptionalExtension;
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::{fleet_bridge::is_phone_system_info, live_routes};
+use cashpilot_server_auth::GuardDeferred;
+
+use crate::live_routes;
 
 /// Exact collector argument table from `app/collectors/__init__.py:_COLLECTOR_ARGS`.
 const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
@@ -76,7 +76,8 @@ const SECRET_ARGS: &[&str] = &[
     "auth_cookie",
 ];
 
-const UNDEPLOYABLE_STATUSES: &[&str] = &["shutdown", "deprecated", "scam"];
+/// 3.x `constants.UNDEPLOYABLE_STATUSES` (app/constants.py:54).
+const UNDEPLOYABLE_STATUSES: &[&str] = &["broken", "dead", "dropped"];
 const IMAGE_UPDATES_KEY: &str = "image_updates";
 const IMAGE_UPDATES_DEFAULT_HOUR: i64 = 4;
 const IMAGE_UPDATES_SETTLE_SECONDS: i64 = 120;
@@ -111,6 +112,22 @@ fn messages_for(headers: &HeaderMap) -> (String, Value) {
     (locale.to_owned(), trans)
 }
 
+/// 3.x `t(key, **params)` in the request's language.
+pub(crate) fn tr(headers: &HeaderMap, key: &str, params: &Value) -> String {
+    let (locale, trans) = messages_for(headers);
+    cashpilot_i18n::Catalog::web(&locale, en_messages_json(), &trans).t(key, params)
+}
+
+/// `HTTPException(status, detail=t(key, **params))`.
+pub(crate) fn t_detail(
+    headers: &HeaderMap,
+    status: StatusCode,
+    key: &str,
+    params: &Value,
+) -> Response {
+    (status, Json(json!({ "detail": tr(headers, key, params) }))).into_response()
+}
+
 fn title_case_arg(arg_name: &str) -> String {
     arg_name
         .split('_')
@@ -128,7 +145,7 @@ fn title_case_arg(arg_name: &str) -> String {
 /// Port of `app/main.py:api_collectors_meta` (`GET /api/collectors/meta`).
 async fn get_collectors_meta(State(state): State<MetaState>) -> Response {
     let cat = live_routes::load_catalog();
-    let (waiting, saved, deployed) = state.store.with_connection(|conn| {
+    let (waiting, deployed) = state.store.with_connection(|conn| {
         let mut waiting = BTreeSet::new();
         if let Ok(mut stmt) = conn
             .prepare("SELECT key FROM config WHERE key LIKE '\\_import\\_waiting:%' ESCAPE '\\'")
@@ -140,40 +157,24 @@ async fn get_collectors_meta(State(state): State<MetaState>) -> Response {
                 }
             }
         }
-        let mut saved = BTreeMap::new();
-        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM config")
-            && let Ok(rows) =
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        {
-            for (k, v) in rows.flatten() {
-                if !v.is_empty() {
-                    saved.insert(k, v);
-                }
-            }
-        }
+        // 3.x: deployments that are not "external", plus every slug an online
+        // worker reports (`_get_all_worker_containers`: containers, routed
+        // copies and Android apps).
         let mut deployed = BTreeSet::new();
         if let Ok(mut stmt) =
-            conn.prepare("SELECT slug FROM deployments WHERE status != 'external'")
+            conn.prepare("SELECT slug FROM deployments WHERE status IS NOT 'external'")
             && let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0))
         {
             for slug in rows.flatten() {
                 deployed.insert(slug);
             }
         }
-        if let Ok(mut stmt) = conn.prepare("SELECT COALESCE(containers, '[]') FROM workers")
-            && let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0))
-        {
-            for raw in rows.flatten() {
-                if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&raw) {
-                    for c in items {
-                        if let Some(slug) = c.get("slug").and_then(Value::as_str) {
-                            deployed.insert(slug.to_owned());
-                        }
-                    }
-                }
+        if let Ok(workers) = crate::placement::list_workers(conn) {
+            for c in crate::placement::worker_containers(&workers) {
+                deployed.insert(c.slug);
             }
         }
-        (waiting, saved, deployed)
+        (waiting, deployed)
     });
 
     let mut meta = Vec::new();
@@ -185,9 +186,15 @@ async fn get_collectors_meta(State(state): State<MetaState>) -> Response {
                 .and_then(Value::as_str)
                 .is_some_and(|st| UNDEPLOYABLE_STATUSES.contains(&st))
         {
+            // 3.x `get_config()`: secret values decrypted; a saved value is a non-empty one.
             let has_saved = args.iter().any(|arg| {
                 let key = format!("{slug}_{}", arg.trim_start_matches('?'));
-                saved.contains_key(&key)
+                state
+                    .store
+                    .get_config(&key)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|v| !v.is_empty())
             });
             if !deployed.contains(slug) && !has_saved {
                 continue;
@@ -239,7 +246,12 @@ async fn get_collectors_meta(State(state): State<MetaState>) -> Response {
 async fn get_service_disclosure(Path(slug): Path<String>, headers: HeaderMap) -> Response {
     let cat = live_routes::load_catalog();
     let Some(svc) = cat.get(&slug) else {
-        return error_json(StatusCode::NOT_FOUND, &format!("Unknown service: {slug}"));
+        return t_detail(
+            &headers,
+            StatusCode::NOT_FOUND,
+            "api.unknown_service",
+            &json!({ "slug": slug }),
+        );
     };
     let (locale, trans) = messages_for(&headers);
     let messages = Messages::web(&locale, en_messages_json(), &trans);
@@ -258,7 +270,12 @@ async fn get_disclosure_coverage() -> Response {
 async fn get_service_deploy_risk(Path(slug): Path<String>, headers: HeaderMap) -> Response {
     let cat = live_routes::load_catalog();
     let Some(svc) = cat.get(&slug) else {
-        return error_json(StatusCode::NOT_FOUND, &format!("Unknown service: {slug}"));
+        return t_detail(
+            &headers,
+            StatusCode::NOT_FOUND,
+            "api.unknown_service",
+            &json!({ "slug": slug }),
+        );
     };
     let (locale, trans) = messages_for(&headers);
     let messages = Messages::web(&locale, en_messages_json(), &trans);
@@ -316,7 +333,11 @@ async fn get_import_drafts(State(state): State<MetaState>) -> Response {
 }
 
 /// Port of `app/routers/importers.py:api_import_draft_forget` (`DELETE /api/import/drafts/{slug}`).
-async fn delete_import_draft(State(state): State<MetaState>, Path(slug): Path<String>) -> Response {
+async fn delete_import_draft(
+    State(state): State<MetaState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Response {
     let deleted = state.store.with_connection(|conn| {
         conn.execute(
             "DELETE FROM import_drafts WHERE slug = ?1",
@@ -324,9 +345,11 @@ async fn delete_import_draft(State(state): State<MetaState>, Path(slug): Path<St
         )
     });
     match deleted {
-        Ok(0) => error_json(
+        Ok(0) => t_detail(
+            &headers,
             StatusCode::NOT_FOUND,
-            "Nothing was imported for this service.",
+            "api.nothing_imported_service",
+            &json!({}),
         ),
         Ok(_) => (StatusCode::OK, Json(json!({ "status": "forgotten" }))).into_response(),
         Err(e) => error_json(
@@ -336,81 +359,78 @@ async fn delete_import_draft(State(state): State<MetaState>, Path(slug): Path<St
     }
 }
 
+/// 3.x `payout_registry.critical_state(svc)` is non-empty: a critical volume
+/// (a dict) with a truthy `target`.
 fn has_critical_state(svc: &cashpilot_catalog::Service) -> bool {
-    let docker = svc.data().get("docker");
-    let has_vols = docker
+    svc.data()
+        .get("docker")
         .and_then(|d| d.get("critical_volumes"))
         .and_then(Value::as_array)
-        .is_some_and(|a| !a.is_empty());
-    let has_wallet = svc
-        .data()
-        .get("wallet")
-        .and_then(Value::as_object)
-        .is_some_and(|w| !w.is_empty());
-    has_vols || has_wallet
+        .is_some_and(|vols| {
+            vols.iter()
+                .any(|v| v.is_object() && crate::placement::truthy(v.get("target")))
+        })
+}
+
+/// 3.x `payout_registry.state_ids(workers)[(worker_id, slug)]`: the last
+/// non-empty string `state_id` among that worker's containers of `slug`.
+fn reported_state_id(
+    workers: &[crate::placement::Worker],
+    worker_id: i64,
+    slug: &str,
+) -> Option<String> {
+    let w = workers.iter().find(|w| w.id == worker_id)?;
+    let containers: Value = serde_json::from_str(w.containers.as_deref()?).ok()?;
+    containers
+        .as_array()?
+        .iter()
+        .filter(|c| {
+            c.get("slug")
+                .is_some_and(|s| crate::placement::truthy(Some(s)))
+        })
+        .filter(|c| c.get("slug").and_then(Value::as_str) == Some(slug))
+        .filter_map(|c| c.get("state_id").and_then(Value::as_str))
+        .rfind(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 /// Port of `app/main.py:api_backup_confirm` (`POST /api/payout-registry/{slug}/backup-confirm`).
 async fn post_backup_confirm(
     State(state): State<MetaState>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    let parsed: Option<Value> = serde_json::from_slice(&body).ok();
-    let Some(Value::Object(obj)) = parsed else {
-        return error_json(StatusCode::BAD_REQUEST, "Expected a JSON object");
+    let t = |status, key| t_detail(&headers, status, key, &json!({}));
+    // 3.x `_json_object`: `request.json()`, anything but an object is refused.
+    let parsed = crate::pycompat::py_decode_json_bytes(&body)
+        .and_then(|text| crate::pycompat::py_json_loads(&text).ok());
+    let Some(crate::pycompat::PyVal::Dict(obj)) = parsed else {
+        return t(StatusCode::BAD_REQUEST, "api.expected_json_object");
     };
+    // 3.x `_backup_box`.
     let cat = live_routes::load_catalog();
-    let Some(svc) = cat.get(&slug).filter(|s| has_critical_state(s)) else {
-        return error_json(
+    if !cat.get(&slug).is_some_and(has_critical_state) {
+        return t(
             StatusCode::NOT_FOUND,
-            "This service keeps no irreplaceable state.",
+            "api.service_keeps_no_irreplaceable_state",
         );
-    };
-    let _ = svc;
-    let Some(worker_id) = obj
-        .get("worker_id")
-        .and_then(|v| if v.is_boolean() { None } else { v.as_i64() })
+    }
+    let Some(crate::pycompat::PyVal::Int(worker_id)) = crate::pycompat::dict_get(&obj, "worker_id")
     else {
-        return error_json(StatusCode::BAD_REQUEST, "worker_id must be a number");
+        return t(StatusCode::BAD_REQUEST, "api.worker_id_must_number");
     };
-
-    let found: Option<Option<String>> = state.store.with_connection(|conn| {
-        let row = conn
-            .query_row(
-                "SELECT COALESCE(containers, '[]'), COALESCE(system_info, '{}') \
-                 FROM workers WHERE id = ?1",
-                rusqlite::params![worker_id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-            )
-            .optional()
-            .ok()??;
-        let si: Value = serde_json::from_str(&row.1).unwrap_or(json!({}));
-        if is_phone_system_info(Some(&si)) {
-            return None;
-        }
-        let containers: Value = serde_json::from_str(&row.0).unwrap_or(json!([]));
-        let runs = containers.as_array().is_some_and(|arr| {
-            arr.iter().any(|c| {
-                c.get("slug").and_then(Value::as_str) == Some(slug.as_str())
-                    || c.get("service").and_then(Value::as_str) == Some(slug.as_str())
-            })
-        });
-        if !runs {
-            return None;
-        }
-        let state_id = si
-            .get("state_ids")
-            .and_then(|m| m.get(&slug))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        Some(state_id)
-    });
-
-    let Some(state_id) = found else {
-        return error_json(StatusCode::NOT_FOUND, "That box does not run this service.");
+    let Ok(workers) = state.store.with_connection(crate::placement::list_workers) else {
+        return crate::pycompat::internal_server_error();
     };
-
+    let Some(worker_id) = worker_id.small.filter(|id| {
+        crate::placement::runs_on(&workers, &slug)
+            .iter()
+            .any(|r| r.worker_id == *id && !r.android)
+    }) else {
+        return t(StatusCode::NOT_FOUND, "api.box_does_not_run_service");
+    };
+    let state_id = reported_state_id(&workers, worker_id, &slug);
     let saved = state.store.with_connection(|conn| {
         conn.execute(
             "INSERT INTO state_backups (slug, worker_id, state_id, method, confirmed_at) \
@@ -421,27 +441,30 @@ async fn post_backup_confirm(
         )
     });
     if saved.is_err() {
-        return error_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to record state backup confirmation",
-        );
+        return crate::pycompat::internal_server_error();
     }
     (StatusCode::OK, Json(json!({ "ok": true }))).into_response()
-}
-
-#[derive(Deserialize)]
-struct BackupUnconfirmQuery {
-    worker_id: Option<String>,
 }
 
 /// Port of `app/main.py:api_backup_unconfirm` (`DELETE /api/payout-registry/{slug}/backup-confirm`).
 async fn delete_backup_confirm(
     State(state): State<MetaState>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
-    Query(query): Query<BackupUnconfirmQuery>,
+    RawQuery(query): RawQuery,
 ) -> Response {
-    let Ok(worker_id) = query.worker_id.unwrap_or_default().parse::<i64>() else {
-        return error_json(StatusCode::BAD_REQUEST, "worker_id must be a number");
+    // 3.x: `int(request.query_params.get("worker_id", ""))`, Python's builtin int().
+    let raw = crate::pycompat::query_value(query.as_deref(), "worker_id").unwrap_or_default();
+    let Some(worker_id) = crate::pycompat::py_int_builtin(&raw) else {
+        return t_detail(
+            &headers,
+            StatusCode::BAD_REQUEST,
+            "api.worker_id_must_number",
+            &json!({}),
+        );
+    };
+    let Some(worker_id) = worker_id.small else {
+        return crate::pycompat::internal_server_error();
     };
     let cleared = state.store.with_connection(|conn| {
         conn.execute(
@@ -502,119 +525,165 @@ fn parse_image_update_settings(raw: Option<&str>) -> Value {
     Value::Object(out)
 }
 
+/// 3.x `_image_update_lock`: held while an image update run checks the boxes.
+/// The run (`POST /api/image-updates/run` and the daily job) is not ported yet,
+/// so nothing takes it; GET reports it as 3.x does.
+pub(crate) static IMAGE_UPDATE_RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// 3.x `_image_update_settings_lock`.
+static IMAGE_UPDATE_SETTINGS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+const IMAGE_UPDATE_FEATURE: &str = "image_updates";
+const IMAGE_UPDATE_CLEARED_KEY: &str = "image_updates_cleared";
+const IMAGE_UPDATE_PUSHED_KEY: &str = "image_updates_pushed";
+
+/// 3.x `database.list_custom_services()`: slug -> its decrypted definition's `name`.
+fn custom_service_names(
+    store: &ServerStore,
+    conn: &rusqlite::Connection,
+) -> BTreeMap<String, Value> {
+    let mut out = BTreeMap::new();
+    let Ok(mut stmt) =
+        conn.prepare("SELECT slug, definition_encrypted FROM custom_services ORDER BY slug")
+    else {
+        return out;
+    };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    }) else {
+        return out;
+    };
+    for (slug, blob) in rows.flatten() {
+        let def = blob
+            .and_then(|b| store.fernet().decrypt_value(&b).ok())
+            .and_then(|plain| serde_json::from_str::<Value>(&plain).ok());
+        if let Some(Value::Object(def)) = def {
+            out.insert(slug, def.get("name").cloned().unwrap_or(Value::Null));
+        }
+    }
+    out
+}
+
+/// `custom_names.get(slug) or catalog name or slug`.
+fn image_service_name(custom: &BTreeMap<String, Value>, slug: &str) -> String {
+    if let Some(v) = custom
+        .get(slug)
+        .filter(|v| crate::placement::truthy(Some(v)))
+    {
+        return crate::placement::py_str(v);
+    }
+    live_routes::load_catalog()
+        .get(slug)
+        .and_then(|s| s.data().get("name"))
+        .filter(|v| crate::placement::truthy(Some(v)))
+        .map_or_else(|| slug.to_owned(), crate::placement::py_str)
+}
+
+/// 3.x `_image_update_targets({**w, "status": "online"})`: the services a box
+/// lists as CashPilot's own copies, or `None` when it cannot update.
+fn image_update_targets(w: &crate::placement::Worker) -> Option<Vec<String>> {
+    let info = w.info();
+    if crate::placement::is_desktop(&info) {
+        return None;
+    }
+    let features = info.get("features").and_then(Value::as_array);
+    if !features.is_some_and(|f| f.iter().any(|v| v.as_str() == Some(IMAGE_UPDATE_FEATURE))) {
+        return None;
+    }
+    let containers: Value = w
+        .containers
+        .as_deref()
+        .and_then(|c| serde_json::from_str(c).ok())
+        .unwrap_or_else(|| json!([]));
+    let mut slugs: BTreeSet<String> = BTreeSet::new();
+    for entry in containers
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+    {
+        // constants.CASHPILOT_DEPLOYED
+        if matches!(
+            entry.get("deployed_by").and_then(Value::as_str),
+            Some("worker" | "direct")
+        ) {
+            let slug = crate::placement::container_slug(entry);
+            if !slug.is_empty() {
+                slugs.insert(slug);
+            }
+        }
+    }
+    Some(slugs.into_iter().collect())
+}
+
 /// Port of `app/main.py:api_image_updates` (`GET /api/image-updates`).
 async fn get_image_updates(State(state): State<MetaState>) -> Response {
-    let cat = live_routes::load_catalog();
     let raw_settings = state.store.get_config(IMAGE_UPDATES_KEY).ok().flatten();
     let settings = parse_image_update_settings(raw_settings.as_deref());
 
-    let (workers, services, history) = state.store.with_connection(|conn| {
+    let loaded = state.store.with_connection(|conn| -> rusqlite::Result<_> {
+        let custom = custom_service_names(&state.store, conn);
         let mut workers = Vec::new();
-        let mut worker_names = BTreeMap::new();
-        let mut services_map: BTreeMap<String, String> = BTreeMap::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT id, name, COALESCE(status, 'offline'), COALESCE(containers, '[]'), \
-             COALESCE(system_info, '{}') FROM workers ORDER BY id",
-        ) && let Ok(rows) = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-            ))
-        }) {
-            for (id, name, status, c_raw, si_raw) in rows.flatten() {
-                let display_name = if name.is_empty() {
-                    id.to_string()
-                } else {
-                    name
-                };
-                worker_names.insert(id, display_name.clone());
-                let si: Value = serde_json::from_str(&si_raw).unwrap_or(json!({}));
-                let desktop = si.get("device_type").and_then(Value::as_str) == Some("desktop");
-                let features = si
-                    .get("features")
-                    .and_then(Value::as_array)
-                    .map(|arr| arr.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-                    .unwrap_or_default();
-                let supported = features.contains(&"image_updates");
-                let docker = si.get("docker_available") != Some(&Value::Bool(false));
-                workers.push(json!({
-                    "id": id,
-                    "name": display_name,
-                    "online": status == "online",
-                    "desktop": desktop,
-                    "supported": supported,
-                    "docker": docker,
-                }));
-                if supported && let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&c_raw)
-                {
-                    for c in items {
-                        if let Some(slug) = c.get("slug").and_then(Value::as_str) {
-                            let sname = cat
-                                .get(slug)
-                                .and_then(|s| s.data().get("name").and_then(Value::as_str))
-                                .unwrap_or(slug)
-                                .to_owned();
-                            services_map.insert(slug.to_owned(), sname);
-                        }
-                    }
-                }
+        let mut names: BTreeMap<i64, String> = BTreeMap::new();
+        let mut services: BTreeMap<String, String> = BTreeMap::new();
+        for w in crate::placement::list_workers(conn)? {
+            let info = w.info();
+            let targets = image_update_targets(&w);
+            names.insert(w.id, w.label());
+            workers.push(json!({
+                "id": w.id,
+                "name": w.label(),
+                "online": w.online(),
+                "desktop": crate::placement::is_desktop(&info),
+                "supported": targets.is_some(),
+                "docker": info.get("docker_available") != Some(&Value::Bool(false)),
+            }));
+            for slug in targets.unwrap_or_default() {
+                let name = image_service_name(&custom, &slug);
+                services.insert(slug, name);
             }
         }
-        let mut services: Vec<Value> = services_map
+        let mut services: Vec<(String, String)> = services.into_iter().collect();
+        services.sort_by_key(|(_, name)| name.to_lowercase());
+        let services: Vec<Value> = services
             .into_iter()
             .map(|(slug, name)| json!({ "slug": slug, "name": name }))
             .collect();
-        services.sort_by(|a, b| {
-            let an = a["name"].as_str().unwrap_or("").to_ascii_lowercase();
-            let bn = b["name"].as_str().unwrap_or("").to_ascii_lowercase();
-            an.cmp(&bn)
-        });
 
-        let mut history = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
+        let mut stmt = conn.prepare(
             "SELECT created_at, worker_id, slug, result, old_digest, new_digest, detail \
              FROM image_updates ORDER BY id DESC LIMIT 200",
-        ) && let Ok(rows) = stmt.query_map([], |r| {
+        )?;
+        let rows = stmt.query_map([], |r| {
             Ok((
-                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, String>(6)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<String>>(6)?,
             ))
-        }) {
-            for (created_at, worker_id, slug, result, old_digest, new_digest, detail) in
-                rows.flatten()
-            {
-                let worker = worker_names
-                    .get(&worker_id)
-                    .cloned()
-                    .unwrap_or_else(|| worker_id.to_string());
-                let service = cat
-                    .get(&slug)
-                    .and_then(|s| s.data().get("name").and_then(Value::as_str))
-                    .unwrap_or(&slug)
-                    .to_owned();
-                history.push(json!({
-                    "created_at": created_at,
-                    "worker_id": worker_id,
-                    "slug": slug,
-                    "result": result,
-                    "old_digest": old_digest,
-                    "new_digest": new_digest,
-                    "detail": detail,
-                    "worker": worker,
-                    "service": service,
-                }));
-            }
+        })?;
+        let mut history = Vec::new();
+        for row in rows {
+            let (created_at, worker_id, slug, result, old_digest, new_digest, detail) = row?;
+            history.push(json!({
+                "created_at": created_at,
+                "worker_id": worker_id,
+                "slug": slug,
+                "result": result,
+                "old_digest": old_digest,
+                "new_digest": new_digest,
+                "detail": detail,
+                "worker": names.get(&worker_id).cloned().unwrap_or_else(|| worker_id.to_string()),
+                "service": image_service_name(&custom, &slug),
+            }));
         }
-        (workers, services, history)
+        Ok((workers, services, history))
     });
+    let Ok((workers, services, history)) = loaded else {
+        return crate::pycompat::internal_server_error();
+    };
 
     (
         StatusCode::OK,
@@ -625,202 +694,349 @@ async fn get_image_updates(State(state): State<MetaState>) -> Response {
             "workers": workers,
             "services": services,
             "history": history,
-            "running": false,
+            "running": IMAGE_UPDATE_RUN.try_lock().is_err(),
         })),
     )
         .into_response()
 }
 
-#[derive(Deserialize)]
-struct ImageUpdateSettingsBody {
-    mode: String,
-    #[serde(default = "default_image_update_hour")]
-    hour: i64,
-    #[serde(default)]
-    workers: BTreeMap<String, Option<String>>,
-    #[serde(default)]
-    services: BTreeMap<String, Option<String>>,
-}
-
-fn default_image_update_hour() -> i64 {
-    IMAGE_UPDATES_DEFAULT_HOUR
+/// One `dict[str, Literal["off", "notify", "auto"] | None] = {}` field.
+fn override_field(
+    model: &crate::pycompat::Model<'_>,
+    name: &str,
+    errs: &mut crate::pycompat::Errors,
+) -> Option<Vec<(String, Option<String>)>> {
+    use crate::pycompat::PyVal;
+    let Some(v) = model.raw(name) else {
+        return Some(Vec::new());
+    };
+    let PyVal::Dict(pairs) = v else {
+        crate::pycompat::dict_type_at(v, &["body", name], errs);
+        return None;
+    };
+    let mut out = Vec::new();
+    let mut ok = true;
+    for (key, val) in pairs {
+        if *val == PyVal::Null {
+            out.push((key.clone(), None));
+            continue;
+        }
+        match crate::pycompat::literal_at(
+            val,
+            &["body", name, key],
+            &["off", "notify", "auto"],
+            errs,
+        ) {
+            Some(mode) => out.push((key.clone(), Some(mode))),
+            None => ok = false,
+        }
+    }
+    ok.then_some(out)
 }
 
 /// Port of `app/main.py:api_set_image_updates` (`PUT /api/image-updates`).
+/// The owner guard is a dependency: the middleware refuses before validation.
 async fn put_image_updates(
     State(state): State<MetaState>,
-    Json(body): Json<ImageUpdateSettingsBody>,
+    headers: HeaderMap,
+    bytes: Bytes,
 ) -> Response {
-    if !matches!(body.mode.as_str(), "off" | "notify" | "auto") {
-        return error_json(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "mode must be 'off', 'notify', or 'auto'",
+    use crate::pycompat::{Body, Dumps, Errors, Model, PyVal, json_body, py_dumps};
+    let mut errs = Errors::new();
+    let body = match json_body(&headers, &bytes, &mut errs) {
+        Body::Object(d) => Some(d),
+        Body::Invalid => None,
+        Body::Reject(resp) => return resp,
+    };
+    let parsed = body.as_ref().map(|d| {
+        let m = Model::new(d);
+        let mode = m.required("mode", &mut errs).and_then(|v| {
+            crate::pycompat::literal_at(v, &["body", "mode"], &["off", "notify", "auto"], &mut errs)
+        });
+        let hour = m
+            .int("hour", &mut errs)
+            .filter(|h| crate::pycompat::bounds_at(h, &["body", "hour"], 0, 23, &mut errs));
+        let workers = override_field(&m, "workers", &mut errs);
+        let services = override_field(&m, "services", &mut errs);
+        (mode, hour, workers, services)
+    });
+    let (Some((Some(mode), Some(hour), Some(workers), Some(services))), true) =
+        (parsed, errs.is_empty())
+    else {
+        return errs.into_response();
+    };
+    let keep = |pairs: Vec<(String, Option<String>)>| -> PyVal {
+        PyVal::Dict(
+            pairs
+                .into_iter()
+                .filter_map(|(k, v)| v.map(|v| (k, PyVal::Str(v))))
+                .collect(),
+        )
+    };
+    let mut settings: Vec<(String, PyVal)> = vec![
+        ("mode".into(), PyVal::Str(mode)),
+        ("hour".into(), PyVal::Int(hour.clone())),
+        ("workers".into(), keep(workers)),
+        ("services".into(), keep(services)),
+    ];
+    let serialized = {
+        let _guard = IMAGE_UPDATE_SETTINGS.lock().await;
+        let current = parse_image_update_settings(
+            state
+                .store
+                .get_config(IMAGE_UPDATES_KEY)
+                .ok()
+                .flatten()
+                .as_deref(),
         );
-    }
-    if !(0..=23).contains(&body.hour) {
-        return error_json(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "hour must be between 0 and 23",
-        );
-    }
-    let clean_map = |m: BTreeMap<String, Option<String>>| -> Result<Map<String, Value>, Response> {
-        let mut out = Map::new();
-        for (k, v) in m {
-            if let Some(mode) = v {
-                if !matches!(mode.as_str(), "off" | "notify" | "auto") {
-                    return Err(error_json(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "override mode must be 'off', 'notify', or 'auto'",
-                    ));
-                }
-                out.insert(k, json!(mode));
-            }
+        if let Some(last_run) = current.get("last_run").and_then(Value::as_str) {
+            settings.push(("last_run".into(), PyVal::Str(last_run.to_owned())));
         }
-        Ok(out)
-    };
-    let workers = match clean_map(body.workers) {
-        Ok(m) => m,
-        Err(resp) => return resp,
-    };
-    let services = match clean_map(body.services) {
-        Ok(m) => m,
-        Err(resp) => return resp,
-    };
-
-    let current = parse_image_update_settings(
-        state
+        let serialized = py_dumps(&PyVal::Dict(settings), Dumps::SortedStorage);
+        if state
             .store
-            .get_config(IMAGE_UPDATES_KEY)
-            .ok()
-            .flatten()
-            .as_deref(),
-    );
-    let mut settings = Map::new();
-    settings.insert("mode".to_owned(), json!(body.mode));
-    settings.insert("hour".to_owned(), json!(body.hour));
-    settings.insert("workers".to_owned(), Value::Object(workers));
-    settings.insert("services".to_owned(), Value::Object(services));
-    if let Some(last_run) = current.get("last_run").and_then(Value::as_str) {
-        settings.insert("last_run".to_owned(), json!(last_run));
-    }
-    let serialized = Value::Object(settings).to_string();
-    if let Err(e) = state.store.set_config(IMAGE_UPDATES_KEY, &serialized) {
-        return error_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("save image updates: {e}"),
-        );
-    }
+            .set_config(IMAGE_UPDATES_KEY, &serialized)
+            .is_err()
+        {
+            return crate::pycompat::internal_server_error();
+        }
+        serialized
+    };
+    // A notice of a service now Off goes at once (3.x `_refresh_image_update_bell`).
+    refresh_image_update_bell(&state.store);
     let parsed = parse_image_update_settings(Some(&serialized));
     (StatusCode::OK, Json(json!({ "settings": parsed }))).into_response()
 }
 
-fn find_non_android_worker(store: &ServerStore, worker_id: i64) -> Option<(i64, String)> {
-    store.with_connection(|conn| {
-        let row = conn
-            .query_row(
-                "SELECT id, client_id, COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
-                rusqlite::params![worker_id],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                },
-            )
-            .optional()
-            .ok()??;
-        let si: Value = serde_json::from_str(&row.2).unwrap_or(json!({}));
-        if is_phone_system_info(Some(&si)) {
-            return None;
-        }
-        Some((row.0, row.1))
-    })
+/// Python `==` between two JSON values (ints and floats compare by value).
+fn py_eq(a: Option<&Value>, b: &Value) -> bool {
+    match (a, b) {
+        (Some(Value::Number(x)), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Some(x), y) => x == y,
+        (None, _) => false,
+    }
 }
 
-#[derive(Deserialize)]
-struct ActivitySetting {
-    worker_id: i64,
-    enabled: bool,
+/// The durable part of 3.x `_refresh_image_update_bell()` after a settings save:
+/// the newest row of each service on each box keeps its `image_updates_cleared`
+/// and `image_updates_pushed` marks only while it is still that row; the config
+/// is rewritten only when it changed. Never fails the request. The in-process
+/// bell entries and the push of held or failed rows are rust/PLAN.md CARRIED.
+fn refresh_image_update_bell(store: &ServerStore) {
+    use crate::pycompat::{Dumps, PyInt, PyVal, py_dumps};
+    let newest: Vec<(i64, String, i64)> = store
+        .with_connection(|conn| -> rusqlite::Result<Vec<(i64, String, i64)>> {
+            let mut stmt = conn.prepare(
+                "SELECT worker_id, slug, id FROM image_updates WHERE id IN \
+                 (SELECT MAX(id) FROM image_updates GROUP BY worker_id, slug) ORDER BY id DESC",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+        .unwrap_or_default();
+    // `json.loads(get_config(key) or "{}")`, anything but an object is `{}`.
+    let read = |key: &str| -> Map<String, Value> {
+        match store
+            .get_config(key)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        {
+            Some(Value::Object(m)) => m,
+            _ => Map::new(),
+        }
+    };
+    let cleared = read(IMAGE_UPDATE_CLEARED_KEY);
+    let pushed = read(IMAGE_UPDATE_PUSHED_KEY);
+    let mut seen: BTreeSet<(i64, String)> = BTreeSet::new();
+    let mut answered: Vec<(String, PyVal)> = Vec::new();
+    let mut pushed_now: Vec<(String, PyVal)> = Vec::new();
+    for (wid, slug, id) in newest {
+        if !seen.insert((wid, slug.clone())) {
+            continue;
+        }
+        let key = format!("{wid}|{slug}");
+        if py_eq(pushed.get(&key), &json!(id)) {
+            pushed_now.push((key.clone(), PyVal::Int(PyInt::from_i64(id))));
+        }
+        if py_eq(cleared.get(&key), &json!(id)) {
+            answered.push((key, PyVal::Int(PyInt::from_i64(id))));
+        }
+    }
+    let same = |now: &[(String, PyVal)], before: &Map<String, Value>| {
+        now.len() == before.len()
+            && now.iter().all(|(k, v)| match v {
+                PyVal::Int(i) => py_eq(before.get(k), &json!(i.small)),
+                _ => false,
+            })
+    };
+    if !same(&answered, &cleared) {
+        let _ = store.set_config(
+            IMAGE_UPDATE_CLEARED_KEY,
+            &py_dumps(&PyVal::Dict(answered), Dumps::SortedStorage),
+        );
+    }
+    if !same(&pushed_now, &pushed) {
+        let _ = store.set_config(
+            IMAGE_UPDATE_PUSHED_KEY,
+            &py_dumps(&PyVal::Dict(pushed_now), Dumps::SortedStorage),
+        );
+    }
+}
+
+/// 3.x `routers/activity._worker`: a non-Android worker by id, else 404.
+/// `(id, flag key)`, the key being `activity_ui.flag_key` (client id first).
+fn find_activity_worker(
+    store: &ServerStore,
+    worker_id: &crate::pycompat::PyInt,
+) -> Option<(i64, String)> {
+    let id = worker_id.small?;
+    let workers = store.with_connection(crate::placement::list_workers).ok()?;
+    let w = workers
+        .into_iter()
+        .find(|w| w.id == id && !crate::placement::is_android(&w.info()))?;
+    let owner = match w.client_id.as_deref() {
+        Some(cid) if !cid.is_empty() => cid.to_owned(),
+        _ if w.id != 0 => w.id.to_string(),
+        _ => String::new(),
+    };
+    Some((w.id, format!("worker_{owner}_activity")))
+}
+
+/// 3.x `database.delete_activity`: its own connection with `secure_delete`, one
+/// `BEGIN IMMEDIATE` transaction over the tables (a failure deletes nothing),
+/// then a WAL checkpoint.
+fn delete_activity(store: &ServerStore, worker_id: i64, raw_only: bool) -> rusqlite::Result<usize> {
+    let tables: &[&str] = if raw_only {
+        &["activity_dest_raw"]
+    } else {
+        &["activity_dest_raw", "activity_samples", "activity_hourly"]
+    };
+    let run = |conn: &mut rusqlite::Connection| -> rusqlite::Result<usize> {
+        conn.pragma_update(None, "secure_delete", "ON")?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut total = 0usize;
+        for table in tables {
+            total += tx.execute(
+                &format!("DELETE FROM {table} WHERE worker_id = ?1"),
+                rusqlite::params![worker_id],
+            )?;
+        }
+        tx.commit()?;
+        // A busy or failed checkpoint is only logged in 3.x.
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        Ok(total)
+    };
+    match store.db_path() {
+        Some(path) => {
+            let mut conn = rusqlite::Connection::open(path)?;
+            conn.busy_timeout(std::time::Duration::from_secs(30))?;
+            run(&mut conn)
+        }
+        None => store.with_connection_mut(|conn| {
+            let result = run(conn);
+            let _ = conn.pragma_update(None, "secure_delete", "OFF");
+            result
+        }),
+    }
 }
 
 /// Port of `app/routers/activity.py:api_activity_settings` (`POST /api/activity/settings`).
+/// FastAPI validates the body before the in-handler owner guard.
 async fn post_activity_settings(
     State(state): State<MetaState>,
-    Json(body): Json<ActivitySetting>,
+    deferred: Option<axum::Extension<GuardDeferred>>,
+    headers: HeaderMap,
+    bytes: Bytes,
 ) -> Response {
-    let Some((wid, cid)) = find_non_android_worker(&state.store, body.worker_id) else {
-        return error_json(StatusCode::NOT_FOUND, "Worker not found");
+    use crate::pycompat::{Body, Errors, Model, json_body};
+    let mut errs = Errors::new();
+    let body = match json_body(&headers, &bytes, &mut errs) {
+        Body::Object(d) => Some(d),
+        Body::Invalid => None,
+        Body::Reject(resp) => return resp,
     };
-    let key = if cid.is_empty() {
-        format!("worker_{wid}_activity")
-    } else {
-        format!("worker_{cid}_activity")
+    let fields = body.as_ref().map(|d| {
+        let m = Model::new(d);
+        (m.int("worker_id", &mut errs), m.bool("enabled", &mut errs))
+    });
+    let (Some((Some(worker_id), Some(enabled))), true) = (fields, errs.is_empty()) else {
+        return errs.into_response();
     };
-    let val = if body.enabled { "true" } else { "false" };
-    if let Err(e) = state.store.set_config(&key, val) {
-        return error_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("save activity setting: {e}"),
-        );
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
     }
-    let deleted_raw: Value = if body.enabled {
+    let Some((wid, key)) = find_activity_worker(&state.store, &worker_id) else {
+        return t_detail(
+            &headers,
+            StatusCode::NOT_FOUND,
+            "api.worker_not_found",
+            &json!({}),
+        );
+    };
+    if state
+        .store
+        .set_config(&key, if enabled { "true" } else { "false" })
+        .is_err()
+    {
+        return crate::pycompat::internal_server_error();
+    }
+    // Off deletes the raw addresses; a failed delete is reported as null, the
+    // switch stays off. 3.x `activity_ui.LAST_STATUS` is in-process only.
+    let deleted_raw: Value = if enabled {
         json!(0)
     } else {
-        match state.store.with_connection(|conn| {
-            conn.execute(
-                "DELETE FROM activity_dest_raw WHERE worker_id = ?1",
-                rusqlite::params![wid],
-            )
-        }) {
-            Ok(n) => json!(n),
-            Err(_) => Value::Null,
-        }
+        delete_activity(&state.store, wid, true).map_or(Value::Null, |n| json!(n))
     };
     (
         StatusCode::OK,
         Json(json!({
             "worker_id": wid,
-            "enabled": body.enabled,
+            "enabled": enabled,
             "deleted_raw": deleted_raw,
         })),
     )
         .into_response()
 }
 
-#[derive(Deserialize)]
-struct ActivityDelete {
-    worker_id: i64,
-}
-
 /// Port of `app/routers/activity.py:api_activity_delete` (`POST /api/activity/delete`).
 async fn post_activity_delete(
     State(state): State<MetaState>,
-    Json(body): Json<ActivityDelete>,
+    deferred: Option<axum::Extension<GuardDeferred>>,
+    headers: HeaderMap,
+    bytes: Bytes,
 ) -> Response {
-    let Some((wid, _)) = find_non_android_worker(&state.store, body.worker_id) else {
-        return error_json(StatusCode::NOT_FOUND, "Worker not found");
+    use crate::pycompat::{Body, Errors, Model, json_body};
+    let mut errs = Errors::new();
+    let body = match json_body(&headers, &bytes, &mut errs) {
+        Body::Object(d) => Some(d),
+        Body::Invalid => None,
+        Body::Reject(resp) => return resp,
     };
-    let deleted = state
-        .store
-        .with_connection(|conn| -> rusqlite::Result<usize> {
-            let mut total = 0usize;
-            for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
-                let sql = format!("DELETE FROM {table} WHERE worker_id = ?1");
-                total += conn.execute(&sql, rusqlite::params![wid])?;
-            }
-            Ok(total)
-        });
-    match deleted {
+    let worker_id = body
+        .as_ref()
+        .and_then(|d| Model::new(d).int("worker_id", &mut errs));
+    let (Some(worker_id), true) = (worker_id, errs.is_empty()) else {
+        return errs.into_response();
+    };
+    if deferred.is_some() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some((wid, _)) = find_activity_worker(&state.store, &worker_id) else {
+        return t_detail(
+            &headers,
+            StatusCode::NOT_FOUND,
+            "api.worker_not_found",
+            &json!({}),
+        );
+    };
+    match delete_activity(&state.store, wid, false) {
         Ok(n) => (
             StatusCode::OK,
             Json(json!({ "worker_id": wid, "deleted": n })),
         )
             .into_response(),
-        Err(e) => error_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("delete activity: {e}"),
-        ),
+        Err(_) => crate::pycompat::internal_server_error(),
     }
 }
 

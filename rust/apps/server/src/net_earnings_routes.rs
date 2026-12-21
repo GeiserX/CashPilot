@@ -35,13 +35,6 @@ use crate::live_routes;
 /// Maximum length of a single field in `audit_events` (`app/database.py:7446`).
 const AUDIT_FIELD_MAX: usize = 300;
 
-/// Supported fiat currencies for ECB daily rates (`app/exchange_rates.py:FRANKFURTER_CURRENCIES`).
-const FRANKFURTER_CURRENCIES: &[&str] = &[
-    "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR", "ILS",
-    "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD",
-    "THB", "TRY", "USD", "ZAR",
-];
-
 fn truncate_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
@@ -91,6 +84,19 @@ fn iso_day(day: Day) -> String {
     DateTime::from_timestamp(day * 86_400, 0)
         .map(|dt| dt.format("%Y-%m-%d").to_string())
         .unwrap_or_default()
+}
+
+/// A container's CPU reading as 3.x reads it: null is unread; otherwise
+/// `float(value or 0.0)`.
+fn cpu_reading(v: &Value) -> Option<f64> {
+    match v {
+        Value::Null => None,
+        Value::Number(n) => n.as_f64(),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::String(t) if t.is_empty() => Some(0.0),
+        Value::String(t) => Some(t.trim().parse::<f64>().unwrap_or(0.0)),
+        _ => Some(0.0),
+    }
 }
 
 /// Build a live `cashpilot_net_earnings::Snapshot` from `ServerStore`, `Catalog`, and `LiveRates`
@@ -163,68 +169,49 @@ fn build_net_snapshot(
             }
         }
 
-        let mut workers = Vec::new();
-        let mut containers = Vec::new();
-        if let Ok(mut stmt) = tx.prepare(
-            "SELECT id, client_id, COALESCE(status, 'offline'), COALESCE(containers, '[]'), \
-             COALESCE(system_info, '{}') FROM workers",
-        ) && let Ok(rows) = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-            ))
-        }) {
-            for (id, client_id, status, c_raw, si_raw) in rows.flatten() {
-                let si: Value = serde_json::from_str(&si_raw).unwrap_or(json!({}));
-                let host_tdp_watts = si.get("host_tdp_watts").and_then(Value::as_f64);
-                let metered = si.get("metered").and_then(Value::as_bool).or_else(|| {
-                    si.get("hosting_type").and_then(Value::as_str).map(|h| {
-                        !matches!(
-                            h.to_ascii_lowercase().as_str(),
-                            "vps" | "cloud" | "dedicated"
-                        )
-                    })
-                });
-                workers.push(NetWorker {
-                    id,
-                    client_id,
-                    metered,
-                    host_tdp_watts,
-                });
-                if status == "online"
-                    && let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&c_raw)
-                {
-                    for item in items {
-                        let slug = item
-                            .get("slug")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let service = item
-                            .get("service")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let c_status = item
-                            .get("status")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let cpu_percent = item.get("cpu_percent").and_then(Value::as_f64);
-                        containers.push(NetContainer {
-                            worker_id: Some(id),
-                            slug,
-                            service,
-                            status: c_status,
-                            cpu_percent,
-                        });
-                    }
+        // 3.x `api_earnings_net`: `_get_all_worker_containers()` (online workers'
+        // containers, routed copies and Android apps) and every worker's row
+        // for its metering and draw (app/main.py:317-484,12605-12702).
+        let rows = crate::placement::list_workers(&tx).ok()?;
+        let containers: Vec<NetContainer> = crate::placement::worker_containers(&rows)
+            .into_iter()
+            .map(|c| NetContainer {
+                worker_id: Some(c.worker_id),
+                slug: c.slug,
+                service: String::new(),
+                status: crate::placement::py_str(&c.status),
+                cpu_percent: cpu_reading(&c.cpu_percent),
+            })
+            .collect();
+        let workers: Vec<NetWorker> = rows
+            .iter()
+            .map(|w| {
+                let info =
+                    match serde_json::from_str::<Value>(w.system_info.as_deref().unwrap_or("{}")) {
+                        Ok(v @ Value::Object(_)) => v,
+                        _ => json!({}),
+                    };
+                NetWorker {
+                    id: w.id,
+                    client_id: w.client_id.clone().unwrap_or_default(),
+                    // power.is_metered: `bool(info["metered"])` when present, else metered.
+                    metered: info
+                        .get("metered")
+                        .filter(|v| !v.is_null())
+                        .map(|v| crate::placement::truthy(Some(v))),
+                    // `float(info.get("host_tdp_watts") or host_tdp)`.
+                    host_tdp_watts: info
+                        .get("host_tdp_watts")
+                        .filter(|v| crate::placement::truthy(Some(v)))
+                        .and_then(|v| match v {
+                            Value::Number(n) => n.as_f64(),
+                            Value::Bool(b) => Some(f64::from(u8::from(*b))),
+                            Value::String(t) => t.trim().parse::<f64>().ok(),
+                            _ => None,
+                        }),
                 }
-            }
-        }
+            })
+            .collect();
 
         tx.commit().ok()?;
         Some((config, earned, external_slugs, workers, containers))
@@ -284,7 +271,6 @@ fn build_net_snapshot(
 #[derive(Clone)]
 struct IncomeState {
     store: Arc<ServerStore>,
-    rates: LiveRates,
     fixed_now: Option<DateTime<Utc>>,
 }
 
@@ -517,19 +503,13 @@ async fn get_income_csv(
         })
         .collect();
 
-    let live_fiat = state.rates.snapshot().fiat;
-    let csv = match req.build(&providers, &payouts, |unit, first, _last| {
-        if !FRANKFURTER_CURRENCIES.contains(&unit) {
-            return Err(ExportError::UnknownFiat);
-        }
-        let rate = live_fiat
-            .get(unit)
-            .copied()
-            .filter(|r| r.is_finite() && *r > 0.0)
-            .ok_or(ExportError::RatesUnavailable)?;
-        let mut rates = ExportRates::new();
-        rates.insert(first, rate);
-        Ok(rates)
+    // 3.x prices every row at its own day's ECB rate, fetched for this export
+    // from Frankfurter (`_income_fiat_rates`, app/main.py:13319-13333). The Rust
+    // server has no daily-rates provider yet (rust/PLAN.md CARRIED), so a
+    // non-USD export with rows answers as 3.x does when the provider cannot be
+    // reached: 502, and no audit row. One live quote is never a daily rate.
+    let csv = match req.build(&providers, &payouts, |_unit, _first, _last| {
+        Err::<ExportRates, _>(ExportError::RatesUnavailable)
     }) {
         Ok(c) => c,
         Err(ExportError::InvalidDate) => {
@@ -581,20 +561,55 @@ async fn get_income_csv(
         .into_response()
 }
 
+/// 3.x `_obligation_zone`: an IANA zone, or none when unset, UTC or unknown.
+/// Python's ZoneInfo keys are case-sensitive, so the name must match exactly.
+fn obligation_zone(name: Option<&str>) -> Option<jiff::tz::TimeZone> {
+    let name = name.filter(|n| !n.is_empty())?;
+    let stripped = name.trim_matches(crate::pycompat::py_space);
+    if stripped.to_uppercase() == "UTC" {
+        return None;
+    }
+    let tz = jiff::tz::db().get(stripped).ok()?;
+    (tz.iana_name() == Some(stripped)).then_some(tz)
+}
+
+/// 3.x `_obligations_now().date()`: today in the first owner's timezone, then
+/// the container's `TZ`, then UTC (app/main.py:11732-11743).
+fn obligations_today(store: &ServerStore, now: DateTime<Utc>) -> String {
+    let owner: Option<String> = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT p.timezone FROM users u JOIN user_preferences p ON p.user_id = u.id \
+             WHERE u.role = 'owner' ORDER BY u.id LIMIT 1",
+            [],
+            |r| r.get::<_, Option<rusqlite::types::Value>>(0),
+        )
+        .ok()
+        .flatten()
+        .and_then(|v| match v {
+            rusqlite::types::Value::Text(t) if !t.is_empty() => Some(t),
+            rusqlite::types::Value::Integer(i) if i != 0 => Some(i.to_string()),
+            _ => None,
+        })
+    });
+    let env_tz = std::env::var("TZ").ok();
+    let zone = obligation_zone(owner.as_deref()).or_else(|| obligation_zone(env_tz.as_deref()));
+    match (zone, jiff::Timestamp::from_second(now.timestamp())) {
+        (Some(tz), Ok(ts)) => ts.to_zoned_datetime(tz).date().to_string(),
+        _ => now.format("%Y-%m-%d").to_string(),
+    }
+}
+
 /// Port of `app/main.py:api_tax_reminder_done` (`POST /api/reminders/tax-export/done`).
 async fn post_tax_reminder_done(
     State(state): State<IncomeState>,
     principal: Option<Extension<Principal>>,
 ) -> Response {
-    let today = now_utc(state.fixed_now).format("%Y-%m-%d").to_string();
-    if let Err(e) = state.store.set_config(TAX_REMINDER_KEY, &today) {
-        return error_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("failed to save reminder state: {e}"),
-        );
+    let today = obligations_today(&state.store, now_utc(state.fixed_now));
+    if state.store.set_config(TAX_REMINDER_KEY, &today).is_err() {
+        return crate::pycompat::internal_server_error();
     }
     let actor = principal.as_ref().map(|Extension(p)| p);
-    if let Err(e) = add_audit_event(
+    if add_audit_event(
         &state.store,
         "tax_reminder_done",
         TAX_REMINDER_KEY,
@@ -602,8 +617,10 @@ async fn post_tax_reminder_done(
         actor,
         None,
         &today,
-    ) {
-        return error_json(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    )
+    .is_err()
+    {
+        return crate::pycompat::internal_server_error();
     }
     (StatusCode::OK, Json(json!({ "done_on": today }))).into_response()
 }
@@ -614,16 +631,12 @@ pub(crate) fn routes(
     fixed_now: Option<DateTime<Utc>>,
 ) -> Router {
     let net_store = store.clone();
-    let net_rates = rates.clone();
+    let net_rates = rates;
     let net_router = cashpilot_net_earnings::demo_router(move |days| {
         build_net_snapshot(&net_store, &net_rates, fixed_now, days)
     });
 
-    let income_state = IncomeState {
-        store,
-        rates,
-        fixed_now,
-    };
+    let income_state = IncomeState { store, fixed_now };
 
     Router::new()
         .route("/api/earnings/income.csv", any(get_income_csv))

@@ -143,6 +143,10 @@ impl Snapshot {
     }
 
     /// Uses the caller's window gains as supplied. No ledger or clock reads.
+    ///
+    /// The tariff currency is read as 3.x `_tariff_currency(...) or "EUR"`
+    /// (app/main.py:15180-15190, 12594): stripped, a lone `€`/`£` is its code,
+    /// anything else is upper-cased.
     pub fn summarise(&self, days: i64) -> Report {
         let window_days = days.max(1);
         let hours = window_days as f64 * 24.0;
@@ -150,7 +154,8 @@ impl Snapshot {
             .setting("power_host_tdp_watts")
             .and_then(Self::number)
             .unwrap_or(65.0);
-        let currency = self.setting("power_currency").unwrap_or("EUR");
+        let currency = tariff_currency(self.setting("power_currency"));
+        let currency = currency.as_str();
         let price = self
             .setting("power_price_per_kwh")
             .or_else(|| self.setting("electricity_price_per_kwh"))
@@ -277,5 +282,20 @@ impl Snapshot {
             tariff_currency: fx_unavailable.then(|| currency.to_owned()),
             cost_unavailable_reason,
         }
+    }
+}
+
+/// 3.x `_tariff_currency(value) or "EUR"`.
+pub fn tariff_currency(value: Option<&str>) -> String {
+    let typed = value.unwrap_or("").trim();
+    let code = match typed {
+        "\u{20ac}" => "EUR".to_owned(),
+        "\u{a3}" => "GBP".to_owned(),
+        other => other.to_uppercase(),
+    };
+    if code.is_empty() {
+        "EUR".to_owned()
+    } else {
+        code
     }
 }

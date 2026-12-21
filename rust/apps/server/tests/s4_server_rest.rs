@@ -293,7 +293,21 @@ async fn s4_users_and_password_routes() {
         .unwrap();
     assert_eq!(promote_bearer.status(), StatusCode::FORBIDDEN);
 
-    // Self-demotion -> 400
+    // Self-demotion -> 400, checked with a second owner present so only the
+    // self check can refuse it (3.x app/routers/users.py:52-55).
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (id, username, password, role) VALUES (4, 'owner2', 'x', 'owner')",
+            [],
+        )
+        .unwrap();
+    });
+    let role_of = |uid: i64| -> String {
+        env.store.with_connection(|conn| {
+            conn.query_row("SELECT role FROM users WHERE id = ?1", [uid], |r| r.get(0))
+                .unwrap()
+        })
+    };
     let self_demote = env
         .app
         .clone()
@@ -309,6 +323,39 @@ async fn s4_users_and_password_routes() {
         .await
         .unwrap();
     assert_eq!(self_demote.status(), StatusCode::BAD_REQUEST);
+    let self_demote_body: Value =
+        serde_json::from_slice(&to_bytes(self_demote.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(
+        self_demote_body,
+        json!({ "detail": "Cannot demote yourself" })
+    );
+    assert_eq!(role_of(1), "owner");
+
+    // Last-owner guard, separately: the admin key is not user 1, so only this
+    // guard can refuse demoting the sole owner (3.x app/routers/users.py:56-58).
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM users WHERE id = 4", []).unwrap();
+    });
+    let last_owner = env
+        .app
+        .clone()
+        .oneshot(
+            Request::patch("/api/users/1")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "role": "viewer" }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(last_owner.status(), StatusCode::BAD_REQUEST);
+    let last_owner_body: Value =
+        serde_json::from_slice(&to_bytes(last_owner.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(
+        last_owner_body,
+        json!({ "detail": "Cannot remove the last owner" })
+    );
+    assert_eq!(role_of(1), "owner");
 
     // Valid role change: viewer (3) -> writer -> revokes old viewer cookie
     let update = env
@@ -716,8 +763,8 @@ async fn s4_metadata_drafts_backup_confirm_image_updates_and_activity() {
         conn.execute(
             "INSERT INTO workers (name, url, client_id, status, key_confirmed, containers, system_info) \
              VALUES ('storage-box', 'http://10.0.0.9:8081', 'storbox1', 'online', 1, \
-                     '[{\"slug\":\"storj\",\"status\":\"running\"}]', \
-                     '{\"state_ids\":{\"storj\":\"fp-123\"}}')",
+                     '[{\"slug\":\"storj\",\"status\":\"running\",\"state_id\":\"fp-123\"}]', \
+                     '{\"docker_available\":true}')",
             [],
         )
         .unwrap();
@@ -737,6 +784,16 @@ async fn s4_metadata_drafts_backup_confirm_image_updates_and_activity() {
         .await
         .unwrap();
     assert_eq!(confirm.status(), StatusCode::OK);
+    // 3.x records the fingerprint the running container reports.
+    let recorded: Option<String> = env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT state_id FROM state_backups WHERE slug = 'storj' AND worker_id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(recorded.as_deref(), Some("fp-123"));
 
     let unconfirm = env
         .app

@@ -8,6 +8,7 @@ pub mod captcha;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod deployed;
+pub mod deployment_forget;
 pub mod fleet_admin_routes;
 pub mod fleet_bridge;
 pub mod listener;
@@ -15,6 +16,8 @@ pub mod live_routes;
 pub mod metadata_routes;
 pub mod metrics_bridge;
 pub mod net_earnings_routes;
+pub mod placement;
+pub mod pycompat;
 pub mod router;
 pub mod store_bridge;
 pub mod users_routes;

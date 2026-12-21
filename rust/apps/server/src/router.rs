@@ -361,8 +361,8 @@ pub fn build_routers_with_setup_token(
         )
         // Every unimplemented route (including /api/collector-alerts, /api/notifications,
         // /api/compose, /api/services/deployed, carried mutations, Docker/collector runtime
-        // actions, net earnings, income.csv, and UI pages) returns explicit 501 after
-        // auth/CSRF/role enforcement — never fake success.
+        // actions, and UI pages) returns explicit 501 after auth/CSRF/role enforcement —
+        // never fake success.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
         // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.
