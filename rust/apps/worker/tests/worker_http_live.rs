@@ -2814,6 +2814,71 @@ async fn wfix_image_check_redacts_before_the_400_character_cut() {
     }
 }
 
+/// A pull stream line that is not JSON, or an image Docker cannot name, is no answer: the
+/// image check refuses it (503, 3.x's DockerException answer) instead of reporting a newest
+/// build. The fake answers each from the replies table.
+#[tokio::test]
+async fn image_check_refuses_a_malformed_pull_or_an_image_without_an_id() {
+    let cases: [(&str, &[u8], Value); 3] = [
+        (
+            "a pull line that is not JSON",
+            b"not-json\n",
+            json!({"Id": "sha256:newimg", "RepoDigests": []}),
+        ),
+        (
+            "an image with no Id",
+            b"{\"status\":\"Pull complete\"}\n",
+            json!({"RepoDigests": []}),
+        ),
+        (
+            "an image with an empty Id",
+            b"{\"status\":\"Pull complete\"}\n",
+            json!({"Id": "", "RepoDigests": []}),
+        ),
+    ];
+    for (case, pull, image) in cases {
+        let mut fake = FakeDockerState::default();
+        fake.containers.insert(
+            "cashpilot-honeygain".into(),
+            managed(
+                "honeygain",
+                "cashpilot-honeygain",
+                "id-hg",
+                json!({}),
+                json!({}),
+            ),
+        );
+        fake.replies.insert(
+            "POST /images/create".into(),
+            (StatusCode::OK, pull.to_vec()),
+        );
+        fake.replies.insert(
+            "GET /images/honeygain:latest/json".into(),
+            (StatusCode::OK, image.to_string().into_bytes()),
+        );
+        let h = harness(fake, |_| {}).await;
+        let (status, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{case}: {body}");
+        assert_eq!(
+            body,
+            json!({"detail": "The worker's Docker daemon did not answer."}),
+            "{case}"
+        );
+        let engine = h.fake.lock().unwrap();
+        assert!(
+            engine.created.is_empty() && engine.removed.is_empty(),
+            "{case}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn wfix_changed_extra_copy_is_not_removed_with_its_volumes() {
     let mut fake = FakeDockerState::default();

@@ -211,6 +211,14 @@ fn repo_digest_for_ref(img: &Value, image_ref: &str) -> String {
 /// worker_api.api_image_check and log_redaction.redact_urls. A signed
 /// request can use any query key. Cutting the raw URL first could leave
 /// the login in the result without the @ that identifies it.
+/// 3.x's answer to a `DockerException` on the image check (`worker_api.api_image_check`).
+fn docker_did_not_answer() -> Response {
+    crate::guards::detail(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "The worker's Docker daemon did not answer.",
+    )
+}
+
 fn image_check_error(operation: &str, image: &str, error: DockerError) -> Response {
     static USERINFO: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)(\b[a-z][a-z0-9+.-]*://)[^/?#\s@"]+@"#).unwrap());
@@ -257,13 +265,7 @@ async fn api_image_check(
                 !(name == set_aside && c.get("State").and_then(Value::as_str) != Some("running"))
             })
             .collect::<Vec<_>>(),
-        Err(_) => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"detail": "The worker's Docker daemon did not answer."})),
-            )
-                .into_response();
-        }
+        Err(_) => return docker_did_not_answer(),
     };
     if found.is_empty() {
         return (
@@ -294,18 +296,28 @@ async fn api_image_check(
         .into_response();
     }
 
-    if let Err(err) = state.docker.pull_image(&image_ref).await {
-        return image_check_error("check", &image_ref, err);
+    match state.docker.pull_image(&image_ref).await {
+        Ok(()) => {}
+        // A pull stream line that is not JSON: docker-py cannot decode it, and 3.x answers
+        // the DockerException with 503.
+        Err(DockerError::Protocol(_)) => return docker_did_not_answer(),
+        Err(err) => return image_check_error("check", &image_ref, err),
     }
     let latest_img = match state.docker.inspect_image(&image_ref).await {
         Ok(v) => v,
         Err(err) => return image_check_error("inspect", &image_ref, err),
     };
-    let latest_id = latest_img
+    // Deliberate deviation (rust/PLAN.md section 7): 3.x reports an image with no id as the
+    // newest build (`"latest": {"id": null}`). An image Docker cannot name is no answer, so
+    // the check refuses it as it refuses an undecodable reply.
+    let Some(latest_id) = latest_img
         .get("Id")
         .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+    else {
+        return docker_did_not_answer();
+    };
     let latest_digest = repo_digest_for_ref(&latest_img, &image_ref);
 
     let mut copies = Vec::with_capacity(found.len());

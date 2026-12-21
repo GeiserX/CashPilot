@@ -1083,16 +1083,18 @@ impl DockerClient {
         };
         let path = format!("/images/create?{query}");
         let resp = Self::check_status(self.request(Method::POST, &path, None).await?, image_ref)?;
-        // Docker streams newline-delimited JSON status objects; check if the last object reports an error.
+        // Docker streams newline-delimited JSON status objects. Every one must decode, as
+        // docker-py's `decode=True` stream requires; one that reports an error fails the pull.
         let text = resp.text();
         for line in text.lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
             }
-            if let Ok(obj) = serde_json::from_str::<Value>(trimmed)
-                && let Some(err) = obj.get("error").and_then(Value::as_str)
-            {
+            let obj = serde_json::from_str::<Value>(trimmed).map_err(|_| {
+                DockerError::Protocol("a line of the image pull stream is not JSON".into())
+            })?;
+            if let Some(err) = obj.get("error").and_then(Value::as_str) {
                 return Err(DockerError::Api {
                     status: 500,
                     message: err.to_owned(),
