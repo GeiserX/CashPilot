@@ -2493,7 +2493,10 @@ async fn login_during_demotion() {
             .header(header::HOST, "localhost")
             .header(header::ORIGIN, "http://localhost")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from("username=owner&password=StrongPass123%21"))
+            .body(Body::from(format!(
+                "username=owner&password={pw}",
+                pw = "StrongPass123%21"
+            )))
             .unwrap(),
     );
     tokio::pin!(login);
@@ -2766,7 +2769,10 @@ async fn review_two_owners_cannot_demote_each_other() {
         .header(header::HOST, "localhost")
         .header(header::ORIGIN, "http://localhost")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from("username=writer&password=StrongPass123%21"))
+        .body(Body::from(format!(
+            "username=writer&password={pw}",
+            pw = "StrongPass123%21"
+        )))
         .unwrap();
     let response = e.app.clone().oneshot(req).await.unwrap();
     let other = response.headers()[header::SET_COOKIE]
