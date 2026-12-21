@@ -1515,6 +1515,35 @@ async fn f15_error_texts_match_en_json() {
 // ---------------------------------------------------------------- finding 16
 
 #[tokio::test]
+async fn r12_deferred_guard_preserves_fastapi_body_parse_400() {
+    let e = env();
+    let huge = format!(r#"{{"worker_id":1,"x":{}}}"#, "1".repeat(4301));
+    let reply = send_full(
+        &e.app,
+        "POST",
+        "/api/activity/delete",
+        Who::Anon,
+        Some(huge.as_bytes()),
+        Some("application/json"),
+        &[],
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(reply.text, r#"{"detail":"There was an error parsing the body"}"#);
+}
+
+#[tokio::test]
+async fn r13_fleet_summary_database_failure_has_starlette_body() {
+    let e = env();
+    exec(&e.store, "ALTER TABLE workers RENAME TO held_workers");
+    let reply = send(&e.app, "GET", "/api/fleet/summary", Who::Bearer(READONLY_KEY), None).await;
+    assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(reply.text, "Internal Server Error");
+}
+
+// ---------------------------------------------------------------- finding 16
+
+#[tokio::test]
 async fn f16_shared_middleware_rejections() {
     let e = env();
     let r = send(&e.app, "GET", "/api/users", Who::Bearer(FLEET_KEY), None).await;

@@ -596,8 +596,13 @@ pub async fn enforce_server_auth(
             // refuses. The handler validates, sees `GuardDeferred` and stops before
             // any side effect; anything but its 422 becomes the guard's refusal.
             request.extensions_mut().insert(GuardDeferred);
-            let response = next.run(request).await;
-            if response.status() == StatusCode::UNPROCESSABLE_ENTITY {
+            let mut response = next.run(request).await;
+            if response.status() == StatusCode::UNPROCESSABLE_ENTITY
+                || response
+                    .headers()
+                    .contains_key("x-cashpilot-body-parse-reject")
+            {
+                response.headers_mut().remove("x-cashpilot-body-parse-reject");
                 response
             } else {
                 denial

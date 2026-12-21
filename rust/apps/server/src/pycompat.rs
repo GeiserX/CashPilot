@@ -923,13 +923,16 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
         return Body::Invalid;
     }
     let parse_failure = || {
-        Body::Reject(
-            (
-                StatusCode::BAD_REQUEST,
-                axum::Json(serde_json::json!({"detail": "There was an error parsing the body"})),
-            )
-                .into_response(),
+        let mut response = (
+            StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({"detail": "There was an error parsing the body"})),
         )
+            .into_response();
+        response.headers_mut().insert(
+            "x-cashpilot-body-parse-reject",
+            axum::http::HeaderValue::from_static("1"),
+        );
+        Body::Reject(response)
     };
     let Some(text) = py_decode_json_bytes(bytes) else {
         return parse_failure();
