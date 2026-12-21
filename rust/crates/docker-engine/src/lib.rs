@@ -466,7 +466,13 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let res = api::start_managed_container(&session, slug, instance).await;
+            // Go passes ctx into each engine call of Start (runtime.go:839-853): a cancel
+            // while the session opens or the start runs sends no further request.
+            let res = api::cancellable(
+                &cancel,
+                api::start_managed_container(&session, slug, instance),
+            )
+            .await;
             session.close().await;
             res
         })
@@ -484,7 +490,12 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let res = api::stop_managed_container(&session, slug, instance, timeout_secs).await;
+            // Go passes ctx into each engine call of Stop (runtime.go:794-830).
+            let res = api::cancellable(
+                &cancel,
+                api::stop_managed_container(&session, slug, instance, timeout_secs),
+            )
+            .await;
             session.close().await;
             res
         })
@@ -502,7 +513,12 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let res = api::restart_managed_container(&session, slug, instance, timeout_secs).await;
+            // Go passes ctx into each engine call of Restart (runtime.go:943-957).
+            let res = api::cancellable(
+                &cancel,
+                api::restart_managed_container(&session, slug, instance, timeout_secs),
+            )
+            .await;
             session.close().await;
             res
         })
@@ -2087,6 +2103,80 @@ mod tests {
         assert_ne!(new["Id"], json!("old-1"), "the replacement went ahead");
         assert_eq!(new["Status"], json!("running"));
         drop(g);
+        handle.abort();
+    }
+
+    /// Go runtime.go:603-611: a deploy cancelled while the old container stops does not
+    /// replace it. The old one keeps its name and runs again; nothing is renamed or created.
+    #[tokio::test]
+    async fn cancel_during_deploy_stop_puts_the_old_container_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.hold = Some(("/stop".to_owned(), std::time::Duration::from_millis(300)));
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "/stop", &cancel),
+        );
+        assert_eq!(
+            res.map(|_| ()),
+            Err(ContainerError::Cancelled),
+            "a cancelled deploy says so"
+        );
+        assert_eq!(requests_with(&state, "/rename"), 0, "nothing set aside");
+        assert_eq!(
+            requests_with(&state, "/containers/create"),
+            0,
+            "no replacement made"
+        );
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        let old = &g.containers["cashpilot-sia-hostd"];
+        assert_eq!(old["Id"], json!("old-1"));
+        assert_eq!(old["Status"], json!("running"), "the old one runs again");
+        drop(g);
+        handle.abort();
+    }
+
+    /// Go Start, Stop and Restart pass ctx into each engine call (runtime.go:794-857,
+    /// :943-957): a cancel while the session opens sends no start, stop or restart.
+    #[tokio::test]
+    async fn cancel_during_session_open_sends_no_start_stop_or_restart() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let _sess = deployed_pawns(&engine, &held, 1).await;
+        for op in ["/start", "/stop", "/restart"] {
+            {
+                let mut g = state.lock().unwrap();
+                g.requests.clear();
+                g.hold = Some(("/_ping".to_owned(), std::time::Duration::from_millis(300)));
+            }
+            let cancel = CancellationToken::new();
+            let call = async {
+                match op {
+                    "/start" => engine.start(&held, "pawns", 1, cancel.clone()).await,
+                    "/stop" => engine.stop(&held, "pawns", 1, 10, cancel.clone()).await,
+                    _ => engine.restart(&held, "pawns", 1, 10, cancel.clone()).await,
+                }
+            };
+            let (res, ()) = tokio::join!(call, cancel_when_seen(&state, "/_ping", &cancel));
+            assert_eq!(res, Err(ContainerError::Cancelled), "{op}");
+            assert_eq!(requests_with(&state, op), 0, "{op} sent after the cancel");
+        }
         handle.abort();
     }
 

@@ -1923,6 +1923,13 @@ async fn replace_container(
                 Ok(_) => {}
             }
         }
+        // A deploy cancelled while the old container stopped does not replace it: the
+        // old one goes back under its name and, if it ran, starts again (Go
+        // runtime.go:603-608; its rename on the cancelled ctx fails the same way, :615-620).
+        if ctx.cancel.is_cancelled() {
+            let _ = put_back(session, &aside, fence_gated, name).await;
+            return Err(ContainerError::Cancelled);
+        }
         progress(&format!("Setting {name} aside as {aside_name}"));
         if let Err(rename_err) = rename_container(session, &aside.old.id, &aside_name).await {
             // putBack runs on new connections too (runtime.go:615-620, setaside.go:267-296).
