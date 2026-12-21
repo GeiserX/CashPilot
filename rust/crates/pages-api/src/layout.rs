@@ -125,6 +125,27 @@ impl<'a> Layout<'a> {
         }
     }
 
+    /// Render the same sign-in form for a first visit and a rejected submission.
+    pub fn login(
+        &self,
+        error: &str,
+        username: &str,
+        next_path: Option<&str>,
+        captcha: Value,
+    ) -> Response {
+        let messages = render::messages(self.locale);
+        let title = messages.t("auth.login.title", &Value::Null);
+        self.document(
+            "auth.html",
+            context!(
+                mode => "login", action => "/login", is_first => false,
+                title => &title, button_text => &title,
+                subtitle => messages.t("auth.login.subtitle", &Value::Null),
+                error, username, next_path, captcha,
+            ),
+        )
+    }
+
     pub fn docs(&self, groups: Value, count: usize) -> Response {
         let base_url = self.fixture["base_url"].as_str().unwrap_or(self.base);
         self.document(
