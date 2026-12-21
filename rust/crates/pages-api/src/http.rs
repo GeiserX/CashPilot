@@ -27,7 +27,7 @@ pub fn routes() -> Router {
     Page::ALL.into_iter().fold(Router::new(), |router, page| {
         router.route(
             page.path(),
-            any(move |request: Request| async move { handle(page, request) }),
+            any(move |request: Request| async move { handle(page, request, View::Snapshot) }),
         )
     })
 }
@@ -42,7 +42,7 @@ pub fn routes_protected() -> Router {
         .fold(Router::new(), |router, page| {
             router.route(
                 page.path(),
-                any(move |request: Request| async move { handle(page, request) }),
+                any(move |request: Request| async move { handle(page, request, View::Live) }),
             )
         })
 }
@@ -81,7 +81,12 @@ fn panel<'a>(page: Page, role: Role, fixture: &'a Value, query: &str) -> Cow<'a,
     }
 }
 
-fn handle(page: Page, request: Request) -> Response {
+enum View {
+    Live,
+    Snapshot,
+}
+
+fn handle(page: Page, request: Request, view: View) -> Response {
     // FastAPI exposes only GET here. Axum's get() would also accept HEAD.
     if request.method() != Method::GET {
         return (
@@ -121,6 +126,9 @@ fn handle(page: Page, request: Request) -> Response {
         }
         Decision::Render(page) => {
             let layout = Layout::new(request.headers(), fixture, &caller.role);
+            if matches!(view, View::Live) {
+                return render::interactive(page, &layout);
+            }
             let data = panel(
                 page,
                 role,

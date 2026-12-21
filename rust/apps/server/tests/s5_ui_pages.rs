@@ -250,6 +250,8 @@ fn credentials<'a>(env: &'a TestEnv, role: &str) -> (Option<&'a str>, Option<Str
         "owner" => (Some(&env.owner_cookie), None),
         "viewer" => (Some(&env.viewer_cookie), None),
         "writer" => (Some(&env.writer_cookie), None),
+        "admin" => (None, Some(format!("Bearer {ADMIN_KEY}"))),
+        "anonymous" => (None, None),
         "reader" => (None, Some(format!("Bearer {READONLY_KEY}"))),
         "fleet" => (None, Some(format!("Bearer {FLEET_KEY}"))),
         _ => panic!("unexpected oracle role {role}"),
@@ -374,14 +376,165 @@ async fn asset_slash_redirects_match_3x() {
     }
 }
 
+fn sha256(bytes: &[u8]) -> String {
+    hex::encode(ring::digest::digest(&ring::digest::SHA256, bytes))
+}
+
+fn normalize_nonce(body: Vec<u8>) -> String {
+    let mut html = String::from_utf8(body).unwrap();
+    if let Some((_, rest)) = html.split_once("nonce=\"") {
+        let nonce = rest.split_once('"').unwrap().0;
+        html = html.replace(&format!("nonce=\"{nonce}\""), "nonce=\"\"");
+    }
+    html
+}
+
+#[tokio::test]
+async fn fleet_listener_states_match_3x() {
+    use cashpilot_fleet_tls::Status;
+    let env = setup(true);
+    for (state, status) in [
+        ("off", Status::off()),
+        ("running", Status::running(9443, "1".repeat(64))),
+    ] {
+        let app = env.app.clone().layer(axum::Extension(status));
+        let (code, _, body) = send(
+            &app,
+            Method::GET,
+            "/fleet",
+            Some(&env.owner_cookie),
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(
+            oracle()["fleet_listener"][state],
+            sha256(normalize_nonce(body).as_bytes()),
+            "{state}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn complete_page_responses_match_3x() {
+    let env = setup(true);
+    let mut failures = vec![];
+    for (language, roles) in oracle()["responses"].as_object().unwrap() {
+        for (role, pages) in roles.as_object().unwrap() {
+            let (cookie, auth) = credentials(&env, role);
+            for (path, expected) in pages.as_object().unwrap() {
+                let (status, headers, body) = send(
+                    &env.app,
+                    Method::GET,
+                    path,
+                    cookie,
+                    auth.as_deref(),
+                    &[("accept-language", language)],
+                )
+                .await;
+                let html = normalize_nonce(body);
+                if let Some(dir) = std::env::var_os("S5_DUMP_DIR") {
+                    let name = if path == "/" {
+                        "root".to_owned()
+                    } else {
+                        path[1..].replace('/', "-")
+                    };
+                    std::fs::write(
+                        std::path::Path::new(&dir).join(format!("{language}-{role}-{name}.html")),
+                        &html,
+                    )
+                    .unwrap();
+                }
+                let location = headers.get(header::LOCATION).map(|v| v.to_str().unwrap());
+                if expected[0] != status.as_u16()
+                    || expected[1].as_str() != location
+                    || expected[2] != sha256(html.as_bytes())
+                {
+                    failures.push(format!(
+                        "{language} {role} {path} ({status}, {} bytes)",
+                        html.len()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn fleet_schema_denial_matches_3x() {
+    let env = setup(true);
+    for (language, expected) in oracle()["fleet_denial"].as_object().unwrap() {
+        let (status, _, body) = send(
+            &env.app,
+            Method::GET,
+            "/api/openapi.json",
+            None,
+            Some(&format!("Bearer {FLEET_KEY}")),
+            &[("accept-language", language)],
+        )
+        .await;
+        assert_eq!(expected[0], status.as_u16());
+        assert_eq!(expected[1], String::from_utf8(body).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn static_wildcard_matches_3x() {
+    let env = setup(false);
+    let (status, _, _) = send(
+        &env.app,
+        Method::GET,
+        "/static/favicon.svg",
+        None,
+        None,
+        &[("if-none-match", "*")],
+    )
+    .await;
+    assert_eq!(oracle()["wildcard"], status.as_u16());
+}
+
+#[tokio::test]
+async fn static_validators_are_reproducible() {
+    let env = setup(false);
+    let path = "/static/favicon.svg";
+    let (_, headers, bytes) = send(&env.app, Method::GET, path, None, None, &[]).await;
+    assert_eq!(headers[header::ETAG], format!("\"{}\"", sha256(&bytes)));
+    let date = "Wed, 01 Jan 2020 00:00:00 GMT";
+    assert_eq!(headers[header::LAST_MODIFIED], date);
+    let (status, _, _) = send(
+        &env.app,
+        Method::GET,
+        path,
+        None,
+        None,
+        &[("if-modified-since", date)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    let old = oracle();
+    let (status, _, body) = send(
+        &env.app,
+        Method::GET,
+        path,
+        None,
+        None,
+        &[(
+            "if-none-match",
+            old["assets"][0][4]["etag"].as_str().unwrap(),
+        )],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, bytes);
+}
+
 #[tokio::test]
 async fn asset_validators_and_encodings_match_3x() {
     use std::io::Read;
     let env = setup(false);
-    let live = std::env::var_os("S5_LIVE_ORACLE")
-        .map(|path| serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap());
-    let use_source_time = live.is_some();
-    let reference = live.unwrap_or_else(oracle);
+    let reference = oracle();
     let mut identity = Vec::new();
     for case in reference["assets"].as_array().unwrap() {
         let path = case[0].as_str().unwrap();
@@ -397,18 +550,13 @@ async fn asset_validators_and_encodings_match_3x() {
         .await;
         assert_eq!(case[2], status.as_u16());
         let tag = headers[header::ETAG].to_str().unwrap();
-        // A fresh checkout has a different source mtime. Compare the literal
-        // Starlette values when running alongside the live checkout oracle.
-        let dynamic = !use_source_time && path.starts_with("/static/");
         for (key, value) in case[4].as_object().unwrap() {
-            let actual = headers.get(key).map(|v| v.to_str().unwrap());
-            if dynamic && key == "etag" {
-                assert_eq!(tag.len(), value.as_str().unwrap().len());
-            } else if dynamic && key == "last-modified" {
-                assert!(actual.unwrap().ends_with(" GMT"));
-            } else {
-                assert_eq!(actual, value.as_str(), "{path} {encoding} {key}");
+            // Bundled static assets deliberately use reproducible validators.
+            if path.starts_with("/static/") && matches!(key.as_str(), "etag" | "last-modified") {
+                continue;
             }
+            let actual = headers.get(key).map(|v| v.to_str().unwrap());
+            assert_eq!(actual, value.as_str(), "{path} {encoding} {key}");
         }
         assert_eq!(
             body.len(),
@@ -428,18 +576,13 @@ async fn asset_validators_and_encodings_match_3x() {
                 .unwrap();
             assert_eq!(decoded, identity);
         }
-        let validator = if dynamic {
-            tag
-        } else {
-            case[4]["etag"].as_str().unwrap()
-        };
         let (status, _, body) = send(
             &env.app,
             Method::GET,
             path,
             None,
             None,
-            &[("if-none-match", validator)],
+            &[("if-none-match", tag)],
         )
         .await;
         assert_eq!(case[5], status.as_u16());

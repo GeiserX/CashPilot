@@ -1,10 +1,11 @@
 """Run from the checkout root with the 3.x dependencies. Redirect stdout to s5.json.
 
---live-mtime instead observes the current checkout for S5_LIVE_ORACLE in the
-server integration test. The checked-in observations use a fixed file clock.
+Pass --dump-dir DIR to keep complete nonce-normalized responses for diffing.
 """
 
+import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -21,7 +22,7 @@ MTIME = 1797616038.129002  # review checkout favicon.svg st_mtime
 
 
 async def observe():
-    from app import auth, database, main
+    from app import auth, database, fleet_tls, main
 
     await database.init_db()
     users = {}
@@ -30,6 +31,8 @@ async def observe():
         users[role] = {"cookie": f"{auth.SESSION_COOKIE}={auth.create_session_token(uid, name, role)}"}
     users["reader"] = {"authorization": "Bearer " + os.environ["CASHPILOT_READONLY_API_KEY"]}
     users["fleet"] = {"authorization": "Bearer " + os.environ["CASHPILOT_API_KEY"]}
+    users["admin"] = {"authorization": "Bearer " + os.environ["CASHPILOT_ADMIN_API_KEY"]}
+    users["anonymous"] = {}
     result = {"pages": {}, "menus": {}, "redirects": {}, "assets": []}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=main.app),
@@ -66,6 +69,34 @@ async def observe():
                                 )
                             )
                         ]
+        if args.schema:
+            schema = await client.get("/api/openapi.json", headers=users["owner"])
+            schema.raise_for_status()
+            args.schema.write_bytes(schema.content + b"\n")
+        result["responses"] = {}
+        result["fleet_denial"] = {}
+        for language in ("en", "es"):
+            result["responses"][language] = {}
+            for role, headers in users.items():
+                rows = result["responses"][language][role] = {}
+                for path in PAGES:
+                    res = await client.get(path, headers={**headers, "accept-language": language})
+                    body = re.sub(rb'nonce="[^"]+"', b'nonce=""', res.content)
+                    rows[path] = [res.status_code, res.headers.get("location"), hashlib.sha256(body).hexdigest()]
+                    if args.dump_dir:
+                        (args.dump_dir / f"{language}-{role}-{path[1:].replace('/', '-') or 'root'}.html").write_bytes(
+                            body
+                        )
+            denial = await client.get("/api/openapi.json", headers={**users["fleet"], "accept-language": language})
+            result["fleet_denial"][language] = [denial.status_code, denial.text]
+        result["fleet_listener"] = {}
+        for status in ({"state": "off"}, {"state": "running", "port": 9443, "endpoint_id": "1" * 64}):
+            with patch.object(fleet_tls, "_status", status):
+                res = await client.get("/fleet", headers=users["owner"])
+            res.raise_for_status()
+            body = re.sub(rb'nonce="[^"]+"', b'nonce=""', res.content)
+            result["fleet_listener"][status["state"]] = hashlib.sha256(body).hexdigest()
+        result["wildcard"] = (await client.get("/static/favicon.svg", headers={"if-none-match": "*"})).status_code
         docs = await client.get("/api/docs", headers={**users["owner"], "accept-language": "es"})
         result["docs"] = [
             line.strip()
@@ -112,6 +143,12 @@ async def run():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dump-dir", type=Path)
+    parser.add_argument("--schema", type=Path)
+    args = parser.parse_args()
+    if args.dump_dir:
+        args.dump_dir.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(Path.cwd()))
     with tempfile.TemporaryDirectory() as tmp, redirect_stdout(sys.stderr):
         os.environ.update(
@@ -121,6 +158,7 @@ if __name__ == "__main__":
             CASHPILOT_VERSION="0.1.0",
             CASHPILOT_SESSION_EPOCH="0",
             CASHPILOT_SECRET_KEY=os.urandom(32).hex(),
+            CASHPILOT_ADMIN_API_KEY=os.urandom(32).hex(),
             CASHPILOT_API_KEY=os.urandom(32).hex(),
             CASHPILOT_READONLY_API_KEY=os.urandom(32).hex(),
         )
@@ -130,7 +168,7 @@ if __name__ == "__main__":
 
         def fixed_lookup(self, path):
             filename, stat = lookup(self, path)
-            if stat and "--live-mtime" not in sys.argv:
+            if stat:
                 stat = os.stat_result((*stat[:8], MTIME, stat.st_ctime))
             return filename, stat
 

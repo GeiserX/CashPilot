@@ -67,20 +67,29 @@ is compared as text only. Neither client follows redirects.
 
 ## S5 live server observations
 
-The S5 integration test uses the 3.x app in this checkout, a temporary SQLite
-database, three signed user sessions, and read-only and fleet bearer keys.
-Run the following from the checkout root in the 3.x Python environment.
+From the checkout root, run the 3.x app in its Python environment. The
+oracle creates a temporary database and uses release 0.1.0, a fixed clock,
+owner, writer and viewer sessions, admin, read-only and fleet bearer keys,
+and an anonymous client. It records the status, Location and SHA-256 of
+each complete English and Spanish page response, replacing only the random
+script nonces with empty strings. The server test checks nonce freshness
+and the CSP separately.
 
 ```sh
-gtimeout 300 python rust/compat/pages-http/s5.py </dev/null > /tmp/s5.json
-diff -u rust/compat/pages-http/s5.json /tmp/s5.json
-gtimeout 300 python rust/compat/pages-http/s5.py --live-mtime </dev/null > /tmp/s5-live.json
+mkdir -p /tmp/s5/rust
+gtimeout 300 python rust/compat/pages-http/s5.py --dump-dir /tmp/s5/python --schema /tmp/s5/openapi.json </dev/null > /tmp/s5/s5.json
+diff -u rust/compat/pages-http/s5.json /tmp/s5/s5.json
+cmp rust/compat/http/openapi.json /tmp/s5/openapi.json
 ```
 
-Set `S5_LIVE_ORACLE=/tmp/s5-live.json` when running the server's
-`s5_ui_pages` integration test to check the exact validators against a build
-from this checkout. The default oracle freezes the favicon mtime at the
-review checkout's timestamp and the release at 0.1.0. The assets unit test
-checks the frozen timestamp directly. S5 compares selected HTML fragments,
-status codes, denial bodies, redirect locations and representation headers.
-It compares decoded bytes across encodings because gzip streams can differ.
+Preserve FastAPI's property order in the OpenAPI fixture because the API
+reference lists fields in declaration order. To inspect any HTML differences,
+set `S5_DUMP_DIR=/tmp/s5/rust` when running the server's `s5_ui_pages` test,
+then run `diff -ru /tmp/s5/python /tmp/s5/rust`. Dumping never changes the
+expected responses or disables assertions.
+
+The fixture records Starlette's file validators at a frozen mtime to exercise
+the upgrade path. Static ETags intentionally use SHA-256 of the original
+bytes and Last-Modified uses a fixed date, as documented in the Rust plan.
+The test compares decoded bytes across identity and gzip responses because
+gzip streams can differ.

@@ -1,3 +1,4 @@
+mod static_assets;
 use flate2::{Compression, write::GzEncoder};
 use std::{
     collections::BTreeMap,
@@ -20,12 +21,7 @@ fn repo_root() -> PathBuf {
     );
 }
 
-fn posix_rel(rel: &Path) -> String {
-    rel.components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
-}
+use static_assets::posix_rel;
 
 fn collect_catalog(root: &Path, rel: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
     let dir = root.join(rel);
@@ -117,34 +113,6 @@ fn collect_locales(dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
     }
 }
 
-fn collect_static(root: &Path, rel: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
-    let dir = root.join(rel);
-    if !dir.is_dir() {
-        return;
-    }
-    println!("cargo:rerun-if-changed={}", dir.display());
-    let mut entries: Vec<_> = fs::read_dir(&dir)
-        .unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()))
-        .collect::<Result<_, _>>()
-        .unwrap();
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
-        let child_rel = rel.join(entry.file_name());
-        let child_abs = root.join(&child_rel);
-        let ft = entry
-            .file_type()
-            .unwrap_or_else(|e| panic!("file_type {}: {e}", child_abs.display()));
-        if ft.is_dir() {
-            collect_static(root, &child_rel, out);
-        } else if child_abs.is_file() {
-            println!("cargo:rerun-if-changed={}", child_abs.display());
-            let bytes = fs::read(&child_abs)
-                .unwrap_or_else(|e| panic!("read {}: {e}", child_abs.display()));
-            out.insert(posix_rel(&child_rel), bytes);
-        }
-    }
-}
-
 fn write_bundle(dest: &Path, entries: &BTreeMap<String, Vec<u8>>) {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     for (key, data) in entries {
@@ -176,6 +144,14 @@ fn main() {
     for name in [
         "base.html",
         "dashboard.html",
+        "activity.html",
+        "catalog.html",
+        "fleet.html",
+        "payouts.html",
+        "settings.html",
+        "setup.html",
+        "_account_mapping.html",
+        "_secure_vm.html",
         "api_docs.html",
         "_theme_prepaint.html",
         "_language_picker.html",
@@ -194,24 +170,9 @@ fn main() {
         fs::read(&themes_src).unwrap_or_else(|e| panic!("read {}: {e}", themes_src.display()));
     fs::write(out_dir.join("themes.json"), themes).expect("write themes.json");
 
-    let mut static_files = BTreeMap::new();
-    collect_static(&root.join("app/static"), Path::new(""), &mut static_files);
+    let (static_files, tags) = static_assets::bundle(&root.join("app/static"));
     write_bundle(&out_dir.join("static.bin.gz"), &static_files);
-    // Preserve the source file clock alongside the bytes. The bundle itself
-    // has no per-entry timestamps and its build date is not a validator.
-    let mut mtimes = BTreeMap::new();
-    for key in static_files.keys() {
-        let modified = fs::metadata(root.join("app/static").join(key))
-            .unwrap()
-            .modified()
-            .unwrap();
-        let since_epoch = modified
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("static source predates epoch");
-        let nanos = u64::try_from(since_epoch.as_nanos()).expect("source file time fits u64");
-        mtimes.insert(key.clone(), nanos.to_le_bytes().to_vec());
-    }
-    write_bundle(&out_dir.join("static-times.bin.gz"), &mtimes);
+    write_bundle(&out_dir.join("static-tags.bin.gz"), &tags);
 
     let openapi_src = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
         .join("../../compat/http/openapi.json");

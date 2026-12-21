@@ -105,16 +105,15 @@ pub fn static_file(rel_path: &str) -> Option<&'static [u8]> {
     STATIC.get(rel_path).map(Vec::as_slice)
 }
 
-/// Modification time of the source that supplied these bytes, at build time.
-pub fn static_mtime(path: &str) -> Option<std::time::Duration> {
-    static TIMES: LazyLock<BTreeMap<String, Vec<u8>>> = LazyLock::new(|| {
+/// Quoted SHA-256 of the uncompressed bytes, computed when packing the asset.
+pub fn static_etag(path: &str) -> Option<&'static str> {
+    static TAGS: LazyLock<BTreeMap<String, Vec<u8>>> = LazyLock::new(|| {
         unpack(include_bytes!(concat!(
             env!("OUT_DIR"),
-            "/static-times.bin.gz"
+            "/static-tags.bin.gz"
         )))
     });
-    let nanos = u64::from_le_bytes(TIMES.get(path)?.as_slice().try_into().ok()?);
-    Some(std::time::Duration::from_nanos(nanos))
+    std::str::from_utf8(TAGS.get(path)?).ok()
 }
 
 static OPENAPI: LazyLock<Vec<u8>> = LazyLock::new(|| {

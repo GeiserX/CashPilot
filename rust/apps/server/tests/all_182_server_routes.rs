@@ -9,6 +9,7 @@ use cashpilot_config::secrets::Secret;
 use cashpilot_server::router::{ServerRouterConfig, build_routers};
 use cashpilot_server_auth::{
     AccessClass, BearerKeys, Role, SecureCookiePolicy, classify_server_route, hash_password,
+    validates_before_guard,
 };
 use cashpilot_store_server::{OpenOptions, ServerStore};
 use serde_json::{Value, json};
@@ -134,7 +135,7 @@ fn load_server_routes_from_compat() -> Vec<(Method, String)> {
                 let method = Method::from_bytes(parts.next().unwrap().as_bytes()).unwrap();
                 let tmpl = parts.next().unwrap();
                 let concrete = tmpl
-                    .replace("{path:path}", "app.js")
+                    .replace("{path:path}", "favicon.svg")
                     .replace("{locale}", "en")
                     .replace("{slug}", "honeygain")
                     .replace("{worker_id}", "1")
@@ -310,6 +311,26 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                     "anon {method} {path}"
                 );
             }
+        }
+
+        // 3.x ignores malformed JSON and unrelated query parameters on S5
+        // reads. Public assets still serve their bytes, and protected reads
+        // still redirect or refuse the anonymous caller before dispatch.
+        let asset = matches!(path.as_str(), "/static/favicon.svg" | "/i18n/en.js");
+        if asset || class == AccessClass::Page || path == "/api/openapi.json" {
+            assert!(!validates_before_guard(&method, &path), "{method} {path}");
+            if asset {
+                assert_eq!(class, AccessClass::Public);
+                assert_eq!(anon.status(), StatusCode::OK, "{method} {path}");
+            }
+            let uri = format!("{path}?worker_id=bad&limit=bad&lang=%FF&v=bad");
+            let mut request = build_req(&method, &uri, None, None);
+            request
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+            *request.body_mut() = Body::from("{");
+            let malformed = env.app.clone().oneshot(request).await.unwrap();
+            assert_eq!(malformed.status(), anon.status(), "{method} {path}");
         }
 
         // 2. Reader (readonly Bearer)

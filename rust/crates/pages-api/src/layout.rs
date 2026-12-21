@@ -1,5 +1,4 @@
-//! The live dashboard and API reference use the same Jinja templates as 3.x.
-//! The other signed-in views supply their own Leptos main landmark.
+//! Shared Jinja layout for the live UI pages and API reference.
 use crate::render::{self, THEMES};
 use axum::{
     http::{HeaderMap, StatusCode, header},
@@ -45,6 +44,14 @@ static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
         } else {
             minijinja::escape_formatter(out, state, value)
         }
+    });
+    // Jinja uses a space after each JSON separator. Keep MiniJinja's HTML-safe
+    // escaping, replacing only structural newlines (strings contain escaped ones).
+    env.add_filter("tojson", |value: &TemplateValue, args: Kwargs| {
+        let json = minijinja::filters::tojson(value, Some(TemplateValue::from(0)), args)?;
+        Ok::<_, minijinja::Error>(TemplateValue::from_safe_string(
+            json.to_string().replace(",\n", ", ").replace('\n', ""),
+        ))
     });
     env.add_function("languages", || {
         LANGUAGES
@@ -126,8 +133,8 @@ impl<'a> Layout<'a> {
         )
     }
 
-    pub(crate) fn dashboard(&self) -> Response {
-        self.document("dashboard.html", context!())
+    pub(crate) fn page(&self, name: &str) -> Response {
+        self.document(name, context!())
     }
 
     pub(crate) fn panel(
@@ -153,16 +160,28 @@ impl<'a> Layout<'a> {
         let locale = self.locale;
         let messages = render::messages(locale);
         let translate = TemplateValue::from_function(
-            move |key: &str, kwargs: Kwargs| -> Result<String, minijinja::Error> {
-                let count: Option<usize> = kwargs.get("count")?;
-                kwargs.assert_all_used()?;
-                Ok(messages.t(
-                    key,
-                    &count.map_or(Value::Null, |count| json!({"count": count})),
-                ))
+            move |key: &str, kwargs: Kwargs| -> Result<TemplateValue, minijinja::Error> {
+                let mut params = json!({});
+                for name in kwargs.args() {
+                    params[name] = json!(kwargs.get::<TemplateValue>(name)?);
+                }
+                let text = messages.t(key, &params);
+                // Catalog::web escapes interpolated values in trusted HTML messages.
+                Ok(
+                    if key.ends_with("_html") && messages.lookup(key).is_some() {
+                        TemplateValue::from_safe_string(text)
+                    } else {
+                        TemplateValue::from(text)
+                    },
+                )
             },
         );
         let version = self.fixture["version"].as_str().unwrap_or("dev").to_owned();
+        let worker_image = version
+            .trim_start_matches('v')
+            .rsplit_once('.')
+            .map(|(series, _)| format!("drumsergio/cashpilot-worker:{series}"));
+        let fleet = self.fixture["fleet_identity"].clone();
         let ids: Vec<_> = THEMES["themes"]
             .as_array()
             .unwrap()
@@ -173,7 +192,10 @@ impl<'a> Layout<'a> {
             base => self.base,
             user => context!(u => self.fixture["username"].as_str().unwrap_or_default(), r => self.role),
             themes => &THEMES["themes"], theme_default => &THEMES["default"],
-            theme_config => context!(ids, default => &THEMES["default"]),
+            theme_config => json!({"default": &THEMES["default"], "ids": ids}),
+            earnings_retention_days => 400, // app.database.RETENTION_DAYS
+            worker_image => TemplateValue::from_function(move || worker_image.clone()),
+            fleet_identity => TemplateValue::from_function(move || TemplateValue::from_serialize(&fleet)),
             saved_theme => render::theme(self.fixture["preferences"]["theme"].as_str()),
             saved_language => self.saved.or(self.cookie).filter(|s| !s.is_empty()).unwrap_or("auto"),
             lang => TemplateValue::from_function(move || locale),

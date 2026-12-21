@@ -186,13 +186,17 @@ pub(super) fn first_run(base: &str, lang: &'static str) -> Response {
     Html(format!("<!doctype html>{html}")).into_response()
 }
 
+// The live pages hydrate their own data via the 3.x JavaScript clients.
+pub(super) fn interactive(page: Page, layout: &Layout<'_>) -> Response {
+    layout.page(&format!("{}.html", id(page)))
+}
+
+// The standalone replay host can supply a precomputed Leptos snapshot.
 pub(super) fn document(page: Page, layout: &Layout<'_>, data: &Value) -> Response {
-    // The live dashboard paints placeholders, then app.js hydrates them.
-    // Keep the standalone snapshot renderer for hosts supplying dashboard data.
     let catalog = messages(layout.locale);
     if page == Page::Dashboard {
         let Ok(snapshot) = serde_json::from_value::<Data>(data.clone()) else {
-            return layout.dashboard();
+            return interactive(page, layout);
         };
         let (snapshot, labels) = project(&snapshot, catalog);
         let panel =

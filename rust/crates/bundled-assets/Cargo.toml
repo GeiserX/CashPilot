@@ -10,7 +10,9 @@ flate2 = "1"
 
 [build-dependencies]
 flate2 = "1"
+sha2 = "0.10"
 
 [dev-dependencies]
+sha2 = "0.10"
 serde_json = "1"
 tempfile = "3"

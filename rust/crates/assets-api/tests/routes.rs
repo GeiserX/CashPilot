@@ -440,7 +440,7 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
     assert_eq!(inm.status(), 304);
     assert_eq!(inm.headers()["etag"], etag.as_str());
 
-    // Wildcard If-None-Match: * matches any existing bundled asset.
+    // Starlette only matches listed entity tags, including weak tags.
     let wildcard = app
         .clone()
         .oneshot(
@@ -451,7 +451,7 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
         )
         .await
         .unwrap();
-    assert_eq!(wildcard.status(), 304);
+    assert_eq!(wildcard.status(), 200);
     assert_eq!(wildcard.headers()["etag"], etag.as_str());
 
     // If-Match is evaluated before revalidation and range processing.

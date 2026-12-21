@@ -4,10 +4,7 @@
 //!
 //! Reuses `cashpilot-pages-api`, `cashpilot-assets-api`, `cashpilot-api-docs-api`, and
 //! compile-time `cashpilot-bundled-assets` (no `CARGO_MANIFEST_DIR` at runtime).
-use std::{
-    collections::HashSet,
-    sync::{Arc, LazyLock},
-};
+use std::sync::{Arc, LazyLock};
 
 use axum::{
     Router,
@@ -15,16 +12,15 @@ use axum::{
     middleware::{self, Next},
     response::Response,
 };
-use cashpilot_catalog::Overlay;
 use cashpilot_server_auth::{Principal, RequestBasePath};
 use cashpilot_store_server::ServerStore;
 use serde_json::{Value, json};
 
-use crate::live_routes;
-
 static OPENAPI_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_slice(cashpilot_bundled_assets::openapi_json())
-        .expect("parse bundled 3.x openapi.json")
+    let mut schema: Value = serde_json::from_slice(cashpilot_bundled_assets::openapi_json())
+        .expect("parse bundled 3.x openapi.json");
+    schema["info"]["version"] = json!(env!("CARGO_PKG_VERSION"));
+    schema
 });
 
 /// Mount all UI, static, i18n, and API docs routes onto the server UI router.
@@ -131,127 +127,6 @@ async fn inject_api_docs_context(
     next.run(request).await
 }
 
-fn load_catalog_screen(store: &ServerStore, locale: &str) -> Value {
-    let deployed: HashSet<String> = store.with_connection(|conn| {
-        let mut stmt = match conn.prepare("SELECT slug FROM deployments") {
-            Ok(s) => s,
-            Err(_) => return HashSet::new(),
-        };
-        stmt.query_map([], |r| r.get::<_, String>(0))
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .collect()
-    });
-    let cat = live_routes::load_catalog();
-    let overlay = Overlay::from_bytes(
-        locale,
-        cashpilot_bundled_assets::catalog_overlay_yml(locale),
-    );
-    let services: Vec<Value> = cat
-        .services()
-        .iter()
-        .map(|svc| {
-            let mut item = overlay.localized(svc);
-            if let Some(obj) = item.as_object_mut() {
-                obj.insert(
-                    "deployed".to_owned(),
-                    Value::Bool(deployed.contains(svc.slug())),
-                );
-            }
-            item
-        })
-        .collect();
-    json!({ "services": services })
-}
-
-fn load_workers_screen(store: &ServerStore) -> Value {
-    let workers: Vec<Value> = store.with_connection(|conn| {
-        let mut stmt = match conn.prepare(
-            "SELECT id, name, status, last_heartbeat, system_info FROM workers ORDER BY id",
-        ) {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
-        stmt.query_map([], |r| {
-            let id: i64 = r.get(0)?;
-            let name: String = r.get(1)?;
-            let status: String = r.get(2)?;
-            let last_heartbeat: Option<String> = r.get(3)?;
-            let sys_raw: String = r.get::<_, Option<String>>(4)?.unwrap_or_default();
-            let sys: Value = serde_json::from_str(&sys_raw).unwrap_or_else(|_| json!({}));
-            Ok(json!({
-                "id": id,
-                "name": name,
-                "status": status,
-                "last_heartbeat": last_heartbeat,
-                "system_info": sys,
-            }))
-        })
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .collect()
-    });
-    let total = workers.len();
-    let online = workers.iter().filter(|w| w["status"] == "online").count();
-    json!({
-        "summary": {
-            "total_workers": total,
-            "online_workers": online,
-        },
-        "workers": workers,
-    })
-}
-
-fn load_payouts_screen(store: &ServerStore) -> Value {
-    let (confirmed, probable) = store.with_connection(|conn| {
-        let mut confirmed = Vec::new();
-        let mut probable = Vec::new();
-        let mut stmt = match conn.prepare(
-            "SELECT id, platform, amount, currency, payout_date, COALESCE(confirmed, 0) \
-             FROM payouts ORDER BY payout_date DESC, id DESC LIMIT 200",
-        ) {
-            Ok(s) => s,
-            Err(_) => return (confirmed, probable),
-        };
-        let rows = stmt
-            .query_map([], |r| {
-                let id: i64 = r.get(0)?;
-                let platform: String = r.get(1)?;
-                let amount: f64 = r.get(2)?;
-                let currency: String = r.get(3)?;
-                let payout_date: Option<String> = r.get(4)?;
-                let is_confirmed: bool = r.get::<_, i64>(5)? != 0;
-                Ok((
-                    is_confirmed,
-                    json!({
-                        "id": id,
-                        "platform": platform,
-                        "amount": amount,
-                        "currency": currency,
-                        "date": payout_date,
-                    }),
-                ))
-            })
-            .ok();
-        for (is_confirmed, row) in rows.into_iter().flatten().flatten() {
-            if is_confirmed {
-                confirmed.push(row);
-            } else {
-                probable.push(row);
-            }
-        }
-        (confirmed, probable)
-    });
-    json!({
-        "confirmed": confirmed,
-        "probable": probable,
-    })
-}
-
 async fn inject_pages_context(
     State(store): State<Arc<ServerStore>>,
     mut request: Request,
@@ -262,9 +137,20 @@ async fn inject_pages_context(
         .get::<RequestBasePath>()
         .map(|b| b.0.clone())
         .unwrap_or_default();
-    let path = request.uri().path().to_owned();
     let principal = request.extensions().get::<Principal>().cloned();
-    let req_locale = live_routes::resolve_locale(request.headers());
+    let fleet = request
+        .extensions()
+        .get::<cashpilot_fleet_tls::Status>()
+        .map(|status| {
+            let mut identity = json!(status);
+            identity["short"] = json!(
+                status
+                    .endpoint_id
+                    .as_deref()
+                    .map(cashpilot_fleet_tls::short_id)
+            );
+            identity
+        });
 
     let exts = request.extensions_mut();
     exts.remove::<cashpilot_pages_api::Caller>();
@@ -278,21 +164,13 @@ async fn inject_pages_context(
         Value::Null
     };
 
-    let effective_locale = prefs["language"].as_str().unwrap_or(req_locale);
-    let screen = match path.as_str() {
-        "/catalog" | "/setup" => load_catalog_screen(&store, effective_locale),
-        "/fleet" | "/activity" => load_workers_screen(&store),
-        "/payouts" => load_payouts_screen(&store),
-        _ => Value::Null,
-    };
-
     exts.insert(cashpilot_pages_api::Fixture(json!({
         "base_path": base_path,
         "has_any_users": true,
         "preferences": prefs,
         "username": principal.as_ref().map(|p| &p.username),
         "version": concat!("v", env!("CARGO_PKG_VERSION")),
-        "screen": screen,
+        "fleet_identity": fleet,
     })));
     next.run(request).await
 }
