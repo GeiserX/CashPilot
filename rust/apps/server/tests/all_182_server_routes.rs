@@ -197,6 +197,35 @@ async fn role_by_route_matrix_from_compat_jsonl() {
     let env = setup_server(false, true);
     let routes = load_server_routes_from_compat();
 
+    // A live worker, a sample and another owner make all four valid
+    // requests actionable if a handler loses its deferred guard.
+    env.store.with_connection(|conn| {
+        conn.execute_batch(
+            "INSERT INTO workers(name,client_id,url,status,system_info,containers)
+             VALUES('B','cid-B','http://localhost','online','{}','[]');
+             INSERT INTO activity_samples(worker_id,container,window_end,status) VALUES(1,'c',1,'ok');
+             INSERT INTO users(username,password,role) SELECT 'another',password,'owner' FROM users WHERE id=1;"
+        ).unwrap();
+    });
+    let stored = || {
+        env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT (SELECT count(*) FROM enrollment_tokens), (SELECT count(*) FROM session_revocations),
+                    (SELECT role FROM users WHERE id=1), (SELECT count(*) FROM activity_samples),
+                    (SELECT value FROM config WHERE key='worker_cid-B_activity'), (SELECT count(*) FROM audit_events)",
+            [],
+            |r| Ok(json!({
+                "tokens": r.get::<_,i64>(0)?,
+                "revocations": r.get::<_,i64>(1)?,
+                "role": r.get::<_,String>(2)?,
+                "samples": r.get::<_,i64>(3)?,
+                "enabled": r.get::<_,Option<String>>(4)?,
+                "audits": r.get::<_,i64>(5)?,
+            })),
+        ).unwrap()
+    })
+    };
+    let mut tested = 0;
     for (method, path) in routes {
         let class = classify_server_route(&method, &path);
 
@@ -204,6 +233,17 @@ async fn role_by_route_matrix_from_compat_jsonl() {
         // included, so an empty body gets 422 from every caller (S4 review
         // finding 10).
         if BODY_FIRST_S4.contains(&(method.as_str(), path.as_str())) {
+            tested += 1;
+            let body = match path.as_str() {
+                "/api/fleet/enrollment-tokens" => {
+                    json!({"name":"Review-2","address":"100.80.11.21","ui_url":"https://fleet.example.org","upgrade_mode":"managed"})
+                }
+                "/api/users/1" => json!({"role":"writer"}),
+                "/api/activity/settings" => json!({"worker_id":1,"enabled":true}),
+                "/api/activity/delete" => json!({"worker_id":1}),
+                _ => unreachable!(),
+            };
+            let before = stored();
             for (auth, cookie) in [
                 (None, None),
                 (Some(format!("Bearer {READONLY_KEY}")), None),
@@ -222,6 +262,19 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "{method} {path}"
                 );
+                let mut request = build_req(&method, &path, auth.as_deref(), cookie);
+                request
+                    .headers_mut()
+                    .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+                *request.body_mut() = Body::from(body.to_string());
+                let resp = env.app.clone().oneshot(request).await.unwrap();
+                let expected = if auth.is_none() && cookie.is_none() {
+                    StatusCode::UNAUTHORIZED
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                assert_eq!(resp.status(), expected, "{method} {path}");
+                assert_eq!(stored(), before, "denied {method} {path} changed storage");
             }
             continue;
         }
@@ -364,6 +417,7 @@ async fn role_by_route_matrix_from_compat_jsonl() {
             );
         }
     }
+    assert_eq!(tested, BODY_FIRST_S4.len());
 }
 
 /// Blocker 1: Heartbeat with shared fleet key naming a confirmed worker MUST return 401

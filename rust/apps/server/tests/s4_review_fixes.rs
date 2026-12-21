@@ -1544,3 +1544,392 @@ async fn f16_shared_middleware_rejections() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
 }
+
+// Re-review of b4963107. Corrupt inputs and failing reads must not become
+// authoritative empty results, even if the caller would be allowed to write.
+#[tokio::test]
+async fn r01_unreadable_inventory_cannot_prove_absence() {
+    let e = env();
+    worker(&e.store, "B", "online", FRESH, "[]", COMPLETE);
+    managed(&e.store, OLD, None);
+    for raw in [
+        r#"[{"slug":"honeygain","status":"running","aux":1e400}]"#,
+        "[",
+        "{}",
+        "null",
+    ] {
+        e.store.with_connection(|c| {
+            c.execute("UPDATE workers SET containers=?1", [raw])
+                .unwrap()
+        });
+        for url in [
+            "/api/deployments/honeygain",
+            "/api/deployments/honeygain?worker_id=1",
+        ] {
+            let r = send(&e.app, "DELETE", url, Who::Cookie(&e.writer), None).await;
+            assert_eq!(r.status, 409, "{raw} {url}");
+            kept(&e.store);
+        }
+    }
+}
+
+#[tokio::test]
+async fn r02_bad_spec_retains_route_and_identity_source() {
+    let e = env();
+    worker(&e.store, "B", "online", FRESH, "[]", COMPLETE);
+    exec(
+        &e.store,
+        "INSERT INTO proxied_copies(proxy_id,worker_id,slug) VALUES(7,1,'earnapp')",
+    );
+    let blob = e
+        .store
+        .fernet()
+        .encrypt_value(r#"{"route":{"proxy_id":7},"env":{"EARNAPP_UUID":"id-72"},"aux":1e400}"#)
+        .unwrap();
+    e.store.with_connection(|c| c.execute("INSERT INTO deployment_specs(slug,worker_id,spec_encrypted,deployed_at) VALUES('earnapp',1,?1,?2)",rusqlite::params![blob,OLD]).unwrap());
+    for _ in 0..2 {
+        let r = send(
+            &e.app,
+            "DELETE",
+            "/api/deployments/earnapp?worker_id=1",
+            Who::Cookie(&e.writer),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 500);
+        assert_eq!(
+            text(&e.store, "SELECT spec_encrypted FROM deployment_specs").as_ref(),
+            Some(&blob)
+        );
+        assert_eq!(
+            count(
+                &e.store,
+                "SELECT COUNT(*) FROM config WHERE key='_removed_deployment:earnapp'"
+            ),
+            0
+        );
+        assert_eq!(count(&e.store, "SELECT COUNT(*) FROM device_identities"), 0);
+        exec(&e.store, "DELETE FROM proxied_copies");
+    }
+    managed(&e.store, OLD, Some("[]"));
+    let r = send(
+        &e.app,
+        "DELETE",
+        "/api/deployments/honeygain",
+        Who::Cookie(&e.writer),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 500);
+    kept(&e.store);
+    exec(&e.store, "UPDATE deployments SET spec_encrypted=''");
+    assert_eq!(
+        send(
+            &e.app,
+            "DELETE",
+            "/api/deployments/honeygain",
+            Who::Cookie(&e.writer),
+            None
+        )
+        .await
+        .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn r03_json_integer_limit_precedes_model_filtering() {
+    let e = env();
+    worker(&e.store, "B", "online", FRESH, "[]", COMPLETE);
+    exec(
+        &e.store,
+        "INSERT INTO activity_samples(worker_id,container,window_end,status) VALUES(1,'c',1,'ok')",
+    );
+    for digits in [4301, 4300] {
+        let body = format!(r#"{{"worker_id":1,"extra":[-{}]}}"#, "1".repeat(digits));
+        let r = send_full(
+            &e.app,
+            "POST",
+            "/api/activity/delete",
+            Who::Cookie(&e.owner),
+            Some(body.as_bytes()),
+            Some("application/json"),
+            &[],
+        )
+        .await;
+        if digits > 4300 {
+            assert_eq!(r.status, 400);
+            assert_eq!(r.json(), detail("There was an error parsing the body"));
+            assert_eq!(count(&e.store, "SELECT COUNT(*) FROM activity_samples"), 1);
+        } else {
+            assert_eq!(r.json()["deleted"], 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn r04_unconfirm_checks_space_and_all_digits() {
+    let e = env();
+    let auth = Who::Cookie(&e.owner);
+    worker(
+        &e.store,
+        "B",
+        "online",
+        FRESH,
+        r#"[{"slug":"storj","state_id":"A"}]"#,
+        COMPLETE,
+    );
+    let url = "/api/payout-registry/storj/backup-confirm";
+    assert_eq!(
+        send(&e.app, "POST", url, auth, Some(json!({"worker_id":1})))
+            .await
+            .status,
+        200
+    );
+    for raw in ["%1C1".to_owned(), format!("{}1", "0".repeat(4300))] {
+        let r = send(
+            &e.app,
+            "DELETE",
+            &format!("{url}?worker_id={raw}"),
+            auth,
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 400);
+        assert_eq!(count(&e.store, "SELECT COUNT(*) FROM state_backups"), 1);
+    }
+    let good = format!("{url}?worker_id=%09%2B{}_%D9%A1%20", "0".repeat(4299));
+    assert_eq!(send(&e.app, "DELETE", &good, auth, None).await.status, 200);
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM state_backups"), 0);
+}
+
+#[tokio::test]
+async fn r05_income_read_failure_never_exports_or_audits() {
+    let e = env();
+    exec(
+        &e.store,
+        "INSERT INTO payouts(platform,amount,detected_at,confirmed) VALUES('foo',12,'2026-11-03',1)",
+    );
+    for sql in [
+        "ALTER TABLE payouts RENAME TO held_payouts",
+        "ALTER TABLE held_payouts RENAME TO payouts; UPDATE payouts SET amount='invalid'",
+        "DELETE FROM payouts; ALTER TABLE earnings RENAME TO held_earnings",
+    ] {
+        exec(&e.store, sql);
+        for currency in ["EUR", "USD"] {
+            let url = format!(
+                "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency={currency}"
+            );
+            let r = send(&e.app, "GET", &url, Who::Cookie(&e.owner), None).await;
+            assert_eq!(r.status, 500, "{sql} {currency}");
+            assert_eq!(
+                count(
+                    &e.store,
+                    "SELECT COUNT(*) FROM audit_events WHERE action='income_export'"
+                ),
+                0
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn r06_failed_refresh_keeps_both_maps_and_last_run() {
+    let e = env();
+    let keys = ["image_updates_cleared", "image_updates_pushed"];
+    for key in keys {
+        e.store.set_config(key, r#"{"1|storj":1}"#).unwrap();
+    }
+    e.store
+        .set_config("image_updates", r#"{"last_run":"yesterday"}"#)
+        .unwrap();
+    exec(
+        &e.store,
+        "INSERT INTO image_updates(worker_id,slug,result) VALUES(1,'storj','held'); ALTER TABLE image_updates RENAME TO held_updates",
+    );
+    let save = || {
+        send(
+            &e.app,
+            "PUT",
+            "/api/image-updates",
+            Who::Cookie(&e.owner),
+            Some(json!({"mode":"notify","hour":3})),
+        )
+    };
+    let r = save().await;
+    assert_eq!(r.status, 200);
+    let saved: Value =
+        serde_json::from_str(&e.store.get_config("image_updates").unwrap().unwrap()).unwrap();
+    assert_eq!(saved["hour"], 3);
+    assert_eq!(saved["last_run"], "yesterday");
+    for key in keys {
+        assert_eq!(
+            e.store.get_config(key).unwrap().as_deref(),
+            Some(r#"{"1|storj":1}"#)
+        );
+    }
+    e.store.set_config("image_updates", "{").unwrap();
+    assert_eq!(save().await.status, 500);
+    assert_eq!(
+        e.store.get_config("image_updates").unwrap().as_deref(),
+        Some("{")
+    );
+}
+
+#[tokio::test]
+async fn r07_failed_lookup_is_not_a_removed_worker_or_token() {
+    let e = env();
+    let auth = Who::Cookie(&e.owner);
+    worker(&e.store, "B", "online", FRESH, "[]", COMPLETE);
+    exec(
+        &e.store,
+        "INSERT INTO enrollment_tokens(token_hash,name,expires_at,used_at,client_id) VALUES('test','b',datetime('now'),datetime('now'),'cid-B'); ALTER TABLE workers RENAME TO held_workers",
+    );
+    let url = "/api/fleet/enrollment-tokens/1";
+    assert_eq!(
+        send(&e.app, "GET", &format!("{url}?probe=true"), auth, None)
+            .await
+            .status,
+        500
+    );
+    exec(
+        &e.store,
+        "ALTER TABLE enrollment_tokens RENAME TO held_tokens",
+    );
+    for method in ["GET", "DELETE"] {
+        assert_eq!(send(&e.app, method, url, auth, None).await.status, 500);
+    }
+}
+
+#[tokio::test]
+async fn r08_net_rejects_bad_cpu_and_missing_sources() {
+    let e = env();
+    e.store.set_config("power_price_per_kwh", "0.20").unwrap();
+    worker(
+        &e.store,
+        "B",
+        "online",
+        FRESH,
+        r#"[{"slug":"honeygain","status":"running","cpu_percent":"oops"}]"#,
+        COMPLETE,
+    );
+    exec(
+        &e.store,
+        "INSERT INTO earnings (platform,balance,currency,date,fx_rate_usd,source,account_id) VALUES ('honeygain',10,'USD','2026-12-05',1,'server',''),('honeygain',14,'USD','2026-12-13',1,'server','')",
+    );
+    for sql in [
+        "SELECT 1",
+        "UPDATE workers SET containers='[]'; ALTER TABLE deployments RENAME TO held_deployments",
+        "ALTER TABLE held_deployments RENAME TO deployments; ALTER TABLE config RENAME TO held_config",
+    ] {
+        exec(&e.store, sql);
+        let r = send(
+            &e.app,
+            "GET",
+            "/api/earnings/net?days=30",
+            Who::Cookie(&e.viewer),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 500, "{sql} {}", r.text);
+    }
+}
+
+#[tokio::test]
+async fn r09_metadata_does_not_omit_failed_reads() {
+    let e = env();
+    let auth = Who::Cookie(&e.owner);
+    worker(
+        &e.store,
+        "B",
+        "online",
+        FRESH,
+        r#"[{"slug":"iproyal"}]"#,
+        COMPLETE,
+    );
+    for (table, url) in [
+        ("workers", "/api/collectors/meta"),
+        ("deployments", "/api/collectors/meta"),
+        ("config", "/api/collectors/meta"),
+        ("import_drafts", "/api/import/drafts"),
+        ("custom_services", "/api/image-updates"),
+        ("config", "/api/image-updates"),
+    ] {
+        exec(
+            &e.store,
+            &format!("ALTER TABLE {table} RENAME TO held_{table}"),
+        );
+        let r = send(&e.app, "GET", url, auth, None).await;
+        assert_eq!(r.status, 500, "{table} {url}");
+        if table == "workers" {
+            assert_eq!(
+                send(
+                    &e.app,
+                    "POST",
+                    "/api/activity/delete",
+                    auth,
+                    Some(json!({"worker_id":1}))
+                )
+                .await
+                .status,
+                500
+            );
+        }
+        exec(
+            &e.store,
+            &format!("ALTER TABLE held_{table} RENAME TO {table}"),
+        );
+    }
+}
+
+#[tokio::test]
+async fn r10_shared_refusals_use_the_request_locale() {
+    let e = env();
+    for (who, status, message) in [
+        (Who::Anon, 401, "No autenticado"),
+        (
+            Who::Bearer(FLEET_KEY),
+            403,
+            "La clave de flota solo sirve para dar de alta workers",
+        ),
+        (
+            Who::Cookie(&e.viewer),
+            403,
+            "Se requiere acceso de propietario",
+        ),
+    ] {
+        let r = send_full(
+            &e.app,
+            "GET",
+            "/api/users",
+            who,
+            None,
+            None,
+            &[("accept-language", "es")],
+        )
+        .await;
+        assert_eq!(r.status, status);
+        assert_eq!(r.json(), detail(message));
+    }
+    let cookie = format!("{}; cp-lang=es", e.owner);
+    let r = send_full(
+        &e.app,
+        "POST",
+        "/api/activity/delete",
+        Who::Anon,
+        None,
+        None,
+        &[
+            ("cookie", &cookie),
+            ("host", "localhost"),
+            ("origin", "http://evil.example"),
+            ("accept-language", "en"),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, 403);
+    assert_eq!(
+        r.json(),
+        json!({"detail":"Solicitud entre sitios rechazada","hint":"Detrás de un proxy inverso, pasa la cabecera Host original o envía X-Forwarded-Host."})
+    );
+}
