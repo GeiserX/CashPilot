@@ -450,6 +450,24 @@ impl EngineSession {
         Ok(status)
     }
 
+    pub async fn stream<F>(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Bytes>,
+        content_type: Option<&str>,
+        timeout: Duration,
+        on_chunk: F,
+    ) -> Result<StatusCode, TransportError>
+    where
+        F: FnMut(&[u8]) -> bool,
+    {
+        let path = versioned_path(&self.engine_ref.api_version, path_and_query);
+        self.conn
+            .stream(method, &path, body, content_type, &[], timeout, on_chunk)
+            .await
+    }
+
     pub async fn close(&self) {
         self.conn.close().await;
     }

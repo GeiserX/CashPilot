@@ -378,6 +378,83 @@ impl PinnedConnection {
         *driver = fresh.driver_task.into_inner();
     }
 
+    /// Stream response data without collecting the body. The callback may stop the
+    /// stream once its caller's byte budget is reached.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn stream<F>(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Bytes>,
+        content_type: Option<&str>,
+        extra_headers: &[(&str, &str)],
+        timeout: Duration,
+        mut on_chunk: F,
+    ) -> Result<StatusCode, TransportError>
+    where
+        F: FnMut(&[u8]) -> bool,
+    {
+        let full_path = if self.base_path.is_empty() {
+            path_and_query.to_owned()
+        } else {
+            format!("{}{}", self.base_path, path_and_query)
+        };
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(&full_path)
+            .header(http::header::HOST, &self.host_header)
+            .header(http::header::USER_AGENT, "cashpilot-docker-engine/0.1");
+        if let Some(ct) = content_type {
+            builder = builder.header(http::header::CONTENT_TYPE, ct);
+        }
+        for &(k, v) in extra_headers {
+            builder = builder.header(
+                HeaderName::from_bytes(k.as_bytes())
+                    .map_err(|e| TransportError::Http(format!("invalid header name {k:?}: {e}")))?,
+                HeaderValue::from_str(v)
+                    .map_err(|e| TransportError::Http(format!("invalid header value: {e}")))?,
+            );
+        }
+        let req = builder
+            .body(Full::new(body.unwrap_or_default()))
+            .map_err(|e| TransportError::Http(format!("build request: {e}")))?;
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut guard = tokio::time::timeout_at(deadline, self.sender.lock())
+            .await
+            .map_err(|_| {
+                TransportError::Timeout(format!("waiting for connection on {full_path}"))
+            })?;
+        let Some(sender) = guard.as_mut() else {
+            return Err(TransportError::ConnectionLost(
+                "connection already closed".to_owned(),
+            ));
+        };
+        tokio::time::timeout_at(deadline, sender.ready())
+            .await
+            .map_err(|_| TransportError::Timeout(format!("waiting for connection on {full_path}")))?
+            .map_err(|e| TransportError::ConnectionLost(format!("connection closed: {e}")))?;
+        let resp = tokio::time::timeout_at(deadline, sender.send_request(req))
+            .await
+            .map_err(|_| TransportError::Timeout(format!("request {full_path} timed out")))?
+            .map_err(|e| TransportError::ConnectionLost(format!("send_request failed: {e}")))?;
+        let status = resp.status();
+        let mut body = resp.into_body();
+        loop {
+            let next = tokio::time::timeout_at(deadline, body.frame())
+                .await
+                .map_err(|_| TransportError::Timeout(format!("reading body for {full_path}")))?;
+            let Some(frame) = next else { break };
+            let frame =
+                frame.map_err(|e| TransportError::Http(format!("read response body: {e}")))?;
+            if let Some(data) = frame.data_ref()
+                && !on_chunk(data)
+            {
+                break;
+            }
+        }
+        Ok(status)
+    }
+
     /// Close this pinned connection so all subsequent requests fail with `ConnectionLost`.
     pub async fn close(&self) {
         let mut sender = self.sender.lock().await;

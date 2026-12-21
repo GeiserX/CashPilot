@@ -21,15 +21,11 @@ use cashpilot_docker_engine::{
 };
 use chrono::{DateTime, Datelike};
 use http::Method;
-use http_body_util::{BodyExt, Empty};
-use hyper::client::conn::http1;
-use hyper_util::rt::TokioIo;
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
 /// How long a running container must stay up before a previous run's refusal is forgotten
@@ -41,6 +37,15 @@ pub const MAX_FILTER_LINE: usize = 64 << 10;
 
 /// Maximum bytes read for a last-run refusal check (`internal/runtime/runtime.go:1107`, 8 MiB).
 pub const MAX_LAST_RUN_LOG_BYTES: usize = 8 << 20;
+
+fn append_bounded_log(raw: &mut Vec<u8>, chunk: &[u8]) -> bool {
+    let room = MAX_LAST_RUN_LOG_BYTES.saturating_sub(raw.len());
+    if room == 0 {
+        return false;
+    }
+    raw.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    raw.len() < MAX_LAST_RUN_LOG_BYTES
+}
 
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(5);
 const LOGS_TIMEOUT: Duration = Duration::from_secs(30);
@@ -324,55 +329,6 @@ impl StreamingDockerDemux {
     }
 }
 
-async fn send_streaming_get<S>(
-    stream: S,
-    host_header: &str,
-    full_path: &str,
-    cancel: &CancellationToken,
-    mut on_chunk: impl FnMut(&[u8]) -> bool,
-) -> Result<(), String>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    let io = TokioIo::new(stream);
-    let (mut sender, conn) = http1::handshake(io)
-        .await
-        .map_err(|e| format!("http1 handshake: {e}"))?;
-    let conn_task = tokio::spawn(async move {
-        let _ = conn.await;
-    });
-    let req = hyper::Request::builder()
-        .method(Method::GET)
-        .uri(full_path)
-        .header("Host", host_header)
-        .header("Connection", "close")
-        .body(Empty::<bytes::Bytes>::new())
-        .map_err(|e| format!("build request: {e}"))?;
-    let mut resp = tokio::select! {
-        biased;
-        () = cancel.cancelled() => { conn_task.abort(); return Err("cancelled".to_owned()); }
-        r = sender.send_request(req) => r.map_err(|e| format!("send request: {e}"))?,
-    };
-    if !resp.status().is_success() {
-        conn_task.abort();
-        return Err(format!("docker logs returned {}", resp.status()));
-    }
-    while let Some(frame_res) = tokio::select! {
-        biased;
-        () = cancel.cancelled() => { conn_task.abort(); return Err("cancelled".to_owned()); }
-        f = resp.body_mut().frame() => f,
-    } {
-        let frame = frame_res.map_err(|e| format!("read log frame: {e}"))?;
-        if let Some(data) = frame.data_ref()
-            && !on_chunk(data)
-        {
-            break;
-        }
-    }
-    conn_task.abort();
-    Ok(())
-}
-
 /// Live Docker adapter implementing [`LogReader`], [`RunLogReader`], [`WindowReader`],
 /// [`Restarter`], [`CopyWindowReader`], and [`CopyRestarter`] (`health_producer.go:13-16`).
 pub struct DockerHealthAdapter {
@@ -515,39 +471,35 @@ impl DockerHealthAdapter {
     /// session fallback (TLS/npipe), or `Err` on transport/HTTP failure.
     async fn stream_logs_if_supported(
         &self,
-        _session: &EngineSession,
-        api_version: &str,
+        session: &EngineSession,
+        _api_version: &str,
         path_and_query: &str,
         cancel: &CancellationToken,
         on_chunk: impl FnMut(&[u8]) -> bool,
     ) -> Result<bool, String> {
-        let _ = cancel;
-        let ver = api_version.trim_start_matches('v');
-        let versioned = if ver.is_empty() {
-            path_and_query.to_owned()
-        } else {
-            format!("/v{ver}{path_and_query}")
+        if cancel.is_cancelled() {
+            return Err("cancelled".to_owned());
+        }
+        if matches!(self.engine.endpoint().target, EndpointTarget::Ssh { .. }) {
+            return Err("LogsMatching refuses SSH Docker contexts".to_owned());
+        }
+        let stream = session.stream(
+            Method::GET,
+            path_and_query,
+            None,
+            None,
+            LOGS_TIMEOUT,
+            on_chunk,
+        );
+        let status = tokio::select! {
+            _ = cancel.cancelled() => return Err("cancelled".to_owned()),
+            result = tokio::time::timeout(LOGS_TIMEOUT, stream) => result
+                .map_err(|_| "docker logs stream timeout".to_owned())?
+                .map_err(|e| e.to_string())?,
         };
-        let (host, path) = match &self.engine.endpoint().target {
-            EndpointTarget::Tcp {
-                host,
-                port,
-                base_path,
-                ..
-            } => (
-                format!("{host}:{port}"),
-                format!("{}{}", base_path.trim_end_matches('/'), versioned),
-            ),
-            EndpointTarget::Ssh { .. } => {
-                return Err("LogsMatching refuses SSH Docker contexts".to_owned());
-            }
-            _ => ("localhost".to_owned(), versioned),
-        };
-        let stream =
-            cashpilot_docker_engine::transport::dial_target(&self.engine.endpoint().target)
-                .await
-                .map_err(|e| e.to_string())?;
-        send_streaming_get(stream, &host, &path, cancel, on_chunk).await?;
+        if !status.is_success() {
+            return Err(format!("docker logs returned {status}"));
+        }
         Ok(true)
     }
 
@@ -591,6 +543,9 @@ impl DockerHealthAdapter {
         let mut line_filter = StreamingLineFilter::new(filter, lines);
         let streamed = self
             .stream_logs_if_supported(&session, &api_version, &path, &cancel, |chunk| {
+                if cancel.is_cancelled() {
+                    return false;
+                }
                 demux.push(chunk, |payload| line_filter.push_bytes(payload));
                 true
             })
@@ -834,12 +789,10 @@ impl RunLogReader for DockerHealthAdapter {
             let mut raw_buf: Vec<u8> = Vec::new();
             let streamed = self
                 .stream_logs_if_supported(&session, &api_version, &logs_path, &cancel, |chunk| {
-                    let room = MAX_LAST_RUN_LOG_BYTES.saturating_sub(raw_buf.len());
-                    if room == 0 {
+                    if cancel.is_cancelled() {
                         return false;
                     }
-                    raw_buf.extend_from_slice(&chunk[..chunk.len().min(room)]);
-                    raw_buf.len() < MAX_LAST_RUN_LOG_BYTES
+                    append_bounded_log(&mut raw_buf, chunk)
                 })
                 .await;
 
@@ -858,6 +811,19 @@ impl RunLogReader for DockerHealthAdapter {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod bounded_log_tests {
+    use super::*;
+
+    #[test]
+    fn last_run_log_buffer_is_capped_at_eight_mib() {
+        let mut raw = Vec::new();
+        let chunk = vec![b'x'; MAX_LAST_RUN_LOG_BYTES + 1];
+        assert!(!append_bounded_log(&mut raw, &chunk));
+        assert_eq!(raw.len(), MAX_LAST_RUN_LOG_BYTES);
     }
 }
 

@@ -213,6 +213,7 @@ impl HelperRegistrar for FakeRegistrar {
             prior_content,
             had_registration,
             prior_service_active,
+            prior_job_loaded: prior_service_active,
             unloaded_job: false,
             fence_pending: false,
         })

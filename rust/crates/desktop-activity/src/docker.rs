@@ -4,26 +4,22 @@
 
 use crate::probe::{
     ActivityEngine, InspectedContainer, NetworkAttachment, NetworkInfo, PROBE_KIND, PROBE_LABEL,
-    PROBE_TIMEOUT, ProbeError, ProbeRef, ProbeSpec, RuntimeSpec, probe_config,
+    PROBE_TIMEOUT, ProbeError, ProbeRef, ProbeSpec, RuntimeSpec, WORKER_LABEL, probe_config,
 };
 use bytes::Bytes;
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_docker_engine::{
-    DESKTOP_RUNTIME_LABEL, DockerEngine, EndpointTarget, EngineSession, LABEL_MANAGED,
-    LABEL_RUNTIME, check_pull_stream_errors, is_desktop_container,
+    DESKTOP_RUNTIME_LABEL, DockerEngine, EngineSession, LABEL_MANAGED, LABEL_RUNTIME,
+    check_pull_stream_errors, is_desktop_container,
 };
 use chrono::{DateTime, Datelike};
 use http::{Method, StatusCode};
-use http_body_util::{BodyExt, Empty};
-use hyper::client::conn::http1;
-use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -288,6 +284,15 @@ fn demux_stdout_only(raw: &[u8], limit: usize) -> Result<Vec<u8>, ()> {
     Ok(out)
 }
 
+fn append_bounded(raw: &mut Vec<u8>, chunk: &[u8], limit: usize) -> bool {
+    let room = limit.saturating_sub(raw.len());
+    if room == 0 {
+        return false;
+    }
+    raw.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    raw.len() < limit
+}
+
 async fn inspect_raw_on_session(
     session: &EngineSession,
     id_or_name: &str,
@@ -343,7 +348,11 @@ async fn remove_on_session(
     ))
 }
 
-async fn owned_probe_id_on_session(session: &EngineSession, name: &str) -> Option<String> {
+async fn owned_probe_id_on_session(
+    session: &EngineSession,
+    name: &str,
+    worker: &str,
+) -> Option<String> {
     let inspected =
         inspect_raw_on_session(session, name, INSPECT_TIMEOUT, &CancellationToken::new()).await?;
     let labels = inspected
@@ -352,7 +361,11 @@ async fn owned_probe_id_on_session(session: &EngineSession, name: &str) -> Optio
         .and_then(|config| config.labels.as_ref())?;
     if !is_desktop_container(labels)
         || labels.get(PROBE_LABEL).map(String::as_str) != Some(PROBE_KIND)
+        || labels.get(WORKER_LABEL).map(String::as_str) != Some(worker)
     {
+        return None;
+    }
+    if inspected.id.is_empty() {
         return None;
     }
     Some(inspected.id)
@@ -720,7 +733,10 @@ impl ActivityEngine for DockerActivityEngine {
             // A helper of ours left from a crashed round would hold the name. Inspect
             // labels first and remove by the inspected ID, so a same-name unrelated
             // container is never touched during cancellation cleanup.
-            if let Some(leftover_id) = owned_probe_id_on_session(&session, &spec.name).await {
+            if !cancel.is_cancelled()
+                && let Some(leftover_id) =
+                    owned_probe_id_on_session(&session, &spec.name, &spec.worker).await
+            {
                 let _ =
                     remove_on_session(&session, &leftover_id, REMOVE_TIMEOUT, Some(&cancel)).await;
             }
@@ -798,49 +814,51 @@ impl ActivityEngine for DockerActivityEngine {
             // Guaranteed cleanup on every path (Go `docker.go:332-342`), bounded by a single
             // shared 15s deadline so total cleanup (including optional reconnect) never
             // exceeds `REMOVE_TIMEOUT` and fits cleanly inside `ActivityRunner`'s 30s drain.
-            let target = if container_id.is_empty() {
-                owned_probe_id_on_session(&session, &spec.name)
-                    .await
-                    .unwrap_or_default()
+            let cleanup_ok = if create_cancelled {
+                true
             } else {
-                container_id.clone()
-            };
-            let cleanup_ok = tokio::time::timeout(REMOVE_TIMEOUT, async {
-                if !target.is_empty()
-                    && !create_cancelled
-                    && remove_on_session(&session, &target, REMOVE_TIMEOUT, None)
-                        .await
-                        .is_ok()
-                {
-                    return true;
-                }
-                match self.engine.open_engine_session().await {
-                    Ok(s2) => {
-                        if !s2.engine_ref().same_as(session.engine_ref()) {
-                            s2.close().await;
-                            return false;
-                        }
-                        let retry_target = if target.is_empty() {
-                            owned_probe_id_on_session(&s2, &spec.name).await
-                        } else {
-                            Some(target.clone())
-                        };
-                        let ok = match retry_target {
-                            Some(id) => remove_on_session(&s2, &id, REMOVE_TIMEOUT, None)
-                                .await
-                                .is_ok(),
-                            None => false,
-                        };
-                        s2.close().await;
-                        ok
+                tokio::time::timeout(REMOVE_TIMEOUT, async {
+                    let target = if container_id.is_empty() {
+                        owned_probe_id_on_session(&session, &spec.name, &spec.worker).await
+                    } else {
+                        Some(container_id.clone())
+                    };
+                    if let Some(target) = target.as_deref()
+                        && !create_cancelled
+                        && remove_on_session(&session, target, REMOVE_TIMEOUT, None)
+                            .await
+                            .is_ok()
+                    {
+                        return true;
                     }
-                    Err(_) => false,
-                }
-            })
-            .await
-            .unwrap_or(false);
+                    match self.engine.open_engine_session().await {
+                        Ok(s2) => {
+                            if !s2.engine_ref().same_as(session.engine_ref()) {
+                                s2.close().await;
+                                return false;
+                            }
+                            let retry_target = if container_id.is_empty() {
+                                owned_probe_id_on_session(&s2, &spec.name, &spec.worker).await
+                            } else {
+                                Some(container_id.clone())
+                            };
+                            let ok = match retry_target {
+                                Some(id) => remove_on_session(&s2, &id, REMOVE_TIMEOUT, None)
+                                    .await
+                                    .is_ok(),
+                                None => false,
+                            };
+                            s2.close().await;
+                            ok
+                        }
+                        Err(_) => false,
+                    }
+                })
+                .await
+                .unwrap_or(false)
+            };
             session.close().await;
-            let leftover = !cleanup_ok;
+            let leftover = !create_cancelled && !cleanup_ok;
 
             match outcome {
                 Ok(out) => (out, leftover, None),
@@ -851,7 +869,7 @@ impl ActivityEngine for DockerActivityEngine {
 }
 
 async fn fetch_probe_logs_bounded(
-    engine: &DockerEngine,
+    _engine: &DockerEngine,
     session: &EngineSession,
     id: &str,
     cancel: &CancellationToken,
@@ -859,102 +877,36 @@ async fn fetch_probe_logs_bounded(
     let logs_path = format!("/containers/{}/logs?stdout=1&stderr=0", percent_encode(id));
     let mut raw = Vec::new();
     let mut cancelled = false;
-    let ver = session.engine_ref().api_version.trim_start_matches('v');
-    let versioned = if ver.is_empty() {
-        logs_path.clone()
-    } else {
-        format!("/v{ver}{logs_path}")
-    };
-    let (host, path) = match &engine.endpoint().target {
-        EndpointTarget::Tcp {
-            host,
-            port,
-            base_path,
-            ..
-        } => (
-            format!("{host}:{port}"),
-            format!("{}{}", base_path.trim_end_matches('/'), versioned),
-        ),
-        EndpointTarget::Ssh { .. } => return Err(ProbeError::new("bad_output")),
-        _ => ("localhost".to_owned(), versioned),
-    };
-    let stream = cashpilot_docker_engine::transport::dial_target(&engine.endpoint().target)
-        .await
-        .map_err(|_| ProbeError::new("bad_output"))?;
-    let status = read_bounded_http_get(stream, &host, &path, MAX_PROBE_STDOUT, cancel, |chunk| {
+    let stream = session.stream(Method::GET, &logs_path, None, None, LOGS_TIMEOUT, |chunk| {
         if cancel.is_cancelled() {
             cancelled = true;
             return false;
         }
-        let room = MAX_PROBE_STDOUT.saturating_sub(raw.len());
-        if room == 0 {
-            return false;
-        }
-        raw.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        raw.len() < MAX_PROBE_STDOUT
-    })
-    .await
-    .map_err(|_| ProbeError::new("bad_output"))?;
-    if cancelled || cancel.is_cancelled() || !status {
+        append_bounded(&mut raw, chunk, MAX_PROBE_STDOUT)
+    });
+    let status = tokio::select! {
+        _ = cancel.cancelled() => return Err(ProbeError::new("bad_output")),
+        result = tokio::time::timeout(LOGS_TIMEOUT, stream) => result
+            .map_err(|_| ProbeError::new("bad_output"))?
+            .map_err(|_| ProbeError::new("bad_output"))?,
+    };
+    if cancelled || cancel.is_cancelled() || !status.is_success() {
         return Err(ProbeError::new("bad_output"));
     }
     demux_stdout_only(&raw, MAX_PROBE_STDOUT).map_err(|()| ProbeError::new("bad_output"))
 }
 
-async fn read_bounded_http_get<S>(
-    stream: S,
-    host_header: &str,
-    full_path: &str,
-    limit: usize,
-    cancel: &CancellationToken,
-    mut on_chunk: impl FnMut(&[u8]) -> bool,
-) -> Result<bool, ()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    let io = TokioIo::new(stream);
-    let (mut sender, conn) = http1::handshake(io).await.map_err(|_| ())?;
-    let conn_task = tokio::spawn(async move {
-        let _ = conn.await;
-    });
-    let req = hyper::Request::builder()
-        .method(Method::GET)
-        .uri(full_path)
-        .header("Host", host_header)
-        .header("Connection", "close")
-        .body(Empty::<Bytes>::new())
-        .map_err(|_| ())?;
-    let mut resp = tokio::select! {
-        biased;
-        () = cancel.cancelled() => { conn_task.abort(); return Err(()); }
-        r = sender.send_request(req) => r.map_err(|_| ())?,
-    };
-    if !resp.status().is_success() {
-        conn_task.abort();
-        return Ok(false);
+#[cfg(test)]
+mod bounded_log_tests {
+    use super::*;
+
+    #[test]
+    fn probe_log_buffer_is_capped_at_one_mib() {
+        let mut raw = Vec::new();
+        let chunk = vec![b'x'; MAX_PROBE_STDOUT + 1];
+        assert!(!append_bounded(&mut raw, &chunk, MAX_PROBE_STDOUT));
+        assert_eq!(raw.len(), MAX_PROBE_STDOUT);
     }
-    let mut received = 0usize;
-    while let Some(frame_res) = tokio::select! {
-        biased;
-        () = cancel.cancelled() => { conn_task.abort(); return Err(()); }
-        f = resp.body_mut().frame() => f,
-    } {
-        let frame = frame_res.map_err(|_| ())?;
-        if let Some(data) = frame.data_ref() {
-            let room = limit.saturating_sub(received);
-            if room == 0 {
-                break;
-            }
-            let take = data.len().min(room);
-            let chunk = &data[..take];
-            if !on_chunk(chunk) {
-                break;
-            }
-            received += chunk.len();
-        }
-    }
-    conn_task.abort();
-    Ok(true)
 }
 
 async fn run_created_probe(

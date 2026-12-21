@@ -463,7 +463,7 @@ async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftov
                             ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => (
                                 "200 OK",
                                 "Content-Type: application/json\r\n",
-                                br#"{"Id":"probe-cid-old","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker","cashpilot.probe":"activity"}}}"#.to_vec(),
+                                br#"{"Id":"probe-cid-old","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker","cashpilot.probe":"activity","cashpilot.probe.worker":"desktop-test"}}}"#.to_vec(),
                             ),
                             ("POST", "/containers/create") => {
                                 // Daemon accepts create, notifies test, and holds response while caller cancels.

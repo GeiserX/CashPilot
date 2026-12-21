@@ -1763,7 +1763,7 @@ pub fn apply_import(
     // Hold the shared credential lock from the first read through the entire save loop
     // (Go `importers_binding.go:79-80`), and additionally re-check stored credentials
     // before each write so an interleaved update can never be silently overwritten.
-    host.with_credentials_lock(|| {
+    app.with_explicit_credential_saves_lock(|| host.with_credentials_lock(|| {
         let mut todo: Vec<Pending> = Vec::new();
         let mut seen: HashSet<&str> = HashSet::new();
 
@@ -1876,5 +1876,49 @@ pub fn apply_import(
             }
         }
         Ok(result)
-    })
+    }))
+}
+
+#[cfg(test)]
+mod sensitive_debug_tests {
+    use super::*;
+
+    #[test]
+    fn nested_import_values_are_redacted_from_debug() {
+        let sentinel = "nested-import-secret-7f2c";
+        let field = ImportField {
+            key: "password".to_owned(),
+            value: sentinel.to_owned(),
+            ..ImportField::default()
+        };
+        let field_debug = format!("{field:?}");
+        assert!(!field_debug.contains(sentinel));
+        assert!(field_debug.contains("<redacted>"));
+
+        let read = ReadValue {
+            text: sentinel.to_owned(),
+            retype: true,
+        };
+        let read_debug = format!("{read:?}");
+        assert!(!read_debug.contains(sentinel));
+
+        let mut env = EnvMap::default();
+        env.set("PASSWORD".to_owned(), read);
+        let env_debug = format!("{env:?}");
+        assert!(!env_debug.contains(sentinel));
+
+        let settings = FileSettings {
+            name: "config".to_owned(),
+            kind: "json",
+            env,
+            json: Some(serde_json::Map::from_iter([(
+                "password".to_owned(),
+                JsonValue::String(sentinel.to_owned()),
+            )])),
+            extra_lines: 0,
+        };
+        let settings_debug = format!("{settings:?}");
+        assert!(!settings_debug.contains(sentinel));
+        assert!(settings_debug.contains("json_keys"));
+    }
 }

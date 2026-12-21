@@ -827,6 +827,14 @@ fn b08_finding10_rejects_duplicate_json_keys_overwritten_deep_subtree_and_redact
     let mut row = cashpilot_desktop_backup::importers::ImportRow::default();
     row.env
         .insert("HONEYGAIN_PASSWORD".to_owned(), sentinel.to_owned());
+    row.fields
+        .push(cashpilot_desktop_backup::importers::ImportField {
+            key: "password".to_owned(),
+            label: "Password".to_owned(),
+            secret: true,
+            value: sentinel.to_owned(),
+            ..Default::default()
+        });
 
     assert!(!format!("{file:?}").contains(sentinel));
     assert!(!format!("{req:?}").contains(sentinel));
