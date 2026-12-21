@@ -1,7 +1,8 @@
 //! Command-line entry points for `--vm-setup` (R17), `--vm-remove` (R18),
 //! and `--vm-inspect` (R19), ported from Go `vm_setup.go` and `vm_inspect.go`.
 
-use crate::artifacts::{check_created_directory, check_journaled_file, verify_no_links};
+use crate::artifacts::{check_created_directory, check_journaled_file};
+use crate::artifacts::{open_log, setup_access};
 use crate::build::{
     BuildDeps, BuildError, MAX_PARAMS_BYTES, RemoveDeps, build_vm_for, parse_setup_params,
     remove_vm, setup_names_for,
@@ -22,7 +23,6 @@ use cashpilot_securevm_core::gojson::marshal_indent;
 use cashpilot_securevm_core::types::RemoveResult;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -289,7 +289,10 @@ pub fn run_vm_setup_for<H: Builder>(
         );
         return VM_EXIT_USAGE;
     }
-    if verify_no_links(params).is_err() {
+    if setup_access(guard.as_path())
+        .and_then(|_| setup_access(params))
+        .is_err()
+    {
         let _ = writeln!(
             err_out,
             "vm-setup: the params path must exist without links or junctions"
@@ -383,7 +386,7 @@ pub fn run_vm_remove<H: Builder>(
     if d.finish.is_none() {
         d.finish = Some(Box::new(move |res: &RemoveResult, err: Option<&str>| {
             let path = log_dir.join(REMOVE_LOG_FILE);
-            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+            if let Ok(mut f) = open_log(&path) {
                 let ts = chrono::Utc::now().format("%Y/%m/%d %H:%M:%S");
                 let _ = writeln!(f, "{ts} remove:");
                 write_remove_result(&mut f, res, err);
@@ -422,7 +425,7 @@ pub fn write_remove_result(w: &mut dyn Write, res: &RemoveResult, err: Option<&s
 }
 
 fn append_log_line(path: &Path, msg: &str) {
-    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut f) = open_log(path) {
         let ts = chrono::Utc::now().format("%Y/%m/%d %H:%M:%S");
         let _ = writeln!(f, "{ts} {msg}");
     }

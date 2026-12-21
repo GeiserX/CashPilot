@@ -2,7 +2,20 @@
 //! WIM edition picking, and the cancellation-aware Windows PowerShell host driver
 //! (`internal/winvm/hyperv.go`, `hyperv_ps.go`, `hyperv_build_ps.go`, `port_acl.go`).
 
+#[cfg(not(windows))]
 use crate::cli::ERR_UNSUPPORTED;
+use crate::types::{
+    Neighbor, is_valid_guid, is_valid_nat_id, is_valid_owner, normalize_mac, port_acl_digest,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use cashpilot_securevm_core::{Clock, SystemClock};
+use serde_json::{Value, json};
+use std::time::Duration;
+macro_rules! script {
+    ($($part:literal),+) => { concat!(include_str!("scripts/hvPrelude.ps1"),$(include_str!(concat!("scripts/",$part,".ps1")),)+) };
+}
+pub(crate) use script;
+
 use crate::names::Names;
 use crate::proof::StepResult;
 use crate::types::{
@@ -58,6 +71,7 @@ pub struct Inventory {
     pub firewall: Vec<OwnedObject>,
     pub task: Option<OwnedObject>,
     pub guardian: bool,
+    #[serde(default)]
     pub guardian_id: String,
     #[serde(default)]
     pub guardian_vms: Vec<String>,
@@ -73,9 +87,13 @@ pub struct Inventory {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitchCreated {
+    #[serde(rename = "switchId")]
     pub id: String,
+    #[serde(rename = "managementId")]
     pub management_adapter_id: String,
+    #[serde(rename = "mac")]
     pub assigned_mac: String,
+    #[serde(rename = "ifIndex")]
     pub vnic_if_index: i32,
 }
 
@@ -157,10 +175,10 @@ pub fn adopt(objs: &[OwnedObject], known_id: &str, owner: &str) -> String {
 }
 
 pub fn matches_recorded_nat(live: &LiveNat, recorded: &LiveNat) -> bool {
-    !recorded.id.is_empty()
+    is_valid_nat_id(&recorded.id)
         && live.id == recorded.id
         && live.name.eq_ignore_ascii_case(&recorded.name)
-        && live.prefix.masked() == recorded.prefix.masked()
+        && live.prefix.masked() == recorded.prefix
 }
 
 /// hyperv_build_ps.go:345 `blockFirewallID`: `<FirewallGroup>-block-in-<owner>`.
@@ -173,24 +191,20 @@ pub fn default_echo(ctx: &Ctx) -> Vec<IpAddr> {
     if ctx.err().is_some() {
         return Vec::new();
     }
-    #[cfg(windows)]
-    {
-        let host = WinHost::new("");
-        let out: Result<Vec<String>, String> = host.run_ps(
-            ctx,
-            "$ips = @(); foreach ($u in @('https://api.ipify.org','https://ipv4.icanhazip.com')) { try { $r = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri $u).Content.Trim(); if ($r) { $ips += $r } } catch {} }; ConvertTo-Json -InputObject @($ips) -Compress",
-            &serde_json::json!({}),
-        );
-        out.unwrap_or_default()
-            .into_iter()
-            .filter_map(|s| s.parse::<IpAddr>().ok())
-            .filter(IpAddr::is_ipv4)
-            .collect()
-    }
-    #[cfg(not(windows))]
-    {
-        Vec::new()
-    }
+    let mut ips: Vec<IpAddr> = WinHost::new("")
+        .call::<Vec<String>>(ctx, script!("Echo"), json!({}))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|s| s.parse().ok())
+        .filter(public_ip)
+        .collect();
+    ips.sort();
+    ips.dedup();
+    ips
+}
+
+pub(crate) fn public_ip(ip: &IpAddr) -> bool {
+    ip.is_ipv4() && !crate::types::static_deny().iter().any(|p| p.contains(*ip))
 }
 
 /// hyperv.go:24 `Reader` — strictly read-only host inspection.
@@ -315,7 +329,26 @@ pub trait Builder: Guarder {
         owner: &str,
     ) -> Result<(), String>;
     fn start_guard_task(&self, ctx: &Ctx, n: &Names, owner: &str) -> Result<(), String>;
-    fn run_proof(&self, ctx: &Ctx, p: &Plan) -> Result<Vec<StepResult>, String>;
+    fn guest(
+        &self,
+        ctx: &Ctx,
+        p: &Plan,
+        password: &str,
+        script: GuestScript,
+        arg: Value,
+    ) -> Result<Value, String>;
+    fn echo(&self) -> fn(&Ctx) -> Vec<IpAddr> {
+        default_echo
+    }
+    fn run_proof(
+        &self,
+        ctx: &Ctx,
+        p: &mut Plan,
+        password: &str,
+        h: &HostNet,
+        own: &[IpAddr],
+        steps: &mut Vec<StepResult>,
+    ) -> Result<(), String>;
 
     // Removal side
     fn unregister_guard_task(&self, ctx: &Ctx, n: &Names, owner: &str) -> Result<(), String>;
@@ -335,1118 +368,958 @@ pub struct WinHost {
     pub dir: String,
 }
 
-#[cfg(windows)]
-const MAX_PS_OUTPUT: usize = 1 << 20;
+#[derive(Clone, Copy)]
+pub enum GuestScript {
+    Ping,
+    FirstSession,
+    Tcp,
+    Dns,
+    Neighbor,
+    HvSock,
+    Egress,
+}
 
 #[cfg(windows)]
-const PS_PRELUDE: &str = r#"
-$ErrorActionPreference = 'Stop'
-$in = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:CASHPILOT_WINVM_ARG_B64)) | ConvertFrom-Json
-function Write-Doc($o) { ConvertTo-Json -InputObject $o -Depth 8 -Compress }
-function Get-OwnedVM($id, $owner) {
-  $vm = Get-VM -Id $id -ErrorAction SilentlyContinue
-  if (-not $vm -or ([string]$vm.Notes) -cne ("cashpilot-owner:" + $owner)) { throw "owned VM $id not found" }
-  $vm
+impl GuestScript {
+    fn source(self) -> &'static str {
+        match self {
+            Self::Ping => include_str!("scripts/GuestPing.ps1"),
+            Self::FirstSession => include_str!("scripts/FirstSession.ps1"),
+            Self::Tcp => include_str!("scripts/GuestTCP.ps1"),
+            Self::Dns => include_str!("scripts/GuestDNS.ps1"),
+            Self::Neighbor => include_str!("scripts/GuestNeighbor.ps1"),
+            Self::HvSock => include_str!("scripts/GuestHVSock.ps1"),
+            Self::Egress => include_str!("scripts/GuestEgress.ps1"),
+        }
+    }
 }
-"#;
+
+#[cfg(windows)]
+struct Staged {
+    _root: std::fs::File,
+    rel: String,
+    _lease: std::fs::File,
+}
+#[cfg(windows)]
+impl Staged {
+    fn new(dir: &std::path::Path, body: &str) -> Result<Self, String> {
+        use sha2::{Digest, Sha256};
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = crate::artifacts::win::open(
+            dir,
+            windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES,
+        )
+        .map_err(|e| e.to_string())?;
+        crate::artifacts::check_created_directory(dir)?;
+        // The script is fixed. The caller's arguments only travel in the environment.
+        let bytes = format!("\u{feff}{body}").into_bytes();
+        let rel = format!("cashpilot-{:x}.ps1", Sha256::digest(&bytes));
+        let path = dir.join(&rel);
+        static STAGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = STAGE.lock().map_err(|_| "staging lock poisoned")?;
+        if !path.try_exists().map_err(|e| e.to_string())? {
+            crate::artifacts::write_journaled_atomic(dir, &rel, &bytes, 0o600)?;
+        }
+        let lease = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .map_err(|e| e.to_string())?;
+        crate::artifacts::check_journaled_file(dir, &path)?;
+        if crate::types::read_capped(&path, bytes.len()).map_err(|e| e.to_string())? != bytes {
+            return Err("staged script changed".into());
+        }
+        Ok(Self {
+            _root: root,
+            rel,
+            _lease: lease,
+        })
+    }
+}
+
+#[cfg(any(windows, test))]
+fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    const LIMIT: usize = 1 << 20;
+    const RAW_LIMIT: usize = LIMIT.div_ceil(3) * 4 + 64;
+    if let Some(e) = ctx.err() {
+        return Err(e.to_string());
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    fn drain(
+        mut input: impl Read + Send + 'static,
+        max: usize,
+    ) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            input.by_ref().take((max + 1) as u64).read_to_end(&mut b)?;
+            std::io::copy(&mut input, &mut std::io::sink())?;
+            Ok(b)
+        })
+    }
+    let stdout = drain(child.stdout.take().unwrap(), RAW_LIMIT);
+    let stderr = drain(child.stderr.take().unwrap(), 4096);
+    let status = loop {
+        let result = match ctx.err() {
+            Some(e) => Err(e.to_string()),
+            None => child.try_wait().map_err(|e| e.to_string()),
+        };
+        match result {
+            Ok(Some(s)) => break s,
+            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        }
+    };
+    let out = stdout
+        .join()
+        .map_err(|_| "stdout reader")?
+        .map_err(|e| e.to_string())?;
+    let err = stderr
+        .join()
+        .map_err(|_| "stderr reader")?
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!(
+            "PowerShell {status}: {}",
+            String::from_utf8_lossy(&err).trim()
+        ));
+    }
+    if out.len() > RAW_LIMIT {
+        return Err("PowerShell output over 1 MiB".into());
+    }
+    let doc = STANDARD
+        .decode(String::from_utf8_lossy(&out).trim())
+        .map_err(|e| e.to_string())?;
+    if doc.len() > LIMIT {
+        return Err("PowerShell document over 1 MiB".into());
+    }
+    Ok(doc)
+}
 
 impl WinHost {
     pub fn new(dir: impl Into<String>) -> Self {
         Self { dir: dir.into() }
     }
 
-    /// Spawn PowerShell with base64 JSON input and poll for `ctx` cancellation
-    /// (killing the child immediately on cancel/deadline).
-    #[cfg(windows)]
-    pub(crate) fn run_ps<T: serde::de::DeserializeOwned>(
+    pub(crate) fn call<T: serde::de::DeserializeOwned>(
         &self,
         ctx: &Ctx,
-        script_body: &str,
-        arg: &serde_json::Value,
+        script: &'static str,
+        arg: Value,
     ) -> Result<T, String> {
-        use base64::Engine;
-        use std::io::Read;
-        use std::process::{Command, Stdio};
-        use std::time::Duration;
-
-        if let Some(e) = ctx.err() {
-            return Err(format!("powershell canceled: {e}"));
+        self.invoke(ctx, script, arg, None)
+    }
+    #[cfg(not(windows))]
+    pub(crate) fn invoke<T>(
+        &self,
+        _: &Ctx,
+        _: &'static str,
+        _: Value,
+        _: Option<GuestScript>,
+    ) -> Result<T, String> {
+        Err(ERR_UNSUPPORTED.into())
+    }
+    #[cfg(windows)]
+    pub(crate) fn invoke<T: serde::de::DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        script: &'static str,
+        arg: Value,
+        guest: Option<GuestScript>,
+    ) -> Result<T, String> {
+        use std::{os::windows::process::CommandExt, path::Path, process::Command};
+        let root = Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0");
+        let input = arg.to_string();
+        if input.len() > 64 << 10 {
+            return Err("PowerShell input over 64 KiB".into());
         }
-        let payload = serde_json::to_vec(arg).map_err(|e| e.to_string())?;
-        let b64 = base64::engine::general_purpose::STANDARD.encode(payload);
-        let full_script = format!("{PS_PRELUDE}\n{script_body}");
-
-        let mut child = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                &full_script,
-            ])
-            .env("CASHPILOT_WINVM_ARG_B64", b64)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("powershell spawn: {e}"))?;
-
-        let mut stdout_pipe = child.stdout.take();
-        let mut stderr_pipe = child.stderr.take();
-        let out_handle = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(r) = stdout_pipe.take() {
-                let _ = r.take((MAX_PS_OUTPUT + 1) as u64).read_to_end(&mut buf);
-            }
-            buf
-        });
-        let err_handle = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(r) = stderr_pipe.take() {
-                let _ = r.take(64 * 1024).read_to_end(&mut buf);
-            }
-            buf
-        });
-
-        let status = loop {
-            if let Some(e) = ctx.err() {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("powershell canceled: {e}"));
-            }
-            match child.try_wait() {
-                Ok(Some(st)) => break st,
-                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-                Err(e) => {
-                    let _ = child.kill();
-                    return Err(format!("powershell wait: {e}"));
+        let mut cmd = Command::new(root.join("powershell.exe"));
+        cmd.creation_flags(0x08000000)
+            .args(["-NoProfile", "-NonInteractive"])
+            .env(
+                "PSModulePath",
+                format!(
+                    r"C:\Program Files\WindowsPowerShell\Modules;{}\Modules",
+                    root.display()
+                ),
+            )
+            .env("CPD_HV_ARG", STANDARD.encode(input));
+        let dir = Path::new(&self.dir);
+        let mut staged = Vec::new();
+        let result = (|| {
+            if self.dir.is_empty() {
+                // Inspection and echo never write to the inspected directory.
+                cmd.args(["-Command", script]);
+            } else {
+                let host = Staged::new(dir, script)?;
+                cmd.args(["-ExecutionPolicy", "Bypass", "-File"])
+                    .arg(dir.join(&host.rel));
+                staged.push(host);
+                if let Some(g) = guest {
+                    let file = Staged::new(dir, g.source())?;
+                    cmd.env("CPD_HV_GUEST_FILE", dir.join(&file.rel));
+                    staged.push(file);
                 }
             }
-        };
-
-        let stdout = out_handle.join().unwrap_or_default();
-        let stderr = err_handle.join().unwrap_or_default();
-        if !status.success() {
-            let msg = String::from_utf8_lossy(&stderr).trim().to_owned();
-            return Err(if msg.is_empty() {
-                format!("powershell exited with {status}")
-            } else {
-                msg
-            });
+            serde_json::from_slice(&execute(ctx, cmd)?).map_err(|e| e.to_string())
+        })();
+        drop(staged);
+        result
+    }
+    pub(crate) fn ok(&self, ctx: &Ctx, script: &'static str, arg: Value) -> Result<(), String> {
+        let doc: Value = self.call(ctx, script, arg)?;
+        if doc["ok"] != true {
+            return Err("PowerShell did not confirm success".into());
         }
-        if stdout.len() > MAX_PS_OUTPUT {
-            return Err("powershell output exceeded 1 MiB cap".into());
-        }
-        serde_json::from_slice(&stdout).map_err(|e| format!("powershell json: {e}"))
+        Ok(())
     }
 }
 
-#[cfg(windows)]
-#[derive(Deserialize)]
-struct OkDoc {
-    #[serde(default)]
-    #[allow(dead_code)]
-    ok: bool,
+fn field<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Result<T, String> {
+    serde_json::from_value(v[key].clone()).map_err(|e| format!("{key}: {e}"))
 }
 
+fn live_state(mut v: Value) -> Result<LiveState, String> {
+    if !field::<bool>(&v, "vmExists")? {
+        return Ok(LiveState::default());
+    }
+    let adapters = v["adapters"].as_array().ok_or("unread adapters")?;
+    let on = |key: &str, val: &str| {
+        !adapters.is_empty()
+            && adapters
+                .iter()
+                .all(|a| a[key].as_str().is_some_and(|s| s.eq_ignore_ascii_case(val)))
+    };
+    let (dhcp, router, spoof) = (
+        on("dhcpGuard", "On"),
+        on("routerGuard", "On"),
+        !on("macSpoofing", "Off"),
+    );
+    if let Some(a) = adapters.first()
+        && a["dynamicMac"] == false
+    {
+        v["staticMac"] = a["mac"].clone();
+    }
+    v["dhcpGuard"] = json!(dhcp);
+    v["routerGuard"] = json!(router);
+    v["macSpoofing"] = json!(spoof);
+    for acl in v["acls"].as_array_mut().ok_or("unread ACLs")? {
+        if !acl["local"].as_str().unwrap_or_default().trim().is_empty() {
+            return Err("ACL has a local match".into());
+        }
+        if let Some(ip) = acl["remote"]
+            .as_str()
+            .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        {
+            acl["remote"] = json!(Prefix::new(ip, if ip.is_ipv4() { 32 } else { 128 }));
+        }
+    }
+    for key in [
+        "extAcls",
+        "procCount",
+        "procMax",
+        "procWeight",
+        "dvds",
+        "disks",
+        "switchPorts",
+    ] {
+        if v[key].is_null() {
+            v[key] = json!(-1)
+        }
+    }
+    for key in [
+        "exposeVirt",
+        "dynamicMemory",
+        "managementDhcp",
+        "enhancedSession",
+    ] {
+        if v[key].is_null() {
+            v[key] = json!(true)
+        }
+    }
+    if v["passthrough"].is_null() {
+        v["passthrough"] = json!(["unread"])
+    }
+    let mut neighbors: Vec<_> = v["neighbors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| serde_json::from_value::<Neighbor>(n.clone()).ok())
+        .filter(|n| normalize_mac(&n.mac).is_ok())
+        .collect();
+    neighbors.sort_by_key(|n| n.ip);
+    if neighbors.len() > 1 {
+        neighbors[0].state = format!("{}, and {} more", neighbors[0].state, neighbors.len() - 1)
+    }
+    let mut l: LiveState = serde_json::from_value(v).map_err(|e| e.to_string())?;
+    l.host_neighbor = neighbors.into_iter().next();
+    l.integration = l
+        .integration
+        .into_iter()
+        .map(|(k, v)| (k.trim_matches(['{', '}']).to_ascii_uppercase(), v))
+        .collect();
+    Ok(l)
+}
+
+fn network(v: Value) -> CurrentNetwork {
+    let cost = v["cost"].as_str().unwrap_or_default().to_lowercase();
+    let metered = v["roaming"] == true
+        || v["overDataLimit"] == true
+        || matches!(cost.as_str(), "fixed" | "variable");
+    let mut id = crate::types::NetworkId {
+        gateway_mac: v["gatewayMac"].as_str().unwrap_or_default().into(),
+        profile_id: v["profileId"].as_str().unwrap_or_default().into(),
+    };
+    if !metered && cost != "unrestricted" {
+        id = crate::types::NetworkId::default()
+    }
+    CurrentNetwork { id, metered }
+}
+fn drops(v: &Value, vm: &str, adapter: &str) -> Option<DropSample> {
+    let name = v["vmName"].as_str()?;
+    if name.is_empty() {
+        return None;
+    }
+    let start = format!("{name}_").to_lowercase();
+    let end = format!("_{vm}--{adapter}").to_lowercase();
+    let mut found = v["instances"].as_array()?.iter().filter(|i| {
+        let s = i["name"].as_str().unwrap_or_default().to_lowercase();
+        s.starts_with(&start) && s.ends_with(&end) && s.len() > start.len() + end.len()
+    });
+    let row = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    Some(DropSample {
+        out: row["out"].as_u64()?,
+        in_drops: row["in"].as_u64()?,
+        source: v["source"].as_str().unwrap_or("wmi").into(),
+    })
+}
+fn task(n: &Names, owner: &str) -> Result<Value, String> {
+    n.validate()?;
+    let pos = n.guard_task.rfind('\\').ok_or("invalid guard task")? + 1;
+    Ok(json!({
+        "taskPath": &n.guard_task[..pos],
+        "taskName": &n.guard_task[pos..],
+        "owner": owner
+    }))
+}
 impl Reader for WinHost {
     fn read_live(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] switch_id: &str,
+        ctx: &Ctx,
+        n: &Names,
+        vm_id: &str,
+        switch_id: &str,
     ) -> Result<LiveState, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-VM -Id $in.vmId -ErrorAction SilentlyContinue
-if (-not $vm) {
-  Write-Doc ([ordered]@{ vmExists = $false; vmState = ''; adapters = @(); acls = @(); extAcls = 0; dhcpGuard = $false; routerGuard = $false; macSpoofing = $false; staticMac = ''; procCount = 0; procMax = 0; procWeight = 0; exposeVirt = $false; memoryBytes = 0; dynamicMemory = $false; checkpoints = ''; autoStart = ''; integration = @{}; dvds = 0; disks = 0; passthrough = @(); switchType = ''; switchPorts = 0; vnicIfIndex = 0; vnicMac = ''; bindings = @{}; protocolsOn = @(); nats = @(); firewall = @(); hostNeighbor = $null; enhancedSession = $false; gcs = $null; hostBuild = '' })
-  exit 0
-}
-$adapters = @(Get-VMNetworkAdapter -VM $vm)
-$a0 = if ($adapters.Count -gt 0) { $adapters[0] } else { $null }
-$acls = @()
-if ($a0) {
-  $acls = @(Get-VMNetworkAdapterAcl -VMNetworkAdapter $a0 | ForEach-Object { [ordered]@{ action = [string]$_.Action; direction = [string]$_.Direction; remote = [string]$_.RemoteIPAddress } })
-}
-$proc = Get-VMProcessor -VM $vm
-$mem = Get-VMMemory -VM $vm
-$is = @{}
-foreach ($svc in @(Get-VMIntegrationService -VM $vm)) {
-  $gid = ([string]$svc.Id).Split('\')[-1].ToUpperInvariant()
-  $is[$gid] = [bool]$svc.Enabled
-}
-$sw = Get-VMSwitch -Id $in.switchId -ErrorAction SilentlyContinue
-$vnic = if ($sw) { Get-VMNetworkAdapter -ManagementOS -SwitchName $sw.Name -ErrorAction SilentlyContinue | Select-Object -First 1 } else { $null }
-$na = if ($vnic) { Get-NetAdapter -IncludeHidden | Where-Object { $_.MacAddress -replace '-','' -eq $vnic.MacAddress } | Select-Object -First 1 } else { $null }
-$bindings = @{}
-$protos = @()
-if ($na) {
-  foreach ($b in @(Get-NetAdapterBinding -Name $na.Name -IncludeHidden)) {
-    $bindings[$b.ComponentID] = [bool]$b.Enabled
-    if ($b.Enabled -and $b.ComponentID -like 'ms_tcpip*') { $protos += $b.ComponentID }
-  }
-}
-$nats = @(Get-NetNat -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ id = [string]$_.InstanceID; name = [string]$_.Name; prefix = [string]$_.InternalIPInterfaceAddressPrefix } })
-$fw = @(Get-NetFirewallRule -Group $in.firewallGroup -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ identity = [string]$_.Name; direction = [string]$_.Direction; action = [string]$_.Action; enabled = ($_.Enabled -eq 'True'); ifIndex = if ($na) { [int]$na.ifIndex } else { 0 } } })
-$es = [bool](Get-VMHost).EnableEnhancedSessionMode
-$cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-$build = "$($cv.CurrentBuild).$($cv.UBR)"
-$gcs = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
-Write-Doc ([ordered]@{
-  vmExists = $true; vmState = [string]$vm.State
-  adapters = @($adapters | ForEach-Object { [ordered]@{ id = ([string]$_.Id).Split('\')[-1]; switchId = if ($_.SwitchId) { [string]$_.SwitchId } else { '' }; mac = [string]$_.MacAddress } })
-  acls = $acls; extAcls = 0
-  dhcpGuard = if ($a0) { $a0.DhcpGuard -eq 'On' } else { $false }
-  routerGuard = if ($a0) { $a0.RouterGuard -eq 'On' } else { $false }
-  macSpoofing = if ($a0) { $a0.MacAddressSpoofing -eq 'On' } else { $false }
-  staticMac = if ($a0) { [string]$a0.MacAddress } else { '' }
-  procCount = [int]$proc.Count; procMax = [int]$proc.Maximum; procWeight = [int]$proc.RelativeWeight
-  exposeVirt = [bool]$proc.ExposeVirtualizationExtensions
-  memoryBytes = [uint64]$mem.Startup; dynamicMemory = [bool]$mem.DynamicMemoryEnabled
-  checkpoints = [string]$vm.CheckpointType; autoStart = [string]$vm.AutomaticStartAction
-  integration = $is; dvds = @(Get-VMDvdDrive -VM $vm).Count; disks = @(Get-VMHardDiskDrive -VM $vm).Count
-  passthrough = @(); switchType = if ($sw) { [string]$sw.SwitchType } else { '' }
-  switchPorts = if ($sw) { @(Get-VMNetworkAdapter -VMName * | Where-Object { $_.SwitchId -eq $sw.Id }).Count } else { 0 }
-  vnicIfIndex = if ($na) { [int]$na.ifIndex } else { 0 }
-  vnicMac = if ($vnic) { [string]$vnic.MacAddress } else { '' }
-  bindings = $bindings; protocolsOn = $protos; nats = $nats; firewall = $fw
-  hostNeighbor = $null; enhancedSession = $es; gcs = $gcs; hostBuild = $build
-})
-"#;
-            self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "switchId": switch_id, "firewallGroup": n.firewall_group }),
-            )
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        live_state(self.call(
+            ctx,
+            script!(
+                "portACLPrelude",
+                "firewallIdentityPS",
+                "netTransPS",
+                "ReadLive"
+            ),
+            json!({"vm":vm_id,"switchId":switch_id,"group":n.firewall_group}),
+        )?)
     }
-
-    fn read_host_net(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] samples: &[IpAddr],
-    ) -> Result<HostNet, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$ifs = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | ForEach-Object {
-  [ordered]@{ ifIndex = [int]$_.ifIndex; ifType = [uint32]$_.ifType; physicalMedium = [uint32]$_.NdisPhysicalMedium; hardwareInterface = [bool]$_.HardwareInterface; connectorPresent = [bool]$_.ConnectorPresent; hidden = [bool]$_.Hidden; componentId = [string]$_.DriverFileName; description = [string]$_.InterfaceDescription; vmSwitchId = ''; switchType = ''; externalOverPhysical = $false }
-})
-$routes = @(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue | ForEach-Object {
-  [ordered]@{ prefix = [string]$_.DestinationPrefix; ifIndex = [int]$_.InterfaceIndex; nextHop = [string]$_.NextHop; metric = [uint32]$_.RouteMetric }
-})
-$egress = @(foreach ($s in @($in.samples)) {
-  $r = Find-NetRoute -RemoteIPAddress $s -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($r) { [ordered]@{ dest = [string]$s; ifIndex = [int]$r.InterfaceIndex } }
-})
-$addrs = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" })
-Write-Doc ([ordered]@{ interfaces = $ifs; routes = $routes; egress = $egress; addrs = $addrs })
-"#;
-            let sample_strs: Vec<String> = samples.iter().map(ToString::to_string).collect();
-            self.run_ps(ctx, SCRIPT, &serde_json::json!({ "samples": sample_strs }))
+    fn read_host_net(&self, ctx: &Ctx, samples: &[IpAddr]) -> Result<HostNet, String> {
+        let v: Value = self.call(ctx, script!("ReadHostNet"), json!({"samples":samples}))?;
+        let phys: Vec<i32> = field(&v, "physical")?;
+        let mut h: HostNet = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        for i in &mut h.interfaces {
+            i.hardware_interface &= phys.contains(&i.if_index)
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(h)
     }
-
-    fn read_network(&self, #[allow(unused_variables)] ctx: &Ctx) -> Result<CurrentNetwork, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$prof = Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 1
-$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1
-$nb = if ($r) { Get-NetNeighbor -InterfaceIndex $r.InterfaceIndex -IPAddress $r.NextHop -ErrorAction SilentlyContinue | Select-Object -First 1 } else { $null }
-Write-Doc ([ordered]@{
-  id = [ordered]@{ gatewayMac = if ($nb) { [string]$nb.LinkLayerAddress } else { '' }; profileId = if ($prof) { [string]$prof.InstanceID } else { '' } }
-  metered = $false
-})
-"#;
-            self.run_ps(ctx, SCRIPT, &serde_json::json!({}))
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+    fn read_network(&self, ctx: &Ctx) -> Result<CurrentNetwork, String> {
+        self.call(ctx, script!("ReadNetwork"), json!({}))
+            .map(network)
     }
-
-    fn drop_counters(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] adapter_id: &str,
-    ) -> Result<DropSample, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$c = Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_EthernetSwitchPortAclSettingData -ErrorAction Stop | Select-Object -First 1
-Write-Doc ([ordered]@{ out = [uint64]0; in = [uint64]0; source = 'wmi' })
-"#;
-            self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "adapterId": adapter_id }),
-            )
+    fn drop_counters(&self, ctx: &Ctx, vm: &str, adapter: &str) -> Result<DropSample, String> {
+        if !is_valid_guid(vm) || !is_valid_guid(adapter) {
+            return Err("invalid counter IDs".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
+        let arg = json!({"vm":vm,"adapter":adapter});
+        for attempt in 0..3 {
+            if attempt == 1 {
+                SystemClock
+                    .sleep(ctx, Duration::from_secs(2))
+                    .map_err(|e| e.to_string())?
+            }
+            let script = if attempt == 2 {
+                script!("Pdh")
+            } else {
+                script!("DropCounters")
+            };
+            if let Ok(v) = self.call(ctx, script, arg.clone())
+                && let Some(sample) = drops(&v, vm, adapter)
+            {
+                return Ok(sample);
+            }
         }
+        Err("no drop counter answered for this adapter".into())
     }
-
-    fn usage(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-    ) -> Result<Usage, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-VM -Id $in.vmId -ErrorAction Stop
-$vhd = Get-VMHardDiskDrive -VM $vm | Select-Object -First 1
-$diskBytes = if ($vhd -and (Test-Path $vhd.Path)) { [uint64](Get-Item $vhd.Path).Length } else { [uint64]0 }
-Write-Doc ([ordered]@{
-  cpuPercent = [int]$vm.CPUUsage; memoryBytes = [uint64]$vm.MemoryAssigned
-  uptimeSeconds = [uint64]$vm.Uptime.TotalSeconds; diskBytes = $diskBytes; bytesSent = $null
-})
-"#;
-            self.run_ps(ctx, SCRIPT, &serde_json::json!({ "vmId": vm_id }))
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+    fn usage(&self, ctx: &Ctx, vm: &str) -> Result<Usage, String> {
+        self.call(ctx, script!("Usage"), json!({"vm":vm}))
     }
-
     fn inventory(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] known: &KnownIds,
-        #[allow(unused_variables)] user_sid: &str,
+        ctx: &Ctx,
+        n: &Names,
+        k: &KnownIds,
+        sid: &str,
     ) -> Result<Inventory, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-function Extract-Owner($text) {
-  if ($text -and $text.StartsWith('cashpilot-owner:')) { return $text.Substring(16) }
-  return ''
-}
-$vms = @(Get-VM -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $in.vm -or ($in.knownVm -and [string]$_.Id -eq $in.knownVm) } | ForEach-Object {
-  [ordered]@{ id = [string]$_.Id; owner = (Extract-Owner ([string]$_.Notes)); ports = @() }
-})
-$switches = @(Get-VMSwitch -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $in.switch -or ($in.knownSwitch -and [string]$_.Id -eq $in.knownSwitch) } | ForEach-Object {
-  $sw = $_
-  $ports = @(Get-VMNetworkAdapter -VMName * -ErrorAction SilentlyContinue | Where-Object { $_.SwitchId -eq $sw.Id } | ForEach-Object { [string]$_.VMId })
-  [ordered]@{ id = [string]$sw.Id; owner = (Extract-Owner ([string]$sw.Notes)); ports = $ports }
-})
-$nats = @(Get-NetNat -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ id = [string]$_.InstanceID; name = [string]$_.Name; prefix = [string]$_.InternalIPInterfaceAddressPrefix } })
-$fw = @(Get-NetFirewallRule -Group $in.firewallGroup -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ id = [string]$_.Name; owner = (Extract-Owner ([string]$_.Description)); ports = @() } })
-$t = Get-ScheduledTask -TaskPath '\CashPilot\' -TaskName ($in.guardTask.Split('\')[-1]) -ErrorAction SilentlyContinue
-$task = if ($t) { [ordered]@{ id = ($t.TaskPath + $t.TaskName); owner = (Extract-Owner ([string]$t.Description)); ports = @() } } else { $null }
-$os = Get-CimInstance Win32_OperatingSystem
-$cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-$gcs = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
-Write-Doc ([ordered]@{
-  vms = $vms; switches = $switches; nats = $nats; firewall = $fw; task = $task
-  guardian = $false; guardianId = ''; guardianVms = @(); hypervAdmin = $false
-  enhancedSession = [bool](Get-VMHost).EnableEnhancedSessionMode
-  gcs = $gcs; hostBuild = "$($cv.CurrentBuild).$($cv.UBR)"
-  installedRam = [uint64]$os.TotalVisibleMemorySize * 1024
-  freeRam = [uint64]$os.FreePhysicalMemory * 1024
-})
-"#;
-            self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({
-                    "vm": n.vm, "switch": n.switch, "firewallGroup": n.firewall_group,
-                    "guardTask": n.guard_task, "knownVm": known.vm, "knownSwitch": known.switch,
-                    "userSid": user_sid
-                }),
-            )
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        let mut arg = task(n, &k.owner)?;
+        arg["vm"] = json!(n.vm);
+        arg["switch"] = json!(n.switch);
+        arg["vmId"] = json!(k.vm);
+        arg["switchId"] = json!(k.switch);
+        arg["sid"] = json!(sid);
+        arg["group"] = json!(n.firewall_group);
+        self.call(ctx, script!("buildPrelude", "Inventory"), arg)
     }
 }
 
+fn confirm_rows(owner: &str, action: u8, ps: &[Prefix], rows: &[PortAcl]) -> Result<(), String> {
+    if rows.len() != 2 * ps.len()
+        || ps.iter().any(|&q| {
+            rows.iter()
+                .filter(|r| {
+                    r.valid()
+                        && r.name.starts_with(owner)
+                        && r.action == action
+                        && r.prefix() == Some(q)
+                })
+                .fold(0, |d, r| d | r.direction)
+                != 3
+        })
+    {
+        return Err("Hyper-V did not confirm both recorded ACL directions".into());
+    }
+    Ok(())
+}
 impl Guarder for WinHost {
-    fn disconnect(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] owner: &str,
-        #[allow(unused_variables)] adapter_id: &str,
-    ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-$a = Get-VMNetworkAdapter -VM $vm | Where-Object { ([string]$_.Id).Split('\')[-1] -ieq $in.adapterId }
-if (-not $a) { throw "adapter not found" }
-Disconnect-VMNetworkAdapter -VMNetworkAdapter $a
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "owner": owner, "adapterId": adapter_id }),
-            )?;
-            Ok(())
+    fn disconnect(&self, ctx: &Ctx, vm: &str, owner: &str, adapter: &str) -> Result<(), String> {
+        let v: Value = self.call(
+            ctx,
+            script!("Disconnect"),
+            json!({"vm":vm,"owner":owner,"adapter":adapter}),
+        )?;
+        if v["connected"] != 0 {
+            return Err("adapters are still connected".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(())
     }
-
     fn connect(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] switch_id: &str,
-        #[allow(unused_variables)] owner: &str,
-        #[allow(unused_variables)] adapter_id: &str,
+        ctx: &Ctx,
+        vm: &str,
+        sw: &str,
+        owner: &str,
+        adapter: &str,
     ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-$sw = Get-VMSwitch -Id $in.switchId -ErrorAction Stop
-if (([string]$sw.Notes) -cne ("cashpilot-owner:" + $in.owner)) { throw "switch owner mismatch" }
-$a = Get-VMNetworkAdapter -VM $vm | Where-Object { ([string]$_.Id).Split('\')[-1] -ieq $in.adapterId }
-if (-not $a) { throw "adapter not found" }
-Connect-VMNetworkAdapter -VMNetworkAdapter $a -VMSwitch $sw
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "switchId": switch_id, "owner": owner, "adapterId": adapter_id }),
-            )?;
-            Ok(())
+        let v: Value = self.call(
+            ctx,
+            script!("Connect"),
+            json!({"vm":vm,"owner":owner,"adapter":adapter,"switchId":sw}),
+        )?;
+        if !field::<String>(&v, "switchId")?.eq_ignore_ascii_case(sw) {
+            return Err("wrong switch".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(())
     }
-
-    fn start(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] owner: &str,
-    ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-Start-VM -VM $vm
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "owner": owner }),
-            )?;
-            Ok(())
+    fn start(&self, ctx: &Ctx, vm: &str, owner: &str) -> Result<(), String> {
+        let v: Value = self.call(ctx, script!("Start"), json!({"vm":vm,"owner":owner}))?;
+        if v["state"] != "Running" {
+            return Err("VM did not start".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(())
     }
-
     fn add_port_acls(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] p: &Plan,
-        #[allow(unused_variables)] action: &str,
-        #[allow(unused_variables)] prefixes: &[Prefix],
+        ctx: &Ctx,
+        p: &Plan,
+        action: &str,
+        ps: &[Prefix],
     ) -> Result<Vec<PortAcl>, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-$a = Get-VMNetworkAdapter -VM $vm | Where-Object { ([string]$_.Id).Split('\')[-1] -ieq $in.adapterId }
-if (-not $a) { throw "adapter not found" }
-foreach ($r in @($in.remotes)) {
-  Add-VMNetworkAdapterAcl -VMNetworkAdapter $a -RemoteIPAddress $r -Direction Both -Action $in.action
-}
-Write-Doc ([ordered]@{ rows = @() })
-"#;
-            #[derive(Deserialize)]
-            struct RowsDoc {
-                #[serde(default)]
-                rows: Vec<PortAcl>,
-            }
-            let remotes: Vec<String> = prefixes.iter().map(ToString::to_string).collect();
-            let doc: RowsDoc = self.run_ps(
+        let code = match action {
+            "Deny" if ps.len() <= 4096 => 2,
+            "Allow" if ps.len() == 1 && ps[0].is_single_ip() => 1,
+            _ => return Err("invalid ACL request".into()),
+        };
+        if !is_valid_owner(&p.owner) {
+            return Err("invalid ACL owner".into());
+        }
+        let mut rows = Vec::new();
+        for batch in ps.chunks(32) {
+            let doc = self.call(
                 ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": p.vm_id, "adapterId": p.adapter_id, "owner": p.owner, "action": action, "remotes": remotes }),
+                script!("portACLPrelude", "AddPortACLs"),
+                json!({
+                    "vm": p.vm_id,
+                    "adapter": p.adapter_id,
+                    "owner": p.owner,
+                    "action": code,
+                    "remotes": batch
+                }),
             )?;
-            Ok(doc.rows)
+            let part: Vec<PortAcl> = field(&doc, "rows")?;
+            confirm_rows(&p.owner, code, batch, &part)?;
+            rows.extend(part);
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(rows)
     }
-
-    fn remove_port_acls(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] p: &Plan,
-        #[allow(unused_variables)] rows: &[PortAcl],
-    ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-$a = Get-VMNetworkAdapter -VM $vm | Where-Object { ([string]$_.Id).Split('\')[-1] -ieq $in.adapterId }
-if (-not $a) { throw "adapter not found" }
-foreach ($r in @($in.remotes)) {
-  Remove-VMNetworkAdapterAcl -VMNetworkAdapter $a -RemoteIPAddress $r -Direction Both -Action Deny -ErrorAction SilentlyContinue
-}
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let remotes: Vec<String> = rows
+    fn remove_port_acls(&self, ctx: &Ctx, p: &Plan, rows: &[PortAcl]) -> Result<(), String> {
+        if !is_valid_owner(&p.owner)
+            || rows
                 .iter()
-                .filter_map(|r| r.prefix().map(|x| x.to_string()))
-                .collect();
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": p.vm_id, "adapterId": p.adapter_id, "owner": p.owner, "remotes": remotes }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
+                .any(|a| !a.valid() || !a.name.starts_with(&p.owner))
         {
-            Err(ERR_UNSUPPORTED.into())
+            return Err("unverified ACL".into());
         }
+        for batch in rows.chunks(32) {
+            self.ok(
+                ctx,
+                script!("portACLPrelude", "RemovePortACLs"),
+                json!({
+                    "vm": p.vm_id,
+                    "adapter": p.adapter_id,
+                    "owner": p.owner,
+                    "rows": batch
+                }),
+            )?;
+        }
+        Ok(())
     }
 }
 
+pub(crate) fn dash(mac: &str) -> String {
+    mac.as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| String::from_utf8_lossy(c))
+        .collect::<Vec<_>>()
+        .join("-")
+}
+pub(crate) fn management(p: &Plan, idx: i32) -> Value {
+    json!({
+        "switchId": p.switch_id,
+        "managementId": p.management_adapter_id,
+        "owner": p.owner,
+        "ifIndex": idx
+    })
+}
+pub(crate) fn firewall(p: &Plan, idx: i32) -> Value {
+    let mut arg = management(p, idx);
+    arg["group"] = json!(p.names.firewall_group);
+    arg["id"] = json!(block_firewall_id(&p.names, &p.owner));
+    arg["identity"] = json!(p.firewall_identity);
+    arg
+}
 impl Builder for WinHost {
     fn ensure_switch(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] sub: Prefix,
-        #[allow(unused_variables)] owner: &str,
-        #[allow(unused_variables)] vnic_mac: &str,
-        #[allow(unused_variables)] switch_id: &str,
-        #[allow(unused_variables)] management_id: &str,
+        ctx: &Ctx,
+        n: &Names,
+        sub: Prefix,
+        owner: &str,
+        mac: &str,
+        sw: &str,
+        mgmt: &str,
     ) -> Result<SwitchCreated, String> {
-        #[cfg(windows)]
+        let result: SwitchCreated = self.call(
+            ctx,
+            script!("buildPrelude", "EnsureSwitch"),
+            json!({
+                "switch":n.switch,"switchId":sw,"managementId":mgmt,"owner":owner,"mac":mac,
+                "gateway":crate::types::next_ipv4(sub.addr()),"prefixLen":sub.bits()
+            }),
+        )?;
+        if !is_valid_guid(&result.id)
+            || !is_valid_nat_id(&result.management_adapter_id)
+            || result.vnic_if_index <= 0
+            || (!sw.is_empty()
+                && (!sw.eq_ignore_ascii_case(&result.id)
+                    || !mgmt.eq_ignore_ascii_case(&result.management_adapter_id)
+                    || mac != result.assigned_mac))
         {
-            const SCRIPT: &str = r#"
-$sw = if ($in.switchId) { Get-VMSwitch -Id $in.switchId -ErrorAction SilentlyContinue } else { $null }
-if (-not $sw) { $sw = New-VMSwitch -Name $in.switch -SwitchType Internal -Notes ("cashpilot-owner:" + $in.owner) }
-$vnic = Get-VMNetworkAdapter -ManagementOS -SwitchName $sw.Name | Select-Object -First 1
-$na = Get-NetAdapter -IncludeHidden | Where-Object { $_.MacAddress -replace '-','' -eq $vnic.MacAddress } | Select-Object -First 1
-Write-Doc ([ordered]@{ id = [string]$sw.Id; managementAdapterId = [string]$vnic.Id; assignedMac = [string]$vnic.MacAddress; vnicIfIndex = [int]$na.ifIndex })
-"#;
-            self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "switch": n.switch, "subnet": sub.to_string(), "owner": owner, "switchId": switch_id }),
-            )
+            return Err("switch or management adapter identity changed".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(result)
     }
-
-    fn ensure_nat(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] sub: Prefix,
-        #[allow(unused_variables)] known_id: &str,
-    ) -> Result<String, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$nat = Get-NetNat -Name $in.nat -ErrorAction SilentlyContinue
-if (-not $nat) { $nat = New-NetNat -Name $in.nat -InternalIPInterfaceAddressPrefix $in.subnet }
-Write-Doc ([ordered]@{ id = [string]$nat.InstanceID })
-"#;
-            #[derive(Deserialize)]
-            struct IdDoc {
-                id: String,
-            }
-            let doc: IdDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "nat": n.nat, "subnet": sub.to_string(), "knownId": known_id }),
-            )?;
-            Ok(doc.id)
+    fn ensure_nat(&self, ctx: &Ctx, n: &Names, sub: Prefix, id: &str) -> Result<String, String> {
+        let v = self.call(
+            ctx,
+            script!("buildPrelude", "natOwnershipPrelude", "EnsureNAT"),
+            json!({"nat":n.nat,"prefix":sub,"id":id}),
+        )?;
+        let actual: String = field(&v, "id")?;
+        if !is_valid_nat_id(&actual) {
+            return Err("invalid NAT identity".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(actual)
     }
-
-    fn create_vm(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] p: &Plan,
-        #[allow(unused_variables)] iso: &str,
-        #[allow(unused_variables)] answer_iso: &str,
-    ) -> Result<VmCreated, String> {
-        #[cfg(windows)]
+    fn create_vm(&self, ctx: &Ctx, p: &Plan, iso: &str, answer: &str) -> Result<VmCreated, String> {
+        let arg = json!({
+            "vm": p.names.vm, "owner": p.owner, "dataDir": p.names.data_dir,
+            "memory": p.memory_bytes, "diskBytes": 128 * crate::types::GIB,
+            "procCount": p.proc_count, "procMax": p.proc_max, "procWeight": p.proc_weight,
+            "mac": p.guest_mac, "iso": iso, "answer": answer
+        });
+        let v: VmCreated = self.call(
+            ctx,
+            script!(
+                "buildPrelude",
+                "diskIdentityPrelude",
+                "directory",
+                "CreateVM"
+            ),
+            arg,
+        )?;
+        v.disk.validate()?;
+        if v.disk.folder_id.is_empty()
+            || v.dvds.len() != 2
+            || !is_valid_guid(&v.vm_id)
+            || !is_valid_guid(&v.adapter_id)
         {
-            const SCRIPT: &str = r#"
-$vm = New-VM -Name $in.vm -Generation 2 -MemoryStartupBytes $in.memoryBytes -NoVHD
-Set-VM -VM $vm -Notes ("cashpilot-owner:" + $in.owner) -CheckpointType Disabled -AutomaticStartAction Nothing -DynamicMemory:$false
-$a = Get-VMNetworkAdapter -VM $vm | Select-Object -First 1
-Set-VMNetworkAdapter -VMNetworkAdapter $a -StaticMacAddress $in.guestMac -DhcpGuard On -RouterGuard On -MacAddressSpoofing Off
-Write-Doc ([ordered]@{ vmId = [string]$vm.Id; adapterId = ([string]$a.Id).Split('\')[-1]; disk = [ordered]@{ path = ''; id = '' }; dvds = @() })
-"#;
-            self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vm": p.names.vm, "owner": p.owner, "memoryBytes": p.memory_bytes, "guestMac": p.guest_mac, "iso": iso, "answerIso": answer_iso }),
-            )
+            return Err("unverified VM media or identity".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(v)
     }
-
     fn set_integration(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] owner: &str,
-        #[allow(unused_variables)] want: &BTreeMap<String, bool>,
+        ctx: &Ctx,
+        vm: &str,
+        owner: &str,
+        want: &BTreeMap<String, bool>,
     ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-foreach ($svc in @(Get-VMIntegrationService -VM $vm)) {
-  $gid = ([string]$svc.Id).Split('\')[-1].ToUpperInvariant()
-  if ($in.want.$gid) { Enable-VMIntegrationService -VMIntegrationService $svc } else { Disable-VMIntegrationService -VMIntegrationService $svc }
-}
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "owner": owner, "want": want }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        self.ok(
+            ctx,
+            script!("buildPrelude", "SetIntegration"),
+            json!({"vm":vm,"owner":owner,"want":want}),
+        )
     }
-
     fn set_bindings(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] p: &Plan,
-        #[allow(unused_variables)] vnic_if_index: i32,
+        ctx: &Ctx,
+        p: &Plan,
+        idx: i32,
     ) -> Result<BTreeMap<String, bool>, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$na = Get-NetAdapter -InterfaceIndex $in.ifIndex -IncludeHidden
-$out = @{}
-foreach ($c in @($in.bindingsOff)) {
-  Disable-NetAdapterBinding -Name $na.Name -ComponentID $c -ErrorAction SilentlyContinue
-  $out[$c] = $false
-}
-Write-Doc $out
-"#;
-            self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "ifIndex": vnic_if_index, "bindingsOff": p.bindings_off }),
-            )
+        let mut arg = management(p, idx);
+        arg["off"] = json!(p.bindings_off);
+        arg["expected"] = json!(p.management_bindings);
+        let b: BTreeMap<String, bool> = field(
+            &self.call(ctx, script!("buildPrelude", "SetBindings"), arg)?,
+            "bindings",
+        )?;
+        if b.is_empty() {
+            return Err("no management bindings".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(b)
     }
-
-    fn ensure_firewall(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] p: &Plan,
-        #[allow(unused_variables)] vnic_if_index: i32,
-    ) -> Result<String, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$na = Get-NetAdapter -InterfaceIndex $in.ifIndex -IncludeHidden
-$existing = Get-NetFirewallRule -Name $in.ruleId -ErrorAction SilentlyContinue
-if (-not $existing) {
-  New-NetFirewallRule -Name $in.ruleId -DisplayName $in.ruleId -Group $in.group -Description ("cashpilot-owner:" + $in.owner) -Direction Inbound -Action Block -Enabled True -InterfaceAlias $na.Name | Out-Null
-}
-Write-Doc ([ordered]@{ identity = $in.ruleId })
-"#;
-            #[derive(Deserialize)]
-            struct FwDoc {
-                identity: String,
-            }
-            let rule_id = block_firewall_id(&p.names, &p.owner);
-            let doc: FwDoc = self.run_ps(
+    fn ensure_firewall(&self, ctx: &Ctx, p: &Plan, idx: i32) -> Result<String, String> {
+        field(
+            &self.call(
                 ctx,
-                SCRIPT,
-                &serde_json::json!({ "ifIndex": vnic_if_index, "ruleId": rule_id, "group": p.names.firewall_group, "owner": p.owner }),
-            )?;
-            Ok(doc.identity)
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+                script!("buildPrelude", "firewallIdentityPS", "EnsureFirewall"),
+                firewall(p, idx),
+            )?,
+            "identity",
+        )
     }
-
     fn set_host_neighbor(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vnic_if_index: i32,
-        #[allow(unused_variables)] switch_id: &str,
-        #[allow(unused_variables)] owner: &str,
-        #[allow(unused_variables)] management_id: &str,
-        #[allow(unused_variables)] ip: IpAddr,
-        #[allow(unused_variables)] mac: &str,
+        ctx: &Ctx,
+        idx: i32,
+        sw: &str,
+        owner: &str,
+        mgmt: &str,
+        ip: IpAddr,
+        mac: &str,
     ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-Remove-NetNeighbor -InterfaceIndex $in.ifIndex -IPAddress $in.ip -Confirm:$false -ErrorAction SilentlyContinue
-New-NetNeighbor -InterfaceIndex $in.ifIndex -IPAddress $in.ip -LinkLayerAddress $in.mac -State Permanent | Out-Null
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(
+        self.ok(
+            ctx,
+            script!("buildPrelude", "SetHostNeighbor"),
+            json!({
+                "ifIndex": idx,
+                "switchId": sw,
+                "owner": owner,
+                "managementId": mgmt,
+                "ip": ip,
+                "mac": dash(mac)
+            }),
+        )
+    }
+    fn ensure_guardian(&self, ctx: &Ctx) -> Result<String, String> {
+        field(
+            &self.call(ctx, script!("buildPrelude", "EnsureGuardian"), json!({}))?,
+            "id",
+        )
+    }
+    fn add_hyperv_admin(&self, ctx: &Ctx, sid: &str) -> Result<bool, String> {
+        field(
+            &self.call(
                 ctx,
-                SCRIPT,
-                &serde_json::json!({ "ifIndex": vnic_if_index, "ip": ip.to_string(), "mac": mac }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+                script!("buildPrelude", "AddHyperVAdmin"),
+                json!({"sid":sid}),
+            )?,
+            "added",
+        )
     }
-
-    fn ensure_guardian(&self, #[allow(unused_variables)] ctx: &Ctx) -> Result<String, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$g = Get-HgsGuardian -Name 'UntrustedGuardian' -ErrorAction SilentlyContinue
-if (-not $g) { $g = New-HgsGuardian -Name 'UntrustedGuardian' -GenerateCertificates }
-Write-Doc ([ordered]@{ id = '' })
-"#;
-            #[derive(Deserialize)]
-            struct IdDoc {
-                id: String,
-            }
-            let doc: IdDoc = self.run_ps(ctx, SCRIPT, &serde_json::json!({}))?;
-            Ok(doc.id)
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+    fn write_answer_iso(&self, ctx: &Ctx, path: &str, xml: &[u8]) -> Result<(), String> {
+        self.ok(
+            ctx,
+            script!("buildPrelude", "directory", "files", "WriteAnswerISO"),
+            json!({"path":path,"xml":STANDARD.encode(xml)}),
+        )
     }
-
-    fn add_hyperv_admin(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] sid: &str,
-    ) -> Result<bool, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$grp = Get-LocalGroup -SID 'S-1-5-32-578'
-$members = @(Get-LocalGroupMember -Group $grp -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.SID })
-if ($members -contains $in.sid) { Write-Doc ([ordered]@{ added = $false }); exit 0 }
-Add-LocalGroupMember -Group $grp -Member $in.sid
-Write-Doc ([ordered]@{ added = $true })
-"#;
-            #[derive(Deserialize)]
-            struct AddedDoc {
-                added: bool,
-            }
-            let doc: AddedDoc = self.run_ps(ctx, SCRIPT, &serde_json::json!({ "sid": sid }))?;
-            Ok(doc.added)
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+    fn boot_keys(&self, ctx: &Ctx, vm: &str, owner: &str) -> Result<(), String> {
+        self.ok(
+            ctx,
+            script!("buildPrelude", "BootKeys"),
+            json!({"vm":vm,"owner":owner}),
+        )
     }
-
-    fn write_answer_iso(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] path: &str,
-        #[allow(unused_variables)] xml: &[u8],
-    ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            use base64::Engine;
-            const SCRIPT: &str = r#"
-$bytes = [Convert]::FromBase64String($in.xmlB64)
-[IO.File]::WriteAllBytes($in.path, $bytes)
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let b64 = base64::engine::general_purpose::STANDARD.encode(xml);
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "path": path, "xmlB64": b64 }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
-    }
-
-    fn boot_keys(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] owner: &str,
-    ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-Start-VM -VM $vm
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "owner": owner }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
-    }
-
     fn eject_dvds(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] owner: &str,
-        #[allow(unused_variables)] dvds: &[OwnedDvd],
+        ctx: &Ctx,
+        vm: &str,
+        owner: &str,
+        dvds: &[OwnedDvd],
     ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$vm = Get-OwnedVM $in.vmId $in.owner
-Get-VMDvdDrive -VM $vm | Remove-VMDvdDrive
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "owner": owner }),
-            )?;
-            Ok(())
+        let v: Value = self.call(
+            ctx,
+            script!("buildPrelude", "EjectDVDs"),
+            json!({"vm":vm,"owner":owner,"dvds":dvds}),
+        )?;
+        if v["left"] != 0 {
+            return Err("unverified DVD drives remain".into());
         }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        Ok(())
     }
-
     fn register_guard_task(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] exe: &str,
-        #[allow(unused_variables)] owner: &str,
+        ctx: &Ctx,
+        n: &Names,
+        exe: &str,
+        owner: &str,
     ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$action = New-ScheduledTaskAction -Execute $in.exe -Argument ("--vm-guard `"" + $in.dataDir + "`"")
-$trigger = New-ScheduledTaskTrigger -AtStartup
-$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew
-Register-ScheduledTask -TaskPath '\CashPilot\' -TaskName $in.taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description ("cashpilot-owner:" + $in.owner) -Force | Out-Null
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let task_name = n.guard_task.rsplit('\\').next().unwrap_or("VMGuard");
-            let _: OkDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "exe": exe, "dataDir": n.data_dir, "taskName": task_name, "owner": owner }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+        let mut arg = task(n, owner)?;
+        arg["exe"] = json!(exe);
+        arg["dir"] = json!(n.data_dir);
+        arg["delay"] = json!(crate::diff::PROOF_LOCK_TTL.as_secs());
+        self.ok(ctx, script!("buildPrelude", "RegisterGuardTask"), arg)
     }
-
-    fn start_guard_task(
+    fn start_guard_task(&self, ctx: &Ctx, n: &Names, owner: &str) -> Result<(), String> {
+        self.ok(
+            ctx,
+            script!("buildPrelude", "StartGuardTask"),
+            task(n, owner)?,
+        )
+    }
+    fn guest(
         &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] owner: &str,
+        ctx: &Ctx,
+        p: &Plan,
+        password: &str,
+        script: GuestScript,
+        arg: Value,
+    ) -> Result<Value, String> {
+        let v: Value = self.invoke(
+            ctx,
+            script!("buildPrelude", "Guest"),
+            json!({
+                "vm": p.vm_id,
+                "owner": p.owner,
+                "user": "cpadmin",
+                "password": password,
+                "arg": arg.to_string()
+            }),
+            Some(script),
+        )?;
+        let out = field::<String>(&v, "out")?;
+        if out.len() > 65536 {
+            return Err("guest response over 64 KiB".into());
+        }
+        serde_json::from_str(&out).map_err(|e| e.to_string())
+    }
+    fn run_proof(
+        &self,
+        ctx: &Ctx,
+        p: &mut Plan,
+        password: &str,
+        h: &HostNet,
+        own: &[IpAddr],
+        steps: &mut Vec<StepResult>,
     ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$t = Get-ScheduledTask -TaskPath '\CashPilot\' -TaskName $in.taskName -ErrorAction Stop
-if (([string]$t.Description) -cne ("cashpilot-owner:" + $in.owner)) { throw "task owner mismatch" }
-Start-ScheduledTask -InputObject $t
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let task_name = n.guard_task.rsplit('\\').next().unwrap_or("VMGuard");
-            let _: OkDoc = self.run_ps(
+        crate::runner::run(self, ctx, p, password, h, own, steps)
+    }
+    fn unregister_guard_task(&self, ctx: &Ctx, n: &Names, owner: &str) -> Result<(), String> {
+        self.ok(
+            ctx,
+            script!("buildPrelude", "UnregisterGuardTask"),
+            task(n, owner)?,
+        )
+    }
+    fn remove_vm(&self, ctx: &Ctx, vm: &str, p: &Plan) -> Result<Vec<String>, String> {
+        let v = self.call(
+            ctx,
+            script!(
+                "portACLPrelude",
+                "diskIdentityPrelude",
+                "directory",
+                "vmFolderPS",
+                "RemoveVM"
+            ),
+            json!({
+                "vm": vm,
+                "owner": p.owner,
+                "disk": p.disk,
+                "adapter": p.adapter_id,
+                "aclDigest": port_acl_digest(&p.port_acls)
+            }),
+        )?;
+        field(&v, "left")
+    }
+    fn remove_switch(&self, ctx: &Ctx, p: &Plan) -> Result<String, String> {
+        let IpAddr::V4(net) = p.subnet.masked().addr() else {
+            return Err("non-IPv4 subnet".into());
+        };
+        let broadcast = std::net::Ipv4Addr::from(u32::from(net) | (u32::MAX >> p.subnet.bits()));
+        let arg = json!({
+            "switchId": p.switch_id, "owner": p.owner, "managementId": p.management_adapter_id,
+            "mac": p.host_vnic_mac, "gateway": p.gateway, "prefixLen": p.subnet.bits(),
+            "guest": p.guest_ip, "guestMac": dash(&p.guest_mac),
+            "bindings": p.management_bindings, "broadcast": broadcast
+        });
+        let v = self.call(ctx, script!("buildPrelude", "RemoveSwitch"), arg)?;
+        field(&v, "kept")
+    }
+    fn remove_nat(&self, ctx: &Ctx, n: &Names, sub: Prefix, id: &str) -> Result<String, String> {
+        field(
+            &self.call(
                 ctx,
-                SCRIPT,
-                &serde_json::json!({ "taskName": task_name, "owner": owner }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+                script!("buildPrelude", "natOwnershipPrelude", "RemoveNAT"),
+                json!({"nat":n.nat,"prefix":sub,"id":id}),
+            )?,
+            "kept",
+        )
     }
-
-    fn run_proof(&self, _ctx: &Ctx, _p: &Plan) -> Result<Vec<StepResult>, String> {
-        Err(ERR_UNSUPPORTED.into())
-    }
-
-    fn unregister_guard_task(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] owner: &str,
-    ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$t = Get-ScheduledTask -TaskPath '\CashPilot\' -TaskName $in.taskName -ErrorAction SilentlyContinue
-if (-not $t) { Write-Doc ([ordered]@{ ok = $true }); exit 0 }
-if (([string]$t.Description) -cne ("cashpilot-owner:" + $in.owner)) { throw "task owner mismatch" }
-Stop-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
-Unregister-ScheduledTask -InputObject $t -Confirm:$false
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let task_name = n.guard_task.rsplit('\\').next().unwrap_or("VMGuard");
-            let _: OkDoc = self.run_ps(
+    fn remove_firewall(&self, ctx: &Ctx, p: &Plan) -> Result<String, String> {
+        let mut arg = firewall(p, 0);
+        arg["alias"] = json!(format!("vEthernet ({})", p.names.switch));
+        field(
+            &self.call(
                 ctx,
-                SCRIPT,
-                &serde_json::json!({ "taskName": task_name, "owner": owner }),
-            )?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+                script!("buildPrelude", "firewallIdentityPS", "RemoveFirewall"),
+                arg,
+            )?,
+            "kept",
+        )
     }
-
-    fn remove_vm(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] vm_id: &str,
-        #[allow(unused_variables)] p: &Plan,
-    ) -> Result<Vec<String>, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-if ($in.vmId) {
-  $vm = Get-OwnedVM $in.vmId $in.owner
-  Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue
-  Remove-VM -VM $vm -Force
+    fn remove_guardian(&self, ctx: &Ctx, id: &str) -> Result<(), String> {
+        self.ok(
+            ctx,
+            script!("buildPrelude", "RemoveGuardian"),
+            json!({"id":id}),
+        )
+    }
+    fn clear_proof(&self, ctx: &Ctx, n: &Names, _owner: &str) -> Result<ProofCleanup, String> {
+        self.call(
+            ctx,
+            script!("buildPrelude", "ClearProof"),
+            json!({
+                "group": format!("{}-proof", n.firewall_group),
+                "elementPrefix": format!("CashPilot Secure VM proof {}.", n.vm)
+            }),
+        )
+    }
 }
-Write-Doc ([ordered]@{ left = @() })
-"#;
-            #[derive(Deserialize)]
-            struct LeftDoc {
-                #[serde(default)]
-                left: Vec<String>,
-            }
-            let doc: LeftDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "vmId": vm_id, "owner": p.owner }),
-            )?;
-            Ok(doc.left)
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
-    }
 
-    fn remove_switch(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] p: &Plan,
-    ) -> Result<String, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$sw = Get-VMSwitch -Id $in.switchId -ErrorAction SilentlyContinue
-if (-not $sw) { Write-Doc ([ordered]@{ kept = '' }); exit 0 }
-if (([string]$sw.Notes) -cne ("cashpilot-owner:" + $in.owner)) { throw "switch owner mismatch" }
-Remove-VMSwitch -VMSwitch $sw -Force
-Write-Doc ([ordered]@{ kept = '' })
-"#;
-            #[derive(Deserialize)]
-            struct KeptDoc {
-                #[serde(default)]
-                kept: String,
-            }
-            let doc: KeptDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "switchId": p.switch_id, "owner": p.owner }),
-            )?;
-            Ok(doc.kept)
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
-    }
-
-    fn remove_nat(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] sub: Prefix,
-        #[allow(unused_variables)] id: &str,
-    ) -> Result<String, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$nat = Get-NetNat -Name $in.nat -ErrorAction SilentlyContinue | Where-Object { [string]$_.InstanceID -ceq $in.id }
-if ($nat) { Remove-NetNat -InputObject $nat -Confirm:$false }
-Write-Doc ([ordered]@{ kept = '' })
-"#;
-            #[derive(Deserialize)]
-            struct KeptDoc {
-                #[serde(default)]
-                kept: String,
-            }
-            let doc: KeptDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "nat": n.nat, "subnet": sub.to_string(), "id": id }),
-            )?;
-            Ok(doc.kept)
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
-    }
-
-    fn remove_firewall(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] p: &Plan,
-    ) -> Result<String, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$r = Get-NetFirewallRule -Name $in.ruleId -ErrorAction SilentlyContinue
-if ($r -and ([string]$r.Description) -ceq ("cashpilot-owner:" + $in.owner)) { Remove-NetFirewallRule -InputObject $r }
-Write-Doc ([ordered]@{ kept = '' })
-"#;
-            #[derive(Deserialize)]
-            struct KeptDoc {
-                #[serde(default)]
-                kept: String,
-            }
-            let rule_id = block_firewall_id(&p.names, &p.owner);
-            let doc: KeptDoc = self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "ruleId": rule_id, "owner": p.owner }),
-            )?;
-            Ok(doc.kept)
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
-    }
-
-    fn remove_guardian(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] id: &str,
-    ) -> Result<(), String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-$g = Get-HgsGuardian -Name 'UntrustedGuardian' -ErrorAction SilentlyContinue
-if ($g) { Remove-HgsGuardian -InputObject $g }
-Write-Doc ([ordered]@{ ok = $true })
-"#;
-            let _: OkDoc = self.run_ps(ctx, SCRIPT, &serde_json::json!({ "id": id }))?;
-            Ok(())
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
-    }
-
-    fn clear_proof(
-        &self,
-        #[allow(unused_variables)] ctx: &Ctx,
-        #[allow(unused_variables)] n: &Names,
-        #[allow(unused_variables)] owner: &str,
-    ) -> Result<ProofCleanup, String> {
-        #[cfg(windows)]
-        {
-            const SCRIPT: &str = r#"
-Write-Doc ([ordered]@{ cleared = @(); left = @(); unverifiedCapture = $false })
-"#;
-            self.run_ps(
-                ctx,
-                SCRIPT,
-                &serde_json::json!({ "firewallGroup": n.firewall_group, "owner": owner }),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn b1_b8_provider_observations_and_acl_identities() {
+        let rows: Vec<_> = [1, 2]
+            .into_iter()
+            .map(|d| {
+                json!({
+                    "id": format!("provider-{d}"),
+                    "name": format!("owner-{d}"),
+                    "direction": d,
+                    "action": 2,
+                    "applicability": 2,
+                    "type": 2,
+                    "local": "",
+                    "localBits": 0,
+                    "remote": "203.0.113.1",
+                    "remoteBits": 32
+                })
+            })
+            .collect();
+        let mut doc = json!({"vmExists":true,"adapters":[{"id":"a","switchId":"s","mac":"00155D010203","dynamicMac":false,"dhcpGuard":"On","routerGuard":"On","macSpoofing":"Off"}],
+            "acls":[{"action":"Deny","direction":"Inbound","remote":"203.0.113.1","local":""}],"portAcls":rows,"managementAdapterId":"m",
+            "neighbors":[{"ip":"10.1.2.3","mac":"00-15-5D-01-02-03","state":"Permanent"},{"ip":"10.1.2.255","mac":"FF-FF-FF-FF-FF-FF","state":"Permanent"}],
+            "passthrough":["com:device"],"extAcls":1});
+        let l = live_state(doc.clone()).unwrap();
+        assert!(l.dhcp_guard && l.router_guard && !l.mac_spoofing);
+        assert_eq!(l.management_adapter_id, "m");
+        assert_eq!(l.ext_acls, 1);
+        assert_eq!(l.passthrough, ["com:device"]);
+        assert_eq!(l.host_neighbor.unwrap().ip.to_string(), "10.1.2.3");
+        let pair = l.port_acls.unwrap();
+        let q = [l.acls[0].remote];
+        confirm_rows("owner", 2, &q, &pair).unwrap();
+        assert!(confirm_rows("owner", 2, &q, &pair[..1]).is_err());
+        assert!(confirm_rows("other", 2, &q, &pair).is_err());
+        doc.as_object_mut().unwrap().remove("portAcls");
+        assert!(live_state(doc).unwrap().port_acls.is_none());
+        assert!(network(json!({"cost":"Fixed"})).metered);
+        assert!(
+            network(json!({"profileId":"p","gatewayMac":"m"}))
+                .id
+                .profile_id
+                .is_empty()
+        );
+        assert_eq!(
+            drops(
+                &json!({"vmName":"vm","instances":[{"name":"vm_NIC_ID--A","in":3,"out":9}]}),
+                "id",
+                "a"
             )
-        }
-        #[cfg(not(windows))]
-        {
-            Err(ERR_UNSUPPORTED.into())
-        }
+            .unwrap()
+            .in_drops,
+            3
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn b1_running_child_deadline() {
+        let mut cmd = std::process::Command::new("/bin/sleep");
+        cmd.arg("10");
+        let now = std::time::Instant::now();
+        assert!(
+            execute(
+                &Ctx::background().with_timeout(Duration::from_millis(80)),
+                cmd
+            )
+            .unwrap_err()
+            .contains("deadline")
+        );
+        assert!(now.elapsed() < Duration::from_secs(3));
     }
 }

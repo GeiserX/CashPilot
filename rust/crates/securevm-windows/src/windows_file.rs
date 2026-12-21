@@ -1,0 +1,209 @@
+//! Handle-based NTFS identity and security checks shared by the elevated roles.
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    path::Path,
+    ptr::{null, null_mut},
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    Security::{Authorization::*, *},
+    Storage::FileSystem::*,
+    System::Threading::*,
+};
+
+fn checked(ok: i32) -> io::Result<()> {
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+fn status(code: u32) -> io::Result<()> {
+    if code != 0 {
+        Err(io::Error::from_raw_os_error(code as i32))
+    } else {
+        Ok(())
+    }
+}
+
+pub fn open(path: &Path, access: u32) -> io::Result<File> {
+    let f = OpenOptions::new()
+        .access_mode(access)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    use std::os::windows::fs::MetadataExt;
+    if f.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::other("reparse point"));
+    }
+    Ok(f)
+}
+
+pub fn id(f: &File) -> io::Result<String> {
+    let mut v = [0u64; 3];
+    // FILE_ID_INFO is a volume serial followed by a little-endian 128-bit ID.
+    unsafe {
+        checked(GetFileInformationByHandleEx(
+            f.as_raw_handle(),
+            FileIdInfo,
+            v.as_mut_ptr().cast(),
+            24,
+        ))?;
+    }
+    Ok(super::file_id(v))
+}
+
+pub fn delete(path: &Path, ids: &[String]) -> io::Result<()> {
+    let f = open(path, FILE_READ_ATTRIBUTES | DELETE)?;
+    if !ids.contains(&id(&f)?) {
+        return Err(io::Error::other("unrecorded file identity"));
+    }
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // The handle denies sharing delete until this disposition is applied.
+    unsafe {
+        checked(SetFileInformationByHandle(
+            f.as_raw_handle(),
+            FileDispositionInfo,
+            (&raw const disposition).cast(),
+            size_of_val(&disposition) as u32,
+        ))
+    }
+}
+
+struct Descriptor(PSECURITY_DESCRIPTOR);
+impl Drop for Descriptor {
+    fn drop(&mut self) {
+        unsafe {
+            LocalFree(self.0);
+        }
+    }
+}
+
+pub fn protect(path: &Path, mode: u32) -> io::Result<()> {
+    let sddl = match mode {
+        0o666 => windows_sys::w!("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFW;;;BU)"),
+        0o644 => windows_sys::w!("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)"),
+        _ => windows_sys::w!("D:P(A;;FA;;;SY)(A;;FA;;;BA)"),
+    };
+    let f = open(path, WRITE_DAC | FILE_READ_ATTRIBUTES)?;
+    let mut sd = Descriptor(null_mut());
+    let (mut present, mut defaulted, mut acl) = (0, 0, null_mut());
+    // The DACL borrows the descriptor through SetSecurityInfo.
+    unsafe {
+        checked(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl,
+            SDDL_REVISION_1,
+            &mut sd.0,
+            null_mut(),
+        ))?;
+        checked(GetSecurityDescriptorDacl(
+            sd.0,
+            &mut present,
+            &mut acl,
+            &mut defaulted,
+        ))?;
+        status(SetSecurityInfo(
+            f.as_raw_handle(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            acl,
+            null(),
+        ))
+    }
+}
+pub fn trusted(f: &File, setup: bool) -> io::Result<()> {
+    let mut sd = Descriptor(null_mut());
+    let (mut owner, mut acl) = (null_mut(), null_mut());
+    let bad = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "untrusted owner or setup permissions",
+        )
+    };
+    // All SID and ACE pointers below belong to sd, kept alive until the last check.
+    unsafe {
+        status(GetSecurityInfo(
+            f.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut acl,
+            null_mut(),
+            &mut sd.0,
+        ))?;
+        let admin = |sid| {
+            IsWellKnownSid(sid, WinLocalSystemSid) != 0
+                || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0
+        };
+        if !admin(owner) {
+            if setup {
+                return Err(bad());
+            }
+            let mut user = [0usize; 128];
+            let mut len = 0;
+            checked(GetTokenInformation(
+                (-4isize) as HANDLE,
+                TokenUser,
+                user.as_mut_ptr().cast(),
+                size_of_val(&user) as u32,
+                &mut len,
+            ))?;
+            if EqualSid(owner, (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid) == 0 {
+                return Err(bad());
+            }
+        }
+        if setup {
+            if acl.is_null() || (*acl).AceCount == 0 {
+                return Err(bad());
+            }
+            for i in 0..(*acl).AceCount {
+                let mut ace = null_mut();
+                checked(GetAce(acl, i.into(), &mut ace))?;
+                let a = ace.cast::<ACCESS_ALLOWED_ACE>();
+                if (*a).Header.AceType != 0 || !admin((&raw mut (*a).SidStart).cast()) {
+                    return Err(bad());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub struct MutationLock(HANDLE);
+impl Drop for MutationLock {
+    fn drop(&mut self) {
+        unsafe {
+            ReleaseMutex(self.0);
+            CloseHandle(self.0);
+        }
+    }
+}
+pub fn lock(ctx: &cashpilot_securevm_core::Ctx) -> Result<MutationLock, String> {
+    // A Windows mutex belongs to its acquiring thread. HANDLE keeps this guard !Send.
+    unsafe {
+        let h = CreateMutexW(null(), 0, windows_sys::w!("Global\\CashPilotVM-Mutation"));
+        if h.is_null() {
+            return Err(io::Error::last_os_error().to_string());
+        }
+        loop {
+            if let Some(e) = ctx.err() {
+                CloseHandle(h);
+                return Err(e.to_string());
+            }
+            match WaitForSingleObject(h, 25) {
+                WAIT_OBJECT_0 | WAIT_ABANDONED => return Ok(MutationLock(h)),
+                WAIT_TIMEOUT => continue,
+                _ => {
+                    let e = io::Error::last_os_error();
+                    CloseHandle(h);
+                    return Err(e.to_string());
+                }
+            }
+        }
+    }
+}

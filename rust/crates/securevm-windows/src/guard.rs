@@ -179,7 +179,7 @@ impl<H: Guarder> GuardEngine<H> {
         }
     }
 
-    fn save_state(&self, gs: &GuardState) -> Result<(), String> {
+    pub(crate) fn save_state(&self, gs: &GuardState) -> Result<(), String> {
         let mut text = marshal_indent(gs)?;
         text.push('\n');
         write_journaled_atomic(&self.dir, STATE_FILE, text.as_bytes(), 0o600)
@@ -777,20 +777,20 @@ impl<H: Guarder> GuardEngine<H> {
         let mut not_added = Vec::new();
         let mut not_removed = Vec::new();
 
-        if !to_add.is_empty() {
-            match self.hv.add_port_acls(ctx, p, "Deny", &to_add) {
+        for batch in to_add.chunks(32) {
+            match self.hv.add_port_acls(ctx, p, "Deny", batch) {
                 Ok(added) => {
                     gs.port_acls.extend(added);
-                    for &q in &to_add {
+                    for &q in batch {
                         if !in_place.contains(&q) {
                             in_place.push(q);
                         }
                     }
-                    self.log(&format!("added Deny {to_add:?}"));
+                    self.log(&format!("added Deny {batch:?}"));
                 }
                 Err(e) => {
-                    self.log(&format!("add Deny {to_add:?} failed: {e}"));
-                    not_added = to_add;
+                    self.log(&format!("add Deny {batch:?} failed: {e}"));
+                    not_added.extend_from_slice(batch);
                 }
             }
             changed = true;

@@ -486,7 +486,7 @@ pub fn is_valid_sid(s: &str) -> bool {
 }
 
 pub fn is_valid_nat_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 256 && !s.chars().any(|c| c.is_control())
+    !s.is_empty() && s.len() <= 260 && !s.chars().any(|c| c.is_control())
 }
 
 pub fn check_win_path(label: &str, p: &str) -> Result<(), String> {
@@ -586,7 +586,7 @@ pub struct Plan {
     pub guest_mac: String,
 
     pub static_deny: Vec<Prefix>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub extra_exits: Vec<IpAddr>,
 
     pub dhcp_guard: bool,
@@ -612,12 +612,12 @@ pub struct Plan {
     pub owner: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin_grants_tracked: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub added_admin_sids: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_admin_sids: Vec<String>,
 
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub gcs_baseline: Vec<String>,
     pub host_build: String,
     pub proved_at: GoTime,
@@ -1083,7 +1083,14 @@ pub fn read_capped(path: &Path, max: usize) -> Result<Vec<u8>, std::io::Error> {
             format!("{} is not a regular file", path.display()),
         ));
     }
+    #[cfg(unix)]
     let f = std::fs::File::open(path)?;
+    #[cfg(windows)]
+    let f = {
+        let f = crate::artifacts::win::open(path, windows_sys::Win32::Foundation::GENERIC_READ)?;
+        crate::artifacts::win::trusted(&f, false)?;
+        f
+    };
     let mut buf = Vec::new();
     f.take((max + 1) as u64).read_to_end(&mut buf)?;
     if buf.len() > max {
@@ -1157,7 +1164,7 @@ pub enum IfClass {
 
 /// routes.go:28 `Interface`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct Interface {
     pub if_index: i32,
     pub if_type: u32,
@@ -1247,7 +1254,7 @@ fn egress_ok(c: IfClass) -> bool {
     matches!(c, IfClass::Physical | IfClass::ExternalVSwitch)
 }
 
-fn on_link(r: &Route) -> bool {
+pub(crate) fn on_link(r: &Route) -> bool {
     r.next_hop.is_none_or(|a| a.is_unspecified())
 }
 
@@ -1397,10 +1404,14 @@ pub fn subnet_collision(h: &HostNet, our_switch_id: &str, sub: Prefix) -> (bool,
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OwnIps {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_seen")]
     pub seen: BTreeMap<String, GoTime>,
     #[serde(default)]
     pub filled: bool,
+}
+
+fn null_seen<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, GoTime>, D::Error> {
+    Ok(Option::deserialize(d)?.unwrap_or_default())
 }
 
 impl OwnIps {
@@ -1560,7 +1571,7 @@ pub struct Change {
 
 /// diff.go:13 `LiveState`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct LiveState {
     pub vm_exists: bool,
     pub vm_state: String,
@@ -1742,7 +1753,7 @@ pub fn parse_status(b: &[u8]) -> Result<Status, String> {
 pub struct Prefs {
     #[serde(default)]
     pub keep_off: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub approved_networks: Vec<NetworkId>,
     #[serde(default)]
     pub upload_limit_mbps: i32,

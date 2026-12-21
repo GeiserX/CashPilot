@@ -47,43 +47,46 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
     let hhc2 = has_host_copy.clone();
 
     let store = Arc::new(InMemorySweepStore::default());
-    let sweeper = Arc::new(HostCopySweeper::new(
-        Box::new(move |_| {
-            let copies = if *hhc1.lock().unwrap() {
-                vec![HostCopy {
-                    slug: "earnfm".into(),
-                    container_id: "cid-1".into(),
-                    managed: true,
-                    engine: EngineRef::default(),
-                }]
-            } else {
-                Vec::new()
-            };
-            Ok(HostScan {
-                copies,
-                engines_checked: Vec::new(),
-                skipped: Vec::new(),
-            })
-        }),
-        Box::new(|_, _, _, _| Ok(())),
-        Box::new(move |_, _| {
-            *hhc2.lock().unwrap() = false;
-            Ok(())
-        }),
-        store,
-        Box::new(|id| {
-            read_sweep_gate(
-                &GateState {
-                    closed: true,
-                    owned: true,
-                    install_id: id.into(),
-                    phase: PHASE_READY.into(),
-                },
-                id,
-            )
-        }),
-        Box::new(|| "inst-1".into()),
-    ));
+    let sweeper = Arc::new(
+        HostCopySweeper::new(
+            Box::new(move |_| {
+                let copies = if *hhc1.lock().unwrap() {
+                    vec![HostCopy {
+                        slug: "earnfm".into(),
+                        container_id: "cid-1".into(),
+                        managed: true,
+                        engine: checked_engine(),
+                    }]
+                } else {
+                    Vec::new()
+                };
+                Ok(HostScan {
+                    copies,
+                    engines_checked: vec![checked_engine()],
+                    skipped: Vec::new(),
+                })
+            }),
+            Box::new(|_, _, _, _| Ok(())),
+            Box::new(move |_, _| {
+                *hhc2.lock().unwrap() = false;
+                Ok(())
+            }),
+            store,
+            Box::new(|id| {
+                read_sweep_gate(
+                    &GateState {
+                        closed: true,
+                        owned: true,
+                        install_id: id.into(),
+                        phase: PHASE_READY.into(),
+                    },
+                    id,
+                )
+            }),
+            Box::new(|| "inst-1".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {})))),
+    );
 
     let hhc3 = has_host_copy.clone();
     let engine = LinuxVmEngine::new(
@@ -94,14 +97,14 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
                     slug: "earnfm".into(),
                     container_id: "cid-1".into(),
                     managed: true,
-                    engine: EngineRef::default(),
+                    engine: checked_engine(),
                 }]
             } else {
                 Vec::new()
             };
             Ok(HostScan {
                 copies,
-                engines_checked: Vec::new(),
+                engines_checked: vec![checked_engine()],
                 skipped: Vec::new(),
             })
         }),
@@ -161,4 +164,12 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
 
     // R09: OpenScreen refused because Linux VM has no screen.
     assert!(engine.open_screen(&ctx, "earnfm").is_err());
+}
+
+fn checked_engine() -> EngineRef {
+    EngineRef {
+        addr: "unix:///var/run/docker.sock".into(),
+        engine_id: "docker".into(),
+        ..Default::default()
+    }
 }

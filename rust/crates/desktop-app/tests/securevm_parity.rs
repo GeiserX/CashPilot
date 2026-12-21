@@ -305,7 +305,7 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
                 slug: "repocket".into(),
                 container_id: "c2".into(),
                 managed: false,
-                engine: EngineRef::default(),
+                engine: checked_engine(),
             }];
             if !*rf1.lock().unwrap() {
                 copies.insert(
@@ -316,6 +316,7 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
                         managed: true,
                         engine: EngineRef {
                             addr: "unix:///var/run/docker.sock".into(),
+                            engine_id: "docker".into(),
                             ..EngineRef::default()
                         },
                     },
@@ -323,7 +324,7 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
             }
             Ok(HostScan {
                 copies,
-                engines_checked: Vec::new(),
+                engines_checked: vec![checked_engine()],
                 skipped: Vec::new(),
             })
         }),
@@ -338,6 +339,7 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
         Box::new(move |id| read_sweep_gate(&gs_c1.lock().unwrap(), id)),
         Box::new(move || sweep_install(&gs_c2.lock().unwrap())),
     )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
     .with_clock(Box::new(FakeClock::at(
         GoTime::parse("2023-11-14T22:13:20Z").unwrap().0.unwrap(),
     )));
@@ -382,10 +384,11 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
                     managed: true,
                     engine: EngineRef {
                         addr: "unix:///var/run/docker.sock".into(),
+                        engine_id: "docker".into(),
                         ..EngineRef::default()
                     },
                 }],
-                engines_checked: Vec::new(),
+                engines_checked: vec![checked_engine()],
                 skipped: Vec::new(),
             })
         }),
@@ -400,7 +403,8 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
         store.clone(),
         Box::new(|_| SweepGate::Closed),
         Box::new(|| "inst-1".into()),
-    );
+    )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
 
     let _ = sweeper.sweep_once(&ctx, "inst-1").unwrap();
     assert!(
@@ -424,7 +428,7 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
                         ..EngineRef::default()
                     },
                 }],
-                engines_checked: Vec::new(),
+                engines_checked: vec![checked_engine()],
                 skipped: Vec::new(),
             })
         }),
@@ -434,6 +438,7 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
         Box::new(|_| SweepGate::Closed),
         Box::new(|| "inst-2".into()),
     )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
     .with_engine_pin(
         Box::new(|| Ok("unix:///new.sock".into())),
         Box::new(|s| s.to_owned()),
@@ -451,19 +456,19 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
     let sweeper_retry = HostCopySweeper::new(
         Box::new(move |_| {
             let n = sc3.fetch_add(1, Ordering::SeqCst);
-            let copies = if n == 0 {
+            let copies = if n < 2 {
                 vec![HostCopy {
                     slug: "earnfm".into(),
                     container_id: "cid-1".into(),
                     managed: true,
-                    engine: EngineRef::default(),
+                    engine: checked_engine(),
                 }]
             } else {
                 Vec::new()
             };
             Ok(HostScan {
                 copies,
-                engines_checked: Vec::new(),
+                engines_checked: vec![checked_engine()],
                 skipped: Vec::new(),
             })
         }),
@@ -472,7 +477,8 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
         store3.clone(),
         Box::new(|_| SweepGate::Closed),
         Box::new(|| "inst-3".into()),
-    );
+    )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
     assert!(sweeper_retry.sweep_once(&ctx, "inst-3").is_err());
     // Retry succeeds and preserves the `removed: ["earnfm"]` stashed in memory!
     let rec3 = sweeper_retry.sweep_once(&ctx, "inst-3").unwrap();
@@ -507,4 +513,225 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
     let got = sql_store.get_sweep("sql-1").unwrap().unwrap();
     assert_eq!(got.removed, vec!["earnfm"]);
     assert!(got.done);
+}
+
+fn checked_engine() -> EngineRef {
+    EngineRef {
+        addr: "unix:///var/run/docker.sock".into(),
+        engine_id: "docker".into(),
+        ..Default::default()
+    }
+}
+
+fn managed_scan() -> HostScan {
+    HostScan {
+        copies: vec![HostCopy {
+            slug: "earnfm".into(),
+            container_id: "cid".into(),
+            managed: true,
+            engine: checked_engine(),
+        }],
+        engines_checked: vec![checked_engine()],
+        skipped: vec![],
+    }
+}
+
+#[test]
+fn b10_locks_cover_relist_by_id_rescan_and_release_on_gate_change() {
+    for mode in ["now", "sweep", "closed", "changed", "late"] {
+        let held = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let store = Arc::new(InMemorySweepStore::default());
+        store.set_deployment("earnfm", "", "new");
+        let (lock, listing, removal, ids) =
+            (held.clone(), held.clone(), held.clone(), calls.clone());
+        let scans = AtomicUsize::new(0);
+        let gates = AtomicUsize::new(0);
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| {
+                let n = scans.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(
+                    listing.load(Ordering::SeqCst),
+                    usize::from(!n.is_multiple_of(3))
+                );
+                let mut scan = managed_scan();
+                if mode == "changed" {
+                    scan.engines_checked[0].engine_id = "new".into();
+                }
+                if n == 2 && mode == "late" {
+                    scan.copies[0].slug = "other".into();
+                } else if n >= 2 {
+                    scan.copies.clear();
+                }
+                Ok(scan)
+            }),
+            Box::new(|_, _, _, _| panic!("empty deployment ID must not authorize service removal")),
+            Box::new(move |_, _| {
+                assert_eq!(removal.load(Ordering::SeqCst), 1);
+                ids.fetch_add(1, Ordering::SeqCst);
+                if mode == "sweep" {
+                    Err("busy".into())
+                } else {
+                    Ok(())
+                }
+            }),
+            store,
+            Box::new(move |_| {
+                if mode == "closed" && gates.fetch_add(1, Ordering::SeqCst) >= 2 {
+                    SweepGate::Over
+                } else {
+                    SweepGate::Closed
+                }
+            }),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(move |_, slugs| {
+            assert_eq!(lock.swap(1, Ordering::SeqCst), 0);
+            assert_eq!(
+                slugs,
+                if mode == "late" && slugs == ["other"] {
+                    ["other"]
+                } else {
+                    ["earnfm"]
+                }
+            );
+            let released = lock.clone();
+            Ok(Box::new(move || {
+                assert_eq!(released.swap(0, Ordering::SeqCst), 1)
+            }))
+        }));
+        let ctx = Ctx::background();
+        if mode == "now" {
+            assert_eq!(sweeper.remove_host_copies_now(&ctx).unwrap(), ["earnfm"]);
+        } else if mode == "closed" {
+            assert_eq!(
+                sweeper.sweep_once(&ctx, "i").unwrap_err(),
+                ERR_SWEEP_INSTALL_GONE
+            );
+        } else {
+            let r = sweeper.sweep_once(&ctx, "i").unwrap();
+            assert!(!r.done);
+            assert_eq!(
+                r.late,
+                if mode == "late" {
+                    ["other"]
+                } else {
+                    ["earnfm"]
+                }
+            );
+            assert!(sweeper.sweep_once(&ctx, "i").unwrap().done);
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            usize::from(!matches!(mode, "closed" | "changed"))
+        );
+        assert_eq!(held.load(Ordering::SeqCst), 0);
+    }
+}
+
+const SWEEP_SCHEMA:&str="CREATE TABLE securevm_sweeps (install_id TEXT PRIMARY KEY,swept_at INTEGER,removed TEXT DEFAULT '[]',others TEXT DEFAULT '[]',skipped TEXT DEFAULT '[]',done INTEGER DEFAULT 0,owed TEXT DEFAULT '[]',late TEXT DEFAULT '[]');
+CREATE TABLE deployments(slug TEXT, container_id TEXT,generation TEXT);
+INSERT INTO deployments VALUES('earnfm','cid','g');";
+
+#[test]
+fn b10_durable_intent_and_skipped_engine_keep_work_pending() {
+    for fail in [true, false] {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(SWEEP_SCHEMA).unwrap();
+        if fail {
+            conn.execute_batch("CREATE TRIGGER deny BEFORE INSERT ON securevm_sweeps BEGIN SELECT RAISE(FAIL,'busy'); END;").unwrap();
+        }
+        let store = Arc::new(SqliteSweepStore::new(conn));
+        let db = store.clone();
+        let scans = AtomicUsize::new(0);
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| {
+                if scans.fetch_add(1, Ordering::SeqCst) < 2 {
+                    Ok(managed_scan())
+                } else {
+                    Ok(HostScan {
+                        skipped: vec![checked_engine().addr],
+                        ..Default::default()
+                    })
+                }
+            }),
+            Box::new(move |_, _, _, _| {
+                assert!(!fail);
+                assert_eq!(db.get_sweep("i")?.unwrap().owed.len(), 1);
+                Ok(())
+            }),
+            Box::new(|_, _| panic!()),
+            store,
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
+        let result = sweeper.sweep_once(&Ctx::background(), "i");
+        if fail {
+            assert!(result.unwrap_err().contains("busy"));
+        } else {
+            let rec = result.unwrap();
+            assert!(!rec.done);
+            assert_eq!(rec.owed.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn b10_sqlite_go_rows_legacy_and_concurrent_writers() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let open = || rusqlite::Connection::open(file.path()).unwrap();
+    let db = open();
+    db.execute_batch(SWEEP_SCHEMA).unwrap();
+    db.execute_batch(r#"INSERT INTO securevm_sweeps(install_id,swept_at,owed,late) VALUES('i',42,'[{"slug":"a","addr":"unix:///s","socket":{"dev":7,"ino":9},"daemon":"d","gen":"g"},"legacy",null,42,{}]','["prev"]'),('bad',0,'{','[]');"#).unwrap();
+    let store = SqliteSweepStore::new(open());
+    assert!(store.get_sweep("bad").is_err());
+    let prev = store.get_sweep("i").unwrap().unwrap();
+    assert_eq!(prev.owed[0].engine.socket.ino, 9);
+    assert_eq!(prev.owed[0].engine.engine_id, "d");
+    assert_eq!(prev.owed[0].generation, "g");
+    assert_eq!(prev.owed[1].slug, "legacy");
+    let mut tasks = vec![];
+    for slug in ["one", "two"] {
+        let writer = SqliteSweepStore::new(open());
+        let mut owed = prev.owed[0].clone();
+        owed.slug = slug.into();
+        tasks.push(std::thread::spawn(move || {
+            writer
+                .record_sweep(SweepRecord {
+                    install_id: "i".into(),
+                    late: vec![slug.into()],
+                    owed: vec![owed],
+                    ..Default::default()
+                })
+                .unwrap()
+        }));
+    }
+    for t in tasks {
+        t.join().unwrap();
+    }
+    store
+        .record_sweep(SweepRecord {
+            install_id: "i".into(),
+            settled: prev.owed,
+            cleared: prev.late,
+            ..Default::default()
+        })
+        .unwrap();
+    let rec = store.get_sweep("i").unwrap().unwrap();
+    assert_eq!(rec.swept_at, 42);
+    assert_eq!(rec.late, ["one", "two"]);
+    assert_eq!(rec.owed.len(), 2);
+    let json: String = db
+        .query_row(
+            "SELECT owed FROM securevm_sweeps WHERE install_id='i'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        json.contains(r#""daemon":"d""#)
+            && json.contains(r#""gen":"g""#)
+            && !json.contains("engine")
+    );
 }

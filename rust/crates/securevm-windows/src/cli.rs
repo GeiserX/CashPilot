@@ -128,9 +128,7 @@ pub fn utc_log_line(now: chrono::DateTime<chrono::Utc>, msg: &str) -> String {
 }
 
 /// vm_guard.go `rotatingLog`: appends to `path`, moves it to `path.1` once
-/// it passes `max`. A line that cannot be written is dropped. Go also keeps
-/// the data folder's file journal (`RotateJournaledLog`, `OpenAppend`);
-/// that journal is part of the guard engine, which this build leaves out.
+/// it passes `max`.
 pub struct RotatingLog {
     pub path: PathBuf,
     pub max: u64,
@@ -148,20 +146,17 @@ impl RotatingLog {
         if let Ok(m) = std::fs::metadata(&self.path)
             && m.len() + b.len() as u64 > self.max
         {
-            let mut old = self.path.clone().into_os_string();
-            old.push(".1");
-            if std::fs::rename(&self.path, old).is_err() {
+            let Some(dir) = self.path.parent() else {
+                return;
+            };
+            let Some(rel) = self.path.file_name().and_then(|n| n.to_str()) else {
+                return;
+            };
+            if crate::artifacts::rotate_journaled_log(dir, rel).is_err() {
                 return;
             }
         }
-        let mut o = std::fs::OpenOptions::new();
-        o.append(true).create(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            o.mode(0o600);
-        }
-        if let Ok(mut f) = o.open(&self.path) {
+        if let Ok(mut f) = crate::artifacts::open_log(&self.path) {
             let _ = f.write_all(b);
         }
     }

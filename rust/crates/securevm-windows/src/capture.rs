@@ -1,0 +1,500 @@
+//! Match proof traffic only after reconciling pktmon's NIC inventory and ETL.
+use crate::artifacts::{artifact_id, check_journaled_file, record_artifact, remove_journaled};
+use crate::host::{Reader, WinHost, script};
+use crate::proof::Evidence;
+use crate::types::{IfClass, Plan, classify};
+use cashpilot_securevm_core::Ctx;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{BufRead, BufReader, Read},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Default)]
+struct Nic {
+    kind: i32,
+    name: String,
+    driver: String,
+    index: i32,
+    ext: i32,
+    twin_of: Option<i32>,
+    secondary: bool,
+}
+fn int(v: &Value) -> i32 {
+    v.as_i64()
+        .and_then(|i| i.try_into().ok())
+        .or_else(|| v.as_str()?.trim().parse().ok())
+        .unwrap_or_default()
+}
+fn inventory(v: &Value, out: &mut BTreeMap<i32, Nic>) {
+    if let Some(items) = v.as_array() {
+        for item in items {
+            inventory(item, out)
+        }
+    }
+    let Some(obj) = v.as_object() else { return };
+    let mut n = Nic::default();
+    let (mut id, mut twin) = (0, 0);
+    for (key, val) in obj {
+        let text = val.as_str().unwrap_or_default();
+        match key.to_ascii_lowercase().as_str() {
+            "id" => id = int(val),
+            "name" => n.name = text.into(),
+            "drivername" => n.driver = text.into(),
+            "secondaryid" => {
+                n.secondary = true;
+                twin = int(val)
+            }
+            "ifindex" => n.index = int(val),
+            "type" | "componenttype" => {
+                n.kind = match text
+                    .to_ascii_lowercase()
+                    .replace([' ', '-', '_'], "")
+                    .as_str()
+                {
+                    "miniport" => 2,
+                    "vmsvmnic" | "vmnic" => 5,
+                    "vmsminiport" | "hostvnic" => 6,
+                    "vmsextminiport" | "extensionminiport" => 7,
+                    "vmsprotocolnic" => 8,
+                    "netvscminiport" | "netvsc" => 9,
+                    _ => int(val),
+                }
+            }
+            "properties" => {
+                for prop in val.as_array().into_iter().flatten() {
+                    match prop["Name"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_ascii_lowercase()
+                        .as_str()
+                    {
+                        "ifindex" => n.index = int(&prop["Value"]),
+                        "ext ifindex" => n.ext = int(&prop["Value"]),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if id > 0 && !n.name.is_empty() && matches!(n.kind, 2 | 5..=9) {
+        if out
+            .get(&id)
+            .is_none_or(|old| old.twin_of.is_some() || (old.secondary && !n.secondary))
+        {
+            out.insert(id, n.clone());
+        }
+        if twin > 0 && twin != id {
+            out.entry(twin).or_insert(Nic {
+                kind: 2,
+                twin_of: Some(id),
+                ..n
+            });
+        }
+    }
+    for child in obj.values() {
+        inventory(child, out)
+    }
+}
+
+pub struct Capture {
+    root: PathBuf,
+    rel: String,
+    etl: PathBuf,
+    id: String,
+    stats: Value,
+    nics: BTreeMap<i32, Nic>,
+    classes: BTreeMap<i32, &'static str>,
+}
+impl Capture {
+    pub fn start(h: &WinHost, ctx: &Ctx, p: &Plan) -> Result<Self, String> {
+        let v: Value = h.call(ctx, script!("buildPrelude", "PktmonList"), json!({}))?;
+        let mut nics = BTreeMap::new();
+        inventory(
+            &serde_json::from_str(v["list"].as_str().ok_or("missing pktmon inventory")?)
+                .map_err(|e| e.to_string())?,
+            &mut nics,
+        );
+        if nics.is_empty() {
+            return Err("no pktmon interfaces".into());
+        }
+        let host = h.read_host_net(ctx, &[])?;
+        let mut classes = BTreeMap::new();
+        for i in &host.interfaces {
+            classes.insert(
+                i.if_index,
+                match classify(i, &p.switch_id) {
+                    IfClass::Ours => "vnic",
+                    IfClass::Physical => "physical",
+                    IfClass::Tunnel => "tunnel",
+                    _ => "",
+                },
+            );
+        }
+        let root = PathBuf::from(&h.dir);
+        let rel = format!("proof/pktmon-{}-{}", p.owner, crate::build::random_hex(16)?);
+        for name in ["proof", &rel] {
+            let path = root.join(name);
+            if name == "proof" && path.is_dir() {
+                check_journaled_file(&root, &path)?;
+            } else {
+                std::fs::create_dir(&path).map_err(|e| e.to_string())?;
+                record_artifact(&root, name)?;
+            }
+        }
+        // Use native separators in ETW and Join-Path comparisons.
+        let etl = root
+            .join(Path::new(&rel).components().collect::<PathBuf>())
+            .join("capture.etl");
+        let started: Value = h.call(
+            ctx,
+            script!("buildPrelude", "nicPacketsPrelude", "PktmonStart"),
+            json!({"etl":etl}),
+        )?;
+        if started["ok"] != true {
+            return Err("pktmon start not confirmed".into());
+        }
+        let id = artifact_id(&etl)?;
+        record_artifact(&root, &format!("{rel}/capture.etl"))?;
+        Ok(Self {
+            root,
+            rel,
+            etl,
+            id,
+            stats: started["stats"].clone(),
+            nics,
+            classes,
+        })
+    }
+    pub fn stop(
+        &self,
+        h: &WinHost,
+        ctx: &Ctx,
+        filters: &[(IpAddr, u16)],
+        e: &mut Evidence,
+    ) -> Result<(), String> {
+        let meta: Value = h.call(
+            ctx,
+            script!(
+                "buildPrelude",
+                "diskIdentityPrelude",
+                "nicPacketsPrelude",
+                "PktmonStop"
+            ),
+            json!({"etl":self.etl,"etlId":self.id}),
+        )?;
+        let name = format!("{}/capture.etl", self.rel);
+        if artifact_id(&self.etl)? != self.id {
+            return Err("capture identity changed".into());
+        }
+        check_journaled_file(&self.root, &self.etl)?;
+        let result = self.export(h, ctx, &meta, filters, e);
+        let _ = remove_journaled(&self.root, &name);
+        let _ = remove_journaled(&self.root, &self.rel);
+        result
+    }
+    fn export(
+        &self,
+        h: &WinHost,
+        ctx: &Ctx,
+        meta: &Value,
+        filters: &[(IpAddr, u16)],
+        e: &mut Evidence,
+    ) -> Result<(), String> {
+        if meta["filtered"] != false {
+            return Err("pktmon filters active or unread".into());
+        }
+        let mut seen = BTreeSet::new();
+        for comp in meta["components"]
+            .as_array()
+            .ok_or("missing trace components")?
+        {
+            let kind = int(&comp["type"]);
+            if !matches!(kind, 2 | 5..=9) {
+                continue;
+            }
+            let id = int(&comp["id"]);
+            let n = self.nics.get(&id).ok_or("unexpected trace NIC")?;
+            if n.kind != kind
+                || n.index != int(&comp["ifIndex"])
+                || !n
+                    .driver
+                    .eq_ignore_ascii_case(comp["driver"].as_str().unwrap_or_default())
+            {
+                return Err("trace NIC changed".into());
+            }
+            seen.insert(id);
+        }
+        if self
+            .nics
+            .iter()
+            .any(|(id, n)| n.twin_of.is_none() && !seen.contains(id))
+        {
+            return Err("trace NIC missing".into());
+        }
+        let dir = self.etl.parent().ok_or("missing trace directory")?;
+        let v: Value = h.call(
+            ctx,
+            script!("buildPrelude", "PktmonExport"),
+            json!({
+                "etl": self.etl,
+                "dir": dir,
+                "components": self.nics.keys().collect::<Vec<_>>()
+            }),
+        )?;
+        let mut exported = BTreeSet::new();
+        let mut saw = BTreeSet::new();
+        let ext = self
+            .nics
+            .values()
+            .find(|n| n.ext > 0 && self.classes.get(&n.index) == Some(&"vnic"))
+            .map(|n| n.ext);
+        for f in v["files"].as_array().ok_or("missing exports")? {
+            let id = int(&f["id"]);
+            let n = self.nics.get(&id).ok_or("unexpected export")?;
+            let file = format!("c{id}.pcapng");
+            let path = dir.join(&file);
+            if f["path"] != json!(path) || !exported.insert(id) {
+                return Err("unexpected export path".into());
+            }
+            let rel = format!("{}/{file}", self.rel);
+            record_artifact(&self.root, &rel)?;
+            check_journaled_file(&self.root, &path)?;
+            let class = if ext.is_some_and(|i| n.index == i || (n.index <= 0 && n.ext == i)) {
+                "switch"
+            } else {
+                self.classes.get(&n.index).copied().unwrap_or("")
+            };
+            let result = scan(&path, |src, dst, proto, port| {
+                if !filters.iter().any(|&(ip, p)| {
+                    ip == dst
+                        && (p == 0 || (p == port && proto == if p == 53 { "UDP" } else { "TCP" }))
+                }) {
+                    return;
+                }
+                match class {
+                    "switch" => {}
+                    "vnic" => e.delivered = true,
+                    _ => {
+                        let left = e.left.get_or_insert_default();
+                        if left.len() < 128 {
+                            left.push(json!({
+                                "component": n.name,
+                                "class": class,
+                                "src": src,
+                                "dst": dst,
+                                "proto": proto,
+                                "port": port,
+                                "dropped": false
+                            }))
+                        }
+                    }
+                }
+            });
+            remove_journaled(&self.root, &rel)?;
+            if result? {
+                saw.insert(n.twin_of.unwrap_or(id));
+            }
+        }
+        let physical_seen = saw
+            .iter()
+            .any(|id| self.classes.get(&self.nics[id].index) == Some(&"physical"));
+        for (id, n) in &self.nics {
+            if n.twin_of.is_some() {
+                continue;
+            }
+            if !exported.contains(id) {
+                return Err("missing NIC export".into());
+            }
+            let class = self.classes.get(&n.index).copied().unwrap_or("");
+            if saw.contains(id) || !matches!(class, "physical" | "vnic") {
+                continue;
+            }
+            let key = n.index.to_string();
+            match (self.stats[&key].as_u64(), meta["stats"][&key].as_u64()) {
+                (Some(a), Some(b)) if a == b => {}
+                (Some(_), Some(_)) => return Err("capture missed active NIC".into()),
+                _ if class == "physical" && physical_seen => {}
+                _ => return Err("capture lacks packet evidence".into()),
+            }
+        }
+        Ok(())
+    }
+}
+
+// Scan bounded blocks, including section-specific byte order and link tables.
+fn scan(path: &Path, mut keep: impl FnMut(IpAddr, IpAddr, &str, u16)) -> Result<bool, String> {
+    #[cfg(windows)]
+    let f = crate::artifacts::win::open(path, windows_sys::Win32::Foundation::GENERIC_READ)
+        .and_then(|f| {
+            crate::artifacts::win::trusted(&f, false)?;
+            Ok(f)
+        });
+    #[cfg(not(windows))]
+    let f = std::fs::File::open(path);
+    let mut input = BufReader::new(f.map_err(|e| e.to_string())?);
+    let mut links = Vec::new();
+    let mut saw = false;
+    let mut little = true;
+    for count in 0..1 << 26 {
+        if input.fill_buf().map_err(|e| e.to_string())?.is_empty() {
+            return if links.is_empty() {
+                Err("missing capture interface".into())
+            } else {
+                Ok(saw)
+            };
+        }
+        let mut hdr = [0u8; 12];
+        input.read_exact(&mut hdr).map_err(|e| e.to_string())?;
+        let section = hdr[..4] == [10, 13, 13, 10];
+        if section {
+            little = match hdr[8..12] {
+                [77, 60, 43, 26] => true,
+                [26, 43, 60, 77] => false,
+                _ => return Err("invalid byte order".into()),
+            };
+            links.clear();
+        } else if count == 0 {
+            return Err("missing section".into());
+        }
+        let u32_at = |b: &[u8]| {
+            let a = b[..4].try_into().unwrap();
+            (if little {
+                u32::from_le_bytes(a)
+            } else {
+                u32::from_be_bytes(a)
+            }) as usize
+        };
+        let len = u32_at(&hdr[4..]);
+        if !(12..=1 << 20).contains(&len) || len % 4 != 0 || (section && len < 28) {
+            return Err("invalid capture length".into());
+        }
+        let mut block = vec![0; len - 8];
+        block[..4].copy_from_slice(&hdr[8..]);
+        input
+            .read_exact(&mut block[4..])
+            .map_err(|e| e.to_string())?;
+        if u32_at(&block[len - 12..]) != len {
+            return Err("truncated capture".into());
+        }
+        let b = &block[..len - 12];
+        let (link, data) = match u32_at(&hdr) {
+            1 if b.len() >= 8 => {
+                let tag = [b[0], b[1]];
+                let link = if little {
+                    u16::from_le_bytes(tag)
+                } else {
+                    u16::from_be_bytes(tag)
+                };
+                if !matches!(link, 1 | 101) || b[2..4] != [0, 0] {
+                    return Err("unsupported capture interface".into());
+                }
+                links.push(link);
+                continue;
+            }
+            6 if b.len() >= 20 => (
+                *links.get(u32_at(b)).ok_or("unknown interface")?,
+                b[20..].get(..u32_at(&b[12..])).ok_or("truncated packet")?,
+            ),
+            3 if b.len() >= 4 => (
+                *links.first().ok_or("unknown interface")?,
+                &b[4..4 + u32_at(b).min(b.len() - 4)],
+            ),
+            1 | 3 | 6 => return Err("broken capture block".into()),
+            _ => continue,
+        };
+        saw |= !data.is_empty();
+        if let Some((src, dst, proto, port)) = frame(link, data) {
+            keep(src, dst, proto, port)
+        }
+    }
+    Err("capture block limit".into())
+}
+fn frame(link: u16, mut b: &[u8]) -> Option<(IpAddr, IpAddr, &'static str, u16)> {
+    if link == 1 {
+        b = b.get(12..)?;
+        while matches!(b.get(..2)?, [0x81, 0] | [0x88, 0xa8]) {
+            b = b.get(4..)?;
+        }
+        if !matches!(b.get(..2)?, [8, 0] | [0x86, 0xdd]) {
+            return None;
+        }
+        b = &b[2..];
+    }
+    let (src, dst, proto, offset) = match b.first()? >> 4 {
+        4 if b.len() >= 20 && b[0] & 15 >= 5 => {
+            let addr = |i| IpAddr::V4(Ipv4Addr::from(<[u8; 4]>::try_from(&b[i..i + 4]).unwrap()));
+            (addr(12), addr(16), b[9], usize::from(b[0] & 15) * 4)
+        }
+        6 if b.len() >= 40 => {
+            let addr = |i| IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(&b[i..i + 16]).unwrap()));
+            (addr(8), addr(24), b[6], 40)
+        }
+        _ => return None,
+    };
+    let proto = match proto {
+        6 => "TCP",
+        17 => "UDP",
+        _ => "",
+    };
+    let port = b
+        .get(offset + 2..offset + 4)
+        .map(|s| u16::from_be_bytes([s[0], s[1]]))
+        .unwrap_or_default();
+    Some((src, dst, proto, port))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn b1_capture_reads_raw_dns_and_rejects_truncated_blocks() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let mut bytes = Vec::new();
+        for word in [
+            0x0a0d0d0au32,
+            28,
+            0x1a2b3c4d,
+            1,
+            u32::MAX,
+            u32::MAX,
+            28,
+            1,
+            20,
+            101,
+            65535,
+            20,
+            6,
+            60,
+            0,
+            0,
+            0,
+            28,
+            28,
+        ] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.extend_from_slice(&[
+            0x45, 0, 0, 28, 0, 0, 0, 0, 64, 17, 0, 0, 10, 0, 0, 2, 192, 0, 2, 1, 4, 0, 0, 53, 0, 8,
+            0, 0,
+        ]);
+        bytes.extend_from_slice(&60u32.to_le_bytes());
+        std::fs::write(file.path(), &bytes).unwrap();
+        let mut observed = vec![];
+        assert!(
+            scan(file.path(), |_, dst, proto, port| observed.push((
+                dst.to_string(),
+                proto.to_owned(),
+                port
+            )))
+            .unwrap()
+        );
+        assert_eq!(observed, [("192.0.2.1".into(), "UDP".into(), 53)]);
+        bytes.pop();
+        std::fs::write(file.path(), bytes).unwrap();
+        assert!(scan(file.path(), |_, _, _, _| {}).is_err());
+    }
+}

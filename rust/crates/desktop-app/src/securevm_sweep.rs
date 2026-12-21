@@ -30,16 +30,40 @@ pub const PHASE_READY: &str = "ready";
 pub const PHASE_REMOVING: &str = "removing";
 pub const PHASE_REMOVED: &str = "removed";
 
-/// `allow.EngineRef`: identity of the Docker engine where a host copy was seen.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct SocketId {
+    pub dev: u64,
+    pub ino: u64,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EngineRef {
-    #[serde(default)]
     pub addr: String,
-    #[serde(default)]
-    pub socket_file: String,
-    #[serde(default)]
+    #[serde(skip_serializing_if = "SocketId::empty")]
+    pub socket: SocketId,
+    #[serde(
+        rename = "daemon",
+        alias = "engineId",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub engine_id: String,
+}
+impl SocketId {
+    fn empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+impl EngineRef {
+    fn same(&self, other: &Self) -> bool {
+        !self.addr.is_empty()
+            && self.addr == other.addr
+            && if !self.engine_id.is_empty() || !other.engine_id.is_empty() {
+                self.engine_id == other.engine_id
+            } else {
+                !self.socket.empty() && self.socket == other.socket
+            }
+    }
 }
 
 /// `allow.HostCopy`: one container running on the host that matches an allowlisted earner.
@@ -60,15 +84,48 @@ pub struct HostScan {
     pub skipped: Vec<String>,
 }
 
-/// `store.SweepOwed`: a managed host copy removal still owed across retries.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Go writes a flat record. Read old slug-only rows and the earlier nested form too.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(from = "OwedWire")]
 pub struct SweepOwed {
     pub slug: String,
-    #[serde(default)]
+    #[serde(flatten)]
     pub engine: EngineRef,
-    #[serde(default)]
+    #[serde(rename = "gen", skip_serializing_if = "String::is_empty")]
     pub generation: String,
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OwedWire {
+    Legacy(String),
+    Record {
+        slug: String,
+        engine: Option<EngineRef>,
+        #[serde(default, alias = "generation")]
+        r#gen: String,
+        #[serde(flatten)]
+        flat: EngineRef,
+    },
+}
+impl From<OwedWire> for SweepOwed {
+    fn from(value: OwedWire) -> Self {
+        match value {
+            OwedWire::Legacy(slug) => Self {
+                slug,
+                ..Self::default()
+            },
+            OwedWire::Record {
+                slug,
+                engine,
+                r#gen,
+                flat,
+            } => Self {
+                slug,
+                engine: engine.unwrap_or(flat),
+                generation: r#gen,
+            },
+        }
+    }
 }
 
 /// Deployment snapshot used to match a listed host copy against the exact
@@ -92,6 +149,47 @@ pub struct SweepRecord {
     pub done: bool,
     pub owed: Vec<SweepOwed>,
     pub late: Vec<String>,
+    #[serde(skip)]
+    pub settled: Vec<SweepOwed>,
+    #[serde(skip)]
+    pub cleared: Vec<String>,
+}
+
+fn unique<T: Ord>(v: &mut Vec<T>) {
+    v.sort();
+    v.dedup();
+}
+
+impl SweepRecord {
+    // Only explicit settlements may erase another writer's pending work.
+    fn merge(&mut self, prev: Option<Self>) {
+        if let Some(old) = prev {
+            if old.swept_at != 0 {
+                self.swept_at = old.swept_at;
+            }
+            self.done |= old.done;
+            self.owed.extend(old.owed);
+            self.late.extend(old.late);
+            self.removed.extend(old.removed);
+            self.others.extend(old.others);
+            self.skipped.extend(old.skipped);
+        }
+        self.owed
+            .retain(|o| !o.slug.is_empty() && !self.settled.contains(o));
+        self.late
+            .retain(|s| !s.is_empty() && !self.cleared.contains(s));
+        self.settled.clear();
+        self.cleared.clear();
+        unique(&mut self.owed);
+        for names in [
+            &mut self.late,
+            &mut self.removed,
+            &mut self.others,
+            &mut self.skipped,
+        ] {
+            unique(names);
+        }
+    }
 }
 
 /// `allow.GateState`: what root's `install.json` says about the Secure VM gate.
@@ -189,18 +287,7 @@ impl SweepStore for InMemorySweepStore {
             return Err("simulated record write failure".into());
         }
         let mut m = self.sweeps.lock().map_err(|_| "lock poisoned".to_owned())?;
-        if let Some(prev) = m.get(&rec.install_id) {
-            for s in &prev.removed {
-                if !rec.removed.contains(s) {
-                    rec.removed.push(s.clone());
-                }
-            }
-            for s in &prev.others {
-                if !rec.others.contains(s) {
-                    rec.others.push(s.clone());
-                }
-            }
-        }
+        rec.merge(m.remove(&rec.install_id));
         m.insert(rec.install_id.clone(), rec);
         Ok(())
     }
@@ -251,25 +338,20 @@ impl SqliteSweepStore {
 
 impl SweepStore for SqliteSweepStore {
     fn record_sweep(&self, mut rec: SweepRecord) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|_| "lock poisoned".to_owned())?;
-        if let Ok(Some(prev)) = Self::get_sweep_conn(&conn, &rec.install_id) {
-            for s in prev.removed {
-                if !rec.removed.contains(&s) {
-                    rec.removed.push(s);
-                }
-            }
-            for s in prev.others {
-                if !rec.others.contains(&s) {
-                    rec.others.push(s);
-                }
-            }
+        let mut conn = self.conn.lock().map_err(|_| "lock poisoned".to_owned())?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        if rec.swept_at == 0 {
+            rec.swept_at = SystemClock.now().timestamp();
         }
+        rec.merge(Self::get_sweep_conn(&tx, &rec.install_id)?);
         let removed_json = serde_json::to_string(&rec.removed).map_err(|e| e.to_string())?;
         let others_json = serde_json::to_string(&rec.others).map_err(|e| e.to_string())?;
         let skipped_json = serde_json::to_string(&rec.skipped).map_err(|e| e.to_string())?;
         let owed_json = serde_json::to_string(&rec.owed).map_err(|e| e.to_string())?;
         let late_json = serde_json::to_string(&rec.late).map_err(|e| e.to_string())?;
-        conn.execute(
+        tx.execute(
             "INSERT INTO securevm_sweeps (install_id, swept_at, removed, others, skipped, done, owed, late) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
              ON CONFLICT(install_id) DO UPDATE SET \
@@ -292,28 +374,15 @@ impl SweepStore for SqliteSweepStore {
             ],
         )
         .map_err(|e| format!("sqlite record_sweep: {e}"))?;
-        Ok(())
+        tx.commit().map_err(|e| e.to_string())
     }
 
     fn owe_sweep(&self, install_id: &str, owed: &[SweepOwed]) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|_| "lock poisoned".to_owned())?;
-        let mut rec = Self::get_sweep_conn(&conn, install_id)?.unwrap_or_else(|| SweepRecord {
-            install_id: install_id.to_owned(),
-            ..SweepRecord::default()
-        });
-        for o in owed {
-            if !rec.owed.contains(o) {
-                rec.owed.push(o.clone());
-            }
-        }
-        let owed_json = serde_json::to_string(&rec.owed).map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO securevm_sweeps (install_id, swept_at, owed) VALUES (?1, ?2, ?3) \
-             ON CONFLICT(install_id) DO UPDATE SET owed = excluded.owed",
-            params![install_id, rec.swept_at, owed_json],
-        )
-        .map_err(|e| format!("sqlite owe_sweep: {e}"))?;
-        Ok(())
+        self.record_sweep(SweepRecord {
+            install_id: install_id.into(),
+            owed: owed.to_vec(),
+            ..Default::default()
+        })
     }
 
     fn get_sweep(&self, install_id: &str) -> Result<Option<SweepRecord>, String> {
@@ -339,6 +408,14 @@ impl SweepStore for SqliteSweepStore {
     }
 }
 
+fn decode_list<T: serde::de::DeserializeOwned>(s: &str) -> rusqlite::Result<Vec<T>> {
+    serde_json::from_str::<Option<Vec<Option<T>>>>(s)
+        .map(|items| items.unwrap_or_default().into_iter().flatten().collect())
+        .map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+        })
+}
+
 impl SqliteSweepStore {
     fn get_sweep_conn(conn: &Connection, install_id: &str) -> Result<Option<SweepRecord>, String> {
         conn.query_row(
@@ -355,12 +432,19 @@ impl SqliteSweepStore {
                 Ok(SweepRecord {
                     install_id: row.get(0)?,
                     swept_at: row.get(1)?,
-                    removed: serde_json::from_str(&removed_s).unwrap_or_default(),
-                    others: serde_json::from_str(&others_s).unwrap_or_default(),
-                    skipped: serde_json::from_str(&skipped_s).unwrap_or_default(),
+                    removed: decode_list(&removed_s)?,
+                    others: decode_list(&others_s)?,
+                    skipped: decode_list(&skipped_s)?,
                     done: done_i != 0,
-                    owed: serde_json::from_str(&owed_s).unwrap_or_default(),
-                    late: serde_json::from_str(&late_s).unwrap_or_default(),
+                    // Earlier releases included nulls and unrelated values among
+                    // the slug strings. Reject malformed JSON at the list boundary.
+                    owed: decode_list::<serde_json::Value>(&owed_s)?
+                        .into_iter()
+                        .filter_map(|v| serde_json::from_value::<SweepOwed>(v).ok())
+                        .filter(|o| !o.slug.is_empty())
+                        .collect(),
+                    late: decode_list(&late_s)?,
+                    ..Default::default()
                 })
             },
         )
@@ -369,11 +453,16 @@ impl SqliteSweepStore {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-struct SweepPending {
-    removed: Vec<String>,
-    owed: Vec<SweepOwed>,
-    late: Vec<String>,
+struct Held {
+    slugs: BTreeSet<String>,
+    release: Option<Box<dyn FnOnce() + Send>>,
+}
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(release) = self.release.take() {
+            release();
+        }
+    }
 }
 
 /// Callback seams for `HostCopySweeper` (`securevm_sweep.go:90`).
@@ -401,7 +490,17 @@ pub struct HostCopySweeper {
     gate: GateFn,
     install: InstallFn,
     running: Mutex<BTreeSet<String>>,
-    pending: Mutex<BTreeMap<String, SweepPending>>,
+    pending: Mutex<BTreeMap<String, SweepRecord>>,
+}
+
+impl HostScan {
+    fn checked(&self, expected: &EngineRef) -> bool {
+        self.engines_checked.iter().any(|r| r.same(expected))
+            && !self
+                .engines_checked
+                .iter()
+                .any(|r| r.addr == expected.addr && !r.same(expected))
+    }
 }
 
 impl HostCopySweeper {
@@ -452,18 +551,34 @@ impl HostCopySweeper {
         }
     }
 
-    fn check_engine_pinned(&self, expected: &EngineRef) -> Result<(), String> {
-        if expected.addr.is_empty() {
-            return Ok(());
+    fn lock_slugs(&self, ctx: &Ctx, rec: &SweepRecord) -> Result<Held, String> {
+        let mut slugs: BTreeSet<_> = rec
+            .owed
+            .iter()
+            .map(|o| o.slug.clone())
+            .chain(rec.late.iter().cloned())
+            .collect();
+        for copy in (self.list)(ctx)?.copies {
+            if copy.managed && !copy.slug.is_empty() {
+                slugs.insert(copy.slug);
+            }
         }
-        let Some(ref resolved) = self.resolved else {
-            return Ok(());
-        };
-        let cur = resolved()?;
-        if self.canon_addr(&cur) != self.canon_addr(&expected.addr) {
-            return Err(ERR_SWEEP_ENGINE_MOVED.into());
-        }
-        Ok(())
+        let hold = self
+            .hold
+            .as_ref()
+            .ok_or("service lock provider unavailable")?;
+        let release = hold(ctx, &slugs.iter().cloned().collect::<Vec<_>>())?;
+        Ok(Held {
+            slugs,
+            release: Some(release),
+        })
+    }
+
+    fn pinned(&self, expected: &EngineRef, scan: &HostScan) -> bool {
+        scan.checked(expected)
+            && self.resolved.as_ref().is_none_or(|resolve| {
+                resolve().is_ok_and(|cur| self.canon_addr(&cur) == expected.addr)
+            })
     }
 
     /// Return human-readable lines recorded for `install_id` (`Status.changes`),
@@ -510,268 +625,170 @@ impl HostCopySweeper {
     }
 
     fn sweep_inner(&self, ctx: &Ctx, install_id: &str) -> Result<SweepRecord, String> {
-        let prev = self.store.get_sweep(install_id)?;
-        let pending_mem = self
+        let mut rec = self
+            .store
+            .get_sweep(install_id)?
+            .unwrap_or_else(|| SweepRecord {
+                install_id: install_id.into(),
+                swept_at: self.clock.now().timestamp(),
+                ..Default::default()
+            });
+        let pending = self
             .pending
             .lock()
-            .ok()
-            .and_then(|m| m.get(install_id).cloned())
-            .unwrap_or_default();
-
-        // Only short-circuit when done AND no owed, late, or pending-memory items exist!
-        if let Some(ref rec) = prev
-            && rec.done
-            && rec.owed.is_empty()
-            && rec.late.is_empty()
-            && pending_mem.owed.is_empty()
-            && pending_mem.late.is_empty()
-            && pending_mem.removed.is_empty()
-        {
-            return Ok(rec.clone());
+            .map_err(|_| "lock poisoned")?
+            .get(install_id)
+            .cloned();
+        if pending.is_none() && rec.done && rec.owed.is_empty() && rec.late.is_empty() {
+            return Ok(rec);
         }
-
-        if (self.gate)(install_id) != SweepGate::Closed {
-            return Err(ERR_SWEEP_INSTALL_GONE.into());
-        }
-
-        // Seed from persisted record + pending memory so nothing is ever forgotten.
-        let mut removed = prev.as_ref().map(|r| r.removed.clone()).unwrap_or_default();
-        let mut others = prev.as_ref().map(|r| r.others.clone()).unwrap_or_default();
-        let mut skipped = prev.as_ref().map(|r| r.skipped.clone()).unwrap_or_default();
-        let mut owed = prev.as_ref().map(|r| r.owed.clone()).unwrap_or_default();
-        let mut late = prev.as_ref().map(|r| r.late.clone()).unwrap_or_default();
-
-        for r in pending_mem.removed {
-            if !removed.contains(&r) {
-                removed.push(r);
-            }
-        }
-        for o in pending_mem.owed {
-            if !owed.contains(&o) {
-                owed.push(o);
-            }
-        }
-        for l in pending_mem.late {
-            if !late.contains(&l) {
-                late.push(l);
-            }
-        }
-
-        // Take locks for all known slugs before listing.
-        let mut held_slugs: Vec<String> = owed.iter().map(|o| o.slug.clone()).collect();
-        for l in &late {
-            if !held_slugs.contains(l) {
-                held_slugs.push(l.clone());
-            }
-        }
-        held_slugs.sort();
-        held_slugs.dedup();
-        let _release = if let Some(ref hold) = self.hold {
-            Some(hold(ctx, &held_slugs)?)
-        } else {
-            None
-        };
-
-        let scan1 = (self.list)(ctx)?;
-        for s in &scan1.skipped {
-            if !skipped.contains(s) {
-                skipped.push(s.clone());
-            }
-        }
-
-        let mut failed = false;
-        let mut new_owed: Vec<SweepOwed> = Vec::new();
-        let mut next_late: Vec<String> = Vec::new();
-
-        for copy in &scan1.copies {
-            if !copy.managed {
-                if !others.contains(&copy.slug) {
-                    others.push(copy.slug.clone());
-                }
-                continue;
-            }
-            // If we are holding locks and this slug was not locked, defer as `late`.
-            if self.hold.is_some() && !held_slugs.is_empty() && !held_slugs.contains(&copy.slug) {
-                if !next_late.contains(&copy.slug) {
-                    next_late.push(copy.slug.clone());
-                }
-                continue;
-            }
-
-            // Look up deployment and MATCH container_id so a replacement deployment
-            // under the same slug is NEVER targeted!
-            let dep = self.store.get_deployment(&copy.slug)?;
-            // Re-check gate AFTER deployment lookup!
-            if (self.gate)(install_id) != SweepGate::Closed {
-                self.persist_or_stash(
-                    install_id,
-                    SweepRecord {
-                        install_id: install_id.to_owned(),
-                        swept_at: self.clock.now().timestamp(),
-                        removed,
-                        others,
-                        skipped,
-                        done: false,
-                        owed,
-                        late: next_late,
-                    },
-                );
-                return Err(ERR_SWEEP_INSTALL_GONE.into());
-            }
-
-            let matched_gen = dep.and_then(|d| {
-                if !d.generation.is_empty()
-                    && (d.container_id.is_empty() || d.container_id == copy.container_id)
-                {
-                    Some(d.generation)
-                } else {
-                    None
-                }
-            });
-
-            if let Some(generation) = matched_gen {
-                let entry = SweepOwed {
-                    slug: copy.slug.clone(),
-                    engine: copy.engine.clone(),
-                    generation,
-                };
-                if !owed.contains(&entry) {
-                    owed.push(entry.clone());
-                }
-                new_owed.push(entry);
-            } else {
-                // Container ID did not match current deployment (replaced) or no deployment row:
-                // remove only the specific listed container ID, never the replacement deployment!
-                if (self.remove_id)(ctx, copy).is_err() {
-                    failed = true;
-                    if !skipped.contains(&copy.slug) {
-                        skipped.push(copy.slug.clone());
-                    }
-                } else if !removed.contains(&copy.slug) {
-                    removed.push(copy.slug.clone());
-                }
-            }
-        }
-
-        // Persist owed entries via `owe_sweep` BEFORE invoking `remove_slug`!
-        if !new_owed.is_empty() {
-            let _ = self.store.owe_sweep(install_id, &owed);
-        }
-
-        // Process all owed entries (checking gate + engine pin before each removal).
-        let mut attempted_owed: Vec<SweepOwed> = Vec::new();
-        for entry in &owed {
-            if (self.gate)(install_id) != SweepGate::Closed {
-                self.persist_or_stash(
-                    install_id,
-                    SweepRecord {
-                        install_id: install_id.to_owned(),
-                        swept_at: self.clock.now().timestamp(),
-                        removed,
-                        others,
-                        skipped,
-                        done: false,
-                        owed: owed.clone(),
-                        late: next_late,
-                    },
-                );
-                return Err(ERR_SWEEP_INSTALL_GONE.into());
-            }
-            if self.check_engine_pinned(&entry.engine).is_err() {
-                failed = true;
-                continue;
-            }
-            match (self.remove_slug)(ctx, &entry.slug, &entry.engine, &entry.generation) {
-                Ok(()) => {
-                    if !removed.contains(&entry.slug) {
-                        removed.push(entry.slug.clone());
-                    }
-                    attempted_owed.push(entry.clone());
-                }
-                Err(_) => {
-                    failed = true;
-                }
-            }
-        }
-
-        // Second scan to settle owed entries: an entry settles ONLY when the second
-        // scan succeeded and found no managed copy of its slug on its engine!
-        let mut remaining_owed = owed;
-        if !attempted_owed.is_empty() {
-            match (self.list)(ctx) {
-                Ok(scan2) => {
-                    remaining_owed.retain(|o| {
-                        if !attempted_owed.contains(o) {
-                            return true;
-                        }
-                        scan2.copies.iter().any(|c| {
-                            c.managed
-                                && c.slug == o.slug
-                                && (o.engine.addr.is_empty()
-                                    || self.canon_addr(&c.engine.addr)
-                                        == self.canon_addr(&o.engine.addr))
-                        })
-                    });
-                }
-                Err(_) => {
-                    failed = true;
-                }
-            }
-        }
-
-        // Merge any remaining late items.
-        for l in late {
-            if !next_late.contains(&l) && !removed.contains(&l) {
-                next_late.push(l);
-            }
-        }
-
-        let rec = SweepRecord {
-            install_id: install_id.to_owned(),
-            swept_at: self.clock.now().timestamp(),
-            removed,
-            others,
-            skipped,
-            done: !failed && remaining_owed.is_empty() && next_late.is_empty(),
-            owed: remaining_owed,
-            late: next_late,
-        };
-
+        rec.merge(pending);
+        self.gate_check(install_id)?;
+        let held = self.lock_slugs(ctx, &rec)?;
+        rec.done = false;
+        let result = self.cleanup(ctx, &held, &mut rec);
+        rec.done = result.is_ok() && rec.late.is_empty() && rec.owed.is_empty();
         if let Err(e) = self.store.record_sweep(rec.clone()) {
-            self.stash_pending(install_id, &rec);
+            self.pending
+                .lock()
+                .map_err(|_| "lock poisoned")?
+                .insert(install_id.into(), rec);
             return Err(e);
         }
-        if let Ok(mut p) = self.pending.lock() {
-            p.remove(install_id);
-        }
-        Ok(rec)
+        self.pending
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .remove(install_id);
+        result?;
+        self.store
+            .get_sweep(install_id)?
+            .ok_or_else(|| "sweep record disappeared".into())
     }
 
-    fn persist_or_stash(&self, install_id: &str, rec: SweepRecord) {
-        if self.store.record_sweep(rec.clone()).is_err() {
-            self.stash_pending(install_id, &rec);
+    fn gate_check(&self, id: &str) -> Result<(), String> {
+        if !id.is_empty() && (self.gate)(id) != SweepGate::Closed {
+            return Err(ERR_SWEEP_INSTALL_GONE.into());
         }
+        Ok(())
     }
 
-    fn stash_pending(&self, install_id: &str, rec: &SweepRecord) {
-        if let Ok(mut map) = self.pending.lock() {
-            let p = map.entry(install_id.to_owned()).or_default();
-            for r in &rec.removed {
-                if !p.removed.contains(r) {
-                    p.removed.push(r.clone());
-                }
+    // Both entry points relist under the same service locks and reconcile a final scan.
+    fn cleanup(&self, ctx: &Ctx, held: &Held, rec: &mut SweepRecord) -> Result<(), String> {
+        let scan = (self.list)(ctx)?;
+        self.gate_check(&rec.install_id)?;
+        let mut by_id = Vec::new();
+        for copy in scan.copies.iter().filter(|c| c.managed) {
+            if !held.slugs.contains(&copy.slug) {
+                rec.late.push(copy.slug.clone());
+                continue;
             }
-            for o in &rec.owed {
-                if !p.owed.contains(o) {
-                    p.owed.push(o.clone());
-                }
-            }
-            for l in &rec.late {
-                if !p.late.contains(l) {
-                    p.late.push(l.clone());
-                }
+            let dep = self.store.get_deployment(&copy.slug)?;
+            self.gate_check(&rec.install_id)?;
+            if let Some(d) = dep.filter(|d| {
+                !d.container_id.is_empty()
+                    && d.container_id == copy.container_id
+                    && !d.generation.is_empty()
+            }) {
+                rec.owed.push(SweepOwed {
+                    slug: copy.slug.clone(),
+                    engine: copy.engine.clone(),
+                    generation: d.generation,
+                });
+            } else {
+                by_id.push(copy);
             }
         }
+        unique(&mut rec.owed);
+        // If this fails even the ID-only removals must wait.
+        if !rec.install_id.is_empty() && !rec.owed.is_empty() {
+            self.store.owe_sweep(&rec.install_id, &rec.owed)?;
+        }
+        let mut attempted = Vec::new();
+        let mut failed = BTreeSet::new();
+        for o in &rec.owed {
+            let dep = self.store.get_deployment(&o.slug)?;
+            self.gate_check(&rec.install_id)?;
+            if !held.slugs.contains(&o.slug) {
+                continue;
+            }
+            if o.generation.is_empty()
+                || dep
+                    .as_ref()
+                    .is_none_or(|d| d.generation != o.generation || d.container_id.is_empty())
+            {
+                // A legacy slug or superseded generation authorizes no row deletion.
+                attempted.push(o.clone());
+                continue;
+            }
+            if !self.pinned(&o.engine, &scan) {
+                continue;
+            }
+            self.gate_check(&rec.install_id)?;
+            if (self.remove_slug)(ctx, &o.slug, &o.engine, &o.generation).is_ok() {
+                attempted.push(o.clone());
+                rec.removed.push(o.slug.clone());
+            }
+        }
+        for c in &by_id {
+            self.gate_check(&rec.install_id)?;
+            // A failed final scan must leave a retry even after an ID-only removal.
+            rec.late.push(c.slug.clone());
+            if c.container_id.is_empty()
+                || !scan.checked(&c.engine)
+                || (self.remove_id)(ctx, c).is_err()
+            {
+                failed.insert(c.slug.clone());
+            } else {
+                rec.removed.push(c.slug.clone());
+            }
+        }
+        let after = (self.list)(ctx)?;
+        self.gate_check(&rec.install_id)?;
+        for c in by_id {
+            if !after.checked(&c.engine) {
+                failed.insert(c.slug.clone());
+            }
+        }
+        rec.skipped.extend(after.skipped.iter().cloned());
+        for c in &after.copies {
+            if c.managed {
+                rec.late.push(c.slug.clone());
+            } else {
+                rec.others.push(c.slug.clone());
+            }
+        }
+        for o in attempted {
+            let checked = if o.engine.addr.is_empty() {
+                after.skipped.is_empty() && !after.engines_checked.is_empty()
+            } else {
+                after.checked(&o.engine)
+            };
+            if checked
+                && !after.copies.iter().any(|c| {
+                    c.managed
+                        && c.slug == o.slug
+                        && (o.engine.addr.is_empty() || c.engine.same(&o.engine))
+                })
+            {
+                rec.settled.push(o);
+            }
+        }
+        rec.owed.retain(|o| !rec.settled.contains(o));
+        if after.skipped.is_empty() && !after.engines_checked.is_empty() {
+            rec.late.retain(|s| {
+                if held.slugs.contains(s)
+                    && !failed.contains(s)
+                    && !after.copies.iter().any(|c| c.managed && c.slug == *s)
+                {
+                    rec.cleared.push(s.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        unique(&mut rec.removed);
+        Ok(())
     }
 
     /// Run the watch loop until `wait()` returns false (`securevm_sweep.go:178`).
@@ -790,32 +807,44 @@ impl HostCopySweeper {
     /// R12: Remove Desktop-managed host copies immediately (before Linux first install).
     /// Matches container_id before calling `remove_slug`, keeps settings, leaves unmanaged copies.
     pub fn remove_host_copies_now(&self, ctx: &Ctx) -> Result<Vec<String>, String> {
-        let scan = (self.list)(ctx)?;
-        let mut removed = Vec::new();
-        for copy in &scan.copies {
-            if !copy.managed {
-                continue;
-            }
-            let dep = self.store.get_deployment(&copy.slug)?;
-            let matched_gen = dep.and_then(|d| {
-                if !d.generation.is_empty()
-                    && (d.container_id.is_empty() || d.container_id == copy.container_id)
-                {
-                    Some(d.generation)
-                } else {
-                    None
-                }
-            });
-            if let Some(generation) = matched_gen {
-                self.check_engine_pinned(&copy.engine)?;
-                (self.remove_slug)(ctx, &copy.slug, &copy.engine, &generation)?;
-            } else {
-                (self.remove_id)(ctx, copy)?;
-            }
-            if !removed.contains(&copy.slug) {
-                removed.push(copy.slug.clone());
-            }
+        let mut rec = SweepRecord::default();
+        let held = self.lock_slugs(ctx, &rec)?;
+        self.cleanup(ctx, &held, &mut rec)?;
+        if !rec.owed.is_empty() {
+            return Err(ERR_SWEEP_ENGINE_MOVED.into());
         }
-        Ok(removed)
+        if !rec.late.is_empty() {
+            return Err(ERR_SWEEP_COPY_LATE.into());
+        }
+        Ok(rec.removed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b10_socket_and_daemon_pins_follow_the_checked_engine() {
+        let mut original = EngineRef {
+            addr: "unix:///docker.sock".into(),
+            socket: SocketId { dev: 1, ino: 7 },
+            ..Default::default()
+        };
+        let mut current = original.clone();
+        assert!(original.same(&current));
+        current.socket.ino += 1;
+        assert!(!original.same(&current));
+        original.engine_id = "daemon".into();
+        assert!(!original.same(&current));
+        current.engine_id = original.engine_id.clone();
+        assert!(original.same(&current));
+        current.engine_id = "replaced".into();
+        assert!(!original.same(&current));
+        let scan = HostScan {
+            engines_checked: vec![original.clone(), current],
+            ..Default::default()
+        };
+        assert!(!scan.checked(&original));
     }
 }

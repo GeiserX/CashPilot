@@ -6,7 +6,7 @@ use cashpilot_securevm_core::types::{FENCE_UNKNOWN, NET_UNKNOWN};
 use cashpilot_securevm_core::{Ctx, FakeClock, GoTime, InstanceId};
 use cashpilot_securevm_windows::artifacts::{
     check_created_directory, check_journaled_file, lock_mutation, provision_directory,
-    record_artifact, verify_no_links,
+    record_artifact,
 };
 use cashpilot_securevm_windows::build::{
     BuildDeps, RemoveDeps, SETUP_PARAMS_VERSION, SetupParams, build_vm, parse_setup_params,
@@ -19,8 +19,9 @@ use cashpilot_securevm_windows::diff::{Inputs, Mode, decide, diff, enhanced_sess
 use cashpilot_securevm_windows::engine::{HostVerdict, WinVmEngine};
 use cashpilot_securevm_windows::guard::{GuardEngine, read_proof_lock, write_proof_lock};
 use cashpilot_securevm_windows::host::{
-    Builder, Guarder, Inventory, KnownIds, OwnedObject, ProofCleanup, Reader, SwitchCreated,
-    VmCreated, WimImage, adopt, block_firewall_id, default_echo, owned_by, pick_image,
+    Builder, Guarder, GuestScript, Inventory, KnownIds, OwnedObject, ProofCleanup, Reader,
+    SwitchCreated, VmCreated, WimImage, adopt, block_firewall_id, default_echo, owned_by,
+    pick_image,
 };
 use cashpilot_securevm_windows::inspect::{
     REMOVE_LOG_FILE, SETUP_LOG_FILE, VM_INSPECT_TIMEOUT, VM_SETUP_TIMEOUT, VmInspectReport,
@@ -191,6 +192,12 @@ struct FakeHvState {
     usage: Result<Usage, String>,
     inventory: Result<Inventory, String>,
     proof_steps: Vec<StepResult>,
+    events: Vec<&'static str>,
+    runner_error: bool,
+    capture: bool,
+    disk_left: Vec<String>,
+    removed_rows: Vec<PortAcl>,
+    add_calls: usize,
     fail_connect: Option<String>,
     fail_disconnect: Option<String>,
     fail_add_acls: Option<String>,
@@ -247,6 +254,9 @@ impl FakeHv {
                 ports: Vec::new(),
             }),
             host_build: p.host_build.clone(),
+            installed_ram: 16 << 30,
+            free_ram: 9 << 30,
+            gcs: Some(vec![]),
             ..Inventory::default()
         };
         Self(Mutex::new(FakeHvState {
@@ -273,6 +283,12 @@ impl FakeHv {
             }),
             inventory: Ok(inv),
             proof_steps: all_mandatory_green_steps(),
+            events: vec![],
+            runner_error: false,
+            capture: false,
+            disk_left: vec![],
+            removed_rows: vec![],
+            add_calls: 0,
             fail_connect: None,
             fail_disconnect: None,
             fail_add_acls: None,
@@ -316,6 +332,7 @@ impl Reader for FakeHv {
 impl Guarder for FakeHv {
     fn disconnect(&self, _: &Ctx, _: &str, _: &str, _: &str) -> Result<(), String> {
         let mut s = self.0.lock().unwrap();
+        s.events.push("disconnect");
         s.disconnects += 1;
         if let Some(ref e) = s.fail_disconnect {
             return Err(e.clone());
@@ -354,16 +371,18 @@ impl Guarder for FakeHv {
         ps: &[Prefix],
     ) -> Result<Vec<PortAcl>, String> {
         let mut s = self.0.lock().unwrap();
+        s.add_calls += 1;
         if let Some(ref e) = s.fail_add_acls {
             return Err(e.clone());
         }
         let rows: Vec<PortAcl> = ps
             .iter()
+            .flat_map(|pr| [1, 2].map(|direction| (pr, direction)))
             .enumerate()
-            .map(|(i, pr)| PortAcl {
+            .map(|(i, (pr, direction))| PortAcl {
                 id: format!("acl-{i}"),
                 name: format!("{}-{i}", p.owner),
-                direction: 1,
+                direction,
                 action: 2,
                 applicability: 2,
                 acl_type: if pr.is_v4() { 2 } else { 3 },
@@ -375,6 +394,7 @@ impl Guarder for FakeHv {
             .collect();
         if let Ok(ref mut l) = s.live {
             for &pr in ps {
+                l.acls.retain(|a| a.remote != pr);
                 l.acls.push(Acl {
                     action: action.to_owned(),
                     direction: "Both".into(),
@@ -389,6 +409,7 @@ impl Guarder for FakeHv {
     }
     fn remove_port_acls(&self, _: &Ctx, _: &Plan, rows: &[PortAcl]) -> Result<(), String> {
         let mut s = self.0.lock().unwrap();
+        s.removed_rows.extend_from_slice(rows);
         s.remove_acl_calls += 1;
         if let Ok(ref mut l) = s.live {
             for r in rows {
@@ -422,7 +443,27 @@ impl Builder for FakeHv {
     fn ensure_nat(&self, _: &Ctx, _: &Names, _: Prefix, _: &str) -> Result<String, String> {
         Ok("nat-id-1".into())
     }
-    fn create_vm(&self, _: &Ctx, _: &Plan, _: &str, _: &str) -> Result<VmCreated, String> {
+    fn create_vm(
+        &self,
+        _: &Ctx,
+        plan: &Plan,
+        iso: &str,
+        answer: &str,
+    ) -> Result<VmCreated, String> {
+        let mut s = self.0.lock().unwrap();
+        let mut p = plan.clone();
+        p.vm_id = TEST_VM_ID.into();
+        p.adapter_id = TEST_ADAPTER_ID.into();
+        let mut live = clean_live(&p, &Dynamic::default(), false);
+        live.acls.clear();
+        live.vm_state = "Off".into();
+        live.dvds = 2;
+        s.live = Ok(live);
+        s.inventory.as_mut().unwrap().vms = vec![OwnedObject {
+            id: p.vm_id,
+            owner: p.owner,
+            ..Default::default()
+        }];
         Ok(VmCreated {
             vm_id: TEST_VM_ID.into(),
             adapter_id: TEST_ADAPTER_ID.into(),
@@ -431,7 +472,14 @@ impl Builder for FakeHv {
                 id: "0".repeat(48),
                 folder_id: String::new(),
             },
-            dvds: Vec::new(),
+            dvds: [iso, answer]
+                .into_iter()
+                .enumerate()
+                .map(|(i, path)| cashpilot_securevm_windows::OwnedDvd {
+                    id: i.to_string(),
+                    path: path.into(),
+                })
+                .collect(),
         })
     }
     fn set_integration(
@@ -444,6 +492,13 @@ impl Builder for FakeHv {
         Ok(())
     }
     fn set_bindings(&self, _: &Ctx, p: &Plan, _: i32) -> Result<BTreeMap<String, bool>, String> {
+        self.0
+            .lock()
+            .unwrap()
+            .live
+            .as_mut()
+            .unwrap()
+            .management_adapter_id = p.management_adapter_id.clone();
         Ok(p.bindings_off.iter().map(|c| (c.clone(), false)).collect())
     }
     fn ensure_firewall(&self, _: &Ctx, _: &Plan, _: i32) -> Result<String, String> {
@@ -467,12 +522,25 @@ impl Builder for FakeHv {
     fn add_hyperv_admin(&self, _: &Ctx, _: &str) -> Result<bool, String> {
         Ok(true)
     }
-    fn write_answer_iso(&self, _: &Ctx, _: &str, _: &[u8]) -> Result<(), String> {
+    fn write_answer_iso(&self, _: &Ctx, path: &str, xml: &[u8]) -> Result<(), String> {
+        let xml = std::str::from_utf8(xml).unwrap();
+        assert!(
+            !xml.contains("{{")
+                && xml.contains("cpadmin")
+                && xml.contains("/IMAGE/INDEX")
+                && !xml.contains(&synthetic_pw("admin"))
+        );
+        let root = std::path::Path::new(path).parent().unwrap();
+        std::fs::write(path, b"ISO").unwrap();
+        record_artifact(root, "answer.iso")?;
         self.0.lock().unwrap().answer_isos_written += 1;
         Ok(())
     }
     fn boot_keys(&self, _: &Ctx, _: &str, _: &str) -> Result<(), String> {
-        self.0.lock().unwrap().boot_keys_called += 1;
+        let mut s = self.0.lock().unwrap();
+        s.events.push("boot keys");
+        s.live.as_mut().unwrap().vm_state = "Running".into();
+        s.boot_keys_called += 1;
         Ok(())
     }
     fn eject_dvds(
@@ -480,30 +548,71 @@ impl Builder for FakeHv {
         _: &Ctx,
         _: &str,
         _: &str,
-        _: &[cashpilot_securevm_windows::OwnedDvd],
+        dvds: &[cashpilot_securevm_windows::OwnedDvd],
     ) -> Result<(), String> {
+        assert_eq!(dvds.len(), 2);
+        let mut s = self.0.lock().unwrap();
+        s.live.as_mut().unwrap().dvds = 0;
+        s.events.push("eject");
         Ok(())
     }
     fn register_guard_task(&self, _: &Ctx, _: &Names, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
-    fn start_guard_task(&self, _: &Ctx, _: &Names, _: &str) -> Result<(), String> {
-        let s = self.0.lock().unwrap();
-        if let Some(ref e) = s.fail_start_guard_task {
-            return Err(e.clone());
+    fn start_guard_task(&self, ctx: &Ctx, _: &Names, _: &str) -> Result<(), String> {
+        assert!(ctx.err().is_none());
+        let mut s = self.0.lock().unwrap();
+        s.events.push("task");
+        if let Some(e) = s.fail_start_guard_task.clone() {
+            s.fail_disconnect = Some("rollback failed".into());
+            return Err(e);
         }
         Ok(())
     }
-    fn run_proof(&self, _: &Ctx, _: &Plan) -> Result<Vec<StepResult>, String> {
-        Ok(self.0.lock().unwrap().proof_steps.clone())
+    fn guest(
+        &self,
+        _: &Ctx,
+        _: &Plan,
+        _: &str,
+        script: GuestScript,
+        _: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        self.0.lock().unwrap().events.push(match script {
+            GuestScript::Ping => "ping",
+            GuestScript::FirstSession => "provision",
+            _ => panic!(),
+        });
+        Ok(serde_json::json!({"ok":true,"pantherLeft":[]}))
+    }
+    fn echo(&self) -> fn(&Ctx) -> Vec<IpAddr> {
+        |_| vec!["203.0.113.10".parse().unwrap()]
+    }
+    fn run_proof(
+        &self,
+        ctx: &Ctx,
+        _: &mut Plan,
+        _: &str,
+        _: &HostNet,
+        _: &[IpAddr],
+        steps: &mut Vec<StepResult>,
+    ) -> Result<(), String> {
+        let mut s = self.0.lock().unwrap();
+        s.events.push("proof");
+        steps.extend(s.proof_steps.clone());
+        if s.runner_error {
+            ctx.cancel();
+            return Err("proof interrupted".into());
+        }
+        Ok(())
     }
     fn unregister_guard_task(&self, _: &Ctx, _: &Names, _: &str) -> Result<(), String> {
         self.0.lock().unwrap().unregistered_task = true;
         Ok(())
     }
     fn remove_vm(&self, _: &Ctx, _: &str, _: &Plan) -> Result<Vec<String>, String> {
-        self.0.lock().unwrap().removed_vm = true;
-        Ok(Vec::new())
+        let mut s = self.0.lock().unwrap();
+        s.removed_vm = true;
+        Ok(s.disk_left.clone())
     }
     fn remove_switch(&self, _: &Ctx, _: &Plan) -> Result<String, String> {
         self.0.lock().unwrap().removed_switch = true;
@@ -521,7 +630,16 @@ impl Builder for FakeHv {
         Ok(())
     }
     fn clear_proof(&self, _: &Ctx, _: &Names, _: &str) -> Result<ProofCleanup, String> {
-        Ok(ProofCleanup::default())
+        let active = self.0.lock().unwrap().capture;
+        Ok(ProofCleanup {
+            unverified_capture: active,
+            left: if active {
+                vec!["running pktmon session".into()]
+            } else {
+                vec![]
+            },
+            ..Default::default()
+        })
     }
 }
 
@@ -695,14 +813,21 @@ fn b2_directory_identity_symlink_journal_and_mutation_lock() {
         std::fs::write(&target, b"{}").unwrap();
         let link_parent = dir.path().join("link_parent");
         std::os::unix::fs::symlink(&real_parent, &link_parent).unwrap();
-        assert!(verify_no_links(&link_parent.join("file.json")).is_err());
+        assert!(
+            cashpilot_securevm_windows::verify_no_links(&link_parent.join("file.json")).is_err()
+        );
     }
 
     // Mutation lock prevents a second concurrent acquisition until released.
     let ctx = Ctx::background();
     let lock1 = lock_mutation(&ctx, dir.path()).unwrap();
     let short_ctx = Ctx::background().with_timeout(Duration::from_millis(60));
-    assert!(lock_mutation(&short_ctx, dir.path()).is_err());
+    let other = tempfile::tempdir().unwrap();
+    assert!(
+        std::thread::spawn(move || lock_mutation(&short_ctx, other.path()).is_err())
+            .join()
+            .unwrap()
+    );
     drop(lock1);
     assert!(lock_mutation(&ctx, dir.path()).is_ok());
 }
@@ -831,6 +956,8 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
     let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
     hv.0.lock().unwrap().inventory = Ok(Inventory {
         host_build: "26100.2033".into(),
+        installed_ram: 16 << 30,
+        free_ram: 9 << 30,
         gcs: Some(vec![]),
         ..Inventory::default()
     });
@@ -845,7 +972,18 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
         |n| BuildDeps::new(&hv, dir.path(), n.guard_exe()),
         &mut err,
     );
-    assert_eq!(rc, VM_EXIT_PROOF_FAILED);
+    assert_eq!(
+        rc,
+        VM_EXIT_PROOF_FAILED,
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    assert!(
+        hv.0.lock()
+            .unwrap()
+            .events
+            .ends_with(&["proof", "disconnect", "task"])
+    );
     // Failed proof.json MUST be written with version=1, green=false, reason non-empty!
     let doc = read_proof_doc(&dir.path().join(PROOF_FILE)).unwrap();
     assert_eq!(doc.version, 1);
@@ -856,6 +994,14 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
     // StartGuardTask failure must disconnect VM and return error!
     let dir2 = tempfile::tempdir().unwrap();
     provision_directory(dir2.path()).unwrap();
+    let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+    hv.0.lock().unwrap().inventory = Ok(Inventory {
+        host_build: p.host_build.clone(),
+        installed_ram: 16 << 30,
+        free_ram: 9 << 30,
+        gcs: Some(vec![]),
+        ..Default::default()
+    });
     hv.0.lock().unwrap().proof_steps = all_mandatory_green_steps();
     hv.0.lock().unwrap().fail_start_guard_task = Some("task scheduler down".into());
     let prev_disc = hv.0.lock().unwrap().disconnects;
@@ -864,8 +1010,46 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
         &BuildDeps::new(&hv, dir2.path(), product_names().guard_exe()),
         &sp,
     );
-    assert!(res.is_err());
+    let err = res.unwrap_err().to_string();
+    assert!(
+        err.contains("task scheduler down") && err.contains("rollback failed"),
+        "{err}"
+    );
     assert!(hv.0.lock().unwrap().disconnects > prev_disc);
+    assert!(
+        hv.0.lock()
+            .unwrap()
+            .events
+            .ends_with(&["task", "disconnect"])
+    );
+    let dir3 = tempfile::tempdir().unwrap();
+    let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+    hv.0.lock().unwrap().inventory = Ok(Inventory {
+        host_build: p.host_build.clone(),
+        installed_ram: 16 << 30,
+        free_ram: 9 << 30,
+        gcs: Some(vec![]),
+        ..Default::default()
+    });
+    hv.0.lock().unwrap().runner_error = true;
+    let result = build_vm(
+        &Ctx::background(),
+        &BuildDeps::new(&hv, dir3.path(), product_names().guard_exe()),
+        &sp,
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("proof interrupted")
+    );
+    assert!(
+        hv.0.lock()
+            .unwrap()
+            .events
+            .ends_with(&["proof", "disconnect", "task"])
+    );
+    assert!(!read_proof_doc(&dir3.path().join(PROOF_FILE)).unwrap().green);
 }
 
 #[test]
@@ -886,6 +1070,34 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
     let bad_space = json_null.replace(&pw_a, "Has Space 12345678");
     assert!(parse_setup_params(bad_space.as_bytes()).is_err());
 
+    for issue in ["free", "installed", "network", "metered"] {
+        let dir = tempfile::tempdir().unwrap();
+        let hv = FakeHv::clean(&sample_plan(), "203.0.113.10".parse().unwrap());
+        {
+            let mut s = hv.0.lock().unwrap();
+            s.inventory = Ok(Inventory {
+                installed_ram: 16 << 30,
+                free_ram: 9 << 30,
+                gcs: Some(vec![]),
+                ..Default::default()
+            });
+            match issue {
+                "free" => s.inventory.as_mut().unwrap().free_ram = 1,
+                "installed" => s.inventory.as_mut().unwrap().installed_ram = 0,
+                "network" => s.host_net = Err("unread".into()),
+                _ => s.network.as_mut().unwrap().metered = true,
+            }
+        }
+        assert!(
+            build_vm(
+                &Ctx::background(),
+                &BuildDeps::new(&hv, dir.path(), product_names().guard_exe()),
+                &sp
+            )
+            .is_err()
+        );
+        assert!(!dir.path().join(PLAN_FILE).exists());
+    }
     // Repair preserves existing prefs.json (keepOff, uploadLimitMbps, prior approvedNetworks).
     let dir = tempfile::tempdir().unwrap();
     let p = sample_plan();
@@ -916,7 +1128,7 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
     let after_prefs = load_prefs(dir.path()).unwrap();
     assert!(after_prefs.keep_off);
     assert_eq!(after_prefs.upload_limit_mbps, 50);
-    assert_eq!(after_prefs.approved_networks.len(), 2);
+    assert_eq!(after_prefs.approved_networks.len(), 1);
 
     // Foreign NAT with our name stops build before changing anything.
     let dir2 = tempfile::tempdir().unwrap();
@@ -1010,9 +1222,11 @@ fn b8_refresh_denies_retains_old_on_add_failure_and_checks_adapter() {
     guard.clock = Box::new(FakeClock::at(later.fixed_offset()));
     guard.echo = Some(Box::new(move |_| vec![new_ip]));
     hv.0.lock().unwrap().fail_add_acls = Some("acl write error".into());
+    let before_adds = hv.0.lock().unwrap().add_calls;
     let before_removes = hv.0.lock().unwrap().remove_acl_calls;
     let _ = guard.pass_status(&Ctx::background());
     assert_eq!(hv.0.lock().unwrap().remove_acl_calls, before_removes);
+    assert!(hv.0.lock().unwrap().add_calls > before_adds);
 }
 
 #[test]
@@ -1131,6 +1345,8 @@ fn r17_vm_setup_params_and_exit_codes() {
 
     hv.0.lock().unwrap().inventory = Ok(Inventory {
         host_build: "26100.2033".into(),
+        installed_ram: 16 << 30,
+        free_ram: 9 << 30,
         gcs: Some(vec!["{11111111-1111-1111-1111-111111111111}".into()]),
         ..Inventory::default()
     });
@@ -1147,6 +1363,14 @@ fn r17_vm_setup_params_and_exit_codes() {
     assert!(dir.path().join(PLAN_FILE).exists());
     assert!(hv.0.lock().unwrap().answer_isos_written >= 1);
     assert!(hv.0.lock().unwrap().boot_keys_called >= 1);
+    assert!(hv.0.lock().unwrap().events.starts_with(&[
+        "boot keys",
+        "ping",
+        "provision",
+        "eject",
+        "proof"
+    ]));
+    assert!(!dir.path().join("answer.iso").exists() && !dir.path().join("install.json").exists());
 }
 
 #[test]
@@ -1325,4 +1549,176 @@ fn win_engine_set_media_status_and_multi_instance_seam() {
             .place(&ctx, "earnfm", Placement::Vm, &|_, _| {})
             .is_err()
     );
+}
+
+#[test]
+fn b2_go_journal_rejects_replaced_log_foreign_root_and_traversal() {
+    use cashpilot_securevm_windows::{artifact_id, read_artifact_records, write_journaled_atomic};
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let log = d.join(".cashpilot-files.jsonl");
+    let root = artifact_id(d).unwrap();
+    std::fs::write(&log, "").unwrap();
+    let path = d.join("guard/test");
+    std::fs::create_dir(d.join("guard")).unwrap();
+    std::fs::write(&path, b"test").unwrap();
+    let first = serde_json::json!({"root":root,"path":".cashpilot-files.jsonl","id":artifact_id(&log).unwrap()});
+    let row =
+        serde_json::json!({"root":root,"path":"guard\\test","id":artifact_id(&path).unwrap()});
+    let journal = format!("{first}\r\n{row}\r\n");
+    std::fs::write(&log, &journal).unwrap();
+    check_journaled_file(d, &path).unwrap();
+    assert_eq!(artifact_id(d).unwrap(), root);
+    for bad in [
+        serde_json::json!({"root":"other","path":"a"}),
+        serde_json::json!({"root":root,"path":"../escape"}),
+    ] {
+        std::fs::write(&log, format!("{journal}{bad}\n")).unwrap();
+        assert!(read_artifact_records(d).is_err());
+    }
+    std::fs::rename(&log, d.join("original")).unwrap();
+    std::fs::write(&log, &journal).unwrap();
+    assert!(write_journaled_atomic(d, "status.json", b"bad", 0o644).is_err());
+}
+
+#[test]
+fn b4_disk_only_and_capture_leftovers_survive_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = sample_plan();
+    let disk = r"C:\ProgramData\CashPilot\vm-test\CashPilot-VM.vhdx";
+    p.disk = Some(OwnedDisk {
+        path: disk.into(),
+        id: "1".repeat(48),
+        folder_id: "2".repeat(48),
+    });
+    save_plan_file(dir.path(), &p).unwrap();
+    let folder = dir.path().join("proof");
+    std::fs::create_dir(&folder).unwrap();
+    record_artifact(dir.path(), "proof").unwrap();
+    std::fs::write(folder.join("capture.etl"), "active").unwrap();
+    record_artifact(dir.path(), "proof/capture.etl").unwrap();
+    let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+    {
+        let mut s = hv.0.lock().unwrap();
+        s.inventory = Ok(Inventory::default());
+        s.disk_left.push(disk.into());
+        s.capture = true;
+    }
+    let deps = RemoveDeps::new(&hv, dir.path());
+    let (res, err) = remove_vm(&Ctx::background(), &deps, &p.names);
+    err.unwrap();
+    assert!(hv.0.lock().unwrap().removed_vm);
+    let left = res.left.unwrap().join(" ");
+    assert!(left.contains(disk) && left.contains("pktmon"));
+    assert!(folder.join("capture.etl").exists());
+    assert!(dir.path().join(PLAN_FILE).exists());
+    // A verified capture can go while a busy disk still needs its plan.
+    hv.0.lock().unwrap().capture = false;
+    remove_vm(&Ctx::background(), &deps, &p.names).1.unwrap();
+    assert!(!folder.exists() && dir.path().join(PLAN_FILE).exists());
+    {
+        let mut s = hv.0.lock().unwrap();
+        s.disk_left.clear();
+        s.inventory.as_mut().unwrap().switches.push(OwnedObject {
+            id: p.switch_id.clone(),
+            owner: p.owner.clone(),
+            ports: vec!["another-vm".into()],
+        });
+    }
+    let (kept, result) = remove_vm(&Ctx::background(), &deps, &p.names);
+    result.unwrap();
+    assert!(kept.kept.unwrap().join(" ").contains("another-vm"));
+    assert!(dir.path().join(PLAN_FILE).exists());
+    hv.0.lock().unwrap().inventory.as_mut().unwrap().switches[0]
+        .ports
+        .clear();
+    remove_vm(&Ctx::background(), &deps, &p.names).1.unwrap();
+    assert!(!dir.path().join(PLAN_FILE).exists());
+}
+
+#[test]
+fn b7_go_nil_own_ip_map_preserves_cut_and_disconnect_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = sample_plan();
+    let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+    let state = serde_json::json!({"ownIps":{"seen":null,"filled":false},"drops":{"last":null,"total":5},
+        "vmId":p.vm_id,"owner":p.owner,"adapterId":p.adapter_id,"names":p.names,"cut":true,"cutChanges":null,"denied":null});
+    std::fs::write(dir.path().join("state.json"), state.to_string()).unwrap();
+    std::fs::write(dir.path().join(PLAN_FILE), "{").unwrap();
+    let guard = GuardEngine::new(&hv, dir.path());
+    assert!(guard.load_state().cut);
+    assert_eq!(guard.load_state().drops.total, 5);
+    guard.boot_status(&Ctx::background());
+    assert_eq!(hv.0.lock().unwrap().disconnects, 1);
+}
+
+#[test]
+fn b8_guard_requires_matching_adapter_and_only_removes_recorded_rows() {
+    let old: IpAddr = "203.0.113.10".parse().unwrap();
+    let prefix = Prefix::new(old, 32).unwrap();
+    let ctx = Ctx::background();
+    for case in ["unread", "moved", "inbound"] {
+        let dir = tempfile::tempdir().unwrap();
+        let p = sample_plan();
+        save_plan_file(dir.path(), &p).unwrap();
+        let hv = FakeHv::clean(&p, old);
+        {
+            let mut s = hv.0.lock().unwrap();
+            let live = s.live.as_mut().unwrap();
+            let deny = live.acls.iter_mut().find(|a| a.remote == prefix).unwrap();
+            deny.direction = "Inbound".into();
+            match case {
+                "unread" => live.port_acls = None,
+                "moved" => live.adapters[0].id = "replacement".into(),
+                _ => {}
+            }
+        }
+        let mut guard = GuardEngine::new(&hv, dir.path());
+        let now = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        guard.clock = Box::new(FakeClock::at(now.fixed_offset()));
+        guard.echo = Some(Box::new(move |_| vec![old]));
+        guard.pass_status(&ctx);
+        if case != "inbound" {
+            assert_eq!(hv.0.lock().unwrap().add_calls, 0);
+            continue;
+        }
+        assert_eq!(hv.0.lock().unwrap().add_calls, 1);
+        let recorded = guard.load_state().port_acls;
+        assert_eq!(recorded.len(), 2);
+        {
+            let mut s = hv.0.lock().unwrap();
+            let mut foreign = recorded[0].clone();
+            foreign.id = "foreign".into();
+            s.live
+                .as_mut()
+                .unwrap()
+                .port_acls
+                .as_mut()
+                .unwrap()
+                .push(foreign);
+        }
+        guard.clock = Box::new(FakeClock::at(
+            (now + chrono::Duration::hours(25)).fixed_offset(),
+        ));
+        guard.echo = Some(Box::new(|_| vec!["198.51.100.20".parse().unwrap()]));
+        guard.pass_status(&ctx);
+        assert_eq!(hv.0.lock().unwrap().removed_rows, recorded);
+    }
+}
+
+#[test]
+fn b2_b6_adopt_go_product_plan_and_journal() {
+    // Unmodified internal/winvm/testdata fixture from 9aeb83bc.
+    let body = include_bytes!("fixtures/desired-product.golden.json");
+    let p = load_plan(body).unwrap();
+    assert_eq!(p.names, product_names());
+    assert_eq!(p.marshal().unwrap(), body);
+    let dir = tempfile::tempdir().unwrap();
+    provision_directory(dir.path()).unwrap();
+    let plan = dir.path().join(PLAN_FILE);
+    std::fs::write(&plan, body).unwrap();
+    record_artifact(dir.path(), PLAN_FILE).unwrap();
+    save_plan_file(dir.path(), &p).unwrap();
+    check_journaled_file(dir.path(), &plan).unwrap();
+    check_created_directory(dir.path()).unwrap();
 }

@@ -11,6 +11,7 @@
 
 pub mod artifacts;
 pub mod build;
+mod capture;
 pub mod cli;
 pub mod diff;
 pub mod engine;
@@ -20,6 +21,7 @@ pub mod inspect;
 pub mod names;
 pub mod passwords;
 pub mod proof;
+mod runner;
 pub mod types;
 
 pub use artifacts::{

@@ -1,0 +1,51 @@
+if (@(Get-VM | Where-Object { $_.Name -eq $in.vm }).Count -gt 0) { throw 'A VM with this name exists.' }
+$dataLease = Open-CPDDirectory $in.dataDir $false 'cashpilot-data'
+$folderLease = $null
+try {
+$folder = Join-Path $in.dataDir ('vm-' + [guid]::NewGuid().ToString('N'))
+$folderLease = Open-CPDDirectory $folder $true $in.owner
+$disk = Join-Path $folder ($in.vm + '.vhdx')
+$vm = $null
+$createdDisk = New-VHD -Path $disk -Dynamic -SizeBytes ([uint64]$in.diskBytes)
+if (-not $createdDisk -or [IO.Path]::GetFullPath($createdDisk.Path) -ne [IO.Path]::GetFullPath($disk)) { throw 'The disk creation did not return the requested file.' }
+$diskID = [CpdDisk]::Identify($disk)
+if (-not $diskID) { throw 'Could not verify the created disk.' }
+try {
+  $vm = New-VM -Name $in.vm -Generation 2 -MemoryStartupBytes ([uint64]$in.memory) -VHDPath $disk -Path $folder
+  # The owner tag first, in its own call: it is what makes a rerun adopt the VM.
+  Set-VM -VM $vm -Notes ('CashPilot Secure VM. cashpilot-owner=' + $in.owner)
+  $id = $vm.Id.ToString()
+  Set-VM -VM (Get-OwnedVM $id $in.owner) -ProcessorCount ([int]$in.procCount) -StaticMemory -CheckpointType Disabled -AutomaticStartAction Nothing -AutomaticStopAction ShutDown
+  Set-VMProcessor -VM (Get-OwnedVM $id $in.owner) -Maximum ([int]$in.procMax) -RelativeWeight ([int]$in.procWeight) -ExposeVirtualizationExtensions $false
+  $a = @(Get-VMNetworkAdapter -VM $vm)
+  if ($a.Count -ne 1) { throw 'The new VM does not have exactly one network adapter.' }
+  if ($a[0].SwitchName) { $null = Get-OwnedVM $id $in.owner; Disconnect-VMNetworkAdapter -VMNetworkAdapter $a[0] }
+  $null = Get-OwnedVM $id $in.owner
+  Set-VMNetworkAdapter -VMNetworkAdapter $a[0] -StaticMacAddress $in.mac -DhcpGuard On -RouterGuard On -MacAddressSpoofing Off -DeviceNaming Off
+  Set-VMFirmware -VM (Get-OwnedVM $id $in.owner) -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows
+  Set-VMKeyProtector -VM (Get-OwnedVM $id $in.owner) -NewLocalKeyProtector
+  Enable-VMTPM -VM (Get-OwnedVM $id $in.owner)
+  $boot = Add-VMDvdDrive -VM (Get-OwnedVM ($vm.Id.ToString()) $in.owner) -Path $in.iso -Passthru
+  $answer = Add-VMDvdDrive -VM (Get-OwnedVM ($vm.Id.ToString()) $in.owner) -Path $in.answer -Passthru
+  $dvds = @(foreach ($d in @($boot, $answer)) {
+    if (-not $d.Id -or -not $d.Path) { throw 'The attached DVD did not return an identity.' }
+    @{ id = [string]$d.Id; path = [string]$d.Path }
+  })
+  Set-VMFirmware -VM (Get-OwnedVM ($vm.Id.ToString()) $in.owner) -FirstBootDevice $boot
+} catch {
+  if ($vm) {
+    $id = $vm.Id.ToString()
+    Stop-VM -VM (Get-OwnedVM $id $in.owner) -TurnOff -Force -ErrorAction SilentlyContinue
+    Remove-VM -VM (Get-OwnedVM $id $in.owner) -Force -ErrorAction SilentlyContinue
+    if (-not (Test-DiskInUse $diskID)) { [CpdDisk]::DeleteOwned($disk, $diskID) | Out-Null }
+  } elseif (-not (Test-DiskInUse $diskID)) {
+    # No VM holds the new disk, and Setup records it only on success.
+    [CpdDisk]::DeleteOwned($disk, $diskID) | Out-Null
+  }
+  throw
+}
+Write-Doc ([ordered]@{ vmId = $vm.Id.ToString(); adapterId = ($a[0].Id -split '\\')[-1]; disk = @{ path = $disk; id = $diskID; folderId = $folderLease.Id }; dvds = $dvds })
+} finally {
+  if ($folderLease) { $folderLease.Dispose() }
+  $dataLease.Dispose()
+}
