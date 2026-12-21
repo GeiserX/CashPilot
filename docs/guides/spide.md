@@ -4,7 +4,7 @@
 >
 > **Website:** [Spide](https://spide.network/register.html?f3bc51)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -37,12 +37,12 @@ Spide is a bandwidth-sharing service that lets you monetize unused internet band
 
 Sign up at [Spide](https://spide.network/register.html?f3bc51).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Install the app
 
 Install the Spide client on Windows or Linux.
 
-### 3. CashPilot
+### 3. CashPilotClub
 
-There is no Docker image, so CashPilot cannot deploy Spide, and its catalog row has only a **Visit** link. CashPilot has no earnings collector for it either; check your balance on the Spide dashboard.
+There is no Docker image, so CashPilotClub cannot deploy Spide, and its catalog row has only a **Visit** link. CashPilotClub has no earnings collector for it either; check your balance on the Spide dashboard.

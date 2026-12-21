@@ -4,7 +4,7 @@
 >
 > **Website:** [DAWN Validator](https://infrastructure.finance/validator-extension?code=2QLQV97F)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 >
 > The website does not pass the code on. Create the account in the DAWN Validator extension and enter referral code `2QLQV97F` when it asks.
 
@@ -38,11 +38,11 @@ DAWN runs a validator network that checks bandwidth and coverage for the AI infr
 
 Install the DAWN Validator extension from the page linked above and create your account in it. When it asks **Do you have any referral code?**, enter `2QLQV97F`. The [DAWN website](https://infrastructure.finance/validator-extension?code=2QLQV97F) does not pass the code on, so type it in the extension.
 
-<small>Referral code and link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral code and link: the CashPilotClub maintainer may earn a commission from it.</small>
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub
 
-CashPilot cannot deploy Dawn Internet. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Keep the extension running and logged in. CashPilot does not read Dawn Internet earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Dawn Internet. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Keep the extension running and logged in. CashPilotClub does not read Dawn Internet earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

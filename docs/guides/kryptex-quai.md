@@ -8,7 +8,7 @@ wallet, and no Kryptex account.
 If you also mine a coin that Kryptex converts to Bitcoin, you need a
 [Kryptex account](https://pool.kryptex.com/?ref=2444cca8) for that coin.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Set up SRBMiner-Multi
 
@@ -17,16 +17,16 @@ If you also mine a coin that Kryptex converts to Bitcoin, you need a
    addresses. If your account is on another shard, create a Cyprus-1 account
    first. A Cyprus-1 Quai address starts with 0x00, then a digit from 0 to 7.
    See [How to create a Quai wallet](https://pool.kryptex.com/en/articles/quai-wallet-en).
-   CashPilot checks only the address format and shard. Copy the address from
+   CashPilotClub checks only the address format and shard. Copy the address from
    your Quai wallet (Pelagus or Koala) on Quai mainnet; an Ethereum address can
    look the same and would lose the payouts. Never enter a seed phrase or a
-   private key in CashPilot.
-2. Set up a Linux amd64 CashPilot worker with an NVIDIA GPU and
+   private key in CashPilotClub.
+2. Set up a Linux amd64 CashPilotClub worker with an NVIDIA GPU and
    [NVIDIA Container Toolkit](../gpu.md). Check that your card mines Quai
    in the [Kryptex hashrate database](https://pool.kryptex.com/device/gpu?coin=QUAI).
 3. Select **Kryptex Pool (Quai)** in the **Mining** catalog. Enter your Quai
    address and a worker name. Use a different name for each machine.
-4. Deploy. CashPilot grants one NVIDIA GPU and connects SRBMiner-Multi to
+4. Deploy. CashPilotClub grants one NVIDIA GPU and connects SRBMiner-Multi to
    `quai-kawpow.kryptex.network:8043` over TLS with the `kawpow` algorithm.
    The miner sends the username as `address/worker`. Look up your address on
    the Quai page in Kryptex Pool after the miner starts.
@@ -38,7 +38,7 @@ outbound HTTPS to GitHub and its release asset host. Keep the cache volume to
 reuse the download. SRBMiner-Multi is closed source, and antivirus tools can
 flag mining executables.
 
-CashPilot grants each GPU miner the worker's first NVIDIA GPU, so two GPU
+CashPilotClub grants each GPU miner the worker's first NVIDIA GPU, so two GPU
 miners on one worker share that GPU. To mine two coins, run each on its own
 worker, or pick one coin. See [Kryptex Pool coins](../mining.md#kryptex-pool-coins)
 for the fees of every coin. We have not measured net earnings for any of them.
@@ -50,7 +50,7 @@ host's mining policy.
 
 SRBMiner-Multi keeps 0.85% of hashing time on `kawpow` as its miner fee. See
 the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md).
-Kryptex lists a separate 1% Quai PROP pool fee. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-quai) records where Kryptex states it.
+Kryptex lists a separate 1% Quai PROP pool fee. Its [CashPilotClub rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-quai) records where Kryptex states it.
 
 Kryptex pays your address once your balance reaches 100 QUAI. Quai blocks take
 about two weeks to confirm, and the pool pays only confirmed coins, so the

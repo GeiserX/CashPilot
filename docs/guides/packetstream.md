@@ -4,7 +4,7 @@
 >
 > **Website:** [PacketStream](https://packetstream.io/?psr=7xgZ)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -40,15 +40,15 @@ PayPal only, minimum $5, 3% fee shown before you confirm. The first withdrawal s
 
 Sign up at [PacketStream](https://packetstream.io/?psr=7xgZ).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Get your credentials
 
 Sign in to your PacketStream dashboard, click **Setup** in the sidebar, and copy your CID from the Docker command shown there.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **PacketStream** row, or click **+ Add service** in the top bar and pick it there. Paste your CID into **Client ID**, then click **Deploy PacketStream**.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **PacketStream** row, or click **+ Add service** in the top bar and pick it there. Paste your CID into **Client ID**, then click **Deploy PacketStream**.
 
 ## Docker Configuration
 
