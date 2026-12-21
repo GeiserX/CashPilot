@@ -14,7 +14,9 @@ use serde_json::{Map, Value};
 
 use crate::docker::{DockerClient, DockerEndpoint, DockerError};
 pub use crate::owner_migrate::{MANAGED_LABEL, PendingOwnerMigration};
-use crate::owner_migrate::{migration_container, pending_from_inventory};
+use crate::owner_migrate::{
+    migration_container, migration_container_filters, pending_from_inventory,
+};
 
 pub const OWNER_LABEL: &str = "cashpilot.deployed-by";
 pub const OWNER: &str = "worker";
@@ -267,11 +269,8 @@ impl WorkerRuntime {
 pub async fn pending_owner_migration(
     docker: &DockerClient,
 ) -> Result<PendingOwnerMigration, DockerError> {
-    let filters = serde_json::json!({
-        "label": [format!("{MANAGED_LABEL}=true")]
-    });
     let containers = docker
-        .list_containers_with_filters(true, Some(&filters))
+        .list_containers_with_filters(true, Some(&migration_container_filters()))
         .await?;
     let mut volumes = BTreeMap::new();
     for c in &containers {

@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use cashpilot_worker_runtime::owner_migrate::{
     BACKUP_LABEL, Engine, EngineError, HELPER_NAME, LABEL_STATE_CREATED, Level, MIGRATION_LABEL,
-    Migrator, OWNER, OWNER_LABEL, RECREATED_LABEL, State, backup_name, cli, owned, pairs,
-    pending_from_inventory,
+    Migrator, OWNER, OWNER_LABEL, RECREATED_LABEL, State, backup_name, cli, migration_container,
+    owned, pairs, pending_from_inventory,
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -1311,6 +1311,25 @@ fn a_volume_with_driver_options_is_left_alone() {
 }
 
 #[test]
+fn an_owner_label_without_managed_is_still_migrated() {
+    let d = Fake::new();
+    d.volume("legacy-data", files(&[("state", "old")]), json!({}));
+    d.add(
+        "cashpilot-legacy",
+        json!({OWNER_LABEL: OWNER}),
+        &[("legacy-data", "/data")],
+        &["bridge"],
+        true,
+    );
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(
+        d.vol_labels("legacy-data").get(OWNER_LABEL),
+        Some(&json!(OWNER))
+    );
+}
+
+#[test]
 fn a_fence_shared_with_a_users_container_is_left_alone() {
     let Install { d, hand, .. } = install();
     d.edit(&hand, |c| {
@@ -1358,6 +1377,26 @@ fn the_operators_own_bridge_the_earners_are_on_gets_the_label() {
         vec!["my-earners"]
     );
     assert!(d.net_labels("bridge").is_empty());
+}
+
+#[test]
+fn a_pre_3_0_managed_container_keeps_its_network_during_migration() {
+    let d = Fake::new();
+    d.network("my-earners", json!({}), json!({}), json!({}));
+    d.add(
+        "cashpilot-legacy",
+        json!({"cashpilot.managed": "true"}),
+        &[],
+        &["my-earners"],
+        true,
+    );
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 0));
+    assert_eq!(Value::Object(d.net_labels("my-earners")), owner());
+    assert!(
+        Inner::net_names(&d.get("cashpilot-legacy").unwrap()).contains(&"my-earners".to_owned())
+    );
 }
 
 #[test]
@@ -2008,11 +2047,24 @@ fn owner_scoped_proxy_hides_an_unlabelled_pre_3_0_container_from_owner_filter() 
         .unwrap();
     assert!(hidden.is_empty(), "the owner-scoped proxy must hide it");
 
-    let visible = d
-        .containers(true, &json!({"label": ["cashpilot.managed=true"]}))
-        .unwrap();
+    let visible = d.containers(true, &json!({})).unwrap();
     let pending = pending_from_inventory(&visible, &BTreeMap::new());
-    assert_eq!(pending.direct_containers, ["cashpilot-legacy"]);
+    assert_eq!(pending.legacy_containers, ["cashpilot-legacy"]);
+}
+
+#[test]
+fn compose_owned_container_is_not_an_owner_migration_candidate() {
+    let labels = json!({
+        "cashpilot.managed": "true",
+        "cashpilot.deployed-by": "compose",
+    });
+    assert!(!migration_container(Some(&labels)));
+    let container = json!({
+        "Name": "/cashpilot-exported",
+        "Labels": labels,
+        "Mounts": [],
+    });
+    assert!(pending_from_inventory(&[container], &BTreeMap::new()).is_empty());
 }
 
 #[test]

@@ -470,6 +470,8 @@ enum Fleet {
     LabelledVolume,
     /// One `direct` container from before workers, mounting no volume.
     DirectContainer,
+    /// One pre-3.0 managed container with no owner label.
+    LegacyContainer,
     /// The worker container lists, but inspecting its volume answers HTTP 500.
     VolumeInspectFails,
 }
@@ -537,6 +539,9 @@ impl MockDocker {
                     _ => "200 OK",
                 };
                 let body = match (fleet, path) {
+                    (Fleet::LegacyContainer, p) if p.starts_with("/containers/json") => {
+                        r#"[{"Id":"c3","Names":["/cashpilot-legacy"],"Labels":{"cashpilot.managed":"true"},"Mounts":[]}]"#
+                    }
                     (Fleet::DirectContainer, p) if p.starts_with("/containers/json") => {
                         r#"[{"Id":"c2","Names":["/cashpilot-honeygain"],"Labels":{"cashpilot.deployed-by":"direct"},"Mounts":[]}]"#
                     }
@@ -735,19 +740,37 @@ fn check_warns_on_a_direct_container_with_no_unlabelled_volume() {
 }
 
 #[test]
-fn check_stays_clean_when_owned_volume_is_already_labelled() {
+fn check_names_an_unlabelled_pre_3_0_container_without_calling_it_direct() {
+    let (code, report, text) = check_against(Fleet::LegacyContainer, "legacy");
+    assert_eq!(code, Some(2), "{report:#}");
+    assert_eq!(
+        warnings_with_key(&report, "containers"),
+        [
+            "1 pre-3.0 container has no owner label and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (after a backup) to recreate it."
+        ],
+        "{report:#}"
+    );
+    assert!(text.contains("has no owner label"), "{text}");
+    assert!(!text.contains("cashpilot.deployed-by=direct"), "{text}");
+}
+
+#[test]
+fn check_warns_when_owned_volume_is_labelled_but_tcp_visibility_is_unknown() {
     let (code, report, text) = check_against(Fleet::LabelledVolume, "clean");
-    assert_eq!(code, Some(0), "{report:#}");
+    assert_eq!(code, Some(2), "{report:#}");
     assert!(!text.contains("migrate-owners"), "{text}");
     assert!(!report.to_string().contains("migrate-owners"), "{report:#}");
-    assert!(
-        warnings_with_key(&report, "docker").is_empty(),
+    assert_eq!(
+        warnings_with_key(&report, "docker"),
+        [
+            "Docker answered through an endpoint whose full container visibility could not be established, so a clean result is inconclusive; after a backup, change only `cashpilot-migrate` to the 4.0 worker image and run `docker compose up cashpilot-migrate` with the host's raw socket, then run check again."
+        ],
         "{report:#}"
     );
 }
 
 const UNINSPECTED_WARNING: &str = "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker.";
-const OWNER_PROXY_WARNING: &str = "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker check` against the host's raw Docker socket, then run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker migrate-owners` after a backup.";
+const OWNER_PROXY_WARNING: &str = "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; after a backup, change only `cashpilot-migrate` to the 4.0 worker image and run `docker compose up cashpilot-migrate` with the host's raw socket, then run check again.";
 
 /// An inspection that stops at a volume Docker fails to answer is not a clean host.
 #[test]

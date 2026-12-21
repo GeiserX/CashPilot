@@ -612,6 +612,9 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                 };
                 let endpoint = cashpilot_worker_runtime::DockerEndpoint::parse(docker_host).ok();
                 let owner_proxy = endpoint.as_ref().is_some_and(owner_scoped_proxy_endpoint);
+                let visibility_uncertain = endpoint
+                    .as_ref()
+                    .is_some_and(|endpoint| !raw_docker_endpoint(endpoint));
                 let pending = endpoint.and_then(|endpoint| {
                     let client = cashpilot_worker_runtime::DockerClient::new(endpoint)
                         .with_timeout(std::time::Duration::from_secs(2));
@@ -626,9 +629,14 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                 // and the order within a level stays as found.
                 match pending {
                     Some(pending) => {
+                        let empty = pending.is_empty();
                         report.findings.extend(owner_migration_findings(&pending));
-                        if owner_proxy {
-                            report.findings.push(owner_proxy_visibility_finding());
+                        if owner_proxy || (visibility_uncertain && empty) {
+                            report.findings.push(if owner_proxy {
+                                owner_proxy_visibility_finding()
+                            } else {
+                                uncertain_visibility_finding()
+                            });
                         }
                     }
                     // An inspection that did not finish says nothing about what is
@@ -665,6 +673,15 @@ fn owner_scoped_proxy_endpoint(endpoint: &cashpilot_worker_runtime::DockerEndpoi
     }
 }
 
+fn raw_docker_endpoint(endpoint: &cashpilot_worker_runtime::DockerEndpoint) -> bool {
+    match endpoint {
+        cashpilot_worker_runtime::DockerEndpoint::Unix(path) => {
+            path == Path::new("/var/run/docker.sock") || path == Path::new("/run/docker.sock")
+        }
+        cashpilot_worker_runtime::DockerEndpoint::Tcp { .. } => false,
+    }
+}
+
 fn docker_inspection_finding() -> cashpilot_config::Finding {
     cashpilot_config::Finding {
         key: "docker".into(),
@@ -680,7 +697,17 @@ fn owner_proxy_visibility_finding() -> cashpilot_config::Finding {
         key: "docker".into(),
         level: cashpilot_config::Level::Warn,
         message: cashpilot_config::shown!(
-            "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker check` against the host's raw Docker socket, then run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker migrate-owners` after a backup."
+            "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; after a backup, change only `cashpilot-migrate` to the 4.0 worker image and run `docker compose up cashpilot-migrate` with the host's raw socket, then run check again."
+        ),
+    }
+}
+
+fn uncertain_visibility_finding() -> cashpilot_config::Finding {
+    cashpilot_config::Finding {
+        key: "docker".into(),
+        level: cashpilot_config::Level::Warn,
+        message: cashpilot_config::shown!(
+            "Docker answered through an endpoint whose full container visibility could not be established, so a clean result is inconclusive; after a backup, change only `cashpilot-migrate` to the 4.0 worker image and run `docker compose up cashpilot-migrate` with the host's raw socket, then run check again."
         ),
     }
 }
@@ -720,6 +747,24 @@ fn owner_migration_findings(
             cashpilot_config::shown!(
                 "{} containers deployed before 3.0 carry cashpilot.deployed-by=direct and need recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to recreate them.",
                 direct
+            )
+        };
+        findings.push(cashpilot_config::Finding {
+            key: "containers".into(),
+            level: cashpilot_config::Level::Warn,
+            message,
+        });
+    }
+    let legacy = pending.legacy_containers.len();
+    if legacy > 0 {
+        let message = if legacy == 1 {
+            cashpilot_config::shown!(
+                "1 pre-3.0 container has no owner label and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (after a backup) to recreate it."
+            )
+        } else {
+            cashpilot_config::shown!(
+                "{} pre-3.0 containers have no owner label and need recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (after a backup) to recreate them.",
+                legacy
             )
         };
         findings.push(cashpilot_config::Finding {
