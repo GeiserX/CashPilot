@@ -21,6 +21,7 @@ use cashpilot_config::{
 };
 use cashpilot_fleet_tls::listener::FleetListener;
 use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
+use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -352,6 +353,7 @@ pub async fn prepare_with_store(
     bind_ip: IpAddr,
     ui_port: u16,
     scheduler: cashpilot_scheduler_runtime::Handle,
+    rates: LiveRates,
 ) -> Result<PreparedServer, String> {
     let data_dir: PathBuf = settings.common.data_dir.clone();
     let fleet_dir: PathBuf = settings.common.fleet_dir.clone();
@@ -390,6 +392,7 @@ pub async fn prepare_with_store(
                 .unwrap_or(60),
             trusted_proxy: settings.trusted_proxy,
             scheduler: Some(scheduler),
+            rates: Some(rates),
             fixed_now: None,
         },
         false,

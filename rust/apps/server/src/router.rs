@@ -15,6 +15,7 @@ use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server as HealthServer, version_routes};
 use cashpilot_payouts::Cashout;
 use cashpilot_server_auth::{AuthState, BearerKeys, SecureCookiePolicy, enforce_server_auth};
+use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
 use ipnet::IpNet;
@@ -36,6 +37,9 @@ pub struct ServerRouterConfig {
     pub collect_interval_minutes: u32,
     pub trusted_proxy: bool,
     pub scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+    /// Shared live exchange rates refreshed by `Job::ExchangeRates` for `/metrics`.
+    /// `None` starts with an empty quote cache (USD-only; non-USD falls back to stored `priced_usd`).
+    pub rates: Option<LiveRates>,
     /// Optional frozen UTC clock for deterministic tests and parity gates.
     /// `None` uses the real system clock (`Utc::now()`).
     pub fixed_now: Option<DateTime<Utc>>,
@@ -302,10 +306,15 @@ pub fn build_routers_with_setup_token(
         crate::metrics_bridge::init();
         let metrics_store = cfg.store.clone();
         let cache = crate::metrics_bridge::Cache::default();
+        let metrics_rates = cfg.rates.unwrap_or_default();
         primary = primary.route(
             "/metrics",
             axum::routing::get(move || {
-                crate::metrics_bridge::scrape(metrics_store.clone(), cache.clone())
+                crate::metrics_bridge::scrape(
+                    metrics_store.clone(),
+                    cache.clone(),
+                    metrics_rates.clone(),
+                )
             }),
         );
     }

@@ -48,6 +48,10 @@ impl EndpointOverrides {
         self
     }
 
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.bases.get(key).map(String::as_str)
+    }
+
     pub fn resolve<'a>(&'a self, key: &str, default_base: &'a str) -> &'a str {
         self.bases
             .get(key)
@@ -395,6 +399,16 @@ impl HttpClient {
     /// Useful for testing HTTPS root availability in minimal container images.
     pub fn with_webpki_roots_only(req_timeout: Duration) -> Self {
         Self::build(req_timeout, false, DEFAULT_RETRY_BACKOFF)
+    }
+
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
+    /// Override per-request timeout on a cloned client.
+    pub fn with_timeout(mut self, req_timeout: Duration) -> Self {
+        self.timeout = req_timeout;
+        self
     }
 
     /// Override retry backoff (useful in tests to avoid sleeping seconds).
