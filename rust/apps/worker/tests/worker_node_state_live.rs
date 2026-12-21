@@ -58,6 +58,8 @@ struct Engine {
     /// What inspecting an id answers instead of the container listed under it: an engine or
     /// proxy whose answers disagree.
     inspect_as: HashMap<String, Value>,
+    /// Ids whose inspect Docker answers with a 500.
+    inspect_fails: Vec<String>,
     /// Answer every list with every container, whatever the label filter asked.
     ignore_filters: bool,
 }
@@ -170,6 +172,11 @@ async fn handle(
                 .collect();
             Json(list).into_response()
         }
+        ("GET", ["containers", id, "json"]) if e.inspect_fails.iter().any(|f| f == id) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"message": "inspect failed"})),
+        )
+            .into_response(),
         ("GET", ["containers", id, "json"]) => match e
             .inspect_as
             .get(*id)
@@ -1478,8 +1485,7 @@ async fn restore_refuses_before_its_approval_is_spent_or_docker_is_touched() {
 }
 
 /// A copy whose inspect no longer describes the listed one is never read from: no command runs
-/// in it and no row names it. A copy Docker cannot inspect fails its service's listing, as
-/// docker-py's `containers.list` does, and the other services are still read.
+/// in it and no row names it.
 #[tokio::test]
 async fn node_reads_run_only_in_the_copy_the_inspect_confirms() {
     let mut e = reader_fleet();
@@ -1571,5 +1577,50 @@ async fn node_earnings_reseal_the_worker_store() {
         again.backup,
         cashpilot_backup::BackupOutcome::AlreadyExists,
         "the worker's own account write marked the snapshot stale and took another"
+    );
+}
+
+/// A copy Docker cannot inspect (500) fails its whole service, as docker-py's `containers.list`
+/// raises in 3.x: no copy of that service is read, not even the one that inspects cleanly.
+#[tokio::test]
+async fn an_inspect_error_fails_only_that_service() {
+    let mut e = reader_fleet();
+    let node = hex40("ab");
+    let answer = format!(r#"{{"id":"{node}"}}"#);
+    for name in ["cashpilot-mysterium", "cashpilot-mysterium-2"] {
+        e.exec_outputs
+            .insert(name.into(), (Some(0), answer.clone().into_bytes()));
+    }
+    e.inspect_fails.push("mys2".into());
+    let w = worker(e, vec![], None).await;
+    for (route, key) in [
+        ("/api/payout-addresses", "addresses"),
+        ("/api/node-earnings", "nodes"),
+        ("/api/health-probes", "probes"),
+    ] {
+        let (st, body, _) = w.call(Method::GET, route, None, &[]).await;
+        assert_eq!(st, StatusCode::OK, "{route}: {body}");
+        let rows = body[key].as_array().cloned().unwrap_or_default();
+        assert!(
+            rows.iter().all(|r| r["slug"] != "mysterium"),
+            "{route}: {body}"
+        );
+    }
+    let e = w.engine();
+    assert!(
+        !e.exec_log
+            .iter()
+            .any(|(name, _)| name.starts_with("cashpilot-mysterium")),
+        "{:?}",
+        e.exec_log
+    );
+    assert!(e.calls.iter().any(|c| c == "GET /containers/mys2/json"));
+    // The other service is still read.
+    assert!(
+        e.exec_log
+            .iter()
+            .any(|(name, _)| name == "cashpilot-anyone-protocol"),
+        "{:?}",
+        e.exec_log
     );
 }

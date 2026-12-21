@@ -3201,10 +3201,10 @@ async fn image_check_pulls_latest_matches_its_repository_and_marks_set_aside_cop
     assert_eq!(copies[1]["set_aside"], true, "{body}");
 }
 
-/// A probe whose create failed and that the lookup cannot see is still named in `leftovers`:
-/// Docker may register it after the lookup.
+/// A probe whose create failed and that the lookup cannot see is no leftover, as
+/// `gvisor_check._remove` passes on `NotFound`: the check is red, and names nothing to clean.
 #[tokio::test]
-async fn gvisor_failed_create_the_lookup_cannot_see_is_reported_as_a_leftover() {
+async fn gvisor_failed_create_the_lookup_cannot_see_leaves_no_leftover() {
     let mut fake = gvisor_engine();
     fake.replies.insert(
         "POST /containers/create".into(),
@@ -3216,12 +3216,7 @@ async fn gvisor_failed_create_the_lookup_cannot_see_is_reported_as_a_leftover() 
     let (app, engine) = probe_app(fake).await;
     let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
     assert_eq!(body["state"], "red", "{body}");
-    assert!(
-        body["leftovers"]
-            .as_array()
-            .is_some_and(|l| l.contains(&json!(probe_name()))),
-        "{body}"
-    );
+    assert!(body.get("leftovers").is_none(), "{body}");
     assert!(engine.lock().unwrap().started.is_empty());
 }
 

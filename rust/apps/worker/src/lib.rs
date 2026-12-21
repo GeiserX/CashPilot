@@ -336,18 +336,27 @@ impl BoundWorker {
         S: std::future::Future<Output = ()> + Send + 'static,
     {
         let state = self.state.clone();
-        let observer = tokio::spawn(async move {
+        // Aborted when this future ends or is dropped, so a cancelled serve never leaves the
+        // observer running on its own.
+        let _observer = AbortOnDrop(tokio::spawn(async move {
             loop {
                 state.observe_docker().await;
                 tokio::time::sleep(DOCKER_OBSERVE_INTERVAL).await;
             }
-        });
-        let served = axum::serve(self.tcp, self.router)
+        }));
+        axum::serve(self.tcp, self.router)
             .with_graceful_shutdown(shutdown)
             .await
-            .map_err(|e| format!("worker server error: {e}"));
-        observer.abort();
-        served
+            .map_err(|e| format!("worker server error: {e}"))
+    }
+}
+
+/// A spawned task that is aborted when this handle is dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -494,5 +503,15 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         serving.abort();
+        let _ = serving.await;
+        // The serve future is gone: its observer must be too, or it would keep calling Docker.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while Arc::strong_count(&state) > 1 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the observer outlived the cancelled serve"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 }

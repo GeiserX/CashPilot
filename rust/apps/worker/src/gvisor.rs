@@ -389,12 +389,9 @@ async fn probe(
     // the labelled probe at our name, never an arbitrary ID from a bad reply.
     let id = match owned(state, name).await {
         Ok(Some(id)) => id,
-        // A failed create the lookup cannot see may still register the probe later: report
-        // the name, so a leftover is never silent.
-        Ok(None) => {
-            leftovers.push(name.to_owned());
-            return Err(invalid());
-        }
+        // No probe at our name: nothing is left over (`gvisor_check._remove`: `except NotFound:
+        // pass`).
+        Ok(None) => return Err(invalid()),
         Err(e) => {
             leftovers.push(name.to_owned());
             return Err(e);
