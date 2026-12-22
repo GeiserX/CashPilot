@@ -291,6 +291,17 @@ impl LinuxVmEngine {
         }
     }
 
+    /// Shows each report in the status and passes it on.
+    fn tee<'a>(&'a self, progress: &'a ProgressFn<'a>) -> impl Fn(&str, f64) + Send + Sync + 'a {
+        move |step, fraction| {
+            if let Ok(mut s) = self.state.lock() {
+                s.step = step.to_owned();
+                s.fraction = fraction;
+            }
+            progress(step, fraction);
+        }
+    }
+
     /// `engine.go:851 simple`: one wrapper call under the busy guard.
     fn power(&self, ctx: &Ctx, verb: PowerVerb) -> Result<(), String> {
         self.begin(verb.as_str())?;
@@ -402,7 +413,7 @@ impl SecureVmEngine for LinuxVmEngine {
     fn install(&self, ctx: &Ctx, progress: &ProgressFn<'_>) -> Result<(), String> {
         self.begin("install")?;
         let res = match &self.on_install {
-            Some(f) => f(ctx, progress),
+            Some(f) => f(ctx, &self.tee(progress)),
             None => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
         };
         self.finish(res.as_ref().err().map(String::as_str));
@@ -412,7 +423,7 @@ impl SecureVmEngine for LinuxVmEngine {
     fn verify(&self, ctx: &Ctx, progress: &ProgressFn<'_>) -> Result<Proof, String> {
         self.begin("verify")?;
         let res = match &self.on_verify {
-            Some(f) => f(ctx, progress),
+            Some(f) => f(ctx, &self.tee(progress)),
             None => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
         };
         self.finish(res.as_ref().err().map(String::as_str));
@@ -424,7 +435,7 @@ impl SecureVmEngine for LinuxVmEngine {
             return (RemoveResult::default(), Err(e));
         }
         let (res, err) = match &self.on_undo {
-            Some(f) => f(ctx, progress),
+            Some(f) => f(ctx, &self.tee(progress)),
             None => (
                 RemoveResult::default(),
                 Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
@@ -472,7 +483,7 @@ impl SecureVmEngine for LinuxVmEngine {
         }
         self.begin("place").map_err(PlaceError::Other)?;
         let res = match &self.on_place {
-            Some(f) => f(ctx, slug, where_, progress),
+            Some(f) => f(ctx, slug, where_, &self.tee(progress)),
             None => Err(PlaceError::Other(i18n::t(
                 &self.locale,
                 "go.securevm.unavailable",

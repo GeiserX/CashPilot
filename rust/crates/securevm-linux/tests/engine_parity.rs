@@ -289,3 +289,76 @@ fn removing_the_host_copies_runs_install_once_the_locks_are_free() {
     assert!(!present.load(Ordering::SeqCst));
     assert_eq!(installs.load(Ordering::SeqCst), 1);
 }
+
+/// While an action runs, the status shows the step it reported last, and the
+/// caller gets the same report. After it the status shows no step.
+#[test]
+fn the_status_shows_the_progress_of_every_action() {
+    let cell: Arc<OnceLock<Arc<LinuxVmEngine>>> = Arc::default();
+    let shown = Arc::new(Mutex::new(Vec::<(String, String, f64)>::new()));
+    let (c, s) = (cell.clone(), shown.clone());
+    let look = Arc::new(move |ctx: &Ctx| {
+        let st = c.get().unwrap().status(ctx);
+        s.lock().unwrap().push((st.busy, st.step, st.fraction));
+    });
+    let (install, verify, undo, place) = (look.clone(), look.clone(), look.clone(), look);
+    let engine = Arc::new(empty_engine().with_hooks(
+        Box::new(move |ctx, progress| {
+            progress("creating", 0.5);
+            install(ctx);
+            Ok(())
+        }),
+        Box::new(move |ctx, progress| {
+            progress("proving", 0.25);
+            verify(ctx);
+            Err("red".into())
+        }),
+        Box::new(move |ctx, progress| {
+            progress("removing", 0.75);
+            undo(ctx);
+            (Default::default(), Ok(()))
+        }),
+        Box::new(|_| Err("unused".into())),
+        Box::new(move |ctx, _, _, progress| {
+            progress("placing", 1.0);
+            place(ctx);
+            Ok(())
+        }),
+    ));
+    assert!(cell.set(engine.clone()).is_ok());
+
+    let ctx = Ctx::background();
+    let reports = Mutex::new(Vec::new());
+    let sink =
+        |step: &str, fraction: f64| reports.lock().unwrap().push((step.to_owned(), fraction));
+    let idle = || {
+        let st = engine.status(&ctx);
+        assert_eq!(
+            (st.busy.as_str(), st.step.as_str(), st.fraction),
+            ("", "", -1.0)
+        );
+    };
+    engine.install(&ctx, &sink).unwrap();
+    idle();
+    engine.verify(&ctx, &sink).unwrap_err();
+    idle();
+    engine.undo(&ctx, &sink).1.unwrap();
+    idle();
+    engine.place(&ctx, "earnfm", Placement::Vm, &sink).unwrap();
+    idle();
+
+    let want = [
+        ("install", "creating", 0.5),
+        ("verify", "proving", 0.25),
+        ("undo", "removing", 0.75),
+        ("place", "placing", 1.0),
+    ];
+    assert_eq!(
+        *shown.lock().unwrap(),
+        want.map(|(busy, step, f)| (busy.to_owned(), step.to_owned(), f))
+    );
+    assert_eq!(
+        *reports.lock().unwrap(),
+        want.map(|(_, step, f)| (step.to_owned(), f))
+    );
+}
