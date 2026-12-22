@@ -299,7 +299,16 @@ pub const PROXIED_RESTART_SHAPE: JsonShape =
 /// or non-finite numbers.
 pub fn pyjson_to_value_for_shape(node: &PyJson, shape: &JsonShape) -> Result<Value, ApiError> {
     let mut path = vec![Value::String("body".to_owned())];
-    convert_shaped(node, shape, &mut path)
+    let mut issues = Vec::new();
+    let val = convert_shaped(node, shape, &mut path, &mut issues);
+    if issues.is_empty() {
+        Ok(val)
+    } else {
+        Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "detail": issues })),
+        ))
+    }
 }
 
 /// Convert a `PyJson` tree into `serde_json::Value` lossily (converting `NonFinite` to `Null`
@@ -316,21 +325,28 @@ fn pystring_to_string(s: &PyString) -> String {
     }
 }
 
-fn type_error(shape: &JsonShape, path: &[Value], nonfinite: bool) -> ApiError {
-    let loc = Value::Array(path.to_vec());
+fn issue(loc: &[Value], kind: &str, msg: &str) -> Value {
+    json!({
+        "loc": loc,
+        "type": kind,
+        "msg": msg,
+    })
+}
+
+fn type_issue(shape: &JsonShape, path: &[Value], nonfinite: bool) -> Value {
     match shape {
         JsonShape::Int | JsonShape::IntRange(_, _) | JsonShape::PortBinding => {
             if nonfinite {
-                validation_error(loc, "finite_number", "Input should be a finite number")
+                issue(path, "finite_number", "Input should be a finite number")
             } else {
-                validation_error(loc, "int_type", "Input should be a valid integer")
+                issue(path, "int_type", "Input should be a valid integer")
             }
         }
         JsonShape::String | JsonShape::ExpectImage => {
-            validation_error(loc, "string_type", "Input should be a valid string")
+            issue(path, "string_type", "Input should be a valid string")
         }
         JsonShape::Bool | JsonShape::StrictBool => {
-            validation_error(loc, "bool_type", "Input should be a valid boolean")
+            issue(path, "bool_type", "Input should be a valid boolean")
         }
         JsonShape::Literal(allowed) => {
             let msg = if allowed.len() >= 2 {
@@ -343,14 +359,12 @@ fn type_error(shape: &JsonShape, path: &[Value], nonfinite: bool) -> ApiError {
             } else {
                 "Input should be a valid literal".to_owned()
             };
-            validation_error(loc, "literal_error", &msg)
+            issue(path, "literal_error", &msg)
         }
-        JsonShape::Array(_) => validation_error(loc, "list_type", "Input should be a valid list"),
-        JsonShape::Map(_) => {
-            validation_error(loc, "dict_type", "Input should be a valid dictionary")
-        }
-        JsonShape::Object(_) => validation_error(
-            loc,
+        JsonShape::Array(_) => issue(path, "list_type", "Input should be a valid list"),
+        JsonShape::Map(_) => issue(path, "dict_type", "Input should be a valid dictionary"),
+        JsonShape::Object(_) => issue(
+            path,
             "model_attributes_type",
             "Input should be a valid dictionary or object to extract fields from",
         ),
@@ -423,104 +437,126 @@ fn parse_int_for_shape(
     node: &PyJson,
     range: Option<(i64, i64)>,
     path: &[Value],
-) -> Result<Value, ApiError> {
-    let loc = || Value::Array(path.to_vec());
+    issues: &mut Vec<Value>,
+) -> Value {
     let val = match node {
-        PyJson::Int(digits) => digits.parse::<i64>().map_err(|_| {
-            validation_error(loc(), "int_parsing", "Input should be a valid integer")
-        })?,
+        PyJson::Int(digits) => match digits.parse::<i64>() {
+            Ok(v) => v,
+            Err(_) => {
+                issues.push(issue(
+                    path,
+                    "int_parsing",
+                    "Input should be a valid integer",
+                ));
+                return Value::Null;
+            }
+        },
         PyJson::Float(f) => {
             if !f.is_finite() {
-                return Err(validation_error(
-                    loc(),
+                issues.push(issue(
+                    path,
                     "finite_number",
                     "Input should be a finite number",
                 ));
+                return Value::Null;
             }
             if f.fract() != 0.0 || *f < i64::MIN as f64 || *f >= (i64::MAX as f64) {
-                return Err(validation_error(
-                    loc(),
+                issues.push(issue(
+                    path,
                     "int_from_float",
                     "Input should be a valid integer, got a number with a fractional part",
                 ));
+                return Value::Null;
             }
             *f as i64
         }
         PyJson::Bool(b) => i64::from(*b),
-        PyJson::String(s) => pystring_to_string(s).trim().parse::<i64>().map_err(|_| {
-            validation_error(
-                loc(),
-                "int_parsing",
-                "Input should be a valid integer, unable to parse string as an integer",
-            )
-        })?,
+        PyJson::String(s) => match pystring_to_string(s).trim().parse::<i64>() {
+            Ok(v) => v,
+            Err(_) => {
+                issues.push(issue(
+                    path,
+                    "int_parsing",
+                    "Input should be a valid integer, unable to parse string as an integer",
+                ));
+                return Value::Null;
+            }
+        },
         PyJson::NonFinite(_) => {
-            return Err(validation_error(
-                loc(),
+            issues.push(issue(
+                path,
                 "finite_number",
                 "Input should be a finite number",
             ));
+            return Value::Null;
         }
         _ => {
-            return Err(validation_error(
-                loc(),
-                "int_type",
-                "Input should be a valid integer",
-            ));
+            issues.push(issue(path, "int_type", "Input should be a valid integer"));
+            return Value::Null;
         }
     };
     if let Some((min, max)) = range {
         if val < min {
-            return Err(validation_error(
-                loc(),
+            issues.push(issue(
+                path,
                 "greater_than_equal",
                 &format!("Input should be greater than or equal to {min}"),
             ));
+            return Value::Null;
         }
         if val > max {
-            return Err(validation_error(
-                loc(),
+            issues.push(issue(
+                path,
                 "less_than_equal",
                 &format!("Input should be less than or equal to {max}"),
             ));
+            return Value::Null;
         }
     }
-    Ok(Value::Number(Number::from(val)))
+    Value::Number(Number::from(val))
 }
 
-fn parse_bool_for_shape(node: &PyJson, strict: bool, path: &[Value]) -> Result<Value, ApiError> {
-    let loc = || Value::Array(path.to_vec());
+fn parse_bool_for_shape(
+    node: &PyJson,
+    strict: bool,
+    path: &[Value],
+    issues: &mut Vec<Value>,
+) -> Value {
     match node {
-        PyJson::Bool(b) => Ok(Value::Bool(*b)),
-        _ if strict => Err(validation_error(
-            loc(),
-            "bool_type",
-            "Input should be a valid boolean",
-        )),
-        PyJson::Int(d) if d == "0" => Ok(Value::Bool(false)),
-        PyJson::Int(d) if d == "1" => Ok(Value::Bool(true)),
-        PyJson::Int(_) => Err(validation_error(
-            loc(),
-            "bool_parsing",
-            "Input should be a valid boolean, unable to interpret input",
-        )),
+        PyJson::Bool(b) => Value::Bool(*b),
+        _ if strict => {
+            issues.push(issue(path, "bool_type", "Input should be a valid boolean"));
+            Value::Null
+        }
+        PyJson::Int(d) if d == "0" => Value::Bool(false),
+        PyJson::Int(d) if d == "1" => Value::Bool(true),
+        PyJson::Int(_) => {
+            issues.push(issue(
+                path,
+                "bool_parsing",
+                "Input should be a valid boolean, unable to interpret input",
+            ));
+            Value::Null
+        }
         PyJson::String(s) => {
             let lowered = pystring_to_string(s).trim().to_ascii_lowercase();
             match lowered.as_str() {
-                "1" | "true" | "t" | "yes" | "y" | "on" => Ok(Value::Bool(true)),
-                "0" | "false" | "f" | "no" | "n" | "off" => Ok(Value::Bool(false)),
-                _ => Err(validation_error(
-                    loc(),
-                    "bool_parsing",
-                    "Input should be a valid boolean, unable to interpret input",
-                )),
+                "1" | "true" | "t" | "yes" | "y" | "on" => Value::Bool(true),
+                "0" | "false" | "f" | "no" | "n" | "off" => Value::Bool(false),
+                _ => {
+                    issues.push(issue(
+                        path,
+                        "bool_parsing",
+                        "Input should be a valid boolean, unable to interpret input",
+                    ));
+                    Value::Null
+                }
             }
         }
-        _ => Err(validation_error(
-            loc(),
-            "bool_type",
-            "Input should be a valid boolean",
-        )),
+        _ => {
+            issues.push(issue(path, "bool_type", "Input should be a valid boolean"));
+            Value::Null
+        }
     }
 }
 
@@ -528,65 +564,82 @@ fn convert_shaped(
     node: &PyJson,
     shape: &JsonShape,
     path: &mut Vec<Value>,
-) -> Result<Value, ApiError> {
+    issues: &mut Vec<Value>,
+) -> Value {
     if matches!(node, PyJson::NonFinite(_)) {
-        return Err(type_error(shape, path, true));
+        issues.push(type_issue(shape, path, true));
+        return Value::Null;
     }
     match shape {
-        JsonShape::Int => parse_int_for_shape(node, None, path),
-        JsonShape::IntRange(min, max) => parse_int_for_shape(node, Some((*min, *max)), path),
+        JsonShape::Int => parse_int_for_shape(node, None, path, issues),
+        JsonShape::IntRange(min, max) => {
+            parse_int_for_shape(node, Some((*min, *max)), path, issues)
+        }
         JsonShape::String => match node {
-            PyJson::String(PyString::Utf8(u)) => Ok(Value::String(u.clone())),
+            PyJson::String(PyString::Utf8(u)) => Value::String(u.clone()),
             PyJson::String(PyString::Wtf16(units)) => match String::from_utf16(units) {
-                Ok(valid) => Ok(Value::String(valid)),
-                Err(_) => Err(validation_error(
-                    Value::Array(path.clone()),
-                    "value_error",
-                    "Input must be valid UTF-8",
-                )),
+                Ok(valid) => Value::String(valid),
+                Err(_) => {
+                    issues.push(issue(path, "value_error", "Input must be valid UTF-8"));
+                    Value::Null
+                }
             },
-            _ => Err(type_error(shape, path, false)),
+            _ => {
+                issues.push(type_issue(shape, path, false));
+                Value::Null
+            }
         },
         JsonShape::ExpectImage => match node {
             PyJson::String(s) => {
                 let text = pystring_to_string(s);
                 if is_valid_expect_image(&text) {
-                    Ok(Value::String(text))
+                    Value::String(text)
                 } else {
-                    Err(validation_error(
-                        Value::Array(path.clone()),
+                    issues.push(issue(
+                        path,
                         "string_pattern_mismatch",
                         "String should match pattern '^(sha256:[0-9a-f]{64})?$'",
-                    ))
+                    ));
+                    Value::Null
                 }
             }
-            _ => Err(type_error(shape, path, false)),
+            _ => {
+                issues.push(type_issue(shape, path, false));
+                Value::Null
+            }
         },
-        JsonShape::Bool => parse_bool_for_shape(node, false, path),
-        JsonShape::StrictBool => parse_bool_for_shape(node, true, path),
+        JsonShape::Bool => parse_bool_for_shape(node, false, path, issues),
+        JsonShape::StrictBool => parse_bool_for_shape(node, true, path, issues),
         JsonShape::Literal(allowed) => match node {
             PyJson::String(s) => {
                 let text = pystring_to_string(s);
                 if allowed.contains(&text.as_str()) {
-                    Ok(Value::String(text))
+                    Value::String(text)
                 } else {
-                    Err(type_error(shape, path, false))
+                    issues.push(type_issue(shape, path, false));
+                    Value::Null
                 }
             }
-            _ => Err(type_error(shape, path, false)),
+            _ => {
+                issues.push(type_issue(shape, path, false));
+                Value::Null
+            }
         },
         JsonShape::Array(elem) => match node {
             PyJson::Array(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for (idx, item) in items.iter().enumerate() {
                     path.push(Value::Number(Number::from(idx)));
-                    let val = convert_shaped(item, elem, path)?;
+                    let val = convert_shaped(item, elem, path, issues);
                     path.pop();
                     out.push(val);
                 }
-                Ok(Value::Array(out))
+                Value::Array(out)
             }
-            _ => Err(type_error(shape, path, false)),
+            _ => {
+                issues.push(type_issue(shape, path, false));
+                Value::Null
+            }
         },
         JsonShape::Map(val_shape) => match node {
             PyJson::Object(entries) => {
@@ -594,13 +647,16 @@ fn convert_shaped(
                 let mut map = Map::with_capacity(dedup.len());
                 for (key, v) in dedup {
                     path.push(Value::String(key.clone()));
-                    let val = convert_shaped(v, val_shape, path)?;
+                    let val = convert_shaped(v, val_shape, path, issues);
                     path.pop();
                     map.insert(key, val);
                 }
-                Ok(Value::Object(map))
+                Value::Object(map)
             }
-            _ => Err(type_error(shape, path, false)),
+            _ => {
+                issues.push(type_issue(shape, path, false));
+                Value::Null
+            }
         },
         JsonShape::Object(fields) => match node {
             PyJson::Object(entries) => {
@@ -614,37 +670,35 @@ fn convert_shaped(
                             map.insert(field.name.to_owned(), Value::Null);
                         } else {
                             path.push(Value::String(field.name.to_owned()));
-                            let val = convert_shaped(v, &field.shape, path)?;
+                            let val = convert_shaped(v, &field.shape, path, issues);
                             path.pop();
                             map.insert(field.name.to_owned(), val);
                         }
                     } else if field.required {
                         path.push(Value::String(field.name.to_owned()));
-                        let err = validation_error(
-                            Value::Array(path.clone()),
-                            "missing",
-                            "Field required",
-                        );
+                        issues.push(issue(path, "missing", "Field required"));
                         path.pop();
-                        return Err(err);
                     }
                 }
-                Ok(Value::Object(map))
+                Value::Object(map)
             }
-            _ => Err(type_error(shape, path, false)),
+            _ => {
+                issues.push(type_issue(shape, path, false));
+                Value::Null
+            }
         },
         JsonShape::PortBinding => match node {
             PyJson::Array(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for (idx, item) in items.iter().enumerate() {
                     path.push(Value::Number(Number::from(idx)));
-                    let val = convert_port_binding_elem(item, idx, path)?;
+                    let val = convert_port_binding_elem(item, idx, path, issues);
                     path.pop();
                     out.push(val);
                 }
-                Ok(Value::Array(out))
+                Value::Array(out)
             }
-            _ => parse_int_for_shape(node, None, path),
+            _ => parse_int_for_shape(node, None, path, issues),
         },
     }
 }
@@ -653,12 +707,13 @@ fn convert_port_binding_elem(
     item: &PyJson,
     idx: usize,
     path: &mut Vec<Value>,
-) -> Result<Value, ApiError> {
+    issues: &mut Vec<Value>,
+) -> Value {
     match item {
         // Tuple `(host, port)`: index 0 is str, index 1 is int.
-        PyJson::Array(_) => convert_shaped(item, &JsonShape::PortBinding, path),
-        _ if idx == 1 => convert_shaped(item, &JsonShape::Int, path),
-        _ => convert_shaped(item, &JsonShape::String, path),
+        PyJson::Array(_) => convert_shaped(item, &JsonShape::PortBinding, path, issues),
+        _ if idx == 1 => convert_shaped(item, &JsonShape::Int, path, issues),
+        _ => convert_shaped(item, &JsonShape::String, path, issues),
     }
 }
 

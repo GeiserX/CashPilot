@@ -806,7 +806,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
             Method::POST,
             "/api/proxied/honeygain/7/deploy",
             Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#,
+                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
             ),
         ),
         (Method::POST, "/api/proxied/honeygain/7/stop", None),
@@ -1299,7 +1299,7 @@ async fn proxied_copies_use_3x_labels_and_fail_closed() {
             Method::POST,
             "/api/proxied/honeygain/3/deploy",
             Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#,
+                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
             ),
         ),
         (Method::POST, "/api/proxied/honeygain/3/stop", None),
@@ -3017,7 +3017,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Method::POST,
         "/api/proxied/honeygain/1/deploy",
         tok,
-        Some(r#"{"ignored":NaN,"earner":{"image":"honeygain/honeygain:latest","extra":Infinity,"resources":{"cpus":NaN}},"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity}}"#),
+        Some(r#"{"ignored":NaN,"earner":{"image":"honeygain/honeygain:latest","extra":Infinity,"resources":{"cpus":NaN}},"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity},"acknowledged":["account_risk"]}"#),
     )
     .await;
     assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
@@ -3190,6 +3190,7 @@ async fn worker_proxy_types_refuse_https_and_openvpn_with_3x_validation_order() 
         let deploy_body = json!({
             "earner": {"image": "honeygain/honeygain:latest"},
             "proxy": {"kind": kind, "host": "1.2.3.4", "port": 8080},
+            "acknowledged": ["account_risk"],
         })
         .to_string();
         let (st, body) = send(
