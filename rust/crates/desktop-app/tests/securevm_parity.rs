@@ -1249,3 +1249,617 @@ fn b10_same_engine_gets_a_second_chance_in_the_same_run() {
         assert!(store.get_deployment("earnfm").unwrap().is_none());
     }
 }
+
+/// How often a fake removal fails, and what is already gone when it does.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Fails {
+    Never,
+    OnceBefore,
+    /// The container is gone.
+    OnceAfter,
+    /// The container and the row are gone.
+    OnceAfterRow,
+    AlwaysBefore,
+    AlwaysAfter,
+}
+
+/// The address the fake resolver gives, by its call number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Resolves {
+    A,
+    FailsAt(usize),
+    NeverAnswers,
+    AThenB,
+    BThenA,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Skips {
+    Nothing,
+    A,
+    B,
+    Unrelated,
+    /// Only in the final list of the first run.
+    AOnce,
+    BOnce,
+    /// From the final list of the first run on.
+    ALost,
+    BLost,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Earlier {
+    Nothing,
+    Debt,
+    OldDebt,
+    SlugDebt,
+    Late,
+}
+
+/// One cell of the sweep's table.
+#[derive(Clone, Copy, Debug)]
+struct SweepCase {
+    /// The engine of the copy the row names. `None`: that copy is gone.
+    own_on_a: Option<bool>,
+    /// A second managed copy of the service, on the other engine.
+    extra: bool,
+    resolves: Resolves,
+    skips: Skips,
+    manager: Fails,
+    by_id: Fails,
+    earlier: Earlier,
+}
+
+const PLAIN: SweepCase = SweepCase {
+    own_on_a: Some(true),
+    extra: false,
+    resolves: Resolves::A,
+    skips: Skips::Nothing,
+    manager: Fails::Never,
+    by_id: Fails::Never,
+    earlier: Earlier::Nothing,
+};
+
+/// What the table looks at after a run.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SweepState {
+    own: bool,
+    extra: bool,
+    row: bool,
+    row_debt: bool,
+    other_debt: bool,
+    late: bool,
+    finished: bool,
+}
+
+struct SweepWorld {
+    case: SweepCase,
+    copies: Mutex<Vec<HostCopy>>,
+    store: Arc<InMemorySweepStore>,
+    resolver_calls: AtomicUsize,
+    lists: AtomicUsize,
+    manager_calls: AtomicUsize,
+    id_calls: AtomicUsize,
+    /// A removal the sweep must never make.
+    wrong: Mutex<Vec<String>>,
+}
+
+impl SweepWorld {
+    fn new(case: SweepCase) -> (Arc<Self>, HostCopySweeper) {
+        let (own_engine, other) = if case.own_on_a == Some(false) {
+            (engine_b(), checked_engine())
+        } else {
+            (checked_engine(), engine_b())
+        };
+        let copy = |id: &str, managed, engine: &EngineRef| HostCopy {
+            slug: "earnfm".into(),
+            container_id: id.into(),
+            managed,
+            engine: engine.clone(),
+        };
+        let mut copies = vec![
+            copy("users-a", false, &checked_engine()),
+            copy("users-b", false, &engine_b()),
+        ];
+        if case.own_on_a.is_some() {
+            copies.push(copy("own", true, &own_engine));
+        }
+        if case.extra {
+            copies.push(copy("extra", true, &other));
+        }
+        let store = Arc::new(InMemorySweepStore::default());
+        store.set_deployment("earnfm", "own", "g");
+        let owed = |engine: EngineRef, generation: &str| SweepOwed {
+            slug: "earnfm".into(),
+            engine,
+            generation: generation.into(),
+        };
+        let mut rec = SweepRecord {
+            install_id: "i".into(),
+            ..SweepRecord::default()
+        };
+        match case.earlier {
+            Earlier::Nothing => {}
+            Earlier::Debt => rec.owed.push(owed(own_engine, "g")),
+            Earlier::OldDebt => rec.owed.push(owed(own_engine, "old")),
+            Earlier::SlugDebt => rec.owed.push(owed(EngineRef::default(), "")),
+            Earlier::Late => rec.late.push("earnfm".into()),
+        }
+        if case.earlier != Earlier::Nothing {
+            store.record_sweep(rec).unwrap();
+        }
+        let world = Arc::new(Self {
+            case,
+            copies: Mutex::new(copies),
+            store: store.clone(),
+            resolver_calls: AtomicUsize::new(0),
+            lists: AtomicUsize::new(0),
+            manager_calls: AtomicUsize::new(0),
+            id_calls: AtomicUsize::new(0),
+            wrong: Mutex::new(Vec::new()),
+        });
+        let (list, manager, by_id, resolver) =
+            (world.clone(), world.clone(), world.clone(), world.clone());
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| Ok(list.list())),
+            Box::new(move |_, _, engine, generation| manager.remove_row(engine, generation)),
+            Box::new(move |_, c| by_id.remove_copy(c)),
+            store,
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+        .with_engine_pin(
+            Box::new(move || {
+                let n = resolver.resolver_calls.fetch_add(1, Ordering::SeqCst);
+                resolver.desktop(n).ok_or("no engine resolved".into())
+            }),
+            Box::new(str::to_owned),
+        );
+        (world, sweeper)
+    }
+
+    fn desktop(&self, call: usize) -> Option<String> {
+        let on_a = match self.case.resolves {
+            Resolves::A => true,
+            Resolves::FailsAt(n) if n == call => return None,
+            Resolves::FailsAt(_) => true,
+            Resolves::NeverAnswers => return None,
+            Resolves::AThenB => call == 0,
+            Resolves::BThenA => call != 0,
+        };
+        Some(if on_a { checked_engine() } else { engine_b() }.addr)
+    }
+
+    fn list(&self) -> HostScan {
+        // Every run lists for the locks, under the locks, and at the end.
+        let n = self.lists.fetch_add(1, Ordering::SeqCst);
+        let skipped = match self.case.skips {
+            Skips::A => Some(checked_engine()),
+            Skips::B => Some(engine_b()),
+            Skips::AOnce if n == 2 => Some(checked_engine()),
+            Skips::BOnce if n == 2 => Some(engine_b()),
+            Skips::ALost if n >= 2 => Some(checked_engine()),
+            Skips::BLost if n >= 2 => Some(engine_b()),
+            Skips::Unrelated => Some(EngineRef {
+                addr: "unix:///unrelated.sock".into(),
+                ..EngineRef::default()
+            }),
+            _ => None,
+        };
+        let read = |e: &EngineRef| Some(e) != skipped.as_ref();
+        let copies = self.copies.lock().unwrap();
+        HostScan {
+            copies: copies.iter().filter(|c| read(&c.engine)).cloned().collect(),
+            engines_checked: [checked_engine(), engine_b()]
+                .into_iter()
+                .filter(read)
+                .collect(),
+            skipped: skipped.iter().map(|e| e.addr.clone()).collect(),
+        }
+    }
+
+    fn has(&self, id: &str) -> bool {
+        let copies = self.copies.lock().unwrap();
+        copies.iter().any(|c| c.container_id == id)
+    }
+
+    fn fails(how: Fails, call: usize) -> (bool, bool) {
+        let failing = match how {
+            Fails::Never => false,
+            Fails::AlwaysBefore | Fails::AlwaysAfter => true,
+            _ => call == 0,
+        };
+        let deletes = !(failing && matches!(how, Fails::OnceBefore | Fails::AlwaysBefore));
+        (failing, deletes)
+    }
+
+    /// The services' removal: the row's container on Desktop's engine, then
+    /// the row. "No such container" there clears the row too.
+    fn remove_row(&self, engine: &EngineRef, generation: &str) -> Result<(), String> {
+        let row = self.store.get_deployment("earnfm").unwrap();
+        if row.is_none_or(|d| d.generation != generation) {
+            self.wrong.lock().unwrap().push("superseded row".into());
+            return Err("superseded".into());
+        }
+        let call = self.manager_calls.fetch_add(1, Ordering::SeqCst);
+        let (failing, deletes) = Self::fails(self.case.manager, call);
+        if deletes {
+            self.copies
+                .lock()
+                .unwrap()
+                .retain(|c| c.container_id != "own" || !(c.engine == *engine));
+        }
+        if !failing || self.case.manager == Fails::OnceAfterRow {
+            if self.has("own") {
+                self.wrong.lock().unwrap().push("row of a live copy".into());
+            }
+            self.store.remove_deployment("earnfm");
+        }
+        if failing {
+            return Err("the services failed".into());
+        }
+        Ok(())
+    }
+
+    fn remove_copy(&self, c: &HostCopy) -> Result<(), String> {
+        if !c.managed {
+            self.wrong.lock().unwrap().push("unmanaged copy".into());
+        }
+        let call = self.id_calls.fetch_add(1, Ordering::SeqCst);
+        let (failing, deletes) = Self::fails(self.case.by_id, call);
+        if deletes {
+            self.copies
+                .lock()
+                .unwrap()
+                .retain(|x| x.container_id != c.container_id);
+        }
+        if failing {
+            return Err("the engine failed".into());
+        }
+        Ok(())
+    }
+
+    /// One run. The foreground call keeps its debts to itself, so only its
+    /// answer says whether it finished.
+    fn run(&self, sweeper: &HostCopySweeper, foreground: bool) -> SweepState {
+        let ctx = Ctx::background();
+        let mut state = SweepState {
+            own: false,
+            extra: false,
+            row: false,
+            row_debt: false,
+            other_debt: false,
+            late: false,
+            finished: if foreground {
+                sweeper.remove_host_copies_now(&ctx).is_ok()
+            } else {
+                sweeper.sweep_once(&ctx, "i").is_ok_and(|r| r.done)
+            },
+        };
+        state.own = self.has("own");
+        state.extra = self.has("extra");
+        state.row = self.store.get_deployment("earnfm").unwrap().is_some();
+        if let Some(rec) = self.store.get_sweep("i").unwrap() {
+            state.row_debt = rec.owed.iter().any(|o| o.generation == "g");
+            state.other_debt = rec.owed.iter().any(|o| o.generation != "g");
+            state.late = !rec.late.is_empty();
+        }
+        state
+    }
+}
+
+impl SweepCase {
+    /// The table: what holds once the runs change nothing any more.
+    fn settled(&self) -> SweepState {
+        let own_a = self.own_on_a != Some(false);
+        let start = SweepState {
+            own: self.own_on_a.is_some(),
+            extra: self.extra,
+            row: true,
+            row_debt: self.earlier == Earlier::Debt,
+            other_debt: matches!(self.earlier, Earlier::OldDebt | Earlier::SlugDebt),
+            late: self.earlier == Earlier::Late,
+            finished: false,
+        };
+        // 1: without Desktop's engine nothing is removed and nothing ends.
+        if self.resolves == Resolves::NeverAnswers {
+            return start;
+        }
+        let desktop_a = self.resolves != Resolves::AThenB;
+        let read = |a: bool| self.skips != if a { Skips::A } else { Skips::B };
+        let id_works = self.by_id != Fails::AlwaysBefore;
+        let manager_works = !matches!(self.manager, Fails::AlwaysBefore | Fails::AlwaysAfter);
+        // 2, 3, 5, 10: a copy goes when its engine is read and a removal works.
+        let own_goes = read(own_a)
+            && (id_works || (own_a == desktop_a && self.manager != Fails::AlwaysBefore));
+        let own = start.own && !own_goes;
+        let extra = start.extra && !(read(!own_a) && id_works);
+        // 6, 12: only a copy read on Desktop's engine, at the start or after a
+        // move, or an earlier debt, authorizes clearing the row.
+        let moved = matches!(self.resolves, Resolves::AThenB | Resolves::BThenA);
+        let owed = start.row_debt || (start.own && read(own_a) && (own_a == desktop_a || moved));
+        // 3, 7, 8, 9, 11: the row goes through Desktop's engine once its own
+        // copy is known to be gone and no copy stayed on Desktop's.
+        let row = !(owed
+            && !own
+            && read(own_a)
+            && read(desktop_a)
+            && manager_works
+            && !(extra && own_a != desktop_a));
+        let own_left = own && read(own_a);
+        let extra_left = extra && read(!own_a);
+        let late = own_left || extra_left;
+        // 13, 14: entries that name no standing row end on a clean read.
+        let other_debt = match self.earlier {
+            Earlier::OldDebt => !read(own_a) || own_left,
+            Earlier::SlugDebt => !read(desktop_a) || late,
+            _ => false,
+        };
+        let row_debt = owed && row;
+        SweepState {
+            own,
+            extra,
+            row,
+            row_debt,
+            other_debt,
+            late,
+            finished: !row_debt && !other_debt && !late,
+        }
+    }
+
+    /// Whether one run is enough: nothing changes under it, and at most the
+    /// first removal of the row on its own engine fails.
+    fn one_run(&self) -> bool {
+        !matches!(self.resolves, Resolves::FailsAt(_))
+            && !matches!(self.skips, Skips::AOnce | Skips::BOnce)
+            && self.by_id == Fails::Never
+            && (self.manager == Fails::Never
+                || (self.resolves == Resolves::A && self.own_on_a != Some(false)))
+    }
+
+    fn check(self, foreground: bool) -> Result<(), String> {
+        const LIMIT: usize = 8;
+        let (world, sweeper) = SweepWorld::new(self);
+        let mut want = self.settled();
+        if foreground {
+            (want.row_debt, want.other_debt, want.late) = (false, false, false);
+        }
+        let mut got = world.run(&sweeper, foreground);
+        let mut runs = 1;
+        while got != want && runs < LIMIT {
+            got = world.run(&sweeper, foreground);
+            runs += 1;
+        }
+        let fail = |what: &str| {
+            Err(format!(
+                "{what} (foreground={foreground}, runs={runs}) {self:?}\n   got {got:?}\n  want {want:?}"
+            ))
+        };
+        if got != want {
+            return fail("wrong end");
+        }
+        if want.finished && self.one_run() && runs != 1 {
+            return fail("one run must be enough");
+        }
+        let calls = |w: &SweepWorld| {
+            w.manager_calls.load(Ordering::SeqCst) + w.id_calls.load(Ordering::SeqCst)
+        };
+        // A foreground call always lists again, so it can still meet the one
+        // failure of the resolver. That must end well too.
+        if let Resolves::FailsAt(n) = self.resolves {
+            while foreground && world.resolver_calls.load(Ordering::SeqCst) <= n {
+                world.run(&sweeper, foreground);
+            }
+        }
+        let before = calls(&world);
+        if world.run(&sweeper, foreground) != want {
+            return fail("not stable");
+        }
+        if want.finished && calls(&world) != before {
+            return fail("removes again after the end");
+        }
+        if !world.has("users-a") || !world.has("users-b") {
+            return fail("unmanaged copy gone");
+        }
+        let wrong = world.wrong.lock().unwrap();
+        if !wrong.is_empty() {
+            return fail(&format!("wrong removal {wrong:?}"));
+        }
+        Ok(())
+    }
+}
+
+/// Every combination of where the copies are, what the resolver answers,
+/// which engines are read, how the removals fail and what an earlier run
+/// left, through both entry points, until nothing changes any more.
+#[test]
+fn b10_sweep_table_reaches_the_same_end_from_both_entry_points() {
+    let mut cells = 0;
+    let mut failures = Vec::new();
+    for (own_on_a, extra) in [
+        (Some(true), false),
+        (Some(true), true),
+        (Some(false), false),
+        (Some(false), true),
+        (None, false),
+        (None, true),
+    ] {
+        for resolves in [
+            Resolves::A,
+            Resolves::FailsAt(0),
+            Resolves::FailsAt(1),
+            Resolves::FailsAt(2),
+            Resolves::FailsAt(3),
+            Resolves::NeverAnswers,
+            Resolves::AThenB,
+            Resolves::BThenA,
+        ] {
+            for skips in [
+                Skips::Nothing,
+                Skips::A,
+                Skips::B,
+                Skips::Unrelated,
+                Skips::AOnce,
+                Skips::BOnce,
+            ] {
+                for manager in [
+                    Fails::Never,
+                    Fails::OnceBefore,
+                    Fails::OnceAfter,
+                    Fails::OnceAfterRow,
+                    Fails::AlwaysBefore,
+                    Fails::AlwaysAfter,
+                ] {
+                    for by_id in [
+                        Fails::Never,
+                        Fails::OnceBefore,
+                        Fails::OnceAfter,
+                        Fails::AlwaysBefore,
+                    ] {
+                        for earlier in [
+                            Earlier::Nothing,
+                            Earlier::Debt,
+                            Earlier::OldDebt,
+                            Earlier::SlugDebt,
+                            Earlier::Late,
+                        ] {
+                            let case = SweepCase {
+                                own_on_a,
+                                extra,
+                                resolves,
+                                skips,
+                                manager,
+                                by_id,
+                                earlier,
+                            };
+                            // A removal before any install has no record.
+                            for foreground in [false, true] {
+                                if foreground && earlier != Earlier::Nothing {
+                                    continue;
+                                }
+                                cells += 1;
+                                failures.extend(case.check(foreground).err());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cells, 6 * 8 * 6 * 6 * 4 * (5 + 1));
+    assert!(
+        failures.is_empty(),
+        "{} of {cells} cells are wrong, the first ones:\n{}",
+        failures.len(),
+        failures[..failures.len().min(12)].join("\n")
+    );
+}
+
+/// An engine that was read and then is skipped for good.
+#[test]
+fn b10_an_engine_lost_after_the_first_list_settles_only_what_is_known() {
+    // The services removed copy and row: nothing is left to wait for.
+    let case = SweepCase {
+        skips: Skips::ALost,
+        ..PLAIN
+    };
+    let (world, sweeper) = SweepWorld::new(case);
+    let got = world.run(&sweeper, false);
+    assert!(got.finished && !got.own && !got.row, "{got:?}");
+
+    // They failed: the row stays owed for as long as A is not read.
+    let (world, sweeper) = SweepWorld::new(SweepCase {
+        manager: Fails::AlwaysAfter,
+        ..case
+    });
+    for _ in 0..3 {
+        let got = world.run(&sweeper, false);
+        assert!(got.row && got.row_debt && !got.finished, "{got:?}");
+    }
+
+    // A copy on another engine: the run that saw it stays open.
+    let (world, sweeper) = SweepWorld::new(SweepCase {
+        own_on_a: Some(false),
+        skips: Skips::BLost,
+        ..PLAIN
+    });
+    let got = world.run(&sweeper, false);
+    assert!(got.own && got.late && !got.finished, "{got:?}");
+    assert_eq!(world.id_calls.load(Ordering::SeqCst), 0);
+}
+
+/// A resolver that fails once under the locks must not turn Desktop's own
+/// copy into one of another engine, whose row stays.
+#[test]
+fn b10_a_failed_resolver_read_removes_nothing_and_the_next_run_clears_the_row() {
+    for foreground in [false, true] {
+        let (world, sweeper) = SweepWorld::new(SweepCase {
+            resolves: Resolves::FailsAt(0),
+            ..PLAIN
+        });
+        let first = world.run(&sweeper, foreground);
+        assert!(first.own && first.row && !first.finished, "{first:?}");
+        assert_eq!(world.id_calls.load(Ordering::SeqCst), 0);
+        let second = world.run(&sweeper, foreground);
+        assert!(!second.own && !second.row && second.finished, "{second:?}");
+    }
+}
+
+/// A removal that failed once ends as soon as a later run succeeds, with an
+/// unrelated socket skipped every time.
+#[test]
+fn b10_a_failed_removal_with_an_unrelated_skip_ends_once_it_works() {
+    for by_id in [Fails::OnceBefore, Fails::OnceAfter] {
+        let (world, sweeper) = SweepWorld::new(SweepCase {
+            own_on_a: Some(false),
+            skips: Skips::Unrelated,
+            by_id,
+            ..PLAIN
+        });
+        let first = world.run(&sweeper, false);
+        assert!(first.late && !first.finished, "{first:?}");
+        let second = world.run(&sweeper, false);
+        assert!(!second.own && !second.late && second.finished, "{second:?}");
+        let calls = world.id_calls.load(Ordering::SeqCst);
+        assert!(world.run(&sweeper, false).finished);
+        assert_eq!(world.id_calls.load(Ordering::SeqCst), calls);
+    }
+}
+
+/// When the services fail before they delete, the copy goes by ID and its
+/// row gets the second chance in the same run.
+#[test]
+fn b10_a_service_error_before_the_deletion_still_finishes_in_the_same_run() {
+    for foreground in [false, true] {
+        let (world, sweeper) = SweepWorld::new(SweepCase {
+            manager: Fails::OnceBefore,
+            ..PLAIN
+        });
+        let got = world.run(&sweeper, foreground);
+        assert!(!got.own && !got.row && got.finished, "{got:?}");
+        assert_eq!(world.id_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(world.manager_calls.load(Ordering::SeqCst), 2);
+    }
+}
+
+/// The debt of a failed removal before the install is not lost: the next
+/// call, or the sweep after the install, clears the row. The error names the
+/// real failure.
+#[test]
+fn b10_a_failed_foreground_removal_keeps_its_debt() {
+    for then_sweep in [false, true] {
+        let (world, sweeper) = SweepWorld::new(SweepCase {
+            manager: Fails::AlwaysAfter,
+            ..PLAIN
+        });
+        let error = sweeper
+            .remove_host_copies_now(&Ctx::background())
+            .unwrap_err();
+        assert_eq!(error, "earnfm: the services failed");
+        assert!(!world.has("own"));
+        let calls = world.manager_calls.load(Ordering::SeqCst);
+        assert!(!world.run(&sweeper, !then_sweep).finished);
+        assert!(world.manager_calls.load(Ordering::SeqCst) > calls);
+    }
+}
