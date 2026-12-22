@@ -189,6 +189,8 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     // A flag Go's FlagSet does not define, or a flag Go fails to parse: Go's
     // `parseErr != nil`.
     let mut go_parse_err = false;
+    // A flag that this build knows neither as its own nor as an unsupported one.
+    let mut unknown_flag = false;
 
     let mut scan = || -> Result<(), &'static str> {
         let mut i = 0;
@@ -309,6 +311,8 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
                 other => {
                     if let Some(&mode) = UNSUPPORTED.iter().find(|&&m| m == other) {
                         unsupported_hit.get_or_insert(mode);
+                    } else {
+                        unknown_flag = true;
                     }
                 }
             }
@@ -355,6 +359,11 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         return Err("once");
     }
     if uninstall {
+        // A cleanup can delete data, so an argument it does not know, a mistyped
+        // flag for one, refuses it before anything runs.
+        if unknown_flag || operands {
+            return Err("uninstall-cleanup with an unknown argument");
+        }
         // `--check` asks for a read-only report. Combined with cleanup it must not
         // quietly become an erase, so the pair is refused before anything runs.
         if check {
@@ -819,18 +828,6 @@ mod tests {
             Ok(Command::Daemon { data_dir: None })
         );
         // Without the role, arguments a launcher adds stop nothing.
-        assert!(matches!(
-            command([
-                "-psn_0_1",
-                "--uninstall-cleanup",
-                "--bogus",
-                "--delete-data"
-            ]),
-            Ok(Command::UninstallCleanup {
-                delete_data: true,
-                ..
-            })
-        ));
         assert_eq!(
             command(["-psn_0_1", "extra", "--vm-guard", "folder"]),
             Ok(Command::VmGuard {
@@ -845,6 +842,38 @@ mod tests {
                 data_dir: None,
             }))
         );
+    }
+
+    /// A mistyped option must not leave a cleanup that deletes more than was asked.
+    #[test]
+    fn a_cleanup_with_an_unknown_argument_is_refused() {
+        for args in [
+            &["--uninstall-cleanup", "--delete-data", "--dry-run"][..],
+            &["--bogus", "--uninstall-cleanup", "--delete-data"],
+            &["--uninstall-cleanup", "--bogus=1"],
+            &["--uninstall-cleanup", "extra", "--delete-data"],
+            &["--uninstall-cleanup", "--delete-data", "--", "--bogus"],
+        ] {
+            assert_eq!(
+                command(args),
+                Err("uninstall-cleanup with an unknown argument"),
+                "{args:?}"
+            );
+        }
+        assert!(matches!(
+            command([
+                "--uninstall-cleanup",
+                "--remove-earners",
+                "--delete-data",
+                "--data-dir",
+                "folder"
+            ]),
+            Ok(Command::UninstallCleanup {
+                remove_earners: true,
+                delete_data: true,
+                ..
+            })
+        ));
     }
 
     #[test]
