@@ -544,11 +544,7 @@ async fn api_restore(
             .into_response();
     };
     let instance = obj.get("instance").and_then(Value::as_i64).unwrap_or(1);
-    let spec_approval = obj
-        .get("approval")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
-    if instance != 1 || spec_approval {
+    if instance != 1 {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"detail": t("worker.restore_creates_first_copy_catalog", json!({}))})),

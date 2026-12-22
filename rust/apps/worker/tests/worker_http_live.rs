@@ -4666,3 +4666,31 @@ async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() 
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn restore_refuses_missing_or_empty_approval_with_400() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let h = harness(FakeDockerState::default(), |_| {}).await;
+        for payload in [
+            r#"{"bundle_b64":"YWJj","passphrase":"pw","image":"honeygain/honeygain:latest"}"#,
+            r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":"","image":"honeygain/honeygain:latest"}"#,
+            r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":123,"image":"honeygain/honeygain:latest"}"#,
+        ] {
+            let (st, body) = send(
+                &h.app,
+                Method::POST,
+                "/api/containers/honeygain/restore",
+                TOK,
+                Some(payload),
+            )
+            .await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{payload}: {body}");
+            assert!(
+                body["detail"].as_str().unwrap_or("").contains("approval"),
+                "expected missing-approval 400 message, got: {body}"
+            );
+        }
+    })
+    .await
+    .expect("test timed out");
+}
