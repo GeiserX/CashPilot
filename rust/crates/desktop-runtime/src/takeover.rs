@@ -3136,13 +3136,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         match read_fence_rollback_state(ctx.app_dir) {
             Ok(Some(saved)) => saved,
             Ok(None) => match ctx.registrar.capture_rollback_state() {
-                Ok(captured) => {
-                    if captured.had_registration && captured.prior_content.is_none() {
-                        // A test double that does not model raw content keeps `None`;
-                        // real OS registrars always populate `prior_content` or return `Err`.
-                    }
-                    captured
-                }
+                Ok(captured) => captured,
                 Err(err) => {
                     return refuse(
                         ctx,
