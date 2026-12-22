@@ -38,6 +38,11 @@ pub enum Command {
         dir: String,
         once: Option<String>,
     },
+    /// `--vm-earner-password`: `bad_args` is Go's `parseErr != nil ||
+    /// fs.NArg() != 0`, here an operand beside the flag.
+    VmEarnerPassword {
+        bad_args: bool,
+    },
 }
 
 impl Command {
@@ -52,7 +57,7 @@ impl Command {
             | Self::UninstallCleanup { data_dir, .. } => data_dir.as_deref(),
             #[cfg(feature = "headless")]
             Self::Disposable => None,
-            Self::MacVm { .. } | Self::VmGuard { .. } => None,
+            Self::MacVm { .. } | Self::VmGuard { .. } | Self::VmEarnerPassword { .. } => None,
         }
     }
 }
@@ -60,12 +65,23 @@ impl Command {
 // Service roles not yet implemented in Desktop 3.0. Only fixed names ever
 // reach diagnostics: no paths, role arguments or unrecognized launcher
 // arguments are returned to the caller.
-const UNSUPPORTED: &[&str] = &[
+const UNSUPPORTED: &[&str] = &["vm-inspect", "vm-setup", "vm-remove", "disposable"];
+
+/// The flags Go's `cashpilot-desktop` FlagSet defines (Go main.go:51-73). Any
+/// other flag is a Go `parseErr`, which `--vm-earner-password` turns into its
+/// usage refusal (Go main.go:85-87, vm_setup.go:287-291).
+const GO_FLAGS: &[&str] = &[
+    "daemon",
+    "resume-setup",
     "vm-inspect",
+    "vm-guard",
+    "once",
     "vm-setup",
     "vm-remove",
     "vm-earner-password",
-    "disposable",
+    "uninstall-cleanup",
+    "remove-earners",
+    "delete-data",
 ];
 
 // Single-instance callback flags that must never fall through to a GUI window.
@@ -168,112 +184,145 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut once: Option<String> = None;
     let mut unsupported_hit: Option<&'static str> = None;
     let mut positional = false;
+    let mut vm_earner_password = false;
+    let mut operands = false;
+    // A flag Go's FlagSet does not define, or a flag Go fails to parse: Go's
+    // `parseErr != nil`.
+    let mut go_parse_err = false;
 
-    let mut i = 0;
-    while i < raw.len() {
-        let arg = &raw[i];
-        if arg == "--" {
-            positional = true;
-            i += 1;
-            continue;
-        }
-        let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
-            i += 1;
-            continue;
-        };
-        let (name, value) = match flag.split_once('=') {
-            Some((k, v)) => (k, Some(v)),
-            None => (flag, None),
-        };
-        if positional && name != "disposable" {
-            i += 1;
-            continue;
-        }
+    let mut scan = || -> Result<(), &'static str> {
+        let mut i = 0;
+        while i < raw.len() {
+            let arg = &raw[i];
+            // Go's flag.Parse stops at the first `--`; a later `--` is an operand.
+            if !positional && arg == "--" {
+                positional = true;
+                i += 1;
+                continue;
+            }
+            let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+                operands = true;
+                i += 1;
+                continue;
+            };
+            let (name, value) = match flag.split_once('=') {
+                Some((k, v)) => (k, Some(v)),
+                None => (flag, None),
+            };
+            if positional && name != "disposable" {
+                operands = true;
+                i += 1;
+                continue;
+            }
+            if !GO_FLAGS.contains(&name) {
+                go_parse_err = true;
+            }
 
-        match name {
-            "resume-setup" => {
-                launch.resume_setup = parse_bool_flag(value, "resume-setup")?;
-            }
-            "data-dir" => {
-                let dir = if let Some(v) = value {
-                    v.to_owned()
-                } else {
-                    i += 1;
-                    separated_operand(raw.get(i)).ok_or("data-dir")?
-                };
-                if dir.trim().is_empty() {
-                    return Err("data-dir");
+            match name {
+                "resume-setup" => {
+                    launch.resume_setup = parse_bool_flag(value, "resume-setup")?;
                 }
-                launch.data_dir = Some(PathBuf::from(dir));
-            }
-            "daemon" => {
-                daemon = parse_bool_flag(value, "daemon")?;
-            }
-            "check" => {
-                check = parse_bool_flag(value, "check")?;
-            }
-            "upgrade" => {
-                upgrade = parse_bool_flag(value, "upgrade")?;
-            }
-            "json" => {
-                json = parse_bool_flag(value, "json")?;
-            }
-            "uninstall-cleanup" => {
-                uninstall = parse_bool_flag(value, "uninstall-cleanup")?;
-            }
-            "remove-earners" => {
-                remove_earners = parse_bool_flag(value, "remove-earners")?;
-            }
-            "delete-data" => {
-                delete_data = parse_bool_flag(value, "delete-data")?;
-            }
-            "delete-shared-keychain" => {
-                delete_shared_keychain = parse_bool_flag(value, "delete-shared-keychain")?;
-            }
-            "remove-all-desktop-containers" => {
-                remove_all_desktop_containers =
-                    parse_bool_flag(value, "remove-all-desktop-containers")?;
-            }
-            "remove-account-helper" => {
-                remove_account_helper = parse_bool_flag(value, "remove-account-helper")?;
-            }
-            "vm-guard" => {
-                let dir = if let Some(v) = value {
-                    v.to_owned()
-                } else {
-                    i += 1;
-                    let Some(next) = raw.get(i) else {
-                        return Err("vm-guard");
+                "data-dir" => {
+                    let dir = if let Some(v) = value {
+                        v.to_owned()
+                    } else {
+                        i += 1;
+                        separated_operand(raw.get(i)).ok_or("data-dir")?
                     };
-                    next.clone()
-                };
-                vm_guard = Some(dir);
-            }
-            "once" => {
-                let val = if let Some(v) = value {
-                    v.to_owned()
-                } else {
-                    i += 1;
-                    let Some(next) = raw.get(i) else {
-                        return Err("once");
+                    if dir.trim().is_empty() {
+                        return Err("data-dir");
+                    }
+                    launch.data_dir = Some(PathBuf::from(dir));
+                }
+                "daemon" => {
+                    daemon = parse_bool_flag(value, "daemon")?;
+                }
+                "check" => {
+                    check = parse_bool_flag(value, "check")?;
+                }
+                "upgrade" => {
+                    upgrade = parse_bool_flag(value, "upgrade")?;
+                }
+                "json" => {
+                    json = parse_bool_flag(value, "json")?;
+                }
+                "uninstall-cleanup" => {
+                    uninstall = parse_bool_flag(value, "uninstall-cleanup")?;
+                }
+                "remove-earners" => {
+                    remove_earners = parse_bool_flag(value, "remove-earners")?;
+                }
+                "delete-data" => {
+                    delete_data = parse_bool_flag(value, "delete-data")?;
+                }
+                "delete-shared-keychain" => {
+                    delete_shared_keychain = parse_bool_flag(value, "delete-shared-keychain")?;
+                }
+                "remove-all-desktop-containers" => {
+                    remove_all_desktop_containers =
+                        parse_bool_flag(value, "remove-all-desktop-containers")?;
+                }
+                "remove-account-helper" => {
+                    remove_account_helper = parse_bool_flag(value, "remove-account-helper")?;
+                }
+                "vm-guard" => {
+                    let dir = if let Some(v) = value {
+                        v.to_owned()
+                    } else {
+                        i += 1;
+                        let Some(next) = raw.get(i) else {
+                            return Err("vm-guard");
+                        };
+                        next.clone()
                     };
-                    next.clone()
-                };
-                once = Some(val);
-            }
-            "macvm" => {
-                return Err("macvm");
-            }
-            other => {
-                if let Some(&mode) = UNSUPPORTED.iter().find(|&&m| m == other) {
-                    unsupported_hit.get_or_insert(mode);
+                    vm_guard = Some(dir);
+                }
+                "once" => {
+                    let val = if let Some(v) = value {
+                        v.to_owned()
+                    } else {
+                        i += 1;
+                        let Some(next) = raw.get(i) else {
+                            return Err("once");
+                        };
+                        next.clone()
+                    };
+                    once = Some(val);
+                }
+                "vm-earner-password" => {
+                    vm_earner_password = parse_bool_flag(value, "vm-earner-password")?;
+                }
+                "macvm" => {
+                    return Err("macvm");
+                }
+                other => {
+                    if let Some(&mode) = UNSUPPORTED.iter().find(|&&m| m == other) {
+                        unsupported_hit.get_or_insert(mode);
+                    }
                 }
             }
+            i += 1;
         }
-        i += 1;
+        Ok(())
+    };
+    if let Err(err) = scan() {
+        // Go parses the flags before the error and dispatches with `parseErr`
+        // set: a `--vm-earner-password` already read refuses with its usage text
+        // (Go main.go:85-87), never this build's "unsupported" message.
+        if vm_earner_password
+            && vm_guard.is_none()
+            && unsupported_hit.is_none_or(|m| m == "disposable")
+        {
+            return Ok(Command::VmEarnerPassword { bad_args: true });
+        }
+        return Err(err);
     }
 
-    if let Some(mode) = unsupported_hit {
+    if let Some(mode) = unsupported_hit
+        // `--disposable` is no Go flag: beside `--vm-earner-password` it is a
+        // parse error that the role reports itself.
+        && !(mode == "disposable" && vm_earner_password)
+    {
         return Err(mode);
     }
 
@@ -283,6 +332,13 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             return Err("vm-guard");
         }
         return Ok(Command::VmGuard { dir, once });
+    }
+    if vm_earner_password {
+        // Go: `parseErr != nil || fs.NArg() != 0` (main.go:85-87). An unknown
+        // flag must refuse before the password is ever read.
+        return Ok(Command::VmEarnerPassword {
+            bad_args: operands || go_parse_err,
+        });
     }
     if once.is_some() {
         return Err("once");
@@ -587,7 +643,16 @@ mod tests {
                 data_dir: Some(PathBuf::from(win_path)),
             })
         );
+        assert_eq!(
+            command(["--vm-earner-password"]),
+            Ok(Command::VmEarnerPassword { bad_args: false })
+        );
+        assert_eq!(
+            command(["--vm-earner-password", "extra"]),
+            Ok(Command::VmEarnerPassword { bad_args: true })
+        );
         for args in [
+            vec!["--vm-earner-password"],
             vec!["--daemon"],
             vec!["--uninstall-cleanup"],
             vec!["--macvm", "daemon"],
@@ -598,13 +663,57 @@ mod tests {
         }
     }
 
+    /// Go's FlagSet turns any flag it does
+    /// not define into `parseErr`, and `--vm-earner-password` then refuses with
+    /// its usage text and exit 2 (Go main.go:72-87, vm_setup.go:287-291). The
+    /// saved password must never be read for such a command line.
+    #[test]
+    fn vm_earner_password_refuses_any_flag_go_does_not_parse() {
+        for args in [
+            vec!["--vm-earner-password", "--bogus"],
+            vec!["--vm-earner-password", "--", "--"],
+            vec!["--vm-earner-password", "-psn_0_12345"],
+            vec!["--vm-earner-password", "--data-dir", "x"],
+            vec!["--vm-earner-password", "--data-dir=x"],
+            vec!["--vm-earner-password", "--check"],
+            vec!["--vm-earner-password", "--json"],
+            vec!["--vm-earner-password", "--disposable"],
+            vec!["--vm-earner-password", "-h"],
+            vec!["--vm-earner-password", "-"],
+            vec!["--vm-earner-password", "--", "x"],
+            // Go stops at the first error with the flag already set.
+            vec!["--vm-earner-password", "--daemon=maybe"],
+            vec!["--vm-earner-password", "--once"],
+            vec!["--vm-earner-password", "--macvm", "daemon"],
+            vec!["--vm-earner-password", "--data-dir"],
+        ] {
+            assert_eq!(
+                command(&args),
+                Ok(Command::VmEarnerPassword { bad_args: true }),
+                "{args:?}"
+            );
+        }
+        // Flags Go defines parse cleanly, so Go prints the password.
+        for args in [
+            vec!["--vm-earner-password", "--daemon"],
+            vec!["-vm-earner-password", "--resume-setup=false"],
+            vec!["--vm-earner-password", "--"],
+            vec!["--vm-earner-password=true"],
+        ] {
+            assert_eq!(
+                command(&args),
+                Ok(Command::VmEarnerPassword { bad_args: false }),
+                "{args:?}"
+            );
+        }
+    }
+
     #[test]
     fn unsupported_roles_and_bare_modifiers_never_fall_through() {
         for (args, mode) in [
             (vec!["--vm-inspect=desired.json"], "vm-inspect"),
             (vec!["--vm-setup", "params.json"], "vm-setup"),
             (vec!["--vm-remove", "folder"], "vm-remove"),
-            (vec!["--vm-earner-password"], "vm-earner-password"),
             (vec!["--once", "pass"], "once"),
             (vec!["--remove-earners"], "remove-earners"),
             (vec!["--delete-data"], "delete-data"),

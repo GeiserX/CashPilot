@@ -63,6 +63,11 @@ fn fresh_schema_matches_go_inventory_and_reopen_metadata() {
             assert_eq!(sql.pop(), Some(')'));
             sql.push_str(",api_key_encTEXTNOTNULLDEFAULT'',reportTEXTNOTNULLDEFAULT'')");
         }
+        // The Rust-only Secure VM instance column, appended the same way.
+        if line.starts_with("CREATE TABLE IF NOT EXISTS securevm_placements ") {
+            assert_eq!(sql.pop(), Some(')'));
+            sql.push_str(",instance_idTEXTNOTNULLDEFAULT'default')");
+        }
         expected.insert(sql);
     }
     let actual: BTreeSet<_> = db
@@ -873,4 +878,96 @@ fn r16_a_check_after_a_line_comment_is_still_a_constraint() {
         lax("ALTER TABLE credentials ADD COLUMN d INTEGER -- a note\n DEFAULT 0;"),
         "a plain column with a comment is still accepted"
     );
+}
+
+/// The pinned Go 2.3 baseline (compat/storage/desktop.txt), as Go creates it.
+fn go_230_baseline(path: &std::path::Path, edit: impl Fn(&str) -> String) {
+    let db = Connection::open(path).unwrap();
+    let inventory = include_str!("../../../compat/storage/desktop.txt");
+    for line in inventory.lines().filter(|line| line.starts_with("CREATE ")) {
+        db.execute_batch(&edit(line)).unwrap();
+    }
+    for line in inventory.lines().filter(|line| line.starts_with("ALTER ")) {
+        // Redundant where the CREATE already has the column, as in Go.
+        let _ = db.execute_batch(line);
+    }
+    db.execute_batch(
+        "INSERT INTO securevm_placements(slug,state,install_id,sent_at,container_id)
+         VALUES ('x','placed','vm-1',7,'c1')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn go_230_placements_read_the_default_instance_after_migration() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    go_230_baseline(&path, str::to_owned);
+    let db = Connection::open(&path).unwrap();
+    assert!(
+        !scalar::<String>(
+            &db,
+            "SELECT sql FROM sqlite_schema WHERE name='securevm_placements'"
+        )
+        .contains("instance_id")
+    );
+    drop(db);
+
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT slug,state,install_id,sent_at,container_id,instance_id FROM securevm_placements"
+        ),
+        vec![vec![
+            Value::Text("x".into()),
+            Value::Text("placed".into()),
+            Value::Text("vm-1".into()),
+            Value::Integer(7),
+            Value::Text("c1".into()),
+            Value::Text("default".into()),
+        ]]
+    );
+    // Go names its columns (internal/store/securevm_placements.go:49), so a
+    // downgraded Go still writes, and its rows read `default` too.
+    db.execute_batch(
+        "INSERT INTO securevm_placements (slug, state, install_id, sent_at, container_id, updated_at)
+         VALUES ('y', 'deploying', 'vm-1', NULL, '', datetime('now'))",
+    )
+    .unwrap();
+    assert_eq!(
+        scalar::<String>(
+            &db,
+            "SELECT instance_id FROM securevm_placements WHERE slug='y'"
+        ),
+        "default"
+    );
+    let before = metadata(&db);
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(metadata(&db), before);
+}
+
+#[test]
+fn go_230_placements_with_a_changed_check_are_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    go_230_baseline(&path, |line| {
+        line.replace("'placed', 'removing')", "'placed', 'removing', 'gone')")
+    });
+    let db = Connection::open(&path).unwrap();
+    assert!(
+        scalar::<String>(
+            &db,
+            "SELECT sql FROM sqlite_schema WHERE name='securevm_placements'"
+        )
+        .contains("'gone'")
+    );
+    let before = metadata(&db);
+    drop(db);
+    assert!(matches!(migrate(&path), Err(Error::Unsupported(_))));
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(metadata(&db), before);
 }

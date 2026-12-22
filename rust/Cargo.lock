@@ -1242,7 +1242,10 @@ dependencies = [
  "cashpilot-desktop-core",
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-shell",
+ "cashpilot-desktop-winsetup",
  "cashpilot-i18n",
+ "cashpilot-securevm-macos",
+ "cashpilot-securevm-windows",
  "serde",
  "serde_json",
  "sys-locale",
@@ -1590,6 +1593,18 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "cashpilot-desktop-winsetup"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2266,6 +2281,46 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-securevm-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-macos"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-securevm-core",
+ "chrono",
+ "hex",
+ "if-addrs",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "socket2",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-windows"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "cashpilot-securevm-core",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

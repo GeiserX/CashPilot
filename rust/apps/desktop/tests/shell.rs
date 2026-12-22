@@ -86,22 +86,35 @@ fn local_permission_exposes_only_the_desktop_commands() {
         commands,
         [
             "background_helper_status",
+            "cancel_setup",
+            "check_runtime",
             "complete_onboarding",
             "demo_accounts",
             "demo_dashboard",
             "desktop_info",
             "desktop_locale",
             "dismiss_release_notice",
+            "docker_desktop_engine_ready",
             "get_app_state",
             "get_language_state",
             "get_notifications",
+            "get_runtime_guides",
             "get_settings_state",
+            "host_check",
             "install_background_helper",
+            "managed_runtime_plan",
+            "open_windows_update",
             "refresh_dashboard",
             "remove_background_helper",
+            "restart_now",
+            "restart_to_firmware",
+            "run_setup_step",
             "save_settings",
             "set_language",
             "set_tray_locale",
+            "setup_resume",
+            "sign_out_now",
+            "start_docker_desktop",
             "startup_status",
             "take_setup_resume",
             "takeover_status",
@@ -194,11 +207,13 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
         .unwrap();
     assert_eq!(macvm.status.code(), Some(2));
     assert!(macvm.stdout.is_empty());
-    let stderr = String::from_utf8(macvm.stderr).unwrap();
-    assert!(
-        stderr.contains("root") || stderr.contains("not implemented"),
-        "{stderr}"
-    );
+    // Go's runMacVMMain: the root check on macOS, the platform refusal elsewhere.
+    let want = if cfg!(target_os = "macos") {
+        "the Secure VM's admin step must run as root\n"
+    } else {
+        "--macvm runs only on macOS\n"
+    };
+    assert_eq!(String::from_utf8(macvm.stderr).unwrap(), want);
 
     // Single-dash `-data-dir` must register the process in that custom directory,
     // using the exact same CLI parser as command dispatch.
