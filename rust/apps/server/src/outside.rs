@@ -24,26 +24,29 @@ pub trait Client: Send + Sync {
     async fn download(&self, url: &str) -> Result<Vec<u8>, Failure>;
     async fn lookup(&self, id: &str, ip: &str, key: &str) -> Result<Value, Failure>;
 }
-/// Embedded Mozilla root store plus `SSL_CERT_FILE` / system CA bundle,
-/// matching `crates/collectors-live/src/transport.rs`.
-pub fn download_roots() -> rustls::RootCertStore {
+const SYSTEM_CA_BUNDLES: [&str; 4] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/ca-bundle.pem",
+];
+
+fn download_roots_from(
+    ssl_cert_file: Option<&str>,
+    system_bundles: &[&str],
+) -> rustls::RootCertStore {
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     let mut roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
     let mut candidates = Vec::new();
-    if let Ok(file) = std::env::var("SSL_CERT_FILE")
+    if let Some(file) = ssl_cert_file
         && !file.trim().is_empty()
     {
-        candidates.push(file);
+        candidates.push(file.to_owned());
     }
-    for path in [
-        "/etc/ssl/certs/ca-certificates.crt",
-        "/etc/pki/tls/certs/ca-bundle.crt",
-        "/etc/ssl/cert.pem",
-        "/etc/ssl/ca-bundle.pem",
-    ] {
-        candidates.push(path.to_owned());
+    for path in system_bundles {
+        candidates.push((*path).to_owned());
     }
     for path in candidates {
         if std::path::Path::new(&path).is_file()
@@ -56,6 +59,13 @@ pub fn download_roots() -> rustls::RootCertStore {
         }
     }
     roots
+}
+
+/// Embedded Mozilla root store plus `SSL_CERT_FILE` / system CA bundle,
+/// matching `crates/collectors-live/src/transport.rs`.
+pub fn download_roots() -> rustls::RootCertStore {
+    let env_file = std::env::var("SSL_CERT_FILE").ok();
+    download_roots_from(env_file.as_deref(), &SYSTEM_CA_BUNDLES)
 }
 
 /// Build the production `reqwest` downloader with an explicit `ring` rustls
@@ -223,5 +233,29 @@ impl Client for Live {
             return Err(Failure::Unavailable);
         }
         Ok(response.json())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_roots_from;
+
+    #[test]
+    fn system_ca_bundle_is_loaded_when_ssl_cert_file_is_unset() {
+        let mut params = rcgen::CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let key = rcgen::KeyPair::generate().unwrap();
+        let ca = params.self_signed(&key).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("system-ca.pem");
+        std::fs::write(&bundle, ca.pem()).unwrap();
+
+        let base = download_roots_from(None, &[]);
+        let with_sys = download_roots_from(None, &[bundle.to_str().unwrap()]);
+        assert_eq!(
+            with_sys.len(),
+            base.len() + 1,
+            "system CA bundle must add its certificate next to embedded webpki roots"
+        );
     }
 }
