@@ -32,8 +32,9 @@ use std::time::Duration;
 
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
-/// Marker present while a snapshot still lacks completed restore verification.
-/// Its presence makes the snapshot fail closed on retry.
+/// Marker present from before the first byte of a snapshot until its restore verification
+/// passed. A snapshot beside it is never trusted. A marker without a snapshot folder says
+/// nothing: there is no backup.
 pub const BACKUP_VERIFICATION_MARKER: &str = "pre-3.0.0.unverified";
 
 /// Fault-injection hook compiled ONLY into test / `fault-injection` builds (Minor 4, M8).
@@ -78,6 +79,9 @@ pub enum BackupState {
     CorruptManifest(String),
     /// `backups/pre-3.0.0/` exists without `manifest.json` -> incomplete (c2's shared backup module redoes it).
     IncompleteNoManifest,
+    /// The takeover that wrote `backups/pre-3.0.0/` did not finish verifying it, or rejected
+    /// it -> never trusted; the takeover discards it and writes a new one.
+    Unverified(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,15 +263,19 @@ fn inspect_pre_300_backup_into(
         }
     }
 
+    // The marker is read before the snapshot, and decides after the folder check below: only
+    // a snapshot that is there can be untrusted.
+    let rejected_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
+    let mut unverified = false;
     if reject_marker {
-        let rejected_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
         match fs::symlink_metadata(&rejected_marker) {
-            Ok(_) => {
+            Ok(meta) if !meta.is_file() => {
                 return BackupState::CorruptManifest(format!(
-                    "pre-3.0.0 backup {} has no completed restore verification; refusing to trust it",
+                    "pre-3.0.0 rejection marker {} is not a regular file",
                     rejected_marker.display()
                 ));
             }
+            Ok(_) => unverified = true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
                 return BackupState::CorruptManifest(format!(
@@ -300,6 +308,14 @@ fn inspect_pre_300_backup_into(
                 backup_dir.display()
             ));
         }
+    }
+    // Step 7 starts only from a verified snapshot, and none is written after it. A marker
+    // seen after that start is one whose removal a power loss took back.
+    if unverified && !crate::takeover::migration_started_with_backup(app_dir) {
+        return BackupState::Unverified(format!(
+            "pre-3.0.0 backup {} has no completed restore verification; refusing to trust it",
+            backup_dir.display()
+        ));
     }
 
     let manifest_path = backup_dir.join(BACKUP_MANIFEST_FILE);
@@ -989,7 +1005,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     let backup_needed = is_legacy
         && matches!(
             backup_state,
-            BackupState::Absent | BackupState::IncompleteNoManifest
+            BackupState::Absent | BackupState::IncompleteNoManifest | BackupState::Unverified(_)
         );
     match &backup_state {
         BackupState::CorruptManifest(msg) => {
@@ -1000,7 +1016,9 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 message: msg.clone(),
             });
         }
-        BackupState::IncompleteNoManifest | BackupState::Absent if is_legacy => {
+        BackupState::IncompleteNoManifest | BackupState::Absent | BackupState::Unverified(_)
+            if is_legacy =>
+        {
             // c2: the takeover writes the snapshot itself once the old helper is stopped
             // (Step 6b), so the check plans it and asks only for the room it needs.
             planned_steps.push(
@@ -1047,7 +1065,10 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 });
             }
         }
-        BackupState::IncompleteNoManifest | BackupState::Absent | BackupState::Complete => {}
+        BackupState::IncompleteNoManifest
+        | BackupState::Absent
+        | BackupState::Unverified(_)
+        | BackupState::Complete => {}
     }
 
     // 1b. Real free disk space check matching daemon takeover preflight.
@@ -1333,6 +1354,8 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
             .map_err(|e| format!("failed to sync the config.json folder: {e}"))?;
     }
     #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("config saved");
+    #[cfg(any(test, feature = "fault-injection"))]
     if params.fault == FaultPoint::AfterConfigWrite {
         return Err("fault injected after config.json rename".to_owned());
     }
@@ -1377,6 +1400,8 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
     })?;
     drop(store);
 
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("database migrated");
     #[cfg(any(test, feature = "fault-injection"))]
     if params.fault == FaultPoint::AfterDbCommit {
         return Err("fault injected after DB commit, before client_id persistence".to_owned());

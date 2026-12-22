@@ -4,9 +4,13 @@
 //! - D12 (Findings 1, 2, 3): durable snapshot invalidation on post-manifest failure,
 //!   prior launch authority capture & preservation (plistless, unreadable, loaded/disk mismatch,
 //!   stopped service), and incomplete rollback error/marker retention.
+//! - A takeover killed at every point it passes, or with a full disk at every write: the old
+//!   helper never gets data this version may have changed, never runs beside this version's
+//!   helper, and a later launch always finishes the takeover.
 
 use cashpilot_desktop_runtime::{
     crypto::MasterKey,
+    fault,
     keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret},
     paths::TargetOs,
     takeover::{
@@ -17,11 +21,16 @@ use cashpilot_desktop_runtime::{
         TakeoverFault, TakeoverState, read_takeover_consent_log, read_takeover_record,
         verify_loaded_executable_matches_registration,
     },
-    upgrade::{BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE},
+    upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BACKUP_VERIFICATION_MARKER, BackupState,
+        inspect_pre_300_backup,
+    },
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
+use std::rc::Rc;
 use std::sync::{
     Mutex,
     atomic::{AtomicU64, Ordering},
@@ -995,4 +1004,656 @@ fn d12_failed_reload_identical_retry_rolls_back_durable_fence() {
         reg.registration_content().unwrap().as_deref(),
         Some(legacy_content.as_str())
     );
+}
+
+const OWN_EXE: &str = "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop";
+const OLD_EXE: &str = "/Applications/CashPilot2.app/Contents/MacOS/CashPilot";
+const CHANGE_RECORD: &str = "data-changed.json";
+
+/// One computer between two launches: the data folder, the helper registration, and whether
+/// the old helper runs.
+struct Machine {
+    dir: TempDir,
+    exe: Option<String>,
+    content: Option<String>,
+    service_running: bool,
+    old_helper_alive: bool,
+}
+
+struct Launch {
+    out: Result<takeover::TakeoverOutcome, String>,
+    /// How often control went back to the old helper.
+    rollbacks: usize,
+    /// The computer as a kill at each point leaves it.
+    kills: Vec<(String, Machine)>,
+}
+
+/// What goes wrong in a launch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Trouble {
+    None,
+    Fault(TakeoverFault),
+    /// The disk is full from the nth private write on.
+    DiskFullFrom(usize),
+    /// Only the nth private write fails.
+    WriteFails(usize),
+    /// The nth private write lands, but its folder is not synced.
+    SyncFails(usize),
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+impl Machine {
+    /// A 2.x install whose config Step 7 rewrites, with its helper running.
+    fn with_2x() -> Self {
+        let dir = TempDir::new().unwrap();
+        seed_legacy_2x(&dir);
+        fs::write(
+            dir.path().join("config.json"),
+            r#"{"currency":"USD","timezone":"Europe/Madrid"}"#,
+        )
+        .unwrap();
+        Self::old_helper_in(dir)
+    }
+
+    /// This version used the folder first, then the old version's helper took it.
+    fn done_then_2x_helper() -> Self {
+        let dir = TempDir::new().unwrap();
+        seed_fresh_install_done(dir.path(), OWN_EXE);
+        drop(Store::open(dir.path().join("data")).unwrap());
+        Self::old_helper_in(dir)
+    }
+
+    /// A finished takeover, after which the old version ran again and wrote its config.
+    fn done_then_2x_config() -> Self {
+        let mut machine = Self::with_2x();
+        assert_done(&machine.launch(Trouble::None, false));
+        fs::remove_dir_all(machine.path("backups")).unwrap();
+        fs::write(
+            machine.path("config.json"),
+            r#"{"currency":"USD","timezone":"Europe/Madrid"}"#,
+        )
+        .unwrap();
+        Self::old_helper_in(machine.dir)
+    }
+
+    fn old_helper_in(dir: TempDir) -> Self {
+        Self {
+            dir,
+            exe: Some(OLD_EXE.to_owned()),
+            content: Some(format!("legacy:{OLD_EXE}")),
+            service_running: true,
+            old_helper_alive: true,
+        }
+    }
+
+    fn path(&self, rel: &str) -> std::path::PathBuf {
+        self.dir.path().join(rel)
+    }
+
+    fn copy(&self) -> Self {
+        let dir = TempDir::new().unwrap();
+        copy_tree(self.dir.path(), dir.path());
+        Self {
+            dir,
+            exe: self.exe.clone(),
+            content: self.content.clone(),
+            service_running: self.service_running,
+            old_helper_alive: self.old_helper_alive,
+        }
+    }
+
+    fn launch(&mut self, trouble: Trouble, consent: bool) -> Launch {
+        self.launch_with(trouble, consent, false)
+    }
+
+    fn launch_with(&mut self, trouble: Trouble, consent: bool, record: bool) -> Launch {
+        const OLD_PID: u32 = 9001;
+        let reg = Rc::new(FakeRegistrar::empty(self.service_running));
+        *reg.exe.lock().unwrap() = self.exe.clone();
+        *reg.content.lock().unwrap() = self.content.clone();
+        let procs = Rc::new(FakeProcessTable::default());
+        if self.old_helper_alive {
+            procs.add_daemon(OLD_PID, OLD_EXE, 500_000, self.dir.path());
+        }
+        let kills = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let hook = {
+            let (reg, procs, kills) = (reg.clone(), procs.clone(), kills.clone());
+            let app = self.dir.path().to_path_buf();
+            let mut writes = 0;
+            let mut synced = 0;
+            move |point: &str| {
+                let is_write = point.starts_with("write ");
+                let is_sync = point.starts_with("written ");
+                writes += usize::from(is_write);
+                synced += usize::from(is_sync);
+                let fails = match trouble {
+                    Trouble::DiskFullFrom(n) => is_write && writes >= n,
+                    Trouble::WriteFails(n) => is_write && writes == n,
+                    Trouble::SyncFails(n) => is_sync && synced == n,
+                    Trouble::None | Trouble::Fault(_) => false,
+                };
+                if fails {
+                    return Err(std::io::ErrorKind::StorageFull.into());
+                }
+                if record && !is_write {
+                    let dir = TempDir::new().unwrap();
+                    copy_tree(&app, dir.path());
+                    let exe = reg.exe.lock().unwrap().clone();
+                    let service_running = *reg.service_running.lock().unwrap();
+                    let old_helper_alive = procs.procs.lock().unwrap().contains_key(&OLD_PID)
+                        || (service_running && exe.as_deref() == Some(OLD_EXE));
+                    kills.borrow_mut().push((
+                        point.to_owned(),
+                        Machine {
+                            dir,
+                            exe,
+                            content: reg.content.lock().unwrap().clone(),
+                            service_running,
+                            old_helper_alive,
+                        },
+                    ));
+                }
+                Ok(())
+            }
+        };
+        let kc = FakeKeychain::with_master_key(&MasterKey::from_bytes(&[7; 32]).unwrap());
+        let clock = FakeClock::new(2_000_000);
+        let env = BTreeMap::new();
+        let mut ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            self.dir.path(),
+            None,
+            &env,
+            300,
+            None,
+            OWN_EXE,
+            2_000_000,
+            &*procs,
+            &*reg,
+            &kc,
+            &clock,
+        )
+        .with_free_disk_bytes(Ok(10 * 1024 * 1024 * 1024));
+        if consent {
+            ctx = ctx.with_backup_missing_consent(BackupMissingConsent::new("no way back"));
+        }
+        if let Trouble::Fault(fault) = trouble {
+            ctx = ctx.with_fault(fault);
+        }
+        fault::set_hook(Some(Box::new(hook)));
+        let out = takeover::run(&ctx);
+        fault::set_hook(None);
+        self.exe = reg.exe.lock().unwrap().clone();
+        self.content = reg.content.lock().unwrap().clone();
+        self.service_running = *reg.service_running.lock().unwrap();
+        self.old_helper_alive = procs.procs.lock().unwrap().contains_key(&OLD_PID)
+            || (self.service_running && self.exe.as_deref() == Some(OLD_EXE));
+        let rollbacks = reg.rollback_calls.lock().unwrap().len();
+        drop(ctx);
+        Launch {
+            out,
+            rollbacks,
+            kills: kills.take(),
+        }
+    }
+
+    /// Whether this version may have written to the user's data: it was `Done` here once,
+    /// or Step 7 wrote at least one file.
+    fn data_changed(&self, used_before: bool) -> bool {
+        let config = fs::read_to_string(self.path("config.json")).unwrap_or_default();
+        used_before || !config.contains("timezone") || self.path("data/.client_id").exists()
+    }
+
+    fn old_helper_writes(&self, detail: &str) {
+        let db = rusqlite::Connection::open(self.path("data").join(DATABASE_NAME)).unwrap();
+        db.execute(
+            "INSERT INTO runtime_events(slug, event, detail, created_at) \
+             VALUES ('old', 'old_helper', ?1, '2026-12-20T19:01:00Z')",
+            [detail],
+        )
+        .unwrap();
+    }
+
+    fn snapshot_has(&self, detail: &str) -> bool {
+        let db = self
+            .path("backups")
+            .join(BACKUP_DIR_NAME)
+            .join("data")
+            .join(DATABASE_NAME);
+        rusqlite::Connection::open(db)
+            .unwrap()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_events WHERE detail = ?1)",
+                [detail],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn marker(&self) -> std::path::PathBuf {
+        self.path("backups").join(BACKUP_VERIFICATION_MARKER)
+    }
+
+    fn snapshot(&self) -> std::path::PathBuf {
+        self.path("backups").join(BACKUP_DIR_NAME)
+    }
+}
+
+fn assert_done(launch: &Launch) {
+    let out = launch.out.as_ref().expect("the launch reports an outcome");
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+}
+
+/// A later launch without trouble finishes, only this version's helper is left, and nothing
+/// stays behind that would decide a later takeover.
+fn assert_way_out(machine: &mut Machine, what: &str) {
+    let last = machine.launch(Trouble::None, false);
+    let out = last.out.as_ref().unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert_eq!(out.state, TakeoverState::Done, "{what}: {out:?}");
+    assert_eq!(last.rollbacks, 0, "{what}");
+    assert!(!machine.old_helper_alive, "{what}: two helpers");
+    assert_eq!(machine.exe.as_deref(), Some(OWN_EXE), "{what}");
+    for name in [CHANGE_RECORD, FENCE_ROLLBACK_FILE, FENCED_FROM_FILE] {
+        let left = machine.path(TAKEOVER_RUN_DIR).join(name);
+        assert!(!left.exists(), "{what}: {name} stays");
+    }
+}
+
+/// Launch `machine` with `trouble`, then again without. `used_before`: this version was
+/// `Done` in the folder before the takeover under test.
+fn check_next_launches(mut machine: Machine, used_before: bool, trouble: Trouble, what: &str) {
+    let what = format!("{what}, then {trouble:?}");
+    let changed = machine.data_changed(used_before);
+    let next = machine.launch(trouble, false);
+    if next.rollbacks > 0 {
+        assert!(!changed, "{what}: the old helper got changed data");
+        assert!(!machine.data_changed(used_before), "{what}");
+        assert!(
+            inspect_pre_300_backup(machine.dir.path()) != BackupState::Complete,
+            "{what}: a rejected snapshot is trusted"
+        );
+    }
+    let written_after = next.rollbacks > 0 && machine.old_helper_alive;
+    if written_after {
+        machine.old_helper_writes("after the rollback");
+    }
+    assert_way_out(&mut machine, &what);
+    if written_after {
+        assert!(machine.snapshot_has("after the rollback"), "{what}");
+    }
+}
+
+fn check_every_kill_point(mut machine: Machine, used_before: bool, consent: bool, must: &[&str]) {
+    let launch = machine.launch_with(Trouble::None, consent, true);
+    assert_done(&launch);
+    let points: Vec<&str> = launch.kills.iter().map(|(p, _)| p.as_str()).collect();
+    for point in must {
+        assert!(points.contains(point), "{point} is not in {points:?}");
+    }
+    for (index, (point, killed)) in launch.kills.iter().enumerate() {
+        for trouble in [
+            Trouble::None,
+            Trouble::Fault(TakeoverFault::SnapshotMarkerWriteFailure),
+            Trouble::Fault(TakeoverFault::SnapshotDamagedAfterWrite),
+            Trouble::Fault(TakeoverFault::SnapshotCleanupFailure),
+            Trouble::DiskFullFrom(1),
+        ] {
+            let what = format!("killed at {index} '{point}'");
+            // A demoted Done record still waits for the user's decision.
+            let asks_first = consent
+                && read_takeover_record(killed.dir.path())
+                    .is_some_and(|rec| rec.state == TakeoverState::Done)
+                && killed.exe.as_deref() == Some(OLD_EXE);
+            if asks_first {
+                let mut next = killed.copy();
+                let refused = next.launch(trouble, false);
+                assert_eq!(refused.rollbacks, 0, "{what}");
+                assert!(
+                    refused
+                        .out
+                        .is_ok_and(|out| out.state == TakeoverState::Refused),
+                    "{what}"
+                );
+                assert!(next.old_helper_alive, "{what}: nothing was stopped");
+                assert_done(&next.launch(Trouble::None, true));
+            } else {
+                check_next_launches(killed.copy(), used_before, trouble, &what);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_kill_at_any_point_of_an_upgrade_from_2x_is_safe() {
+    check_every_kill_point(
+        Machine::with_2x(),
+        false,
+        false,
+        &[
+            "written takeover.json",
+            "written fence-rollback.json",
+            "fenced",
+            "helpers stopped",
+            "written pre-3.0.0.unverified",
+            "snapshot written",
+            "snapshot verified",
+            "marker cleared",
+            "written data-changed.json",
+            "written config.json",
+            "config saved",
+            "database migrated",
+            "migrated",
+            "registration rewritten",
+            "done",
+        ],
+    );
+}
+
+#[test]
+fn a_kill_at_any_point_after_consent_without_a_backup_is_safe() {
+    let must = [
+        "written takeover.log",
+        "written data-changed.json",
+        "helpers stopped",
+        "database migrated",
+        "registration rewritten",
+    ];
+    check_every_kill_point(Machine::done_then_2x_helper(), true, true, &must);
+}
+
+#[test]
+fn a_kill_at_any_point_when_a_finished_install_is_upgraded_again_is_safe() {
+    let must = ["written data-changed.json", "snapshot written", "migrated"];
+    check_every_kill_point(Machine::done_then_2x_config(), true, false, &must);
+}
+
+/// The snapshot is rejected, and the process dies during the discard or the rollback.
+#[test]
+fn a_kill_while_a_rejected_snapshot_is_undone_is_safe() {
+    let mut machine = Machine::with_2x();
+    let trouble = Trouble::Fault(TakeoverFault::SnapshotDamagedAfterWrite);
+    let launch = machine.launch_with(trouble, false, true);
+    assert_eq!(launch.rollbacks, 1, "{:?}", launch.out);
+    let after = launch
+        .kills
+        .iter()
+        .position(|(point, _)| point == "snapshot written")
+        .unwrap();
+    let kills = &launch.kills[after..];
+    let points: Vec<&str> = kills.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        points,
+        [
+            "snapshot written",
+            "written pre-3.0.0.unverified",
+            "manifest removed",
+            "snapshot removed",
+            "rolled back",
+            "written takeover.json",
+        ]
+    );
+    let check = |killed: &Machine, what: &str| {
+        for next in [Trouble::None, trouble, Trouble::DiskFullFrom(1)] {
+            check_next_launches(killed.copy(), false, next, what);
+        }
+    };
+    for (point, killed) in kills {
+        check(killed, point);
+        if point == "rolled back" {
+            // Half a rollback: the old registration is back, its helper is not started.
+            let mut half = killed.copy();
+            half.service_running = false;
+            half.old_helper_alive = false;
+            check(&half, "half rolled back");
+        }
+    }
+}
+
+/// The kill leaves Pending; a launch that saw the error leaves Refused. Neither may forget
+/// that Step 7 has started, with consent and no backup.
+#[test]
+fn a_retry_after_step_7_started_without_a_backup_never_restores_the_old_helper() {
+    for step in [
+        TakeoverFault::AfterConfigWrite,
+        TakeoverFault::AfterDbCommit,
+        TakeoverFault::AfterMigrate,
+    ] {
+        for killed in [false, true] {
+            let mut machine = Machine::done_then_2x_helper();
+            let first = machine.launch(Trouble::Fault(step), true);
+            assert!(first.out.is_err() || first.out.unwrap().state == TakeoverState::Refused);
+            if killed {
+                let record = machine.path("data/takeover.json");
+                let mut json: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+                json["state"] = "pending".into();
+                fs::write(&record, json.to_string()).unwrap();
+            }
+            let what = format!("{step:?}, killed {killed}");
+            let trouble = Trouble::Fault(TakeoverFault::SnapshotMarkerWriteFailure);
+            let retry = machine.launch(trouble, false);
+            assert_eq!(
+                retry.rollbacks, 0,
+                "{what}: the old helper got changed data"
+            );
+            assert_eq!(machine.exe.as_deref(), Some(OWN_EXE), "{what}");
+            assert_way_out(&mut machine, &what);
+            assert!(
+                !machine.snapshot().exists(),
+                "{what}: changed data is no 2.x backup"
+            );
+        }
+    }
+}
+
+fn check_a_full_disk(trouble: fn(usize) -> Trouble) {
+    let writes = Machine::with_2x()
+        .launch_with(Trouble::None, false, true)
+        .kills
+        .iter()
+        .filter(|(point, _)| point.starts_with("written "))
+        .count();
+    assert!(writes >= 10, "{writes} writes");
+    for nth in 1..=writes {
+        let mut machine = Machine::with_2x();
+        let launch = machine.launch(trouble(nth), false);
+        let what = format!("{:?}", trouble(nth));
+        if launch.rollbacks > 0 {
+            assert!(!machine.data_changed(false), "{what}");
+            if machine.old_helper_alive {
+                machine.old_helper_writes("after the rollback");
+                assert_way_out(&mut machine, &what);
+                assert!(machine.snapshot_has("after the rollback"), "{what}");
+                continue;
+            }
+        }
+        assert_way_out(&mut machine, &what);
+    }
+}
+
+#[test]
+fn a_disk_that_fills_up_at_any_write_is_safe() {
+    check_a_full_disk(Trouble::DiskFullFrom);
+}
+
+#[test]
+fn one_failed_write_anywhere_is_safe() {
+    check_a_full_disk(Trouble::WriteFails);
+}
+
+#[test]
+fn one_failed_folder_sync_anywhere_is_safe() {
+    check_a_full_disk(Trouble::SyncFails);
+}
+
+/// Where a folder cannot be synced (Windows), a removed snapshot can come back after a power
+/// loss. The old helper wrote in between, so the snapshot must never be trusted.
+#[test]
+fn a_rejected_snapshot_that_a_power_loss_brings_back_is_never_trusted() {
+    for trouble in [
+        TakeoverFault::SnapshotPostManifestFailure,
+        TakeoverFault::SnapshotDiscardMarkerWriteFailure,
+    ] {
+        fault::set_unlinks_unproven(true);
+        let mut machine = Machine::with_2x();
+        let mut first = machine.launch_with(Trouble::Fault(trouble), false, true);
+        assert_eq!(first.rollbacks, 1, "{trouble:?}: {:?}", first.out);
+        assert!(machine.old_helper_alive);
+        machine.old_helper_writes("after the rollback");
+        let at = first
+            .kills
+            .iter()
+            .position(|(point, _)| point == "snapshot written")
+            .unwrap();
+        let before_removal = first.kills.swap_remove(at).1;
+        assert!(!machine.snapshot().exists());
+        copy_tree(&before_removal.snapshot(), &machine.snapshot());
+
+        assert_way_out(&mut machine, "the snapshot came back");
+        fault::set_unlinks_unproven(false);
+        assert!(machine.snapshot_has("after the rollback"), "{trouble:?}");
+    }
+}
+
+/// The other direction: the removal of the marker is lost, beside a snapshot that was
+/// verified. Before Step 7 the snapshot is only written again. After its start it is the
+/// one backup there is, and it is kept.
+#[test]
+fn a_marker_that_a_power_loss_brings_back_blocks_nothing() {
+    let mut machine = Machine::with_2x();
+    let launch = machine.launch_with(Trouble::None, false, true);
+    let mut seen = 0;
+    for (point, killed) in &launch.kills {
+        let started = match point.as_str() {
+            "marker cleared" => false,
+            "config saved" | "database migrated" | "migrated" | "registration rewritten" => true,
+            _ => continue,
+        };
+        seen += 1;
+        let mut next = killed.copy();
+        fs::write(next.marker(), "pending").unwrap();
+        fs::write(next.snapshot().join("same-snapshot"), "x").unwrap();
+        assert_way_out(&mut next, point);
+        assert_eq!(
+            inspect_pre_300_backup(killed.dir.path()),
+            BackupState::Complete
+        );
+        assert_eq!(
+            next.snapshot().join("same-snapshot").exists(),
+            started,
+            "{point}"
+        );
+        assert!(
+            !next.marker().exists(),
+            "{point}: a later takeover would discard the only 2.x backup"
+        );
+    }
+    assert_eq!(seen, 5);
+}
+
+/// A marker without a snapshot is no backup. What cannot be read still refuses, and
+/// names the way out.
+#[test]
+fn a_marker_without_a_snapshot_heals_and_an_unclear_one_refuses() {
+    for unproven in [false, true] {
+        fault::set_unlinks_unproven(unproven);
+        let mut machine = Machine::with_2x();
+        fs::create_dir_all(machine.path("backups")).unwrap();
+        fs::write(machine.marker(), "pending").unwrap();
+        assert_eq!(
+            inspect_pre_300_backup(machine.dir.path()),
+            BackupState::Absent
+        );
+        assert_way_out(&mut machine, "marker alone");
+        fault::set_unlinks_unproven(false);
+        assert!(!machine.marker().exists());
+        assert_eq!(
+            inspect_pre_300_backup(machine.dir.path()),
+            BackupState::Complete
+        );
+    }
+
+    // With consent no snapshot follows, and the marker goes as well.
+    let mut machine = Machine::done_then_2x_helper();
+    fs::create_dir_all(machine.path("backups")).unwrap();
+    fs::write(machine.marker(), "pending").unwrap();
+    assert_done(&machine.launch(Trouble::None, true));
+    assert!(!machine.marker().exists());
+
+    // A snapshot cut off before its manifest.
+    let mut machine = Machine::with_2x();
+    fs::create_dir_all(machine.snapshot().join("data")).unwrap();
+    fs::write(machine.snapshot().join("data/half"), "x").unwrap();
+    fs::write(machine.marker(), "pending").unwrap();
+    assert_way_out(&mut machine, "half a snapshot");
+    assert!(!machine.snapshot().join("data/half").exists());
+
+    // Unclear: a marker that is a folder, a snapshot that is a file.
+    for unclear in ["marker", "snapshot"] {
+        let mut machine = Machine::with_2x();
+        fs::create_dir_all(machine.path("backups")).unwrap();
+        if unclear == "marker" {
+            fs::create_dir(machine.marker()).unwrap();
+        } else {
+            fs::write(machine.marker(), "pending").unwrap();
+            fs::write(machine.snapshot(), "x").unwrap();
+        }
+        let refused = machine.launch(Trouble::None, false).out.unwrap();
+        assert_eq!(refused.reason, "corrupt_backup", "{unclear}: {refused:?}");
+        assert!(refused.detail.contains("move the folder"), "{refused:?}");
+        assert!(refused.stopped_pids.is_empty() && machine.old_helper_alive);
+        // The user does what the text says.
+        fs::rename(machine.path("backups"), machine.path("data/aside")).unwrap();
+        assert_way_out(&mut machine, unclear);
+    }
+}
+
+/// After Step 7 started: a backup the user deleted is not replaced by a copy of changed
+/// data, a damaged one names its way out, and a record nobody can read trusts nothing.
+#[test]
+fn a_started_migration_goes_on_whatever_happened_to_its_backup() {
+    let mut machine = Machine::with_2x();
+    let launch = machine.launch_with(Trouble::None, false, true);
+    let started = &launch
+        .kills
+        .iter()
+        .find(|(point, _)| point == "config saved")
+        .unwrap()
+        .1;
+
+    let mut deleted = started.copy();
+    fs::remove_dir_all(deleted.path("backups")).unwrap();
+    assert_way_out(&mut deleted, "backup deleted");
+    assert!(!deleted.snapshot().exists());
+
+    let mut damaged = started.copy();
+    fs::write(damaged.snapshot().join("config.json"), "x").unwrap();
+    let refused = damaged.launch(Trouble::None, false).out.unwrap();
+    assert_eq!(refused.reason, "corrupt_backup");
+    assert!(refused.detail.contains("move the folder"), "{refused:?}");
+    fs::rename(damaged.path("backups"), damaged.path("data/aside")).unwrap();
+    assert_way_out(&mut damaged, "backup damaged");
+
+    for garbage in [&b""[..], b"{", b"\"somethingNewer\"", b"\xff\xfe"] {
+        let mut unknown = started.copy();
+        fs::write(unknown.path(TAKEOVER_RUN_DIR).join(CHANGE_RECORD), garbage).unwrap();
+        fs::remove_dir_all(unknown.path("backups")).unwrap();
+        let trouble = Trouble::Fault(TakeoverFault::SnapshotMarkerWriteFailure);
+        assert_eq!(unknown.launch(trouble, false).rollbacks, 0);
+        assert_way_out(&mut unknown, "unknown record");
+        assert!(!unknown.snapshot().exists());
+    }
 }

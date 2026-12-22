@@ -10,7 +10,7 @@
 
 use crate::client_id::ClientIdentity;
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
-use crate::crypto::write_private_atomic;
+use crate::crypto::{write_private_atomic, write_private_durable};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::LINUX_UNIT_NAME;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -268,6 +268,83 @@ fn write_fence_rollback_state(app_dir: &Path, state: &FenceRollbackState) -> Res
         })?;
     }
     Ok(())
+}
+
+/// Present in `.takeover.run/` once this version may have changed the data in the folder,
+/// until the takeover is `Done`. From then on no attempt gives control back to the old
+/// helper, whatever its phase or outcome.
+pub const DATA_CHANGED_FILE: &str = "data-changed.json";
+
+/// What [`DATA_CHANGED_FILE`] says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum DataChange {
+    /// An earlier takeover was `Done`, so this version has used the data since.
+    UsedByThisVersion,
+    /// Step 7 started, with a verified pre-3.0.0 backup in place.
+    MigrationStarted,
+    /// Step 7 started without one: the user agreed to that, or the backup is gone.
+    MigrationStartedWithoutBackup,
+}
+
+/// `Ok(None)` only when there is no record. A record that says nothing this version knows
+/// still says that the data may have changed, so it gets the reading that trusts least:
+/// no rollback, no new snapshot, no trust in a snapshot that has a marker.
+fn read_data_change(app_dir: &Path) -> Result<Option<DataChange>, String> {
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(DATA_CHANGED_FILE);
+    match crate::crypto::read_regular_file_nonblocking(&path) {
+        Ok(raw) => Ok(Some(
+            serde_json::from_str(&raw).unwrap_or(DataChange::MigrationStartedWithoutBackup),
+        )),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        // Bytes that are no text are content nobody knows, not a failed read.
+        Err(e) if e.kind() == ErrorKind::InvalidData => {
+            Ok(Some(DataChange::MigrationStartedWithoutBackup))
+        }
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// On disk when this returns `Ok`, so it survives a power loss that the change it
+/// announces survives.
+fn write_data_change(app_dir: &Path, change: DataChange) -> Result<(), String> {
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(DATA_CHANGED_FILE);
+    let bytes = serde_json::to_vec(&change)
+        .map_err(|e| format!("cannot serialize {}: {e}", path.display()))?;
+    write_private_durable(&path, &bytes)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    // `.takeover.run` itself may be new.
+    crate::client_id::sync_dir(app_dir)
+        .map_err(|e| format!("cannot sync {}: {e}", app_dir.display()))
+}
+
+/// Remove what only an unfinished takeover needs. Every old helper is stopped; a stale list
+/// would only widen a later Step 6. The change record goes last: `Done` now says that this
+/// version uses the data.
+fn remove_run_state(app_dir: &Path) {
+    for name in [FENCED_FROM_FILE, FENCE_ROLLBACK_FILE, DATA_CHANGED_FILE] {
+        let _ = fs::remove_file(app_dir.join(TAKEOVER_RUN_DIR).join(name));
+    }
+}
+
+/// A takeover that stopped right after it wrote `Done` left its run state behind. Only once
+/// `Done` is on disk for good, because until then the change record is what counts.
+fn clear_leftovers_when_done(app_dir: &Path, out: &TakeoverOutcome) {
+    let record = app_dir.join(TAKEOVER_RUN_DIR).join(DATA_CHANGED_FILE);
+    if out.state == TakeoverState::Done
+        && fs::symlink_metadata(record).is_ok()
+        && crate::client_id::sync_dir(&app_dir.join("data")).is_ok()
+    {
+        remove_run_state(app_dir);
+    }
+}
+
+/// Whether Step 7 of an unfinished takeover started from a verified pre-3.0.0 backup.
+pub(crate) fn migration_started_with_backup(app_dir: &Path) -> bool {
+    matches!(
+        read_data_change(app_dir),
+        Ok(Some(DataChange::MigrationStarted))
+    )
 }
 pub const TAKEOVER_RUN_DIR: &str = ".takeover.run";
 pub const PROCESSES_3X_FILE: &str = "3x-processes.json";
@@ -868,7 +945,7 @@ pub fn read_takeover_record_strict(app_dir: &Path) -> Result<Option<TakeoverReco
 fn write_takeover_record(app_dir: &Path, rec: &TakeoverRecord) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(rec)
         .map_err(|e| format!("failed to serialize takeover.json: {e}"))?;
-    write_private_atomic(&app_dir.join(TAKEOVER_STATE_REL), &bytes)
+    write_private_durable(&app_dir.join(TAKEOVER_STATE_REL), &bytes)
         .map_err(|e| format!("failed to write takeover.json: {e}"))
 }
 
@@ -2763,9 +2840,11 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     }
     // Re-check state now that we hold the lock (in case the previous holder just finished).
     let mut helper_or_daemon_only_demotion = false;
+    let mut done_demoted = false;
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
+        done_demoted = true;
         // Every Done this path returns is decided here, under `.takeover.lock`: the
         // generation matches before the registration step and again after it.
         let mut registration = RegistrationStatus::Unchanged;
@@ -2781,7 +2860,10 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 let out = verify_registration_when_done(ctx, &rec, deadline_mono_ms)?;
                 registration = out.registration;
                 match confirm_done_generation(ctx, out)? {
-                    Ok(out) => return Ok(out),
+                    Ok(out) => {
+                        clear_leftovers_when_done(ctx.app_dir, &out);
+                        return Ok(out);
+                    }
                     Err(check) => check,
                 }
             }
@@ -2861,7 +2943,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                     return Ok(TakeoverOutcome {
                         state: TakeoverState::Refused,
                         reason: "corrupt_backup".to_owned(),
-                        detail: msg,
+                        detail: with_backup_way_out(ctx, msg),
                         registration: RegistrationStatus::Unchanged,
                         migrated: false,
                         stopped_pids: Vec::new(),
@@ -2869,7 +2951,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                     });
                 }
             }
-            (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
+            (
+                BackupState::Absent
+                | BackupState::IncompleteNoManifest
+                | BackupState::Unverified(_),
+                _,
+            ) => {
                 if ctx.role == CallerRole::Window
                     && let Some(consent) = ctx.backup_missing_consent.as_ref()
                     && consent.is_valid()
@@ -2893,7 +2980,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                         state: TakeoverState::Refused,
                         reason: "backup_missing".to_owned(),
                         detail:
-                            "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                            "complete backups/pre-3.0.0/ with manifest.json is required before takeover; turn off the background helper in the old CashPilot version, then open CashPilot again"
                                 .to_owned(),
                         registration: RegistrationStatus::Unchanged,
                         migrated: false,
@@ -2906,7 +2993,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 return Ok(TakeoverOutcome {
                     state: TakeoverState::Refused,
                     reason: "corrupt_backup".to_owned(),
-                    detail: msg,
+                    detail: with_backup_way_out(ctx, msg),
                     registration: RegistrationStatus::Unchanged,
                     migrated: false,
                     stopped_pids: Vec::new(),
@@ -2927,6 +3014,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     let Some(_registration_lock) = acquire_registration_lock(ctx, deadline_mono_ms)? else {
         return Ok(lock_timeout_outcome());
     };
+
+    // A `Done` record says that this version has used the data. `Pending` replaces it below,
+    // so what it says about the data is kept first.
+    if done_demoted {
+        write_data_change(ctx.app_dir, DataChange::UsedByThisVersion)?;
+    }
 
     // Finding 6: Write `pending` IMMEDIATELY upon taking the lock so any concurrent
     // waiter never mistakes a stale `refused` record from an earlier run as final.
@@ -2985,10 +3078,39 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         Ok(seen) => seen,
         Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
     };
+    let data_change = match read_data_change(ctx.app_dir) {
+        Ok(change) => change,
+        Err(msg) => return refuse(ctx, "migration_failed", msg, Vec::new()),
+    };
+    // Once Step 7 has started, the only way is forward. A snapshot written now would hold
+    // data this version may have changed, under the name of the 2.x backup.
+    let migration_started = matches!(
+        data_change,
+        Some(DataChange::MigrationStarted | DataChange::MigrationStartedWithoutBackup)
+    );
+    if !migration_started && let Err(msg) = settle_unverified_snapshot(ctx.app_dir) {
+        return refuse(
+            ctx,
+            "corrupt_backup",
+            with_backup_way_out(ctx, msg),
+            Vec::new(),
+        );
+    }
+    // A marker beside the backup Step 7 started from is one a power loss brought back. It
+    // must not outlive this takeover: a later one would discard the only 2.x backup.
+    if data_change == Some(DataChange::MigrationStarted)
+        && matches!(
+            crate::upgrade::inspect_pre_300_backup(ctx.app_dir),
+            BackupState::Complete
+        )
+    {
+        let _ = clear_snapshot_verification_marker(ctx.app_dir);
+    }
     // Coverage is decided from the manifest the inspection verified, never a second read.
     // With no complete snapshot yet, Step 6b writes it once the old helper is stopped
     // (c2); this step only checks there is room for it and for its restore check.
     let mut write_snapshot = false;
+    let mut backed_up = true;
     let coverage = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
         (BackupState::Complete, verified) => {
             #[cfg(any(test, feature = "fault-injection"))]
@@ -3003,13 +3125,31 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             };
             match covered {
                 Ok(coverage) => coverage,
-                Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
+                Err(msg) => {
+                    return refuse(
+                        ctx,
+                        "corrupt_backup",
+                        with_backup_way_out(ctx, msg),
+                        Vec::new(),
+                    );
+                }
             }
         }
-        (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
-            if consented_without_backup {
-                // User explicitly confirmed "Continue without a backup" (R5-1): proceed
-                // without staging a pre-3.0.0 snapshot.
+        // Step 7 started without a backup: whatever is there now protects nothing.
+        (BackupState::CorruptManifest(_), _)
+            if data_change == Some(DataChange::MigrationStartedWithoutBackup) =>
+        {
+            backed_up = false;
+            AccountsDbCoverage::InSnapshot
+        }
+        (
+            BackupState::Absent | BackupState::IncompleteNoManifest | BackupState::Unverified(_),
+            _,
+        ) => {
+            if consented_without_backup || migration_started {
+                // User explicitly confirmed "Continue without a backup" (R5-1), or Step 7
+                // has started: proceed without staging a pre-3.0.0 snapshot.
+                backed_up = false;
                 AccountsDbCoverage::InSnapshot
             } else {
                 if let Err(msg) = check_room_for_final_snapshot(ctx) {
@@ -3021,7 +3161,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             }
         }
         (BackupState::CorruptManifest(msg), _) => {
-            return refuse(ctx, "corrupt_backup", msg, Vec::new());
+            return refuse(
+                ctx,
+                "corrupt_backup",
+                with_backup_way_out(ctx, msg),
+                Vec::new(),
+            );
         }
     };
 
@@ -3173,7 +3318,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         return refuse(
             ctx,
             "registration_failed",
-            "a background helper job is loaded with no registration file on disk, so its launch authority could not be restored if pre-3.0.0 backup creation fails; refusing before unloading it".to_owned(),
+            "a background helper job is loaded with no registration file on disk, so its launch authority could not be restored if pre-3.0.0 backup creation fails; refusing before unloading it; log out of this account and in again, then open CashPilot again".to_owned(),
             Vec::new(),
         );
     }
@@ -3294,6 +3439,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         RegistrationStatus::Unchanged
     };
 
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("fenced");
     // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes
     // started strictly before us. Never calls systemctl stop or schtasks /end.
     #[cfg(any(test, feature = "fault-injection"))]
@@ -3316,6 +3463,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             return refuse_with(ctx, &reason, detail, pids, fence_status);
         }
     };
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("helpers stopped");
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::AccountsDbReplacedDuringStop {
         let aside = accounts_db.with_extension("db.replaced");
@@ -3340,14 +3489,21 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                     || unregistered_job_unloaded
                     || rollback_state.unloaded_job
                     || rollback_state.fence_pending;
-                let final_status = if !snapshot_invalidated {
+                let final_status = if data_change.is_some() {
                     detail.push_str(
-                        "; leaving helper fenced because the failed snapshot could not be durably invalidated",
+                        "; the old background helper stays off because this version may already have changed the data; open CashPilot again to continue",
+                    );
+                    published_status(ctx, &before_fence, fence_status)
+                } else if !snapshot_invalidated {
+                    detail.push_str(
+                        "; leaving helper fenced because the failed snapshot could not be durably invalidated; open CashPilot again to continue",
                     );
                     published_status(ctx, &before_fence, fence_status)
                 } else if needs_rollback {
                     match ctx.registrar.rollback_fence(&rollback_state) {
                         Ok(true) => {
+                            #[cfg(any(test, feature = "fault-injection"))]
+                            let _ = crate::fault::reached("rolled back");
                             let _ = fs::remove_file(
                                 ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE),
                             );
@@ -3411,6 +3567,19 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         if let Err(err) = same {
             return refuse_with(ctx, "corrupt_backup", err, stopped_pids, fence_status);
         }
+    }
+
+    // The first write to the user's data is next: from here on no attempt may give control
+    // back to the old helper, also one that starts after a crash or a power loss.
+    let started = if backed_up {
+        DataChange::MigrationStarted
+    } else {
+        DataChange::MigrationStartedWithoutBackup
+    };
+    if data_change != Some(started)
+        && let Err(err) = write_data_change(ctx.app_dir, started)
+    {
+        return refuse_with(ctx, "migration_failed", err, stopped_pids, fence_status);
     }
 
     // Step 7: Migrate under lock (idempotent). Step 7a observed only the path: the file
@@ -3492,6 +3661,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         );
     }
 
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("migrated");
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
     let before_rewrite = registration_snapshot(ctx);
     let (registration, installed) = match step_rewrite_registration(ctx, unregistered_job_unloaded)
@@ -3511,6 +3682,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             return refuse_with(ctx, "registration_failed", err, stopped_pids, status);
         }
     };
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("registration rewritten");
     // A replacement owed is cleared only once this folder's registration is installed.
     // When another folder's registration holds the account's job, it stays owed: the
     // `Done` path installs it once that registration is gone.
@@ -3597,9 +3770,9 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         let _ = conn.execute_batch("ROLLBACK");
         drop(conn);
     }
-    // Every old helper is stopped; a stale list would only widen a later Step 6.
-    let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE));
-    let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE));
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("done");
+    remove_run_state(ctx.app_dir);
 
     Ok(TakeoverOutcome {
         state: TakeoverState::Done,
@@ -7450,7 +7623,7 @@ fn write_and_check_final_snapshot(
     let marked = if marker_write_failure {
         Err(std::io::Error::other("injected failure"))
     } else {
-        write_private_atomic(&verification_marker, b"snapshot verification pending\n")
+        write_private_durable(&verification_marker, b"snapshot verification pending\n")
     };
     if let Err(e) = marked {
         // Nothing was published under the marker, and Step 4 found no admissible snapshot,
@@ -7482,15 +7655,20 @@ fn write_and_check_final_snapshot(
         ctx.fault == TakeoverFault::SnapshotDiscardMarkerWriteFailure;
     #[cfg(not(any(test, feature = "fault-injection")))]
     let discard_marker_write_failure = false;
-    let fail = |reason: &'static str, msg: String| {
+    let discard = |reason: &'static str, msg: String, marker_durable: bool| {
         let (detail, invalidated) = discard_failed_snapshot(
             ctx.app_dir,
             msg,
+            marker_durable,
             cleanup_failure,
             discard_marker_write_failure,
         );
         Err((reason, detail, invalidated))
     };
+    // The marker written above is durable until it is cleared.
+    let fail = |reason, msg| discard(reason, msg, true);
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("snapshot written");
     match written {
         Ok(_) => {}
         Err(SnapshotError::Write(msg)) => return fail("backup_failed", msg),
@@ -7544,39 +7722,92 @@ fn write_and_check_final_snapshot(
         Ok(s) => s,
         Err(e) => return fail("corrupt_backup", e),
     };
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("snapshot verified");
     if let Err(err) = clear_snapshot_verification_marker(ctx.app_dir) {
-        return fail("backup_failed", err);
+        return discard("backup_failed", err, false);
     }
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("marker cleared");
     Ok((seen, coverage))
 }
 
-/// Remove a snapshot that this handoff just wrote but could not admit. Leaving its
-/// manifest published would make the next launch treat a rejected snapshot as complete.
+/// What the user can do about a backup that is there but cannot be used. Without the
+/// folder there is no backup, and the next launch writes one, or goes on when Step 7 has
+/// already started.
+fn with_backup_way_out(ctx: &TakeoverContext<'_>, detail: String) -> String {
+    format!(
+        "{detail}; to continue, move the folder {} somewhere else and open CashPilot again",
+        ctx.app_dir.join("backups").display()
+    )
+}
+
+/// Step 5, under `.migrate.lock` and only while Step 7 has not started: an earlier launch
+/// stopped before it verified its snapshot, or could not remove a rejected one. The live
+/// data is still what 2.x left, and it may be newer than that snapshot, so the snapshot is
+/// discarded and Step 6b writes a new one. A marker without a snapshot is cleared too.
+/// `Err` when a snapshot folder is still there or cannot be read.
+fn settle_unverified_snapshot(app_dir: &Path) -> Result<(), String> {
+    let state = crate::upgrade::inspect_pre_300_backup(app_dir);
+    let marker = app_dir.join("backups").join(BACKUP_VERIFICATION_MARKER);
+    let detail = match state {
+        BackupState::Unverified(msg) => msg,
+        BackupState::Absent if fs::symlink_metadata(&marker).is_ok() => {
+            "no pre-3.0.0 backup was written".to_owned()
+        }
+        _ => return Ok(()),
+    };
+    let (detail, _) = discard_failed_snapshot(app_dir, detail, true, false, false);
+    // The marker may stay, when its removal cannot be made durable. It says nothing without
+    // a snapshot, and Step 6b writes it again before the next one.
+    match crate::upgrade::inspect_pre_300_backup(app_dir) {
+        BackupState::Absent => Ok(()),
+        _ => Err(detail),
+    }
+}
+
+/// Sync `dir` after files were removed from it, and say whether that proves that they stay
+/// removed after a power loss. Windows has no call that does.
+fn sync_removals(dir: &Path) -> std::io::Result<bool> {
+    cashpilot_backup::sync_dir(dir)?;
+    #[cfg(any(test, feature = "fault-injection"))]
+    if crate::fault::unlinks_unproven() {
+        return Ok(false);
+    }
+    Ok(cfg!(unix))
+}
+
+/// Remove a snapshot that a takeover wrote but could not admit. `marker_durable`: its
+/// marker is known to be on disk for good.
 ///
-/// Returns the refusal text and whether the snapshot is durably gone. Only then may the
+/// Returns the refusal text and whether no later launch can trust the snapshot, also after
+/// a power loss: its marker is durable, or the snapshot is durably gone. Only then may the
 /// old helper write again (D12): once it does, the snapshot no longer matches the folder,
-/// so one that could still come back would lose what the helper wrote.
+/// so one that could still be trusted would lose what the helper wrote.
 fn discard_failed_snapshot(
     app_dir: &Path,
     detail: String,
+    marker_durable: bool,
     force_cleanup_failure: bool,
     force_marker_write_failure: bool,
 ) -> (String, bool) {
     discard_failed_snapshot_with(
         app_dir,
         detail,
+        marker_durable,
         force_cleanup_failure,
         force_marker_write_failure,
-        cashpilot_backup::sync_dir,
+        sync_removals,
     )
 }
 
 fn discard_failed_snapshot_with(
     app_dir: &Path,
     detail: String,
+    marker_durable: bool,
     force_cleanup_failure: bool,
     force_marker_write_failure: bool,
-    sync_dir: impl Fn(&Path) -> std::io::Result<()>,
+    sync_dir: impl Fn(&Path) -> std::io::Result<bool>,
 ) -> (String, bool) {
     let backups_root = app_dir.join("backups");
     let verification_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
@@ -7586,14 +7817,20 @@ fn discard_failed_snapshot_with(
             "injected snapshot marker write failure",
         ))
     } else {
-        write_private_atomic(&verification_marker, detail.as_bytes())
+        write_private_durable(&verification_marker, detail.as_bytes())
     };
-    if let Err(marker_err) = marker_write {
-        errors.push(format!(
-            "could not mark the failed pre-3.0.0 backup as rejected {}: {marker_err}",
-            verification_marker.display()
-        ));
-    }
+    // The marker is replaced by a rename, so a failed write leaves the earlier one.
+    let rejected = match marker_write {
+        Ok(()) => true,
+        Err(marker_err) => {
+            errors.push(format!(
+                "could not mark the failed pre-3.0.0 backup as rejected {}: {marker_err}",
+                verification_marker.display()
+            ));
+            marker_durable
+                && fs::symlink_metadata(&verification_marker).is_ok_and(|meta| meta.is_file())
+        }
+    };
     let backup_dir = backups_root.join(crate::upgrade::BACKUP_DIR_NAME);
     // Unpublish the manifest first. If directory cleanup is interrupted, the
     // next launch still sees the rejection marker and cannot admit the snapshot.
@@ -7613,6 +7850,8 @@ fn discard_failed_snapshot_with(
             manifest.display()
         )),
     }
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("manifest removed");
     let cleanup_result = if force_cleanup_failure {
         Err(std::io::Error::other("injected snapshot cleanup failure"))
     } else {
@@ -7631,7 +7870,7 @@ fn discard_failed_snapshot_with(
             false
         }
         Ok(()) => match sync_dir(&backups_root) {
-            Ok(()) => true,
+            Ok(proven) => proven,
             Err(err) => {
                 errors.push(format!(
                     "could not sync the backups directory {} after cleanup: {err}",
@@ -7641,9 +7880,10 @@ fn discard_failed_snapshot_with(
             }
         },
     };
-    // The marker guards a snapshot that may still be there. Once the snapshot is durably
-    // gone it guards nothing, and left behind (a full disk fails the marker write above
-    // too) it would refuse every later launch.
+    #[cfg(any(test, feature = "fault-injection"))]
+    let _ = crate::fault::reached("snapshot removed");
+    // The marker guards a snapshot that may still be there, or may come back. Once the
+    // snapshot is durably gone it guards nothing.
     if gone {
         if let Err(err) = fs::remove_file(&verification_marker)
             && err.kind() != ErrorKind::NotFound
@@ -7660,9 +7900,9 @@ fn discard_failed_snapshot_with(
         }
     }
     if errors.is_empty() {
-        (detail, gone)
+        (detail, rejected || gone)
     } else {
-        (format!("{detail}; {}", errors.join("; ")), gone)
+        (format!("{detail}; {}", errors.join("; ")), rejected || gone)
     }
 }
 
@@ -7675,22 +7915,13 @@ fn clear_snapshot_verification_marker(app_dir: &Path) -> Result<(), String> {
             marker.display()
         )
     })?;
-    if let Err(err) = cashpilot_backup::sync_dir(&backups_root) {
-        let restore = write_private_atomic(&marker, b"snapshot verification marker sync failed\n");
-        if restore.is_err() {
-            let manifest = backups_root
-                .join(crate::upgrade::BACKUP_DIR_NAME)
-                .join(crate::upgrade::BACKUP_MANIFEST_FILE);
-            let _ = fs::remove_file(&manifest);
-            let _ = fs::remove_dir_all(backups_root.join(crate::upgrade::BACKUP_DIR_NAME));
-            let _ = cashpilot_backup::sync_dir(&backups_root);
-        }
-        return Err(format!(
-            "cannot sync the backups directory {} after clearing the verified marker: {err}; marker restore: {restore:?}",
+    // On an error the caller discards the snapshot, and marks it again first.
+    cashpilot_backup::sync_dir(&backups_root).map_err(|e| {
+        format!(
+            "cannot sync the backups directory {} after clearing the verified marker: {e}",
             backups_root.display()
-        ));
-    }
-    Ok(())
+        )
+    })
 }
 
 #[cfg(test)]
@@ -7709,14 +7940,16 @@ mod d12_invalidation_tests {
         (app, backup_dir, marker)
     }
 
+    /// Neither a durable marker nor a durable removal: the old helper stays off.
     #[test]
-    fn sync_failure_withholds_rollback_and_keeps_the_marker() {
+    fn sync_failure_without_a_durable_marker_withholds_rollback() {
         let (app, backup_dir, marker) = published_snapshot();
         let (detail, invalidated) = discard_failed_snapshot_with(
             app.path(),
             "snapshot failed".to_owned(),
             false,
             false,
+            true,
             |_path| Err(std::io::Error::other("injected sync failure")),
         );
         assert!(
@@ -7728,13 +7961,48 @@ mod d12_invalidation_tests {
         assert!(marker.is_file(), "the marker still guards the snapshot");
     }
 
+    /// A folder sync that does nothing proves nothing: the marker stays, and it is what
+    /// allows the rollback. Without a durable marker there is none.
+    #[test]
+    fn a_removal_that_is_not_proven_keeps_the_marker_and_counts_for_nothing() {
+        for (marker_durable, marker_write_fails, allowed) in [
+            (false, false, true),
+            (true, true, true),
+            (false, true, false),
+        ] {
+            let (app, backup_dir, marker) = published_snapshot();
+            let (detail, invalidated) = discard_failed_snapshot_with(
+                app.path(),
+                "snapshot failed".to_owned(),
+                marker_durable,
+                false,
+                marker_write_fails,
+                |_path| Ok(false),
+            );
+            assert_eq!(
+                invalidated, allowed,
+                "durable {marker_durable}, write fails {marker_write_fails}: {detail}"
+            );
+            assert!(!backup_dir.exists());
+            assert!(marker.is_file(), "the snapshot may come back");
+        }
+        // A marker that was durable once but is gone now guards nothing.
+        let (app, _, marker) = published_snapshot();
+        fs::remove_file(marker).unwrap();
+        let (_, invalidated) =
+            discard_failed_snapshot_with(app.path(), String::new(), true, false, true, |_path| {
+                Ok(false)
+            });
+        assert!(!invalidated);
+    }
+
     /// A full disk fails the marker write as well. The snapshot is still durably gone, so
     /// the old helper may resume and the next launch may try again.
     #[test]
     fn a_failed_marker_write_leaves_no_marker_once_the_snapshot_is_gone() {
         let (app, backup_dir, marker) = published_snapshot();
         let (detail, invalidated) =
-            discard_failed_snapshot(app.path(), "disk full".to_owned(), false, true);
+            discard_failed_snapshot(app.path(), "disk full".to_owned(), false, false, true);
         assert!(invalidated, "{detail}");
         assert!(detail.contains("could not mark"), "{detail}");
         assert!(!backup_dir.exists());
@@ -7746,7 +8014,7 @@ mod d12_invalidation_tests {
     fn a_snapshot_that_never_got_a_folder_is_gone() {
         let app = tempfile::TempDir::new().unwrap();
         let (detail, invalidated) =
-            discard_failed_snapshot(app.path(), "no room".to_owned(), false, false);
+            discard_failed_snapshot(app.path(), "no room".to_owned(), false, false, false);
         assert_eq!((detail.as_str(), invalidated), ("no room", true));
         assert!(
             !app.path()

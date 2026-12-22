@@ -1092,9 +1092,10 @@ fn c2_a_corrupt_final_snapshot_refuses() {
     assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
 }
 
-/// A cleanup failure cannot leave a rejected complete snapshot trusted on the next launch.
+/// A rejected snapshot that could not be removed is never trusted: the next launch replaces
+/// it with a new one, so the user is not left with a refusal for ever.
 #[test]
-fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
+fn c2_rejected_snapshot_cleanup_failure_is_replaced_on_retry() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
     create_go_2x_fixture(tmp.path(), false, Some(&key));
@@ -1139,16 +1140,24 @@ fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
             .is_file(),
         "the manifest is unpublished before cleanup"
     );
+    let leftover = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::write(leftover.join("from-the-rejected-one"), "x").unwrap();
+    assert!(matches!(
+        inspect_pre_300_backup(tmp.path()),
+        BackupState::Unverified(_)
+    ));
 
     let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
-    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
-    assert!(second.detail.contains("no completed restore verification"));
+    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
+    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
+    assert!(!leftover.join("from-the-rejected-one").exists());
+    assert!(!marker.exists());
 }
 
-/// A complete snapshot remains untrusted while its restore verification is in progress.
+/// A complete snapshot remains untrusted while its restore verification is in progress. The
+/// next launch replaces it.
 #[test]
-fn c2_snapshot_manifest_survives_fault_but_retry_refuses_unverified_snapshot() {
+fn c2_snapshot_left_unverified_is_replaced_and_never_trusted() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
     create_go_2x_fixture(tmp.path(), false, Some(&key));
@@ -1189,11 +1198,16 @@ fn c2_snapshot_manifest_survives_fault_but_retry_refuses_unverified_snapshot() {
             .is_file(),
         "the unverified marker must accompany the published manifest"
     );
+    assert!(matches!(
+        inspect_pre_300_backup(tmp.path()),
+        BackupState::Unverified(msg) if msg.contains("no completed restore verification")
+    ));
+    fs::write(backup_dir.join("from-the-unverified-one"), "x").unwrap();
 
     let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
-    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
-    assert!(second.detail.contains("no completed restore verification"));
+    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
+    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
+    assert!(!backup_dir.join("from-the-unverified-one").exists());
 }
 
 /// A marker write failure must stop before the snapshot writer can publish a manifest.
