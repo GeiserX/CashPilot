@@ -1111,12 +1111,9 @@ impl DockerClient {
             .await
             .map_err(|_| DockerError::Timeout)??;
         if !(200..=299).contains(&status) {
-            let bytes = timeout_at(
-                end,
-                Self::read_limited_body(body, self.max_response_bytes),
-            )
-            .await
-            .map_err(|_| DockerError::Timeout)??;
+            let bytes = timeout_at(end, Self::read_limited_body(body, self.max_response_bytes))
+                .await
+                .map_err(|_| DockerError::Timeout)??;
             Self::check_status(
                 DockerResponse {
                     status,

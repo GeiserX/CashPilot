@@ -161,7 +161,10 @@ const RESOURCE_SPEC_FIELDS: &[(&str, JsonShape)] = &[
 ];
 
 const WALLET_SEED_FIELDS: &[(&str, JsonShape)] = &[
-    ("mode", JsonShape::Literal(&["generate", "import", "migrate", "keep"])),
+    (
+        "mode",
+        JsonShape::Literal(&["generate", "import", "migrate", "keep"]),
+    ),
     ("phrase", JsonShape::String),
 ];
 
@@ -255,9 +258,8 @@ const PROXY_SPEC_FIELDS: &[(&str, JsonShape)] = &[
     ("wg_config", JsonShape::String),
 ];
 
-pub const PROXY_TEST_SHAPE: JsonShape = JsonShape::Object(&[
-    ("proxy", JsonShape::Object(PROXY_SPEC_FIELDS)),
-]);
+pub const PROXY_TEST_SHAPE: JsonShape =
+    JsonShape::Object(&[("proxy", JsonShape::Object(PROXY_SPEC_FIELDS))]);
 
 pub const PROXIED_DEPLOY_SHAPE: JsonShape = JsonShape::Object(&[
     ("expected_container", JsonShape::String),
@@ -276,9 +278,8 @@ pub const PROXIED_START_SHAPE: JsonShape = JsonShape::Object(&[
     ("unless_tripped", JsonShape::Bool),
 ]);
 
-pub const PROXIED_RESTART_SHAPE: JsonShape = JsonShape::Object(&[
-    ("report_stopped", JsonShape::Bool),
-]);
+pub const PROXIED_RESTART_SHAPE: JsonShape =
+    JsonShape::Object(&[("report_stopped", JsonShape::Bool)]);
 
 /// Convert a `PyJson` tree into `serde_json::Value` according to a 3.x model shape:
 /// extra object fields are ignored (even if they hold `NonFinite` numbers), and
@@ -317,7 +318,10 @@ fn nonfinite_error(shape: &JsonShape, path: &[Value]) -> ApiError {
                     .map(|v| format!("\x27{v}\x27"))
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("Input should be {head} or \x27{}\x27", allowed[allowed.len() - 1])
+                format!(
+                    "Input should be {head} or \x27{}\x27",
+                    allowed[allowed.len() - 1]
+                )
             } else {
                 "Input should be a valid literal".to_owned()
             };

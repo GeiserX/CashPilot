@@ -2136,7 +2136,10 @@ async fn w2b_gvisor_cleanup_failure_or_unexpected_start_vetoes_green() {
         }
         let (app, engine) = probe_app(fake).await;
         let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
-        assert_eq!(body["state"], if fail == "delete" { "green" } else { "red" });
+        assert_eq!(
+            body["state"],
+            if fail == "delete" { "green" } else { "red" }
+        );
         let engine = engine.lock().unwrap();
         assert!(engine.containers.contains_key("cashpilot-worker"));
         match fail {
@@ -2908,7 +2911,6 @@ async fn gvisor_cleanup_not_found_leaves_no_leftover() {
     assert_eq!(body["state"], "green", "{body}");
 }
 
-
 #[tokio::test]
 async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_model() {
     let h = harness(FakeDockerState::default(), |_| {}).await;
@@ -3031,10 +3033,16 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
     .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["detail"][0]["type"], "finite_number", "{body}");
-    assert_eq!(body["detail"][0]["loc"], json!(["body", "earner", "settle_seconds"]));
+    assert_eq!(
+        body["detail"][0]["loc"],
+        json!(["body", "earner", "settle_seconds"])
+    );
 
     // ProxiedStartSpec: ignored fields allow nonfinite on both start and start-checked.
-    for path in ["/api/proxied/honeygain/1/start", "/api/proxied/honeygain/1/start-checked"] {
+    for path in [
+        "/api/proxied/honeygain/1/start",
+        "/api/proxied/honeygain/1/start-checked",
+    ] {
         let (st, body) = send(
             &h.app,
             Method::POST,
@@ -3058,7 +3066,6 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
     assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
 }
 
-
 #[tokio::test]
 async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_boundary() {
     // Wait until subsec_millis < 750 so `(floor(now) - 2) + 0.950s` is strictly < 2.0s old
@@ -3074,8 +3081,8 @@ async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_bo
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
     let now = chrono::Utc::now();
-    let young_dt = chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 2, 950_000_000)
-        .unwrap();
+    let young_dt =
+        chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 2, 950_000_000).unwrap();
     let young_ts = young_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
 
     let mut fake = FakeDockerState::default();
@@ -3146,19 +3153,20 @@ async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_bo
         .unwrap();
     let body: Value = serde_json::from_slice(&raw).unwrap();
     assert_eq!(st, StatusCode::CONFLICT, "{body}");
-    assert_eq!(
-        body["detail"]["error"], "critical_volume",
-        "{body}"
-    );
+    assert_eq!(body["detail"]["error"], "critical_volume", "{body}");
     assert_eq!(body["detail"]["critical_set"], "mysterium-data@?", "{body}");
     assert!(
-        h.fake.lock().unwrap().volumes.contains_key("mysterium-data"),
+        h.fake
+            .lock()
+            .unwrap()
+            .volumes
+            .contains_key("mysterium-data"),
         "volume must not be removed"
     );
 
     // 3. A volume > 2.0s old with fractional seconds binds to its exact CreatedAt string.
-    let old_dt = chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 3, 500_000_000)
-        .unwrap();
+    let old_dt =
+        chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 3, 500_000_000).unwrap();
     let old_ts = old_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     h.fake.lock().unwrap().volumes.insert(
         "mysterium-data".into(),
@@ -3179,7 +3187,6 @@ async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_bo
         "{body}"
     );
 }
-
 
 #[tokio::test]
 async fn worker_proxy_types_refuse_https_and_openvpn_with_3x_validation_order() {
@@ -3265,7 +3272,6 @@ async fn worker_proxy_types_refuse_https_and_openvpn_with_3x_validation_order() 
     );
 }
 
-
 async fn spawn_streaming_pull_docker(
     mode: Arc<std::sync::atomic::AtomicU8>,
 ) -> cashpilot_worker_runtime::DockerClient {
@@ -3340,7 +3346,9 @@ async fn spawn_streaming_pull_docker(
                     if m == 0 {
                         let pad = "p".repeat(1024);
                         for i in 0..80 {
-                            let line = format!("{{\"status\":\"Downloading\",\"id\":\"{i}\",\"progress\":\"{pad}\"}}\n");
+                            let line = format!(
+                                "{{\"status\":\"Downloading\",\"id\":\"{i}\",\"progress\":\"{pad}\"}}\n"
+                            );
                             if sock.write_all(send_chunk(&line).as_bytes()).is_err() {
                                 return;
                             }
@@ -3351,7 +3359,8 @@ async fn spawn_streaming_pull_docker(
                         let _ = sock.write_all(b"0\r\n\r\n");
                     } else if m == 1 {
                         let _ = sock.write_all(send_chunk("{\"status\":\"Pulling\"}\n").as_bytes());
-                        let _ = sock.write_all(send_chunk("{\"error\":\"manifest unknown\"}\n").as_bytes());
+                        let _ = sock
+                            .write_all(send_chunk("{\"error\":\"manifest unknown\"}\n").as_bytes());
                         let _ = sock.write_all(b"0\r\n\r\n");
                     } else {
                         let _ = sock.write_all(send_chunk("{\"status\":\"Pulling\"}\n").as_bytes());
@@ -3419,8 +3428,7 @@ async fn image_check_streams_pull_progress_uses_deadline_and_reports_stream_erro
     assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
     assert_eq!(body["detail"]["error"], "image_check_failed", "{body}");
     assert_eq!(
-        body["detail"]["message"],
-        "Could not check honeygain/honeygain:latest: manifest unknown",
+        body["detail"]["message"], "Could not check honeygain/honeygain:latest: manifest unknown",
         "{body}"
     );
 
@@ -3447,7 +3455,6 @@ async fn image_check_streams_pull_progress_uses_deadline_and_reports_stream_erro
         "{body}"
     );
 }
-
 
 #[tokio::test]
 async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_and_failed_inspect() {
@@ -3498,7 +3505,8 @@ async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_an
         "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain", "cashpilot.proxy": "1"}
     });
 
-    fake.containers.insert("cashpilot-honeygain".into(), primary);
+    fake.containers
+        .insert("cashpilot-honeygain".into(), primary);
     fake.containers
         .insert("cashpilot-honeygain-replaced".into(), stopped_aside);
     fake.containers
@@ -3523,7 +3531,11 @@ async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_an
     assert_eq!(body["floating"], true, "{body}");
     assert_eq!(body["ref"], "honeygain/honeygain:latest", "{body}");
     assert_eq!(body["latest"]["id"], new_id, "{body}");
-    assert_eq!(body["containers"].as_array().map(Vec::len), Some(1), "{body}");
+    assert_eq!(
+        body["containers"].as_array().map(Vec::len),
+        Some(1),
+        "{body}"
+    );
     assert!(
         h.fake
             .lock()
@@ -3567,7 +3579,11 @@ async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_an
     assert!(h.fake.lock().unwrap().pulled_images.is_empty());
 
     // 3. Failed container inspection -> 503 docker_did_not_answer, no pull.
-    h.fake.lock().unwrap().containers.remove("cashpilot-honeygain-2");
+    h.fake
+        .lock()
+        .unwrap()
+        .containers
+        .remove("cashpilot-honeygain-2");
     h.fake.lock().unwrap().replies.insert(
         "GET /containers/id-hg-moved/json".into(),
         (StatusCode::INTERNAL_SERVER_ERROR, b"inspect boom".to_vec()),
@@ -3583,7 +3599,6 @@ async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_an
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert!(h.fake.lock().unwrap().pulled_images.is_empty());
 }
-
 
 async fn spawn_cancel_backup_docker() -> (
     cashpilot_worker_runtime::DockerClient,
@@ -3740,11 +3755,8 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
         drop(fut);
 
         // Container MUST be unpaused even though the request future was dropped.
-        let unpaused = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            unpause_rx.recv(),
-        )
-        .await;
+        let unpaused =
+            tokio::time::timeout(std::time::Duration::from_secs(2), unpause_rx.recv()).await;
         assert!(
             unpaused.is_ok_and(|v| v.is_some()),
             "{route}: container remained PAUSED after request cancellation; events={:?}",
@@ -3753,12 +3765,19 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
         // Guards must be released once cleanup completes.
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(
-            state.slug_work.lock().unwrap().operating.get("mysterium").copied().unwrap_or(0) == 0,
+            state
+                .slug_work
+                .lock()
+                .unwrap()
+                .operating
+                .get("mysterium")
+                .copied()
+                .unwrap_or(0)
+                == 0,
             "{route}: slug operating guard leaked"
         );
     }
 }
-
 
 #[tokio::test]
 async fn gvisor_pre_cleanup_warns_post_cleanup_reports_leftovers_and_never_removes_foreign() {

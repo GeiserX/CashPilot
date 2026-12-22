@@ -611,7 +611,11 @@ pub async fn api_backup(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    let obj = match body_object(&body, &lenient::BACKUP_SHAPE, &["passphrase", "recipient_public_key"]) {
+    let obj = match body_object(
+        &body,
+        &lenient::BACKUP_SHAPE,
+        &["passphrase", "recipient_public_key"],
+    ) {
         Ok(obj) => obj,
         Err(resp) => return resp,
     };
