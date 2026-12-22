@@ -2641,7 +2641,7 @@ async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {
         .await
         .unwrap();
     let req = format!(
-        "POST /api/activity/asn/refresh HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {admin_key}\r\nContent-Length: 0\r\n\r\n"
+        "POST /api/activity/asn/refresh HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {admin_key}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
     );
     stream.write_all(req.as_bytes()).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), hit.notified())
@@ -3922,6 +3922,82 @@ async fn d3_n5_import_apply_disconnect_while_waiting_on_lock_still_saves() {
     })
     .await
     .expect("d3_n5_import_apply_disconnect_while_waiting_on_lock_still_saves timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d4_n2_remove_data_copy_refuses_when_file_replaced_during_step_up() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let pw = test_owner_pw();
+        let slow_hash = slow_owner_bcrypt_hash();
+        let env = setup();
+        env.store
+            .with_connection(|db| {
+                db.execute("UPDATE users SET password = ?1 WHERE id = 1", [&slow_hash])
+            })
+            .unwrap();
+        let key_file = env
+            .store
+            .db_path()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(".fernet_key");
+        assert!(key_file.exists(), "data folder key copy must exist initially");
+
+        let (app, cookie) = (env.app.clone(), env.owner_cookie.clone());
+        let call = tokio::spawn(async move {
+            send_json(
+                &app,
+                Method::POST,
+                "/api/settings/encryption-key/remove-data-copy",
+                Some(&cookie),
+                None,
+                Some(json!({"step_up_password": pw})),
+            )
+            .await
+        });
+
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let replacement = cashpilot_store_server::FernetKey::generate()
+            .unwrap()
+            .as_base64()
+            .to_owned();
+        std::fs::write(&key_file, &replacement).unwrap();
+
+        let (status, _) = call.await.unwrap();
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "D4 NIT 2: replacing .fernet_key during step-up must be refused with 409"
+        );
+        assert!(
+            key_file.exists(),
+            "D4 NIT 2: replaced .fernet_key must not be deleted"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&key_file).unwrap(),
+            replacement,
+            "D4 NIT 2: replaced .fernet_key contents must remain intact"
+        );
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM audit_events WHERE action='remove-key-copy' AND outcome='confirmed'",
+            ),
+            1,
+            "D4 NIT 2: step-up verification must have completed before the second file check refused"
+        );
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM audit_events WHERE action='encryption_key_copy_removed'",
+            ),
+            0,
+            "D4 NIT 2: refused deletion must not record encryption_key_copy_removed audit row"
+        );
+    })
+    .await
+    .expect("d4_n2_remove_data_copy_refuses_when_file_replaced_during_step_up timed out");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
