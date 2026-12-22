@@ -223,6 +223,40 @@ async fn go_five_minute_recheck_and_independent_guards() {
     assert_eq!(*io.trace.lock().unwrap(), ["hold", "retry"].repeat(10));
 }
 
+/// A retry that is starting an earner when the app quits is finished, not cut off.
+#[tokio::test(start_paused = true)]
+async fn a_running_retry_ends_before_the_fence_loop_does() {
+    #[derive(Default)]
+    struct SlowRetry {
+        begun: AtomicBool,
+        ended: AtomicBool,
+    }
+    impl GuardJobs for SlowRetry {
+        fn hold_direct(&self, _: CancellationToken) -> BoxFuture<'_, ()> {
+            ready(())
+        }
+        fn start_failed_starts(&self, cancel: CancellationToken) -> BoxFuture<'_, ()> {
+            Box::pin(async move {
+                self.begun.store(true, SeqCst);
+                cancel.cancelled().await;
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                self.ended.store(true, SeqCst);
+            })
+        }
+    }
+    let jobs = Arc::new(SlowRetry::default());
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn({
+        let (jobs, cancel) = (jobs.clone(), cancel.clone());
+        async move { run_fence(&FakeLanFence::default(), jobs, cancel).await }
+    });
+    tokio::time::sleep(FENCE_GUARD + Duration::from_secs(1)).await;
+    assert!(jobs.begun.load(SeqCst));
+    cancel.cancel();
+    task.await.unwrap();
+    assert!(jobs.ended.load(SeqCst));
+}
+
 #[tokio::test]
 async fn go_tunnel_needs_an_applied_network_before_and_after_start() {
     let (f, io) = fixture("exited");

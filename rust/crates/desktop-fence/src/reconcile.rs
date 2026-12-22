@@ -94,7 +94,15 @@ pub async fn run_fence(fence: &dyn LanFence, jobs: Arc<dyn GuardJobs>, cancel: C
             _=retries.join_next(),if !retries.is_empty()=>{}
         }
     }
+    // A retry cut off halfway could start an earner after the app said it stopped. Each one
+    // was told to stop above; wait for it, but never hold up the exit for long.
+    let _ = timeout(RETRY_STOP_BOUND, async {
+        while retries.join_next().await.is_some() {}
+    })
+    .await;
 }
+
+const RETRY_STOP_BOUND: Duration = Duration::from_secs(10);
 
 fn earner(c: &Summary) -> FenceEarner {
     earner_from_summary(
