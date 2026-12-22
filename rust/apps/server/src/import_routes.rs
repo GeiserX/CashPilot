@@ -800,15 +800,19 @@ mod tests {
     #[tokio::test]
     async fn d3_n3_import_409_ephemeral_key_space_en_and_es() {
         tokio::time::timeout(std::time::Duration::from_secs(60), async {
-            let dir = tempfile::tempdir().unwrap();
-            let (migrated, _) =
-                ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default())
-                    .unwrap();
-            let key = migrated.fernet().clone();
-            drop(migrated);
-            let conn = rusqlite::Connection::open(dir.path().join("cashpilot.db")).unwrap();
+            let conn = rusqlite::Connection::open_in_memory().unwrap();
+            conn.execute_batch(include_str!("../../../crates/store-server/src/schema.sql"))
+                .unwrap();
+            conn.pragma_update(None, "user_version", cashpilot_store_server::SCHEMA_VERSION)
+                .unwrap();
             let store = Arc::new(
-                ServerStore::from_connection(conn, key, KeySource::Generated, true).unwrap(),
+                ServerStore::from_connection(
+                    conn,
+                    cashpilot_store_server::FernetKey::generate().unwrap(),
+                    KeySource::Generated,
+                    true,
+                )
+                .unwrap(),
             );
             assert!(store.is_ephemeral_key());
             let app = routes(store);
