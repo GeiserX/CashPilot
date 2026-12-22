@@ -686,8 +686,22 @@ mod unix_serve_tests {
     }
 
     fn free_local_port() -> u16 {
-        let sock = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        sock.local_addr().unwrap().port()
+        use std::sync::atomic::AtomicU16;
+        // Allocate from 20000..31000 (below Linux 32768 and macOS 49152 ephemeral ranges)
+        // with an atomic counter seeded by PID so parallel tests and `:0` ephemeral binds
+        // cannot race on the same port between probe and child `serve` bind.
+        const BASE: u16 = 20_000;
+        const SPAN: u16 = 11_000;
+        static NEXT_OFFSET: AtomicU16 = AtomicU16::new(0);
+        let pid_seed = ((std::process::id() % u32::from(SPAN)) as u16).wrapping_mul(13) % SPAN;
+        for _ in 0..SPAN {
+            let offset = NEXT_OFFSET.fetch_add(1, Ordering::Relaxed);
+            let port = BASE + ((pid_seed.wrapping_add(offset)) % SPAN);
+            if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                return port;
+            }
+        }
+        panic!("no free local port found in {BASE}..{}", BASE + SPAN);
     }
 
     fn send_backup_request(port: u16, api_key: &str) -> std::net::TcpStream {
