@@ -301,7 +301,6 @@ async fn api_image_check(
 
     // 3.x `orchestrator.check_image` reads each inspected container's `Config.Image` (not
     // the list's `Image`, which Docker rewrites to the old `sha256:...` ID once a tag moves).
-    let mut inspected_copies: Vec<(&Value, Value)> = Vec::with_capacity(found.len());
     let mut refs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for c in &found {
         let cid = c.get("Id").and_then(Value::as_str).unwrap_or("");
@@ -318,9 +317,7 @@ async fn api_image_check(
             .and_then(Value::as_str)
             .unwrap_or("");
         refs.insert(img.to_owned());
-        inspected_copies.push((c, inspected));
     }
-    let _ = &inspected_copies;
     if refs.len() != 1 {
         return Json(json!({
             "floating": false,
@@ -344,7 +341,7 @@ async fn api_image_check(
         Ok(()) => {}
         // A pull stream line that is not JSON: docker-py cannot decode it, and 3.x answers
         // the DockerException with 503.
-        Err(DockerError::Protocol(_)) => return docker_did_not_answer(),
+        Err(DockerError::Protocol(_) | DockerError::Connect(_)) => return docker_did_not_answer(),
         Err(DockerError::Timeout) => {
             return image_check_error(
                 "check",
@@ -362,6 +359,9 @@ async fn api_image_check(
     }
     let latest_img = match state.docker.inspect_image(&image_ref).await {
         Ok(v) => v,
+        Err(DockerError::Connect(_) | DockerError::Protocol(_) | DockerError::NotFound(_)) => {
+            return docker_did_not_answer();
+        }
         Err(err) => return image_check_error("inspect", &image_ref, err),
     };
     // Deliberate deviation (rust/PLAN.md section 7): 3.x reports an image with no id as the

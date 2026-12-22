@@ -4272,3 +4272,66 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         .unwrap();
     assert_ne!(st5, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn image_check_preserves_404_registry_reason_and_returns_503_when_image_gone() {
+    // 1. 404 on pull preserves registry's JSON message ("manifest unknown").
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "cid-hg-404",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    fake.replies.insert(
+        "POST /images/create".into(),
+        (
+            StatusCode::NOT_FOUND,
+            br#"{"message":"manifest for honeygain/honeygain:latest not found: manifest unknown"}"#.to_vec(),
+        ),
+    );
+    let h = harness(fake, |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(
+        body["detail"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("manifest unknown"),
+        "expected registry reason in 502 message, got: {body}"
+    );
+
+    // 2. Image missing on inspect right after pull returns 503 (matching 3.x), not 502.
+    let mut fake2 = FakeDockerState::default();
+    fake2.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "cid-hg-gone",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h2 = harness(fake2, |_| {}).await;
+    let (st2, body2) = send(
+        &h2.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st2, StatusCode::SERVICE_UNAVAILABLE, "{body2}");
+}

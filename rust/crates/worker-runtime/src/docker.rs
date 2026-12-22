@@ -15,7 +15,7 @@ use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::net::TcpStream;
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::time::timeout;
 use url::Url;
 
 pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
@@ -1076,7 +1076,7 @@ impl DockerClient {
     /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming progress lines
     /// under [`Self::IMAGE_CHECK_PULL_TIMEOUT`].
     pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
-        self.pull_image_with_deadline(image_ref, Self::IMAGE_CHECK_PULL_TIMEOUT)
+        self.pull_image_with_deadline(image_ref, self.timeout)
             .await
     }
 
@@ -1106,14 +1106,24 @@ impl DockerClient {
         let (status, mut body) = self.open_stream(Method::POST, &path).await?;
         if !(200..=299).contains(&status) {
             let bytes = Self::read_limited_body(body, self.max_response_bytes).await?;
-            Self::check_status(
-                DockerResponse {
-                    status,
-                    body: bytes,
-                },
-                image_ref,
-            )?;
-            return Ok(());
+            let resp = DockerResponse {
+                status,
+                body: bytes,
+            };
+            let msg = resp
+                .json()
+                .ok()
+                .and_then(|v| {
+                    v.get("message")
+                        .and_then(|m| m.as_str())
+                        .map(ToOwned::to_owned)
+                })
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| resp.text());
+            return Err(DockerError::Api {
+                status,
+                message: msg,
+            });
         }
         let check_line = |raw: &[u8]| -> Result<(), DockerError> {
             let trimmed = raw.trim_ascii();
@@ -1244,15 +1254,37 @@ impl DockerClient {
         let query: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("path", path)
             .finish();
-        let capped = self.clone().with_max_response_bytes(max_bytes);
+        let req_path = format!("/containers/{seg}/archive?{query}");
+        let (status, mut body) = timeout(self.timeout, self.open_stream(Method::GET, &req_path))
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        let limit = if (200..=299).contains(&status) {
+            max_bytes
+        } else {
+            self.max_response_bytes
+        };
+        let mut out = Vec::new();
+        loop {
+            let frame = timeout(self.timeout, body.frame())
+                .await
+                .map_err(|_| DockerError::Timeout)?;
+            let Some(frame) = frame else {
+                break;
+            };
+            let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
+            let Some(chunk) = frame.data_ref() else {
+                continue;
+            };
+            if out.len().saturating_add(chunk.len()) > limit {
+                return Err(DockerError::ResponseTooLarge { limit });
+            }
+            out.extend_from_slice(chunk);
+        }
         let resp = Self::check_status(
-            capped
-                .request(
-                    Method::GET,
-                    &format!("/containers/{seg}/archive?{query}"),
-                    None,
-                )
-                .await?,
+            DockerResponse {
+                status,
+                body: Bytes::from(out),
+            },
             id_or_name,
         )?;
         Ok(resp.body)

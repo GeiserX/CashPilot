@@ -342,6 +342,20 @@ fn rfc3339_epoch_nanos(value: &str) -> Option<Result<i128, ()>> {
     ) else {
         return Some(Err(()));
     };
+    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let max_day = match mo {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if leap { 29 } else { 28 },
+        _ => return Some(Err(())),
+    };
+    if !(1..=max_day).contains(&d)
+        || !(0..=23).contains(&h)
+        || !(0..=59).contains(&mi)
+        || !(0..=59).contains(&s)
+    {
+        return Some(Err(()));
+    }
     let mut rest = value.get(19..)?;
     let mut nanos: i128 = 0;
     if let Some(frac) = rest.strip_prefix('.') {
@@ -366,21 +380,41 @@ fn rfc3339_epoch_nanos(value: &str) -> Option<Result<i128, ()>> {
                 _ => return Some(Err(())),
             };
             let hm = rest.get(1..)?;
-            let (oh, om) = match hm.len() {
+            let (oh, om, os) = match hm.len() {
+                2 => (
+                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                    Some(0),
+                    Some(0),
+                ),
                 5 if hm.as_bytes().get(2) == Some(&b':') => (
                     hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
                     hm.get(3..5).and_then(|v| v.parse::<i64>().ok()),
+                    Some(0),
                 ),
                 4 => (
                     hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
                     hm.get(2..4).and_then(|v| v.parse::<i64>().ok()),
+                    Some(0),
+                ),
+                8 if hm.as_bytes().get(2) == Some(&b':') && hm.as_bytes().get(5) == Some(&b':') => (
+                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(3..5).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(6..8).and_then(|v| v.parse::<i64>().ok()),
+                ),
+                6 => (
+                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(2..4).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(4..6).and_then(|v| v.parse::<i64>().ok()),
                 ),
                 _ => return Some(Err(())),
             };
-            let (Some(oh), Some(om)) = (oh, om) else {
+            let (Some(oh), Some(om), Some(os)) = (oh, om, os) else {
                 return Some(Err(()));
             };
-            sign * (oh * 3600 + om * 60)
+            if !(0..=23).contains(&oh) || !(0..=59).contains(&om) || !(0..=59).contains(&os) {
+                return Some(Err(()));
+            }
+            sign * (oh * 3600 + om * 60 + os)
         }
     };
     // Days from the civil date (Howard Hinnant's algorithm).
@@ -1477,4 +1511,23 @@ pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes, _checked
         "This worker cannot deploy {slug} yet: its deploy (pull, keep the data mounts, replace the \
          container and roll back on failure) is not ported. Nothing was changed."
     ))
+}
+
+#[cfg(test)]
+mod rfc3339_nit_tests {
+    use super::rfc3339_epoch_nanos;
+
+    #[test]
+    fn parses_short_and_second_offsets_and_rejects_impossible_month() {
+        let base = rfc3339_epoch_nanos("2026-01-01T00:00:00Z").unwrap().unwrap();
+        assert_eq!(rfc3339_epoch_nanos("2026-01-01T00:00:00+00"), Some(Ok(base)));
+        assert_eq!(
+            rfc3339_epoch_nanos("2026-01-01T00:00:00+00:00:00"),
+            Some(Ok(base))
+        );
+        assert!(
+            matches!(rfc3339_epoch_nanos("2026-13-01T00:00:00Z"), Some(Err(()))),
+            "impossible month must return Err so caller keeps raw value"
+        );
+    }
 }

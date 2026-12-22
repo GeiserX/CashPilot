@@ -536,7 +536,15 @@ fn convert_shaped(
         JsonShape::Int => parse_int_for_shape(node, None, path),
         JsonShape::IntRange(min, max) => parse_int_for_shape(node, Some((*min, *max)), path),
         JsonShape::String => match node {
-            PyJson::String(s) => Ok(Value::String(pystring_to_string(s))),
+            PyJson::String(PyString::Utf8(u)) => Ok(Value::String(u.clone())),
+            PyJson::String(PyString::Wtf16(units)) => match String::from_utf16(units) {
+                Ok(valid) => Ok(Value::String(valid)),
+                Err(_) => Err(validation_error(
+                    Value::Array(path.clone()),
+                    "value_error",
+                    "Input must be valid UTF-8",
+                )),
+            },
             _ => Err(type_error(shape, path, false)),
         },
         JsonShape::ExpectImage => match node {
@@ -703,5 +711,15 @@ mod tests {
             elapsed < std::time::Duration::from_millis(500),
             "duplicate-key dedup took {elapsed:?} for 25,000 keys (expected linear < 500ms)"
         );
+    }
+
+    #[tokio::test]
+    async fn lone_surrogate_in_passphrase_is_rejected_not_replaced() {
+        let raw = br#"{"passphrase":"abc\uD800def"}"#;
+        let parsed = parse_body(raw).expect("lenient JSON accepts lone surrogate");
+        let err = pyjson_to_value_for_shape(&parsed, &BACKUP_SHAPE)
+            .expect_err("lone surrogate in passphrase must not be silently replaced with U+FFFD");
+        let resp = err.into_response();
+        assert_eq!(resp.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
     }
 }
