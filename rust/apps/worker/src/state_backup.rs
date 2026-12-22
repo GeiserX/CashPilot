@@ -497,15 +497,19 @@ async fn read_critical_state(
             let cname = guards::name_of(&container);
             _cleanup.set_pause_active(true);
             if let Err(err) = state.docker.pause_container(&cid).await {
-                eprintln!(
-                    "WARNING: pause of {cname} failed or timed out ({err}); attempting unpause in case Docker paused it"
-                );
-                if let Err(uerr) = state.docker.unpause_container(&cid).await {
-                    eprintln!(
-                        "CRITICAL: {slug} may still be PAUSED after pause failure ({err}) and unpause failed ({uerr}): docker unpause {cname}"
-                    );
-                } else {
+                if matches!(err, DockerError::Api { .. } | DockerError::NotFound(_)) {
                     _cleanup.set_pause_active(false);
+                } else {
+                    eprintln!(
+                        "WARNING: pause of {cname} had an unknown outcome ({err}); attempting unpause in case Docker paused it"
+                    );
+                    if let Err(uerr) = state.docker.unpause_container(&cid).await {
+                        eprintln!(
+                            "CRITICAL: {slug} may still be PAUSED after pause failure ({err}) and unpause failed ({uerr}): docker unpause {cname}"
+                        );
+                    } else {
+                        _cleanup.set_pause_active(false);
+                    }
                 }
                 return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
             }

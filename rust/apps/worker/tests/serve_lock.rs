@@ -517,14 +517,14 @@ mod unix_serve_tests {
 
     impl BackupSigtermDocker {
         fn start(pause_delay: Duration, archive_hold: Duration) -> Self {
-            Self::start_full(pause_delay, archive_hold, Duration::ZERO, false)
+            Self::start_full(pause_delay, archive_hold, Duration::ZERO, None)
         }
 
         fn start_full(
             pause_delay: Duration,
             archive_hold: Duration,
             unpause_delay: Duration,
-            fail_pause: bool,
+            pause_reply: Option<&'static str>,
         ) -> Self {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
@@ -594,9 +594,32 @@ mod unix_serve_tests {
                                             return;
                                         }
                                     }
-                                    if fail_pause {
-                                        let _ = sock.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 24\r\nConnection: close\r\n\r\n{\"message\":\"pause boom\"}");
-                                        return;
+                                    if let Some(mode) = pause_reply {
+                                        match mode {
+                                            "drop" => {
+                                                // Close without answering (unknown outcome).
+                                                return;
+                                            }
+                                            "409_paused" => {
+                                                let body = r#"{"message":"Container id-myst-sigterm is already paused"}"#;
+                                                let resp = format!(
+                                                    "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                                    body.len()
+                                                );
+                                                let _ = sock.write_all(resp.as_bytes());
+                                                return;
+                                            }
+                                            "409_stopped" => {
+                                                let body = r#"{"message":"Container id-myst-sigterm is not running"}"#;
+                                                let resp = format!(
+                                                    "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                                    body.len()
+                                                );
+                                                let _ = sock.write_all(resp.as_bytes());
+                                                return;
+                                            }
+                                            _ => {}
+                                        }
                                     }
                                     let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                                     return;
@@ -820,7 +843,7 @@ mod unix_serve_tests {
                 pause_delay,
                 Duration::from_secs(30),
                 unpause_delay,
-                false,
+                None,
             );
             let port = free_local_port();
             let api_key = format!("worker-sigterm-{case}-key");
@@ -879,7 +902,7 @@ mod unix_serve_tests {
             Duration::ZERO,
             Duration::from_secs(5),
             Duration::ZERO,
-            true,
+            Some("drop"),
         );
         let port = free_local_port();
         let api_key = format!("worker-pause-fail-{}", "test");
@@ -918,5 +941,64 @@ mod unix_serve_tests {
             logged.contains("cashpilot-mysterium"),
             "container name missing from log on pause failure; stderr={logged}"
         );
+    }
+
+    #[test]
+    fn serve_backup_pause_409_sends_no_unpause_and_logs_no_critical() {
+        for mode in ["409_paused", "409_stopped"] {
+            let dir = tempfile::tempdir().unwrap();
+            let data_dir = dir.path().join("data");
+            let fleet_dir = dir.path().join("fleet");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            std::fs::create_dir_all(&fleet_dir).unwrap();
+
+            let fake = BackupSigtermDocker::start_full(
+                Duration::ZERO,
+                Duration::from_secs(5),
+                Duration::ZERO,
+                Some(mode),
+            );
+            let port = free_local_port();
+            let api_key = format!("worker-pause-{mode}-key");
+
+            let mut child = ChildGuard(
+                Command::new(BIN)
+                    .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+                    .env_clear()
+                    .env("CASHPILOT_DATA_DIR", &data_dir)
+                    .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                    .env("CASHPILOT_WORKER_NAME", "test-box")
+                    .env("CASHPILOT_API_KEY", &api_key)
+                    .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+            let stderr_buf = spawn_stderr_collector(&mut child);
+
+            let mut client = send_backup_request(port, &api_key);
+            let mut resp = String::new();
+            let _ = client.read_to_string(&mut resp);
+            assert!(
+                resp.starts_with("HTTP/1.1 500"),
+                "{mode}: expected 500 on refused pause, got: {resp}"
+            );
+
+            send_sigterm(child.id());
+            let status = wait_with_deadline(&mut child, Duration::from_secs(10));
+            assert!(status.success(), "{mode}: serve did not exit 0: {status:?}");
+
+            assert!(
+                !fake.unpaused.load(Ordering::SeqCst),
+                "{mode}: worker must not send unpause when Docker answered 409; events={:?}",
+                fake.events.lock().unwrap()
+            );
+            let logged = stderr_buf.lock().unwrap().clone();
+            assert!(
+                !logged.contains("CRITICAL"),
+                "{mode}: unexpected CRITICAL log on 409 refused pause; stderr={logged}"
+            );
+        }
     }
 }

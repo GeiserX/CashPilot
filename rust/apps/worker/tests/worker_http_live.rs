@@ -4537,3 +4537,132 @@ async fn proxied_deploy_enforces_cap_ack_account_risk_and_deploy_spec() {
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for (mode, expect_unpause) in [
+            ("409_paused", 0usize),
+            ("409_stopped", 0usize),
+            ("timeout", 1usize),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let unpause_count = Arc::new(AtomicUsize::new(0));
+            let unpause_bg = unpause_count.clone();
+            let mode_str = mode.to_owned();
+
+            std::thread::spawn(move || {
+                let inspect = json!({
+                    "Id": "id-myst-p409",
+                    "Name": "/cashpilot-mysterium",
+                    "Config": {
+                        "Image": "mysteriumnetwork/myst:latest",
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.service": "mysterium",
+                            "cashpilot.instance": "1"
+                        }
+                    },
+                    "State": {"Status": "running", "Running": true},
+                    "Mounts": [{
+                        "Type": "volume",
+                        "Name": "mysterium-data",
+                        "Destination": "/var/lib/mysterium-node"
+                    }]
+                })
+                .to_string();
+
+                for stream in listener.incoming() {
+                    let Ok(mut sock) = stream else {
+                        break;
+                    };
+                    let unpause_bg = unpause_bg.clone();
+                    let mode_str = mode_str.clone();
+                    let inspect = inspect.clone();
+                    std::thread::spawn(move || {
+                        let mut buf = [0u8; 4096];
+                        let n = sock.read(&mut buf).unwrap_or(0);
+                        if n == 0 {
+                            return;
+                        }
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let first = req.lines().next().unwrap_or("");
+                        if first.starts_with("GET /containers/cashpilot-mysterium/json") {
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect}",
+                                inspect.len()
+                            );
+                            let _ = sock.write_all(resp.as_bytes());
+                        } else if first.starts_with("GET /containers/json") {
+                            let _ = sock.write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]",
+                            );
+                        } else if first.starts_with("POST /containers/id-myst-p409/pause") {
+                            match mode_str.as_str() {
+                                "409_paused" => {
+                                    let b = r#"{"message":"Container id-myst-p409 is already paused"}"#;
+                                    let r = format!(
+                                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                                        b.len()
+                                    );
+                                    let _ = sock.write_all(r.as_bytes());
+                                }
+                                "409_stopped" => {
+                                    let b = r#"{"message":"Container id-myst-p409 is not running"}"#;
+                                    let r = format!(
+                                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                                        b.len()
+                                    );
+                                    let _ = sock.write_all(r.as_bytes());
+                                }
+                                "timeout" => {
+                                    std::thread::sleep(std::time::Duration::from_millis(500));
+                                }
+                                _ => {}
+                            }
+                        } else if first.starts_with("POST /containers/id-myst-p409/unpause") {
+                            unpause_bg.fetch_add(1, Ordering::SeqCst);
+                            let _ = sock.write_all(
+                                b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            );
+                        } else {
+                            let _ = sock.write_all(
+                                b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                            );
+                        }
+                    });
+                }
+            });
+
+            let docker = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+                .unwrap()
+                .with_timeout(std::time::Duration::from_millis(200));
+            let tmp = tempfile::tempdir().unwrap();
+            let mut ws = WorkerState::new(default_auth(), docker);
+            ws.data_dir = tmp.path().to_path_buf();
+            let app = build_worker_router_with_state(Arc::new(ws));
+
+            let pass_val = format!("pause-test-{mode}-123456");
+            let (st, body) = send(
+                &app,
+                Method::POST,
+                "/api/containers/mysterium/backup",
+                TOK,
+                Some(&json!({"passphrase": pass_val}).to_string()),
+            )
+            .await;
+            assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{mode}: {body}");
+            assert_eq!(
+                unpause_count.load(Ordering::SeqCst),
+                expect_unpause,
+                "{mode}: unexpected unpause count"
+            );
+        }
+    })
+    .await
+    .expect("test timed out");
+}
