@@ -160,6 +160,9 @@ pub struct SweepRecord {
     pub settled: Vec<SweepOwed>,
     #[serde(skip)]
     pub cleared: Vec<String>,
+    /// Sockets an earlier run skipped, and this one read or found gone.
+    #[serde(skip)]
+    pub unskipped: Vec<String>,
 }
 
 fn unique<T: Ord>(v: &mut Vec<T>) {
@@ -168,7 +171,7 @@ fn unique<T: Ord>(v: &mut Vec<T>) {
 }
 
 impl SweepRecord {
-    // Only explicit settlements may erase another writer's pending work.
+    // Only explicit settlements may erase what another writer recorded.
     fn merge(&mut self, prev: Option<Self>) {
         if let Some(old) = prev {
             if old.swept_at != 0 {
@@ -185,8 +188,10 @@ impl SweepRecord {
             .retain(|o| !o.slug.is_empty() && !self.settled.contains(o));
         self.late
             .retain(|s| !s.is_empty() && !self.cleared.contains(s));
+        self.skipped.retain(|s| !self.unskipped.contains(s));
         self.settled.clear();
         self.cleared.clear();
+        self.unskipped.clear();
         unique(&mut self.owed);
         for names in [
             &mut self.late,
@@ -747,6 +752,9 @@ impl HostCopySweeper {
         if !kept {
             let mut left = rec.clone();
             left.merge(None);
+            // The next run lists these again.
+            left.others.clear();
+            left.skipped.clear();
             pending.insert(rec.install_id.clone(), left);
         }
         pending.retain(|_, l| !l.owed.is_empty() || !l.late.is_empty() || !l.removed.is_empty());
@@ -831,9 +839,10 @@ impl HostCopySweeper {
 
         let last = self.read(ctx)?;
         self.gate_check(&rec.install_id)?;
-        rec.skipped.extend(last.scan.skipped.iter().cloned());
+        let earlier = std::mem::replace(&mut rec.skipped, last.scan.skipped.clone());
         if first.scan.engines_checked.is_empty() && last.blind() {
             // Nothing was looked at, so what was pending stays as it is.
+            rec.skipped.extend(earlier);
             unique(&mut rec.skipped);
             return Ok(Outcome {
                 blind: true,
@@ -843,6 +852,8 @@ impl HostCopySweeper {
                 )],
             });
         }
+        rec.unskipped = earlier;
+        rec.unskipped.retain(|s| !rec.skipped.contains(s));
         // A copy only the first list read gets its removal too.
         by_id.retain(|c| {
             !last.scan.copies.iter().any(|l| {

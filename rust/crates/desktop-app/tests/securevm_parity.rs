@@ -1936,6 +1936,81 @@ fn b10_a_socket_that_appears_unread_keeps_the_run_open() {
     }
 }
 
+/// The skipped sockets are the ones of the last run that read something. A
+/// run that read nothing only adds its own.
+#[test]
+fn b10_a_socket_read_later_is_no_longer_shown_as_skipped() {
+    let store = Arc::new(InMemorySweepStore::default());
+    let seen = |sweeper: &HostCopySweeper| sweeper.seen("i").join("\n");
+    let blind = listing(&store, vec![skipping(&["unix:///gone", "unix:///read"])]);
+    assert_eq!(Starts::Sweep.run(&blind), Ok(false));
+    let blind = listing(&store, vec![skipping(&["unix:///stays"])]);
+    assert_eq!(Starts::Sweep.run(&blind), Ok(false));
+    for name in ["gone", "read", "stays"] {
+        assert!(seen(&blind).contains(name), "{}", seen(&blind));
+    }
+    // One is read, one is no longer there, one is skipped again.
+    let complete = listing(
+        &store,
+        vec![HostScan {
+            engines_checked: vec![EngineRef {
+                addr: "unix:///read".into(),
+                ..checked_engine()
+            }],
+            ..skipping(&["unix:///stays"])
+        }],
+    );
+    assert_eq!(Starts::Sweep.run(&complete), Ok(true));
+    assert_eq!(seen(&complete), "skipped engine socket: unix:///stays");
+
+    // A name another process added since stays.
+    let record = |skipped: &[&str], unskipped: &[&str]| SweepRecord {
+        install_id: "two".into(),
+        unskipped: skipping(unskipped).skipped,
+        skipped: skipping(skipped).skipped,
+        ..SweepRecord::default()
+    };
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(SWEEP_SCHEMA).unwrap();
+    let sqlite = SqliteSweepStore::new(conn);
+    sqlite.record_sweep(record(&["a", "theirs"], &[])).unwrap();
+    sqlite.record_sweep(record(&["b"], &["a"])).unwrap();
+    let rec = sqlite.get_sweep("two").unwrap().unwrap();
+    assert_eq!(rec.skipped, ["b", "theirs"]);
+}
+
+/// A removal before the install hands on its work, not what it only saw.
+#[test]
+fn b10_a_removal_hands_on_no_copy_or_socket_it_only_saw() {
+    let store = Arc::new(InMemorySweepStore::default());
+    let mine = HostCopy {
+        slug: "repocket".into(),
+        container_id: "mine".into(),
+        managed: false,
+        engine: checked_engine(),
+    };
+    let scan = |copies: Vec<HostCopy>, skipped: &[&str]| HostScan {
+        copies,
+        engines_checked: vec![checked_engine()],
+        ..skipping(skipped)
+    };
+    // A managed copy appears at the end, so its service stays late.
+    let mut late = managed_scan().copies;
+    late.push(mine.clone());
+    let sweeper = listing(
+        &store,
+        vec![
+            scan(vec![mine.clone()], &["unix:///s"]),
+            scan(vec![mine], &["unix:///s"]),
+            scan(late, &["unix:///s"]),
+            scan(Vec::new(), &[]),
+        ],
+    );
+    assert!(Starts::Removal.run(&sweeper).is_err());
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
+    assert_eq!(sweeper.seen("i"), Vec::<String>::new());
+}
+
 /// The two ways to start a run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Starts {
