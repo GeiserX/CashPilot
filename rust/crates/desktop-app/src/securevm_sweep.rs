@@ -18,10 +18,15 @@ pub const SWEEP_RETRY: Duration = Duration::from_secs(60);
 /// securevm_sweep.go:70 `sweepTimeout`.
 pub const SWEEP_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Runs in a row that read no engine at all before the watch stops trying.
+/// Access to a socket changes with a new login, which starts the app again.
+const BLIND_RUNS: u32 = 10;
+
 /// securevm_sweep.go:73-81 sentinel errors.
 pub const ERR_SWEEP_INSTALL_GONE: &str =
     "the Secure VM install is no longer the one the sweep started for";
 pub const ERR_SWEEP_ENGINE_MOVED: &str = "the Docker engine changed since the list";
+pub const ERR_SWEEP_NOTHING_READ: &str = "no Docker engine could be read";
 pub const ERR_SWEEP_COPY_LATE: &str = "deployed while the sweep ran; the next run removes it";
 
 /// Linux Secure VM install phases (`internal/linuxvm/status.go`).
@@ -506,6 +511,16 @@ impl HostScan {
     }
 }
 
+/// What one cleanup found out besides the record it fills.
+#[derive(Default)]
+struct Outcome {
+    /// Neither list read an engine, and at least one socket was skipped: no
+    /// copy is known, and none can be ruled out.
+    blind: bool,
+    /// The failures of the copies and rows that stay pending.
+    errors: Vec<String>,
+}
+
 /// One list of the host copies, with the engine Desktop resolved for it.
 /// Every decision on a copy uses the engine of the list that read it.
 struct Listed {
@@ -515,6 +530,10 @@ struct Listed {
 }
 
 impl Listed {
+    fn blind(&self) -> bool {
+        self.scan.engines_checked.is_empty() && !self.scan.skipped.is_empty()
+    }
+
     fn on_desktop(&self, engine: &EngineRef) -> bool {
         self.desktop.as_ref().is_none_or(|a| *a == engine.addr)
     }
@@ -717,7 +736,8 @@ impl HostCopySweeper {
         let held = self.lock_slugs(ctx, &rec)?;
         rec.done = false;
         let result = self.cleanup(ctx, &held, &mut rec);
-        rec.done = result.is_ok() && rec.late.is_empty() && rec.owed.is_empty();
+        rec.done =
+            result.as_ref().is_ok_and(|o| !o.blind) && rec.late.is_empty() && rec.owed.is_empty();
         let recorded = self.store.record_sweep(rec.clone());
         let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
         pending.remove(NO_INSTALL);
@@ -744,13 +764,7 @@ impl HostCopySweeper {
     /// services, a second list, what is left by ID, then the rows still owed.
     /// A copy goes by ID only after the second list, so its debt is known
     /// before it is gone.
-    /// Returns the failures of the copies and rows that stay pending.
-    fn cleanup(
-        &self,
-        ctx: &Ctx,
-        held: &Held,
-        rec: &mut SweepRecord,
-    ) -> Result<Vec<String>, String> {
+    fn cleanup(&self, ctx: &Ctx, held: &Held, rec: &mut SweepRecord) -> Result<Outcome, String> {
         let first = self.read(ctx)?;
         self.gate_check(&rec.install_id)?;
         let mut by_id = Vec::new();
@@ -785,6 +799,17 @@ impl HostCopySweeper {
         let last = self.read(ctx)?;
         self.gate_check(&rec.install_id)?;
         rec.skipped.extend(last.scan.skipped.iter().cloned());
+        if first.blind() && last.blind() {
+            // Nothing was looked at, so what was pending stays as it is.
+            unique(&mut rec.skipped);
+            return Ok(Outcome {
+                blind: true,
+                errors: vec![format!(
+                    "{ERR_SWEEP_NOTHING_READ}: {}",
+                    last.scan.skipped.join(", ")
+                )],
+            });
+        }
         // A copy only the first list read gets its removal too.
         by_id.retain(|c| {
             !last.scan.copies.iter().any(|l| {
@@ -878,7 +903,10 @@ impl HostCopySweeper {
         rec.cleared = cleared;
         unique(&mut rec.late);
         unique(&mut rec.removed);
-        Ok(errors)
+        Ok(Outcome {
+            blind: false,
+            errors,
+        })
     }
 
     /// Record debts before the removal they are for.
@@ -891,13 +919,26 @@ impl HostCopySweeper {
 
     /// Run the watch loop until `wait()` returns false (`securevm_sweep.go:178`).
     /// Each attempt gets its own [`SWEEP_TIMEOUT`] (`securevm_sweep.go:279`).
+    ///
+    /// After [`BLIND_RUNS`] attempts in a row that could read no engine it
+    /// makes no more for that install. The record stays open and names the
+    /// sockets; the next start of the app, or another install, tries again.
+    /// Known work, a row owed or a service late, is tried every time.
     pub fn watch(&self, ctx: &Ctx, mut wait: impl FnMut() -> bool) {
+        let (mut tried, mut blind) = (String::new(), 0);
         loop {
             let id = (self.install)();
-            if !id.is_empty() {
+            if !id.is_empty() && id != tried {
+                (tried, blind) = (id.clone(), 0);
+            }
+            if !id.is_empty() && blind < BLIND_RUNS {
                 let attempt = ctx.with_timeout(SWEEP_TIMEOUT);
-                let _ = self.sweep_once(&attempt, &id);
+                let run = self.sweep_once(&attempt, &id);
                 attempt.cancel();
+                // A run that ended open with no work left is one that read nothing.
+                let read_nothing =
+                    run.is_ok_and(|r| !r.done && r.owed.is_empty() && r.late.is_empty());
+                blind = if read_nothing { blind + 1 } else { 0 };
             }
             if ctx.err().is_some() || !wait() {
                 break;
@@ -921,7 +962,8 @@ impl HostCopySweeper {
         let held = self.lock_slugs(ctx, &rec)?;
         let result = self.cleanup(ctx, &held, &mut rec);
         rec.merge(None);
-        let done = result.is_ok() && rec.owed.is_empty() && rec.late.is_empty();
+        let done =
+            result.as_ref().is_ok_and(|o| !o.blind) && rec.owed.is_empty() && rec.late.is_empty();
         {
             let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
             if done {
@@ -930,7 +972,7 @@ impl HostCopySweeper {
                 pending.insert(NO_INSTALL.into(), rec.clone());
             }
         }
-        let errors = result?;
+        let errors = result?.errors;
         if done {
             Ok(rec.removed)
         } else if !errors.is_empty() {

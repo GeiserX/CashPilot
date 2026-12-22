@@ -586,9 +586,12 @@ impl SecureVmBindings {
         ctx: &Ctx,
         id: &InstanceId,
     ) -> Result<Vec<String>, String> {
-        let removed = self.engine_for(id)?.remove_host_copies(ctx)?;
+        // One engine for both steps, whatever is registered in between.
+        let e = self.engine_for(id)?;
+        let removed = e.remove_host_copies(ctx)?;
         // The sweep has released its service locks by now.
-        self.secure_vm_install_for(ctx, id)?;
+        let progress = |step: &str, frac: f64| self.emit_progress(step, frac);
+        e.install(ctx, &progress)?;
         Ok(removed)
     }
 }

@@ -30,6 +30,8 @@ struct FakeEngine {
     installs: AtomicUsize,
     install_err: Mutex<Option<String>>,
     copies_err: Mutex<Option<String>>,
+    /// Runs while the host copies are removed.
+    during_copies: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl FakeEngine {
@@ -46,6 +48,7 @@ impl FakeEngine {
             installs: AtomicUsize::new(0),
             install_err: Mutex::new(None),
             copies_err: Mutex::new(None),
+            during_copies: Mutex::new(None),
         }
     }
 }
@@ -122,6 +125,9 @@ impl SecureVmEngine for FakeEngine {
         Ok(())
     }
     fn remove_host_copies(&self, _: &Ctx) -> Result<Vec<String>, String> {
+        if let Some(during) = self.during_copies.lock().unwrap().take() {
+            during();
+        }
         match self.copies_err.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(vec!["earnfm".into()]),
@@ -1285,6 +1291,9 @@ enum Skips {
     /// From the final list of the first run on.
     ALost,
     BLost,
+    /// No engine is read at all, in any list or in the first run only.
+    Everything,
+    EverythingOnce,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1434,6 +1443,14 @@ impl SweepWorld {
     fn list(&self) -> HostScan {
         // Every run lists for the locks, under the locks, and at the end.
         let n = self.lists.fetch_add(1, Ordering::SeqCst);
+        if self.case.skips == Skips::Everything
+            || (self.case.skips == Skips::EverythingOnce && n < 3)
+        {
+            return HostScan {
+                skipped: vec![checked_engine().addr, engine_b().addr],
+                ..HostScan::default()
+            };
+        }
         let skipped = match self.case.skips {
             Skips::A => Some(checked_engine()),
             Skips::B => Some(engine_b()),
@@ -1562,8 +1579,9 @@ impl SweepCase {
             late: self.earlier == Earlier::Late,
             finished: false,
         };
-        // 1: without Desktop's engine nothing is removed and nothing ends.
-        if self.resolves == Resolves::NeverAnswers {
+        // 1, 16: without Desktop's engine, or without any engine that can be
+        // read, nothing is removed and nothing ends.
+        if self.resolves == Resolves::NeverAnswers || self.skips == Skips::Everything {
             return start;
         }
         let desktop_a = self.resolves != Resolves::AThenB;
@@ -1577,7 +1595,9 @@ impl SweepCase {
         let extra = start.extra && !(read(!own_a) && id_works);
         // 6, 12: only a copy read on Desktop's engine, at the start or after a
         // move, or an earlier debt, authorizes clearing the row.
-        let moved = matches!(self.resolves, Resolves::AThenB | Resolves::BThenA);
+        // A move in a run that read nothing is over before a copy is seen.
+        let moved = matches!(self.resolves, Resolves::AThenB | Resolves::BThenA)
+            && self.skips != Skips::EverythingOnce;
         let owed = start.row_debt || (start.own && read(own_a) && (own_a == desktop_a || moved));
         // 3, 7, 8, 9, 11: the row goes through Desktop's engine once its own
         // copy is known to be gone and no copy stayed on Desktop's.
@@ -1612,7 +1632,10 @@ impl SweepCase {
     /// first removal of the row on its own engine fails.
     fn one_run(&self) -> bool {
         !matches!(self.resolves, Resolves::FailsAt(_))
-            && !matches!(self.skips, Skips::AOnce | Skips::BOnce)
+            && !matches!(
+                self.skips,
+                Skips::AOnce | Skips::BOnce | Skips::EverythingOnce
+            )
             && self.by_id == Fails::Never
             && (self.manager == Fails::Never
                 || (self.resolves == Resolves::A && self.own_on_a != Some(false)))
@@ -1702,6 +1725,8 @@ fn b10_sweep_table_reaches_the_same_end_from_both_entry_points() {
                 Skips::Unrelated,
                 Skips::AOnce,
                 Skips::BOnce,
+                Skips::Everything,
+                Skips::EverythingOnce,
             ] {
                 for manager in [
                     Fails::Never,
@@ -1747,7 +1772,7 @@ fn b10_sweep_table_reaches_the_same_end_from_both_entry_points() {
             }
         }
     }
-    assert_eq!(cells, 6 * 8 * 6 * 6 * 4 * (5 + 1));
+    assert_eq!(cells, 6 * 8 * 8 * 6 * 4 * (5 + 1));
     assert!(
         failures.is_empty(),
         "{} of {cells} cells are wrong, the first ones:\n{}",
@@ -1862,4 +1887,88 @@ fn b10_a_failed_foreground_removal_keeps_its_debt() {
         assert!(!world.run(&sweeper, !then_sweep).finished);
         assert!(world.manager_calls.load(Ordering::SeqCst) > calls);
     }
+}
+
+/// A computer where no socket can be read: the record stays open and names
+/// the sockets, and the watch stops listing after a while. Another install
+/// starts it again, and work that is known is never given up.
+#[test]
+fn b10_the_watch_stops_listing_when_no_engine_can_ever_be_read() {
+    let install = Arc::new(Mutex::new("i".to_owned()));
+    let lists = Arc::new(AtomicUsize::new(0));
+    let store = Arc::new(InMemorySweepStore::default());
+    let (named, count) = (install.clone(), lists.clone());
+    let sweeper = HostCopySweeper::new(
+        Box::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(HostScan {
+                skipped: vec![checked_engine().addr],
+                ..HostScan::default()
+            })
+        }),
+        Box::new(|_, _, _, _| panic!("nothing to remove")),
+        Box::new(|_, _| panic!("nothing to remove")),
+        store.clone(),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(move || named.lock().unwrap().clone()),
+    )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
+    let ctx = Ctx::background();
+    // The runs the watch makes in this many minutes. A run lists three times.
+    let runs = |minutes: usize| {
+        let before = lists.load(Ordering::SeqCst);
+        let mut left = minutes;
+        sweeper.watch(&ctx, || {
+            left -= 1;
+            left > 0
+        });
+        (lists.load(Ordering::SeqCst) - before) / 3
+    };
+
+    assert_eq!(runs(30), 10, "tried for ten minutes, then left alone");
+    let rec = store.get_sweep("i").unwrap().unwrap();
+    assert!(!rec.done, "nothing was looked at: {rec:?}");
+    assert_eq!(rec.skipped, [checked_engine().addr]);
+    assert_eq!(
+        sweeper.seen("i"),
+        [format!("skipped engine socket: {}", checked_engine().addr)]
+    );
+    let error = sweeper.remove_host_copies_now(&ctx).unwrap_err();
+    assert!(error.contains(&checked_engine().addr), "{error}");
+
+    *install.lock().unwrap() = "next".into();
+    assert_eq!(runs(30), 10, "another install is tried again");
+
+    *install.lock().unwrap() = "owing".into();
+    let owed = SweepOwed {
+        slug: "earnfm".into(),
+        engine: checked_engine(),
+        generation: "g".into(),
+    };
+    store.owe_sweep("owing", &[owed]).unwrap();
+    assert_eq!(runs(30), 30, "a row that is owed is tried every time");
+}
+
+/// The engine that removed the copies is the one that installs, also when
+/// another one is registered while the removal runs.
+#[test]
+fn r12_removal_and_install_use_the_same_engine() {
+    let ctx = Ctx::background();
+    let first = Arc::new(FakeEngine::new(InstanceId::DEFAULT, "linux"));
+    let second = Arc::new(FakeEngine::new(InstanceId::DEFAULT, "linux"));
+    let bindings =
+        Arc::new(SecureVmBindings::new("linux", "en").with_default_engine(first.clone()));
+    let (table, replacement) = (bindings.clone(), second.clone());
+    *first.during_copies.lock().unwrap() = Some(Box::new(move || {
+        table.register_engine(InstanceId::DEFAULT, replacement);
+    }));
+    assert_eq!(
+        bindings.secure_vm_remove_host_copies(&ctx).unwrap(),
+        ["earnfm"]
+    );
+    let installs = |e: &FakeEngine| e.installs.load(Ordering::SeqCst);
+    assert_eq!((installs(&first), installs(&second)), (1, 0));
+    // The next call goes to the engine registered now.
+    bindings.secure_vm_remove_host_copies(&ctx).unwrap();
+    assert_eq!((installs(&first), installs(&second)), (1, 1));
 }
