@@ -401,12 +401,20 @@ pub const UNTAGGED_CREDENTIAL_ORIGIN: &str = "desktop-4";
 /// Whether `raw` is a pairing credential for `revision` that Go 2.x staged: no owner tag
 /// and no [`UNTAGGED_CREDENTIAL_ORIGIN`]. Both startup repairs use it to tie the shared
 /// 1.x keychain accounts to an interrupted publication ([`legacy_1x_carry_over_present`]).
-/// A record that does not parse is not Go's.
+/// A record that does not parse is not Go's: `worker` and `enrolment` must be strings,
+/// as Go writes them (`pairing.go:26-30`, empty allowed), the same shape the app and
+/// fleet credential readers require.
 pub fn staged_by_go(raw: &str, revision: &str) -> bool {
     #[derive(Deserialize)]
     struct Staged {
         #[serde(default)]
         revision: String,
+        #[serde(default)]
+        #[allow(dead_code)]
+        worker: String,
+        #[serde(default)]
+        #[allow(dead_code)]
+        enrolment: String,
         #[serde(default)]
         owner: String,
         #[serde(default)]

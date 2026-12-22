@@ -33,7 +33,7 @@ Minimum $15. Methods: USDT on BEP20 or Polygon ($1 fee) or TRC20 ($3 fee), PayPa
 | Minimum bandwidth | None |
 | GPU required | No |
 | Minimum storage | None |
-| Supported platforms | Docker, Linux |
+| Supported platforms | Docker, Linux, Android (direct APK) |
 
 ## Setup Instructions
 

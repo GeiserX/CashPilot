@@ -351,31 +351,30 @@ impl Exchange {
         Ok(out)
     }
 
-    /// Go `fetchFiat`: USD is seeded at 1.0.
+    /// Go `fetchFiat`: USD is seeded at 1.0. Unlike Go, which decodes `null`,
+    /// `{}` or an empty `rates` into a USD-only map and marks it fresh, an answer
+    /// without a non-empty `rates` object is an error, so the held rates stay.
     async fn fetch_fiat(&self) -> Result<BTreeMap<String, f64>, String> {
         let endpoint = format!("{}/latest?from=USD", self.frankfurter_url);
         let data = self.get_json(endpoint).await?;
-        // Go decodes into a struct: an array or a scalar is an error, `null` is empty.
-        if !matches!(data, Value::Object(_) | Value::Null) {
+        let Value::Object(body) = data else {
             return Err("exchange: bad Frankfurter response".to_owned());
+        };
+        let Some(Value::Object(map)) = body.get("rates") else {
+            return Err("exchange: bad Frankfurter rates".to_owned());
+        };
+        if map.is_empty() {
+            return Err("exchange: empty Frankfurter rates".to_owned());
         }
         let mut fiat = BTreeMap::new();
         fiat.insert("USD".to_owned(), 1.0);
-        if let Some(rates) = data.get("rates") {
-            match rates {
-                Value::Null => {}
-                Value::Object(map) => {
-                    for (code, rate) in map {
-                        let v = match rate {
-                            Value::Number(n) => n.as_f64().unwrap_or(0.0),
-                            Value::Null => 0.0,
-                            _ => return Err("exchange: bad Frankfurter rate".to_owned()),
-                        };
-                        fiat.insert(code.clone(), v);
-                    }
-                }
-                _ => return Err("exchange: bad Frankfurter rates".to_owned()),
-            }
+        for (code, rate) in map {
+            let v = match rate {
+                Value::Number(n) => n.as_f64().unwrap_or(0.0),
+                Value::Null => 0.0,
+                _ => return Err("exchange: bad Frankfurter rate".to_owned()),
+            };
+            fiat.insert(code.clone(), v);
         }
         Ok(fiat)
     }

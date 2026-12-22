@@ -33,17 +33,14 @@ impl std::fmt::Display for AmbiguousKeysError {
 
 impl std::error::Error for AmbiguousKeysError {}
 
-/// Result of inspecting the `Authorization` header(s).
+/// Result of inspecting the `Authorization` header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BearerOutcome {
-    /// No `Authorization` header was supplied; caller may fall back to a session cookie.
+    /// No configured key matched the first `Authorization` header, or none was sent.
+    /// Like 3.x `auth.get_current_user`, the caller falls back to the session cookie.
     Absent,
-    /// A single `Authorization: Bearer ...` header matched one configured role.
+    /// The first `Authorization` header matched a configured key.
     Matched(Principal),
-    /// An explicit `Authorization` header was present but invalid, malformed, duplicated,
-    /// blank, or matched an ambiguous key configuration. Must fail with 401 even alongside
-    /// a valid session cookie.
-    Invalid,
 }
 
 /// Compare two non-empty secret strings in constant time over their SHA-256 digests.
@@ -98,68 +95,38 @@ impl BearerKeys {
         Ok(())
     }
 
-    /// Authenticate request `Authorization` header(s).
-    ///
-    /// - Absent header -> `BearerOutcome::Absent`
-    /// - Multiple `Authorization` headers -> `BearerOutcome::Invalid`
-    /// - Non-Bearer or blank token -> `BearerOutcome::Invalid`
-    /// - Overlap between keys -> `BearerOutcome::Invalid` (fail closed)
-    /// - Valid match -> `BearerOutcome::Matched(Principal)` with uid 0
+    /// Authenticate the `Authorization` header like 3.x `auth.get_current_user`
+    /// (app/auth.py:160-190): only the first header counts (Starlette `headers.get`),
+    /// decoded as latin-1; the read-only key is tried first, then the admin key, then
+    /// the fleet key, each through [`matches`]. No match is not an error: the request
+    /// falls back to the session cookie.
     pub fn authenticate_headers(&self, headers: &axum::http::HeaderMap) -> BearerOutcome {
-        let mut iter = headers.get_all(axum::http::header::AUTHORIZATION).iter();
-        let Some(first) = iter.next() else {
+        let Some(first) = headers.get(axum::http::header::AUTHORIZATION) else {
             return BearerOutcome::Absent;
         };
-        if iter.next().is_some() {
-            return BearerOutcome::Invalid;
+        let raw = latin1(first.as_bytes());
+        if raw.is_empty() {
+            return BearerOutcome::Absent;
         }
-        let Ok(raw) = first.to_str() else {
-            return BearerOutcome::Invalid;
-        };
-        let Some(token) = parse_bearer(raw) else {
-            return BearerOutcome::Invalid;
-        };
-
-        let matched_readonly = self
-            .readonly
-            .as_ref()
-            .is_some_and(|k| ct_eq_secret(token, k.expose()));
-        let matched_admin = self
-            .admin
-            .as_ref()
-            .is_some_and(|k| ct_eq_secret(token, k.expose()));
-        let matched_fleet = self
-            .fleet
-            .as_ref()
-            .is_some_and(|k| ct_eq_secret(token, k.expose()));
-
-        let match_count =
-            usize::from(matched_readonly) + usize::from(matched_admin) + usize::from(matched_fleet);
-        if match_count != 1 {
-            return BearerOutcome::Invalid;
+        let candidates = [
+            (&self.readonly, "readonly", Role::Reader),
+            (&self.admin, "api", Role::Owner),
+            (&self.fleet, "fleet", Role::Fleet),
+        ];
+        for (key, username, role) in candidates {
+            if key
+                .as_ref()
+                .is_some_and(|k| matches(Some(&raw), k.expose()))
+            {
+                return BearerOutcome::Matched(Principal {
+                    uid: 0,
+                    username: username.to_owned(),
+                    role,
+                    method: AuthMethod::Bearer,
+                });
+            }
         }
-        if matched_readonly {
-            return BearerOutcome::Matched(Principal {
-                uid: 0,
-                username: "readonly".to_owned(),
-                role: Role::Reader,
-                method: AuthMethod::Bearer,
-            });
-        }
-        if matched_admin {
-            return BearerOutcome::Matched(Principal {
-                uid: 0,
-                username: "api".to_owned(),
-                role: Role::Owner,
-                method: AuthMethod::Bearer,
-            });
-        }
-        BearerOutcome::Matched(Principal {
-            uid: 0,
-            username: "fleet".to_owned(),
-            role: Role::Fleet,
-            method: AuthMethod::Bearer,
-        })
+        BearerOutcome::Absent
     }
 
     /// Check optional `CASHPILOT_METRICS_TOKEN` Bearer auth for `/metrics`

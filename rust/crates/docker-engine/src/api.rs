@@ -1070,9 +1070,9 @@ fn instance_of(labels: &BTreeMap<String, String>) -> u32 {
 /// Settle `name`'s set-aside container, if a deploy that did not finish left one of this
 /// copy of this service (Go `recoverSetAside`, `setaside.go:121-196`):
 /// - nothing holds `name`: the old container gets its name back, stopped;
-/// - an image update's check period did not finish (`unchecked`): the replacement goes,
-///   made, running or gone, and the old one comes back and runs again (a fence-gated one
-///   is left stopped for the fence guard);
+/// - an image update's check period, or the undo of a cancelled deploy, did not finish
+///   (`unchecked`): the replacement goes, made, running or gone, and the old one comes back
+///   and runs again (a fence-gated one is left stopped for the fence guard);
 /// - a replacement that never started holds it: that one goes, the old one comes back;
 /// - a replacement that started holds it: the old container goes, its volumes stay.
 ///
@@ -1143,7 +1143,7 @@ pub async fn recover_set_aside(
                 })?;
         }
         return Ok(format!(
-            "Undid the update of {name}: the app stopped before the new build passed its check, so the previous container is back."
+            "Undid the update of {name}, which did not finish, so the previous container is back."
         ));
     }
     if let Some(held) = &held {
@@ -1217,10 +1217,11 @@ pub async fn remove_set_aside(
 pub struct DeployContext<'a> {
     pub settling: &'a SettlingMarks,
     pub timing: &'a SettleTiming,
-    /// The caller's cancellation. Checked before each step that changes the running
-    /// service (the wallet write, setting the old container aside); once the old
-    /// container is set aside the deploy runs to its end, so the roll-back still runs
-    /// (Go passes ctx to every call and rolls back on a detached one, runtime.go:576-692).
+    /// The caller's cancellation. Checked between steps: before the wallet write and the
+    /// set-aside, after the stop, before the create, after the create, before and after the
+    /// start, and between check-period looks. A request already sent always gets its
+    /// answer, so an undo runs on a live connection. Go cuts the request and cleans up on a
+    /// new pooled connection instead (runtime.go:585-616, :626-646); the result is the same.
     pub cancel: &'a tokio_util::sync::CancellationToken,
 }
 
@@ -1901,10 +1902,8 @@ async fn replace_container(
         if was_running
             && let Err(stop_err) = stop_container_by_name(session, &aside.old.id, stop_secs).await
         {
-            // Go inspects after a failed stop over its pooled client, so on a new
-            // connection (runtime.go:585-588, :323). A cut-off stop leaves the pinned one
-            // closed or busy; a redial that fails leaves the look to fail as Go's would.
-            let _ = session.redial().await;
+            // The look rides a new checked connection if the cut-off stop closed this one
+            // (`EngineSession::request`), as Go's does on its pooled client (runtime.go:587).
             match inspect_raw(session, &aside.old.id).await {
                 Err(_) => {
                     let restored = put_back(session, &aside, fence_gated, name).await;
@@ -1923,10 +1922,24 @@ async fn replace_container(
                 Ok(_) => {}
             }
         }
+        // A deploy cancelled while the old container stopped does not replace it: the
+        // old one goes back under its name and, if it ran, starts again (Go
+        // runtime.go:603-608; its rename on the cancelled ctx fails the same way, :615-620).
+        if ctx.cancel.is_cancelled() {
+            return Err(undo_cancelled(
+                session,
+                ctx.settling,
+                None,
+                Some(&aside),
+                fence_gated,
+                name,
+            )
+            .await);
+        }
         progress(&format!("Setting {name} aside as {aside_name}"));
         if let Err(rename_err) = rename_container(session, &aside.old.id, &aside_name).await {
-            // putBack runs on new connections too (runtime.go:615-620, setaside.go:267-296).
-            let _ = session.redial().await;
+            // The put-back rides a new checked connection if the cut-off rename closed this
+            // one (`EngineSession::request`; Go putBack, setaside.go:267-296).
             let restored = put_back(session, &aside, fence_gated, name).await;
             return Err(refused(rename_err, &restored));
         }
@@ -1935,12 +1948,23 @@ async fn replace_container(
         None
     };
 
+    // Go creates on the deploy's ctx (runtime.go:652): a cancel that lands during the
+    // set-aside rename fails the create, and rollBack puts the old one back (:626-646).
+    if ctx.cancel.is_cancelled() {
+        return Err(undo_cancelled(
+            session,
+            ctx.settling,
+            None,
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await);
+    }
+
     // 11. Create the replacement.
     progress(&format!("Creating {name}"));
     let create_path = format!("/containers/create?name={}", encode_seg(name));
-    // The create's connection failed (lost, or no answer in time): Docker may have made
-    // the container all the same.
-    let mut create_cut_off = false;
     let created_id = match async {
         let create_resp = session
             .request(
@@ -1951,10 +1975,7 @@ async fn replace_container(
                 DEFAULT_REQUEST_TIMEOUT,
             )
             .await
-            .map_err(|e| {
-                create_cut_off = true;
-                map_transport_err(e)
-            })?;
+            .map_err(map_transport_err)?;
         check_status(&create_resp, &format!("create {name}"))?;
         #[derive(Deserialize)]
         struct CreateResp {
@@ -1974,11 +1995,9 @@ async fn replace_container(
             // Go runtime.go:656-671: a create can fail after Docker made the container (a
             // reply that never arrived). One of ours under the name that does not run is
             // that one, so the roll-back removes it before it puts the old one back.
-            if create_cut_off && set_aside.is_some() {
-                // Go looks over its pooled client, so on a new connection (runtime.go:323);
-                // the cut-off pinned one would fail the look. The create is never sent again.
-                let _ = session.redial().await;
-            }
+            // The look rides a new checked connection if the create's answer closed this
+            // one (`EngineSession::request`; Go runtime.go:662). The create is never sent
+            // again.
             // Only positive evidence makes the holder that one: a State that says it does
             // not run (Go :666 needs a non-nil State), a usable ID that is not the old one,
             // the Desktop's own labels (stricter than Go, which reads only the next two), and
@@ -2007,6 +2026,21 @@ async fn replace_container(
             .await);
         }
     };
+
+    // Go creates on the deploy's ctx (runtime.go:652) and never looks at the made container
+    // on a cancelled one (:685): a cancel that came while Docker made it removes it and
+    // puts the old one back (rollBack, :626-646).
+    if ctx.cancel.is_cancelled() {
+        return Err(undo_cancelled(
+            session,
+            ctx.settling,
+            Some(&created_id),
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await);
+    }
 
     // 12. The new container must hold the checked build (Go runtime.go:681-692). The
     // check above proved `pulled_id` is that build, so compare image IDs, like Go.
@@ -2055,14 +2089,34 @@ async fn replace_container(
         });
     }
 
-    // 13. A check period runs only for an update that set a running container aside. Its
-    //     mark goes down before the start, so an app that stops in the period leaves it and
-    //     recovery undoes the replacement (Go runtime.go:689-708, settling.go).
+    // 13. A check period runs only for an update that set a running container aside. The
+    //     mark goes down before the start of every deploy that set a container aside, so
+    //     an app that stops in the period, or an undo that could not finish, leaves it and
+    //     recovery undoes the replacement instead of deleting the old container (Go
+    //     runtime.go:689-708, settling.go; Go marks only a checked update). A mark that
+    //     cannot be written fails the deploy before anything starts, and the old container
+    //     is kept.
     let checked = spec.settle_seconds > 0 && set_aside.is_some();
-    if checked && let Err(err) = ctx.settling.mark(name) {
+    if set_aside.is_some()
+        && let Err(err) = ctx.settling.mark(name)
+    {
         return Err(roll_back(
             session,
             ContainerError::Failed(err),
+            Some(&created_id),
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await);
+    }
+    // Go looks at the made container on the deploy's ctx and rolls back before any start
+    // (runtime.go:684-687): a cancel that came during that look, or the mark write, never
+    // starts the replacement.
+    if ctx.cancel.is_cancelled() {
+        return Err(undo_cancelled(
+            session,
+            ctx.settling,
             Some(&created_id),
             set_aside.as_ref(),
             fence_gated,
@@ -2086,25 +2140,51 @@ async fn replace_container(
         clear_mark_unless_aside_remains(session, ctx.settling, name, set_aside.as_ref()).await;
         return Err(err);
     }
+    // Go starts on the deploy's ctx (runtime.go:723-725): a cancel that came while Docker
+    // started it removes the new container and puts the old one back.
+    if ctx.cancel.is_cancelled() {
+        return Err(undo_cancelled(
+            session,
+            ctx.settling,
+            Some(&created_id),
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await);
+    }
     if checked {
         progress(&format!(
             "Watching {name} for {} s before the previous container is removed",
             spec.settle_seconds
         ));
-        if let Err(why) = settle(
+        // Go settles on the deploy's ctx and rolls back when it is cancelled
+        // (imageupdate.go:215-216, runtime.go:731-732).
+        let checked_out = settle(
             session,
             &created_id,
             name,
             &signals,
             spec.settle_seconds,
             since,
-            ctx.timing,
+            ctx,
         )
-        .await
-        {
+        .await;
+        if matches!(checked_out, Err(ContainerError::Cancelled)) {
+            return Err(undo_cancelled(
+                session,
+                ctx.settling,
+                Some(&created_id),
+                set_aside.as_ref(),
+                fence_gated,
+                name,
+            )
+            .await);
+        }
+        if let Err(why) = checked_out {
             let err = roll_back(
                 session,
-                ContainerError::Failed(why),
+                why,
                 Some(&created_id),
                 set_aside.as_ref(),
                 fence_gated,
@@ -2117,10 +2197,10 @@ async fn replace_container(
                 reason_of(&err)
             )));
         }
-        // Passed: from here the replacement is the one to keep, so the mark goes before the
-        // old container does.
-        let _ = ctx.settling.clear(name);
     }
+    // Started, and passed its check if it had one: from here the replacement is the one to
+    // keep, so the mark goes before the old container does.
+    let _ = ctx.settling.clear(name);
 
     // 14. The replacement runs, so the old container goes. Its named volumes stay; a custom
     //     service's anonymous ones go (Go runtime.go:727-743).
@@ -2151,24 +2231,70 @@ async fn replace_container(
     })
 }
 
+/// Undo a cancelled deploy: remove the new container when one was made, put the old one
+/// back and take the mark away (Go rollBack, runtime.go:626-646, :699-707). `Cancelled`
+/// comes back only when the old container holds its name again, and runs again if it ran;
+/// otherwise the roll-back's own failure, which says what became of the old container, so
+/// an undo that did not finish is shown, never dropped.
+async fn undo_cancelled(
+    session: &EngineSession,
+    settling: &SettlingMarks,
+    created_id: Option<&str>,
+    aside: Option<&SetAside>,
+    gated: bool,
+    name: &str,
+) -> ContainerError {
+    let undone = roll_back(
+        session,
+        ContainerError::Cancelled,
+        created_id,
+        aside,
+        gated,
+        name,
+    )
+    .await;
+    if clear_mark_unless_aside_remains(session, settling, name, aside).await {
+        // The old container is still set aside, or may be: the next recovery must undo
+        // the replacement, not take it for a finished deploy and delete the old one. Go
+        // keeps the mark of an update it could not undo (runtime.go:707-718) and recovery
+        // reads it (setaside.go:156). From the start on, the mark was written before the
+        // start; before it, a replacement that never started is never taken for a finished
+        // deploy, and this mark only lets recovery start the old container again.
+        let _ = settling.mark(name);
+        return undone;
+    }
+    let Some(aside) = aside else {
+        return ContainerError::Cancelled;
+    };
+    match inspect_raw(session, name).await {
+        Ok(now)
+            if now.id == aside.old.id && (!aside.was_running || now.state.runs_or_restarts()) =>
+        {
+            ContainerError::Cancelled
+        }
+        _ => undone,
+    }
+}
+
 /// Take the check-period mark away once the update is undone, unless the old container is
 /// still set aside (an undo that could not put it back): then the next deploy undoes the
-/// update (Go `runtime.go:699-707`).
+/// update (Go `runtime.go:699-707`). Reports whether it is still set aside, or may be.
 async fn clear_mark_unless_aside_remains(
     session: &EngineSession,
     settling: &SettlingMarks,
     name: &str,
     aside: Option<&SetAside>,
-) {
+) -> bool {
     let Some(aside) = aside else {
         let _ = settling.clear(name);
-        return;
+        return false;
     };
     match inspect_raw(session, &format!("{name}{SET_ASIDE_SUFFIX}")).await {
-        Ok(left) if left.id == aside.old.id => {}
-        Err(err) if !matches!(err, ContainerError::NotFound(_)) => {}
+        Ok(left) if left.id == aside.old.id => true,
+        Err(err) if !matches!(err, ContainerError::NotFound(_)) => true,
         _ => {
             let _ = settling.clear(name);
+            false
         }
     }
 }

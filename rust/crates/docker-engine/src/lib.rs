@@ -466,7 +466,13 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let res = api::start_managed_container(&session, slug, instance).await;
+            // Go passes ctx into each engine call of Start (runtime.go:839-853): a cancel
+            // while the session opens or the start runs sends no further request.
+            let res = api::cancellable(
+                &cancel,
+                api::start_managed_container(&session, slug, instance),
+            )
+            .await;
             session.close().await;
             res
         })
@@ -484,7 +490,12 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let res = api::stop_managed_container(&session, slug, instance, timeout_secs).await;
+            // Go passes ctx into each engine call of Stop (runtime.go:794-830).
+            let res = api::cancellable(
+                &cancel,
+                api::stop_managed_container(&session, slug, instance, timeout_secs),
+            )
+            .await;
             session.close().await;
             res
         })
@@ -502,7 +513,12 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let res = api::restart_managed_container(&session, slug, instance, timeout_secs).await;
+            // Go passes ctx into each engine call of Restart (runtime.go:943-957).
+            let res = api::cancellable(
+                &cancel,
+                api::restart_managed_container(&session, slug, instance, timeout_secs),
+            )
+            .await;
             session.close().await;
             res
         })
@@ -567,7 +583,7 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
             let bound: Box<dyn BoundContainerSession> = Box::new(DockerBoundSession {
-                session: Arc::new(session),
+                session: Arc::new(session.without_reconnect()),
             });
             Ok(bound)
         })
@@ -597,6 +613,19 @@ mod tests {
         fail_create: bool,
         /// A create makes the container but answers 500, as when the reply is lost.
         create_lost_reply: bool,
+        /// The next answer to a request whose `METHOD path` contains this says
+        /// `Connection: close`, so the daemon closes the connection after it (once).
+        close_once: Option<String>,
+        /// A request whose `METHOD path` contains this is carried out, then its answer is
+        /// held this long: Docker did it, the reply is late.
+        hold_after: Option<(String, std::time::Duration)>,
+        /// `/info` gives a new ID on each read, so the engine cannot be checked by its ID.
+        unstable_id: bool,
+        /// Every new connection is closed at once, before it is read.
+        refuse_connections: bool,
+        /// The next container delete whose path contains this is refused, and the
+        /// container stays (once).
+        refuse_delete_once: Option<String>,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -636,6 +665,8 @@ mod tests {
         rename_cut_once: bool,
         /// The next create happens, then its connection is dropped without an answer (once).
         create_cut_once: bool,
+        /// The next start happens, then its connection is dropped without an answer (once).
+        start_cut_once: bool,
         /// The next create puts this container under the name instead of the one asked for
         /// and answers 500 (once): something else took the name while the answer was lost.
         create_makes: Option<Value>,
@@ -662,6 +693,10 @@ mod tests {
                 let Ok((stream, _)) = listener.accept().await else {
                     break;
                 };
+                if state_srv.lock().unwrap().refuse_connections {
+                    drop(stream);
+                    continue;
+                }
                 let st = Arc::clone(&state_srv);
                 tokio::spawn(async move {
                     let io = TokioIo::new(stream);
@@ -698,9 +733,27 @@ mod tests {
                                         }
                                     }
 
-                                    let resp = handle_mock(&st, method, &path, &query, &body_bytes);
+                                    let mut resp =
+                                        handle_mock(&st, method, &path, &query, &body_bytes);
+                                    let held_after = st
+                                        .lock()
+                                        .unwrap()
+                                        .hold_after
+                                        .clone()
+                                        .filter(|(pat, _)| line.contains(pat.as_str()));
+                                    if let Some((_, hold)) = held_after {
+                                        tokio::time::sleep(hold).await;
+                                    }
                                     let cut = {
                                         let mut g = st.lock().unwrap();
+                                        if g.close_once.as_deref().is_some_and(|p| line.contains(p))
+                                        {
+                                            g.close_once = None;
+                                            resp.headers_mut().insert(
+                                                hyper::header::CONNECTION,
+                                                hyper::header::HeaderValue::from_static("close"),
+                                            );
+                                        }
                                         if path.ends_with("/stop")
                                             && std::mem::take(&mut g.stop_hides_state_once)
                                         {
@@ -714,6 +767,8 @@ mod tests {
                                                 && std::mem::take(&mut g.rename_cut_once))
                                             || (path.ends_with("/containers/create")
                                                 && std::mem::take(&mut g.create_cut_once))
+                                            || (path.ends_with("/start")
+                                                && std::mem::take(&mut g.start_cut_once))
                                     };
                                     if cut {
                                         return Err(std::io::Error::other("cut off"));
@@ -769,8 +824,15 @@ mod tests {
                 .body(Full::new(Bytes::from_static(b"OK")))
                 .unwrap(),
             (Method::GET, "/info") => {
+                let g = st.lock().unwrap();
+                let id = if g.unstable_id {
+                    format!("MOCK-{}", g.requests.len())
+                } else {
+                    "MOCK-DAEMON-1".to_owned()
+                };
+                drop(g);
                 let mut info = json!({
-                    "ID": "MOCK-DAEMON-1",
+                    "ID": id,
                     "Name": "mock-host",
                     "Architecture": "x86_64",
                     "OSType": "linux"
@@ -1051,6 +1113,16 @@ mod tests {
             (Method::DELETE, p) if p.starts_with("/containers/") => {
                 let target = p.trim_start_matches("/containers/");
                 let mut g = st.lock().unwrap();
+                if g.refuse_delete_once
+                    .as_deref()
+                    .is_some_and(|pat| p.contains(pat))
+                {
+                    g.refuse_delete_once = None;
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected removal failure"}),
+                    );
+                }
                 g.containers
                     .retain(|name, c| name != target && c["Id"] != target);
                 hyper::Response::builder()
@@ -1989,6 +2061,392 @@ mod tests {
         handle.abort();
     }
 
+    /// A create that failed with a whole answer that closes the connection (a 500 with
+    /// `Connection: close`) leaves the pinned connection finished all the same. The
+    /// session goes on over a new checked connection, as for a cut-off create, so the
+    /// replacement Docker made goes and the old container runs again under its name.
+    #[tokio::test]
+    async fn failed_create_that_closes_the_connection_still_puts_the_old_one_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let old_id = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        {
+            let mut g = state.lock().unwrap();
+            g.create_lost_reply = true;
+            g.close_once = Some("/containers/create".to_owned());
+        }
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("injected lost create reply"), "{err}");
+        {
+            let g = state.lock().unwrap();
+            assert!(
+                g.close_once.is_none(),
+                "the create answer closed the connection"
+            );
+            let back = &g.containers["cashpilot-pawns"];
+            assert_eq!(back["Id"].as_str(), Some(old_id.as_str()), "{err}");
+            assert_eq!(back["Status"], json!("running"));
+            assert!(!g.containers.contains_key("cashpilot-pawns-replaced"));
+            assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        }
+        // One create per deploy: the failed one is never sent again.
+        assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 2);
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// A mock with `old-1` running as `cashpilot-sia-hostd`, a pull that leaves
+    /// `sha256:new`, a fast check period and a settling folder.
+    async fn update_mock() -> (
+        DockerEngine,
+        Arc<Mutex<MockDaemonState>>,
+        tokio::task::JoinHandle<()>,
+        tempfile::TempDir,
+    ) {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        (engine, state, handle, dir)
+    }
+
+    /// The names the mock holds, and the ID and status of `cashpilot-sia-hostd`.
+    fn holder_of_name(
+        state: &Arc<Mutex<MockDaemonState>>,
+    ) -> (Vec<String>, Option<(Value, Value)>) {
+        let g = state.lock().unwrap();
+        (
+            g.containers.keys().cloned().collect(),
+            g.containers
+                .get("cashpilot-sia-hostd")
+                .map(|c| (c["Id"].clone(), c["Status"].clone())),
+        )
+    }
+
+    fn deleted_old(state: &Arc<Mutex<MockDaemonState>>) -> bool {
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|r| r.starts_with("DELETE") && r.contains("old-1"))
+    }
+
+    /// A deploy cancelled while Docker stops or renames the old container, whose answer
+    /// then closes the connection. Go puts the old container back on a new pooled
+    /// connection (runtime.go:603-620, setaside.go:267-296); the session goes on over a new
+    /// checked one, so the old container runs again under its name and nothing is made.
+    #[tokio::test]
+    async fn cancel_with_a_closing_answer_to_the_stop_or_rename_puts_the_old_container_back() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for step in ["/stop", "/rename"] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                g.close_once = Some(step.to_owned());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                cancel_when_seen(&state, step, &cancel),
+            );
+            let closed = state.lock().unwrap().close_once.is_none();
+            got.push((
+                step,
+                format!("{:?}", res.map(|_| ())),
+                closed,
+                requests_with(&state, "/containers/create"),
+                holder_of_name(&state),
+                deleted_old(&state),
+            ));
+            want.push((
+                step,
+                format!("{:?}", Err::<(), _>(ContainerError::Cancelled)),
+                true,
+                0,
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running"))),
+                ),
+                false,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// An update (`expect_image` set, as the updater sets it) cancelled while Docker makes
+    /// the replacement, whose answer then closes the connection. Go never looks at the
+    /// made container on a cancelled ctx and rolls back on a new pooled connection
+    /// (runtime.go:652-692, :626-646): the replacement goes, the old container runs again
+    /// under its name, and the replacement is never started.
+    #[tokio::test]
+    async fn cancel_during_a_checked_create_with_a_closing_answer_puts_the_old_container_back() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "/containers/create".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.close_once = Some("/containers/create".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "/containers/create", &cancel),
+        );
+        assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled));
+        assert!(
+            state.lock().unwrap().close_once.is_none(),
+            "the create answer closed the connection"
+        );
+        assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 1);
+        assert_eq!(
+            requests_with(&state, "DELETE /v1.45/containers/cid-0001"),
+            1
+        );
+        assert_eq!(requests_with(&state, "cid-0001/start"), 0);
+        assert_eq!(
+            requests_with(&state, "GET /v1.45/containers/cid-0001/json"),
+            0,
+            "the made container was looked at after the cancel"
+        );
+        assert_eq!(
+            holder_of_name(&state),
+            (
+                vec!["cashpilot-sia-hostd".to_owned()],
+                Some((json!("old-1"), json!("running")))
+            )
+        );
+        assert!(!deleted_old(&state));
+        handle.abort();
+    }
+
+    /// An update cancelled while it looks at the made container for the checked build.
+    /// Go makes that look on the deploy's ctx and rolls back before any start
+    /// (runtime.go:684-687): the replacement is never started, the old container runs
+    /// again under its name, and nothing old is deleted.
+    #[tokio::test]
+    async fn cancel_during_the_image_check_never_starts_the_replacement() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        state.lock().unwrap().hold = Some((
+            "GET /v1.45/containers/cid-0001/json".to_owned(),
+            std::time::Duration::from_millis(300),
+        ));
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "GET /v1.45/containers/cid-0001/json", &cancel),
+        );
+        let images_deleted = state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("DELETE") && r.contains("/images/"))
+            .count();
+        assert_eq!(
+            (
+                res.map(|_| ()),
+                requests_with(&state, "POST /v1.45/containers/cid-0001/start"),
+                holder_of_name(&state),
+                deleted_old(&state),
+                images_deleted,
+            ),
+            (
+                Err(ContainerError::Cancelled),
+                0,
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false,
+                0,
+            )
+        );
+        handle.abort();
+    }
+
+    /// A deploy cancelled while Docker stops or renames the old container, whose answer
+    /// closes the connection, on an engine that takes no new connection from the cancel on.
+    /// The put-back cannot run, so the deploy says what became of the old container: it
+    /// is kept, stopped. A bare `Cancelled` would read as if the old one ran again.
+    #[tokio::test]
+    async fn cancelled_deploy_whose_put_back_fails_says_the_old_container_is_kept_stopped() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for step in ["/stop", "/rename"] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                g.close_once = Some(step.to_owned());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                async {
+                    cancel_when_seen(&state, step, &cancel).await;
+                    state.lock().unwrap().refuse_connections = true;
+                },
+            );
+            let closed = state.lock().unwrap().close_once.is_none();
+            let outcome = match res.map(|_| ()) {
+                Err(ContainerError::Failed(msg)) if msg.contains("kept, stopped") => {
+                    "Failed: kept, stopped".to_owned()
+                }
+                other => format!("{other:?}"),
+            };
+            got.push((step, closed, outcome, deleted_old(&state)));
+            want.push((step, true, "Failed: kept, stopped".to_owned(), false));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// Answers that close the connection, with no cancel, do not fail a deploy: Go's
+    /// pooled client goes on over a new connection (runtime.go:1486), and the session goes
+    /// on over a new checked one. The update goes through and the old container goes.
+    #[tokio::test]
+    async fn closing_answers_without_a_cancel_do_not_fail_the_deploy() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        state.lock().unwrap().close_once = Some("/containers/create".to_owned());
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let res = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await;
+        assert!(res.is_ok(), "{:?}", res.err().map(|e| e.to_string()));
+        assert!(
+            state.lock().unwrap().close_once.is_none(),
+            "the create answer closed the connection"
+        );
+        let (names, holder) = holder_of_name(&state);
+        assert_eq!(names, vec!["cashpilot-sia-hostd".to_owned()]);
+        let (id, status) = holder.unwrap();
+        assert_ne!(id, json!("old-1"));
+        assert_eq!(status, json!("running"));
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/old-1"), 1);
+        handle.abort();
+    }
+
+    /// The same closing answers on an engine whose ID cannot be checked. Another engine at
+    /// the same address could not be told apart from it, so the session never reconnects:
+    /// the deploy fails and says so, and neither it nor the next recovery deletes the old
+    /// container, which keeps its name once recovery has run.
+    #[tokio::test]
+    async fn closing_answers_on_an_unchecked_engine_fail_closed_and_keep_the_old_container() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for (step, cancelled) in [
+            ("/stop", true),
+            ("/rename", true),
+            ("/containers/create", true),
+            ("/containers/create", false),
+        ] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.unstable_id = true;
+                g.close_once = Some(step.to_owned());
+                if cancelled {
+                    g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                }
+            }
+            let mut spec = update_spec();
+            spec.settle_seconds = 0;
+            spec.expect_image = Some("sha256:new".to_owned());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let res = if cancelled {
+                let (res, ()) = tokio::join!(
+                    engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                    cancel_when_seen(&state, step, &cancel),
+                );
+                res
+            } else {
+                engine.deploy(&held, &spec, &|_| {}, cancel).await
+            };
+            let closed = state.lock().unwrap().close_once.is_none();
+            let s = engine.open_engine_session().await.unwrap();
+            let recovered = recover_set_aside(
+                &s,
+                "cashpilot-sia-hostd",
+                engine.settling.pending("cashpilot-sia-hostd"),
+            )
+            .await
+            .is_ok();
+            s.close().await;
+            let (_, holder) = holder_of_name(&state);
+            got.push((
+                step,
+                cancelled,
+                matches!(res, Err(ContainerError::Failed(_))),
+                closed,
+                recovered,
+                holder.map(|(id, _)| id),
+                deleted_old(&state),
+            ));
+            want.push((
+                step,
+                cancelled,
+                true,
+                true,
+                true,
+                Some(json!("old-1")),
+                false,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
     /// D16. A stop Docker carried out but whose answer never came must not cost the
     /// deploy its engine connection. Go inspects after a failed stop, and puts the old
     /// container back, over its pooled client, so on a new connection (runtime.go:585-610,
@@ -2025,6 +2483,474 @@ mod tests {
         assert_ne!(new["Id"], json!("old-1"), "the replacement went ahead");
         assert_eq!(new["Status"], json!("running"));
         drop(g);
+        handle.abort();
+    }
+
+    /// Go runtime.go:603-611: a deploy cancelled while the old container stops does not
+    /// replace it. The old one keeps its name and runs again; nothing is renamed or created.
+    #[tokio::test]
+    async fn cancel_during_deploy_stop_puts_the_old_container_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.hold = Some(("/stop".to_owned(), std::time::Duration::from_millis(300)));
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "/stop", &cancel),
+        );
+        assert_eq!(
+            res.map(|_| ()),
+            Err(ContainerError::Cancelled),
+            "a cancelled deploy says so"
+        );
+        assert_eq!(requests_with(&state, "/rename"), 0, "nothing set aside");
+        assert_eq!(
+            requests_with(&state, "/containers/create"),
+            0,
+            "no replacement made"
+        );
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        let old = &g.containers["cashpilot-sia-hostd"];
+        assert_eq!(old["Id"], json!("old-1"));
+        assert_eq!(old["Status"], json!("running"), "the old one runs again");
+        drop(g);
+        handle.abort();
+    }
+
+    /// Go creates and starts on the deploy's ctx (runtime.go:652, :723): a cancel during
+    /// the set-aside rename makes no replacement, and one during the create removes the
+    /// new container before any start, and one during the start or the check period removes
+    /// it after. Each way the old one runs again under its name and nothing old is deleted
+    /// (rollBack, runtime.go:626-646; settle returns on the cancel, imageupdate.go:215-216,
+    /// and the deploy rolls back, runtime.go:731-732).
+    #[tokio::test]
+    async fn cancel_during_rename_or_create_puts_the_old_container_back() {
+        // (case, request held and for how long, request the cancel waits for, creates sent,
+        // replacement starts sent). In the check period the cancel comes once the start is
+        // answered and is taken after the start or after the first look. That hold is short
+        // enough for every look to pass, so without the cancel the update would pass and
+        // delete the old container.
+        for (step, hold, hold_ms, cancel_on, creates, starts) in [
+            ("/rename", "/rename", 300, "/rename", 0, 0),
+            (
+                "/containers/create",
+                "/containers/create",
+                300,
+                "/containers/create",
+                1,
+                0,
+            ),
+            (
+                "cid-0001/start",
+                "cid-0001/start",
+                300,
+                "cid-0001/start",
+                1,
+                1,
+            ),
+            ("check period", "cid-0001/json", 100, "cid-0001/start", 1, 1),
+        ] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let engine = engine.with_settle_timing(fast_timing());
+            let dir = tempfile::tempdir().unwrap();
+            engine.set_settling_dir(dir.path().to_path_buf());
+            {
+                let mut g = state.lock().unwrap();
+                g.containers.insert(
+                    "cashpilot-sia-hostd".to_owned(),
+                    desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+                );
+                g.image_id = Some("sha256:new".to_owned());
+                g.hold = Some((hold.to_owned(), std::time::Duration::from_millis(hold_ms)));
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                cancel_when_seen(&state, cancel_on, &cancel),
+            );
+            assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled), "{step}");
+            assert_eq!(
+                requests_with(&state, "/containers/create"),
+                creates,
+                "{step}: creates"
+            );
+            let g = state.lock().unwrap();
+            assert_eq!(
+                g.requests
+                    .iter()
+                    .filter(|r| r.contains("/start") && !r.contains("old-1"))
+                    .count(),
+                starts,
+                "{step}: replacement starts: {:?}",
+                g.requests
+            );
+            assert!(
+                !g.requests
+                    .iter()
+                    .any(|r| r.starts_with("DELETE")
+                        && (r.contains("old-1") || r.contains("/images/"))),
+                "{step}: the old container or image was deleted: {:?}",
+                g.requests
+            );
+            assert_eq!(g.containers.len(), 1, "{step}: {:?}", g.containers.keys());
+            let old = &g.containers["cashpilot-sia-hostd"];
+            assert_eq!(old["Id"], json!("old-1"), "{step}");
+            assert_eq!(
+                old["Status"],
+                json!("running"),
+                "{step}: the old one runs again"
+            );
+            drop(g);
+            handle.abort();
+        }
+    }
+
+    /// A cancel while Docker starts the replacement of an ordinary deploy, or while it
+    /// answers a check-period look, on an engine whose ID cannot be checked and that takes
+    /// no new connection from the cancel on. Docker carries the step out and answers late.
+    /// The deploy waits for that answer, then undoes the replacement on the same live
+    /// connection, which a cut-off request would have lost (Go
+    /// rolls back, runtime.go:723-725, :731-732, :626-646): the old container runs again under
+    /// its name, and a later recovery finds nothing to do and never deletes it.
+    #[tokio::test]
+    async fn cancel_during_a_held_start_or_look_puts_the_old_container_back_on_an_unchecked_engine()
+    {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for (step, settle_seconds, held_req) in [
+            ("start", 0, "cid-0001/start"),
+            ("check period", 1, "cid-0001/json"),
+        ] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.unstable_id = true;
+                g.hold_after = Some((held_req.to_owned(), std::time::Duration::from_millis(300)));
+            }
+            let mut spec = update_spec();
+            spec.settle_seconds = settle_seconds;
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                async {
+                    cancel_when_seen(&state, held_req, &cancel).await;
+                    state.lock().unwrap().refuse_connections = true;
+                },
+            );
+            let after_deploy = (holder_of_name(&state), deleted_old(&state));
+            state.lock().unwrap().refuse_connections = false;
+            let pending = engine.settling.pending("cashpilot-sia-hostd");
+            let s = engine.open_engine_session().await.unwrap();
+            let note = recover_set_aside(&s, "cashpilot-sia-hostd", pending).await;
+            s.close().await;
+            got.push((
+                step,
+                format!("{:?}", res.map(|_| ())),
+                after_deploy,
+                format!("{note:?}"),
+                (holder_of_name(&state), deleted_old(&state)),
+            ));
+            let back = (
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running"))),
+                ),
+                false,
+            );
+            want.push((
+                step,
+                format!("{:?}", Err::<(), _>(ContainerError::Cancelled)),
+                back.clone(),
+                format!("{:?}", Ok::<_, ContainerError>(String::new())),
+                back,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// A cancelled ordinary deploy whose undo cannot remove the replacement says so, and
+    /// leaves the old container set aside with a mark. The next recovery then undoes the
+    /// replacement and puts the old container back running; it never takes the replacement
+    /// for a finished deploy and deletes the old one (Go keeps the mark of an undo that did
+    /// not finish, runtime.go:707-718, and recovery reads it, setaside.go:156-178). Its note
+    /// does not speak of a check period, which this deploy never had.
+    #[tokio::test]
+    async fn cancelled_deploy_whose_undo_fails_is_undone_by_recovery_not_deleted() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "cid-0001/start".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "cid-0001/start", &cancel),
+        );
+        match res {
+            Err(ContainerError::Failed(msg)) => {
+                assert!(msg.contains("cashpilot-sia-hostd-replaced"), "{msg}")
+            }
+            other => panic!("the failed undo is not shown: {other:?}"),
+        }
+        assert!(
+            state.lock().unwrap().refuse_delete_once.is_none(),
+            "the removal was refused"
+        );
+        let s = engine.open_engine_session().await.unwrap();
+        let note = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        assert_eq!(
+            (
+                note.map(|n| n.contains("Undid") && !n.contains("check")),
+                holder_of_name(&state),
+                deleted_old(&state)
+            ),
+            (
+                Ok(true),
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false
+            )
+        );
+        handle.abort();
+    }
+
+    /// A plain deploy whose start Docker carried out while its answer was lost, with a
+    /// cancel pending and the replacement's removal refused. The old container stays set
+    /// aside next to a running replacement, so the mark, written before the start, stays,
+    /// and the next recovery undoes the replacement instead of deleting the old container
+    /// (Go keeps the mark of an update it could not undo, runtime.go:707-718).
+    #[tokio::test]
+    async fn uncertain_start_whose_undo_fails_is_undone_by_recovery_not_deleted() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.start_cut_once = true;
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "cid-0001/start", &cancel),
+        );
+        match res {
+            Err(ContainerError::Failed(msg)) => {
+                assert!(msg.contains("cashpilot-sia-hostd-replaced"), "{msg}")
+            }
+            other => panic!("the failed undo is not shown: {other:?}"),
+        }
+        {
+            let g = state.lock().unwrap();
+            assert!(!g.start_cut_once, "the start was not cut off");
+            assert!(
+                g.refuse_delete_once.is_none(),
+                "the removal was not refused"
+            );
+        }
+        let s = engine.open_engine_session().await.unwrap();
+        let note = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        assert_eq!(
+            (
+                note.map(|n| n.contains("Undid")),
+                holder_of_name(&state),
+                deleted_old(&state)
+            ),
+            (
+                Ok(true),
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false
+            )
+        );
+        handle.abort();
+    }
+
+    /// The marks folder cannot be written during a plain deploy whose start is cancelled
+    /// and whose replacement Docker then refuses to remove. The mark goes down before the
+    /// start, so a mark that cannot be written fails the deploy before anything starts.
+    /// Once the folder works again, recovery never deletes the old container.
+    #[tokio::test]
+    async fn mark_that_cannot_be_written_fails_the_deploy_before_the_start() {
+        let (engine, state, handle, dir) = update_mock().await;
+        let blocked = dir.path().join("not-a-folder");
+        std::fs::write(&blocked, b"").unwrap();
+        engine.set_settling_dir(blocked);
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "cid-0001/start".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let deploy = engine.deploy(&held, &spec, &|_| {}, cancel.clone());
+        let watch = async {
+            for _ in 0..100 {
+                if requests_with(&state, "cid-0001/start") > 0 {
+                    cancel.cancel();
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(deploy, watch);
+        let failed_on_mark =
+            matches!(&res, Err(ContainerError::Failed(msg)) if msg.contains("not-a-folder"));
+        engine.set_settling_dir(dir.path().to_path_buf());
+        let s = engine.open_engine_session().await.unwrap();
+        let _ = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        let (_, holder) = holder_of_name(&state);
+        assert_eq!(
+            (
+                failed_on_mark,
+                requests_with(&state, "cid-0001/start"),
+                holder.map(|(id, _)| id),
+                deleted_old(&state)
+            ),
+            (true, 0, Some(json!("old-1")), false),
+            "{res:?}"
+        );
+        handle.abort();
+    }
+
+    /// A bound removal whose connection the engine closes after the ownership look. Go's
+    /// bound removal rides exactly one connection (runtime.Bound, bound.go:10-17; the
+    /// session's client fails a redial, enginesession/session.go:42-45): another engine at
+    /// the same address must never get the stop or the delete. Checked by its ID or not,
+    /// the session never reconnects, so the removal fails and nothing is stopped or deleted.
+    #[tokio::test]
+    async fn bound_removal_never_reconnects_after_the_engine_closes_the_connection() {
+        let mut got = Vec::new();
+        for unstable in [false, true] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("pawns").unwrap();
+            let cancel = CancellationToken::new();
+            drop(deployed_pawns(&engine, &held, 1).await);
+            let plan = engine
+                .plan_removal("pawns", 1, None, cancel.clone())
+                .await
+                .unwrap();
+            state.lock().unwrap().unstable_id = unstable;
+            let session = engine.open_session(cancel.clone()).await.unwrap();
+            {
+                let mut g = state.lock().unwrap();
+                g.requests.clear();
+                g.close_once = Some("GET /v1.45/containers/".to_owned());
+            }
+            let mut opts = RemoveOptions::default();
+            opts.stop_timeout_secs = Some(10);
+            let res = session.remove(&held, &plan, 1, opts, cancel).await;
+            let g = state.lock().unwrap();
+            got.push((
+                unstable,
+                res.is_err(),
+                g.close_once.is_none(),
+                g.requests
+                    .iter()
+                    .filter(|r| {
+                        r.contains("/_ping") || r.contains("/stop") || r.starts_with("DELETE")
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                g.containers.len(),
+            ));
+            drop(g);
+            handle.abort();
+        }
+        assert_eq!(
+            got,
+            vec![
+                (false, true, true, Vec::<String>::new(), 1),
+                (true, true, true, Vec::<String>::new(), 1)
+            ]
+        );
+    }
+
+    /// Go Start, Stop and Restart pass ctx into each engine call (runtime.go:794-857,
+    /// :943-957): a cancel while the session opens sends no start, stop or restart.
+    #[tokio::test]
+    async fn cancel_during_session_open_sends_no_start_stop_or_restart() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let _sess = deployed_pawns(&engine, &held, 1).await;
+        for op in ["/start", "/stop", "/restart"] {
+            {
+                let mut g = state.lock().unwrap();
+                g.requests.clear();
+                g.hold = Some(("/_ping".to_owned(), std::time::Duration::from_millis(300)));
+            }
+            let cancel = CancellationToken::new();
+            let call = async {
+                match op {
+                    "/start" => engine.start(&held, "pawns", 1, cancel.clone()).await,
+                    "/stop" => engine.stop(&held, "pawns", 1, 10, cancel.clone()).await,
+                    _ => engine.restart(&held, "pawns", 1, 10, cancel.clone()).await,
+                }
+            };
+            let (res, ()) = tokio::join!(call, cancel_when_seen(&state, "/_ping", &cancel));
+            assert_eq!(res, Err(ContainerError::Cancelled), "{op}");
+            assert_eq!(requests_with(&state, op), 0, "{op} sent after the cancel");
+        }
         handle.abort();
     }
 

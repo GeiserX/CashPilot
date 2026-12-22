@@ -9,6 +9,8 @@ publish.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "http1"] }
 base64 = "0.22"
 bcrypt = "0.17"
+cashpilot-bundled-assets = { path = "../bundled-assets" }
+cashpilot-i18n = { path = "../i18n" }
 cashpilot-config = { path = "../config" }
 cashpilot-store-server = { path = "../store-server" }
 chrono = "0.4"

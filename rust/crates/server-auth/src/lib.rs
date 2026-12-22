@@ -11,8 +11,9 @@ pub mod session;
 pub mod worker_auth;
 
 use std::{
+    borrow::Cow,
     net::{IpAddr, SocketAddr},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use axum::{
@@ -31,7 +32,7 @@ use serde_json::json;
 pub use bearer::{AmbiguousKeysError, BearerKeys, BearerOutcome, ct_eq_secret, parse_bearer};
 pub use csrf::{is_same_origin, is_unsafe_method, should_refuse_csrf};
 pub use password::{DUMMY_HASH, hash_password, verify_password};
-pub use policy::{AccessClass, classify_server_route};
+pub use policy::{AccessClass, classify_server_route, validates_before_guard};
 pub use rate_limit::LoginRateLimiter;
 pub use session::{
     ItsDangerousSigner, SESSION_COOKIE, SESSION_COOKIE_PREFIXED, SESSION_MAX_AGE_SECS,
@@ -335,54 +336,79 @@ impl AuthState {
     /// Ensure a first-run `_setup_token` exists and is logged when no users exist yet
     /// (`app/main.py:3876-3882`).
     pub fn arm_setup_token_if_needed(&self) -> Option<String> {
-        let token = self.store.with_connection_mut(|conn| {
-            if conn.execute_batch("BEGIN IMMEDIATE").is_err() {
-                return None;
+        use rusqlite::OptionalExtension;
+        let result = self.store.with_connection_mut(|conn| -> rusqlite::Result<_> {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| r.get::<_,bool>(0))? {
+                return Ok(None);
             }
-            let has_users = conn
-                .query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .unwrap_or(1)
-                != 0;
-            if has_users {
-                let _ = conn.execute_batch("ROLLBACK");
-                return None;
-            }
-            let existing = conn
-                .query_row(
-                    "SELECT value FROM config WHERE key = '_setup_token'",
-                    [],
-                    |r| r.get::<_, String>(0),
-                )
-                .ok()
+            let existing = tx.query_row("SELECT value FROM config WHERE key = '_setup_token'", [], |r| r.get::<_,String>(0))
+                .optional()?
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty());
             let token = existing.unwrap_or_else(generate_setup_token);
-            let saved = conn
-                .execute(
-                    "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now')) \
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
-                    [&token],
-                )
-                .is_ok()
-                && conn.execute_batch("COMMIT").is_ok();
-            if saved {
-                Some(token)
-            } else {
-                // Never leave the shared connection inside a transaction: the next
-                // BEGIN IMMEDIATE would fail even after the cause clears.
-                if !conn.is_autocommit() {
-                    let _ = conn.execute_batch("ROLLBACK");
-                }
-                None
-            }
+            tx.execute(
+                "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now')) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+                [&token],
+            )?;
+            tx.commit()?;
+            Ok(Some(token))
         });
+        let Ok(token) = result else {
+            eprintln!("First-run setup token unavailable");
+            return None;
+        };
         if let Some(token) = token.as_deref() {
             announce_setup_token(token);
         }
         token
     }
+}
+
+pub fn resolve_locale(headers: &HeaderMap) -> &'static str {
+    // Match Python's LocaleMiddleware and `demo.rs`: the last field and last
+    // `cp-lang` cookie win, exact picker code only (unknown values fall through
+    // to Accept-Language rather than fuzzy-matching to "en").
+    let last = |name| {
+        let value = headers.get_all(name).into_iter().next_back()?;
+        Some(match value.to_str() {
+            Ok(text) => Cow::Borrowed(text),
+            Err(_) => Cow::Owned(value.as_bytes().iter().copied().map(char::from).collect()),
+        })
+    };
+    let cookies = last(header::COOKIE);
+    let cookie = cookies.as_deref().and_then(|cookies| {
+        cookies.split(';').rev().find_map(|part| {
+            let part = part.trim();
+            let (name, value) = part.split_once('=').unwrap_or((part, ""));
+            (name == cashpilot_i18n::COOKIE).then(|| value.trim())
+        })
+    });
+    cashpilot_i18n::resolve(None, cookie, last(header::ACCEPT_LANGUAGE).as_deref())
+}
+
+/// Share the catalog and the same locale precedence between guards and handlers.
+/// Build the translation index only on the first use of a language.
+pub fn request_messages(headers: &HeaderMap) -> &'static cashpilot_i18n::Catalog<'static> {
+    use cashpilot_i18n::{Catalog, LANGUAGES};
+    use serde_json::Value;
+    static TEXT: [OnceLock<Value>; LANGUAGES.len()] = [const { OnceLock::new() }; LANGUAGES.len()];
+    static INDEX: [OnceLock<Catalog<'static>>; LANGUAGES.len()] =
+        [const { OnceLock::new() }; LANGUAGES.len()];
+    let locale = resolve_locale(headers);
+    let index = LANGUAGES
+        .iter()
+        .position(|(code, _)| *code == locale)
+        .expect("resolved picker locale");
+    let table = |i: usize| {
+        TEXT[i].get_or_init(|| {
+            let raw =
+                cashpilot_bundled_assets::locale_json(LANGUAGES[i].0).expect("bundled locale");
+            serde_json::from_slice(raw).expect("valid bundled locale")
+        })
+    };
+    INDEX[index].get_or_init(|| Catalog::web(locale, table(0), table(index)))
 }
 
 fn unauthorized_api(detail: &str) -> Response {
@@ -404,7 +430,8 @@ fn not_found_api() -> Response {
 
 fn login_redirect(base_path: &str, path: &str, query: Option<&str>) -> Response {
     let mut target = format!("{base_path}/login");
-    if path != "/" && !path.starts_with("/login") && !path.starts_with("/logout") {
+    let has_query = query.is_some_and(|q| !q.is_empty());
+    if (path != "/" || has_query) && !path.starts_with("/login") && !path.starts_with("/logout") {
         let mut back = path.to_owned();
         if let Some(q) = query
             && !q.is_empty()
@@ -423,6 +450,25 @@ fn login_redirect(base_path: &str, path: &str, query: Option<&str>) -> Response 
         resp.headers_mut().insert(header::LOCATION, val);
     }
     resp
+}
+
+/// Both the UI and the fleet TLS listener challenge unauthenticated workers
+/// with the same localized detail and Bearer header.
+pub async fn require_worker_auth(
+    State(auth): State<Arc<AuthState>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    request.extensions_mut().remove::<WorkerPrincipal>();
+    let Some(worker) =
+        authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
+    else {
+        return unauthorized_api(
+            &request_messages(request.headers()).t("api.invalid_api_key", &json!({})),
+        );
+    };
+    request.extensions_mut().insert(worker);
+    next.run(request).await
 }
 
 /// Axum middleware enforcing CSRF, Bearer/Session authentication, and route-level
@@ -448,7 +494,15 @@ pub async fn enforce_server_auth(
 
     // 1. CSRF check on unsafe cookie-carrying requests (including mixed requests).
     if should_refuse_csrf(&method, request.headers(), &base_path) {
-        return forbidden_api("Cross-site request refused");
+        let messages = request_messages(request.headers());
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "detail": messages.t("api.cross_site_request_refused", &json!({})),
+                "hint": messages.t("api.behind_reverse_proxy_pass_original", &json!({})),
+            })),
+        )
+            .into_response();
     }
 
     let class = classify_server_route(&method, &path);
@@ -472,120 +526,129 @@ pub async fn enforce_server_auth(
 
     // 3. Worker ingestion routes authenticate against per-worker keys, fleet key, or enrollment tokens.
     if class == AccessClass::WorkerAuth {
-        let Some(worker) =
-            authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
-        else {
-            return unauthorized_api("Invalid API key");
-        };
-        request.extensions_mut().insert(worker);
-        return next.run(request).await;
+        return require_worker_auth(State(auth), request, next).await;
     }
 
-    // 4. Resolve Bearer (strict: explicit invalid/ambiguous Authorization fails with 401
-    //    even alongside a valid session cookie) or fall back to session cookie.
+    // 4. Resolve the Bearer key, else the session cookie (3.x app/auth.py:160-190).
     let principal = match auth.bearer.authenticate_headers(request.headers()) {
         BearerOutcome::Matched(p) => Some(p),
-        BearerOutcome::Invalid => {
-            if class == AccessClass::Public {
-                None
-            } else {
-                return unauthorized_api("Not authenticated");
-            }
-        }
         BearerOutcome::Absent => auth
             .sessions
             .authenticate_cookie(request.headers(), &base_path),
     };
 
     // 5. Enforce route access class.
-    match class {
+    let headers = request.headers();
+    let tr = move |key: &str| request_messages(headers).t(key, &json!({}));
+    let decision = match class {
         AccessClass::Public => {
             if let Some(p) = principal {
                 request.extensions_mut().insert(p);
             }
-            next.run(request).await
+            return next.run(request).await;
         }
         AccessClass::Page => {
             let Some(p) = principal else {
+                if path == "/" {
+                    let has_users = auth.store.with_connection(|conn| {
+                        conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
+                            r.get::<_, i64>(0)
+                        })
+                        .unwrap_or(1)
+                            != 0
+                    });
+                    if !has_users {
+                        let mut resp = StatusCode::SEE_OTHER.into_response();
+                        if let Ok(val) = HeaderValue::from_str(&format!("{base_path}/onboarding")) {
+                            resp.headers_mut().insert(header::LOCATION, val);
+                        }
+                        return resp;
+                    }
+                }
                 return login_redirect(&base_path, &path, query.as_deref());
             };
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
+            // 3.x pages accept every authenticated principal. Owner-only
+            // views enforce their own role check, including for fleet keys.
+            Ok(p)
         }
-        AccessClass::Reader => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
+        AccessClass::Reader => match principal {
+            None => Err(unauthorized_api(&tr("api.not_authenticated"))),
+            Some(p) if p.role == Role::Fleet => {
+                Err(forbidden_api(&tr("api.fleet_key_only_enrolls_workers")))
             }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::Auth => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::Writer => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            if !matches!(p.role, Role::Owner | Role::Writer) {
-                return forbidden_api("Insufficient permissions");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::Owner => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
+            Some(p) => Ok(p),
+        },
+        AccessClass::Auth => api_guard(principal, tr, |_| None),
+        AccessClass::Writer => api_guard(principal, tr, |p| {
+            (!matches!(p.role, Role::Owner | Role::Writer))
+                .then(|| tr("api.insufficient_permissions"))
+        }),
+        AccessClass::Owner => api_guard(principal, tr, |p| {
+            (p.role != Role::Owner).then(|| tr("api.owner_access_required"))
+        }),
+        AccessClass::OwnerSession => api_guard(principal, tr, |p| {
             if p.role != Role::Owner {
-                return forbidden_api("Owner access required");
+                Some(tr("api.owner_access_required"))
+            } else {
+                (p.method != AuthMethod::Session).then(|| tr("api.sign_dashboard_owner_see_device"))
             }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
-        AccessClass::OwnerSession => {
-            let Some(p) = principal else {
-                return unauthorized_api("Not authenticated");
-            };
-            if p.role == Role::Reader {
-                return forbidden_api("Read-only token");
-            }
-            if p.role == Role::Fleet {
-                return forbidden_api("Fleet key only enrolls workers");
-            }
-            if p.role != Role::Owner || p.method != AuthMethod::Session {
-                return forbidden_api("Owner session required");
-            }
-            request.extensions_mut().insert(p);
-            next.run(request).await
-        }
+        }),
         AccessClass::Metrics | AccessClass::WorkerAuth => unreachable!(),
+    };
+
+    match decision {
+        Ok(p) => {
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        Err(denial) if validates_before_guard(&method, &path) => {
+            // FastAPI validates the typed parameters before the handler's own guard
+            // runs, so malformed input earns its 422 even from a caller the guard
+            // refuses. The handler validates, sees `GuardDeferred` and stops before
+            // any side effect. Preserve validation errors and body parse failures
+            // only. Other responses become the guard's refusal.
+            request.extensions_mut().insert(GuardDeferred);
+            let response = next.run(request).await;
+            if response.status() == StatusCode::UNPROCESSABLE_ENTITY
+                || response.extensions().get::<BodyParseReject>().is_some()
+            {
+                response
+            } else {
+                denial
+            }
+        }
+        Err(denial) => denial,
+    }
+}
+
+/// Marker the middleware inserts on a [`validates_before_guard`] route when the
+/// guard refused the caller. The handler must validate its input, then return
+/// at once without any side effect when this marker is present.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuardDeferred;
+
+/// Internal marker for FastAPI-compatible body parse failures. It is carried in
+/// the response extensions so authorized callers never receive an implementation header.
+#[derive(Clone, Copy, Debug)]
+pub struct BodyParseReject;
+
+/// 3.x `deps._require_auth_api` (app/deps.py:161-180) plus a role test.
+fn api_guard(
+    principal: Option<Principal>,
+    tr: impl Fn(&str) -> String,
+    refuse: impl FnOnce(&Principal) -> Option<String>,
+) -> Result<Principal, Response> {
+    let Some(p) = principal else {
+        return Err(unauthorized_api(&tr("api.not_authenticated")));
+    };
+    if p.role == Role::Reader {
+        return Err(forbidden_api(&tr("api.read_only_token")));
+    }
+    if p.role == Role::Fleet {
+        return Err(forbidden_api(&tr("api.fleet_key_only_enrolls_workers")));
+    }
+    match refuse(&p) {
+        Some(detail) => Err(forbidden_api(&detail)),
+        None => Ok(p),
     }
 }

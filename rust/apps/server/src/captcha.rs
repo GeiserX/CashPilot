@@ -164,12 +164,13 @@ impl Outcome {
         }
     }
 
-    /// The sign-in page's message (`_CAPTCHA_ERRORS`, `app/i18n/en.json`).
-    pub fn message(self) -> &'static str {
+    /// The sign-in page translates these keys in the request locale
+    /// (app/routers/auth.py, _CAPTCHA_ERRORS).
+    pub(crate) fn error_key(self) -> Option<&'static str> {
         match self {
-            Self::Ok => "",
-            Self::Missing | Self::Rejected => "Complete the CAPTCHA check and try again.",
-            Self::Unavailable => "The CAPTCHA check could not be completed. Try again in a moment.",
+            Self::Ok => None,
+            Self::Missing | Self::Rejected => Some("auth.captcha.retry"),
+            Self::Unavailable => Some("auth.captcha.unavailable"),
         }
     }
 }

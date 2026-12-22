@@ -10,7 +10,6 @@ demo = [
     "dep:cashpilot-dashboard",
     "dep:cashpilot-dashboard-store",
     "dep:cashpilot-demo",
-    "dep:cashpilot-income-export",
     "dep:cashpilot-web",
     "axum/json",
     "tokio/sync",
@@ -24,6 +23,8 @@ test-endpoints = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+cashpilot-api-docs-api = { path = "../../crates/api-docs-api" }
+cashpilot-assets-api = { path = "../../crates/assets-api" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-collectors-live = { path = "../../crates/collectors-live" }
@@ -37,6 +38,7 @@ cashpilot-account-history = { path = "../../crates/account-history" }
 cashpilot-earning-accounts-api = { path = "../../crates/earning-accounts-api" }
 cashpilot-earnings = { path = "../../crates/earnings" }
 cashpilot-earnings-api = { path = "../../crates/earnings-api" }
+cashpilot-enrollment-api = { path = "../../crates/enrollment-api" }
 cashpilot-fleet = { path = "../../crates/fleet" }
 cashpilot-fleet-tls = { path = "../../crates/fleet-tls" }
 cashpilot-health = { path = "../../crates/health" }
@@ -48,9 +50,10 @@ cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-income-api = { path = "../../crates/income-api" }
 cashpilot-metrics-api = { path = "../../crates/metrics-api" }
-cashpilot-income-export = { path = "../../crates/income-export", optional = true }
+cashpilot-income-export = { path = "../../crates/income-export" }
 cashpilot-net-earnings = { path = "../../crates/net-earnings" }
 cashpilot-notification-api = { path = "../../crates/notification-api" }
+cashpilot-pages-api = { path = "../../crates/pages-api" }
 cashpilot-payout-api = { path = "../../crates/payout-api" }
 cashpilot-payouts = { path = "../../crates/payouts" }
 cashpilot-preferences-api = { path = "../../crates/preferences-api" }
@@ -65,6 +68,7 @@ hex = "0.4"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 ipnet = "2"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -74,6 +78,7 @@ tower = { version = "0.5", features = ["util"] }
 url = "2"
 
 [dev-dependencies]
+flate2 = "1"
 cashpilot-server = { path = ".", features = ["test-endpoints"] }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

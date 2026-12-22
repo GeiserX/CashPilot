@@ -8,6 +8,7 @@ on:
       - "app/i18n/**"
       - "app/themes.json"
       - "app/static/**"
+      - "app/templates/**"
       - "services/**"
       - "app/database.py"
       - "docker-compose*.yml"

@@ -58,6 +58,7 @@ pub struct Context {
 struct App {
     db: Mutex<Connection>,
     context: Context,
+    rates: Box<dyn Fn() -> Rates + Send + Sync>,
     progress: BTreeMap<String, Progress>,
     /// Live server data: a slug without a supplied snapshot reads its progress from the
     /// account-mapped history, never from the raw-row fixture fallback.
@@ -113,12 +114,43 @@ pub fn router_with_connection(
     clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
     progress: BTreeMap<String, Progress>,
 ) -> Router {
-    build(db, context, Box::new(clock), progress, true)
+    let fixed_rates = context.rates.clone();
+    build(
+        db,
+        context,
+        Box::new(move || fixed_rates.clone()),
+        Box::new(clock),
+        progress,
+        true,
+    )
+}
+
+/// Mount the payout routes against a real SQLite connection with a live exchange-rate reader.
+pub fn router_with_connection_and_rates(
+    db: Connection,
+    services: BTreeMap<String, Service>,
+    rates: impl Fn() -> Rates + Send + Sync + 'static,
+    clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
+    progress: BTreeMap<String, Progress>,
+) -> Router {
+    let context = Context {
+        services,
+        rates: Rates::default(),
+    };
+    build(
+        db,
+        context,
+        Box::new(rates),
+        Box::new(clock),
+        progress,
+        true,
+    )
 }
 
 fn build(
     db: Connection,
     context: Context,
+    rates: Box<dyn Fn() -> Rates + Send + Sync>,
     clock: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
     progress: BTreeMap<String, Progress>,
     live: bool,
@@ -126,6 +158,7 @@ fn build(
     let app = Arc::new(App {
         db: Mutex::new(db),
         context,
+        rates,
         progress,
         live,
         clock,
@@ -165,7 +198,15 @@ pub fn demo_router_with_progress(
 ) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
     let db = migrated_memory()?;
     seed(&db)?;
-    Ok(build(db, context, Box::new(clock), progress, false))
+    let fixed_rates = context.rates.clone();
+    Ok(build(
+        db,
+        context,
+        Box::new(move || fixed_rates.clone()),
+        Box::new(clock),
+        progress,
+        false,
+    ))
 }
 
 async fn disallowed() -> Failure {
@@ -311,7 +352,7 @@ async fn add(State(app): State<Arc<App>>, caller: Role, headers: HeaderMap, body
             _ => Failure::unavailable(),
         })?;
     if entry.paid_on == now.date_naive() && entry.currency != "USD" {
-        entry.fx_rate_usd = app.context.rates.to_usd(1.0, &entry.currency);
+        entry.fx_rate_usd = (app.rates)().server_to_usd(1.0, &entry.currency);
     }
     let id = server::add_manual(&mut db, platform, &entry, now)?;
     Ok(Json(

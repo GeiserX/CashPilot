@@ -406,6 +406,45 @@ async fn synthetic_callers_cannot_be_selected_by_query_and_viewers_cannot_mutate
 }
 
 #[tokio::test]
+async fn payout_progress_prices_a_zero_token_quote() {
+    assert_token_minimum(0.0, 0.0, "no_minimum_required").await;
+}
+
+#[tokio::test]
+async fn payout_progress_prices_a_negative_token_quote() {
+    assert_token_minimum(-2.0, -10.0, "reached").await;
+}
+
+async fn assert_token_minimum(quote: f64, expected: f64, state: &str) {
+    let mut context = Context::default();
+    context.services.insert(
+        "sample".into(),
+        Service {
+            cashout: Cashout {
+                min_amount: Some(5.0),
+                currency: "TOKEN",
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    context.rates.crypto_usd.insert("TOKEN".into(), quote);
+    let app = demo_router(context, now, |db| {
+        db.execute(
+            "INSERT INTO earnings(platform,balance,currency,date,created_at) \
+             VALUES ('sample',1.0,'USD','2026-03-01','2026-03-01')",
+            [],
+        )
+        .map(|_| ())
+    })
+    .unwrap();
+    let data = get(&app, "/api/services/sample/payout-progress").await;
+    assert_eq!(data["min_amount"], expected);
+    assert_eq!(data["min_amount_currency"], "USD");
+    assert_eq!(data["projection"]["state"], state);
+}
+
+#[tokio::test]
 async fn mapped_progress_keeps_twelve_held_and_reports_sixty_percent_of_ten() {
     let mut context = Context::default();
     context.services.insert(

@@ -6891,6 +6891,31 @@ mod tests {
             assert!(read_pairing_file(dir.path()).unwrap().is_none());
         }
 
+        // A malformed record for the marker's revision is not Go's: Go writes `worker`
+        // and `enrolment` as strings (`pairing.go:26-30`). The same clean rollback.
+        for malformed in [
+            r#"{"revision":"rev-first","worker":{},"enrolment":""}"#,
+            r#"{"revision":"rev-first","worker":"","enrolment":5}"#,
+            r#"{"revision":"rev-first","worker":null,"enrolment":""}"#,
+        ] {
+            let (dir, before) = stopped_first_join(DesktopConfig {
+                mode: "lead".to_owned(),
+                first_run_complete: true,
+                ..DesktopConfig::default()
+            });
+            for attempt in 0..2 {
+                if let Err(err) = start(dir.path(), Some(malformed.to_owned())) {
+                    panic!("{malformed}: start {attempt} must run: {err}");
+                }
+                assert_eq!(
+                    std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+                    before,
+                    "{malformed}: start {attempt}"
+                );
+                assert!(read_pairing_file(dir.path()).unwrap().is_none());
+            }
+        }
+
         // A Go 2.x carry-over: its untagged staged credential for the marker's revision
         // keeps the 1.x server and mode, and the 1.x folder is refused.
         let (dir, before) = stopped_first_join(DesktopConfig {
@@ -7159,6 +7184,93 @@ mod tests {
                 );
                 assert_eq!(pairing.revision, expected.0, "{case}: pairing.json");
             }
+        }
+    }
+
+    /// Carried row D19, deliberate: while an interrupted join cannot be checked (no
+    /// Secret Service, no fallback value), the app starts, but the direct Settings
+    /// publications, an address-only join and a Leave, are both refused by the
+    /// "earlier pairing change has not completed" guard, so neither is published over
+    /// the unknown pending change. Go publishes over it (`internal/config/pairing.go:74-112`
+    /// never looks at an earlier marker). A join with a key goes through the enroller and
+    /// the fleet mode paths, not this guard, so this test does not cover them. Once a
+    /// start can read the keychain and resolves the change, a direct join works again.
+    #[tokio::test]
+    async fn headless_unchecked_join_blocks_join_and_leave_until_resolved() {
+        use crate::traits::{Keychain, KeychainError};
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        const OTHER: &str = "https://other-hub.example.test:8443";
+        let start = |dir: &Path, kc: &Arc<FakeKeychain>| {
+            let (mut engines, _, _) = test_engines();
+            engines.keychain = Arc::clone(kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            app.startup(StartupOptions::new(dir))
+                .map(|_| app)
+                .unwrap_or_else(|e| panic!("start must run: {e}"))
+        };
+        for fallback in [None, Some(" \n")] {
+            let case = format!("fallback {fallback:?}");
+            let dir = tempfile::TempDir::new().unwrap();
+            let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+            cfg.first_run_complete = true;
+            cfg.pairing_revision = "rev-new".to_owned();
+            cfg.upstream_url = NEW.to_owned();
+            write_config_atomic(dir.path(), &cfg).unwrap();
+            let (_, fallback_name) = pairing_slot(true);
+            if let Some(raw) = fallback {
+                std::fs::write(dir.path().join(fallback_name), raw).unwrap();
+            }
+            let kc = Arc::new(FakeKeychain::new(false));
+            kc.set_get_error(Some(KeychainError::Unavailable(
+                "no Secret Service".to_owned(),
+            )));
+            let config_before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+            let pairing_before = std::fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+
+            let app = start(dir.path(), &kc);
+            let mut join = BTreeMap::new();
+            join.insert("upstreamUrl".to_owned(), OTHER.to_owned());
+            let mut leave = BTreeMap::new();
+            leave.insert("upstreamUrl".to_owned(), String::new());
+            for (what, vals) in [("join", &join), ("leave", &leave)] {
+                let err = app
+                    .save_settings(vals)
+                    .await
+                    .expect_err(&format!("{case}: a {what} over the unchecked change"));
+                assert!(
+                    err.contains("has not completed"),
+                    "{case}: {what}: unexpected error: {err}"
+                );
+                assert_eq!(
+                    std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+                    config_before,
+                    "{case}: {what} keeps the marker"
+                );
+                assert_eq!(
+                    std::fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
+                    pairing_before,
+                    "{case}: {what} keeps pairing.json"
+                );
+            }
+            app.shutdown().unwrap();
+
+            // A start that can read the keychain finds no proof and rolls back; a join
+            // then goes through.
+            kc.set_get_error(None);
+            let app = start(dir.path(), &kc);
+            assert_eq!(
+                read_pairing_file(dir.path()).unwrap().unwrap().revision,
+                "rev-old",
+                "{case}: the readable start resolved the change"
+            );
+            app.save_settings(&join)
+                .await
+                .unwrap_or_else(|e| panic!("{case}: a join after the change resolved: {e}"));
+            let p = read_pairing_file(dir.path()).unwrap().unwrap();
+            assert_ne!(p.revision, "rev-old", "{case}: the join published");
+            assert_eq!(p.server_url, OTHER, "{case}: the join published");
+            app.shutdown().unwrap();
         }
     }
 

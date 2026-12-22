@@ -61,6 +61,20 @@ fn error(code: StatusCode, detail: &str) -> Response {
 /// The nonblocking provider receives a clamped trailing window once per
 /// authorized GET. No middleware, credentials, listener or live data sources.
 pub fn demo_router(provider: impl Fn(i64) -> Option<Snapshot> + Send + Sync + 'static) -> Router {
+    snapshot_router(move |days| provider(days).ok_or(StatusCode::SERVICE_UNAVAILABLE))
+}
+
+/// A failed live read is an internal error. The demo provider may instead
+/// intentionally have no snapshot available.
+pub fn live_router<E>(
+    provider: impl Fn(i64) -> Result<Snapshot, E> + Send + Sync + 'static,
+) -> Router {
+    snapshot_router(move |days| provider(days).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+fn snapshot_router(
+    provider: impl Fn(i64) -> Result<Snapshot, StatusCode> + Send + Sync + 'static,
+) -> Router {
     let provider = Arc::new(provider);
     Router::new()
         .route(
@@ -98,10 +112,8 @@ pub fn demo_router(provider: impl Fn(i64) -> Option<Snapshot> + Send + Sync + 's
                             Some(Caller::Viewer | Caller::Writer | Caller::Owner) => {}
                         }
                         match provider(days) {
-                            Some(snapshot) => Json(snapshot.summarise(days)).into_response(),
-                            None => {
-                                error(StatusCode::SERVICE_UNAVAILABLE, "Net earnings unavailable")
-                            }
+                            Ok(snapshot) => Json(snapshot.summarise(days)).into_response(),
+                            Err(failure) => error(failure, "Net earnings unavailable"),
                         }
                     }
                 },

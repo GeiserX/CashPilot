@@ -118,6 +118,9 @@ pub struct EngineSession {
     /// Where and how the session was opened, kept for `redial`.
     target: EndpointTarget,
     env: ResolveEnv,
+    /// Whether `request` may go on over a new checked connection when the engine closed
+    /// this one. A bound removal session never does ([`EngineSession::without_reconnect`]).
+    reconnects: bool,
 }
 
 impl fmt::Debug for EngineSession {
@@ -250,6 +253,7 @@ impl EngineSession {
             session_id,
             target: target.clone(),
             env: env.clone(),
+            reconnects: true,
         })
     }
 
@@ -285,6 +289,15 @@ impl EngineSession {
         Ok(session)
     }
 
+    /// Keep every request of this session on the one connection it was checked on: a
+    /// closed connection fails the request and is never replaced. A bound removal needs
+    /// exactly one connection (Go `runtime.Bound`, bound.go:10-17; the session's client
+    /// fails a redial with `ErrLost`, enginesession/session.go:42-45).
+    pub fn without_reconnect(mut self) -> Self {
+        self.reconnects = false;
+        self
+    }
+
     pub fn engine_ref(&self) -> &EngineRef {
         &self.engine_ref
     }
@@ -303,16 +316,44 @@ impl EngineSession {
         timeout: Duration,
     ) -> Result<HttpResponse, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
-        self.conn
-            .request(method, &path, body, content_type, &[], timeout)
+        match self
+            .conn
+            .request(
+                method.clone(),
+                &path,
+                body.clone(),
+                content_type,
+                &[],
+                timeout,
+            )
             .await
+        {
+            // The engine closed the connection after its last answer (`Connection: close`,
+            // or a request before this one was cut off), so nothing of this request was
+            // sent. Go's pooled client goes on over a new connection (runtime.go:1486);
+            // this goes on over one checked as `redial` checks it, and a second close is
+            // returned as is. A session that does not reconnect fails here.
+            Err(TransportError::Closed(msg)) if self.reconnects => {
+                if let Err(err) = self.redial().await {
+                    return Err(TransportError::Closed(format!(
+                        "{msg}; no checked connection could replace it: {err}"
+                    )));
+                }
+                self.conn
+                    .request(method, &path, body, content_type, &[], timeout)
+                    .await
+            }
+            other => other,
+        }
     }
 
     /// Go on over a new connection to the same engine, checked as `open_pinned` checks
-    /// it. A request cut off mid-flight leaves a pinned connection closed or busy; Go's
-    /// deploy talks through a pooled client (runtime.go:323 `dockerClient()`), so its
-    /// next request rides a new connection, and this is the pinned equivalent. An engine
-    /// that cannot be checked (no daemon ID, no socket identity) is not redialled.
+    /// it. `request` calls it when the engine closed the pinned connection, which a
+    /// request cut off mid-flight also does; Go talks through a pooled client
+    /// (runtime.go:1486), so its next request rides a new connection, and this is the
+    /// pinned equivalent. An engine that cannot be checked (no stable daemon ID, no socket
+    /// identity) is never reopened: `open_pinned` refuses it, since another engine at the
+    /// same address could not be told apart from it.
     pub async fn redial(&self) -> Result<(), SessionError> {
         let fresh = Self::open_pinned(
             &self.target,

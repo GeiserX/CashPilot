@@ -1,17 +1,17 @@
 //! In-process reference routes. Caller and Fixture are trusted host observations.
 #![forbid(unsafe_code)]
 
-mod render;
 pub mod schema;
 
 use axum::{
     Json, Router,
     extract::Request,
     http::{Method, StatusCode, header},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::any,
 };
 use cashpilot_i18n::{Catalog, resolve};
+use cashpilot_pages_api::layout::Layout;
 use schema::OpenApi;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -126,28 +126,9 @@ fn handle(route: Route, request: Request) -> Response {
             let Ok(groups) = schema.groups() else {
                 return unavailable();
             };
-            let base = mount(fixture["base_path"].as_str().unwrap_or_default());
-            let catalog = messages(fixture["preferences"]["language"].as_str());
-            (headers, Html(render::page(&groups, base, &catalog))).into_response()
+            let count = groups.iter().map(|group| group.ops.len()).sum();
+            let layout = Layout::new(request.headers(), fixture, "owner");
+            (headers, layout.docs(json!(groups), count)).into_response()
         }
-    }
-}
-
-// Only a host-injected local mount can qualify page links.
-fn mount(value: &str) -> &str {
-    let path = value.trim().trim_end_matches('/');
-    if path.len() <= 200
-        && path.strip_prefix('/').is_some_and(|tail| {
-            tail.split('/').all(|part| {
-                !matches!(part, "" | "." | "..")
-                    && part
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
-            })
-        })
-    {
-        path
-    } else {
-        ""
     }
 }

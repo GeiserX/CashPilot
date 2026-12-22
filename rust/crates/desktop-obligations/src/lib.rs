@@ -415,6 +415,42 @@ pub fn registrable_domain(raw: &str) -> String {
     format!("{sld}.{tld}")
 }
 
+/// Whether a rule URL belongs to the service: its host is one of the
+/// service's own hosts or a subdomain of one. Go compares the last two labels
+/// (`obligations.go:395-401`), which lets `unrelated.github.io` pass for a
+/// `service.github.io` site; without the public suffix list a shared suffix
+/// cannot be told apart from a site, so a sibling host fails closed.
+pub fn owns_rule_url(rule_url: &str, sites: &[&str]) -> bool {
+    if registrable_domain(rule_url).is_empty() {
+        return false;
+    }
+    let Some(host) = https_host(rule_url) else {
+        return false;
+    };
+    sites.iter().any(|site| {
+        !registrable_domain(site).is_empty()
+            && https_host(site).is_some_and(|own| {
+                host == own
+                    || host
+                        .strip_suffix(own.as_str())
+                        .is_some_and(|sub| sub.ends_with('.'))
+            })
+    })
+}
+
+/// The lowercased host of an https URL, without a trailing dot.
+fn https_host(raw: &str) -> Option<String> {
+    if !raw.starts_with("https://") {
+        return None;
+    }
+    let u = url::Url::parse(raw).ok()?;
+    let host = u.host_str()?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let host = host.to_lowercase();
+    let host = host.trim_end_matches('.');
+    (!host.is_empty()).then(|| host.to_owned())
+}
+
 /// Second levels that country registries share between unrelated sites.
 const SHARED_SECOND_LEVELS: &[&str] = &[
     "ac", "co", "com", "edu", "gob", "gov", "gv", "ltd", "me", "mil", "ne", "net", "nom", "or",
@@ -427,17 +463,12 @@ fn valid_rule(svc: &Service, rule: &Rule) -> bool {
         return false;
     }
     if !rule.url.is_empty() {
-        let domain = registrable_domain(&rule.url);
-        if domain.is_empty() {
-            return false;
-        }
-        let own = [&svc.website, &svc.cashout_dashboard_url, &svc.signup_url]
-            .iter()
-            .any(|u| {
-                let d = registrable_domain(u);
-                !d.is_empty() && d == domain
-            });
-        if !own {
+        let sites = [
+            svc.website.as_str(),
+            svc.cashout_dashboard_url.as_str(),
+            svc.signup_url.as_str(),
+        ];
+        if !owns_rule_url(&rule.url, &sites) {
             return false;
         }
     }

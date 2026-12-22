@@ -621,6 +621,47 @@ fn m4_minor_ipgeo_crlf_line_at_exact_4096_and_max_rows() {
     );
 }
 
+#[test]
+fn ipgeo_rejects_a_table_cut_off_by_the_unpack_cap() {
+    use std::io::Read;
+    // Go caps the unpacked table with `io.LimitReader(zr, ipgeoMaxTable+1)`
+    // (`ipgeo.go:232`) but counts only the bytes left after `readLine` drops line
+    // breaks (`ipgeo.go:297-298`, `357-371`). Blank lines can use up the cap unseen,
+    // so the cut-off reads as a clean end of file. Hitting the cap must fail and
+    // keep the existing table.
+    let dir = tempfile::tempdir().unwrap();
+    let g = IpGeo::new(dir.path(), "http://unused");
+    assert_eq!(g.build(ipgeo_table(1200).as_bytes()).unwrap(), 1202);
+
+    let rows = ipgeo_table(1100);
+    let max_table = rows.len() as u64 + 100;
+    let mut padded = rows.clone();
+    padded.push_str(&"\n".repeat(1000));
+    padded.push_str("9.0.0.0\t9.0.0.255\t64999\tDE\tLATE\n");
+    // The download path hands the builder a reader already limited to cap + 1.
+    let err = g
+        .build_with_table_limit(
+            padded.as_bytes().take(max_table + 1),
+            1000,
+            3_000_000,
+            max_table,
+        )
+        .unwrap_err();
+    assert!(err.contains("unpacks to more"), "got {err}");
+    assert_eq!(g.status().rows, Some(1202));
+
+    // A table that ends within the cap, exactly at it, still builds.
+    let mut whole = rows;
+    whole.push_str("\n\n9.0.0.0\t9.0.0.255\t64999\tDE\tLATE\n");
+    let exact = whole.len() as u64;
+    assert_eq!(
+        g.build_with_table_limit(whole.as_bytes().take(exact + 1), 1000, 3_000_000, exact)
+            .unwrap(),
+        1103
+    );
+    assert_eq!(g.status().rows, Some(1103));
+}
+
 #[tokio::test]
 async fn m3_m12_ipgeo_rejects_non_200_and_busy_lock() {
     // m3: Go `ipgeo.go:205` requires exact HTTP 200 (206 Partial Content must be refused).

@@ -49,6 +49,9 @@ pub enum TransportError {
     Tls(String),
     Timeout(String),
     ConnectionLost(String),
+    /// The engine closed the connection after its last answer, so this request was not
+    /// sent at all and can go out again on a new connection.
+    Closed(String),
     UnsupportedPlatform(String),
 }
 
@@ -61,6 +64,7 @@ impl fmt::Display for TransportError {
             Self::Tls(msg) => write!(f, "TLS error: {msg}"),
             Self::Timeout(msg) => write!(f, "timed out: {msg}"),
             Self::ConnectionLost(msg) => write!(f, "engine connection lost: {msg}"),
+            Self::Closed(msg) => write!(f, "engine connection closed: {msg}"),
             Self::UnsupportedPlatform(msg) => write!(f, "unsupported transport on this OS: {msg}"),
         }
     }
@@ -87,8 +91,9 @@ pub type BoxedStream = Box<dyn AsyncStream>;
 
 /// A single pinned HTTP/1.1 connection to one Docker engine.
 ///
-/// Never redials on its own: if the peer closes the connection, subsequent requests fail
-/// with `TransportError::ConnectionLost`.
+/// Never redials on its own: once the peer closes the connection, the next request fails
+/// with `TransportError::Closed` before anything of it is sent, and `EngineSession` goes on
+/// over a new connection, checked to reach the same engine when the engine can be checked.
 pub struct PinnedConnection {
     sender: Mutex<Option<http1::SendRequest<Full<Bytes>>>>,
     host_header: String,
@@ -203,7 +208,7 @@ impl PinnedConnection {
         tokio::time::timeout_at(deadline, sender.ready())
             .await
             .map_err(|_| TransportError::Timeout(format!("waiting for connection on {full_path}")))?
-            .map_err(|e| TransportError::ConnectionLost(format!("connection closed: {e}")))?;
+            .map_err(|e| TransportError::Closed(format!("connection closed: {e}")))?;
 
         let resp = tokio::time::timeout_at(deadline, sender.send_request(req))
             .await
@@ -225,7 +230,7 @@ impl PinnedConnection {
     }
 
     /// Carry on over `fresh` in place of this connection, which is closed. The caller
-    /// checks that `fresh` reaches the same engine (`EngineSession::redial`).
+    /// opens `fresh` to the same engine (`EngineSession::redial`).
     pub(crate) async fn replace_with(&self, fresh: PinnedConnection) {
         let mut sender = self.sender.lock().await;
         let mut driver = self.driver_task.lock().await;
