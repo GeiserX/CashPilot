@@ -19,7 +19,25 @@ pub(super) struct ProbeTarget {
 
 /// Apply app/worker_proxy.py to every DNS answer. Pass the selected address
 /// directly to the transport so Host and TLS SNI still use the original name.
-async fn validated_ip(raw: &str, headers: &HeaderMap) -> Result<IpAddr, String> {
+async fn validated_ip(raw: &str, headers: &HeaderMap) -> Result<(Url, IpAddr), String> {
+    validated_ip_with_lookup(raw, headers, |name, port| async move {
+        tokio::net::lookup_host((name, port))
+            .await
+            .map(|addrs| addrs.map(|addr| addr.ip()).collect())
+            .map_err(|_| ())
+    })
+    .await
+}
+
+async fn validated_ip_with_lookup<F, Fut>(
+    raw: &str,
+    headers: &HeaderMap,
+    lookup: F,
+) -> Result<(Url, IpAddr), String>
+where
+    F: FnOnce(String, u16) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<IpAddr>, ()>>,
+{
     let msg = |key| tr(headers, key, &json!({}));
     let scheme = raw
         .split_once(':')
@@ -35,12 +53,31 @@ async fn validated_ip(raw: &str, headers: &HeaderMap) -> Result<IpAddr, String> 
     let host = url
         .host()
         .ok_or_else(|| msg("api.worker_url_has_no_host"))?;
-    if !bearer_allowed(raw) {
-        return Err(tr(
+    let parsed_host_display = host.to_string();
+    let parsed_host_bare = parsed_host_display.trim_matches(|c| c == '[' || c == ']');
+    let plain_http_err = || {
+        tr(
             headers,
             "api.worker_s_address_plain_http",
-            &json!({"raw_url":host_of(raw),"private_hosts_text":msg("cleartext.private_hosts")}),
-        ));
+            &json!({"raw_url": parsed_host_bare, "private_hosts_text": msg("cleartext.private_hosts")}),
+        )
+    };
+    let raw_host = host_of(raw);
+    let raw_parsed = if raw_host == "(unparseable)" {
+        None
+    } else if raw_host.contains(':') {
+        Host::parse(&format!("[{raw_host}]")).ok()
+    } else {
+        Host::parse(&raw_host).ok()
+    };
+    if raw_parsed.as_ref() != Some(&host.to_owned()) {
+        if url.scheme() == "http" && !bearer_allowed(url.as_str()) {
+            return Err(plain_http_err());
+        }
+        return Err(msg("api.worker_url_has_no_host"));
+    }
+    if url.scheme() == "http" && (!bearer_allowed(raw) || !bearer_allowed(url.as_str())) {
+        return Err(plain_http_err());
     }
     let mut allowed_name = false;
     let entries = std::env::var("CASHPILOT_WORKER_ALLOWED_HOSTS")
@@ -64,13 +101,9 @@ async fn validated_ip(raw: &str, headers: &HeaderMap) -> Result<IpAddr, String> 
         Host::Domain("localhost" | "localhost.localdomain") => {
             return Err(msg("api.worker_url_points_localhost"));
         }
-        Host::Domain(name) => {
-            tokio::net::lookup_host((name, url.port_or_known_default().unwrap_or_default()))
-                .await
-                .map_err(|_| msg("api.worker_url_host_does_not"))?
-                .map(|addr| addr.ip())
-                .collect()
-        }
+        Host::Domain(name) => lookup(name.to_owned(), url.port_or_known_default().unwrap_or_default())
+            .await
+            .map_err(|()| msg("api.worker_url_host_does_not"))?,
     };
     let allow_metadata = std::env::var("CASHPILOT_WORKER_ALLOW_METADATA")
         .is_ok_and(|v| v.trim().eq_ignore_ascii_case("true"));
@@ -97,9 +130,20 @@ async fn validated_ip(raw: &str, headers: &HeaderMap) -> Result<IpAddr, String> 
     {
         return Err(msg("api.worker_url_not_allowed_hosts"));
     }
-    ips.into_iter()
+    let ip = ips
+        .into_iter()
         .min_by_key(ToString::to_string)
-        .ok_or_else(|| msg("api.worker_url_host_does_not"))
+        .ok_or_else(|| msg("api.worker_url_host_does_not"))?;
+    if url.scheme() == "http" {
+        let ip_url = match ip {
+            IpAddr::V4(v4) => format!("http://{v4}"),
+            IpAddr::V6(v6) => format!("http://[{v6}]"),
+        };
+        if !bearer_allowed(&ip_url) {
+            return Err(plain_http_err());
+        }
+    }
+    Ok((url, ip))
 }
 
 impl ProbeTarget {
@@ -118,7 +162,7 @@ impl ProbeTarget {
         if !online {
             return Err(msg("api.worker_offline"));
         }
-        let ip = validated_ip(&self.url, headers).await?;
+        let (url, ip) = validated_ip(&self.url, headers).await?;
         // This lookup always has a bound enrollment token. shared_key_may_sign
         // (app/database.py:5196) forbids a fleet-key fallback for these workers.
         let key = self
@@ -134,7 +178,7 @@ impl ProbeTarget {
                     "api.worker_still_joining"
                 })
             })?;
-        let endpoint = format!("{}/api/status", self.url.trim_end_matches('/'));
+        let endpoint = format!("{}/api/status", url.as_str().trim_end_matches('/'));
         let auth = format!("Bearer {key}");
         let request_headers = [
             ("Authorization", auth.as_str()),
@@ -185,4 +229,86 @@ fn refusal(status: u16, body: &Value) -> String {
         }
     }
     super::worker_failure_text(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[tokio::test]
+    async fn cr1_probe_rejects_private_hostname_resolving_to_public_ip_over_http() {
+        let headers = HeaderMap::new();
+        let res = validated_ip_with_lookup("http://worker.lan:8080", &headers, |_, _| async {
+            Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))])
+        })
+        .await;
+        let err = res.expect_err(
+            "plain http to private-looking hostname resolving to public IP must fail",
+        );
+        assert!(err.contains("plain http://"), "unexpected error: {err}");
+    }
+
+    #[tokio::test]
+    async fn cr1_probe_allows_https_and_private_or_tailscale_pinned_ips() {
+        let headers = HeaderMap::new();
+        let (_, ip) = validated_ip_with_lookup("https://worker.lan:8080", &headers, |_, _| async {
+            Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))])
+        })
+        .await
+        .expect("https to public IP must remain allowed");
+        assert_eq!(ip, IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)));
+
+        for private_ip in [
+            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)),
+            IpAddr::V4(Ipv4Addr::new(100, 64, 0, 1)),
+            IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1)),
+        ] {
+            let (_, got) =
+                validated_ip_with_lookup("http://worker.lan:8080", &headers, move |_, _| async move {
+                    Ok(vec![private_ip])
+                })
+                .await
+                .expect("private or Tailscale IP over http must remain allowed");
+            assert_eq!(got, private_ip);
+        }
+    }
+
+    #[tokio::test]
+    async fn cr1_probe_accepts_normal_urls_and_rejects_host_mismatch() {
+        let headers = HeaderMap::new();
+        let err = validated_ip_with_lookup(
+            "http://93.184.216.34\\@10.0.0.1",
+            &headers,
+            |_, _| async { unreachable!("literal IP must not resolve DNS") },
+        )
+        .await
+        .expect_err("backslash host mismatch must be rejected");
+        assert!(err.contains("plain http://"), "unexpected error: {err}");
+
+        assert!(
+            validated_ip_with_lookup("https://93.184.216.34\\@10.0.0.1", &headers, |_, _| async {
+                unreachable!("literal IP must not resolve DNS")
+            })
+            .await
+            .is_err(),
+            "https backslash host mismatch must also be rejected"
+        );
+
+        for (raw, resolved) in [
+            ("http://Worker.LAN:8080", IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2))),
+            ("https://M\u{00fc}nchen.de", IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))),
+            ("http://[fd00::1]:8080", IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1))),
+            ("http://[fd00::1]", IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1))),
+            ("http://worker.lan.", IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5))),
+            ("http://10.0.0.1/", IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
+        ] {
+            let (_, ip) = validated_ip_with_lookup(raw, &headers, move |_, _| async move {
+                Ok(vec![resolved])
+            })
+            .await
+            .unwrap_or_else(|e| panic!("normal URL {raw} should pass, got: {e}"));
+            assert_eq!(ip, resolved);
+        }
+    }
 }

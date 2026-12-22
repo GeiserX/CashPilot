@@ -3510,3 +3510,34 @@ async fn cr1_fatal_at_utf8_byte_19_does_not_panic() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
 }
+
+
+#[tokio::test]
+async fn cr1_probe_rejects_backslash_userinfo_host_mismatch() {
+    let e = env();
+    let w = worker(&e.store, "Box", "online", FRESH, "[]", COMPLETE);
+    exec(
+        &e.store,
+        &format!(
+            "INSERT INTO enrollment_tokens (id, token_hash, name, created_at, expires_at, used_at, client_id) \
+             VALUES (99, 'h99', 'n99', datetime('now'), datetime('now', '+1 hour'), datetime('now'), 'cid-Box'); \
+             UPDATE workers SET key_confirmed = 1, url = 'http://93.184.216.34\\@10.0.0.1' WHERE id = {w};"
+        ),
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/99?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let body = r.json();
+    assert_eq!(body["worker"]["reachable"], false);
+    let err = body["worker"]["error"].as_str().unwrap_or("");
+    assert!(
+        err.contains("plain http://"),
+        "expected plain-HTTP refusal before key decryption, got: {err:?}"
+    );
+}
