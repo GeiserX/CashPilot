@@ -1,0 +1,35 @@
+name: Takeover package probe
+on:
+  push:
+    branches: ["rust/probe-takeover"]
+permissions:
+  contents: read
+env:
+  PACKAGES: -p cashpilot-desktop-runtime -p cashpilot-backup -p cashpilot-desktop-fence -p cashpilot-desktop-proxies -p cashpilot-desktop-backup -p cashpilot-desktop-activity -p cashpilot-docker-engine -p cashpilot-desktop-fleet
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test the packages
+        working-directory: rust
+        shell: bash
+        run: cargo test --locked --no-fail-fast $PACKAGES
+  clippy:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Lint the packages
+        working-directory: rust
+        shell: bash
+        run: cargo clippy --all-targets --locked $PACKAGES -- -D warnings
