@@ -261,6 +261,7 @@ async fn api_proxied_restart(
         Err(err) => return err.into_response(),
     };
     match lenient::parse_optional_body(&body) {
+        Ok(None) | Ok(Some(cashpilot_worker_api::lenient_json::PyJson::Null)) => {}
         Ok(Some(parsed)) => {
             if let Err(err) =
                 lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_RESTART_SHAPE)
@@ -268,7 +269,6 @@ async fn api_proxied_restart(
                 return err.into_response();
             }
         }
-        Ok(None) => {}
         Err(err) => return err.into_response(),
     }
     proxied_not_ported(&slug, proxy_id)

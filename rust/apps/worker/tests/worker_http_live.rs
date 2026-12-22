@@ -4349,3 +4349,17 @@ async fn image_check_preserves_404_registry_reason_and_returns_503_when_image_go
     .await;
     assert_eq!(st2, StatusCode::SERVICE_UNAVAILABLE, "{body2}");
 }
+
+#[tokio::test]
+async fn proxied_restart_accepts_null_body_like_3x() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/restart",
+        TOK,
+        Some("null"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+}

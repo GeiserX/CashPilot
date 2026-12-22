@@ -433,24 +433,96 @@ fn is_valid_expect_image(s: &str) -> bool {
     hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+enum ParsedInt {
+    Fits(i64),
+    OverflowPos,
+    OverflowNeg,
+}
+
+fn parse_signed_digits(digits: &str, neg: bool) -> ParsedInt {
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return ParsedInt::OverflowPos;
+    }
+    let trimmed = digits.trim_start_matches('0');
+    if trimmed.is_empty() {
+        return ParsedInt::Fits(0);
+    }
+    let signed = if neg {
+        format!("-{trimmed}")
+    } else {
+        trimmed.to_owned()
+    };
+    match signed.parse::<i64>() {
+        Ok(v) => ParsedInt::Fits(v),
+        Err(_) => {
+            if neg {
+                ParsedInt::OverflowNeg
+            } else {
+                ParsedInt::OverflowPos
+            }
+        }
+    }
+}
+
+/// Parse a Python/Pydantic integer string, accepting optional sign, valid `_` digit grouping
+/// (e.g. `"1_000"`), and zero fractional parts (e.g. `"1.0"`, `"1.00"`).
+fn parse_py_int_str(raw: &str) -> Option<ParsedInt> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    if rest.is_empty() {
+        return None;
+    }
+    let clean_part = |part: &str| -> Option<String> {
+        if part.is_empty() || part.starts_with('_') || part.ends_with('_') || part.contains("__") {
+            return None;
+        }
+        let mut out = String::with_capacity(part.len());
+        for b in part.bytes() {
+            if b == b'_' {
+                continue;
+            }
+            if !b.is_ascii_digit() {
+                return None;
+            }
+            out.push(b as char);
+        }
+        if out.is_empty() { None } else { Some(out) }
+    };
+    let int_digits = if let Some((whole, frac)) = rest.split_once('.') {
+        let w = clean_part(whole)?;
+        let f = clean_part(frac)?;
+        if !f.bytes().all(|b| b == b'0') {
+            return None;
+        }
+        w
+    } else {
+        clean_part(rest)?
+    };
+    Some(parse_signed_digits(&int_digits, neg))
+}
+
 fn parse_int_for_shape(
     node: &PyJson,
     range: Option<(i64, i64)>,
     path: &[Value],
     issues: &mut Vec<Value>,
 ) -> Value {
-    let val = match node {
-        PyJson::Int(digits) => match digits.parse::<i64>() {
-            Ok(v) => v,
-            Err(_) => {
-                issues.push(issue(
-                    path,
-                    "int_parsing",
-                    "Input should be a valid integer",
-                ));
-                return Value::Null;
-            }
-        },
+    let parsed = match node {
+        PyJson::Int(digits) => {
+            let (neg, body) = digits
+                .strip_prefix('-')
+                .map_or((false, digits.as_str()), |r| (true, r));
+            parse_signed_digits(body, neg)
+        }
         PyJson::Float(f) => {
             if !f.is_finite() {
                 issues.push(issue(
@@ -468,12 +540,12 @@ fn parse_int_for_shape(
                 ));
                 return Value::Null;
             }
-            *f as i64
+            ParsedInt::Fits(*f as i64)
         }
-        PyJson::Bool(b) => i64::from(*b),
-        PyJson::String(s) => match pystring_to_string(s).trim().parse::<i64>() {
-            Ok(v) => v,
-            Err(_) => {
+        PyJson::Bool(b) => ParsedInt::Fits(i64::from(*b)),
+        PyJson::String(s) => match parse_py_int_str(&pystring_to_string(s)) {
+            Some(v) => v,
+            None => {
                 issues.push(issue(
                     path,
                     "int_parsing",
@@ -495,25 +567,51 @@ fn parse_int_for_shape(
             return Value::Null;
         }
     };
-    if let Some((min, max)) = range {
-        if val < min {
-            issues.push(issue(
-                path,
-                "greater_than_equal",
-                &format!("Input should be greater than or equal to {min}"),
-            ));
-            return Value::Null;
+    match parsed {
+        ParsedInt::Fits(val) => {
+            if let Some((min, max)) = range {
+                if val < min {
+                    issues.push(issue(
+                        path,
+                        "greater_than_equal",
+                        &format!("Input should be greater than or equal to {min}"),
+                    ));
+                    return Value::Null;
+                }
+                if val > max {
+                    issues.push(issue(
+                        path,
+                        "less_than_equal",
+                        &format!("Input should be less than or equal to {max}"),
+                    ));
+                    return Value::Null;
+                }
+            }
+            Value::Number(Number::from(val))
         }
-        if val > max {
-            issues.push(issue(
-                path,
-                "less_than_equal",
-                &format!("Input should be less than or equal to {max}"),
-            ));
-            return Value::Null;
+        ParsedInt::OverflowNeg => {
+            if let Some((min, _)) = range {
+                issues.push(issue(
+                    path,
+                    "greater_than_equal",
+                    &format!("Input should be greater than or equal to {min}"),
+                ));
+                return Value::Null;
+            }
+            Value::Number(Number::from(i64::MIN))
+        }
+        ParsedInt::OverflowPos => {
+            if let Some((_, max)) = range {
+                issues.push(issue(
+                    path,
+                    "less_than_equal",
+                    &format!("Input should be less than or equal to {max}"),
+                ));
+                return Value::Null;
+            }
+            Value::Number(Number::from(i64::MAX))
         }
     }
-    Value::Number(Number::from(val))
 }
 
 fn parse_bool_for_shape(
@@ -538,8 +636,18 @@ fn parse_bool_for_shape(
             ));
             Value::Null
         }
+        PyJson::Float(f) if *f == 0.0 => Value::Bool(false),
+        PyJson::Float(f) if *f == 1.0 => Value::Bool(true),
+        PyJson::Float(_) => {
+            issues.push(issue(
+                path,
+                "bool_parsing",
+                "Input should be a valid boolean, unable to interpret input",
+            ));
+            Value::Null
+        }
         PyJson::String(s) => {
-            let lowered = pystring_to_string(s).trim().to_ascii_lowercase();
+            let lowered = pystring_to_string(s).to_ascii_lowercase();
             match lowered.as_str() {
                 "1" | "true" | "t" | "yes" | "y" | "on" => Value::Bool(true),
                 "0" | "false" | "f" | "no" | "n" | "off" => Value::Bool(false),
@@ -689,32 +797,56 @@ fn convert_shaped(
         },
         JsonShape::PortBinding => match node {
             PyJson::Array(items) => {
-                let mut out = Vec::with_capacity(items.len());
-                for (idx, item) in items.iter().enumerate() {
-                    path.push(Value::Number(Number::from(idx)));
-                    let val = convert_port_binding_elem(item, idx, path, issues);
-                    path.pop();
-                    out.push(val);
+                if items.is_empty() {
+                    return Value::Array(Vec::new());
                 }
-                Value::Array(out)
+                // Either a single `(host, port)` pair or a list of `(host, port)` pairs.
+                if items.len() == 2 && !matches!(items[0], PyJson::Array(_)) {
+                    convert_port_pair(items, path, issues)
+                } else if items.iter().all(|it| matches!(it, PyJson::Array(_))) {
+                    let mut out = Vec::with_capacity(items.len());
+                    for (idx, item) in items.iter().enumerate() {
+                        path.push(Value::Number(Number::from(idx)));
+                        if let PyJson::Array(pair) = item {
+                            out.push(convert_port_pair(pair, path, issues));
+                        }
+                        path.pop();
+                    }
+                    Value::Array(out)
+                } else {
+                    issues.push(issue(
+                        path,
+                        "tuple_type",
+                        "Input should be a valid port number or (host, port) binding",
+                    ));
+                    Value::Null
+                }
             }
             _ => parse_int_for_shape(node, None, path, issues),
         },
     }
 }
 
-fn convert_port_binding_elem(
-    item: &PyJson,
-    idx: usize,
+fn convert_port_pair(
+    pair: &[PyJson],
     path: &mut Vec<Value>,
     issues: &mut Vec<Value>,
 ) -> Value {
-    match item {
-        // Tuple `(host, port)`: index 0 is str, index 1 is int.
-        PyJson::Array(_) => convert_shaped(item, &JsonShape::PortBinding, path, issues),
-        _ if idx == 1 => convert_shaped(item, &JsonShape::Int, path, issues),
-        _ => convert_shaped(item, &JsonShape::String, path, issues),
+    if pair.len() != 2 {
+        issues.push(issue(
+            path,
+            "too_short",
+            "Tuple should have 2 items: (host, port)",
+        ));
+        return Value::Null;
     }
+    path.push(Value::Number(Number::from(0)));
+    let host = convert_shaped(&pair[0], &JsonShape::String, path, issues);
+    path.pop();
+    path.push(Value::Number(Number::from(1)));
+    let port = convert_shaped(&pair[1], &JsonShape::Int, path, issues);
+    path.pop();
+    Value::Array(vec![host, port])
 }
 
 #[cfg(test)]
@@ -778,5 +910,72 @@ mod tests {
             .expect_err("lone surrogate in passphrase must not be silently replaced with U+FFFD");
         let resp = err.into_response();
         assert_eq!(resp.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn lenient_int_bool_bigint_and_port_binding_match_3x() {
+        // 1. "1.0", "1.00", "1_000", and >64-bit ints accepted for unconstrained int fields.
+        for val in [
+            r#""1.0""#,
+            r#""1.00""#,
+            r#""1_000""#,
+            "9223372036854775808",
+            "-9223372036854775809",
+            "99999999999999999999999",
+            r#""99999999999999999999999""#,
+        ] {
+            let raw = format!(r#"{{"image":"a:latest","instance":{val}}}"#);
+            let parsed = parse_body(raw.as_bytes()).unwrap();
+            assert!(
+                pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE).is_ok(),
+                "expected 3.x to accept instance={val}"
+            );
+        }
+
+        // 2. 1.0, 0.0, -0.0 accepted for non-strict booleans; whitespace-padded bool strings refused.
+        for val in ["1.0", "0.0", "-0.0"] {
+            let raw = format!(r#"{{"image":"a:latest","privileged":{val}}}"#);
+            let parsed = parse_body(raw.as_bytes()).unwrap();
+            assert!(
+                pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE).is_ok(),
+                "expected 3.x to accept privileged={val}"
+            );
+        }
+        for bad in [r#"" true ""#, r#"" 1 ""#, r#""\n1""#] {
+            let raw = format!(r#"{{"image":"a:latest","privileged":{bad}}}"#);
+            let parsed = parse_body(raw.as_bytes()).unwrap();
+            assert!(
+                pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE).is_err(),
+                "expected 3.x to refuse padded bool privileged={bad}"
+            );
+        }
+
+        // 3. Invalid port binding shapes refused (NIT 1).
+        for bad in [
+            r#"["127.0.0.1"]"#,
+            r#"[[]]"#,
+            r#"[["127.0.0.1",8080],8080]"#,
+            r#"[[["a",1]]]"#,
+        ] {
+            let raw = format!(r#"{{"image":"a:latest","ports":{{"80/tcp":{bad}}}}}"#);
+            let parsed = parse_body(raw.as_bytes()).unwrap();
+            assert!(
+                pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE).is_err(),
+                "expected 3.x to refuse port binding {bad}"
+            );
+        }
+        // Valid port bindings still accepted.
+        for good in [
+            "8080",
+            r#"["127.0.0.1",8080]"#,
+            r#"[["127.0.0.1",8080],["::1",8080]]"#,
+        ] {
+            let raw = format!(r#"{{"image":"a:latest","ports":{{"80/tcp":{good}}}}}"#);
+            let parsed = parse_body(raw.as_bytes()).unwrap();
+            assert!(
+                pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE).is_ok(),
+                "expected 3.x to accept port binding {good}"
+            );
+        }
     }
 }
