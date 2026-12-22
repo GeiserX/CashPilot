@@ -618,7 +618,7 @@ mod tests {
         let own = stub.lines().find(|l| l.contains("::OwnNewFilesBy("));
         let script = format!(
             "{}\n{}\n{}\n{}\n{}",
-            stub.split("$bytes = ").next().unwrap(),
+            stub.split("$bytes = [IO.File]::").next().unwrap(),
             include_str!("scripts/files.ps1"),
             // An account whose new files are its own.
             r"$user = [Security.Principal.WindowsIdentity]::GetCurrent().User

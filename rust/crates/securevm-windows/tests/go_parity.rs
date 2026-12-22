@@ -829,18 +829,18 @@ fn private_folder(dir: &std::path::Path, prefix: &str) -> std::io::Result<()> {
     use cashpilot_securevm_windows::{DIR_MARKER_FILE, artifact_id};
     std::fs::create_dir_all(dir)?;
     #[cfg(windows)]
-    for args in [
-        &["/setowner", "*S-1-5-32-544"][..],
-        &[
-            "/inheritance:r",
-            "/grant:r",
-            "*S-1-5-18:(OI)(CI)F",
-            "*S-1-5-32-544:(OI)(CI)F",
-        ],
-    ] {
-        let mut icacls = std::process::Command::new("icacls");
-        let out = icacls.arg(dir).args(args).output()?;
-        assert!(out.status.success(), "icacls {args:?}: {out:?}");
+    {
+        // The whole descriptor, so no entry of the temporary folder stays.
+        let script = "$ErrorActionPreference = 'Stop'\n\
+             $acl = New-Object Security.AccessControl.DirectorySecurity\n\
+             $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')\n\
+             [IO.Directory]::SetAccessControl($env:CPD_TEST_FOLDER, $acl)";
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("CPD_TEST_FOLDER", dir)
+            .env_remove("PSModulePath")
+            .output()?;
+        assert!(out.status.success(), "{out:?}");
     }
     let id = artifact_id(dir).map_err(std::io::Error::other)?;
     std::fs::write(dir.join(DIR_MARKER_FILE), format!("{prefix}{id}"))
