@@ -2804,7 +2804,15 @@ async fn c8a_s6a1_deferred_guard_early_stop_all_nine_routes() {
         .unwrap();
 
     // All nine S6a-1 routes in policy::validates_before_guard:
-    let cases: [(&str, Method, &str, Option<Value>, &str, bool); 9] = [
+    type DeferCase<'a> = (
+        &'static str,
+        Method,
+        &'static str,
+        Option<Value>,
+        &'a str,
+        bool,
+    );
+    let cases: [DeferCase<'_>; 9] = [
         (
             "get_activity_summary",
             Method::GET,
