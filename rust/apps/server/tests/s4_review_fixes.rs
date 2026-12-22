@@ -3456,3 +3456,22 @@ fn s7d_unrecorded_forget_ignores_other_worker_lock() {
     let e = env();
     forget(&e.store, "unrecorded", &WorkerArg::One(2), now()).unwrap();
 }
+
+#[tokio::test]
+async fn backup_confirm_json_recursion_is_internal_error() {
+    let e = env();
+    let raw = format!("{}0{}", "[".repeat(200_000), "]".repeat(200_000));
+    let r = send_full(
+        &e.app,
+        "POST",
+        "/api/payout-registry/storj/backup-confirm",
+        Who::Cookie(&e.owner),
+        Some(raw.as_bytes()),
+        Some("application/json"),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(r.text, "Internal Server Error");
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM state_backups"), 0);
+}
