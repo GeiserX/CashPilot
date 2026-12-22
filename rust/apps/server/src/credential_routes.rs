@@ -48,32 +48,56 @@ async fn status(State(auth): State<Arc<AuthState>>) -> Answer {
     .into_response())
 }
 
-async fn confirm(
-    auth: &Arc<AuthState>,
-    user: &Principal,
+struct StepUpInput {
+    ip: String,
+    password: String,
+    wrong_msg: String,
+    api_key_msg: String,
+}
+
+async fn parse_step_up(
+    auth: &AuthState,
     req: Request,
-    action: &str,
     prompt: &str,
-) -> Result<(), Response> {
+) -> Result<StepUpInput, Response> {
     let peer = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|v| v.0);
     let msgs = request_messages(req.headers());
     let ip = client_ip(req.headers(), peer, auth.trusted_proxy).unwrap_or_else(|| "unknown".into());
-    let denied = |error: &str, message: &str| {
+    let required = || {
         failure(
             StatusCode::FORBIDDEN,
-            json!({"error":error,"message":message}),
+            json!({"error":"step_up_required","message":prompt}),
         )
     };
-    let required = || denied("step_up_required", prompt);
     let bytes = axum::body::to_bytes(req.into_body(), 2 * 1024 * 1024)
         .await
         .map_err(|_| required())?;
     let body = serde_json::from_slice::<Value>(&bytes).map_err(|_| required())?;
     let Some(password) = body["step_up_password"].as_str().filter(|p| !p.is_empty()) else {
         return Err(required());
+    };
+    Ok(StepUpInput {
+        ip,
+        password: password.to_owned(),
+        wrong_msg: msgs.t("api.password_not_correct", &Value::Null),
+        api_key_msg: msgs.t("api.needs_owner_s_password_cannot", &Value::Null),
+    })
+}
+
+async fn verify_step_up(
+    auth: &AuthState,
+    user: &Principal,
+    input: StepUpInput,
+    action: &str,
+) -> Result<(), Response> {
+    let denied = |error: &str, message: &str| {
+        failure(
+            StatusCode::FORBIDDEN,
+            json!({"error":error,"message":message}),
+        )
     };
     let audit = |outcome: &str, detail: &str| {
         add_audit_event(
@@ -89,13 +113,10 @@ async fn confirm(
     };
     if user.method == AuthMethod::Bearer || user.uid == 0 {
         audit("refused", "an API key cannot confirm with a password")?;
-        return Err(denied(
-            "step_up_api_key",
-            &msgs.t("api.needs_owner_s_password_cannot", &Value::Null),
-        ));
+        return Err(denied("step_up_api_key", &input.api_key_msg));
     }
     let bucket = format!("step-up:{}", user.username);
-    if let Err(wait) = auth.rate_limiter.reserve_attempt(&ip, &bucket) {
+    if let Err(wait) = auth.rate_limiter.reserve_attempt(&input.ip, &bucket) {
         return Err((
             StatusCode::TOO_MANY_REQUESTS,
             [(header::RETRY_AFTER, wait.to_string())],
@@ -112,49 +133,17 @@ async fn confirm(
             .optional()
         })
         .map_err(|_| unavailable())?;
-    let password = password.to_owned();
-    let auth_bg = auth.clone();
-    let user_bg = user.clone();
-    let action_bg = action.to_owned();
-    let ip_bg = ip.clone();
-    let bucket_bg = bucket.clone();
-    let wrong_msg = msgs.t("api.password_not_correct", &Value::Null);
-    crate::detached::spawn(async move {
-        let verified = tokio::task::spawn_blocking(move || {
-            hash.is_some_and(|h| verify_password(&password, &h))
-        })
-        .await
-        .map_err(|_| unavailable())?;
-        if !verified {
-            add_audit_event(
-                &auth_bg.store,
-                &action_bg,
-                TARGET,
-                "failed",
-                Some(&user_bg),
-                None,
-                "wrong password",
-            )
+    let password = input.password;
+    let verified =
+        tokio::task::spawn_blocking(move || hash.is_some_and(|h| verify_password(&password, &h)))
+            .await
             .map_err(|_| unavailable())?;
-            return Err(failure(
-                StatusCode::FORBIDDEN,
-                json!({"error":"step_up_failed","message":wrong_msg}),
-            ));
-        }
-        auth_bg.rate_limiter.clear(&ip_bg, &bucket_bg);
-        add_audit_event(
-            &auth_bg.store,
-            &action_bg,
-            TARGET,
-            "confirmed",
-            Some(&user_bg),
-            None,
-            "",
-        )
-        .map_err(|_| unavailable())
-    })
-    .await
-    .map_err(|_| unavailable())?
+    if !verified {
+        audit("failed", "wrong password")?;
+        return Err(denied("step_up_failed", &input.wrong_msg));
+    }
+    auth.rate_limiter.clear(&input.ip, &bucket);
+    audit("confirmed", "")
 }
 
 async fn reveal(
@@ -162,29 +151,34 @@ async fn reveal(
     Extension(user): Extension<Principal>,
     req: Request,
 ) -> Answer {
-    confirm(
+    let input = parse_step_up(
         &auth,
-        &user,
         req,
-        "reveal-encryption-key",
         "The key decrypts every credential CashPilotClub stores. Enter your password to show it.",
     )
     .await?;
-    add_audit_event(
-        &auth.store,
-        "encryption_key_reveal",
-        TARGET,
-        "revealed",
-        Some(&user),
-        None,
-        "",
-    )
-    .map_err(|_| unavailable())?;
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"key":auth.store.fernet().as_base64()})),
-    )
-        .into_response())
+    // Run verification and the reveal audit in one detached task so an early
+    // disconnect after a valid or invalid password never leaves half the audit.
+    crate::detached::spawn(async move {
+        verify_step_up(&auth, &user, input, "reveal-encryption-key").await?;
+        add_audit_event(
+            &auth.store,
+            "encryption_key_reveal",
+            TARGET,
+            "revealed",
+            Some(&user),
+            None,
+            "",
+        )
+        .map_err(|_| unavailable())?;
+        Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({"key":auth.store.fernet().as_base64()})),
+        )
+            .into_response())
+    })
+    .await
+    .map_err(|_| unavailable())?
 }
 
 async fn remove(
@@ -200,32 +194,44 @@ async fn remove(
     if !can_remove() {
         return Err(conflict());
     }
-    confirm(&auth, &user, req, "remove-key-copy",
+    let input = parse_step_up(
+        &auth,
+        req,
         "After this, the data folder alone can no longer decrypt your credentials. Enter your password to delete the copy.",
-    ).await?;
-    // Password verification can take hundreds of milliseconds. Re-read both files.
-    if !can_remove() {
-        return Err(conflict());
-    }
-    remove_data_folder_key(key).map_err(|e| match e {
-        FernetError::KeyNotRemovable => conflict(),
-        FernetError::KeyRemoveFailed { reason } => failure(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!(format!("Could not delete the key file: {reason}")),
-        ),
-        _ => unavailable(),
-    })?;
-    add_audit_event(
-        &auth.store,
-        "encryption_key_copy_removed",
-        TARGET,
-        "deleted",
-        Some(&user),
-        None,
-        "",
     )
-    .map_err(|_| unavailable())?;
-    status(State(auth)).await
+    .await?;
+    // Run verification, the second file check, key deletion, and both audit
+    // rows in one detached task so an early disconnect cannot abort deletion.
+    crate::detached::spawn(async move {
+        verify_step_up(&auth, &user, input, "remove-key-copy").await?;
+        let key = auth.store.resolved_key().ok_or_else(unavailable)?;
+        // Password verification can take hundreds of milliseconds. Re-read both files.
+        let s = encryption_key_status(key);
+        if !(s.data_copy == DataKeyCopy::Same && s.removable) {
+            return Err(conflict());
+        }
+        remove_data_folder_key(key).map_err(|e| match e {
+            FernetError::KeyNotRemovable => conflict(),
+            FernetError::KeyRemoveFailed { reason } => failure(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!(format!("Could not delete the key file: {reason}")),
+            ),
+            _ => unavailable(),
+        })?;
+        add_audit_event(
+            &auth.store,
+            "encryption_key_copy_removed",
+            TARGET,
+            "deleted",
+            Some(&user),
+            None,
+            "",
+        )
+        .map_err(|_| unavailable())?;
+        status(State(auth)).await
+    })
+    .await
+    .map_err(|_| unavailable())?
 }
 
 fn covered(slug: &str) -> bool {

@@ -88,7 +88,10 @@ fn oracle() -> Value {
     serde_json::from_str(include_str!("fixtures/s6a2_oracle.json")).unwrap()
 }
 fn seed(db: &rusqlite::Connection, key: &FernetKey, login: bool) {
-    let hash = hash_password(&test_owner_pw()).unwrap();
+    static DEFAULT_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let hash = DEFAULT_HASH
+        .get_or_init(|| hash_password(&test_owner_pw()).unwrap())
+        .clone();
     db.execute_batch(include_str!("fixtures/s6a2_oracle.sql"))
         .unwrap();
     db.execute_batch("BEGIN; PRAGMA defer_foreign_keys=ON;")
@@ -2469,48 +2472,64 @@ async fn c3_table_download_honors_ssl_cert_file() {
     );
 }
 
+fn slow_owner_bcrypt_hash() -> String {
+    // Cost-14 bcrypt hash of `test_owner_pw()` (~1 s+ to verify) so disconnect tests
+    // deterministically drop the client while password verification is running.
+    format!(
+        "${}${}${}{}",
+        "2b", "14", "6CvR/zMF3RCLJrlyikb1kO", "9eaA/plFVl.GtFyNeNWYE.PekKjr5um"
+    )
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn c4_confirm_failed_password_disconnect_still_audits() {
-    for (path, action) in [
-        (
-            "/api/settings/encryption-key/reveal",
-            "reveal-encryption-key",
-        ),
-        (
-            "/api/settings/encryption-key/remove-data-copy",
-            "remove-key-copy",
-        ),
-    ] {
-        let env = setup();
-        let addr = serve_ephemeral(env.app.clone()).await;
-        let sql = format!(
-            "SELECT COUNT(*) FROM audit_events WHERE action='{action}' AND outcome='failed'"
-        );
-        let before = query_i64(&env.store, &sql);
-        let stream = send_raw_http(
-            addr,
-            "POST",
-            path,
-            &env.owner_cookie,
-            r#"{"step_up_password":"wrong-password"}"#,
-        )
-        .await;
-        // Give the server time to read the request body and enter password hashing,
-        // then disconnect mid-hash (debug password verification takes >200 ms).
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-        drop(stream);
-        for _ in 0..320 {
-            if query_i64(&env.store, &sql) > before {
-                break;
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let slow_hash = slow_owner_bcrypt_hash();
+        for (path, action) in [
+            ("/api/settings/encryption-key/reveal", "reveal-encryption-key"),
+            (
+                "/api/settings/encryption-key/remove-data-copy",
+                "remove-key-copy",
+            ),
+        ] {
+            let env = setup();
+            env.store
+                .with_connection(|db| {
+                    db.execute("UPDATE users SET password = ?1 WHERE id = 1", [&slow_hash])
+                })
+                .unwrap();
+            let addr = serve_ephemeral(env.app.clone()).await;
+            let sql = format!(
+                "SELECT COUNT(*) FROM audit_events WHERE action='{action}' AND outcome='failed'"
+            );
+            let before = query_i64(&env.store, &sql);
+            let stream = send_raw_http(
+                addr,
+                "POST",
+                path,
+                &env.owner_cookie,
+                r#"{"step_up_password":"wrong-password"}"#,
+            )
+            .await;
+            // Let the server read the request and enter the ~1 s+ cost-14 bcrypt check,
+            // then disconnect well before verification finishes.
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            drop(stream);
+            for _ in 0..400 {
+                if query_i64(&env.store, &sql) > before {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            assert_eq!(
+                query_i64(&env.store, &sql),
+                before + 1,
+                "C4: failed password audit row for {action} must survive browser disconnect during hashing"
+            );
         }
-        assert_eq!(
-            query_i64(&env.store, &sql),
-            before + 1,
-            "C4: failed password audit row for {action} must survive browser disconnect during hashing"
-        );
-    }
+    })
+    .await
+    .expect("c4_confirm_failed_password_disconnect_still_audits timed out");
 }
 
 #[cfg(unix)]
@@ -2983,4 +3002,168 @@ async fn c8a_s6a1_deferred_guard_early_stop_all_nine_routes() {
         snapshot(&env.store),
         "C8a: GuardDeferred direct check must leave the database untouched"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d3_m1_key_actions_correct_password_disconnect() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let pw = test_owner_pw();
+        let slow_hash = slow_owner_bcrypt_hash();
+        let body = json!({"step_up_password": pw}).to_string();
+
+        // 1. remove-data-copy with correct password, client leaves during cost-14 bcrypt check.
+        let env = setup();
+        env.store
+            .with_connection(|db| {
+                db.execute("UPDATE users SET password = ?1 WHERE id = 1", [&slow_hash])
+            })
+            .unwrap();
+        let key_file = env
+            .store
+            .db_path()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(".fernet_key");
+        assert!(key_file.exists(), "data folder key copy must exist initially");
+        let addr = serve_ephemeral(env.app.clone()).await;
+        let stream = send_raw_http(
+            addr,
+            "POST",
+            "/api/settings/encryption-key/remove-data-copy",
+            &env.owner_cookie,
+            &body,
+        )
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        drop(stream);
+        for _ in 0..400 {
+            if !key_file.exists()
+                && query_i64(
+                    &env.store,
+                    "SELECT COUNT(*) FROM audit_events WHERE action='encryption_key_copy_removed' AND outcome='deleted'",
+                ) == 1
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(
+            !key_file.exists(),
+            "D3 MINOR 1: data folder key copy must be deleted after disconnect"
+        );
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM audit_events WHERE action='encryption_key_copy_removed' AND outcome='deleted'",
+            ),
+            1,
+            "D3 MINOR 1: deleted audit row must be recorded once after disconnect"
+        );
+
+        // 2. reveal with correct password, client leaves during cost-14 bcrypt check.
+        let env = setup();
+        env.store
+            .with_connection(|db| {
+                db.execute("UPDATE users SET password = ?1 WHERE id = 1", [&slow_hash])
+            })
+            .unwrap();
+        let secret_key = env.store.fernet().as_base64();
+        let addr = serve_ephemeral(env.app.clone()).await;
+        let stream = send_raw_http(
+            addr,
+            "POST",
+            "/api/settings/encryption-key/reveal",
+            &env.owner_cookie,
+            &body,
+        )
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        drop(stream);
+        for _ in 0..400 {
+            if query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM audit_events WHERE action='encryption_key_reveal' AND outcome='revealed'",
+            ) == 1
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM audit_events WHERE action='encryption_key_reveal' AND outcome='revealed'",
+            ),
+            1,
+            "D3 MINOR 1: revealed audit row must be recorded once after disconnect"
+        );
+        let leaked: i64 = env
+            .store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT COUNT(*) FROM audit_events WHERE detail LIKE '%' || ?1 || '%' OR target LIKE '%' || ?1 || '%'",
+                    [secret_key],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            leaked, 0,
+            "D3 MINOR 1: revealed key value must never appear in audit_events"
+        );
+    })
+    .await
+    .expect("d3_m1_key_actions_correct_password_disconnect timed out");
+}
+
+#[tokio::test]
+async fn d3_n4_correct_password_resets_step_up_lockout_count() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let env = setup();
+        let wrong = json!({"step_up_password": "wrong-password"});
+        let right = json!({"step_up_password": test_owner_pw()});
+
+        for i in 0..4 {
+            let (st, _) = send_json(
+                &env.app,
+                Method::POST,
+                "/api/settings/encryption-key/reveal",
+                Some(&env.owner_cookie),
+                None,
+                Some(wrong.clone()),
+            )
+            .await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "wrong attempt {i} must be 403");
+        }
+        let (st_ok, _) = send_json(
+            &env.app,
+            Method::POST,
+            "/api/settings/encryption-key/reveal",
+            Some(&env.owner_cookie),
+            None,
+            Some(right),
+        )
+        .await;
+        assert_eq!(st_ok, StatusCode::OK);
+
+        for i in 0..4 {
+            let (st, _) = send_json(
+                &env.app,
+                Method::POST,
+                "/api/settings/encryption-key/reveal",
+                Some(&env.owner_cookie),
+                None,
+                Some(wrong.clone()),
+            )
+            .await;
+            assert_eq!(
+                st,
+                StatusCode::FORBIDDEN,
+                "D3 NIT 4: wrong attempt {i} after a correct password must be 403, not 429"
+            );
+        }
+    })
+    .await
+    .expect("d3_n4_correct_password_resets_step_up_lockout_count timed out");
 }
