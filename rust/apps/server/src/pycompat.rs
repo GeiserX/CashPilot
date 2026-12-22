@@ -1099,7 +1099,7 @@ impl<'a> Model<'a> {
         int_at(v, &["body", name], errs)
     }
 
-    /// `name: bool` (required).
+    /// `name: StrictBool` (required).
     pub fn strict_bool(&self, name: &str, errs: &mut Errors) -> Option<bool> {
         let v = self.required(name, errs)?;
         match v {
@@ -1116,6 +1116,7 @@ impl<'a> Model<'a> {
         }
     }
 
+    /// `name: bool` (required).
     pub fn bool(&self, name: &str, errs: &mut Errors) -> Option<bool> {
         let v = self.value(name, errs)?;
         match lax_bool_val(v) {
