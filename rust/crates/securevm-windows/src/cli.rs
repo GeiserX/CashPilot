@@ -19,6 +19,8 @@ pub const VM_EXIT_PROOF_FAILED: i32 = 3;
 /// `--vm-remove` ended without an error, but it did not confirm that
 /// everything this install made is gone. Its report says what is left.
 pub const VM_EXIT_PARTIAL: i32 = 4;
+/// `--vm-remove` ended, but it could not save its report.
+pub const VM_EXIT_NO_REPORT: i32 = 5;
 
 /// hyperv.go `ErrUnsupported`.
 pub const ERR_UNSUPPORTED: &str = "the Secure VM (Windows 11 Pro) needs Windows 11 with Hyper-V";
@@ -228,6 +230,11 @@ pub fn run_vm_guard_main(dir: &str, once: &str, on_windows: bool, stderr: &mut d
         let _ = writeln!(stderr, "vm-guard: {ERR_UNSUPPORTED}");
         return 2;
     }
+    // Setup and later guard runs accept what this run writes.
+    if let Err(e) = crate::artifacts::own_as_administrators() {
+        let _ = writeln!(stderr, "vm-guard: {e}");
+        return VM_EXIT_FAILED;
+    }
     let clean_dir = match guard_dir(dir) {
         Ok(d) => d,
         Err(e) => {
@@ -317,6 +324,42 @@ mod tests {
         fn pass(&mut self, ctx: &Ctx) -> GuardStatus {
             self.boot(ctx)
         }
+    }
+
+    /// A guard that an administrator starts by hand leaves files that the roles
+    /// accept. It runs in its own process, because the owner is set for all of it.
+    #[cfg(windows)]
+    #[test]
+    fn a_guard_started_by_hand_writes_files_the_roles_accept() {
+        const DIR: &str = "CPD_TEST_GUARD_BY_HAND";
+        let Some(dir) = std::env::var_os(DIR) else {
+            let dir = tempfile::tempdir().unwrap();
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "cli::tests::a_guard_started_by_hand_writes_files_the_roles_accept",
+                ])
+                .env(DIR, dir.path())
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && text.contains("1 passed"), "{text}");
+            return;
+        };
+        let accepted = |name: &str| {
+            let path = Path::new(&dir).join(name);
+            std::fs::write(&path, "").unwrap();
+            crate::artifacts::open_file(&path, false).is_ok()
+        };
+        // The test process that started this one can have changed it already.
+        crate::artifacts::win::own_as_user().unwrap();
+        assert!(!accepted("before"));
+        // It stops at the folder, before it touches the PC.
+        assert_eq!(
+            run_vm_guard_main("no folder", "pass", true, &mut Vec::new()),
+            2
+        );
+        assert!(accepted("after"));
     }
 
     #[test]

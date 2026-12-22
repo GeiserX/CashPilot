@@ -147,6 +147,39 @@ pub fn own_as_administrators() -> io::Result<()> {
         ))
     }
 }
+/// The setting that [`own_as_administrators`] changes, for a test that needs it
+/// as Windows has it for an administrator's own programs.
+#[cfg(test)]
+pub fn own_as_user() -> io::Result<()> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    // Aligned for TOKEN_USER, and its SID is in the same buffer.
+    let mut user = [0usize; 128];
+    let (mut len, mut token) = (0, null_mut());
+    unsafe {
+        checked(OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_DEFAULT | TOKEN_QUERY,
+            &mut token,
+        ))?;
+        let token = OwnedHandle::from_raw_handle(token);
+        checked(GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            user.as_mut_ptr().cast(),
+            size_of_val(&user) as u32,
+            &mut len,
+        ))?;
+        let owner = TOKEN_OWNER {
+            Owner: (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid,
+        };
+        checked(SetTokenInformation(
+            token.as_raw_handle(),
+            TokenOwner,
+            (&raw const owner).cast(),
+            size_of_val(&owner) as u32,
+        ))
+    }
+}
 /// SYSTEM or Administrators own the object. With `setup`, they are also the only
 /// ones with access, and a folder takes no entries from its parent. A file there
 /// inherits its entries from that folder.
