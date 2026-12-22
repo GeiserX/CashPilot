@@ -19,9 +19,9 @@ use crate::helper::classify_linux_systemctl_is_active;
 use crate::helper::classify_macos_launchctl_print;
 #[cfg(target_os = "macos")]
 use crate::helper::{
-    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, launchctl_print_helper,
-    loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder, loaded_launch_agent,
-    try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
+    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, classify_loaded_launch_agent,
+    launchctl_print_helper, loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder,
+    loaded_launch_agent, try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
 };
 use crate::helper::{
     HELPER_DESCRIPTION, HELPER_RECORD_FILE, RegistrationBinding, RegistrationLock, helper_args,
@@ -6749,25 +6749,26 @@ impl HelperRegistrar for OsHelperRegistrar {
             }
             if state.prior_job_loaded {
                 bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
-                if let Some(expected_exe) = state.prior_exe.as_deref() {
-                    let loaded = loaded_launch_agent(expected_exe, LAUNCHCTL_TIMEOUT)?;
-                    if loaded != LoadedLaunchAgent::Ours {
-                        return Err(format!(
-                            "LaunchAgent rollback did not restore expected executable {expected_exe} (state: {loaded:?})"
-                        ));
-                    }
-                }
-                let observed =
-                    classify_macos_launchctl_print(launchctl_print_helper(LAUNCHCTL_TIMEOUT))?
-                        .ok_or_else(|| {
+                wait_for_restored_job(
+                    "LaunchAgent",
+                    state.prior_service_active,
+                    LAUNCHCTL_TIMEOUT,
+                    |left| {
+                        // One answer names both the program and the state.
+                        let print = launchctl_print_helper(left);
+                        if let Some(expected_exe) = state.prior_exe.as_deref() {
+                            let loaded = classify_loaded_launch_agent(print.clone(), expected_exe)?;
+                            if loaded != LoadedLaunchAgent::Ours {
+                                return Err(format!(
+                                    "LaunchAgent rollback did not restore expected executable {expected_exe} (state: {loaded:?})"
+                                ));
+                            }
+                        }
+                        classify_macos_launchctl_print(print)?.ok_or_else(|| {
                             "LaunchAgent rollback did not leave the prior job loaded".to_owned()
-                        })?;
-                if observed != state.prior_service_active {
-                    return Err(format!(
-                        "LaunchAgent rollback restored running={observed}, expected running={}",
-                        state.prior_service_active
-                    ));
-                }
+                        })
+                    },
+                )?;
             }
             Ok(true)
         }
@@ -6842,13 +6843,9 @@ impl HelperRegistrar for OsHelperRegistrar {
                         String::from_utf8_lossy(&run_out.stderr).trim()
                     ));
                 }
-                let running = query_windows_task_running()?;
-                if running != state.prior_service_active {
-                    return Err(format!(
-                        "Windows task rollback restored running={running}, expected running={}",
-                        state.prior_service_active
-                    ));
-                }
+                wait_for_restored_job("Windows task", true, SUPERVISOR_COMMAND_TIMEOUT, |_| {
+                    query_windows_task_running()
+                })?;
             }
             Ok(true)
         }
@@ -7109,6 +7106,36 @@ impl HelperRegistrar for OsHelperRegistrar {
                 },
             )
         }
+    }
+}
+
+/// After a rollback handed the old job back to the OS supervisor: wait until it reports
+/// it running, when it ran before. The supervisor registers a job before it starts it, so
+/// the first answers may still be about a job that is on its way. A job that was idle only
+/// has to be there: its definition decides whether the supervisor starts it. `probe` gets
+/// the time it may take, checks that the job is the right one, and says whether it runs;
+/// its error ends the wait.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn wait_for_restored_job(
+    what: &str,
+    ran_before: bool,
+    timeout: Duration,
+    mut probe: impl FnMut(Duration) -> Result<bool, String>,
+) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if probe(left.max(Duration::from_secs(1)))? || !ran_before {
+            return Ok(());
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(format!(
+                "{what} rollback restored the old job, but it did not start running within {} s",
+                timeout.as_secs()
+            ));
+        }
+        std::thread::sleep(DEFAULT_POLL_INTERVAL.min(left));
     }
 }
 
@@ -8021,6 +8048,45 @@ mod d12_invalidation_tests {
                 .join("backups")
                 .join(BACKUP_VERIFICATION_MARKER)
                 .exists()
+        );
+    }
+}
+
+#[cfg(test)]
+mod restored_job_tests {
+    use super::*;
+
+    fn wait(ran_before: bool, answers: &[Result<bool, &str>]) -> (Result<(), String>, usize) {
+        let mut asked = 0;
+        let result = wait_for_restored_job("job", ran_before, Duration::from_secs(1), |_| {
+            let answer = answers[asked.min(answers.len() - 1)];
+            asked += 1;
+            answer.map_err(str::to_owned)
+        });
+        (result, asked)
+    }
+
+    #[test]
+    fn a_job_that_takes_a_moment_to_start_is_a_good_rollback() {
+        assert_eq!(wait(true, &[Ok(false), Ok(false), Ok(true)]), (Ok(()), 3));
+        assert_eq!(wait(true, &[Ok(true)]), (Ok(()), 1));
+    }
+
+    #[test]
+    fn a_job_that_was_idle_only_has_to_be_there() {
+        assert_eq!(wait(false, &[Ok(false)]), (Ok(()), 1));
+        assert_eq!(wait(false, &[Ok(true)]), (Ok(()), 1));
+    }
+
+    #[test]
+    fn a_job_that_never_starts_or_is_another_one_is_a_failed_rollback() {
+        let (result, asked) = wait(true, &[Ok(false)]);
+        assert!(result.unwrap_err().contains("did not start running"));
+        assert!(asked > 1);
+        let (result, asked) = wait(true, &[Ok(false), Err("another program")]);
+        assert_eq!(
+            (result.unwrap_err().as_str(), asked),
+            ("another program", 2)
         );
     }
 }
