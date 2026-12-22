@@ -58,10 +58,13 @@ fn any_form(c: char) -> String {
         format!(r"\\*{}", regex::escape(&c.to_string())),
     ];
     match c {
-        ' ' => forms.push(r"\+".into()),
+        // A form writes it as a plus, which can be encoded again.
+        ' ' => forms.push(any_form('+')),
         '\n' => forms.push(r"\\+n".into()),
         '\r' => forms.push(r"\\+r".into()),
         '\t' => forms.push(r"\\+t".into()),
+        '\u{8}' => forms.push(r"\\+b".into()),
+        '\u{c}' => forms.push(r"\\+f".into()),
         _ => {}
     }
     format!("(?:{})", forms.join("|"))
@@ -109,6 +112,9 @@ mod tests {
             Box::new(|s| s.replace(' ', "+")),
             Box::new(|s| s.replace(' ', "%20")),
             Box::new(move |s| percent(&percent(s))),
+            Box::new(move |s| percent(&s.replace(' ', "+"))),
+            Box::new(move |s| lower_hex(&percent(&percent(&s.replace(' ', "+"))))),
+            Box::new(|s| s.replace(' ', "+").replace('+', r"\u002B")),
             Box::new(|s| serde_json::to_string(s).unwrap()),
             Box::new(|s| format!("{s:?}")),
             Box::new(|s| s.escape_unicode().to_string()),
@@ -131,6 +137,20 @@ mod tests {
                     assert!(out.ends_with(" refused"), "form {i}: {out}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn control_characters_that_json_shortens_are_found() {
+        let d = Definition {
+            password: "blue\u{8}sky\u{c}tea\n\r\t".into(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&d.password).unwrap();
+        assert!(json.contains(r"\b") && json.contains(r"\f"), "{json}");
+        for text in [json.clone(), serde_json::to_string(&json).unwrap()] {
+            let out = scrub(&d, &text);
+            assert!(!WORDS.iter().any(|w| out.contains(w)), "{out}");
         }
     }
 

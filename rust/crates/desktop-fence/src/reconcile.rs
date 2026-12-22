@@ -329,16 +329,13 @@ impl<D: Docker> Reconciler<D> {
             .map_err(|e| format!("could not list the fence-gated earners: {e}"))?;
         let mut failed = vec![];
         for c in items.iter().filter(|c| self.must_stop(c, applied)) {
-            let slug = c.labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
+            let service = c.labels.get(LABEL_SERVICE);
+            let slug = service.cloned().unwrap_or_default();
             let stop = async {
-                let (_held, _guard) = self
-                    .gated
-                    .slugs
-                    .try_lock(&slug)
-                    .map_err(|e| e.to_string())?;
+                let (_held, _guard) = self.gated.slugs.try_lock(slug).map_err(|e| e.to_string())?;
                 if self.list().await?.iter().any(|x| {
                     x.id == c.id
-                        && x.labels.get(LABEL_SERVICE) == Some(&slug)
+                        && x.labels.get(LABEL_SERVICE) == service
                         && self.must_stop(x, applied)
                 }) {
                     self.io.stop(&c.id).await?;

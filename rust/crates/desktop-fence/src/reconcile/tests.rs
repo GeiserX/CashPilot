@@ -346,6 +346,24 @@ async fn a_paused_gated_earner_is_stopped_before_the_filter_goes() {
     );
 }
 
+/// A container that only its label marks as gated, and that names no service, is stopped like
+/// any other. Otherwise it would keep the filter from ever going.
+#[tokio::test]
+async fn a_gated_container_without_a_service_is_stopped() {
+    let (f, io) = fixture("running");
+    {
+        let mut all = io.docker.containers.lock().unwrap();
+        all[0].labels.remove(LABEL_SERVICE);
+        all[0]
+            .labels
+            .insert(LABEL_FENCE_GATED.into(), "true".into());
+    }
+    io.off.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(*io.trace.lock().unwrap(), ["node", "lookup", "reduce"]);
+    assert_eq!(f.snapshot().state, "reduced");
+}
+
 /// The filter stays while a gated earner may still run: a stop that did nothing, a container
 /// that came back after the stop, and a deploy that is making one.
 #[tokio::test]

@@ -387,7 +387,7 @@ impl ProxyBindings {
         self.app.ready()?;
         let (d, _) = self.read(|db| db.load(id))?;
         let p = self.docker()?;
-        let result = bounded(120, async {
+        let result = bounded(probe::WHOLE_TEST.as_secs(), async {
             let own = self.own_ip(p).await;
             let exit = p
                 .test_proxy(&d, &own)

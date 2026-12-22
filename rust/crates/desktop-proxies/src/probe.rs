@@ -25,7 +25,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 pub trait ProbeHost: Send + Sync {
     fn engine(&self) -> &DockerEngine;
@@ -51,9 +51,12 @@ const TAG: usize = 10;
 const LABEL_TEST: &str = "cashpilot.proxy-test-id";
 const SERVICE: &str = "proxy-test";
 
-/// How long a test may take from creating its tunnel, and removing it after that.
-const TEST_LIFE: Duration = Duration::from_secs(120);
-const CLEANUP: Duration = Duration::from_secs(60);
+/// How long a test may take from its start, and removing its tunnel after that.
+pub(crate) const TEST_LIFE: Duration = Duration::from_secs(120);
+pub(crate) const CLEANUP: Duration = Duration::from_secs(60);
+/// How long a caller waits for a test: its own IP lookup (6 s), the test and the removal,
+/// with some room, so that a removal that failed is always reported.
+pub(crate) const WHOLE_TEST: Duration = Duration::from_secs(190);
 /// How long a sweep watches a test tunnel before it takes it for a leftover. Longer than
 /// any test, of any process, can last (`TEST_LIFE` and `CLEANUP`).
 const LEFTOVER: Duration = Duration::from_secs(300);
@@ -539,6 +542,7 @@ pub async fn run(
 }
 
 async fn test(host: &dyn ProbeHost, d: &Definition, own: &str) -> Result<ProxyTestResult, String> {
+    let deadline = Instant::now() + TEST_LIFE;
     let session = Arc::new(
         host.engine()
             .open_engine_session()
@@ -558,7 +562,11 @@ async fn test(host: &dyn ProbeHost, d: &Definition, own: &str) -> Result<ProxyTe
     getrandom::fill(&mut test).map_err(|e| e.to_string())?;
     let test = hex::encode(test);
     let body = create(&image, &test, &network)?;
-    let _ = api::pull_image(&session, &image).await;
+    let _ = timeout_at(deadline, api::pull_image(&session, &image)).await;
+    let late = || "context deadline exceeded".to_owned();
+    if Instant::now() >= deadline {
+        return Err(late());
+    }
     // From here the drop removes it: a create that is cut off can still make it.
     let mut tmp = Temporary {
         session,
@@ -566,12 +574,12 @@ async fn test(host: &dyn ProbeHost, d: &Definition, own: &str) -> Result<ProxyTe
         id: String::new(),
         exists: true,
     };
-    let result = timeout(TEST_LIFE, async {
+    let result = timeout_at(deadline, async {
         create_tunnel(&mut tmp, &body).await?;
         run_sidecar(host, &tmp, archive, d).await
     })
     .await
-    .unwrap_or_else(|_| Err("context deadline exceeded".into()));
+    .unwrap_or_else(|_| Err(late()));
     if tmp.exists {
         let removed = tmp.removal().await;
         tmp.exists = false;
@@ -641,7 +649,8 @@ mod engine_test {
         },
     };
 
-    struct Host(DockerEngine, AtomicUsize);
+    /// The last field is how long the look at the network takes.
+    struct Host(DockerEngine, AtomicUsize, Duration);
     impl ProbeHost for Host {
         fn engine(&self) -> &DockerEngine {
             &self.0
@@ -651,7 +660,14 @@ mod engine_test {
             _: &'a EngineSession,
         ) -> BoxFuture<'a, Result<String, String>> {
             self.1.fetch_add(1, Ordering::SeqCst);
-            Box::pin(async { Ok(FENCE_NETWORK.into()) })
+            Box::pin(async {
+                if !self.2.is_zero() {
+                    tokio::time::pause();
+                    tokio::time::advance(self.2).await;
+                    tokio::time::resume();
+                }
+                Ok(FENCE_NETWORK.into())
+            })
         }
     }
 
@@ -670,7 +686,7 @@ mod engine_test {
             given: String::new(),
         };
         let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
-        Host(engine, AtomicUsize::new(0))
+        Host(engine, AtomicUsize::new(0), Duration::ZERO)
     }
 
     fn proxy() -> Definition {
@@ -853,6 +869,21 @@ mod engine_test {
         assert!(err.contains("Nothing was started"), "{err}");
     }
 
+    /// The caller waits for a test and its clean-up, counted from the start. A tunnel made
+    /// after a slow start could outlast that.
+    #[tokio::test]
+    async fn a_test_without_time_left_makes_no_tunnel() {
+        let (mut host, asked) = engine(json!("PROBE-ENGINE"), |_, _| {
+            json_reply(json!({"Id":"abcd","State":{"Status":"exited"}}))
+        });
+        host.2 = TEST_LIFE;
+        let err = run(&host, &proxy(), "").await.unwrap_err();
+        let asked = asked.lock().unwrap();
+        let made = |l: &String| l.contains("/containers/create?");
+        assert!(!asked.iter().any(made), "{asked:?}");
+        assert_eq!(err, "context deadline exceeded");
+    }
+
     #[tokio::test]
     async fn a_tunnel_that_stays_is_reported() {
         for exit in ["203.0.113.7", ""] {
@@ -1013,6 +1044,7 @@ mod engine_test {
         let gone = |id| format!("DELETE /containers/{id}?force=1&v=1");
         assert_eq!(changes(&asked), ["a1", "a2", "a3"].map(gone));
         assert!(LEFTOVER > TEST_LIFE + CLEANUP);
+        assert!(WHOLE_TEST > Duration::from_secs(6) + TEST_LIFE + CLEANUP);
     }
 
     /// The end of the tunnel's log is cut to length after the login is out of it.

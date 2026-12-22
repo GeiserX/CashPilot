@@ -3,6 +3,7 @@
 use crate::{
     bindings::*,
     ledger::{Definition, Traffic},
+    probe::{CLEANUP, TEST_LIFE},
     tunnel_image,
 };
 use cashpilot_catalog::Catalog;
@@ -29,6 +30,8 @@ struct Provider {
     fail: AtomicBool,
     /// What a failure says instead of its usual text.
     says: Mutex<String>,
+    /// How long a test of a proxy takes.
+    test_takes: Mutex<Duration>,
     /// The engine never answers a deploy.
     hang: AtomicBool,
     /// A failed deploy was refused before anything was created.
@@ -73,7 +76,11 @@ impl ProxyProvider for Provider {
     fn test_proxy<'a>(&'a self, d: &'a Definition, own: &'a str) -> Operation<'a, ProxyTestResult> {
         assert_eq!(own, "203.0.113.9");
         self.note("test");
-        answer(self.exit(d))
+        let (takes, exit) = (*self.test_takes.lock().unwrap(), self.exit(d));
+        Box::pin(async move {
+            tokio::time::sleep(takes).await;
+            exit
+        })
     }
     fn deploy<'a>(&'a self, req: Deploy<'a>) -> Operation<'a, ProxyTestResult> {
         req.start.copy.held.verify("sample").unwrap();
@@ -374,6 +381,17 @@ async fn s37_go_test_redacts_and_preserves_last_good_exit() {
         v["proxies"][0]["lastTest"],
         json!({"ok":false,"at":"2024-01-01T00:00:00Z","error":"refused *** ***"})
     );
+}
+
+/// A test that uses all its time still says when its tunnel could not be removed.
+#[tokio::test(start_paused = true)]
+async fn s37_a_test_that_runs_out_of_time_reports_its_clean_up() {
+    let h = fixture();
+    h.b.save_proxy(0, &values()).await.unwrap();
+    h.p.fail.store(true, SeqCst);
+    *h.p.says.lock().unwrap() = "the tunnel stays".into();
+    *h.p.test_takes.lock().unwrap() = TEST_LIFE + CLEANUP;
+    assert_eq!(h.b.test_proxy(1).await.unwrap_err(), "the tunnel stays");
 }
 
 #[tokio::test]
