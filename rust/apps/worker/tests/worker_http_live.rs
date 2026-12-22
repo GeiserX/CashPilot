@@ -3068,21 +3068,11 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
 
 #[tokio::test]
 async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_boundary() {
-    // Wait until subsec_millis < 750 so `(floor(now) - 2) + 0.950s` is strictly < 2.0s old
-    // (actual age 1.05s..1.80s) while dropping fractional seconds yields >= 2.0s.
-    loop {
-        let ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .subsec_millis();
-        if ms < 750 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    let now = chrono::Utc::now();
+    // Fixed clock at 1_700_000_002.100s with CreatedAt at 1_700_000_000.950s:
+    // actual age is 1.150s (< 2.0s), while dropping fractional seconds yields 2.100s (>= 2.0s).
+    let fixed_now_ns: i128 = 1_700_000_002_100_000_000;
     let young_dt =
-        chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 2, 950_000_000).unwrap();
+        chrono::DateTime::<chrono::Utc>::from_timestamp(1_700_000_000, 950_000_000).unwrap();
     let young_ts = young_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
 
     let mut fake = FakeDockerState::default();
@@ -3103,7 +3093,10 @@ async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_bo
         "mysterium-data".into(),
         json!({"Name": "mysterium-data", "CreatedAt": young_ts}),
     );
-    let h = harness(fake, |_| {}).await;
+    let h = harness(fake, move |ws| {
+        ws.clock_override_ns = Some(fixed_now_ns);
+    })
+    .await;
 
     // 1. Volume review must treat the < 2.0s fractional CreatedAt as unreadable ("?").
     let (st, body) = send(
@@ -3166,7 +3159,7 @@ async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_bo
 
     // 3. A volume > 2.0s old with fractional seconds binds to its exact CreatedAt string.
     let old_dt =
-        chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 3, 500_000_000).unwrap();
+        chrono::DateTime::<chrono::Utc>::from_timestamp(1_700_000_002 - 3, 500_000_000).unwrap();
     let old_ts = old_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
     h.fake.lock().unwrap().volumes.insert(
         "mysterium-data".into(),

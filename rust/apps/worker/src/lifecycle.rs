@@ -18,7 +18,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
@@ -412,10 +411,7 @@ async fn volume_created(state: &WorkerState, name: &str) -> Option<String> {
         .filter(|s| !s.is_empty())?
         .to_owned();
     if let Some(Ok(made_ns)) = rfc3339_epoch_nanos(&value) {
-        let now_ns = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as i128;
+        let now_ns = state.now_epoch_nanos();
         if now_ns - made_ns < 2_000_000_000 {
             return None;
         }

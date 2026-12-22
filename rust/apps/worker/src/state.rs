@@ -160,6 +160,8 @@ pub struct WorkerState {
     cleanup_tasks: Mutex<HashMap<u64, CleanupTaskEntry>>,
     /// Upper bound for waiting on tracked cleanup tasks during shutdown.
     pub cleanup_drain_timeout: Duration,
+    /// Optional fixed Unix epoch nanoseconds for deterministic time-boundary tests.
+    pub clock_override_ns: Option<i128>,
 }
 
 struct CleanupTaskEntry {
@@ -272,7 +274,17 @@ impl WorkerState {
             next_cleanup_id: AtomicU64::new(1),
             cleanup_tasks: Mutex::new(HashMap::new()),
             cleanup_drain_timeout: Duration::from_secs(120),
+            clock_override_ns: None,
         }
+    }
+
+    pub fn now_epoch_nanos(&self) -> i128 {
+        self.clock_override_ns.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as i128
+        })
     }
 
     pub fn shutdown_rx(&self) -> tokio::sync::watch::Receiver<bool> {
