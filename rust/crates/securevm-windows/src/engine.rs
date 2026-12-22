@@ -22,7 +22,7 @@ use crate::passwords::{KEYRING_SERVICE, SecureVmPasswords, keyring_user};
 use crate::proof::{PROOF_FILE, checked, read_proof_doc};
 use crate::types::{
     DEFAULT_GUEST_MEMORY, FENCE_HELD, FENCE_UNPROVEN, GIB, LOCK_FILE, MAX_PLAN_BYTES, NET_ABSENT,
-    PLAN_FILE, STATUS_FILE, is_win_path, load_plan, read_capped, read_status,
+    PLAN_FILE, PREFS_FILE, STATUS_FILE, is_win_path, load_plan, read_capped, read_status,
 };
 use cashpilot_desktop_app::i18n;
 use cashpilot_desktop_app::securevm::{
@@ -128,6 +128,21 @@ impl Roles {
         })
     }
 
+    /// A file of `id` in the folder of this Windows account's keychain lock. The
+    /// passwords are the account's, so what guards them does not depend on the
+    /// temporary folder, which each session can have its own of.
+    fn account_file(&self, id: &InstanceId, ext: &str) -> Result<PathBuf, String> {
+        let lock = self.keychain.account_lock_path()?;
+        let dir = match lock.as_deref().and_then(Path::parent) {
+            Some(dir) => {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                dir
+            }
+            None => &self.temp_dir,
+        };
+        Ok(dir.join(format!("{}.{ext}", id.suffixed("cashpilot-vm", "-"))))
+    }
+
     /// Starts an action on `id` that no other process of this Windows account
     /// can start until the returned file is closed everywhere. An admin step has
     /// it open too, so it stays closed to others when the app ends first. Whoever
@@ -135,7 +150,7 @@ impl Roles {
     /// left. The second value says which of them stay.
     fn hold(&self, id: &InstanceId) -> Result<(File, String), String> {
         let base = id.suffixed("cashpilot-vm", "-");
-        let path = self.temp_dir.join(format!("{base}.lock"));
+        let path = self.account_file(id, "lock")?;
         let hold = open_alone(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let hold = hold.ok_or(
             "an earlier CashPilotClub action on this Secure VM may still be running; \
@@ -278,11 +293,16 @@ impl WinVmEngine {
     }
 
     /// Also deletes what an app that ended during an action left in `temp_dir`,
-    /// unless its admin step still runs. The next action then does it.
+    /// and the passwords of a VM that is gone, unless the admin step still runs.
+    /// The next action then does it.
     pub fn with_roles(mut self, roles: Roles) -> Self {
-        let left = roles
-            .hold(&self.instance_id)
-            .map_or_else(|e| e, |(_, left)| left);
+        let left = match roles.hold(&self.instance_id) {
+            Err(e) => e,
+            Ok((_hold, left)) => match self.finish_removal(&roles) {
+                Err(e) => format!("{e}\n{left}").trim_end().to_owned(),
+                Ok(()) => left,
+            },
+        };
         lock(&self.state).last_err = left;
         self.roles = Some(roles);
         self
@@ -336,25 +356,51 @@ impl WinVmEngine {
         i18n::t(&self.locale, key, args)
     }
 
-    /// engine.go `passwords`: the kept guest passwords, or new ones, kept.
+    /// engine.go `passwords`: the kept guest passwords, or new ones, kept. Those
+    /// of a VM that is gone are replaced.
     fn passwords(&self, roles: &Roles) -> Result<(String, String), String> {
         let store = SecureVmPasswords::new(&*roles.keychain, &self.instance_id);
-        let (admin, earner) = store.get()?;
-        if !admin.is_empty() && !earner.is_empty() {
-            return Ok((admin, earner));
+        let removing = roles.account_file(&self.instance_id, "removing")?;
+        let stale = exists(&removing)? && self.plan_is_gone();
+        let (mut admin, mut earner) = store.get()?;
+        if stale || admin.is_empty() || earner.is_empty() {
+            (admin, earner) = (new_password()?, new_password()?);
+            store.set(&admin, &earner)?;
         }
-        let (admin, earner) = (new_password()?, new_password()?);
-        store.set(&admin, &earner)?;
+        // From here on they are the passwords of the VM that this setup makes.
+        delete_file(&removing)?;
         Ok((admin, earner))
     }
 
+    /// Deletes the passwords of a VM that an earlier removal took away without
+    /// deleting them: nobody waited for its end, or the keychain refused. That
+    /// removal left its note, and its role deletes the plan only after the VM.
+    fn finish_removal(&self, roles: &Roles) -> Result<(), String> {
+        let removing = roles.account_file(&self.instance_id, "removing")?;
+        if exists(&removing)? && self.plan_is_gone() {
+            self.forget_passwords(roles)?;
+        }
+        Ok(())
+    }
+
+    fn forget_passwords(&self, roles: &Roles) -> Result<(), String> {
+        let store = SecureVmPasswords::new(&*roles.keychain, &self.instance_id);
+        store.delete().map_err(|e| {
+            let entry = keyring_user(&self.instance_id);
+            format!("delete the VM's passwords by hand, \"{KEYRING_SERVICE}\" / \"{entry}\" in the keychain: {e}")
+        })?;
+        delete_file(&roles.account_file(&self.instance_id, "removing")?)
+    }
+
     /// engine.go `runSetup`: setup.ps1 behind one admin prompt. `media` is
-    /// `None` for a repair. Success is the green proof that this run's role
+    /// `None` for a repair, and only `approve` approves the network this PC is on
+    /// now. Success is the green proof that this run's role
     /// answered with, whatever `proof.json` holds by now.
     fn run_setup(
         &self,
         ctx: &Ctx,
         media: Option<&Media>,
+        approve: bool,
         progress: &ProgressFn<'_>,
     ) -> Result<Proof, Stop> {
         let roles = self.roles.as_ref().ok_or(ERR_UNSUPPORTED.to_owned())?;
@@ -366,7 +412,7 @@ impl WinVmEngine {
             user_sid: roles.launcher.user_sid()?,
             // The install screen says the network this PC is on now becomes the
             // one the VM earns on; a metered one is never approved.
-            approve_network: true,
+            approve_network: approve,
             ..SetupParams::default()
         };
         if let Some(m) = media {
@@ -534,7 +580,24 @@ impl WinVmEngine {
             Ok(id) => id,
             Err(e) => return (none(), Err(e.into())),
         };
+        // Noted before anything can go, so that whoever comes next can finish this.
+        if planned {
+            let note = roles.account_file(&self.instance_id, "removing");
+            let noted = note.and_then(|p| {
+                let made = File::create(&p).and_then(|f| f.sync_all());
+                made.map_err(|e| format!("{}: {e}", p.display()))
+            });
+            if let Err(e) = noted {
+                return (none(), Err(e.into()));
+            }
+        }
         let ended = self.elevate(ctx, roles, &remove_bootstrap(), &action, None, progress);
+        if self.exists(PLAN_FILE) && !matches!(ended, Err(Stop::Running(_))) {
+            // The VM may still be there. A note that stays says nothing before the
+            // plan goes, and the next setup deletes it.
+            let note = roles.account_file(&self.instance_id, "removing");
+            let _ = note.and_then(|p| delete_file(&p));
+        }
         match ended {
             // Exit code 0 is the role's word that everything is gone. The plan
             // it had must be gone too, and not just unreadable.
@@ -555,12 +618,7 @@ impl WinVmEngine {
             self.text("go.winvm.engine.removedAll", &[]),
         );
         push(&mut res.kept, self.text("go.winvm.engine.keptByHand", &[]));
-        let store = SecureVmPasswords::new(&*roles.keychain, &self.instance_id);
-        let deleted = store.delete().map_err(|e| {
-            let entry = keyring_user(&self.instance_id);
-            format!("delete the VM's passwords by hand, \"{KEYRING_SERVICE}\" / \"{entry}\" in the keychain: {e}")
-        });
-        (res, deleted.map_err(Stop::from))
+        (res, self.forget_passwords(roles).map_err(Stop::from))
     }
 
     /// What the role reported for `action`, and how the removal ended. Something
@@ -694,7 +752,9 @@ impl SecureVmEngine for WinVmEngine {
             return st;
         }
 
-        st.installed = proof.is_some() && !required;
+        // Install writes the preferences before the proof. Without them it has to
+        // run again, because Verify approves no network.
+        st.installed = proof.is_some() && !required && self.exists(PREFS_FILE);
         st.leftovers = !st.installed;
         if st.installed {
             st.proof = proof;
@@ -714,7 +774,8 @@ impl SecureVmEngine for WinVmEngine {
                 // timestamp, or one from the future, proves nothing either.
                 let stale = s.written_at.0.is_none_or(|written| {
                     let age = self.clock.now().signed_duration_since(written);
-                    age.abs().to_std().map_or(true, |a| a > STATUS_STALE)
+                    // A negative age has no `std` duration.
+                    age.to_std().map_or(true, |a| a > STATUS_STALE)
                 });
                 st.proved_at = s.proved_at;
                 st.blocked = s.blocked;
@@ -792,7 +853,7 @@ impl SecureVmEngine for WinVmEngine {
                 self.update_step(step, frac);
                 progress(step, frac);
             };
-            self.run_setup(ctx, media.as_ref().filter(|_| editable), &tee)
+            self.run_setup(ctx, media.as_ref().filter(|_| editable), true, &tee)
         };
         if res.is_ok()
             && let Ok(mut s) = self.state.lock()
@@ -803,17 +864,21 @@ impl SecureVmEngine for WinVmEngine {
     }
 
     /// engine.go:335 `Verify`: runs setup again on the VM there is, which keeps
-    /// every object and proves the fence afresh.
+    /// every object and proves the fence afresh. It never approves a network, so
+    /// it does not finish an install that stopped before that.
     fn verify(&self, ctx: &Ctx, progress: &ProgressFn<'_>) -> Result<Proof, String> {
         self.begin("verify")?;
         let tee = |step: &str, frac: f64| {
             self.update_step(step, frac);
             progress(step, frac);
         };
-        let res = if self.exists(PLAN_FILE) {
-            self.run_setup(ctx, None, &tee)
-        } else {
+        let res = if !self.exists(PLAN_FILE) {
             Err(self.text("securevm.network.absent", &[]).into())
+        } else if !self.exists(PREFS_FILE) {
+            let e = "Install did not finish, so no network is approved for this VM yet; run Install again";
+            Err(e.to_owned().into())
+        } else {
+            self.run_setup(ctx, None, false, &tee)
         };
         self.finish(res, SETUP_LOG_FILE)
     }
@@ -827,7 +892,19 @@ impl SecureVmEngine for WinVmEngine {
             self.update_step(step, frac);
             progress(step, frac);
         };
+        let earlier = self
+            .roles
+            .as_ref()
+            .map_or(Ok(()), |r| self.finish_removal(r));
         let (mut res, end) = self.run_remove(ctx, &tee);
+        let end = match (end, earlier) {
+            (Ok(()), earlier) => earlier.map_err(Stop::from),
+            (Err(Stop::Ended(e)), Err(earlier)) => {
+                let e = self.role_error(e, REMOVE_LOG_FILE);
+                Err(format!("{e}\n{earlier}").into())
+            }
+            (end, _) => end,
+        };
         let end = self.finish(end, REMOVE_LOG_FILE);
         // The page shows a result instead of the error next to it, so the result
         // names what failed too.
@@ -871,6 +948,19 @@ impl SecureVmEngine for WinVmEngine {
     /// engine.go:565 `Stop`: refused on Windows because the SYSTEM guard manages power state.
     fn stop(&self, _ctx: &Ctx) -> Result<(), String> {
         Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]))
+    }
+}
+
+/// An unreadable folder is an error, not a file that is absent.
+fn exists(path: &Path) -> Result<bool, String> {
+    path.try_exists()
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn delete_file(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
+        _ => Ok(()),
     }
 }
 
@@ -1140,9 +1230,19 @@ mod tests {
             remove_wait: REMOVE_WAIT,
         };
         change(&mut roles);
-        let engine = WinVmEngine::new(
+        let engine = engine_on(dir.path(), roles);
+        Lab {
+            dir,
+            tmp,
+            prompt,
+            engine: Arc::new(engine),
+        }
+    }
+
+    fn engine_on(dir: &Path, roles: Roles) -> WinVmEngine {
+        WinVmEngine::new(
             InstanceId::DEFAULT,
-            Some(dir.path().to_path_buf()),
+            Some(dir.to_path_buf()),
             Box::new(|_, _| {
                 Ok(vec![WimImage {
                     index: 6,
@@ -1157,13 +1257,7 @@ mod tests {
             Box::new(|_, _| Ok(())),
         )
         .with_clock(Box::new(FakeClock::at(now())))
-        .with_roles(roles);
-        Lab {
-            dir,
-            tmp,
-            prompt,
-            engine: Arc::new(engine),
-        }
+        .with_roles(roles)
     }
 
     fn lab(act: impl Fn(&Path) -> Result<(), RoleError> + Send + Sync + 'static) -> Lab {
@@ -1213,6 +1307,7 @@ mod tests {
         fn built(&self) {
             plan(self.dir(), true);
             std::fs::write(self.dir().join(INSTALL_STAGE_FILE), INSTALL_HAS_VM).unwrap();
+            std::fs::write(self.dir().join(PREFS_FILE), "{}").unwrap();
             proof(self.dir(), true, 0);
             held(self.dir(), GoTime(Some(now())));
         }
@@ -1632,6 +1727,234 @@ mod tests {
                 assert!(!e.is_empty() && l.status().last_error == e, "{other}: {e}");
             }
         }
+    }
+
+    #[test]
+    fn only_install_approves_a_network() {
+        let l = lab(|d| {
+            std::fs::write(d.join(PREFS_FILE), "{}").unwrap();
+            proof(d, true, 1);
+            Ok(())
+        });
+        l.built();
+        l.verify().unwrap();
+        l.install().unwrap();
+        // An install that stopped before it approved one. Only Install goes on.
+        std::fs::remove_file(l.dir().join(PREFS_FILE)).unwrap();
+        let st = l.status();
+        assert!(!st.installed && st.leftovers && !st.needs_media);
+        assert!(l.verify().unwrap_err().contains("run Install again"));
+        assert_eq!(l.runs(), 2);
+        l.install().unwrap();
+        assert!(l.status().installed);
+        let runs = l.prompt.runs.lock().unwrap();
+        let approved = runs.iter().map(|r| r.1.as_ref().unwrap().approve_network);
+        assert_eq!(approved.collect::<Vec<_>>(), [false, true, true]);
+    }
+
+    /// The keychain of one Windows account, which every session of it uses.
+    #[derive(Clone)]
+    struct Shared {
+        kc: Arc<FakeKeychain>,
+        refuses: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Shared {
+        /// `account` is the folder of the account's keychain lock.
+        fn new(account: &Path) -> Self {
+            let kc = FakeKeychain::default();
+            kc.set_account_lock_path(Some(account.join("app").join("keychain.lock")));
+            Self {
+                kc: Arc::new(kc),
+                refuses: Arc::default(),
+            }
+        }
+        fn refuse(&self, refuses: bool) {
+            let order = std::sync::atomic::Ordering::SeqCst;
+            self.refuses.store(refuses, order);
+        }
+        fn kept(&self) -> (String, String) {
+            let store = SecureVmPasswords::new(&*self.kc, &InstanceId::DEFAULT);
+            store.get().unwrap()
+        }
+    }
+
+    impl Keychain for Shared {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            self.kc.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, v: &Secret) -> Result<(), KeychainError> {
+            self.kc.set(service, account, v)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            if self.refuses.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(KeychainError::Unavailable("locked".into()));
+            }
+            self.kc.delete(service, account)
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+        fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+            self.kc.account_lock_path()
+        }
+    }
+
+    /// Another start of the app on the same PC, with its own temporary folder.
+    fn another(l: &Lab, kc: &Shared, tmp: &Path) -> WinVmEngine {
+        let roles = Roles {
+            exe: l.dir().join("CashPilot.exe"),
+            temp_dir: tmp.to_path_buf(),
+            keychain: Box::new(kc.clone()),
+            launcher: l.prompt.clone(),
+            poll: Duration::from_millis(1),
+            setup_wait: SETUP_WAIT,
+            remove_wait: REMOVE_WAIT,
+        };
+        engine_on(l.dir(), roles)
+    }
+
+    /// A removal whose passwords stayed: the wait for it ended first.
+    fn unfinished_removal(kc: &Shared) -> Lab {
+        let (l, gate) = gated(|r| r.keychain = Box::new(kc.clone()));
+        l.store().set(&"x".repeat(32), &"y".repeat(32)).unwrap();
+        let ctx = Ctx::background();
+        std::thread::scope(|s| {
+            let undo = s.spawn(|| l.engine.undo(&ctx, &|_, _| {}).1);
+            gate.reached("copy");
+            ctx.cancel();
+            undo.join().unwrap().unwrap_err();
+        });
+        gate.go.send(()).unwrap();
+        gate.go.send(()).unwrap();
+        until_idle(&l);
+        assert!(!l.dir().join(PLAN_FILE).exists() && !kc.kept().0.is_empty());
+        l
+    }
+
+    #[test]
+    fn a_removal_that_nobody_waited_for_still_loses_its_passwords() {
+        let account = crate::artifacts::test_dir();
+        let none = (String::new(), String::new());
+        for next in ["start", "undo", "install", "refused"] {
+            let kc = Shared::new(&account.path().join(next));
+            let l = unfinished_removal(&kc);
+            let old = kc.kept();
+            let tmp = crate::artifacts::test_dir();
+            match next {
+                "start" => {
+                    another(&l, &kc, tmp.path());
+                    assert_eq!(kc.kept(), none);
+                }
+                "undo" => {
+                    let e = l.engine.finish_removal(l.engine.roles.as_ref().unwrap());
+                    assert_eq!((e, kc.kept()), (Ok(()), none.clone()));
+                }
+                "install" => {
+                    let roles = l.engine.roles.as_ref().unwrap();
+                    let new = l.engine.passwords(roles).unwrap();
+                    assert!(new != old && !new.0.is_empty() && kc.kept() == new);
+                    // They belong to the next VM now, so no start deletes them.
+                    another(&l, &kc, tmp.path());
+                    assert_eq!(kc.kept(), new);
+                }
+                _ => {
+                    kc.refuse(true);
+                    let app = another(&l, &kc, tmp.path());
+                    let e = app.status(&Ctx::background()).last_error;
+                    assert!(e.contains("by hand") && e.contains("locked"), "{e}");
+                    assert_eq!(kc.kept(), old);
+                    kc.refuse(false);
+                    another(&l, &kc, tmp.path());
+                    assert_eq!(kc.kept(), none);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_second_undo_finishes_or_names_the_passwords_that_stayed() {
+        let account = crate::artifacts::test_dir();
+        let kc = Shared::new(account.path());
+        kc.refuse(true);
+        // The second step finds no plan, so it cannot say that all is gone.
+        let l = lab_with(
+            SID,
+            |r| r.keychain = Box::new(kc.clone()),
+            |d, stub| match std::fs::remove_file(d.join(PLAN_FILE)) {
+                Ok(()) => Ok(()),
+                Err(_) => {
+                    receipt(d, &report(stub, &["no desired.json"], ""));
+                    Err(RoleError::Exit(4))
+                }
+            },
+        );
+        l.built();
+        l.store().set("x", "y").unwrap();
+        for _ in 0..2 {
+            let left = undo_on_page(&l).unwrap().left.unwrap().join(" ");
+            assert!(left.contains("securevm-guest-passwords"), "{left}");
+            assert!(l.status().last_error.contains("locked"));
+            assert_eq!(kc.kept(), ("x".into(), "y".into()));
+        }
+        kc.refuse(false);
+        let left = undo_on_page(&l).unwrap().left.unwrap();
+        assert_eq!(left, ["no desired.json"]);
+        assert_eq!(kc.kept(), Default::default());
+    }
+
+    #[test]
+    fn a_removal_that_failed_keeps_the_passwords_for_later_too() {
+        let account = crate::artifacts::test_dir();
+        let kc = Shared::new(account.path());
+        let l = lab_with(
+            SID,
+            |r| r.keychain = Box::new(kc.clone()),
+            |_, _| Err(RoleError::Exit(EXIT_CANCELLED)),
+        );
+        l.built();
+        l.store().set("x", "y").unwrap();
+        l.undo().1.unwrap_err();
+        // Its files go some other way, and nobody said that the VM did.
+        std::fs::remove_file(l.dir().join(PLAN_FILE)).unwrap();
+        let tmp = crate::artifacts::test_dir();
+        another(&l, &kc, tmp.path());
+        assert_eq!(kc.kept(), ("x".into(), "y".into()));
+    }
+
+    /// Two sessions of one account can each have a temporary folder of their own,
+    /// and they share its keychain.
+    #[test]
+    fn a_removal_never_deletes_the_passwords_of_a_newer_setup() {
+        let account = crate::artifacts::test_dir();
+        let kc = Shared::new(account.path());
+        let (l, gate) = gated(|r| r.keychain = Box::new(kc.clone()));
+        l.store().set(&"x".repeat(32), &"y".repeat(32)).unwrap();
+        let old = kc.kept();
+        let tmp = crate::artifacts::test_dir();
+        let newer = another(&l, &kc, tmp.path());
+        let ctx = Ctx::background();
+        std::thread::scope(|s| {
+            let undo = s.spawn(|| l.undo().1);
+            gate.reached("copy");
+            // The removal still has to delete them, so no setup can take them up.
+            let early = newer.verify(&ctx, &|_, _| {});
+            assert!(
+                early
+                    .as_ref()
+                    .is_err_and(|e| e.contains("may still be running")),
+                "{early:?}"
+            );
+            assert_eq!((l.runs(), kc.kept()), (1, old.clone()));
+            gate.go.send(()).unwrap();
+            gate.reached("role");
+            gate.go.send(()).unwrap();
+            undo.join().unwrap().unwrap();
+        });
+        assert_eq!(kc.kept(), Default::default());
+        let new = newer.passwords(newer.roles.as_ref().unwrap()).unwrap();
+        assert_ne!(new, old);
+        assert_eq!(kc.kept(), new);
     }
 
     /// An admin step in two parts: it copies its params, then the role runs.
@@ -2072,6 +2395,7 @@ mod tests {
         for at in [
             ago(limit + 1),
             ago(24 * 3600),
+            ago(-1),
             ago(-24 * 3600),
             GoTime::default(),
         ] {
