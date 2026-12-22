@@ -55,11 +55,11 @@ where
         .ok_or_else(|| msg("api.worker_url_has_no_host"))?;
     let parsed_host_display = host.to_string();
     let parsed_host_bare = parsed_host_display.trim_matches(|c| c == '[' || c == ']');
-    let plain_http_err = || {
+    let plain_http_err = |target: &str| {
         tr(
             headers,
             "api.worker_s_address_plain_http",
-            &json!({"raw_url": parsed_host_bare, "private_hosts_text": msg("cleartext.private_hosts")}),
+            &json!({"raw_url": target, "private_hosts_text": msg("cleartext.private_hosts")}),
         )
     };
     let raw_host = host_of(raw);
@@ -72,12 +72,12 @@ where
     };
     if raw_parsed.as_ref() != Some(&host.to_owned()) {
         if url.scheme() == "http" && !bearer_allowed(url.as_str()) {
-            return Err(plain_http_err());
+            return Err(plain_http_err(parsed_host_bare));
         }
         return Err(msg("api.worker_url_has_no_host"));
     }
     if url.scheme() == "http" && (!bearer_allowed(raw) || !bearer_allowed(url.as_str())) {
-        return Err(plain_http_err());
+        return Err(plain_http_err(parsed_host_bare));
     }
     let mut allowed_name = false;
     let entries = std::env::var("CASHPILOT_WORKER_ALLOWED_HOSTS")
@@ -133,19 +133,37 @@ where
     {
         return Err(msg("api.worker_url_not_allowed_hosts"));
     }
-    let ip = ips
-        .into_iter()
-        .min_by_key(ToString::to_string)
-        .ok_or_else(|| msg("api.worker_url_host_does_not"))?;
-    if url.scheme() == "http" {
-        let ip_url = match ip {
-            IpAddr::V4(v4) => format!("http://{v4}"),
-            IpAddr::V6(v6) => format!("http://[{v6}]"),
-        };
-        if !bearer_allowed(&ip_url) {
-            return Err(plain_http_err());
+    let ip = if url.scheme() == "http" {
+        if ips.is_empty() {
+            return Err(msg("api.worker_url_host_does_not"));
         }
-    }
+        let is_private = |addr: &IpAddr| {
+            let ip_url = match addr {
+                IpAddr::V4(v4) => format!("http://{v4}"),
+                IpAddr::V6(v6) => format!("http://[{v6}]"),
+            };
+            bearer_allowed(&ip_url)
+        };
+        match ips
+            .iter()
+            .copied()
+            .filter(is_private)
+            .min_by_key(ToString::to_string)
+        {
+            Some(allowed) => allowed,
+            None => {
+                let rejected = ips
+                    .iter()
+                    .min_by_key(|addr| addr.to_string())
+                    .expect("ips checked non-empty");
+                return Err(plain_http_err(&rejected.to_string()));
+            }
+        }
+    } else {
+        ips.into_iter()
+            .min_by_key(ToString::to_string)
+            .ok_or_else(|| msg("api.worker_url_host_does_not"))?
+    };
     Ok((url, ip))
 }
 
@@ -330,5 +348,54 @@ mod tests {
                 .unwrap_or_else(|e| panic!("normal URL {raw} should pass, got: {e}"));
             assert_eq!(ip, resolved);
         }
+    }
+
+    #[tokio::test]
+    async fn cr2_probe_picks_private_address_from_mixed_answers_in_both_orders() {
+        let headers = HeaderMap::new();
+        let public_v6 = IpAddr::V6("2a02:9000::5".parse().unwrap());
+        let private_v6 = IpAddr::V6("fd00::5".parse().unwrap());
+
+        for answers in [vec![public_v6, private_v6], vec![private_v6, public_v6]] {
+            let (_, got) = validated_ip_with_lookup(
+                "http://worker.lan:8080",
+                &headers,
+                move |_, _| async move { Ok(answers) },
+            )
+            .await
+            .expect("mixed answers containing a private IP must pick the private IP");
+            assert_eq!(got, private_v6);
+        }
+
+        // A blocked address in any answer still refuses the URL even when a private IP is present.
+        let blocked = validated_ip_with_lookup("http://worker.lan:8080", &headers, |_, _| async {
+            Ok(vec![
+                IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
+                IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)),
+            ])
+        })
+        .await;
+        assert!(
+            blocked.is_err(),
+            "blocked loopback answer must still refuse"
+        );
+    }
+
+    #[tokio::test]
+    async fn cr2_probe_public_only_names_resolved_ip_not_hostname() {
+        let headers = HeaderMap::new();
+        let err = validated_ip_with_lookup("http://worker.lan:8080", &headers, |_, _| async {
+            Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))])
+        })
+        .await
+        .expect_err("public-only answers over http must be refused");
+        assert!(
+            err.contains("93.184.216.34"),
+            "refusal should name the resolved IP, got: {err}"
+        );
+        assert!(
+            !err.contains("worker.lan"),
+            "refusal should not blame the hostname when DNS was the cause, got: {err}"
+        );
     }
 }
