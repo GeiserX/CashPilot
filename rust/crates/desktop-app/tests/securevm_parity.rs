@@ -2164,19 +2164,42 @@ fn b10_two_removals_at_once_never_lose_the_row_of_a_removed_copy() {
     assert!(!world.row());
 }
 
-/// The same for a removal and a sweep, whichever starts first.
+fn the_next_sweep_clears_the_row(first: Starts, second: Starts) {
+    let (world, sweeper) = overlap(first, second);
+    world.services(Services::Work);
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
+    assert!(!world.row(), "{first:?} then {second:?}");
+    assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
+}
+
+/// The same when a sweep starts during a removal.
 #[test]
-fn b10_a_removal_and_a_sweep_at_once_never_lose_the_row_of_a_removed_copy() {
-    for (first, second) in [
-        (Starts::Removal, Starts::Sweep),
-        (Starts::Sweep, Starts::Removal),
-    ] {
-        let (world, sweeper) = overlap(first, second);
-        world.services(Services::Work);
-        assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
-        assert!(!world.row(), "{first:?} then {second:?}");
-        assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
-    }
+fn b10_a_sweep_during_a_removal_never_loses_the_row_of_a_removed_copy() {
+    the_next_sweep_clears_the_row(Starts::Removal, Starts::Sweep);
+}
+
+/// And when a removal starts during a sweep.
+#[test]
+fn b10_a_removal_during_a_sweep_never_loses_the_row_of_a_removed_copy() {
+    the_next_sweep_clears_the_row(Starts::Sweep, Starts::Removal);
+}
+
+/// A sweep that finished before says that it is open again while it owes the
+/// row a removal left.
+#[test]
+fn b10_a_finished_sweep_is_not_done_while_it_owes_a_row_again() {
+    let (world, sweeper) = OneCopy::quiet();
+    let finished = SweepRecord {
+        install_id: "i".into(),
+        done: true,
+        ..SweepRecord::default()
+    };
+    world.store.record_sweep(finished).unwrap();
+    assert!(Starts::Removal.run(&sweeper).is_err());
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(false));
+    world.services(Services::Work);
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
+    assert!(!world.row());
 }
 
 /// A sweep that takes over the debt of a removal and does not settle it
