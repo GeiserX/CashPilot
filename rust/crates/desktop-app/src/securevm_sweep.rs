@@ -699,25 +699,22 @@ impl HostCopySweeper {
             }
             let dep = self.store.get_deployment(&copy.slug)?;
             self.gate_check(&rec.install_id)?;
-            if let Some(d) = dep.filter(|d| {
-                !d.container_id.is_empty()
-                    && d.container_id == copy.container_id
-                    && !d.generation.is_empty()
-            }) {
+            // Only a matching copy on the resolved engine records new row debt;
+            // copies on another engine go by ID without authorizing row deletion.
+            let on_resolved = self.resolved.is_none()
+                || self.resolved_addr().as_deref() == Some(copy.engine.addr.as_str());
+            if on_resolved
+                && let Some(d) = dep.filter(|d| {
+                    !d.container_id.is_empty()
+                        && d.container_id == copy.container_id
+                        && !d.generation.is_empty()
+                })
+            {
                 rec.owed.push(SweepOwed {
                     slug: copy.slug.clone(),
                     engine: copy.engine.clone(),
                     generation: d.generation,
                 });
-                // The services act only on the engine Desktop resolves, so a
-                // copy on another one goes by its ID. Its entry then clears
-                // the row.
-                if self
-                    .resolved_addr()
-                    .is_some_and(|addr| addr != copy.engine.addr)
-                {
-                    by_id.push(copy);
-                }
             } else {
                 by_id.push(copy);
             }
@@ -753,10 +750,14 @@ impl HostCopySweeper {
                 rec.removed.push(o.slug.clone());
             }
         }
+        let mut provisional_late = BTreeSet::new();
         for c in &by_id {
             self.gate_check(&rec.install_id)?;
             // A failed final scan must leave a retry even after an ID-only removal.
-            rec.late.push(c.slug.clone());
+            if !rec.late.contains(&c.slug) {
+                provisional_late.insert(c.slug.clone());
+                rec.late.push(c.slug.clone());
+            }
             if c.container_id.is_empty()
                 || !scan.checked(&c.engine)
                 || (self.remove_id)(ctx, c).is_err()
@@ -797,14 +798,12 @@ impl HostCopySweeper {
                 rec.settled.push(o);
             }
         }
-        // An entry whose engine reads clean has nothing left there. When Desktop
-        // resolves another checked engine now, the services clear the row there
-        // (securevm_sweep.go:792-836). Any copy left of the slug keeps the entry.
+        // An entry whose engine reads clean gets a retry in the same run: on
+        // the resolved engine if it moved to another checked engine, or on its
+        // own engine if Desktop still resolves it. Any remaining managed copy
+        // of the slug keeps the entry owed.
         let now = self.resolved_in(&after);
         for o in &rec.owed {
-            let Some(now) = now.as_ref().filter(|n| !n.same(&o.engine)) else {
-                continue;
-            };
             if rec.settled.contains(o)
                 || o.generation.is_empty()
                 || !held.slugs.contains(&o.slug)
@@ -813,28 +812,38 @@ impl HostCopySweeper {
             {
                 continue;
             }
+            let target = match now.as_ref() {
+                Some(n) if !n.same(&o.engine) => n,
+                _ if self.pinned(&o.engine, &after) => &o.engine,
+                _ => continue,
+            };
             let dep = self.store.get_deployment(&o.slug)?;
             self.gate_check(&rec.install_id)?;
             if dep.is_some_and(|d| d.generation == o.generation && !d.container_id.is_empty())
-                && (self.remove_slug)(ctx, &o.slug, now, &o.generation).is_ok()
+                && (self.remove_slug)(ctx, &o.slug, target, &o.generation).is_ok()
             {
+                if scan
+                    .copies
+                    .iter()
+                    .any(|c| c.managed && c.slug == o.slug && c.engine.same(target))
+                {
+                    rec.removed.push(o.slug.clone());
+                }
                 rec.settled.push(o.clone());
             }
         }
         rec.owed.retain(|o| !rec.settled.contains(o));
-        if after.skipped.is_empty() && !after.engines_checked.is_empty() {
-            rec.late.retain(|s| {
-                if held.slugs.contains(s)
-                    && !failed.contains(s)
-                    && !after.copies.iter().any(|c| c.managed && c.slug == *s)
-                {
-                    rec.cleared.push(s.clone());
-                    false
-                } else {
-                    true
-                }
-            });
-        }
+        let full_scan = after.skipped.is_empty() && !after.engines_checked.is_empty();
+        rec.late.retain(|s| {
+            let clean = held.slugs.contains(s)
+                && !failed.contains(s)
+                && !after.copies.iter().any(|c| c.managed && c.slug == *s);
+            if clean && full_scan {
+                rec.cleared.push(s.clone());
+                return false;
+            }
+            !(clean && provisional_late.contains(s))
+        });
         unique(&mut rec.removed);
         Ok(())
     }

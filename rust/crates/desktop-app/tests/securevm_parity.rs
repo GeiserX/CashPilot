@@ -431,6 +431,7 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
     // Engine moved since list: entry stays owed and `done == false`!
     let store2 = Arc::new(InMemorySweepStore::default());
     store2.set_deployment("earnfm", "cid-1", "gen-1");
+    let resolved_calls = AtomicUsize::new(0);
     let sweeper_moved = HostCopySweeper::new(
         Box::new(|_| {
             Ok(HostScan {
@@ -455,7 +456,13 @@ fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
     )
     .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
     .with_engine_pin(
-        Box::new(|| Ok("unix:///new.sock".into())),
+        Box::new(move || {
+            if resolved_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok("unix:///old.sock".into())
+            } else {
+                Ok("unix:///new.sock".into())
+            }
+        }),
         Box::new(|s| s.to_owned()),
     );
     let rec_moved = sweeper_moved.sweep_once(&ctx, "inst-2").unwrap();
@@ -950,4 +957,295 @@ fn r21_each_watched_sweep_has_its_own_deadline() {
     assert_eq!(deadlines.len(), 2);
     assert!(deadlines[1] - deadlines[0] >= Duration::from_millis(15));
     assert_eq!(releases.load(Ordering::SeqCst), 2);
+}
+
+/// Removing a managed copy by ID on an alternate engine with no prior debt
+/// never clears the deployment row, whether the resolved engine is readable or
+/// skipped, and a second call sees nothing left and still preserves the row.
+#[test]
+fn b10_still_on_a_without_prior_debt_preserves_row_with_b_readable_or_skipped() {
+    for (case, b_skipped) in [("B readable", false), ("B skipped", true)] {
+        for foreground in [false, true] {
+            let store = Arc::new(InMemorySweepStore::default());
+            store.set_deployment("earnfm", "cid", "g");
+            let copies = Arc::new(Mutex::new(vec![
+                HostCopy {
+                    slug: "earnfm".into(),
+                    container_id: "cid".into(),
+                    managed: true,
+                    engine: checked_engine(),
+                },
+                HostCopy {
+                    slug: "unmanaged".into(),
+                    container_id: "ext-cid".into(),
+                    managed: false,
+                    engine: checked_engine(),
+                },
+            ]));
+            let slug_calls = Arc::new(Mutex::new(Vec::<EngineRef>::new()));
+            let id_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+            let (listed, removed) = (copies.clone(), copies.clone());
+            let (slugs, by_id) = (slug_calls.clone(), id_calls.clone());
+            let checked = if b_skipped {
+                vec![checked_engine()]
+            } else {
+                vec![checked_engine(), engine_b()]
+            };
+            let skipped = if b_skipped {
+                vec![engine_b().addr]
+            } else {
+                Vec::new()
+            };
+            let sweeper = HostCopySweeper::new(
+                Box::new(move |_| {
+                    Ok(HostScan {
+                        copies: listed.lock().unwrap().clone(),
+                        engines_checked: checked.clone(),
+                        skipped: skipped.clone(),
+                    })
+                }),
+                Box::new(move |_, _, engine, _| {
+                    slugs.lock().unwrap().push(engine.clone());
+                    Ok(())
+                }),
+                Box::new(move |_, c| {
+                    assert!(c.managed, "must never remove an unmanaged container");
+                    by_id.lock().unwrap().push(c.container_id.clone());
+                    removed
+                        .lock()
+                        .unwrap()
+                        .retain(|x| x.container_id != c.container_id);
+                    Ok(())
+                }),
+                store.clone(),
+                Box::new(|_| SweepGate::Closed),
+                Box::new(|| "i".into()),
+            )
+            .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+            .with_engine_pin(Box::new(|| Ok(engine_b().addr)), Box::new(str::to_owned));
+
+            let ctx = Ctx::background();
+            if foreground {
+                assert_eq!(
+                    sweeper.remove_host_copies_now(&ctx).unwrap(),
+                    vec!["earnfm"],
+                    "{case} foreground first"
+                );
+                assert!(
+                    sweeper.remove_host_copies_now(&ctx).unwrap().is_empty(),
+                    "{case} foreground second"
+                );
+            } else {
+                let first = sweeper.sweep_once(&ctx, "i").unwrap();
+                assert!(first.done, "{case} sweep first: {first:?}");
+                assert!(first.owed.is_empty(), "{case} sweep first: {first:?}");
+                assert!(first.late.is_empty(), "{case} sweep first: {first:?}");
+                assert_eq!(first.removed, vec!["earnfm"], "{case} sweep first");
+                assert_eq!(first.others, vec!["unmanaged"], "{case} sweep first");
+                let second = sweeper.sweep_once(&ctx, "i").unwrap();
+                assert!(second.done, "{case} sweep second: {second:?}");
+                assert!(second.owed.is_empty(), "{case} sweep second: {second:?}");
+            }
+            assert!(
+                slug_calls.lock().unwrap().is_empty(),
+                "{case} (foreground={foreground}): row must not be cleared"
+            );
+            assert_eq!(
+                *id_calls.lock().unwrap(),
+                vec!["cid"],
+                "{case} (foreground={foreground})"
+            );
+            let dep = store.get_deployment("earnfm").unwrap().unwrap();
+            assert_eq!(
+                (dep.container_id.as_str(), dep.generation.as_str()),
+                ("cid", "g"),
+                "{case} (foreground={foreground}): deployment row must remain intact"
+            );
+        }
+    }
+}
+
+/// An unrelated unreadable socket C must not keep a clean A-to-B move pending,
+/// while genuine failures and late deployments stay pending.
+#[test]
+fn b10_unrelated_skipped_socket_does_not_keep_clean_move_pending() {
+    let copy = |engine: EngineRef, id: &str| HostCopy {
+        slug: "earnfm".into(),
+        container_id: id.into(),
+        managed: true,
+        engine,
+    };
+    let skipped_c = "unix:///var/run/unrelated-c.sock";
+
+    // Clean A-to-B move with prior debt on A and socket C skipped in every scan.
+    let store = Arc::new(InMemorySweepStore::default());
+    store.set_deployment("earnfm", "cid", "g");
+    store
+        .owe_sweep(
+            "i",
+            &[SweepOwed {
+                slug: "earnfm".into(),
+                engine: checked_engine(),
+                generation: "g".into(),
+            }],
+        )
+        .unwrap();
+    let copies = Arc::new(Mutex::new(vec![copy(checked_engine(), "cid")]));
+    let slug_calls = Arc::new(Mutex::new(Vec::new()));
+    let id_calls = Arc::new(Mutex::new(Vec::new()));
+    let (listed, removed) = (copies.clone(), copies.clone());
+    let (slugs, by_id, db) = (slug_calls.clone(), id_calls.clone(), store.clone());
+    let sweeper = HostCopySweeper::new(
+        Box::new(move |_| {
+            Ok(HostScan {
+                copies: listed.lock().unwrap().clone(),
+                engines_checked: vec![checked_engine(), engine_b()],
+                skipped: vec![skipped_c.into()],
+            })
+        }),
+        Box::new(move |_, slug, engine, generation| {
+            assert_eq!((slug, generation), ("earnfm", "g"));
+            slugs.lock().unwrap().push(engine.clone());
+            db.remove_deployment(slug);
+            Ok(())
+        }),
+        Box::new(move |_, c| {
+            by_id.lock().unwrap().push(c.container_id.clone());
+            removed.lock().unwrap().clear();
+            Ok(())
+        }),
+        store.clone(),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(|| "i".into()),
+    )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+    .with_engine_pin(Box::new(|| Ok(engine_b().addr)), Box::new(str::to_owned));
+
+    let rec = sweeper.sweep_once(&Ctx::background(), "i").unwrap();
+    assert!(rec.done, "clean move with skipped C must finish: {rec:?}");
+    assert!(rec.owed.is_empty(), "{rec:?}");
+    assert!(rec.late.is_empty(), "{rec:?}");
+    assert_eq!(rec.skipped, vec![skipped_c]);
+    assert_eq!(*slug_calls.lock().unwrap(), vec![engine_b()]);
+    assert_eq!(*id_calls.lock().unwrap(), vec!["cid"]);
+
+    // A genuine late deployment or failed removal must stay pending even with C skipped.
+    for fail_mode in ["remove_err", "late_deploy"] {
+        let store2 = Arc::new(InMemorySweepStore::default());
+        let scans = AtomicUsize::new(0);
+        let sweeper2 = HostCopySweeper::new(
+            Box::new(move |_| {
+                let n = scans.fetch_add(1, Ordering::SeqCst);
+                let mut scan_copies = vec![copy(checked_engine(), "cid")];
+                if fail_mode == "late_deploy" && n >= 1 {
+                    scan_copies.push(HostCopy {
+                        slug: "other".into(),
+                        container_id: "late-cid".into(),
+                        managed: true,
+                        engine: checked_engine(),
+                    });
+                }
+                if fail_mode == "late_deploy" && n >= 2 {
+                    scan_copies.retain(|c| c.slug != "earnfm");
+                }
+                Ok(HostScan {
+                    copies: scan_copies,
+                    engines_checked: vec![checked_engine(), engine_b()],
+                    skipped: vec![skipped_c.into()],
+                })
+            }),
+            Box::new(|_, _, _, _| panic!("no debt")),
+            Box::new(move |_, _| {
+                if fail_mode == "remove_err" {
+                    Err("busy".into())
+                } else {
+                    Ok(())
+                }
+            }),
+            store2,
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+        .with_engine_pin(Box::new(|| Ok(engine_b().addr)), Box::new(str::to_owned));
+
+        let rec2 = sweeper2.sweep_once(&Ctx::background(), "i").unwrap();
+        assert!(!rec2.done, "{fail_mode}: must stay pending: {rec2:?}");
+        assert!(
+            rec2.late.contains(&if fail_mode == "late_deploy" {
+                "other".to_owned()
+            } else {
+                "earnfm".to_owned()
+            }),
+            "{fail_mode}: {rec2:?}"
+        );
+    }
+}
+
+/// When the resolved engine did not move and the first service removal fails
+/// transiently, the same run retries once the final scan reads that engine
+/// clean so foreground removal does not fail unnecessarily.
+#[test]
+fn b10_same_engine_gets_a_second_chance_in_the_same_run() {
+    for foreground in [false, true] {
+        let store = Arc::new(InMemorySweepStore::default());
+        store.set_deployment("earnfm", "cid", "g");
+        let copies = Arc::new(Mutex::new(vec![HostCopy {
+            slug: "earnfm".into(),
+            container_id: "cid".into(),
+            managed: true,
+            engine: checked_engine(),
+        }]));
+        let slug_calls = Arc::new(Mutex::new(Vec::<EngineRef>::new()));
+        let (listed, removed) = (copies.clone(), copies.clone());
+        let (slugs, db) = (slug_calls.clone(), store.clone());
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| {
+                Ok(HostScan {
+                    copies: listed.lock().unwrap().clone(),
+                    engines_checked: vec![checked_engine()],
+                    skipped: Vec::new(),
+                })
+            }),
+            Box::new(move |_, slug, engine, generation| {
+                assert_eq!((slug, generation), ("earnfm", "g"));
+                let mut calls = slugs.lock().unwrap();
+                calls.push(engine.clone());
+                if calls.len() == 1 {
+                    // Container gone, transient error before clearing the row.
+                    removed.lock().unwrap().clear();
+                    return Err("transient docker error".into());
+                }
+                db.remove_deployment(slug);
+                Ok(())
+            }),
+            Box::new(|_, _| panic!("resolved engine copy must go through remove_slug")),
+            store.clone(),
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+        .with_engine_pin(
+            Box::new(|| Ok(checked_engine().addr)),
+            Box::new(str::to_owned),
+        );
+
+        let ctx = Ctx::background();
+        if foreground {
+            assert_eq!(
+                sweeper.remove_host_copies_now(&ctx).unwrap(),
+                vec!["earnfm"]
+            );
+        } else {
+            let rec = sweeper.sweep_once(&ctx, "i").unwrap();
+            assert!(rec.done, "same-engine retry must finish: {rec:?}");
+            assert!(rec.owed.is_empty(), "{rec:?}");
+            assert_eq!(rec.removed, vec!["earnfm"]);
+        }
+        assert_eq!(
+            *slug_calls.lock().unwrap(),
+            vec![checked_engine(), checked_engine()]
+        );
+        assert!(store.get_deployment("earnfm").unwrap().is_none());
+    }
 }
