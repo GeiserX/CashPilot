@@ -339,6 +339,7 @@ impl PreparedServer {
             connections.abort_all();
             while connections.join_next().await.is_some() {}
         }
+        crate::detached::drain(self.drain_timeout).await;
 
         Ok(())
     }

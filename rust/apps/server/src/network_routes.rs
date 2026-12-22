@@ -560,7 +560,7 @@ async fn refresh(State(ctx): State<Ctx>, headers: axum::http::HeaderMap) -> Answ
             msgs.t("api.network_table_could_not_downloaded", &Value::Null),
         )
     };
-    let job = tokio::spawn(async move {
+    let job = crate::detached::spawn(async move {
         let _guard = guard;
         let bytes = ctx.client.download(&url).await.map_err(|_| ())?;
         let path = ctx.dir.join("ipgeo.sqlite");

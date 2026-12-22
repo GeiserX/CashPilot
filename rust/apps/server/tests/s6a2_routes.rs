@@ -1967,3 +1967,173 @@ async fn minor9_live_auto_switch_off_unknown_service_returns_404() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(body["detail"].as_str().is_some_and(|s| !s.is_empty()));
 }
+
+fn query_i64(store: &ServerStore, sql: &str) -> i64 {
+    store
+        .with_connection(|db| db.query_row(sql, [], |r| r.get(0)))
+        .unwrap()
+}
+
+async fn serve_ephemeral(app: axum::Router) -> std::net::SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    addr
+}
+
+async fn send_raw_http(
+    addr: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    body: &str,
+) -> tokio::net::TcpStream {
+    use tokio::io::AsyncWriteExt;
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{addr}\r\nCookie: {cookie}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    stream
+}
+
+fn gzip_sample_asn() -> Vec<u8> {
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+    let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+    for i in 1..60 {
+        for j in 0..20 {
+            let line = format!("{i}.{j}.0.0\t{i}.{j}.0.255\t{i}\tUS\tEX\n");
+            enc.write_all(line.as_bytes()).unwrap();
+        }
+    }
+    enc.finish().unwrap()
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let body = Arc::new(gzip_sample_asn());
+    let hit = Arc::new(tokio::sync::Notify::new());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = listener.local_addr().unwrap();
+    let hit_srv = hit.clone();
+    let body_srv = body.clone();
+    let mock_srv = tokio::spawn(async move {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = tcp.read(&mut buf).await;
+        hit_srv.notify_one();
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body_srv.len()
+        );
+        let _ = tcp.write_all(resp.as_bytes()).await;
+        let _ = tcp.write_all(&body_srv).await;
+        let _ = tcp.shutdown().await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let port_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let ui_port = port_probe.local_addr().unwrap().port();
+    drop(port_probe);
+    let fleet_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let fleet_port = fleet_probe.local_addr().unwrap().port();
+    drop(fleet_probe);
+    let admin_key = "c5-test-admin-key-0123456789abcdef";
+    let log_path = dir.path().join("server.log");
+    let log_file = std::fs::File::create(&log_path).unwrap();
+    let log_err = log_file.try_clone().unwrap();
+
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-server"))
+        .args([
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &ui_port.to_string(),
+        ])
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+        .env("CASHPILOT_ADMIN_API_KEY", admin_key)
+        .env(
+            "CASHPILOT_ACTIVITY_ASN_URL",
+            format!("http://{mock_addr}/table.tsv.gz"),
+        )
+        .env("CASHPILOT_PORT", ui_port.to_string())
+        .env("CASHPILOT_FLEET_PORT", fleet_port.to_string())
+        .stdout(std::process::Stdio::from(log_file))
+        .stderr(std::process::Stdio::from(log_err))
+        .spawn()
+        .expect("spawn cashpilot-server binary");
+
+    let mut ready_port = None;
+    for _ in 0..150 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if let Ok(text) = std::fs::read_to_string(&log_path)
+            && let Some(idx) = text.find("ready on ")
+        {
+            let rest = &text[idx + "ready on ".len()..];
+            if let Some(addr_str) = rest.split_whitespace().next()
+                && let Some((_, p)) = addr_str.rsplit_once(':')
+                && let Ok(parsed) = p.parse::<u16>()
+            {
+                ready_port = Some(parsed);
+                break;
+            }
+        }
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+    }
+    let Some(port) = ready_port else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!(
+            "cashpilot-server did not become ready: {}",
+            std::fs::read_to_string(&log_path).unwrap_or_default()
+        );
+    };
+
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /api/activity/asn/refresh HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {admin_key}\r\nContent-Length: 0\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), hit.notified())
+        .await
+        .expect("provider download should start");
+    // Browser disconnects while detached download is running.
+    drop(stream);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+    // Send SIGTERM and wait for graceful exit.
+    let pid = child.id().to_string();
+    let status = std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let exited = tokio::task::spawn_blocking(move || child.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    mock_srv.abort();
+    assert!(exited.success(), "server should exit cleanly on SIGTERM");
+    assert!(
+        data_dir.join("ipgeo.sqlite").exists(),
+        "C5: SIGTERM must drain detached ASN refresh so ipgeo.sqlite is saved"
+    );
+}
