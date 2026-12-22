@@ -339,6 +339,23 @@ fn nonfinite_error(shape: &JsonShape, path: &[Value]) -> ApiError {
     }
 }
 
+fn dedup_object_entries(entries: &[(PyString, PyJson)]) -> Vec<(String, &PyJson)> {
+    let mut dedup: Vec<(String, &PyJson)> = Vec::with_capacity(entries.len());
+    let mut index: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::with_capacity(entries.len());
+    for (k, v) in entries {
+        let key = pystring_to_string(k);
+        if let Some(&pos) = index.get(&key) {
+            dedup[pos].1 = v;
+        } else {
+            let pos = dedup.len();
+            index.insert(key.clone(), pos);
+            dedup.push((key, v));
+        }
+    }
+    dedup
+}
+
 fn convert_lossy(node: &PyJson) -> Value {
     match node {
         PyJson::Null => Value::Null,
@@ -364,15 +381,7 @@ fn convert_lossy(node: &PyJson) -> Value {
         PyJson::String(s) => Value::String(pystring_to_string(s)),
         PyJson::Array(items) => Value::Array(items.iter().map(convert_lossy).collect()),
         PyJson::Object(entries) => {
-            let mut dedup: Vec<(String, &PyJson)> = Vec::with_capacity(entries.len());
-            for (k, v) in entries {
-                let key = pystring_to_string(k);
-                if let Some(slot) = dedup.iter_mut().find(|(existing, _)| *existing == key) {
-                    slot.1 = v;
-                } else {
-                    dedup.push((key, v));
-                }
-            }
+            let dedup = dedup_object_entries(entries);
             let mut map = Map::with_capacity(dedup.len());
             for (key, v) in dedup {
                 map.insert(key, convert_lossy(v));
@@ -430,15 +439,7 @@ fn convert_shaped(
         PyJson::Object(entries) => {
             // Python `json.loads` builds a dict where the last duplicate key wins,
             // and only that value is validated: an overwritten `NaN` never fails the body.
-            let mut dedup: Vec<(String, &PyJson)> = Vec::with_capacity(entries.len());
-            for (k, v) in entries {
-                let key = pystring_to_string(k);
-                if let Some(slot) = dedup.iter_mut().find(|(existing, _)| *existing == key) {
-                    slot.1 = v;
-                } else {
-                    dedup.push((key, v));
-                }
-            }
+            let dedup = dedup_object_entries(entries);
             let mut map = Map::with_capacity(dedup.len());
             match shape {
                 JsonShape::Object(fields) => {
@@ -507,6 +508,29 @@ mod tests {
         assert!(
             !String::from_utf8_lossy(&bytes).contains(&huge),
             "422 body must not echo passphrase value"
+        );
+    }
+
+    #[test]
+    fn duplicate_key_dedup_is_linear_and_last_wins() {
+        let mut raw = String::from("{");
+        for i in 0..25_000 {
+            raw.push_str(&format!("\"k{i}\":{i},"));
+        }
+        raw.push_str("\"k0\":999,\"passphrase\":\"first\",\"passphrase\":\"second\"}");
+        let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
+
+        let t0 = std::time::Instant::now();
+        let shaped = pyjson_to_value_for_shape(&parsed, &BACKUP_SHAPE).expect("shaped ok");
+        let lossy = pyjson_to_value_lossy(&parsed);
+        let elapsed = t0.elapsed();
+
+        assert_eq!(shaped["passphrase"], "second");
+        assert_eq!(lossy["k0"], 999);
+        assert_eq!(lossy["passphrase"], "second");
+        assert!(
+            elapsed < std::time::Duration::from_millis(500),
+            "duplicate-key dedup took {elapsed:?} for 25,000 keys (expected linear < 500ms)"
         );
     }
 }
