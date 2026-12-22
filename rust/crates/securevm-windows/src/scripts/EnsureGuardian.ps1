@@ -1,5 +1,5 @@
 $id = ''
-$gs = @(Get-HgsGuardian -Name 'UntrustedGuardian' -ErrorAction SilentlyContinue)
+$gs = @(try { Get-HgsGuardian -Name 'UntrustedGuardian' -ErrorAction Stop } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } })
 if ($gs.Count -gt 1) { throw 'More than one UntrustedGuardian matched.' }
 if ($gs.Count -eq 0) {
   $journal = Open-CPDFileJournal $in.journal

@@ -1,4 +1,4 @@
-$rs = @(Get-NetFirewallRule -Group $in.group -ErrorAction SilentlyContinue)
+$rs = @(try { Get-NetFirewallRule -Group $in.group -ErrorAction Stop } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } })
 $na = Get-HostVNIC $in.switchId $in.owner $in.managementId ([int]$in.ifIndex)
 $alias = [System.Management.Automation.WildcardPattern]::Escape($na.Name)
 if ($rs.Count -eq 0) {

@@ -409,4 +409,35 @@ $adapter1 = @{ifIndex=7;MacAddress='00155DAABBCC';Name='v'}
 if (!(Test-Switch '' '169.254.1.2' $adapter1) -or !(Test-Switch '' '' $null)) { throw 'an unfinished switch was kept' }
 if (Test-Switch '' '192.0.2.9' $adapter1) { throw 'a switch with an address of its user was removed' }
 if (Test-Switch '00155DAABBCC' '169.254.1.2' $adapter1) { throw 'a changed switch was removed' }
-'Unfinished switch checks passed'
+
+$services = @([pscustomobject]@{Id='x\A';On=$false})
+function Get-VMIntegrationService { $services }
+function Enable-VMIntegrationService { param($VMIntegrationService) $VMIntegrationService.On = $true }
+function Get-OwnedVM { 'vm' }
+$in = [pscustomobject]@{want=[pscustomobject]@{A=$true;B=$true}}
+Test-Throws 'a missing service was skipped' { . "$dir/SetIntegration.ps1" }
+if ($services[0].On) { throw 'a service changed although another one is missing' }
+$in = [pscustomobject]@{want=[pscustomobject]@{A=$true}}
+. "$dir/SetIntegration.ps1"
+if (!$services[0].On) { throw 'the service did not change' }
+
+# Each search of the inventory that fails is an error, and so is one of a removal.
+$live = $null
+$fault = $null
+function Search($name) { if ($script:fault -and $script:faulty -ceq $name) { Write-Error 'search failed' -Category $script:fault } }
+function Get-NetFirewallRule { [CmdletBinding()] param($Group) Search 'rule' }
+function Get-ScheduledTask { [CmdletBinding()] param($TaskPath,$TaskName) Search 'task' }
+function Get-HgsGuardian { [CmdletBinding()] param($Name) Search 'guardian' }
+function Get-VMHost { @{EnableEnhancedSessionMode=$false} }
+function Test-Path { $false }
+function Get-ItemProperty { @{CurrentBuild='1';UBR='2'} }
+function Get-CimInstance { @{TotalPhysicalMemory=1;FreePhysicalMemory=1} }
+$in = [pscustomobject]@{vm='v';switch='s';group='g';taskPath='\';taskName='t';owner=$token}
+foreach ($faulty in 'rule','task','guardian') { Test-SearchFailure 'Inventory' }
+$faulty = 'rule'
+Test-SearchFailure 'RemoveFirewall'
+$faulty = 'task'
+Test-SearchFailure 'UnregisterGuardTask'
+$faulty = 'guardian'
+Test-SearchFailure 'RemoveGuardian'
+'Unfinished switch, missing service and failed search checks passed'
