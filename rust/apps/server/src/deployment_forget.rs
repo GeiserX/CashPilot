@@ -5,6 +5,13 @@
 //! runs in one `BEGIN IMMEDIATE` transaction that first re-reads the records
 //! and inventories the checks used, so nothing that changed in between is lost.
 
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+use tokio::sync::Notify;
+
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -19,6 +26,76 @@ pub enum Refusal {
     /// 3.x reaches SQLite with an integer it cannot bind: a plain 500.
     Overflow,
     Internal,
+}
+
+#[derive(Debug)]
+pub struct DeployLockGuard {
+    key: DeployLockKey,
+}
+
+#[derive(Debug)]
+pub enum DeployLockError {
+    Busy,
+    Poisoned,
+}
+
+type DeployLockKey = (Option<i64>, String);
+type DeployLockSet = Arc<Mutex<BTreeSet<DeployLockKey>>>;
+
+static DEPLOY_LOCKS: OnceLock<DeployLockSet> = OnceLock::new();
+static DEPLOY_LOCK_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
+
+fn deploy_lock_notify() -> &'static Arc<Notify> {
+    DEPLOY_LOCK_NOTIFY.get_or_init(|| Arc::new(Notify::new()))
+}
+
+fn deploy_locks() -> &'static DeployLockSet {
+    DEPLOY_LOCKS.get_or_init(|| Arc::new(Mutex::new(BTreeSet::new())))
+}
+
+/// Acquire the shared per-service deploy/restore lock. None is a fleet/legacy lock.
+pub fn acquire_deploy_lock(
+    slug: &str,
+    worker_id: Option<i64>,
+) -> Result<DeployLockGuard, DeployLockError> {
+    let mut locks = deploy_locks()
+        .lock()
+        .map_err(|_| DeployLockError::Poisoned)?;
+    if locks.iter().any(|(held_worker, held_slug)| {
+        held_slug == slug
+            && (held_worker.is_none() || worker_id.is_none() || held_worker == &worker_id)
+    }) {
+        return Err(DeployLockError::Busy);
+    }
+    let key = (worker_id, slug.to_owned());
+    locks.insert(key.clone());
+    Ok(DeployLockGuard { key })
+}
+
+impl Drop for DeployLockGuard {
+    fn drop(&mut self) {
+        if let Ok(mut locks) = deploy_locks().lock() {
+            locks.remove(&self.key);
+        }
+        deploy_lock_notify().notify_waiters();
+    }
+}
+
+/// Wait for the shared per-service lock. Deploy and restore owners use this
+/// async form because 3.x serializes concurrent owners with `asyncio.Lock`.
+pub async fn acquire_deploy_lock_waiting(
+    slug: &str,
+    worker_id: Option<i64>,
+) -> Result<DeployLockGuard, DeployLockError> {
+    loop {
+        // Tokio Notify::notified guarantees notify_waiters from creation, even before first poll.
+        let notified = deploy_lock_notify().notified();
+        match acquire_deploy_lock(slug, worker_id) {
+            Ok(guard) => return Ok(guard),
+            Err(DeployLockError::Busy) => notified.await,
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// The fleet-wide `deployments` columns the transaction compares.
@@ -89,6 +166,7 @@ pub fn forget(
             }
             _ => Refusal::Internal,
         })?;
+
     let running = placement::runs_on(&workers, slug);
     let names = || {
         running
@@ -121,13 +199,16 @@ pub fn forget(
             json!({"slug": slug, "names": names()}),
         ));
     }
+    // 3.x checks all running placements before its deploy lock. Legacy records
+    // use the fleet key, while a recorded worker uses its own per-worker key.
+    let lock_worker = if managed && unplaced { None } else { worker_id };
+    let _deploy_lock = acquire_deploy_lock(slug, lock_worker)
+        .map_err(|_| Refusal::Conflict("app.attn.no_missing_check", json!({})))?;
     let deployed_at = if managed && (worker_id.is_none() || unplaced) {
         placement::sqlite_time(fleet.as_ref().and_then(|d| d.1.as_deref()))
     } else {
         None
     };
-    // Deploy locks: the Rust server has no deploy route yet, so none is held
-    // (rust/PLAN.md CARRIED).
     let cutoff = now - Duration::seconds(placement::STALE_WORKER_SECONDS);
     let grace = Duration::seconds(placement::MISSING_GRACE_SECONDS);
     let no_check = || Refusal::Conflict("app.attn.no_missing_check", json!({}));
@@ -192,25 +273,54 @@ pub fn forget(
         Txn::Overflow => return Err(Refusal::Overflow),
     }
 
-    // Nothing left to be missing: the alert goes now (3.x `_drop_missing_alert`).
-    // The in-process missing recomputation is rust/PLAN.md CARRIED.
-    store
-        .with_connection(|conn| -> rusqlite::Result<()> {
-            let still: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM deployments WHERE slug = ?1) \
-                 OR EXISTS(SELECT 1 FROM deployment_specs WHERE slug = ?1)",
-                [slug],
-                |r| r.get(0),
-            )?;
-            if !still {
+    // Recompute the missing-deployment bell per remaining placement. A healthy
+    // second box clears one missing placement, but a third missing box keeps the
+    // service alert. Blind or partial inventories are indeterminate and never
+    // clear an existing alert.
+    let missing = store
+        .with_connection(|conn| -> rusqlite::Result<Option<bool>> {
+            let remaining = placements(conn, slug)?;
+            let fleet = deployment(conn, slug)?;
+            if fleet.is_none() && remaining.is_empty() {
+                return Ok(Some(false));
+            }
+            // The scoped forget has committed. Refresh the bell from the same
+            // fleet-wide read as 3.x, even if an unrelated row is malformed.
+            let workers = placement::list_workers_read(conn)?;
+            if !placement::fleet_inventory(&workers).0 {
+                return Ok(None);
+            }
+            let reported = placement::runs_on(&workers, slug);
+            // assess_missing counts any reported container, including stopped
+            // ones. A spec whose worker no longer exists is not a candidate.
+            let mut has_missing = reported.is_empty()
+                && fleet
+                    .as_ref()
+                    .is_some_and(|row| row.2.as_deref() != Some("external"));
+            for (worker_id, _) in &remaining {
+                let Some(worker) = workers.iter().find(|worker| worker.id == *worker_id) else {
+                    continue;
+                };
+                if !worker.online() || !placement::can_see_docker(&worker.info) {
+                    return Ok(None);
+                }
+                if !reported.iter().any(|row| row.worker_id == *worker_id) {
+                    has_missing = true;
+                }
+            }
+            Ok(Some(has_missing))
+        })
+        .map_err(|_| Refusal::Internal)?;
+    if missing == Some(false) {
+        store
+            .with_connection(|conn| {
                 conn.execute(
                     "DELETE FROM alerts WHERE kind = 'missing' AND subject = ?1",
                     [slug],
-                )?;
-            }
-            Ok(())
-        })
-        .map_err(|_| Refusal::Internal)?;
+                )
+            })
+            .map_err(|_| Refusal::Internal)?;
+    }
     Ok(())
 }
 
@@ -759,5 +869,27 @@ mod tests {
             }),
             1
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn release_between_busy_and_first_poll_wakes_deploy_waiter() {
+        let slug = "release-before-poll";
+        let owner = acquire_deploy_lock(slug, Some(1)).unwrap();
+        let notified = deploy_lock_notify().notified();
+        assert!(matches!(
+            acquire_deploy_lock(slug, Some(1)),
+            Err(DeployLockError::Busy)
+        ));
+
+        // Reproduce the exact gap in the loop without relying on task scheduling.
+        let waiter = async {
+            notified.await;
+            acquire_deploy_lock_waiting(slug, Some(1)).await
+        };
+        drop(owner);
+        let _next = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("release before first poll must wake the waiter")
+            .unwrap();
     }
 }

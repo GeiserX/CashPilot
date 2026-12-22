@@ -26,7 +26,7 @@ use serde_json::{Map, Value, json};
 use crate::fleet_bridge::{enrollment_state, known_catalog_slugs};
 
 /// Exact collector argument table from `app/collectors/__init__.py:_COLLECTOR_ARGS`.
-const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
+pub(crate) const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
     ("anyone-protocol", &["fingerprints"]),
     ("honeygain", &["email", "password"]),
     ("earnapp", &["oauth_token"]),
@@ -221,11 +221,22 @@ pub(crate) async fn inject_verified_callers(mut request: Request, next: Next) ->
     exts.remove::<cashpilot_income_api::Caller>();
     exts.remove::<cashpilot_notification_api::Caller>();
     exts.remove::<cashpilot_net_earnings::Caller>();
+    exts.remove::<cashpilot_supporter_api::Caller>();
+    exts.remove::<cashpilot_updates_api::Caller>();
 
     if let Some(principal) = request.extensions().get::<Principal>().cloned() {
         let role = principal.role.as_str().to_owned();
         let exts = request.extensions_mut();
         exts.insert(cashpilot_preferences_api::Caller {
+            uid: principal.uid,
+            role: role.clone(),
+        });
+        exts.insert(cashpilot_supporter_api::Caller {
+            uid: principal.uid,
+            username: principal.username.clone(),
+            role: role.clone(),
+        });
+        exts.insert(cashpilot_updates_api::Caller {
             uid: principal.uid,
             role,
         });
@@ -957,13 +968,45 @@ fn is_desktop_info(si: &Value) -> bool {
     si.get("device_type").and_then(Value::as_str) == Some("desktop")
 }
 
-/// Release version matching `app/version.py:current()` (`CASHPILOT_VERSION` or `"dev"`).
-pub(crate) fn current_release_version() -> String {
-    std::env::var("CASHPILOT_VERSION")
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "dev".to_owned())
+/// Snapshot of app/version.py current(), display() and series() for this server.
+pub(crate) struct Release {
+    pub current: String,
+    pub display: String,
+    pub series: Option<String>,
+}
+
+static RELEASE: OnceLock<Release> = OnceLock::new();
+
+impl Release {
+    fn new(current: &str) -> Self {
+        let series = version_series(current);
+        let display = if series.is_some() && !current.starts_with('v') {
+            format!("v{current}")
+        } else {
+            current.to_owned()
+        };
+        Self {
+            current: current.to_owned(),
+            display,
+            series,
+        }
+    }
+}
+
+/// The CLI has already read the environment into ServerSettings.
+pub fn install_release(current: &str) {
+    RELEASE.get_or_init(|| Release::new(current));
+}
+
+pub(crate) fn release() -> &'static Release {
+    // Direct router hosts build without the CLI. The version route initializes
+    // this once during construction, before the first request.
+    RELEASE.get_or_init(|| {
+        let raw = std::env::var("CASHPILOT_VERSION").ok();
+        Release::new(cashpilot_config::ServerSettings::release_version(
+            raw.as_deref(),
+        ))
+    })
 }
 
 fn is_ascii_release_digits(part: &str) -> bool {
@@ -1181,7 +1224,7 @@ fn build_worker_json(
     obj.insert("locked_out".to_owned(), json!(locked_out));
 
     if include_fleet_fields {
-        let ui_version = current_release_version();
+        let ui_version = &release().current;
         let worker_ver = system_info.get("version").and_then(Value::as_str);
         let reference: Option<&str> = if android || is_desktop_info(&system_info) {
             None

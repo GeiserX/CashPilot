@@ -25,7 +25,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         id: "collection",
         family: "problems",
-        kinds: &["collector", "notice", "account_disabled"],
+        kinds: &["collector", "notice", "account_disabled", "retention"],
     },
     Group {
         id: "slowed",
@@ -110,6 +110,8 @@ struct Quiet {
 }
 
 fn minutes(value: &str) -> Option<u16> {
+    // Python's HH:MM regex accepts a single final newline.
+    let value = value.strip_suffix('\n').unwrap_or(value);
     match *value.as_bytes() {
         [h, i, b':', m, n] if [h, i, m, n].iter().all(u8::is_ascii_digit) => {
             let hour = (h - b'0') * 10 + (i - b'0');
@@ -240,10 +242,10 @@ impl Preferences {
         }
         let start = minutes(&q.from).unwrap();
         let end = minutes(&q.to).unwrap();
-        let day = if start > end && now.minute < end {
+        let day = if start >= end && now.minute < end {
             // The morning part belongs to the previous evening.
             (now.day + 6) % 7
-        } else if now.minute >= start && (start > end || now.minute < end) {
+        } else if now.minute >= start && (start >= end || now.minute < end) {
             now.day
         } else {
             return false;

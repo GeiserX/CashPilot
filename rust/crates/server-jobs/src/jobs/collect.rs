@@ -17,6 +17,7 @@ use cashpilot_collectors_live::{
     COLLECTOR_SLUGS, Context, ErrorKind, Output, State, account_setting, collect_one,
     has_credentials,
 };
+use cashpilot_notifications::DeviceMasks;
 use cashpilot_scheduler::Outcome;
 use cashpilot_scheduler_runtime::Gather;
 use cashpilot_store_server::{NewEarning, PayoutAccount};
@@ -195,9 +196,14 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
                     ErrorKind::Shape => Some("shape"),
                     ErrorKind::Unread => None,
                 });
+                let masks = DeviceMasks::from_catalog(
+                    jobs.catalog.services().iter().map(|s| s.data()),
+                    None,
+                );
+                let safe_error = masks.redact(&out.error);
                 let _ = jobs
                     .store
-                    .record_alert("collector", &slug, &out.error, cat, None);
+                    .record_alert("collector", &slug, &safe_error, cat, None);
             }
             State::Unknown => {
                 platforms_ok += 1;

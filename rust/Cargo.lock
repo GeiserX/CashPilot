@@ -1251,7 +1251,10 @@ dependencies = [
  "cashpilot-desktop-core",
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-shell",
+ "cashpilot-desktop-winsetup",
  "cashpilot-i18n",
+ "cashpilot-securevm-macos",
+ "cashpilot-securevm-windows",
  "serde",
  "serde_json",
  "sys-locale",
@@ -1647,6 +1650,18 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "cashpilot-desktop-winsetup"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2326,6 +2341,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-securevm-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-macos"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-securevm-core",
+ "chrono",
+ "hex",
+ "if-addrs",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "socket2",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-windows"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "cashpilot-securevm-core",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
@@ -2335,6 +2391,7 @@ dependencies = [
  "cashpilot-assets-api",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
+ "cashpilot-claims-api",
  "cashpilot-collectors-live",
  "cashpilot-config",
  "cashpilot-contracts",
@@ -2356,6 +2413,8 @@ dependencies = [
  "cashpilot-metrics-api",
  "cashpilot-net-earnings",
  "cashpilot-notification-api",
+ "cashpilot-notification-store",
+ "cashpilot-notifications",
  "cashpilot-pages-api",
  "cashpilot-payout-api",
  "cashpilot-payouts",
@@ -2370,6 +2429,8 @@ dependencies = [
  "cashpilot-socket-policy",
  "cashpilot-star-prompt-api",
  "cashpilot-store-server",
+ "cashpilot-supporter-api",
+ "cashpilot-updates-api",
  "cashpilot-web",
  "chrono",
  "flate2",
@@ -2384,6 +2445,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -2482,6 +2544,7 @@ dependencies = [
  "cashpilot-config",
  "cashpilot-earnings",
  "cashpilot-i18n",
+ "cashpilot-notifications",
  "cashpilot-pricing",
  "cashpilot-scheduler",
  "cashpilot-scheduler-runtime",
@@ -2639,6 +2702,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "cashpilot-config",
+ "cashpilot-server-auth",
  "cashpilot-store-server",
  "chrono",
  "regex",
@@ -2663,6 +2727,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-contracts",
+ "cashpilot-server-auth",
  "cashpilot-worker-api",
  "form_urlencoded",
  "serde",

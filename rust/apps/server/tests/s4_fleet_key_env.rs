@@ -1,7 +1,7 @@
 //! Finding 7 of the S4 review: the fleet key source and the enrollment
 //! command's compose reference come from the environment as in 3.x
 //! (`app/fleet_key.py:44-54`, `app/enrollment.py:164-167`, `app/version.py`).
-//! Its own test binary, because it sets process environment variables.
+//! Each release starts in a fresh process with its own environment.
 use std::sync::Arc;
 
 use axum::{
@@ -24,12 +24,26 @@ async fn call(app: &axum::Router, req: Request<Body>) -> (StatusCode, Value) {
 
 #[tokio::test]
 async fn f07_fleet_key_source_and_compose_ref_follow_the_environment() {
-    // SAFETY: this binary has one test, so no other thread reads the environment.
-    unsafe {
-        std::env::set_var("CASHPILOT_API_KEY", "flt-s4-env-444444");
-        std::env::remove_var("CASHPILOT_FLEET_API_KEY");
-        std::env::remove_var("CASHPILOT_VERSION");
-    }
+    // A different release requires a new server process.
+    let Ok(expected) = std::env::var("S4_EXPECT_COMPOSE_REF") else {
+        for tag in ["main", "v4.2.0"] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "f07_fleet_key_source_and_compose_ref_follow_the_environment",
+                ])
+                .env("S4_EXPECT_COMPOSE_REF", tag)
+                .env("CASHPILOT_API_KEY", "flt-s4-env-444444")
+                .env_remove("CASHPILOT_FLEET_API_KEY")
+                .env_remove("CASHPILOT_VERSION");
+            if tag != "main" {
+                child.env("CASHPILOT_VERSION", "4.2.0");
+            }
+            assert!(child.status().unwrap().success());
+        }
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let store = Arc::new(store);
@@ -105,21 +119,13 @@ async fn f07_fleet_key_source_and_compose_ref_follow_the_environment() {
         );
     };
 
-    // No release version set: the compose file comes from main.
     let (status, body) = call(&app, enroll("box-1")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    compose(&body, "main");
-
-    // A release version names its tag.
-    // SAFETY: as above.
-    unsafe { std::env::set_var("CASHPILOT_VERSION", "4.2.0") };
-    let (status, body) = call(&app, enroll("box-2")).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    compose(&body, "v4.2.0");
+    compose(&body, &expected);
 
     let stored: i64 = store.with_connection(|conn| {
         conn.query_row("SELECT COUNT(*) FROM enrollment_tokens", [], |r| r.get(0))
             .unwrap()
     });
-    assert_eq!(stored, 2);
+    assert_eq!(stored, 1);
 }

@@ -2211,9 +2211,10 @@ fn c1a_f3_windows_1312_no_logon_session_returns_locked_or_denied_and_never_mints
 
     let tmp = TempDir::new().unwrap();
     let res_err = resolve_master_key(&SeamWin1312Backend, tmp.path(), false, true).unwrap_err();
+    // CARRIED E: 1312 is its own outcome, never a locked or unreadable keychain.
     assert!(
-        matches!(res_err, MasterKeyError::KeychainLocked(ref m) if m.contains("signed-in Windows session")),
-        "1312 must refuse with KeychainLocked naming signed-in Windows session, got: {res_err}"
+        matches!(res_err, MasterKeyError::NeedsSignedInSession(ref m) if m.contains("signed-in Windows session")),
+        "1312 must refuse with NeedsSignedInSession naming signed-in Windows session, got: {res_err}"
     );
     assert!(
         !tmp.path().join(".credential_key").exists(),
@@ -3622,6 +3623,45 @@ fn r20g_a_stop_after_the_mark_leaves_a_database_a_rerun_accepts() {
     assert!(check_backup_covers_live_accounts_db(app).is_ok());
     let db = rusqlite::Connection::open(&db_path).unwrap();
     Store::validate_accounts_readonly_allowing_additive_columns(&db).unwrap();
+}
+
+/// An install migrated before `securevm_placements.instance_id` existed is still that
+/// migrated install: the next launch takes the `Done` path. It must not run the takeover
+/// again, which a pre-3.0.0 backup damaged since then would turn into a refusal.
+#[test]
+fn a_migrated_install_awaiting_the_instance_column_stays_done() {
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let first = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert!(first.migrated, "{first:?}");
+
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    db.execute_batch("ALTER TABLE securevm_placements DROP COLUMN instance_id;")
+        .unwrap();
+    drop(db);
+    let record = fs::read(app.join("data/takeover.json")).unwrap();
+    fs::write(app.join("backups/pre-3.0.0/manifest.json"), b"damaged").unwrap();
+
+    let again = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(again.state, TakeoverState::Done, "{again:?}");
+    assert!(!again.migrated, "{again:?}");
+    assert_eq!(fs::read(app.join("data/takeover.json")).unwrap(), record);
+
+    // Control: a database that is not that install's still goes through the takeover,
+    // which refuses the damaged backup.
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    db.execute_batch("ALTER TABLE securevm_placements DROP COLUMN container_id;")
+        .unwrap();
+    drop(db);
+    let other = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(other.state, TakeoverState::Refused, "{other:?}");
 }
 
 /// Review of round 20g, Major 1: an interrupted `restore-backup` leaves

@@ -40,7 +40,7 @@ use std::path::PathBuf;
 pub const SERVER_LISTEN_PORT: u16 = 8080;
 pub const WORKER_LISTEN_PORT: u16 = 8081;
 
-/// The build's own version. `CASHPILOT_VERSION` is no longer read (§3.4).
+/// Worker image selection uses the binary version, independent of the server release.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A parse of one role: the settings when nothing refused, and every finding.
@@ -179,7 +179,7 @@ opaque_debug!(
 pub struct Common {
     pub data_dir: PathBuf,
     pub fleet_dir: PathBuf,
-    /// The development builds' placeholder `dev`, or the release this binary is.
+    /// Server image release or worker binary version, with dev as the fallback.
     pub version: String,
     pub drift_warnings: bool,
     pub log: LogConfig,

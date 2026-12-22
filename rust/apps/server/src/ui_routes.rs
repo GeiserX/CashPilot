@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 static OPENAPI_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     let mut schema: Value = serde_json::from_slice(cashpilot_bundled_assets::openapi_json())
         .expect("parse bundled 3.x openapi.json");
-    schema["info"]["version"] = json!(env!("CARGO_PKG_VERSION"));
+    schema["info"]["version"] = json!(crate::store_bridge::release().current.as_str());
     schema
 });
 
@@ -35,7 +35,7 @@ pub(crate) fn routes(store: Arc<ServerStore>, trusted_proxy: bool) -> Router {
             request
                 .extensions_mut()
                 .insert(cashpilot_assets_api::Fixture(json!({
-                    "version": env!("CARGO_PKG_VERSION"),
+                    "version": crate::store_bridge::release().current.as_str(),
                     "base_path": base,
                 })));
             next.run(request).await
@@ -122,7 +122,7 @@ async fn inject_api_docs_context(
         "base_path": base_path,
         "preferences": prefs,
         "username": principal.as_ref().map(|p| &p.username),
-        "version": concat!("v", env!("CARGO_PKG_VERSION")),
+        "version": crate::store_bridge::release().display,
     })));
     next.run(request).await
 }
@@ -169,7 +169,8 @@ async fn inject_pages_context(
         "has_any_users": true,
         "preferences": prefs,
         "username": principal.as_ref().map(|p| &p.username),
-        "version": concat!("v", env!("CARGO_PKG_VERSION")),
+        "version": crate::store_bridge::release().display,
+        "version_series": crate::store_bridge::release().series,
         "fleet_identity": fleet,
     })));
     next.run(request).await

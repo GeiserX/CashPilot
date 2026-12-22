@@ -466,6 +466,23 @@ impl HttpClient {
             .await
     }
 
+    /// Connect only to this validated IP. Keep the URL host for HTTP and TLS.
+    /// Redirects would escape the pin, so this always makes one request.
+    pub async fn get_pinned(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        address: std::net::IpAddr,
+    ) -> Result<HttpResponse, HttpError> {
+        let url = Url::parse(url).map_err(|e| HttpError::InvalidUrl(e.to_string()))?;
+        timeout(
+            self.timeout,
+            self.send_once(Method::GET, &url, headers, None, None, Some(address)),
+        )
+        .await
+        .map_err(|_| HttpError::Timeout)?
+    }
+
     /// GET with `_retry` (2 retries on transient network errors with exponential backoff).
     pub async fn get_with_retry(
         &self,
@@ -561,6 +578,7 @@ impl HttpClient {
                     &header_refs,
                     current_body.clone(),
                     current_cookies,
+                    None,
                 ),
             )
             .await
@@ -602,6 +620,7 @@ impl HttpClient {
         headers: &[(&str, &str)],
         body: Option<Bytes>,
         cookies: Option<&CookieJar>,
+        pinned: Option<std::net::IpAddr>,
     ) -> Result<HttpResponse, HttpError> {
         let scheme = url.scheme();
         let host = url
@@ -611,9 +630,11 @@ impl HttpClient {
             .port_or_known_default()
             .ok_or_else(|| HttpError::InvalidUrl("unsupported scheme".into()))?;
         let addr = format!("{host}:{port}");
-        let stream = TcpStream::connect(&addr)
-            .await
-            .map_err(|e| HttpError::Connect(e.to_string()))?;
+        let stream = match pinned {
+            Some(ip) => TcpStream::connect((ip, port)).await,
+            None => TcpStream::connect(&addr).await,
+        }
+        .map_err(|e| HttpError::Connect(e.to_string()))?;
 
         let path_and_query = match url.query() {
             Some(q) => format!("{}?{q}", url.path()),
@@ -659,8 +680,8 @@ impl HttpClient {
             .map_err(|e| HttpError::Protocol(e.to_string()))?;
 
         let (status, resp_headers, resp_body) = if scheme == "https" {
-            let server_name =
-                ServerName::try_from(host.to_owned()).map_err(|e| HttpError::Tls(e.to_string()))?;
+            let server_name = ServerName::try_from(host.trim_matches(['[', ']']).to_owned())
+                .map_err(|e| HttpError::Tls(e.to_string()))?;
             let connector = TlsConnector::from(Arc::clone(&self.tls));
             let tls_stream = connector
                 .connect(server_name, stream)

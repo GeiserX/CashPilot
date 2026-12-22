@@ -11,6 +11,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode, header},
 };
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::secrets::Secret;
 use cashpilot_server::router::{ServerRouterConfig, build_routers};
 use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy, hash_password};
@@ -156,7 +157,18 @@ async fn send_full(
     let req = req
         .body(body.map_or_else(Body::empty, |b| Body::from(b.to_vec())))
         .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
+    // Independent fixture databases reuse the same slugs, but deploy locks are
+    // process-wide. Serialize only their forget requests. The contention tests
+    // below acquire the actual locks directly and run independently.
+    static FORGET: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let resp = {
+        let _guard = if method == "DELETE" && uri.starts_with("/api/deployments/") {
+            Some(FORGET.lock().await)
+        } else {
+            None
+        };
+        app.clone().oneshot(req).await.unwrap()
+    };
     let status = resp.status();
     let challenge = resp
         .headers()
@@ -705,7 +717,15 @@ async fn f04_income_csv_never_prices_history_at_one_live_quote() {
         fiat: [("EUR".to_owned(), 0.95)].into(),
         crypto_usd: Default::default(),
     });
-    let e = setup(Some(now()), Some(rates), true);
+    assert_export_without_provider(setup(Some(now()), Some(rates), true)).await;
+}
+
+#[tokio::test]
+async fn unconfigured_router_refuses_non_usd_history_without_audit() {
+    assert_export_without_provider(env()).await;
+}
+
+async fn assert_export_without_provider(e: Env) {
     exec(
         &e.store,
         "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, account_id) \
@@ -1056,7 +1076,8 @@ async fn f09_token_list_probe_and_revoke() {
         None,
     )
     .await;
-    assert_ne!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json()["worker"]["reachable"], false);
 }
 
 // ---------------------------------------------------------------- finding 10
@@ -2990,4 +3011,696 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------- S7a carried parity
+
+async fn daily_fixture() -> LiveRates {
+    use axum::{Json, response::IntoResponse};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let served = Arc::new(AtomicBool::new(false));
+    let mock = Router::new().fallback(move |uri: axum::http::Uri| {
+        let served = served.clone();
+        async move {
+            match uri.to_string().as_str() {
+                "/v1/2026-11-03..2026-11-30?from=USD&to=EUR"
+                    if !served.swap(true, Ordering::SeqCst) =>
+                {
+                    Json(json!({"base":"USD","rates":{"2026-11-03":{"EUR":0.91}}})).into_response()
+                }
+                "/v1/2024-06-03..2024-06-30?from=USD&to=EUR" => {
+                    Json(json!({"base":"USD","rates":{"2024-06-01":{"EUR":0.93}}})).into_response()
+                }
+                "/v1/2026-11-03..2026-11-30?from=USD&to=XYZ" => {
+                    Json(json!({"base":"USD","rates":{"2026-11-03":{"XYZ":0.83}}})).into_response()
+                }
+                s if s.ends_with("to=ZZZ") || s.ends_with("to=JPY") => {
+                    StatusCode::NOT_FOUND.into_response()
+                }
+                _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let cfg =
+        cashpilot_config::Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    cashpilot_server_jobs::ServerJobs::new(
+        ServerStore::open(dir.path(), OpenOptions::default())
+            .unwrap()
+            .0,
+        cashpilot_config::ServerSettings::read(&cfg)
+            .into_result()
+            .unwrap(),
+        HttpClient::default(),
+        EndpointOverrides::new().with_base("exchange_rates_fiat", format!("http://{addr}")),
+    )
+    .rates
+}
+
+#[tokio::test]
+async fn s7d_provider_decides_currency_support() {
+    let e = setup(Some(now()), Some(daily_fixture().await), true);
+    exec(
+        &e.store,
+        "INSERT INTO payouts(platform,amount,currency,fx_rate_usd,detected_at,confirmed) VALUES('honeygain',12,'USD',1,'2026-11-03 08:00:00',1)",
+    );
+    for (unit, status) in [("JPY", 400), ("XYZ", 200)] {
+        let r = send(
+            &e.app,
+            "GET",
+            &format!("/api/earnings/income.csv?end=2026-11-30&currency={unit}"),
+            Who::Cookie(&e.owner),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, status, "{}", r.text);
+    }
+}
+
+#[tokio::test]
+async fn s7a_daily_rates_convert_and_audit_once() {
+    let rates = daily_fixture().await;
+    let e = setup(Some(now()), Some(rates), true);
+    exec(
+        &e.store,
+        "INSERT INTO payouts (platform, amount, currency, fx_rate_usd, confirmed, method, detected_at) VALUES ('honeygain', 12.0, 'USD', 1.0, 1, 'paypal', '2026-11-03 08:00:00');",
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=EUR",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.text.contains(",EUR,0.91,10.92,"), "{}", r.text);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'income_export'"
+        ),
+        1
+    );
+    let unknown = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=ZZZ",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+    let unavailable = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=GBP",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(unavailable.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'income_export'"
+        ),
+        1
+    );
+    let failed = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=EUR",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(failed.status, 502, "{}", failed.text);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action='income_export'"
+        ),
+        1
+    );
+}
+
+#[tokio::test]
+async fn s7d_historical_range_starts_at_first_record() {
+    let e = setup(Some(now()), Some(daily_fixture().await), true);
+    exec(
+        &e.store,
+        "INSERT INTO payouts (platform, amount, currency, fx_rate_usd, confirmed, method, detected_at) VALUES ('honeygain', 10.0, 'USD', 1.0, 1, 'paypal', '2024-06-03 08:00:00');",
+    );
+    let historical = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2024-06-01&end=2024-06-30&currency=EUR",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(historical.status, StatusCode::OK, "{}", historical.text);
+    assert!(
+        historical.text.contains(",EUR,0.93,9.3,"),
+        "{}",
+        historical.text
+    );
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'income_export'"
+        ),
+        1
+    );
+}
+
+#[tokio::test]
+async fn s7a_confirmed_probe_returns_reachability_result() {
+    let e = env();
+    exec(
+        &e.store,
+        "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, client_id, expires_at) VALUES ('hash', 'box', 'announce', 'client-1', '2027-01-01 00:00:00'); INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at) VALUES ('box', 'http://127.0.0.1:1', 'client-1', 'online', 1, '2026-01-01 00:00:00');",
+    );
+    let key = e.store.fernet().encrypt_value("probe-key").unwrap();
+    e.store
+        .with_connection(|conn| {
+            conn.execute(
+                "UPDATE workers SET api_key_enc = ?1 WHERE client_id = ?2",
+                rusqlite::params![key, "client-1"],
+            )
+        })
+        .unwrap();
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json()["worker"]["reachable"], false);
+    assert_eq!(r.json()["worker"]["url"], "http://127.0.0.1:1");
+    assert_eq!(
+        r.json()["worker"]["error"],
+        "Worker URL points to loopback/link-local/unspecified address"
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert!(r.json()["worker"].get("api_key_enc").is_none());
+    for (url, status, expected) in [
+        ("", "offline", "This device only reports"),
+        ("http://127.0.0.1:1", "offline", "Worker is offline"),
+        (
+            "https://169.254.169.254",
+            "online",
+            "Worker URL points to a cloud metadata address",
+        ),
+        (
+            "https://[::ffff:127.0.0.1]",
+            "online",
+            "Worker URL points to loopback",
+        ),
+        (
+            "http://example.org",
+            "online",
+            "This worker's address is plain",
+        ),
+        ("ftp://worker", "online", "Invalid worker URL scheme"),
+    ] {
+        exec(
+            &e.store,
+            &format!("UPDATE workers SET url='{url}', status='{status}'"),
+        );
+        let r = send(
+            &e.app,
+            "GET",
+            "/api/fleet/enrollment-tokens/1?probe=true",
+            Who::Cookie(&e.owner),
+            None,
+        )
+        .await;
+        assert!(
+            r.json()["worker"]["error"]
+                .as_str()
+                .unwrap()
+                .starts_with(expected),
+            "{}",
+            r.text
+        );
+    }
+    exec(
+        &e.store,
+        "UPDATE workers SET url='http://10.0.0.5',api_key_enc=NULL,status='online'",
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert!(
+        r.json()["worker"]["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("This server has not finished joining")
+    );
+}
+
+#[tokio::test]
+async fn s7a_scoped_forget_recomputes_missing_alert_with_healthy_copy() {
+    let e = env();
+    let blob = e.store.fernet().encrypt_value("{}").unwrap();
+    exec(
+        &e.store,
+        &format!(
+            r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('honeygain', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('honeygain', 1, '{blob}', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (2, 'box-b', 'cid-b', 'online', '2026-12-15 11:00:00', '[{{"slug":"honeygain","status":"running"}}]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO alerts (kind, subject, message) VALUES ('missing', 'honeygain', 'missing');"#
+        ),
+    );
+    let r = send(
+        &e.app,
+        "DELETE",
+        "/api/deployments/honeygain?worker_id=1",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM alerts WHERE kind = 'missing' AND subject = 'honeygain'"
+        ),
+        0
+    );
+}
+
+#[tokio::test]
+async fn s7c_deploy_lock_waiting_owner_serializes() {
+    let guard = cashpilot_server::deployment_forget::acquire_deploy_lock("wait-lock", Some(1))
+        .expect("first lock");
+    let waiter = tokio::spawn(async {
+        cashpilot_server::deployment_forget::acquire_deploy_lock_waiting("wait-lock", Some(1))
+            .await
+            .expect("waiting lock")
+    });
+    tokio::task::yield_now().await;
+    assert!(!waiter.is_finished());
+    drop(guard);
+    let second = waiter.await.unwrap();
+    drop(second);
+}
+
+#[test]
+fn s7c_forget_running_check_precedes_deploy_lock() {
+    let _guard = cashpilot_server::deployment_forget::acquire_deploy_lock("lock-running", Some(1))
+        .expect("lock");
+    let e = env();
+    exec(
+        &e.store,
+        r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('lock-running', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('lock-running', 1, 'encrypted', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[{"slug":"lock-running","status":"running"}]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}');"#,
+    );
+    let result = cashpilot_server::deployment_forget::forget(
+        &e.store,
+        "lock-running",
+        &cashpilot_server::deployment_forget::WorkerArg::One(1),
+        now(),
+    );
+    assert!(matches!(
+        result,
+        Err(cashpilot_server::deployment_forget::Refusal::Conflict(
+            "api.still_runs_box_remove_there",
+            _
+        ))
+    ));
+}
+
+#[test]
+fn s7a_forget_observes_shared_deploy_lock() {
+    let _guard = cashpilot_server::deployment_forget::acquire_deploy_lock("lock-only", Some(1))
+        .expect("lock");
+    let e = env();
+    exec(
+        &e.store,
+        "INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('lock-only', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('lock-only', 1, 'encrypted', '2026-01-01 00:00:00');",
+    );
+    let result = cashpilot_server::deployment_forget::forget(
+        &e.store,
+        "lock-only",
+        &cashpilot_server::deployment_forget::WorkerArg::One(1),
+        now(),
+    );
+    assert!(matches!(
+        result,
+        Err(cashpilot_server::deployment_forget::Refusal::Conflict(
+            "app.attn.no_missing_check",
+            _
+        ))
+    ));
+}
+
+#[test]
+fn s7c_forget_keeps_alert_for_a_second_missing_placement() {
+    let e = env();
+    exec(
+        &e.store,
+        r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('three-box', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('three-box', 1, '', '2026-01-01 00:00:00'), ('three-box', 2, '', '2026-01-01 00:00:00'), ('three-box', 3, '', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}'), (2, 'box-b', 'cid-b', 'online', '2026-12-15 11:00:00', '[{"slug":"three-box","status":"running"}]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}'), (3, 'box-c', 'cid-c', 'online', '2026-12-15 11:00:00', '[]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}'); INSERT INTO alerts (kind, subject, message) VALUES ('missing', 'three-box', 'missing');"#,
+    );
+    let result = cashpilot_server::deployment_forget::forget(
+        &e.store,
+        "three-box",
+        &cashpilot_server::deployment_forget::WorkerArg::One(1),
+        now(),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM alerts WHERE kind = 'missing' AND subject = 'three-box'"
+        ),
+        1
+    );
+}
+
+// Select the host's own LAN address without sending any datagram. A
+// loopback worker URL is refused by 3.x before the HTTP request.
+async fn worker_reply(body: &'static str, status: StatusCode) -> Value {
+    use std::net::UdpSocket;
+    let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.connect("192.0.2.1:9").unwrap();
+    let ip = socket.local_addr().unwrap().ip();
+    let listener = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mock = Router::new().route(
+        "/api/status",
+        axum::routing::get(move |headers: axum::http::HeaderMap| async move {
+            if headers.get("authorization").and_then(|v| v.to_str().ok())
+                != Some("Bearer probe-key")
+                || headers.get("accept-language").and_then(|v| v.to_str().ok()) != Some("en")
+            {
+                return (StatusCode::UNAUTHORIZED, "");
+            }
+            (status, body)
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+    let e = env();
+    let key = e.store.fernet().encrypt_value("probe-key").unwrap();
+    exec(
+        &e.store,
+        &format!(
+            "INSERT INTO enrollment_tokens (token_hash,name,upgrade_mode,client_id,expires_at) VALUES ('hash','box','announce','client-1','2027-01-01 00:00:00'); INSERT INTO workers(name,url,client_id,status,key_confirmed,key_issued_at,api_key_enc) VALUES ('box','http://{addr}','client-1','online',1,'2026-01-01 00:00:00','{key}');"
+        ),
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    server.abort();
+    assert_eq!(r.status, 200, "{}", r.text);
+    r.json()["worker"].clone()
+}
+
+#[tokio::test]
+async fn s7b_confirmed_probe_matching_client_id_is_reachable() {
+    let worker = worker_reply(r#"{"client_id":"client-1"}"#, StatusCode::OK).await;
+    assert_eq!(worker["reachable"], true, "{worker}");
+    assert!(worker.get("url").is_none() && worker.get("api_key_enc").is_none());
+}
+
+#[tokio::test]
+async fn s7b_confirmed_probe_mismatched_client_id_is_unreachable() {
+    for body in [r#"{"client_id":"another-worker"}"#, "not json"] {
+        let worker = worker_reply(body, StatusCode::OK).await;
+        assert_eq!(worker["reachable"], false);
+        assert_eq!(worker["error"], "Worker communication failed");
+    }
+    let worker = worker_reply("", StatusCode::UNAUTHORIZED).await;
+    assert!(
+        worker["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("The worker refused the key")
+    );
+}
+
+#[test]
+fn s7d_unrecorded_forget_ignores_other_worker_lock() {
+    use cashpilot_server::deployment_forget::{WorkerArg, acquire_deploy_lock, forget};
+    let _guard = acquire_deploy_lock("unrecorded", Some(1)).unwrap();
+    let e = env();
+    forget(&e.store, "unrecorded", &WorkerArg::One(2), now()).unwrap();
+}
+
+#[tokio::test]
+async fn backup_confirm_json_recursion_is_internal_error() {
+    let e = env();
+    let raw = format!("{}0{}", "[".repeat(200_000), "]".repeat(200_000));
+    let r = send_full(
+        &e.app,
+        "POST",
+        "/api/payout-registry/storj/backup-confirm",
+        Who::Cookie(&e.owner),
+        Some(raw.as_bytes()),
+        Some("application/json"),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(r.text, "Internal Server Error");
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM state_backups"), 0);
+}
+
+#[tokio::test]
+async fn cr1_fatal_at_utf8_byte_19_does_not_panic() {
+    let e = env();
+    let containers = serde_json::json!([{
+        "slug": "honeygain",
+        "status": "running",
+        "image": "honeygain/honeygain:latest",
+        "fatal": "account_disabled",
+        "fatal_at": "2026-12-15 11:59:3\u{00e9}"
+    }])
+    .to_string();
+    worker(&e.store, "Box", "online", FRESH, &containers, COMPLETE);
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/services/deployed",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+}
+
+#[tokio::test]
+async fn cr1_probe_rejects_backslash_userinfo_host_mismatch() {
+    let e = env();
+    let w = worker(&e.store, "Box", "online", FRESH, "[]", COMPLETE);
+    exec(
+        &e.store,
+        &format!(
+            "INSERT INTO enrollment_tokens (id, token_hash, name, created_at, expires_at, used_at, client_id) \
+             VALUES (99, 'h99', 'n99', datetime('now'), datetime('now', '+1 hour'), datetime('now'), 'cid-Box'); \
+             UPDATE workers SET key_confirmed = 1, url = 'http://93.184.216.34\\@10.0.0.1' WHERE id = {w};"
+        ),
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/99?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let body = r.json();
+    assert_eq!(body["worker"]["reachable"], false);
+    let err = body["worker"]["error"].as_str().unwrap_or("");
+    assert!(
+        err.contains("plain http://"),
+        "expected plain-HTTP refusal before key decryption, got: {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn cr1_deployed_degrades_when_config_table_unreadable() {
+    let e = env();
+    let containers = serde_json::json!([{
+        "slug": "honeygain",
+        "status": "running",
+        "image": "honeygain/honeygain:latest"
+    }])
+    .to_string();
+    worker(&e.store, "Box", "online", FRESH, &containers, COMPLETE);
+    exec(&e.store, "DROP TABLE config");
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/services/deployed",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json().as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn cr1_deployed_skips_missing_when_placements_unreadable() {
+    let e = env();
+    worker(&e.store, "Box", "online", FRESH, "[]", COMPLETE);
+    managed(&e.store, "2020-01-01 00:00:00", None);
+    exec(&e.store, "DROP TABLE deployment_specs");
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/services/deployed",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(
+        r.json().as_array().unwrap().is_empty(),
+        "placement read failure must not classify deployment as missing: {}",
+        r.text
+    );
+}
+
+#[tokio::test]
+async fn cr1_login_multipart_counts_unclosed_1001st_text_field_at_headers() {
+    let e = env();
+    let boundary = "CR1BOUNDARY";
+    let mut body = String::new();
+    let user_val = format!("{}{}", "own", "er");
+    let pass_val = format!("{}{}", "test-", "val-123");
+    body.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\n{user_val}\r\n"
+    ));
+    body.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{pass_val}\r\n"
+    ));
+    for i in 0..998 {
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"f{i}\"\r\n\r\nx\r\n"
+        ));
+    }
+    // 1,001st text field with completed headers but unclosed body at EOF.
+    body.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"extra\"\r\n\r\nunclosed"
+    ));
+    let ct = format!("multipart/form-data; boundary={boundary}");
+    let r = send_full(
+        &e.app,
+        "POST",
+        "/login",
+        Who::Anon,
+        Some(body.as_bytes()),
+        Some(&ct),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert_eq!(
+        r.json(),
+        detail("Too many fields. Maximum number of fields is 1000.")
+    );
+}
+
+#[tokio::test]
+async fn cr2_collect_redacts_provider_error_before_storing_and_serving() {
+    use axum::{Json, Router, routing::any};
+    use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+    use cashpilot_config::{Env, ServerSettings};
+    use cashpilot_server_jobs::{ServerJobs, jobs};
+
+    let e = env();
+    let tok_val = format!("{}_{}_{}", "tok", "secret", "999");
+    let bearer_val = format!("{}{}", "abcDEF", "123456");
+    let dev_id = format!("sdk-node-{}", "0123456789abcdef".repeat(2));
+    let raw_error = format!(
+        "HTTP 401 for https://api.example.test?token={tok_val}&x=1 bearer {bearer_val} {dev_id}"
+    );
+    // Exact output of 3.x app/notify.py:redact(raw_error).
+    let expected =
+        "HTTP 401 for https://api.example.test?token=<redacted>&x=1 bearer <redacted> ...cdef";
+
+    let raw_for_mock = raw_error.clone();
+    let mock_app = Router::new().fallback(any(move || {
+        let msg = raw_for_mock.clone();
+        async move { Json(json!({ "error": msg })) }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_app).await;
+    });
+    let base = format!("http://{addr}");
+
+    let oauth_val = format!("{}_{}", "oauth", "sample");
+    e.store
+        .set_config("earnapp_oauth_token", &oauth_val)
+        .unwrap();
+    exec(
+        &e.store,
+        "INSERT INTO deployments (slug, container_id, spec_encrypted, deployed_at, status)          VALUES ('earnapp', '', '', '2026-12-01 00:00:00', 'running')",
+    );
+
+    let settings = ServerSettings::read(&Env::from_pairs::<&str, &str>([]))
+        .into_result()
+        .unwrap();
+    let jobs = ServerJobs::new(
+        (*e.store).clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new().with_base("earnapp", &base),
+    );
+    let _ = jobs::collect::run_collect(&jobs, None).await;
+    server_handle.abort();
+
+    let stored = text(
+        &e.store,
+        "SELECT message FROM alerts WHERE kind = 'collector' AND subject = 'earnapp'",
+    )
+    .expect("collector alert row must be stored");
+    assert_eq!(
+        stored, expected,
+        "stored alert row must be redacted like 3.x"
+    );
+
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/collector-alerts",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let body = r.json();
+    let alert = body["alerts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["kind"] == "collector" && a["platform"] == "earnapp")
+        .expect("earnapp collector alert in /api/collector-alerts");
+    assert_eq!(alert["error"], json!(expected));
 }

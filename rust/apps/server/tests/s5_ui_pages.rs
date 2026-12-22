@@ -34,6 +34,12 @@ struct TestEnv {
 }
 
 fn setup(seed_users: bool) -> TestEnv {
+    // The pinned 3.x snapshots in compat/pages-http/s5.py use this release.
+    cashpilot_server::store_bridge::install_release("0.1.0");
+    setup_router(seed_users)
+}
+
+fn setup_router(seed_users: bool) -> TestEnv {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let store = Arc::new(store);
@@ -635,11 +641,10 @@ async fn static_files_headers_head_404_and_traversal_refusal() {
     assert!(body.is_empty());
 
     // 3. Versioned ?v=v<release> (matching 3.x version.display()) gets immutable Cache-Control
-    let ver = env!("CARGO_PKG_VERSION");
     let (status, headers, _) = send(
         &env.app,
         Method::GET,
-        &format!("/static/favicon.svg?v=v{ver}"),
+        "/static/favicon.svg?v=v0.1.0",
         None,
         None,
         &[],
@@ -850,4 +855,106 @@ async fn api_openapi_json_and_api_docs_match_3x() {
     assert!(html.contains(r#"href="/api/openapi.json""#));
     assert!(html.contains(r#"class="api-index""#));
     assert!(html.contains(r#"class="s-card api-group""#));
+}
+
+// Each child starts a fresh server process with its own image version.
+#[tokio::test]
+async fn runtime_version_matches_3x() {
+    let Ok(case) = std::env::var("S5_VERSION_CASE") else {
+        let mut failed = Vec::new();
+        for value in [
+            "4.0.1",
+            "unset",
+            "   ",
+            " v4.0.1 ",
+            "latest",
+            "vv4.0.1",
+            "4.0.1-rc1",
+            "4.0",
+        ] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", "runtime_version_matches_3x", "--nocapture"])
+                .env("S5_VERSION_CASE", value);
+            if value == "unset" {
+                child.env_remove("CASHPILOT_VERSION");
+            } else {
+                child.env("CASHPILOT_VERSION", value);
+            }
+            if !child.status().unwrap().success() {
+                failed.push(value);
+            }
+        }
+        assert!(failed.is_empty(), "version cases: {failed:?}");
+        return;
+    };
+    let (raw, display, release) = match case.as_str() {
+        "unset" | "   " => ("dev", "dev", false),
+        "4.0.1" => ("4.0.1", "v4.0.1", true),
+        " v4.0.1 " => ("v4.0.1", "v4.0.1", true),
+        "4.0.1-rc1" => ("4.0.1-rc1", "v4.0.1-rc1", true),
+        "4.0" => ("4.0", "v4.0", true),
+        other => (other, other, false),
+    };
+    let env = setup_router(true);
+    for path in ["/login", "/settings", "/api/docs", "/fleet"] {
+        let cookie = (path != "/login").then_some(env.owner_cookie.as_str());
+        let (status, _, body) = send(&env.app, Method::GET, path, cookie, None, &[]).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        let html = String::from_utf8(body).unwrap();
+        assert!(
+            html.contains(&format!("/i18n/en.js?v={display}\"")),
+            "{path} {display}"
+        );
+        if path != "/login" {
+            assert!(
+                html.contains(&format!("CashPilotClub {display}</span>")),
+                "{path} {display}"
+            );
+        }
+        if path == "/fleet" {
+            assert_eq!(html.contains("drumsergio/cashpilot-worker:4.0"), release);
+        }
+    }
+    for (path, pointer) in [
+        ("/api/version", "/version"),
+        ("/api/openapi.json", "/info/version"),
+    ] {
+        let (status, _, body) = send(
+            &env.app,
+            Method::GET,
+            path,
+            Some(&env.owner_cookie),
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body)
+                .unwrap()
+                .pointer(pointer)
+                .and_then(Value::as_str),
+            Some(raw),
+            "{path}"
+        );
+    }
+    for path in ["/static/favicon.svg", "/i18n/en.js"] {
+        let (_, headers, _) = send(
+            &env.app,
+            Method::GET,
+            &format!("{path}?v={display}"),
+            None,
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(
+            headers
+                .get(header::CACHE_CONTROL)
+                .is_some_and(|v| v == "public, max-age=31536000, immutable"),
+            release,
+            "{path}"
+        );
+    }
 }

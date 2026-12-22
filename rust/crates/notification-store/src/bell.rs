@@ -50,7 +50,11 @@ impl Entry {
 
     fn from_row(row: &HistoryRow, platform: String, masks: &DeviceMasks) -> Self {
         // Legacy notices can predate device masking. Mask before clipping.
-        let mut error = masks.redact(&row.message);
+        let mut error = if row.kind == "notice" {
+            masks.redact(&row.message)
+        } else {
+            row.message.clone()
+        };
         if let Some((end, _)) = error.char_indices().nth(200) {
             error.truncate(end);
             error.push_str("...");
@@ -62,7 +66,7 @@ impl Entry {
             category: if row.kind == "account_disabled" || row.kind.starts_with("activity_") {
                 None
             } else {
-                row.category.clone()
+                row.category.clone().filter(|category| !category.is_empty())
             },
             focus_target: (matches!(row.kind.as_str(), "worker" | "docker" | "proxied" | "stall")
                 && !row.subject.is_empty())
@@ -191,6 +195,7 @@ impl Store<'_> {
             if !matches!(
                 kind,
                 "collector"
+                    | "retention"
                     | "payout"
                     | "flatline"
                     | "worker"
@@ -248,6 +253,7 @@ impl Store<'_> {
                     r.get::<_, bool>(0)
                 })?;
         if history.is_err() {
+            eprintln!("Could not read saved alerts");
             alerts.push(Entry::failure(
                 "alerts",
                 "Could not restore saved alerts. See server logs.",

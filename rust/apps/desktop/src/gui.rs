@@ -9,6 +9,10 @@ use cashpilot_desktop_app::{
     StartupOptions, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
     UnavailablePairingEnroller, UnavailableServiceRegistrar,
 };
+use cashpilot_desktop_winsetup::{
+    CheckRuntimeResult, EngineStatusFn, FirmwareRestart, HostCheckResult, InstallGuide,
+    ManagedRuntimePlan, SetupResumeView, SetupStepResult, WinSetupService,
+};
 use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, RunEvent, Size, State,
@@ -171,6 +175,144 @@ struct StartupStateStore(Mutex<StartupUiStatus>);
 struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
 
 pub(crate) struct DesktopAppState(pub(crate) Arc<DesktopApp>);
+
+/// R22-R34 and CARRIED F: the Windows host setup bindings. The service keeps its setup
+/// journal in `<app_dir>/config.json` (`setupJournal`).
+struct WinSetupState(Arc<WinSetupService>);
+
+/// Run one Windows setup binding off the UI thread, in the app's active language.
+async fn win_setup<T: Send + 'static>(
+    setup: &State<'_, WinSetupState>,
+    app_state: &State<'_, DesktopAppState>,
+    f: impl FnOnce(&WinSetupService) -> T + Send + 'static,
+) -> Result<T, String> {
+    let svc = Arc::clone(&setup.0);
+    if let Some(locale) = app_state.0.active_locale() {
+        svc.set_locale(locale);
+    }
+    tauri::async_runtime::spawn_blocking(move || f(&svc))
+        .await
+        .map_err(|e| format!("windows setup task failed: {e}"))
+}
+
+/// [`win_setup`] for a binding that can fail: one `Result` for both the task and the
+/// binding's own error.
+async fn win_setup_try<T: Send + 'static>(
+    setup: &State<'_, WinSetupState>,
+    app_state: &State<'_, DesktopAppState>,
+    f: impl FnOnce(&WinSetupService) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    win_setup(setup, app_state, f)
+        .await
+        .and_then(|result| result)
+}
+
+#[tauri::command]
+async fn check_runtime(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<CheckRuntimeResult, String> {
+    win_setup(&setup, &app_state, |s| s.check_runtime_binding()).await
+}
+
+#[tauri::command]
+async fn host_check(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<HostCheckResult, String> {
+    win_setup(&setup, &app_state, |s| s.host_check()).await
+}
+
+#[tauri::command]
+async fn get_runtime_guides(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<Vec<InstallGuide>, String> {
+    win_setup(&setup, &app_state, |s| s.get_runtime_guides()).await
+}
+
+#[tauri::command]
+fn managed_runtime_plan(setup: State<'_, WinSetupState>) -> ManagedRuntimePlan {
+    setup.0.managed_runtime_plan()
+}
+
+#[tauri::command]
+async fn run_setup_step(
+    op: String,
+    web_download: bool,
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<SetupStepResult, String> {
+    win_setup_try(&setup, &app_state, move |s| {
+        s.run_setup_step(&op, web_download)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restart_now(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<(), String> {
+    win_setup_try(&setup, &app_state, |s| s.restart_now()).await
+}
+
+#[tauri::command]
+async fn sign_out_now(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<(), String> {
+    win_setup_try(&setup, &app_state, |s| s.sign_out_now()).await
+}
+
+#[tauri::command]
+async fn start_docker_desktop(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<(), String> {
+    win_setup_try(&setup, &app_state, |s| s.start_docker_desktop()).await
+}
+
+#[tauri::command]
+async fn docker_desktop_engine_ready(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<bool, String> {
+    win_setup(&setup, &app_state, |s| s.docker_desktop_engine_ready()).await
+}
+
+#[tauri::command]
+async fn open_windows_update(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<(), String> {
+    win_setup_try(&setup, &app_state, |s| s.open_windows_update()).await
+}
+
+#[tauri::command]
+async fn restart_to_firmware(
+    step: String,
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<FirmwareRestart, String> {
+    win_setup_try(&setup, &app_state, move |s| s.restart_to_firmware(&step)).await
+}
+
+#[tauri::command]
+async fn setup_resume(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<SetupResumeView, String> {
+    win_setup(&setup, &app_state, |s| s.setup_resume()).await
+}
+
+#[tauri::command]
+async fn cancel_setup(
+    setup: State<'_, WinSetupState>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<(), String> {
+    win_setup_try(&setup, &app_state, |s| s.cancel_setup()).await
+}
 
 /// The variables startup carries into config.json, read one by one the way Go's
 /// `os.Getenv` reads its own keys: no other variable is looked at, and a value that is
@@ -352,6 +494,7 @@ fn second_launch_action(active: Option<&Path>, launch: &cli::Launch) -> SecondLa
 
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     let cli_data_dir = launch.data_dir.clone();
+    let resume_setup_flag = launch.resume_setup;
     let active_dir =
         cashpilot_desktop_runtime::paths::resolve_app_dir_and_override(cli_data_dir.as_deref())
             .ok()
@@ -376,6 +519,9 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                         SecondLaunch::Activate { resume_setup } => {
                             if resume_setup {
                                 app.state::<AtomicBool>().store(true, Ordering::Release);
+                                if let Some(setup) = app.try_state::<WinSetupState>() {
+                                    setup.0.set_resume_flag(true);
+                                }
                                 let _ = app.emit_to(WINDOW, "setup:resume", ());
                             }
                         }
@@ -411,7 +557,20 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::shell::install_background_helper,
             crate::shell::remove_background_helper,
             crate::shell::background_helper_status,
-            crate::shell::dismiss_release_notice
+            crate::shell::dismiss_release_notice,
+            check_runtime,
+            host_check,
+            get_runtime_guides,
+            managed_runtime_plan,
+            run_setup_step,
+            restart_now,
+            sign_out_now,
+            start_docker_desktop,
+            docker_desktop_engine_ready,
+            open_windows_update,
+            restart_to_firmware,
+            setup_resume,
+            cancel_setup
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
@@ -426,11 +585,28 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 scheduler: Arc::new(NoopSchedulerProvider),
                 upstream: Arc::new(NoopUpstreamProvider),
             };
+            let setup_runtime = Arc::clone(&engines.runtime);
             let desktop_app = Arc::new(DesktopApp::new(
                 engines,
                 Arc::new(TauriEventSink(app.handle().clone())),
             ));
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
+            // M6: the setup journal lives in this folder's config.json, never in memory.
+            if let Ok((app_dir, chosen_dir)) =
+                cashpilot_desktop_runtime::paths::resolve_app_dir_and_override(
+                    cli_data_dir.as_deref(),
+                )
+            {
+                // Called only from `win_setup`'s spawn_blocking threads and the host
+                // check, never from an async runtime worker, so blocking here is safe.
+                let engine_status: EngineStatusFn = Arc::new(move || {
+                    tauri::async_runtime::block_on(setup_runtime.status(Default::default()))
+                });
+                let setup = WinSetupService::for_app_dir(app_dir, desktop_locale(), engine_status)
+                    .with_data_dir(chosen_dir)
+                    .with_resume_flag(resume_setup_flag);
+                app.manage(WinSetupState(Arc::new(setup)));
+            }
 
             let config = &app.config().app.windows[0];
             let window = WebviewWindowBuilder::from_config(app, config)?

@@ -138,7 +138,7 @@ async fn send(
 }
 
 #[tokio::test]
-async fn deployed_stays_carried_501_for_the_reader_key() {
+async fn deployed_answers_200_array_for_the_reader_key() {
     let env = setup_env();
     let (status, _) = send(&env.app, Method::GET, "/api/services/deployed", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -150,8 +150,8 @@ async fn deployed_stays_carried_501_for_the_reader_key() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body, r#"{"detail":"not_implemented_in_rust_yet"}"#);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, "[]");
 }
 
 #[tokio::test]

@@ -23,8 +23,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::{
-    auth_routes, base_path, fleet_admin_routes, fleet_bridge, live_routes, metadata_routes,
-    net_earnings_routes, store_bridge, ui_routes, users_routes,
+    auth_routes, base_path, collector_routes, deployed, fleet_admin_routes, fleet_bridge,
+    live_routes, metadata_routes, net_earnings_routes, store_bridge, ui_routes, users_routes,
 };
 
 /// Configuration for building the authenticated production server routers.
@@ -43,7 +43,7 @@ pub struct ServerRouterConfig {
     /// Shared live exchange rates refreshed by `Job::ExchangeRates` for `/metrics`,
     /// Dashboard (`/api/earnings/*`), Payouts (`/api/earnings/payouts`,
     /// `/api/services/{slug}/payout-progress`) and `/api/exchange-rates`.
-    /// `None` starts with an empty quote cache (USD-only; non-USD falls back as in 3.x).
+    /// `None` starts with a USD-only quote cache and no daily export HTTP provider.
     pub rates: Option<LiveRates>,
     /// Optional frozen UTC clock for deterministic tests and parity gates.
     /// `None` uses the real system clock (`Utc::now()`).
@@ -199,6 +199,17 @@ fn catalog_reading_health_context() -> cashpilot_reading_health::Context {
     cashpilot_reading_health::Context { names, quiet_days }
 }
 
+fn env_info_labels(headers: &axum::http::HeaderMap) -> cashpilot_updates_api::EnvLabels {
+    let locale = live_routes::resolve_locale(headers);
+    let msgs = deployed::messages_for(locale);
+    cashpilot_updates_api::EnvLabels {
+        admin_key: msgs.t("api.env.admin_key", &Value::Null),
+        admin_key_desc: msgs.t("api.env.admin_key_desc", &Value::Null),
+        readonly_key: msgs.t("api.env.readonly_key", &Value::Null),
+        readonly_key_desc: msgs.t("api.env.readonly_key_desc", &Value::Null),
+    }
+}
+
 /// Build the real authenticated UI router (8080) and Fleet TLS router (8443).
 pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
     build_routers_with_setup_token(cfg, true)
@@ -303,7 +314,10 @@ pub fn build_routers_with_setup_token(
     if cfg.fleet_tls_enabled {
         features.push("fleet_tls".to_owned());
     }
-    let version = version_routes(VersionInfo::server(env!("CARGO_PKG_VERSION"), features));
+    let version = version_routes(VersionInfo::server(
+        crate::store_bridge::release().current.as_str(),
+        features,
+    ));
 
     let payout_rates = shared_rates.clone();
     let payout_router = cashpilot_payout_api::router_with_connection_and_rates(
@@ -330,6 +344,12 @@ pub fn build_routers_with_setup_token(
             fixed_now,
         ))
         .merge(live_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(collector_routes::routes(collector_routes::CollectorState {
+            store: cfg.store.clone(),
+            scheduler: cfg.scheduler.clone(),
+            collect_interval_minutes: interval,
+            fixed_now,
+        }))
         .merge(cashpilot_earning_accounts_api::routes(
             cfg.store.clone(),
             &cfg.secret_key,
@@ -347,6 +367,13 @@ pub fn build_routers_with_setup_token(
             fixed_now,
         ))
         .merge(metadata_routes::routes(cfg.store.clone()))
+        .merge(cashpilot_supporter_api::routes_with_store(
+            cfg.store.as_ref().clone(),
+        ))
+        .merge(cashpilot_updates_api::env_info_routes(
+            |key| std::env::var(key).ok(),
+            env_info_labels,
+        ))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
         .merge(reading_health_router)
@@ -360,9 +387,8 @@ pub fn build_routers_with_setup_token(
                 move || api_exchange_rates(fx_rates.clone(), fixed_now)
             }),
         )
-        // Every unimplemented route (including /api/collector-alerts, /api/notifications,
-        // /api/compose, /api/services/deployed, carried mutations, and Docker/collector runtime
-        // actions) returns explicit 501 after auth/CSRF/role enforcement — never fake success.
+        // Unimplemented routes, including /api/compose and Docker runtime actions,
+        // return explicit 501 after auth/CSRF/role enforcement.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
         // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.

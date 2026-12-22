@@ -22,6 +22,7 @@
 //!   the way a 3.x `ValueError` does: earlier coins stay, the clock does not advance.
 //!   CoinGecko sends JSON numbers, not such strings.
 
+use chrono::NaiveDate;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -144,11 +145,22 @@ impl ExchangeRatesCache {
     }
 }
 
-/// Shared, thread-safe in-memory quote cache fed by `Job::ExchangeRates` and read
-/// by `/metrics` and collectors.
-#[derive(Debug, Clone)]
+/// Transport for per-export history, separate from the scheduled quote cache.
+struct DailyProvider {
+    client: HttpClient,
+    overrides: EndpointOverrides,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DailyFiatError {
+    UnknownFiat,
+    Unavailable,
+}
+
+#[derive(Clone)]
 pub struct LiveRates {
     inner: Arc<Mutex<ExchangeRatesCache>>,
+    daily_provider: Option<Arc<DailyProvider>>,
 }
 
 impl Default for LiveRates {
@@ -158,9 +170,19 @@ impl Default for LiveRates {
 }
 
 impl LiveRates {
+    /// An empty cache has no daily HTTP transport. Production supplies one via
+    /// ServerJobs::new so exports share the configured provider endpoints.
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(ExchangeRatesCache::new())),
+            daily_provider: None,
+        }
+    }
+
+    pub fn with_provider(client: HttpClient, overrides: EndpointOverrides) -> Self {
+        Self {
+            daily_provider: Some(Arc::new(DailyProvider { client, overrides })),
+            ..Self::new()
         }
     }
 
@@ -173,7 +195,45 @@ impl LiveRates {
         cache.crypto_usd = rates.crypto_usd;
         Self {
             inner: Arc::new(Mutex::new(cache)),
+            // A snapshot has no transport and cannot trigger external HTTP.
+            daily_provider: None,
         }
+    }
+
+    pub async fn fetch_daily_fiat_on_demand(
+        &self,
+        currency: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<BTreeMap<i64, f64>, DailyFiatError> {
+        if currency == "USD" {
+            return Ok([(start, 1.0)].into_iter().collect());
+        }
+        let first = NaiveDate::from_num_days_from_ce_opt(
+            i32::try_from(
+                start
+                    .checked_add(719_163)
+                    .ok_or(DailyFiatError::Unavailable)?,
+            )
+            .map_err(|_| DailyFiatError::Unavailable)?,
+        )
+        .ok_or(DailyFiatError::Unavailable)?;
+        let last = NaiveDate::from_num_days_from_ce_opt(
+            i32::try_from(
+                end.checked_add(719_163)
+                    .ok_or(DailyFiatError::Unavailable)?,
+            )
+            .map_err(|_| DailyFiatError::Unavailable)?,
+        )
+        .ok_or(DailyFiatError::Unavailable)?;
+        let provider = self
+            .daily_provider
+            .as_ref()
+            .ok_or(DailyFiatError::Unavailable)?;
+        let base = provider
+            .overrides
+            .resolve(OVERRIDE_FIAT_KEY, DEFAULT_FRANKFURTER_BASE);
+        fetch_daily_fiat_currency(&provider.client, base, currency, first, last).await
     }
 
     pub fn snapshot(&self) -> Rates {
@@ -365,6 +425,76 @@ async fn fetch_fiat(client: &HttpClient, base: &str) -> Option<BTreeMap<String, 
     Some(new_rates)
 }
 
+fn day_number(day: NaiveDate) -> i64 {
+    day.signed_duration_since(NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
+        .num_days()
+}
+
+async fn fetch_daily_fiat_currency(
+    client: &HttpClient,
+    base: &str,
+    currency: &str,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> Result<BTreeMap<i64, f64>, DailyFiatError> {
+    if start > end {
+        return Err(DailyFiatError::Unavailable);
+    }
+    let url = format!(
+        "{}/v1/{}..{}?from=USD&to={currency}",
+        base.trim_end_matches('/'),
+        start.format("%Y-%m-%d"),
+        end.format("%Y-%m-%d"),
+    );
+    let response = client
+        .clone()
+        .with_timeout(HTTP_TIMEOUT)
+        .get(&url, &[], None, false)
+        .await
+        .map_err(|_| DailyFiatError::Unavailable)?;
+    if response.status == 404 {
+        return Err(DailyFiatError::UnknownFiat);
+    }
+    if response.status != 200 {
+        return Err(DailyFiatError::Unavailable);
+    }
+    let payload: Value =
+        serde_json::from_slice(&response.body).map_err(|_| DailyFiatError::Unavailable)?;
+    if payload.get("base").and_then(Value::as_str) != Some("USD") {
+        return Err(DailyFiatError::Unavailable);
+    }
+    let dates = payload
+        .get("rates")
+        .and_then(Value::as_object)
+        .ok_or(DailyFiatError::Unavailable)?;
+    let mut output = BTreeMap::new();
+    for (day_text, quoted) in dates {
+        let day = NaiveDate::parse_from_str(day_text, "%Y-%m-%d")
+            .map_err(|_| DailyFiatError::Unavailable)?;
+        if day_text.as_str() != day.format("%Y-%m-%d").to_string() || day > end {
+            return Err(DailyFiatError::Unavailable);
+        }
+        let raw = quoted
+            .as_object()
+            .and_then(|object| object.get(currency))
+            .ok_or(DailyFiatError::Unavailable)?;
+        let rate = raw.as_f64().ok_or(DailyFiatError::Unavailable)?;
+        if !rate.is_finite() || rate <= 0.0 {
+            return Err(DailyFiatError::Unavailable);
+        }
+        output.insert(day_number(day), rate);
+    }
+    if output.is_empty()
+        || output
+            .keys()
+            .next()
+            .is_some_and(|opening| *opening > day_number(start))
+    {
+        return Err(DailyFiatError::Unavailable);
+    }
+    Ok(output)
+}
+
 /// Job 16: `exchange_rates` (`app/main.py:4071-4079`, `4150-4154`).
 /// Refreshes live CoinGecko + Frankfurter quotes into `jobs.rates` and mirrors
 /// USD-per-unit quotes into `jobs.health.exchange_rates_usd`. Never fails the
@@ -393,6 +523,14 @@ pub async fn run_exchange_rates(jobs: &ServerJobs) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unconfigured_rates_have_no_daily_transport() {
+        // Check before any fetch. Even a failed DNS lookup would escape the fixture.
+        for rates in [LiveRates::new(), LiveRates::default()] {
+            assert!(rates.daily_provider.is_none());
+        }
+    }
 
     /// Expected values are CPython 3.15.0 `float(s)` output.
     #[test]

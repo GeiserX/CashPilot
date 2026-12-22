@@ -53,14 +53,15 @@ fn assemble(catalog: Router) -> Router {
         ($api:ident, $key:literal) => {
             group!($api, $key, $api::routes())
         };
-        ($api:ident, $key:literal, $router:expr) => {
+        // `$field` fills identity fields that only this group's `Caller` has.
+        ($api:ident, $key:literal, $router:expr $(, $field:ident: $value:expr)*) => {
             $router.route_layer(middleware::from_fn(
                 |mut request: Request, next: Next| async move {
                     let extensions = request.extensions_mut();
                     // Never fall back to an independently injected group identity.
                     extensions.remove::<$api::Caller>();
                     if let Some(Caller { uid, role }) = extensions.remove::<Caller>() {
-                        extensions.insert($api::Caller { uid, role });
+                        extensions.insert($api::Caller { uid, role $(, $field: $value)* });
                     }
                     let fixture = extensions
                         .remove::<Observations>()
@@ -103,7 +104,13 @@ fn assemble(catalog: Router) -> Router {
         .merge(group!(cashpilot_identity_metadata_api, "identity-metadata"))
         .merge(group!(cashpilot_proxy_directory_api, "proxy-directory"))
         .merge(group!(cashpilot_score_history_api, "score-history").reset_fallback())
-        .merge(group!(cashpilot_supporter_api, "supporter"));
+        // The Python replay identity has no name, and only the stored audit row reads it.
+        .merge(group!(
+            cashpilot_supporter_api,
+            "supporter",
+            cashpilot_supporter_api::routes(),
+            username: String::new()
+        ));
 
     #[cfg(feature = "policies")]
     let app = app

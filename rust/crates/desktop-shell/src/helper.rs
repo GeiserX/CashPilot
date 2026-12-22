@@ -241,7 +241,9 @@ pub trait ReplaceOps {
     fn load(&self) -> Result<(), String>;
     /// macOS: put back the plist [`ReplaceOps::write_registration`] replaced (or remove
     /// the new one when there was none), after the new job failed to load.
-    fn restore_registration(&self) -> Result<(), String>;
+    /// Returns `Ok(true)` when a previous registration was restored and should be loaded
+    /// again, or `Ok(false)` when there was no predecessor to load.
+    fn restore_registration(&self) -> Result<bool, String>;
     /// Linux and Windows: register `exe` (unit plus enable, or the task XML).
     fn install(&self, exe: &str, args: &[String]) -> Result<(), String>;
     /// Linux: `systemctl --user restart`.
@@ -280,8 +282,14 @@ pub fn replace_with(
             let Err(load_err) = ops.load() else {
                 return Ok(());
             };
-            match ops.restore_registration().and_then(|()| ops.load()) {
-                Ok(()) => Err(format!("{load_err}; the previous helper was loaded again")),
+            match ops.restore_registration() {
+                Ok(true) => match ops.load() {
+                    Ok(()) => Err(format!("{load_err}; the previous helper was loaded again")),
+                    Err(back) => Err(format!(
+                        "{load_err}; could not load the previous helper again: {back}"
+                    )),
+                },
+                Ok(false) => Err(load_err),
                 Err(back) => Err(format!(
                     "{load_err}; could not load the previous helper again: {back}"
                 )),
@@ -525,19 +533,20 @@ impl ReplaceOps for OsReplaceOps<'_> {
         }
     }
 
-    fn restore_registration(&self) -> Result<(), String> {
+    fn restore_registration(&self) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
             let plist = Self::plist_path()?;
             match self.previous.borrow().as_ref() {
-                None => Ok(()),
+                None => Ok(false),
                 Some(Some(old)) => write_atomic(&plist, old.as_bytes(), LAUNCH_AGENT_MODE)
+                    .map(|()| true)
                     .map_err(|e| format!("put back the plist: {e}")),
                 Some(None) => match std::fs::remove_file(&plist) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                         Err(format!("remove the new plist: {e}"))
                     }
-                    _ => Ok(()),
+                    _ => Ok(false),
                 },
             }
         }
