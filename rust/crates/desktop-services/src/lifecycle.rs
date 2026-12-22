@@ -1,5 +1,6 @@
 //! Service lifecycle operations, route gating, removal plans, drift ignore, and isolation
-//! (S04, S05, S11–S20, S24, S25).
+//! (S04, S05, S11–S20, S24, S25). Deploy callers keep copy-volume cleanup
+//! diagnostics attached to later lifecycle errors.
 
 use cashpilot_desktop_app::{DesktopApp, FenceStatus};
 use chrono::Utc;

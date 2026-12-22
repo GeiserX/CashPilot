@@ -3,7 +3,7 @@
 
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_earnings::catalog::NodeReadSpec;
-use cashpilot_desktop_earnings::exchange::RateSource;
+use cashpilot_desktop_earnings::exchange::{HttpRateSource, RateSource};
 use cashpilot_desktop_earnings::noderead::{
     ExecRunner, Output, compile, read_all, read_native, tequilapi_output,
 };
@@ -257,4 +257,53 @@ async fn native_read_that_fails_is_an_error_reading() {
     let closed = FakeTequilApi(BTreeMap::new());
     assert!(!read_native(&closed, "http://node", &r).await[0].ok());
     assert!(tequilapi_output(&closed, "http://node").await.is_err());
+}
+
+/// Go `tequilapi.go:67-72`: the live client stops reading one byte past
+/// `maxTequilAPIBody` and refuses the answer. The server sends 4 MiB and then holds
+/// the body open, so a client that buffers the whole body before checking it waits
+/// for the 5 s timeout instead of refusing the oversized answer.
+#[tokio::test]
+async fn live_tequilapi_refuses_an_oversized_answer_while_it_streams() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let Ok((mut conn, _)) = listener.accept() else {
+            return;
+        };
+        // Read the whole request before answering (a GET has no body).
+        let mut req = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+            match conn.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => req.extend_from_slice(&buf[..n]),
+            }
+        }
+        if conn
+            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .is_err()
+        {
+            return;
+        }
+        let chunk = vec![b'x'; 64 * 1024];
+        for _ in 0..64 {
+            if conn
+                .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+                .is_err()
+                || conn.write_all(&chunk).is_err()
+                || conn.write_all(b"\r\n").is_err()
+            {
+                return;
+            }
+        }
+        // Never finish the body; hold the connection until the client drops it.
+        let _ = conn.read(&mut buf);
+    });
+
+    let err = tequilapi_output(&HttpRateSource::default(), &base)
+        .await
+        .unwrap_err();
+    assert_eq!(err, "TequilAPI answer over 1048576 bytes");
 }

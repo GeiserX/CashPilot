@@ -13,10 +13,12 @@
 use crate::host::{EndpointTarget, ResolveEnv, check_not_proxied};
 use crate::transport::{HttpResponse, PinnedConnection, TransportError};
 use bytes::Bytes;
+use cashpilot_desktop_app::ContainerError;
 use http::{Method, StatusCode};
 use serde::Deserialize;
 use std::fmt;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const INFO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -133,6 +135,27 @@ impl fmt::Debug for EngineSession {
 }
 
 impl EngineSession {
+    /// Open a checked session while honoring the caller's cancellation token.
+    /// This is used by unbound mutating operations before they have a session
+    /// on which the lower-level API helpers can race each request.
+    pub async fn open_cancellable(
+        target: &EndpointTarget,
+        api_version_override: &str,
+        env: &ResolveEnv,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ContainerError> {
+        if cancel.is_cancelled() {
+            return Err(ContainerError::Cancelled);
+        }
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(ContainerError::Cancelled),
+            result = Self::open(target, api_version_override, env) => {
+                result.map_err(crate::api::map_session_err)
+            }
+        }
+    }
+
     /// Open a checked single-connection session against `target`.
     pub async fn open(
         target: &EndpointTarget,
@@ -328,17 +351,8 @@ impl EngineSession {
             )
             .await
         {
-            // The engine closed the connection after its last answer (`Connection: close`,
-            // or a request before this one was cut off), so nothing of this request was
-            // sent. Go's pooled client goes on over a new connection (runtime.go:1486);
-            // this goes on over one checked as `redial` checks it, and a second close is
-            // returned as is. A session that does not reconnect fails here.
-            Err(TransportError::Closed(msg)) if self.reconnects => {
-                if let Err(err) = self.redial().await {
-                    return Err(TransportError::Closed(format!(
-                        "{msg}; no checked connection could replace it: {err}"
-                    )));
-                }
+            Err(TransportError::Closed(msg)) => {
+                self.reopen(msg).await?;
                 self.conn
                     .request(method, &path, body, content_type, &[], timeout)
                     .await
@@ -347,8 +361,25 @@ impl EngineSession {
         }
     }
 
+    /// The one way a session goes on after `TransportError::Closed`: the engine closed the
+    /// connection after its last answer (`Connection: close`), or a request before this one
+    /// was cut off, so nothing of this request was sent. Go's pooled client goes on over a
+    /// new connection (runtime.go:1486); this goes on over one checked as `redial` checks
+    /// it. The caller sends its request once more and returns a second close as is. A
+    /// session that does not reconnect fails here.
+    async fn reopen(&self, msg: String) -> Result<(), TransportError> {
+        if !self.reconnects {
+            return Err(TransportError::Closed(msg));
+        }
+        self.redial().await.map_err(|err| {
+            TransportError::Closed(format!(
+                "{msg}; no checked connection could replace it: {err}"
+            ))
+        })
+    }
+
     /// Go on over a new connection to the same engine, checked as `open_pinned` checks
-    /// it. `request` calls it when the engine closed the pinned connection, which a
+    /// it. `reopen` calls it when the engine closed the pinned connection, which a
     /// request cut off mid-flight also does; Go talks through a pooled client
     /// (runtime.go:1486), so its next request rides a new connection, and this is the
     /// pinned equivalent. An engine that cannot be checked (no stable daemon ID, no socket
@@ -364,6 +395,59 @@ impl EngineSession {
         .await?;
         self.conn.replace_with(fresh.conn).await;
         Ok(())
+    }
+
+    /// Send a request and keep at most `limit` bytes of its body (Go `io.LimitReader`);
+    /// the rest is read and dropped, so memory stays bounded. A closed connection is
+    /// replaced as `request` replaces it.
+    pub async fn request_bounded(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<HttpResponse, TransportError> {
+        let path = versioned_path(&self.engine_ref.api_version, path_and_query);
+        match self
+            .conn
+            .request_bounded(method.clone(), &path, timeout, limit)
+            .await
+        {
+            Err(TransportError::Closed(msg)) => {
+                self.reopen(msg).await?;
+                self.conn
+                    .request_bounded(method, &path, timeout, limit)
+                    .await
+            }
+            other => other,
+        }
+    }
+
+    /// Send a GET-style request with no body and hand its answer to `sink` piece by
+    /// piece as it arrives. Returns the status. A closed connection is replaced as
+    /// `request` replaces it; `sink` got nothing by then, since nothing was sent.
+    pub async fn request_each_chunk(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        timeout: Duration,
+        sink: &mut (dyn FnMut(&[u8]) + Send),
+    ) -> Result<StatusCode, TransportError> {
+        let path = versioned_path(&self.engine_ref.api_version, path_and_query);
+        let res = self
+            .conn
+            .request_each_chunk(method.clone(), &path, None, None, &[], timeout, sink)
+            .await;
+        let (status, _) = match res {
+            Err(TransportError::Closed(msg)) => {
+                self.reopen(msg).await?;
+                self.conn
+                    .request_each_chunk(method, &path, None, None, &[], timeout, sink)
+                    .await?
+            }
+            other => other?,
+        };
+        Ok(status)
     }
 
     pub async fn close(&self) {
@@ -666,5 +750,120 @@ mod tests {
         assert!(ref_a.is_verifiable());
         assert!(ref_a.same_as(&ref_a));
         assert!(!ref_a.same_as(&ref_b));
+    }
+
+    /// D15. A bounded read whose unread tail stalls, and an answer that closes the
+    /// connection, both leave the pinned connection unusable. Whatever kind of request
+    /// comes next goes on over one new checked connection, as Go's pooled client does
+    /// (runtime.go:1486), and never reads the stalled tail as its answer. A session that
+    /// does not reconnect fails instead, with nothing sent.
+    #[tokio::test]
+    async fn every_request_kind_goes_on_after_a_cut_tail_and_a_bound_session_does_not() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let conns = Arc::new(AtomicUsize::new(0));
+        let conns_srv = Arc::clone(&conns);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                conns_srv.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut req = Vec::new();
+                    let mut buf = [0u8; 1024];
+                    loop {
+                        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                            match stream.read(&mut buf).await {
+                                Ok(n) if n > 0 => req.extend_from_slice(&buf[..n]),
+                                _ => return,
+                            }
+                        }
+                        let line = String::from_utf8_lossy(&req).into_owned();
+                        req.clear();
+                        let (head, body) = if line.contains("/info") {
+                            ("", r#"{"ID":"ENGINE-AAA"}"#)
+                        } else if line.contains("/closing") {
+                            ("Connection: close\r\n", "bye")
+                        } else {
+                            ("", "fresh")
+                        };
+                        let answer = if line.contains("/stall") {
+                            "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nstale".to_owned()
+                        } else {
+                            format!(
+                                "HTTP/1.1 200 OK\r\n{head}Content-Length: {}\r\n\r\n{body}",
+                                body.len()
+                            )
+                        };
+                        if stream.write_all(answer.as_bytes()).await.is_err()
+                            || line.contains("/closing")
+                        {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let long = Duration::from_secs(5);
+        for first in ["/stall", "/closing"] {
+            for next in ["request", "bounded", "chunks"] {
+                for bound in [false, true] {
+                    let mut sess = EngineSession::open(&target, "1.45", &ResolveEnv::default())
+                        .await
+                        .unwrap();
+                    if bound {
+                        sess = sess.without_reconnect();
+                    }
+                    let (short, limit) = if first == "/stall" {
+                        (Duration::from_millis(100), 5)
+                    } else {
+                        (long, 3)
+                    };
+                    let kept = sess
+                        .request_bounded(Method::GET, first, short, limit)
+                        .await
+                        .unwrap();
+                    assert_eq!(kept.body.len(), limit);
+                    let before = conns.load(Ordering::SeqCst);
+                    let got = match next {
+                        "request" => sess
+                            .request(Method::GET, "/next", None, None, long)
+                            .await
+                            .map(|r| r.body.to_vec()),
+                        "bounded" => sess
+                            .request_bounded(Method::GET, "/next", long, 64)
+                            .await
+                            .map(|r| r.body.to_vec()),
+                        _ => {
+                            let mut all = Vec::new();
+                            sess.request_each_chunk(Method::GET, "/next", long, &mut |c| {
+                                all.extend_from_slice(c)
+                            })
+                            .await
+                            .map(|_| all)
+                        }
+                    };
+                    let dialled = conns.load(Ordering::SeqCst) - before;
+                    let case = format!("{first} then {next}, bound {bound}: {got:?}");
+                    if bound {
+                        assert!(matches!(got, Err(TransportError::Closed(_))), "{case}");
+                        assert_eq!(dialled, 0, "{case}");
+                    } else {
+                        assert_eq!(got.as_deref().ok(), Some(&b"fresh"[..]), "{case}");
+                        assert_eq!(dialled, 1, "{case}");
+                    }
+                    sess.close().await;
+                }
+            }
+        }
+        server.abort();
     }
 }

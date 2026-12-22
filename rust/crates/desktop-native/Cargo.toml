@@ -1,0 +1,35 @@
+[package]
+name = "cashpilot-desktop-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+fakes = []
+
+[[bin]]
+name = "cashpilot-env"
+path = "src/bin/cashpilot-env.rs"
+
+[dependencies]
+base64 = "0.22"
+blake2 = "0.10"
+cashpilot-desktop-app = { path = "../desktop-app" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
+curve25519-dalek = "4.1.3"
+flate2 = "1"
+hex = "0.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_norway = "0.9"
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "time", "process", "io-util", "rt", "macros"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "process", "io-util", "test-util"] }

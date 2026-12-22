@@ -30,6 +30,108 @@ pub struct Notification {
     pub runtime: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminder: Option<ReminderItem>,
+    #[serde(skip)]
+    pub dynamic: Option<DynamicNotification>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DynamicNotification {
+    Stall {
+        service: String,
+        copy: i64,
+        container: String,
+        sent: f64,
+        peers: f64,
+        hours: i64,
+    },
+}
+
+impl Notification {
+    /// Construct a stall notification whose text is re-rendered whenever the
+    /// bell is read in a different locale.
+    pub fn stall(
+        locale: &str,
+        service: &str,
+        copy: i64,
+        container: &str,
+        sent: f64,
+        peers: f64,
+        hours: i64,
+    ) -> Self {
+        let out = Self {
+            level: "warning".to_owned(),
+            title: String::new(),
+            message: String::new(),
+            runtime: false,
+            reminder: None,
+            dynamic: Some(DynamicNotification::Stall {
+                service: service.to_owned(),
+                copy,
+                container: container.to_owned(),
+                sent,
+                peers,
+                hours,
+            }),
+        };
+        out.localize(locale)
+    }
+
+    /// Construct a stall notification from an alert that has no retained
+    /// parameters, preserving its stored message while translating its title.
+    pub fn stall_with_message(locale: &str, service: &str, copy: i64, message: &str) -> Self {
+        let mut out = Self::stall(locale, service, copy, "", 0.0, 0.0, 0);
+        out.dynamic = None;
+        out.message = message.to_owned();
+        out
+    }
+
+    fn localize(mut self, locale: &str) -> Self {
+        let Some(DynamicNotification::Stall {
+            service,
+            copy,
+            container,
+            sent,
+            peers,
+            hours,
+        }) = self.dynamic.clone()
+        else {
+            return self;
+        };
+        let copy_label = if copy == 0 {
+            i18n::t(locale, "go.app.stall.proxiedCopy", &[])
+        } else {
+            i18n::t_params(locale, "go.app.stall.copy", &serde_json::json!({"n": copy}))
+        };
+        let mb = |rate: f64| {
+            if rate < 0.1 * 1_000_000.0 {
+                i18n::t(locale, "go.app.stall.underMB", &[("mb", "0.1")])
+            } else {
+                i18n::t(
+                    locale,
+                    "go.app.stall.mb",
+                    &[("mb", &format!("{:.1}", rate / 1_000_000.0))],
+                )
+            }
+        };
+        self.title = i18n::t(
+            locale,
+            "go.app.notify.stall.title",
+            &[("service", &service), ("copy", &copy_label)],
+        );
+        self.message = i18n::t_params(
+            locale,
+            "go.app.stall.message",
+            &serde_json::json!({
+                "name": service,
+                "copy": copy_label,
+                "container": container,
+                "sent": mb(sent),
+                "hours": hours,
+                "peers": mb(peers),
+            }),
+        );
+        self
+    }
 }
 
 fn is_false(b: &bool) -> bool {
@@ -51,7 +153,8 @@ pub struct NotificationInputs<'a> {
     pub running_device_ids: &'a BTreeMap<String, String>,
     pub pending_device_links: &'a [PendingDeviceLink],
     pub reminders: &'a [ReminderItem],
-    /// Go `stallNotifications` (`app.go:2525`), already rendered by the stall checker.
+    /// Go `stallNotifications` (`app.go:2525`), rendered using the active locale
+    /// when the stall checker supplies the bell items.
     pub stalls: &'a [Notification],
 }
 
@@ -85,6 +188,7 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
             message: i18n::t(input.locale, "go.app.notify.update.message", &[]),
             runtime: false,
             reminder: None,
+            dynamic: None,
         });
     }
 
@@ -102,6 +206,7 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
                     message: rec.error.clone(),
                     runtime: false,
                     reminder: None,
+                    dynamic: None,
                 });
             }
         }
@@ -149,6 +254,7 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
                 ),
                 runtime: false,
                 reminder: None,
+                dynamic: None,
             });
         }
     }
@@ -197,11 +303,18 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
             message: msg.trim().to_owned(),
             runtime: false,
             reminder: None,
+            dynamic: None,
         });
     }
 
     // Traffic stall alerts (Go `stallNotifications`, appended before the advisory).
-    items.extend(input.stalls.iter().cloned());
+    items.extend(
+        input
+            .stalls
+            .iter()
+            .cloned()
+            .map(|n| n.localize(input.locale)),
+    );
 
     // 6. No deployed services advisory
     if input.deployments.is_empty() {
@@ -211,6 +324,7 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
             message: i18n::t(input.locale, "go.app.notify.noServices.message", &[]),
             runtime: false,
             reminder: None,
+            dynamic: None,
         });
     }
 
@@ -264,6 +378,7 @@ pub fn runtime_notification(locale: &str, status: &RuntimeStatus) -> Option<Noti
             message: status.message.clone(),
             runtime: true,
             reminder: None,
+            dynamic: None,
         });
     }
     if status.available && !status.setup_task.is_empty() {
@@ -277,6 +392,7 @@ pub fn runtime_notification(locale: &str, status: &RuntimeStatus) -> Option<Noti
             ),
             runtime: true,
             reminder: None,
+            dynamic: None,
         });
     }
     if !status.available && status.native_available {
@@ -296,6 +412,7 @@ pub fn runtime_notification(locale: &str, status: &RuntimeStatus) -> Option<Noti
             message,
             runtime: true,
             reminder: None,
+            dynamic: None,
         });
     }
     None
@@ -338,6 +455,7 @@ pub fn deadline_notifications(locale: &str, reminders: &[ReminderItem]) -> Vec<N
             message,
             runtime: false,
             reminder: Some(item.clone()),
+            dynamic: None,
         });
     }
     out

@@ -456,6 +456,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
+dependencies = [
+ "digest 0.10.7",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1242,7 +1251,10 @@ dependencies = [
  "cashpilot-desktop-core",
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-shell",
+ "cashpilot-desktop-winsetup",
  "cashpilot-i18n",
+ "cashpilot-securevm-macos",
+ "cashpilot-securevm-windows",
  "serde",
  "serde_json",
  "sys-locale",
@@ -1389,6 +1401,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-fence"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-native",
+ "cashpilot-desktop-runtime",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cashpilot-desktop-firewall"
 version = "0.1.0"
 dependencies = [
@@ -1464,6 +1490,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-native"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake2",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "curve25519-dalek",
+ "flate2",
+ "hex",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cashpilot-desktop-obligations"
 version = "0.1.0"
 dependencies = [
@@ -1518,6 +1565,19 @@ dependencies = [
  "cashpilot-readings",
  "cashpilot-store-desktop",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-desktop-proxies"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-native",
+ "cashpilot-store-desktop",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1590,6 +1650,18 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "cashpilot-desktop-winsetup"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2266,6 +2338,47 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-securevm-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-macos"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-securevm-core",
+ "chrono",
+ "hex",
+ "if-addrs",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "socket2",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-windows"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "cashpilot-securevm-core",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
