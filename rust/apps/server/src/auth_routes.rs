@@ -128,8 +128,8 @@ impl RawLoginFields {
                 None
             }
         };
-        let username = text(self.username, "username", &mut errors);
-        let password = text(self.password, "password", &mut errors);
+        let username = text(self.username, "username", &mut errors).unwrap_or_default();
+        let password = text(self.password, "password", &mut errors).unwrap_or_default();
         if matches!(self.next, Some(RawField::File)) {
             errors.push(json!({
                 "type": "string_type",
@@ -150,8 +150,8 @@ impl RawLoginFields {
             _ => None,
         };
         Ok(LoginForm {
-            username: username.unwrap_or_default(),
-            password: password.unwrap_or_default(),
+            username,
+            password,
             next: optional_text(self.next).unwrap_or_default(),
             turnstile_response: optional_text(self.turnstile_response),
             hcaptcha_response: optional_text(self.hcaptcha_response),
