@@ -7,8 +7,11 @@ use base64::engine::general_purpose::STANDARD;
 use cashpilot_securevm_core::goflag::go_quote;
 use regex::Regex;
 use sha2::{Digest, Sha256};
+use std::fs::File;
 #[cfg(any(windows, test))]
 use std::path::PathBuf;
+#[cfg(any(windows, test))]
+use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 
 /// elevated.go `ExitCancelled` (`ERROR_CANCELLED`): the user said no at the
@@ -19,6 +22,16 @@ pub const EXIT_CANCELLED: u32 = 1223;
 pub const EXIT_BAD_HASH: u32 = 13;
 /// elevated.go `MaxCommandLine`, in UTF-16 units.
 const MAX_COMMAND_LINE: usize = 32_767;
+
+/// How a bootstrap hands the app's action ID to the role that it starts.
+pub(crate) const ACTION_ENV: &str = "CPD_VM_ACTION";
+
+/// The action that the bootstrap named for this process, or an empty text.
+pub fn action_from_env() -> String {
+    let id = std::env::var(ACTION_ENV).unwrap_or_default();
+    let good = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit());
+    if good { id } else { String::new() }
+}
 
 /// How an admin step that did not succeed ended.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -36,8 +49,10 @@ pub trait RoleLauncher: Send + Sync {
     fn user_sid(&self) -> Result<String, String>;
     /// Runs `stub` with admin rights. `Ok` is exit code 0. It returns only
     /// when the step has ended or could not start: the caller then deletes the
-    /// files the step reads and lets the next action begin.
-    fn run(&self, stub: &SecureVmStub) -> Result<(), RoleError>;
+    /// files the step reads and lets the next action begin. `hold` says that the
+    /// step runs for as long as any process has it open, so a process that can
+    /// outlive this app takes it along.
+    fn run(&self, stub: &SecureVmStub, hold: File) -> Result<(), RoleError>;
 }
 
 /// bootstrap.go `Bootstrap`.
@@ -227,7 +242,7 @@ impl RoleLauncher for AdminPrompt {
     fn user_sid(&self) -> Result<String, String> {
         Err(crate::cli::ERR_UNSUPPORTED.into())
     }
-    fn run(&self, _: &SecureVmStub) -> Result<(), RoleError> {
+    fn run(&self, _: &SecureVmStub, _: File) -> Result<(), RoleError> {
         Err(RoleError::Other(crate::cli::ERR_UNSUPPORTED.into()))
     }
 }
@@ -240,9 +255,8 @@ impl RoleLauncher for AdminPrompt {
 
     /// A step already running as admin cannot be stopped from here, so nothing
     /// ends this wait early.
-    fn run(&self, stub: &SecureVmStub) -> Result<(), RoleError> {
+    fn run(&self, stub: &SecureVmStub, hold: File) -> Result<(), RoleError> {
         use std::os::windows::process::CommandExt;
-        use std::process::{Command, Stdio};
         let other = |e: &dyn std::fmt::Display| RoleError::Other(e.to_string());
         let sid = token::user_sid().map_err(|e| {
             RoleError::Other(format!(
@@ -253,22 +267,33 @@ impl RoleLauncher for AdminPrompt {
         let script = stub.build().map_err(RoleError::Other)?;
         let args = elevated_args(&script, &sid, elevated).map_err(RoleError::Other)?;
         let powershell = powershell_dir().map_err(RoleError::Other)?;
-        let mut child = Command::new(powershell.join("powershell.exe"))
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .args(["-NoProfile", "-NonInteractive"])
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| other(&e))?;
-        loop {
-            match child.wait() {
-                Ok(s) if s.success() => return Ok(()),
-                Ok(s) => return Err(RoleError::Exit(s.code().unwrap_or(1) as u32)),
-                // A wait that failed says nothing about the step.
-                Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
-            }
+        // The launcher waits for the elevated step.
+        run_held(
+            Command::new(powershell.join("powershell.exe"))
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .args(["-NoProfile", "-NonInteractive"])
+                .args(args),
+            hold,
+        )
+    }
+}
+
+/// Runs `command` to its end. The empty file `hold` is its standard input, so it
+/// stays open until the command has ended, also when this app ends first.
+#[cfg(any(windows, test))]
+pub(crate) fn run_held(command: &mut Command, hold: File) -> Result<(), RoleError> {
+    let mut child = command
+        .stdin(hold)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| RoleError::Other(e.to_string()))?;
+    loop {
+        match child.wait() {
+            Ok(s) if s.success() => return Ok(()),
+            Ok(s) => return Err(RoleError::Exit(s.code().unwrap_or(1) as u32)),
+            // A wait that failed says nothing about the step.
+            Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
         }
     }
 }
@@ -424,6 +449,7 @@ param(
   [Parameter(Mandatory = $true)][string]$DataDir,
   [Parameter(Mandatory = $true)][string]$TaskPath,
   [Parameter(Mandatory = $true)][string]$TaskName,
+  [Parameter(Mandatory = $true)][string]$Action,
   [Parameter(Mandatory = $true)][string]$Params,
   [Parameter(Mandatory = $true)][string]$ParamsHash
 )
@@ -431,6 +457,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 Import-Module Microsoft.PowerShell.Utility
+# The role answers this action of the app.
+$env:CPD_VM_ACTION = $Action
 $journal = Open-CPDFileJournal $DataDir
 $nonce = [guid]::NewGuid().ToString('N')
 $exeRel = 'guard\CashPilot-guard.exe'
@@ -525,12 +553,15 @@ param(
   [Parameter(Mandatory = $true)][string]$ExeHash,
   [Parameter(Mandatory = $true)][string]$DataDir,
   [Parameter(Mandatory = $true)][string]$TaskPath,
-  [Parameter(Mandatory = $true)][string]$TaskName
+  [Parameter(Mandatory = $true)][string]$TaskName,
+  [Parameter(Mandatory = $true)][string]$Action
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 Import-Module Microsoft.PowerShell.Utility
+# The role answers this action of the app.
+$env:CPD_VM_ACTION = $Action
 $journal = Open-CPDFileJournal $DataDir
 $rel = 'guard\.remove-exe.' + [guid]::NewGuid().ToString('N') + '.exe'
 $copy = Join-Path $DataDir $rel
@@ -640,7 +671,8 @@ $lease.Dispose()
 $root.Dispose()
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -Command "New-Item -ItemType File '$data\child'"
-$started = "-NoProfile -Command New-Item -ItemType File '$data\started'"
+$env:CPD_VM_ACTION = 'the action'
+$started = "-NoProfile -Command New-Item -ItemType File '$data\started' -Value `$env:CPD_VM_ACTION"
 Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         );
         let out = powershell(&script, &[&data, &source]);
@@ -663,6 +695,9 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         for made in ["child", "started"] {
             open_file(&data.join(made), false).unwrap();
         }
+        // What it starts also gets the action.
+        let action = std::fs::read_to_string(data.join("started")).unwrap();
+        assert_eq!(action, "the action");
         // The roles go on with the same journal, and remove what it holds.
         write_journaled_atomic(&data, "status.json", b"{}", 0o644).unwrap();
         let (removed, errors) = cleanup_artifacts(&data, false);
@@ -688,21 +723,21 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
     fn elevated_scripts_are_pinned_byte_for_byte() {
         assert_eq!(
             setup_bootstrap().sha256,
-            "501258DB4AFF9434169EC954793B1DB6C548818B54B17A1E3776E14F59C91AA4"
+            "520202E364EBCD94CDF4D9E98939DBF928A0709ADCBD45D910052B91039BB43D"
         );
         assert_eq!(
             remove_bootstrap().sha256,
-            "32A09667D09C4B1E11B937238A9874FB79D54C750E92AEBED9F2357EEA143848"
+            "1B92EFA14CF633CEFF57C840B2C7237B46C726213246D3EF05BDBC348DA41C54"
         );
         let mut s = stub();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "72A984B331DA8B32DA4AD929920EBC0C69E2F1080E9C8C8F1B73C87EB7C65180"
+            "C715D564DC6DD47FDFFE1D0D9670587EC340EB7F31480C33CB85A7554B00788E"
         );
         s.script_name = "remove.ps1".into();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "2A49667AC76161713339F662384476314B7D20DB733F3722F63D8DCDFFD0FD83"
+            "FEF810008E9E09E4BE9A201A8A1CAC6994B11DB324CF7BB0768F7F9B6AF6E81A"
         );
         for (elevated, want) in [
             (
@@ -766,6 +801,7 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
             ("DataDir", s.data_dir.clone()),
             ("TaskPath", r"\CashPilot\".into()),
             ("TaskName", "VMGuard".into()),
+            ("Action", "a".repeat(32)),
             ("Params", long("params.json")),
             ("ParamsHash", "A".repeat(64)),
         ];
@@ -790,10 +826,22 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         assert!(powershell_dir().unwrap().join("powershell.exe").is_file());
     }
 
+    /// The launcher takes a file as its input, and its own command still runs.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_runs_its_command_with_the_held_file() {
+        let exe = powershell_dir().unwrap().join("powershell.exe");
+        let args = ["-NoProfile", "-NonInteractive", "-Command", "exit 7"];
+        let hold = tempfile::tempfile().unwrap();
+        let end = run_held(Command::new(exe).args(args), hold);
+        assert_eq!(end, Err(RoleError::Exit(7)));
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn the_prompt_refuses_off_windows() {
         assert!(AdminPrompt.user_sid().is_err());
-        assert!(matches!(AdminPrompt.run(&stub()), Err(RoleError::Other(_))));
+        let end = AdminPrompt.run(&stub(), tempfile::tempfile().unwrap());
+        assert!(matches!(end, Err(RoleError::Other(_))));
     }
 }

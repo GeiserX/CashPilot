@@ -7,17 +7,19 @@ use crate::build::{
     ERR_PROOF_FAILED, INSTALL_HAS_VM, INSTALL_NEEDS_VM, INSTALL_STAGE_FILE, PRODUCT_KEY_RE,
     SETUP_PARAMS_VERSION, SetupParams, parse_setup_params, random_hex,
 };
-use crate::cli::{ERR_UNSUPPORTED, VM_EXIT_PARTIAL, VM_EXIT_PROOF_FAILED};
+use crate::cli::{
+    ERR_UNSUPPORTED, VM_EXIT_NO_REPORT, VM_EXIT_OK, VM_EXIT_PARTIAL, VM_EXIT_PROOF_FAILED,
+};
 use crate::elevate::{
     AdminPrompt, Bootstrap, EXIT_CANCELLED, RoleError, RoleLauncher, SecureVmStub,
     remove_bootstrap, setup_bootstrap, sha256_hex,
 };
 use crate::guard::GUARD_INTERVAL;
 use crate::host::{WimImage, is_valid_edition, pick_image};
-use crate::inspect::{REMOVE_LOG_FILE, REMOVE_REPORT_END, SETUP_LOG_FILE, VM_SETUP_TIMEOUT};
+use crate::inspect::{RECEIPT_FILE, REMOVE_LOG_FILE, Receipt, SETUP_LOG_FILE, VM_SETUP_TIMEOUT};
 use crate::names::{Names, instance_names};
-use crate::passwords::SecureVmPasswords;
-use crate::proof::{PROOF_FILE, read_proof_doc};
+use crate::passwords::{KEYRING_SERVICE, SecureVmPasswords, keyring_user};
+use crate::proof::{PROOF_FILE, checked, read_proof_doc};
 use crate::types::{
     DEFAULT_GUEST_MEMORY, FENCE_HELD, FENCE_UNPROVEN, GIB, LOCK_FILE, MAX_PLAN_BYTES, NET_ABSENT,
     PLAN_FILE, STATUS_FILE, is_win_path, load_plan, read_capped, read_status,
@@ -29,6 +31,7 @@ use cashpilot_desktop_app::securevm::{
 use cashpilot_desktop_app::traits::keychain::{Keychain, OsKeychainEngine};
 use cashpilot_securevm_core::types::{FENCE_UNKNOWN, NET_UNKNOWN, Proof, RemoveResult, push};
 use cashpilot_securevm_core::{Clock, Ctx, InstanceId, SystemClock};
+use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
@@ -124,6 +127,62 @@ impl Roles {
             remove_wait: REMOVE_WAIT,
         })
     }
+
+    /// Starts an action on `id` that no other process of this Windows account
+    /// can start until the returned file is closed everywhere. An admin step has
+    /// it open too, so it stays closed to others when the app ends first. Whoever
+    /// gets it knows that no earlier step runs, and deletes the files that one
+    /// left. The second value says which of them stay.
+    fn hold(&self, id: &InstanceId) -> Result<(File, String), String> {
+        let base = id.suffixed("cashpilot-vm", "-");
+        let path = self.temp_dir.join(format!("{base}.lock"));
+        let hold = open_alone(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let hold = hold.ok_or(
+            "an earlier CashPilotClub action on this Secure VM may still be running; \
+             try again when it has ended",
+        )?;
+        let mut left = Vec::new();
+        for entry in std::fs::read_dir(&self.temp_dir).map_err(|e| e.to_string())? {
+            let Ok(entry) = entry else { continue };
+            let name = entry.file_name();
+            let ours = name
+                .to_str()
+                .and_then(|n| n.strip_prefix(&base)?.strip_prefix('-'))
+                .is_some_and(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()));
+            if ours && let Err(e) = ManuallyDrop::new(PrivateFolder(entry.path())).remove() {
+                left.push(e);
+            }
+        }
+        Ok((hold, left.join("\n")))
+    }
+}
+
+/// Opens or makes the file at `path` so that nobody else can do the same until
+/// this one and every copy of it that a process has are closed. `None` when
+/// somebody has it.
+fn open_alone(path: &Path) -> std::io::Result<Option<File>> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut opts, 0);
+    // A scanner can hold a new file open for a moment.
+    for attempt in 0.. {
+        #[cfg(windows)]
+        let (file, taken) = (opts.open(path), Some(32)); // ERROR_SHARING_VIOLATION
+        #[cfg(unix)]
+        let (file, taken) = (
+            opts.open(path)
+                .and_then(|f| fs2::FileExt::try_lock_exclusive(&f).map(|_| f)),
+            fs2::lock_contended_error().raw_os_error(),
+        );
+        match file {
+            Ok(f) => return Ok(Some(f)),
+            Err(e) if e.raw_os_error() != taken => return Err(e),
+            Err(_) if attempt == 20 => break,
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    Ok(None)
 }
 
 struct EngineState {
@@ -132,6 +191,8 @@ struct EngineState {
     fraction: f64,
     last_err: String,
     media: Option<Media>,
+    /// Open for as long as `busy` names an action: see [`Roles::hold`].
+    hold: Option<File>,
 }
 
 /// Why an action did not succeed.
@@ -201,6 +262,7 @@ impl WinVmEngine {
                 fraction: -1.0,
                 last_err: String::new(),
                 media: None,
+                hold: None,
             })),
         }
     }
@@ -215,7 +277,13 @@ impl WinVmEngine {
         self
     }
 
+    /// Also deletes what an app that ended during an action left in `temp_dir`,
+    /// unless its admin step still runs. The next action then does it.
     pub fn with_roles(mut self, roles: Roles) -> Self {
+        let left = roles
+            .hold(&self.instance_id)
+            .map_or_else(|e| e, |(_, left)| left);
+        lock(&self.state).last_err = left;
         self.roles = Some(roles);
         self
     }
@@ -281,7 +349,8 @@ impl WinVmEngine {
     }
 
     /// engine.go `runSetup`: setup.ps1 behind one admin prompt. `media` is
-    /// `None` for a repair. Success is a green proof that this run wrote.
+    /// `None` for a repair. Success is the green proof that this run's role
+    /// answered with, whatever `proof.json` holds by now.
     fn run_setup(
         &self,
         ctx: &Ctx,
@@ -307,23 +376,19 @@ impl WinVmEngine {
         }
         let raw = serde_json::to_vec(&sp).map_err(|e| e.to_string())?;
         parse_setup_params(&raw)?;
-        let proof = self.dir.join(PROOF_FILE);
-        // Without this no later file could be told from the earlier one, so
-        // nothing starts.
-        let before =
-            file_mark(&proof).map_err(|e| format!("the earlier proof cannot be read: {e}"))?;
-        self.elevate(ctx, roles, &setup_bootstrap(), Some(&raw), progress)?;
-        // Setup ends with 0 only after it saved a green proof. Any other file
-        // means the fence is not proven, whatever the exit code said.
-        let unread = |e| format!("setup ended, but its proof cannot be read: {e}");
-        if file_mark(&proof).map_err(unread)? == before {
-            return Err("setup ended, but it wrote no new proof".to_owned().into());
-        }
-        let after = read_proof_doc(&proof).map_err(unread)?;
-        if !after.green {
+        let action = random_hex(16)?;
+        let bootstrap = setup_bootstrap();
+        self.elevate(ctx, roles, &bootstrap, &action, Some(&raw), progress)?;
+        // Setup ends with 0 only after it saved a green proof and told the app.
+        // Without that the fence is not proven, whatever the exit code said.
+        let proof = self
+            .receipt(&action)
+            .and_then(|r| checked(r.proof.ok_or("it names no proof")?))
+            .map_err(|e| format!("setup ended, but its result cannot be read: {e}"))?;
+        if !proof.green {
             return Err(self.proof_failed().into());
         }
-        Ok(after.to_ui_proof())
+        Ok(proof.to_ui_proof())
     }
 
     fn proof_failed(&self) -> String {
@@ -342,11 +407,16 @@ impl WinVmEngine {
         ctx: &Ctx,
         roles: &Roles,
         script: &Bootstrap,
+        action: &str,
         params: Option<&[u8]>,
         progress: &ProgressFn<'_>,
     ) -> Result<(), Stop> {
         let exe_hash = file_sha256(&roles.exe)?;
-        let folder = PrivateFolder::new(&roles.temp_dir)?;
+        let folder = PrivateFolder::new(&roles.temp_dir, &self.instance_id)?;
+        let hold = lock(&self.state).hold.as_ref().map(File::try_clone);
+        let hold = hold
+            .ok_or("no action has begun".to_owned())?
+            .map_err(|e| e.to_string())?;
         let (task_path, task_name) = split_task(&self.names.guard_task);
         let mut args = vec![
             ("Exe", path_text(&roles.exe)?),
@@ -354,6 +424,7 @@ impl WinVmEngine {
             ("DataDir", self.names.data_dir.clone()),
             ("TaskPath", task_path.to_owned()),
             ("TaskName", task_name.to_owned()),
+            ("Action", action.to_owned()),
         ];
         let (mut log, mut limit) = (REMOVE_LOG_FILE, roles.remove_wait);
         if let Some(raw) = params {
@@ -379,18 +450,24 @@ impl WinVmEngine {
         let left = Arc::new(Mutex::new(false));
         let (done, end) = mpsc::channel();
         let (launcher, state, gone) = (roles.launcher.clone(), self.state.clone(), left.clone());
+        let wait = ctx.clone();
         std::thread::Builder::new()
             .name("securevm-admin-step".into())
             .spawn(move || {
                 // After a panic nobody knows whether the step still runs. Then
                 // its files stay and the engine stays busy.
                 let folder = ManuallyDrop::new(folder);
-                let ended = launcher.run(&stub);
+                let ended = launcher.run(&stub, hold);
                 let cleaned = folder.remove();
+                let note = "the admin step ended after CashPilotClub stopped waiting for it, \
+                            so its result was not checked";
                 let gone = lock(&gone);
+                // The wait may have run out while nobody looked at it.
+                let ended = match wait.err() {
+                    Some(e) => Err(RoleError::Other(format!("{note}: {e}"))),
+                    None => ended,
+                };
                 if *gone || done.send((ended, cleaned.clone())).is_err() {
-                    let note = "the admin step ended after CashPilotClub stopped waiting for it, \
-                                so its result was not checked";
                     lock(&state).last_err = cleaned.err().unwrap_or_else(|| note.into());
                     release(&state, None);
                 }
@@ -453,22 +530,22 @@ impl WinVmEngine {
             return (none(), Err(ERR_UNSUPPORTED.to_owned().into()));
         };
         let planned = self.exists(PLAN_FILE);
-        let log = self.read_remove_log();
-        let ended = self.elevate(ctx, roles, &remove_bootstrap(), None, progress);
+        let action = match random_hex(16) {
+            Ok(id) => id,
+            Err(e) => return (none(), Err(e.into())),
+        };
+        let ended = self.elevate(ctx, roles, &remove_bootstrap(), &action, None, progress);
         match ended {
             // Exit code 0 is the role's word that everything is gone. The plan
             // it had must be gone too, and not just unreadable.
             Ok(()) if planned && self.plan_is_gone() => {}
-            Ok(()) => return self.partial_removal(log),
-            Err(Stop::Ended(RoleError::Exit(c))) if c == VM_EXIT_PARTIAL as u32 => {
-                return self.partial_removal(log);
-            }
+            Ok(()) => return self.unfinished(&action, VM_EXIT_OK),
             // Nothing ran, or it still runs.
             Err(
                 e @ (Stop::Running(_)
                 | Stop::Ended(RoleError::Exit(EXIT_CANCELLED) | RoleError::Other(_))),
             ) => return (none(), Err(e)),
-            Err(e) => return (self.remove_report(log), Err(e)),
+            Err(Stop::Ended(RoleError::Exit(c))) => return self.unfinished(&action, c as i32),
         }
         // A Remove that finished writes no report, so the two things it always
         // leaves on purpose are named here.
@@ -479,66 +556,47 @@ impl WinVmEngine {
         );
         push(&mut res.kept, self.text("go.winvm.engine.keptByHand", &[]));
         let store = SecureVmPasswords::new(&*roles.keychain, &self.instance_id);
-        (res, store.delete().map_err(Stop::from))
+        let deleted = store.delete().map_err(|e| {
+            let entry = keyring_user(&self.instance_id);
+            format!("delete the VM's passwords by hand, \"{KEYRING_SERVICE}\" / \"{entry}\" in the keychain: {e}")
+        });
+        (res, deleted.map_err(Stop::from))
     }
 
-    /// Something may still be there, so the VM's passwords stay, and the
-    /// report says what is left.
-    fn partial_removal(&self, log: Option<Vec<u8>>) -> (RemoveResult, Result<(), Stop>) {
-        let report = self.remove_report(log);
-        let end = if report == RemoveResult::default() {
+    /// What the role reported for `action`, and how the removal ended. Something
+    /// may still be there, so the VM's passwords stay.
+    fn unfinished(&self, action: &str, code: i32) -> (RemoveResult, Result<(), Stop>) {
+        let receipt = self.receipt(action);
+        let error = receipt.as_ref().map_or("", |r| r.error.as_str());
+        let end = if !error.is_empty() {
+            Err(error.to_owned().into())
+        } else if code == VM_EXIT_NO_REPORT {
+            let e = "Remove VM ended, but it could not save its report, so what is left is not known; run it again";
+            Err(e.to_owned().into())
+        } else if code != VM_EXIT_OK && code != VM_EXIT_PARTIAL {
+            Err(Stop::Ended(RoleError::Exit(code as u32)))
+        } else if receipt.is_err() {
             Err("Remove VM did not finish; run it again".to_owned().into())
         } else {
             Ok(())
         };
-        (report, end)
+        let report = receipt.ok().and_then(|r| r.report);
+        (report.unwrap_or_default(), end)
+    }
+
+    /// What the role wrote for `action`, and for no other one.
+    fn receipt(&self, action: &str) -> Result<Receipt, String> {
+        let raw = read_capped(&self.dir.join(RECEIPT_FILE), 1 << 20).map_err(|e| e.to_string())?;
+        let r: Receipt = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        if r.action != action {
+            return Err("the last result is of another action".into());
+        }
+        Ok(r)
     }
 
     fn plan_is_gone(&self) -> bool {
         std::fs::symlink_metadata(self.dir.join(PLAN_FILE))
             .is_err_and(|e| e.kind() == ErrorKind::NotFound)
-    }
-
-    /// The whole remove.log, empty when there is none, and `None` when it
-    /// cannot be read.
-    fn read_remove_log(&self) -> Option<Vec<u8>> {
-        match read_capped(&self.dir.join(REMOVE_LOG_FILE), 1 << 20) {
-            Ok(raw) => Some(raw),
-            Err(e) => (e.kind() == ErrorKind::NotFound).then(Vec::new),
-        }
-    }
-
-    /// engine.go `removeReport`: the last block of remove.log, if it is complete
-    /// and was written after the log held `before`.
-    fn remove_report(&self, before: Option<Vec<u8>>) -> RemoveResult {
-        let mut res = RemoveResult::default();
-        let (Some(before), Some(raw)) = (before, self.read_remove_log()) else {
-            return res;
-        };
-        let new = match raw.strip_prefix(&before[..]) {
-            Some(new) => new,
-            // Cut short, and nothing written since.
-            None if before.starts_with(&raw) => return res,
-            // Remove deletes the log it finds and then starts a new one.
-            None => &raw,
-        };
-        let text = String::from_utf8_lossy(new);
-        let Some(block) = text.rfind(" remove:\n").map(|i| &text[i..]) else {
-            return res;
-        };
-        if !block.lines().any(|l| l == REMOVE_REPORT_END) {
-            return res;
-        }
-        for l in block.lines() {
-            if let Some(x) = l.strip_prefix("removed: ") {
-                push(&mut res.removed, x);
-            } else if let Some(x) = l.strip_prefix("kept: ") {
-                push(&mut res.kept, x);
-            } else if let Some(x) = l.strip_prefix("left: ") {
-                push(&mut res.left, x);
-            }
-        }
-        res
     }
 
     fn begin(&self, action: &str) -> Result<(), String> {
@@ -554,7 +612,22 @@ impl WinVmEngine {
         s.step.clear();
         s.fraction = -1.0;
         s.last_err.clear();
-        Ok(())
+        drop(s);
+        // Without roles nothing starts, so there is nothing to hold.
+        let Some(roles) = &self.roles else {
+            return Ok(());
+        };
+        match roles.hold(&self.instance_id) {
+            Ok((hold, left)) => {
+                let mut s = lock(&self.state);
+                (s.hold, s.last_err) = (Some(hold), left);
+                Ok(())
+            }
+            Err(e) => {
+                release(&self.state, Some(&e));
+                Err(e)
+            }
+        }
     }
 
     /// Ends an action and frees the engine, unless the admin step may still be
@@ -754,8 +827,18 @@ impl SecureVmEngine for WinVmEngine {
             self.update_step(step, frac);
             progress(step, frac);
         };
-        let (res, end) = self.run_remove(ctx, &tee);
-        (res, self.finish(end, REMOVE_LOG_FILE))
+        let (mut res, end) = self.run_remove(ctx, &tee);
+        let end = self.finish(end, REMOVE_LOG_FILE);
+        // The page shows a result instead of the error next to it, so the result
+        // names what failed too.
+        if let Err(e) = &end
+            && res != RemoveResult::default()
+        {
+            for line in e.lines() {
+                push(&mut res.left, line);
+            }
+        }
+        (res, end)
     }
 
     fn place(
@@ -799,6 +882,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 fn release(state: &Mutex<EngineState>, err: Option<&str>) {
     let mut s = lock(state);
     s.busy.clear();
+    s.hold = None;
     s.step.clear();
     s.fraction = -1.0;
     if let Some(e) = err {
@@ -826,8 +910,10 @@ pub(crate) fn file_mark(path: &Path) -> Result<Option<FileMark>, String> {
 struct PrivateFolder(PathBuf);
 
 impl PrivateFolder {
-    fn new(parent: &Path) -> Result<Self, String> {
-        let dir = parent.join(format!("cashpilot-vm-{}", random_hex(8)?));
+    /// [`Roles::hold`] finds it by its name when this app ends first.
+    fn new(parent: &Path, id: &InstanceId) -> Result<Self, String> {
+        let base = id.suffixed("cashpilot-vm", "-");
+        let dir = parent.join(format!("{base}-{}", random_hex(8)?));
         #[cfg(unix)]
         let made = {
             use std::os::unix::fs::DirBuilderExt;
@@ -946,6 +1032,8 @@ mod tests {
     use crate::types::{NET_CONNECTED, STATUS_VERSION, Status};
     use cashpilot_desktop_app::securevm::SecureVmBindings;
     use cashpilot_desktop_app::traits::FakeKeychain;
+    use cashpilot_desktop_app::traits::keychain::KeychainError;
+    use cashpilot_desktop_runtime::keychain::Secret;
     use cashpilot_securevm_core::{FakeClock, GoTime};
 
     const SID: &str = "S-1-5-21-1000-2000-3000-1001";
@@ -957,13 +1045,14 @@ mod tests {
         sid: String,
         runs: Mutex<Vec<(SecureVmStub, Option<SetupParams>)>>,
         act: Act,
+        data: PathBuf,
     }
 
     impl RoleLauncher for FakePrompt {
         fn user_sid(&self) -> Result<String, String> {
             Ok(self.sid.clone())
         }
-        fn run(&self, stub: &SecureVmStub) -> Result<(), RoleError> {
+        fn run(&self, stub: &SecureVmStub, _: File) -> Result<(), RoleError> {
             let hash = |p: &str| file_sha256(Path::new(p)).unwrap();
             assert_eq!(hash(&stub.script), stub.script_sha256);
             assert_eq!(hash(&arg(stub, "Exe")), arg(stub, "ExeHash"));
@@ -972,9 +1061,34 @@ mod tests {
                 assert_eq!(hash(&path), arg(stub, "ParamsHash"));
                 parse_setup_params(&std::fs::read(path).unwrap()).unwrap()
             });
+            let setup = params.is_some();
             self.runs.lock().unwrap().push((stub.clone(), params));
-            (self.act)(stub)
+            let mark = |file| file_mark(&self.data.join(file)).unwrap();
+            let before = (mark(PROOF_FILE), mark(RECEIPT_FILE));
+            (self.act)(stub)?;
+            // Setup answers with the proof it wrote, unless the test did that.
+            if setup && mark(PROOF_FILE) != before.0 && mark(RECEIPT_FILE) == before.1 {
+                let doc = read_proof_doc(&self.data.join(PROOF_FILE)).ok();
+                answer(&self.data, stub, doc);
+            }
+            Ok(())
         }
+    }
+
+    fn receipt(dir: &Path, r: &Receipt) {
+        let new = dir.join("receipt.new");
+        std::fs::write(&new, serde_json::to_vec(r).unwrap()).unwrap();
+        std::fs::rename(new, dir.join(RECEIPT_FILE)).unwrap();
+    }
+
+    /// The answer of the setup role to the action it was started for.
+    fn answer(dir: &Path, stub: &SecureVmStub, proof: Option<ProofDoc>) {
+        let r = Receipt {
+            action: arg(stub, "Action"),
+            proof,
+            ..Receipt::default()
+        };
+        receipt(dir, &r);
     }
 
     fn arg(stub: &SecureVmStub, name: &str) -> String {
@@ -1014,6 +1128,7 @@ mod tests {
             sid: sid.into(),
             runs: Mutex::default(),
             act: Box::new(move |stub| act(&data, stub)),
+            data: dir.path().to_path_buf(),
         });
         let mut roles = Roles {
             exe,
@@ -1157,7 +1272,7 @@ mod tests {
         assert_eq!(arg(&stub, "DataDir"), stub.data_dir);
         assert_eq!(arg(&stub, "TaskPath"), r"\CashPilot\");
         assert_eq!(arg(&stub, "TaskName"), "VMGuard");
-        assert_eq!(std::fs::read_dir(l.tmp.path()).unwrap().count(), 0);
+        assert_eq!(folders(&l), 0);
         assert!(l.engine.media().is_none(), "the key stayed in memory");
     }
 
@@ -1298,80 +1413,150 @@ mod tests {
         let (stub, _) = l.prompt.runs.lock().unwrap()[0].clone();
         assert_eq!(
             (stub.script_name.as_str(), stub.args.len()),
-            ("remove.ps1", 5)
+            ("remove.ps1", 6)
         );
     }
 
-    const REPORT: &str = "2026/12/04 10:00:00 remove:\nremoved: switch\nkept: NAT\n\
-        left: VM CashPilot-VM: in use\nremove: end of report\n";
-    const OLD: &str = "2026/12/03 09:00:00 remove:\nleft: old\nremove: end of report\n";
+    /// What the remove role answers for the action it was started for.
+    fn report(stub: &SecureVmStub, left: &[&str], error: &str) -> Receipt {
+        let list = |lines: &[&str]| Some(lines.iter().map(|l| (*l).to_owned()).collect());
+        Receipt {
+            action: arg(stub, "Action"),
+            report: Some(RemoveResult {
+                removed: list(&["switch"]),
+                kept: list(&["NAT"]),
+                left: list(left),
+            }),
+            error: error.into(),
+            ..Receipt::default()
+        }
+    }
 
-    fn add_report(dir: &Path, text: &str) {
-        let mut log = std::fs::OpenOptions::new();
-        let log = log
-            .append(true)
-            .create(true)
-            .open(dir.join(REMOVE_LOG_FILE));
-        log.unwrap().write_all(text.as_bytes()).unwrap();
+    /// Undo as the page asks for it.
+    fn undo_on_page(l: &Lab) -> Result<RemoveResult, String> {
+        SecureVmBindings::new("windows", "en")
+            .with_default_engine(l.engine.clone())
+            .secure_vm_undo(&Ctx::background())
     }
 
     #[test]
-    fn a_partial_removal_shows_what_is_left_and_keeps_the_passwords() {
-        for code in [4, 1] {
-            // Remove adds to its log, or deletes it and starts a new one.
-            for fresh in [false, true] {
-                let l = lab(move |d| {
-                    if fresh {
-                        std::fs::remove_file(d.join(REMOVE_LOG_FILE)).unwrap();
-                    }
-                    add_report(d, REPORT);
+    fn a_partial_removal_shows_what_is_left_and_each_failure() {
+        let (a, b) = ("the VM: in use", "clean up proof: PktMon does not answer");
+        for (code, error) in [
+            (4, ""),
+            (1, a),
+            (1, "the VM: in use\nclean up proof: PktMon does not answer"),
+        ] {
+            let l = lab_with(
+                SID,
+                |_| {},
+                move |d, stub| {
+                    receipt(d, &report(stub, &["switch CashPilot"], error));
                     Err(RoleError::Exit(code))
-                });
+                },
+            );
+            l.built();
+            l.store().set("x", "y").unwrap();
+            let res = undo_on_page(&l).unwrap();
+            assert_eq!(res.removed.unwrap(), ["switch"]);
+            assert_eq!(res.kept.unwrap(), ["NAT"]);
+            let want: Vec<_> = ["switch CashPilot", a, b]
+                .into_iter()
+                .filter(|line| *line == "switch CashPilot" || error.contains(line))
+                .collect();
+            assert_eq!(res.left.unwrap(), want);
+            assert_eq!(l.status().last_error, error);
+            assert_eq!(l.store().get().unwrap(), ("x".into(), "y".into()));
+        }
+    }
+
+    #[test]
+    fn undo_never_shows_a_report_of_another_action() {
+        for (end, want) in [
+            (Err(RoleError::Exit(EXIT_CANCELLED)), ""),
+            (Err(RoleError::Other("no prompt".into())), "no prompt"),
+            (Err(RoleError::Exit(1)), "code 1"),
+            (Err(RoleError::Exit(4)), "did not finish"),
+            (
+                Err(RoleError::Exit(VM_EXIT_NO_REPORT as u32)),
+                "could not save its report",
+            ),
+            (Ok(()), "did not finish"),
+        ] {
+            // The answer to an earlier action, one that another window's step
+            // wrote while this one ran, a cut one, and none.
+            for other in ["earlier", "during", "cut", "none"] {
+                let result = end.clone();
+                let l = lab_with(
+                    SID,
+                    |_| {},
+                    move |d, stub| {
+                        let mut r = report(stub, &["old"], "old");
+                        r.action = "0".repeat(32);
+                        match other {
+                            "during" => receipt(d, &r),
+                            "cut" => std::fs::write(d.join(RECEIPT_FILE), "{").unwrap(),
+                            _ => {}
+                        }
+                        result.clone()
+                    },
+                );
                 l.built();
-                add_report(l.dir(), OLD);
+                if other == "earlier" {
+                    let stub = SecureVmStub::default();
+                    receipt(l.dir(), &report(&stub, &["old"], "old"));
+                }
                 l.store().set("x", "y").unwrap();
-                let (res, end) = l.undo();
-                assert_eq!(end.is_ok(), code == 4);
-                assert_eq!(res.removed.unwrap(), ["switch"]);
-                assert_eq!(res.kept.unwrap(), ["NAT"]);
-                assert_eq!(res.left.unwrap(), ["VM CashPilot-VM: in use"]);
+                let e = undo_on_page(&l).unwrap_err();
+                assert!(
+                    e.contains(want) && !e.contains("old"),
+                    "{end:?} {other}: {e}"
+                );
+                assert_eq!(l.status().last_error, e);
                 assert_eq!(l.store().get().unwrap(), ("x".into(), "y".into()));
             }
         }
     }
 
-    #[test]
-    fn undo_never_shows_a_report_this_run_did_not_write() {
-        let cut = REPORT.strip_suffix("remove: end of report\n").unwrap();
-        for (end, adds, truncates) in [
-            (Err(RoleError::Exit(EXIT_CANCELLED)), "", false),
-            (Err(RoleError::Other("no prompt".into())), "", false),
-            (Err(RoleError::Exit(1)), "", false),
-            (Err(RoleError::Exit(4)), "", false),
-            (Err(RoleError::Exit(4)), cut, false),
-            (Err(RoleError::Exit(4)), "", true),
-            (Ok(()), "", false),
-        ] {
-            let what = format!("{end:?} {adds:?} {truncates}");
-            let l = lab(move |d| {
-                add_report(d, adds);
-                if truncates {
-                    std::fs::write(d.join(REMOVE_LOG_FILE), OLD).unwrap();
-                }
-                end.clone()
-            });
-            l.built();
-            add_report(l.dir(), OLD);
-            add_report(l.dir(), OLD);
-            l.store().set("x", "y").unwrap();
-            let (res, end) = l.undo();
-            assert_eq!(res, RemoveResult::default(), "{what}");
-            let e = end.unwrap_err();
-            // The page asks through the bindings, which show any result.
-            let app = SecureVmBindings::new("windows", "en").with_default_engine(l.engine.clone());
-            assert_eq!(app.secure_vm_undo(&Ctx::background()), Err(e), "{what}");
-            assert_eq!(l.store().get().unwrap(), ("x".into(), "y".into()));
+    /// A keychain that keeps what it has.
+    struct Undeletable;
+
+    impl Keychain for Undeletable {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            Err(KeychainError::NotFound)
         }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Err(KeychainError::Unavailable("locked".into()))
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+        fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn undo_names_the_passwords_that_it_could_not_delete() {
+        let l = lab_with(
+            SID,
+            |r| r.keychain = Box::new(Undeletable),
+            |d, _| {
+                std::fs::remove_file(d.join(PLAN_FILE)).unwrap();
+                Ok(())
+            },
+        );
+        l.built();
+        let res = undo_on_page(&l).unwrap();
+        assert!(res.removed.is_some());
+        let left = res.left.unwrap().join(" ");
+        for part in [KEYRING_SERVICE, "securevm-guest-passwords", "locked"] {
+            assert!(left.contains(part), "{left}");
+        }
+        assert!(l.status().last_error.contains("locked"));
     }
 
     #[test]
@@ -1405,52 +1590,48 @@ mod tests {
     }
 
     #[test]
-    fn a_result_is_new_when_its_file_is_whatever_time_it_holds() {
-        // The proof there was is green, at minute 0. This run writes the same
-        // document again, one from before it (the clock went back), or none.
-        for (writes, ok) in [(Some(0), true), (Some(-60), true), (None, false)] {
-            let l = lab(move |d| {
-                if let Some(minute) = writes {
-                    proof(d, true, minute);
-                }
+    fn setup_succeeds_only_with_its_own_green_proof() {
+        // Another action puts its own proof in place before this app looks.
+        let l = lab_with(
+            SID,
+            |_| {},
+            |d, stub| {
+                proof(d, true, 5);
+                let doc = read_proof_doc(&d.join(PROOF_FILE)).unwrap();
+                answer(d, stub, Some(doc));
+                proof(d, false, 9);
                 Ok(())
-            });
-            l.built();
-            assert_eq!(l.verify().is_ok(), ok, "{writes:?}");
-            l.built();
-            assert_eq!(l.install().is_ok(), ok, "{writes:?}");
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_earlier_proof_that_cannot_be_read_is_not_a_missing_one() {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |d: &Path, m| {
-            let m = std::fs::Permissions::from_mode(m);
-            std::fs::set_permissions(d.join(PROOF_FILE), m).unwrap();
-        };
-        // Its green text can be read again when the step ends without a new one.
-        let l = lab(move |d| {
-            mode(d, 0o600);
-            Ok(())
-        });
+            },
+        );
         l.built();
-        for action in [|l: &Lab| l.verify().map(drop), |l: &Lab| l.install()] {
-            mode(l.dir(), 0);
-            assert!(action(&l).unwrap_err().contains("no new proof"));
+        let own = GoTime(Some(now() + chrono::Duration::minutes(5)));
+        assert_eq!(l.verify().unwrap().at, own);
+        // The proof in the folder is green and new, and it is not this action's.
+        for other in ["another action", "cut", "no proof", "red", "version"] {
+            let l = lab_with(
+                SID,
+                |_| {},
+                move |d, stub| {
+                    proof(d, other != "red", 5);
+                    let mut doc = read_proof_doc(&d.join(PROOF_FILE)).unwrap();
+                    let mut stub = stub.clone();
+                    match other {
+                        "another action" => stub.args.retain(|a| a.0 != "Action"),
+                        "version" => doc.version = 2,
+                        _ => {}
+                    }
+                    answer(d, &stub, (other != "no proof").then_some(doc));
+                    if other == "cut" {
+                        std::fs::write(d.join(RECEIPT_FILE), "{").unwrap();
+                    }
+                    Ok(())
+                },
+            );
+            l.built();
+            for e in [l.verify().unwrap_err(), l.install().unwrap_err()] {
+                assert!(!e.is_empty() && l.status().last_error == e, "{other}: {e}");
+            }
         }
-        let l = lab(|_| Ok(()));
-        l.built();
-        // Its identity cannot be read, and its green text could be.
-        let real = l.dir().join("real.json");
-        std::fs::rename(l.dir().join(PROOF_FILE), &real).unwrap();
-        std::os::unix::fs::symlink(&real, l.dir().join(PROOF_FILE)).unwrap();
-        for e in [l.verify().unwrap_err(), l.install().unwrap_err()] {
-            assert!(e.contains("earlier proof cannot be read"), "{e}");
-        }
-        assert_eq!(l.runs(), 0, "nothing started");
-        assert!(l.status().busy.is_empty());
     }
 
     /// An admin step in two parts: it copies its params, then the role runs.
@@ -1470,7 +1651,7 @@ mod tests {
                 let end = wait.lock().unwrap().recv_timeout(Duration::from_secs(60));
                 end.expect("the test let the step go on");
             };
-            let source = arg(stub, if stub.args.len() > 5 { "Params" } else { "Exe" });
+            let source = arg(stub, if stub.args.len() > 6 { "Params" } else { "Exe" });
             let mut from = std::fs::File::open(&source).unwrap();
             let mut copy = vec![0; 2];
             from.read_exact(&mut copy).unwrap();
@@ -1496,8 +1677,15 @@ mod tests {
         }
     }
 
+    /// The private folders, without the file that says an action runs.
+    fn private(l: &Lab) -> Vec<PathBuf> {
+        let all = std::fs::read_dir(l.tmp.path()).unwrap();
+        let all = all.map(|e| e.unwrap().path());
+        all.filter(|p| p.is_dir()).collect()
+    }
+
     fn folders(l: &Lab) -> usize {
-        std::fs::read_dir(l.tmp.path()).unwrap().count()
+        private(l).len()
     }
 
     fn until_idle(l: &Lab) {
@@ -1515,7 +1703,6 @@ mod tests {
             ("install", |l, c| l.engine.install(c, &|_, _| {})),
             ("verify", |l, c| l.engine.verify(c, &|_, _| {}).map(drop)),
             ("undo", |l, c| {
-                add_report(l.dir(), OLD);
                 let app =
                     SecureVmBindings::new("windows", "en").with_default_engine(l.engine.clone());
                 app.secure_vm_undo(c).map(drop)
@@ -1581,6 +1768,162 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_ends_after_its_wait_is_not_a_result() {
+        // The wait is over before the step ends, and nobody looked at it yet.
+        let over = Ctx::background();
+        let cancel = over.clone();
+        let l = lab_with(
+            SID,
+            |r| r.poll = Duration::from_secs(60),
+            move |d, _| {
+                cancel.cancel();
+                std::fs::remove_file(d.join(PLAN_FILE)).unwrap();
+                Ok(())
+            },
+        );
+        l.built();
+        l.store().set("x", "y").unwrap();
+        let (res, end) = l.engine.undo(&over, &|_, _| {});
+        let e = end.unwrap_err();
+        assert!(e.contains("stopped waiting"), "{e}");
+        assert_eq!(res, RemoveResult::default());
+        until_idle(&l);
+        assert_eq!(l.store().get().unwrap(), ("x".into(), "y".into()));
+        // The same when the role's limit is what ran out.
+        let l = lab_with(
+            SID,
+            |r| r.setup_wait = Duration::from_millis(20),
+            |d, _| {
+                std::thread::sleep(Duration::from_millis(30));
+                proof(d, true, 1);
+                Ok(())
+            },
+        );
+        l.built();
+        assert!(l.verify().unwrap_err().contains("stopped waiting"));
+        until_idle(&l);
+    }
+
+    const APP: &str = "CPD_TEST_APP";
+    const STEP: &str = "CPD_TEST_STEP";
+
+    /// This test program again, as the test `name` with `var` set.
+    fn again(name: &str, var: &str, value: &Path) -> std::process::Command {
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+        c.args(["--exact", &format!("engine::tests::{name}"), "--nocapture"]);
+        c.env(var, value);
+        c
+    }
+
+    fn wait_for(path: &Path) {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !path.exists() {
+            assert!(Instant::now() < end, "{} did not come", path.display());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Not a test of its own: the admin step that [`an_app_ends_here`] starts.
+    /// It ends when the test says so, or by itself.
+    #[test]
+    fn a_step_runs_here() {
+        let Some(dir) = std::env::var_os(STEP) else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        std::fs::write(dir.join("running"), "").unwrap();
+        wait_for(&dir.join("end"));
+        std::fs::write(dir.join("ended"), "").unwrap();
+    }
+
+    /// Not a test of its own: an app that ends while its admin step runs.
+    #[test]
+    fn an_app_ends_here() {
+        let Some(dir) = std::env::var_os(APP) else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        struct Real(PathBuf);
+        impl RoleLauncher for Real {
+            fn user_sid(&self) -> Result<String, String> {
+                Ok(SID.into())
+            }
+            fn run(&self, _: &SecureVmStub, hold: File) -> Result<(), RoleError> {
+                let mut step = again("a_step_runs_here", STEP, &self.0);
+                crate::elevate::run_held(step.env_remove(APP), hold)
+            }
+        }
+        let l = lab_with(
+            SID,
+            |r| {
+                r.temp_dir = dir.join("tmp");
+                r.launcher = Arc::new(Real(dir.clone()));
+            },
+            |_, _| Ok(()),
+        );
+        l.built();
+        std::thread::spawn(move || l.verify());
+        wait_for(&dir.join("running"));
+        std::process::exit(0);
+    }
+
+    #[test]
+    fn a_new_app_waits_for_the_step_of_the_last_one_and_cleans_up_after_it() {
+        let shared = crate::artifacts::test_dir();
+        let dir = shared.path();
+        let tmp = dir.join("tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        // Not from an action of this VM.
+        let others = ["cashpilot-vm-two-0123456789abcdef", "cashpilot-vm-notes"];
+        for n in others {
+            std::fs::create_dir(tmp.join(n)).unwrap();
+        }
+        let end = again("an_app_ends_here", APP, dir)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(end.success());
+        let params = || {
+            let dirs = std::fs::read_dir(&tmp).unwrap();
+            dirs.filter(|e| e.as_ref().unwrap().path().join("params.json").exists())
+                .count()
+        };
+        assert_eq!(params(), 1, "the app cleaned up, so this proves nothing");
+        let start = || {
+            let l = lab_with(
+                SID,
+                |r| r.temp_dir = tmp.clone(),
+                |d, _| {
+                    proof(d, true, 1);
+                    Ok(())
+                },
+            );
+            l.built();
+            l
+        };
+        let l = start();
+        assert!(l.status().last_error.contains("may still be running"));
+        assert!(l.verify().unwrap_err().contains("may still be running"));
+        assert!(l.undo().1.is_err() && l.status().busy.is_empty());
+        assert_eq!((l.runs(), params()), (0, 1));
+        std::fs::write(dir.join("end"), "").unwrap();
+        wait_for(&dir.join("ended"));
+        // The step's process ends right after that.
+        let limit = Instant::now() + Duration::from_secs(60);
+        while l.verify().is_err() {
+            assert!(Instant::now() < limit, "{}", l.status().last_error);
+        }
+        assert_eq!((l.runs(), params()), (1, 0));
+        // A start alone cleans up too.
+        let old = tmp.join("cashpilot-vm-0123456789abcdef");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("params.json"), "{}").unwrap();
+        let l = start();
+        assert!(!old.exists() && l.status().last_error.is_empty());
+        assert!(others.iter().all(|n| tmp.join(n).is_dir()));
+    }
+
+    #[test]
     fn a_wait_cancelled_before_the_prompt_starts_nothing() {
         let l = lab(|_| Ok(()));
         l.built();
@@ -1621,10 +1964,9 @@ mod tests {
             );
             l.built();
             assert_eq!(l.verify().is_ok(), ok);
-            let Some(folder) = std::fs::read_dir(l.tmp.path()).unwrap().next() else {
+            let Some(folder) = private(&l).pop() else {
                 return; // root deletes it anyway
             };
-            let folder = folder.unwrap().path();
             mode(&folder, 0o700);
             let st = l.status();
             assert!(st.busy.is_empty());

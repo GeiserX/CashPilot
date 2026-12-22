@@ -2,24 +2,25 @@
 //! and `--vm-inspect` (R19), ported from Go `vm_setup.go` and `vm_inspect.go`.
 
 use crate::artifacts::own_as_administrators;
-use crate::artifacts::{check_created_directory, check_journaled_file, check_journaled_id};
-use crate::artifacts::{handle_id, open_file, open_log, remove_journaled, setup_access};
+use crate::artifacts::{check_created_directory, check_journaled_file, read_journaled};
+use crate::artifacts::{open_log, remove_journaled, setup_access, write_journaled_atomic};
 use crate::build::{
     BuildDeps, BuildError, MAX_PARAMS_BYTES, RemoveDeps, build_vm_for, parse_setup_params,
     remove_vm, removed_everything, setup_names_for,
 };
 use crate::cli::{
-    ERR_UNSUPPORTED, VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PARTIAL, VM_EXIT_PROOF_FAILED,
-    VM_EXIT_USAGE, interrupt_ctx,
+    ERR_UNSUPPORTED, VM_EXIT_FAILED, VM_EXIT_NO_REPORT, VM_EXIT_OK, VM_EXIT_PARTIAL,
+    VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE, interrupt_ctx,
 };
 use crate::diff::diff;
+use crate::elevate::action_from_env;
 use crate::engine::{FileMark, file_mark};
 use crate::host::{Builder, Reader, WinHost};
 use crate::names::{Names, names_for_dir, win_clean};
-use crate::proof::{PROOF_FILE, read_proof_doc};
+use crate::proof::{PROOF_FILE, ProofDoc, read_proof_doc};
 use crate::types::{
     Change, CurrentNetwork, DropSample, Dynamic, HostNet, LiveState, Plan, Usage, egress_samples,
-    full_tunnel, host_denies, load_plan, read_capped, read_open, static_deny, subnet_collision,
+    full_tunnel, host_denies, load_plan, read_capped, static_deny, subnet_collision,
     tunnel_prefixes,
 };
 use cashpilot_securevm_core::gojson::marshal_indent;
@@ -29,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 /// vm_setup.go:40 `vmSetupTimeout` (4 hours).
@@ -40,8 +41,35 @@ pub const VM_INSPECT_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 /// vm_setup.go:47,52 log file names.
 pub const SETUP_LOG_FILE: &str = "setup.log";
 pub const REMOVE_LOG_FILE: &str = "remove.log";
-/// The last line of a report in `remove.log`. Without it the report is cut.
-pub const REMOVE_REPORT_END: &str = "remove: end of report";
+/// The last role's answer to the app. Each role replaces it.
+pub const RECEIPT_FILE: &str = "last-action.json";
+
+/// What one role did for one action of the app. Only an administrator can write
+/// it, and it names its action, so the app never takes the result of another
+/// run for its own. The shared files next to it can change at any time.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Receipt {
+    pub action: String,
+    /// Setup: the green proof that it saved.
+    #[serde(default)]
+    pub proof: Option<ProofDoc>,
+    /// Remove: what it removed, kept and left.
+    #[serde(default)]
+    pub report: Option<RemoveResult>,
+    /// Remove: each part that failed, with its reason.
+    #[serde(default)]
+    pub error: String,
+}
+
+/// A role that nobody asked for an answer writes none.
+fn save_receipt(dir: &Path, receipt: &Receipt) -> Result<(), String> {
+    if receipt.action.is_empty() {
+        return Ok(());
+    }
+    let raw = serde_json::to_vec(receipt).map_err(|e| e.to_string())?;
+    write_journaled_atomic(dir, RECEIPT_FILE, &raw, 0o644)
+}
 
 /// vm_setup.go:144 `setupParamsName`.
 static SETUP_PARAMS_NAME: LazyLock<regex::Regex> =
@@ -219,7 +247,12 @@ pub fn vm_setup_main(
             &setup_ctx,
             params,
             &exe,
-            |n| BuildDeps::new(WinHost::new(&n.data_dir), &n.data_dir, n.guard_exe()),
+            |n| {
+                let host = WinHost::new(&n.data_dir);
+                let mut d = BuildDeps::new(host, &n.data_dir, n.guard_exe());
+                d.action = action_from_env();
+                d
+            },
             err_out,
         );
     }
@@ -237,7 +270,11 @@ pub fn vm_setup_main(
     run_vm_remove(
         &ctx,
         dir,
-        |n| RemoveDeps::new(WinHost::new(&n.data_dir), &n.data_dir),
+        |n| {
+            let mut d = RemoveDeps::new(WinHost::new(&n.data_dir), &n.data_dir);
+            d.action = action_from_env();
+            d
+        },
         err_out,
     )
 }
@@ -319,15 +356,7 @@ pub fn run_vm_setup_for<H: Builder>(
         let _ = writeln!(err_out, "vm-setup: {e}");
         return VM_EXIT_USAGE;
     }
-    // The file that is read is the recorded one.
-    let raw = open_file(params, false)
-        .map_err(|e| e.to_string())
-        .and_then(|f| {
-            let id = handle_id(&f).map_err(|e| e.to_string())?;
-            check_journaled_id(dir, params, &id)?;
-            read_open(&f, MAX_PARAMS_BYTES).map_err(|e| e.to_string())
-        });
-    let raw = match raw {
+    let raw = match read_journaled(dir, params, MAX_PARAMS_BYTES) {
         Ok(b) => b,
         Err(e) => {
             let _ = writeln!(err_out, "vm-setup: {e}");
@@ -369,7 +398,17 @@ pub fn run_vm_setup_for<H: Builder>(
         .and_then(|before| {
             let res = build_vm_for(ctx, &d, &sp, n.clone())?;
             let at = res.plan.as_ref().map(|p| p.proved_at);
-            check_saved_proof(dir, before.as_ref(), at).map_err(BuildError::Failed)?;
+            check_saved_proof(dir, before.as_ref(), at)
+                .and_then(|proof| {
+                    let receipt = Receipt {
+                        action: d.action.clone(),
+                        proof: Some(proof),
+                        ..Receipt::default()
+                    };
+                    save_receipt(dir, &receipt)
+                        .map_err(|e| format!("the proof passed, but the app cannot be told: {e}"))
+                })
+                .map_err(BuildError::Failed)?;
             Ok(res)
         });
     match built {
@@ -403,14 +442,14 @@ fn check_saved_proof(
     dir: &Path,
     before: Option<&FileMark>,
     proved_at: Option<GoTime>,
-) -> Result<(), String> {
+) -> Result<ProofDoc, String> {
     let path = dir.join(PROOF_FILE);
     let new = file_mark(&path)?;
     let doc = read_proof_doc(&path)?;
     if new.as_ref() == before || !doc.green || Some(doc.at) != proved_at {
         return Err("the proof passed, but it could not be saved; run it again".into());
     }
-    Ok(())
+    Ok(doc)
 }
 
 #[test]
@@ -437,9 +476,10 @@ fn the_mark_of_an_unfinished_repair_is_never_its_result() {
     assert!(check().is_err(), "another time");
 }
 
-/// vm_setup.go:239 `runVMRemove`: wires `d.finish` to append `remove.log`
-/// unless everything is gone. [`VM_EXIT_OK`] says that everything is gone, and
-/// [`VM_EXIT_PARTIAL`] that the removal ended without confirming it.
+/// vm_setup.go:239 `runVMRemove`: wires `d.finish` to append `remove.log` and to
+/// answer the app, unless everything is gone. [`VM_EXIT_OK`] says that everything
+/// is gone, [`VM_EXIT_PARTIAL`] that the removal ended without confirming it, and
+/// [`VM_EXIT_NO_REPORT`] that it could not save what it has to say.
 pub fn run_vm_remove<H: Builder>(
     ctx: &Ctx,
     dir: &str,
@@ -454,21 +494,33 @@ pub fn run_vm_remove<H: Builder>(
         }
     };
     let mut d = mk(&n);
-    let log_dir = d.dir.clone();
+    let (log_dir, action) = (d.dir.clone(), d.action.clone());
+    let unsaved = Arc::new(Mutex::new(None));
+    let failed = unsaved.clone();
     if d.finish.is_none() {
         d.finish = Some(Box::new(move |res: &RemoveResult, err: Option<&str>| {
-            let path = log_dir.join(REMOVE_LOG_FILE);
-            if let Ok(mut f) = open_log(&path) {
+            let logged = open_log(&log_dir.join(REMOVE_LOG_FILE)).and_then(|mut f| {
                 let ts = chrono::Utc::now().format("%Y/%m/%d %H:%M:%S");
                 let mut report = format!("{ts} remove:\n").into_bytes();
                 write_remove_result(&mut report, res, err);
-                let _ = writeln!(report, "{REMOVE_REPORT_END}");
-                let _ = f.write_all(&report);
-            }
+                f.write_all(&report).map_err(|e| e.to_string())
+            });
+            let receipt = Receipt {
+                action: action.clone(),
+                report: Some(res.clone()),
+                error: err.unwrap_or_default().to_owned(),
+                ..Receipt::default()
+            };
+            let told = save_receipt(&log_dir, &receipt);
+            *failed.lock().unwrap_or_else(|e| e.into_inner()) = logged.and(told).err();
         }));
     }
     let (res, err) = remove_vm(ctx, &d, &n);
     write_remove_result(err_out, &res, err.as_ref().err().map(String::as_str));
+    if let Some(e) = &*unsaved.lock().unwrap_or_else(|e| e.into_inner()) {
+        let _ = writeln!(err_out, "vm-remove: the report could not be saved: {e}");
+        return VM_EXIT_NO_REPORT;
+    }
     if err.is_err() {
         VM_EXIT_FAILED
     } else if removed_everything(&res) {
