@@ -60,6 +60,22 @@ struct Running {
     cancel: CancellationToken,
     /// Cancelled when the loop is gone, however it ended.
     ended: CancellationToken,
+    /// The `stop` calls that wait for it. No other loop takes its place before each of
+    /// them has returned.
+    stops: usize,
+}
+
+/// One `stop` that waits, counted out when it returns or is dropped.
+struct Stopping<'a>(&'a Mutex<Option<Running>>);
+
+impl Drop for Stopping<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut running) = self.0.lock()
+            && let Some(r) = running.as_mut()
+        {
+            r.stops = r.stops.saturating_sub(1);
+        }
+    }
 }
 
 /// The job's state (Go `ipqState`).
@@ -104,7 +120,7 @@ impl IpQuality {
     pub fn start(self: &Arc<Self>, first: Duration, every: Duration) -> bool {
         let mut running = self.running.lock().unwrap();
         if let Some(r) = running.as_ref()
-            && !r.ended.is_cancelled()
+            && (r.stops > 0 || !r.ended.is_cancelled())
         {
             return !r.cancel.is_cancelled();
         }
@@ -136,20 +152,25 @@ impl IpQuality {
                 wait = every;
             }
         });
-        *running = Some(Running { cancel, ended });
+        *running = Some(Running {
+            cancel,
+            ended,
+            stops: 0,
+        });
         true
     }
 
     /// Go `stopIPQuality`: returns when no loop runs, for every caller. A check must not
     /// call it: it would wait for itself, as in Go.
     pub async fn stop(&self) {
-        let ended = {
-            let running = self.running.lock().unwrap();
-            let Some(r) = running.as_ref() else {
+        let (ended, _stopping) = {
+            let mut running = self.running.lock().unwrap();
+            let Some(r) = running.as_mut() else {
                 return;
             };
             r.cancel.cancel();
-            r.ended.clone()
+            r.stops += 1;
+            (r.ended.clone(), Stopping(&self.running))
         };
         ended.cancelled().await;
     }
@@ -331,6 +352,43 @@ mod tests {
         turns().await;
         assert_eq!(engine.entered.load(Ordering::SeqCst), 2);
         job.stop().await;
+    }
+
+    // The loop is gone and the `stop` that waited for it has not run again yet.
+    #[tokio::test]
+    async fn no_loop_starts_before_a_waiting_stop_has_returned() {
+        let _turn = REFRESHES.lock().await;
+        for dropped in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (job, engine) = in_a_refresh(dir.path()).await;
+            let mut stop = Box::pin(job.stop());
+            assert!(
+                tokio::time::timeout(Duration::from_millis(5), &mut stop)
+                    .await
+                    .is_err()
+            );
+            let ended = job.running.lock().unwrap().as_ref().unwrap().ended.clone();
+            engine.gate.add_permits(100);
+            ended.cancelled().await;
+            assert!(
+                !job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY),
+                "a stop still waits"
+            );
+            if dropped {
+                drop(stop);
+            } else {
+                stop.await;
+            }
+            job.kick();
+            turns().await;
+            assert_eq!(engine.entered.load(Ordering::SeqCst), 1, "no loop runs");
+            assert!(job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY));
+            turns().await;
+            job.kick();
+            turns().await;
+            assert_eq!(engine.entered.load(Ordering::SeqCst), 2);
+            job.stop().await;
+        }
     }
 
     #[tokio::test]

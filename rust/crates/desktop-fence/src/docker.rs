@@ -58,6 +58,8 @@ pub struct Inspect {
     pub name: String,
     pub labels: Option<Labels>,
     pub state: Option<String>,
+    /// `State.StartedAt` as Docker writes it; empty when it sent none.
+    pub started_at: String,
     /// `State.Error`, Docker's reason a start failed.
     pub state_error: String,
     pub network_mode: Option<String>,
@@ -257,6 +259,7 @@ pub mod fake {
         pub name: String,
         pub labels: Labels,
         pub state: String,
+        pub started_at: String,
         pub state_error: String,
         pub restart_policy: String,
         pub network_mode: String,
@@ -376,6 +379,7 @@ pub mod fake {
                     name: format!("/{}", c.name),
                     labels: Some(c.labels),
                     state: Some(c.state),
+                    started_at: c.started_at,
                     state_error: c.state_error,
                     network_mode: Some(c.network_mode),
                     restart_policy: Some(c.restart_policy),
@@ -416,6 +420,8 @@ pub mod fake {
                     .find(|c| c.id == id || c.name == id)
                     .ok_or_else(|| Self::not_found(id))?;
                 c.state = "running".into();
+                // Each run has its own start time.
+                c.started_at = format!("run-{}", self.calls.lock().unwrap().len());
                 Ok(())
             })
         }

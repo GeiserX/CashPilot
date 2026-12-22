@@ -125,17 +125,19 @@ impl SettlingMarks {
     }
 
     /// Whether `name`'s replacement was left in its check period. A mark that cannot be
-    /// read counts as there: undoing an update is the safe side.
+    /// read counts as there: undoing an update is the safe side. A mark that is not empty
+    /// is of the LAN fence crate's recovery and names the containers it is about: whatever
+    /// holds the name now is not for this crate to remove.
     pub fn pending(&self, name: &str) -> bool {
         let Ok(st) = self.inner.lock() else {
             return true;
         };
         match &st.dir {
             None => st.mem.contains(name),
-            Some(dir) => !matches!(
-                std::fs::metadata(dir.join(name)),
-                Err(ref e) if e.kind() == std::io::ErrorKind::NotFound
-            ),
+            Some(dir) => match std::fs::metadata(dir.join(name)) {
+                Ok(mark) => mark.len() == 0,
+                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+            },
         }
     }
 }

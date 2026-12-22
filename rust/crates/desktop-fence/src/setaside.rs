@@ -3,14 +3,17 @@
 //! back what a deploy that did not finish left.
 
 use crate::docker::{
-    DEADLINE_EXCEEDED, Docker, DockerError, Inspect, LABEL_FENCE_GATED, LABEL_SERVICE, Labels,
-    Summary, copy_name, desktop_owned, first_name, instance_of, is_desktop_container, is_proxied,
-    only_on_fence, refuse_other_cashpilot,
+    DEADLINE_EXCEEDED, Docker, DockerError, Inspect, LABEL_SERVICE, Labels, Summary, copy_name,
+    desktop_owned, first_name, instance_of, is_desktop_container, is_proxied, only_on_fence,
+    refuse_other_cashpilot,
 };
+use crate::lanfence::is_gated;
 use cashpilot_desktop_app::{ContainerError, HeldSlug, SlugLocker, SlugReleaseGuard};
 use cashpilot_desktop_native::i18n::ts;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -101,10 +104,44 @@ async fn within<T>(
     }
 }
 
-/// Go `settlingMarks` (settling.go:17-74).
+/// An update that recovery undoes: the container that gets its name back and may still
+/// have to start.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Restart {
+    pub id: String,
+    /// The replacement that goes: the only container that a later pass may remove.
+    pub replacement: Option<String>,
+    pub service: String,
+    /// Its last start before it was put back. A later one means that it ran since then, so
+    /// that being stopped is no longer the doing of the update.
+    pub started_at: String,
+}
+
+/// What a mark says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mark {
+    /// An empty mark: the replacement is in its check period (Go's only kind).
+    Unchecked,
+    /// The update is being undone.
+    Restart(Restart),
+}
+
+/// Ends the name of a mark that is still being written. No container name has a `+`.
+const NEW_MARK: &str = "+new";
+
+/// Go `settlingMarks` (settling.go:17-74), by container name. Beyond Go, a mark that is
+/// not empty holds a [`Restart`]; the Docker engine crate only undoes an empty one.
 #[derive(Default)]
 pub struct SettlingMarks {
-    inner: Mutex<(Option<PathBuf>, HashMap<String, bool>)>,
+    inner: Mutex<(Option<PathBuf>, HashMap<String, String>)>,
+}
+
+fn parse_mark(text: &str) -> std::io::Result<Mark> {
+    if text.is_empty() {
+        return Ok(Mark::Unchecked);
+    }
+    Ok(Mark::Restart(serde_json::from_str(text)?))
 }
 
 impl SettlingMarks {
@@ -118,7 +155,7 @@ impl SettlingMarks {
         let mut g = self.inner.lock().unwrap();
         match &g.0 {
             None => {
-                g.1.insert(name.to_owned(), true);
+                g.1.insert(name.to_owned(), String::new());
                 Ok(())
             }
             Some(dir) => {
@@ -142,6 +179,68 @@ impl SettlingMarks {
         }
     }
 
+    /// Makes name's mark say `restart`: whole or not at all, so a failure or a crash
+    /// leaves the mark as it was.
+    pub fn mark_restart(&self, name: &str, restart: &Restart) -> std::io::Result<()> {
+        let text = serde_json::to_string(restart)?;
+        let mut g = self.inner.lock().unwrap();
+        let Some(dir) = g.0.clone() else {
+            g.1.insert(name.to_owned(), text);
+            return Ok(());
+        };
+        let new = dir.join(format!("{name}{NEW_MARK}"));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&new)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&new, dir.join(name))
+    }
+
+    /// name's mark, `None` when there is none. One that cannot be read is an error: it
+    /// may be of either kind.
+    pub fn read(&self, name: &str) -> std::io::Result<Option<Mark>> {
+        let g = self.inner.lock().unwrap();
+        let text = match &g.0 {
+            None => g.1.get(name).cloned(),
+            Some(dir) => match std::fs::read_to_string(dir.join(name)) {
+                Ok(text) => Some(text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            },
+        };
+        text.as_deref().map(parse_mark).transpose()
+    }
+
+    /// Every [`Restart`] that can be read, by container name.
+    fn restarts(&self) -> Vec<(String, Restart)> {
+        let names: Vec<String> = {
+            let g = self.inner.lock().unwrap();
+            match &g.0 {
+                None => g.1.keys().cloned().collect(),
+                Some(dir) => std::fs::read_dir(dir)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                    .filter(|n| !n.contains('+'))
+                    .collect(),
+            }
+        };
+        names
+            .into_iter()
+            .filter_map(|name| match self.read(&name) {
+                Ok(Some(Mark::Restart(r))) => Some((name, r)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Go `clear`: no mark is no error.
     pub fn clear(&self, name: &str) -> std::io::Result<()> {
         let mut g = self.inner.lock().unwrap();
@@ -161,7 +260,7 @@ impl SettlingMarks {
     pub fn pending(&self, name: &str) -> bool {
         let g = self.inner.lock().unwrap();
         match &g.0 {
-            None => g.1.get(name).copied().unwrap_or(false),
+            None => g.1.contains_key(name),
             Some(dir) => {
                 !matches!(std::fs::metadata(dir.join(name)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
             }
@@ -175,11 +274,18 @@ pub struct SetAside<D: Docker> {
     pub locks: Arc<FenceLocks>,
     pub settling: SettlingMarks,
     pub budget: Duration,
+    /// Go `f.gated(slug)`: the catalog marks the service fence-gated.
+    gated_slug: Box<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl<D: Docker> SetAside<D> {
-    pub fn new(docker: D, locks: Arc<FenceLocks>) -> Self {
+    pub fn new(
+        docker: D,
+        locks: Arc<FenceLocks>,
+        gated_slug: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Self {
         Self {
+            gated_slug: Box::new(gated_slug),
             docker,
             locks,
             settling: SettlingMarks::default(),
@@ -188,18 +294,28 @@ impl<D: Docker> SetAside<D> {
     }
 
     /// Go `RecoverSetAside` (setaside.go:53-82): one budget for the list, every lock
-    /// wait and every Docker call. Never fails.
+    /// wait and every Docker call. Never fails. A container put back earlier that may
+    /// still have to start is settled too, or its mark dropped when it is gone.
     pub async fn recover_all(&self) {
         let deadline = Instant::now() + self.budget;
         let Ok(items) = within(deadline, self.docker.list_desktop(false)).await else {
             return;
         };
+        let mut left: Vec<(String, String)> = Vec::new();
         for c in items {
             let (base, ok) = set_aside_base(&first_name(&c.names), &c.labels);
-            if !ok {
-                continue;
+            if ok {
+                let slug = c.labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
+                left.push((slug, base));
             }
-            let slug = c.labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
+        }
+        let seen: HashSet<String> = left.iter().map(|(_, base)| base.clone()).collect();
+        for (name, restart) in self.settling.restarts() {
+            if !seen.contains(&name) {
+                left.push((restart.service, name));
+            }
+        }
+        for (slug, base) in left {
             let bound = deadline.min(Instant::now() + self.budget);
             let Ok((held, guard)) = lock_within(&self.locks.slugs, &slug, bound).await else {
                 if Instant::now() >= deadline {
@@ -235,13 +351,91 @@ impl<D: Docker> SetAside<D> {
         self.recover(deadline, name).await
     }
 
-    /// Go `(*DockerProvider).recoverSetAside` (setaside.go:113-120).
+    /// Go `(*DockerProvider).recoverSetAside` (setaside.go:113-120). Go forgets a
+    /// container that got its name back and did not start; here the mark says which one
+    /// it is until it started, or until it is clear that it must not be started.
     pub async fn recover(&self, deadline: Instant, name: &str) -> Result<String, String> {
-        let r = recover_set_aside(&self.docker, deadline, name, self.settling.pending(name)).await;
-        if r.is_ok() {
-            let _ = self.settling.clear(name);
+        let mark = self.settling.read(name).map_err(|e| {
+            format!("could not read the update mark of {name}, so nothing was changed: {e}")
+        })?;
+        let note = if let Some(Mark::Restart(restart)) = &mark {
+            self.finish_restart(deadline, name, restart).await?
+        } else {
+            settle_aside(
+                &self.docker,
+                deadline,
+                name,
+                mark.is_some(),
+                &self.gated_slug,
+                &|restart| self.settling.mark_restart(name, restart),
+            )
+            .await?
+        };
+        // Settled: a mark left with it is of a deploy that is over.
+        self.settling
+            .clear(name)
+            .map_err(|e| format!("could not remove the update mark of {name}: {e}"))?;
+        Ok(note)
+    }
+
+    /// Finish what an earlier pass began: the replacement that `restart` names goes if it
+    /// is still there, and the old container gets its name back and is started if it has
+    /// not run since. Nothing else is ever removed. When the old container is gone, has
+    /// another name, or something else holds its name, nothing is done and the mark goes:
+    /// the next pass sees an ordinary leftover.
+    async fn finish_restart(
+        &self,
+        deadline: Instant,
+        name: &str,
+        restart: &Restart,
+    ) -> Result<String, String> {
+        let look = async |what: &str| match within(deadline, self.docker.inspect(what)).await {
+            Ok(c) => Ok(Some(c)),
+            Err(DockerError::NotFound(_)) => Ok(None),
+            Err(e) => Err(wrap("go.runtime.aside.checkFailed", &[("name", what)], &e)),
+        };
+        let held = look(name).await?;
+        let (mut old, held) = match held {
+            Some(h) if h.id == restart.id => (h, None),
+            // By its id: a rename that takes effect between two looks at its names would
+            // hide it from both.
+            held => match look(&restart.id).await? {
+                Some(c) => (c, held),
+                None => return Ok(String::new()),
+            },
+        };
+        let now = old.name.strip_prefix('/').unwrap_or(&old.name);
+        if now.is_empty() {
+            return Err(unknown(name, "name"));
         }
-        r
+        let mut back = false;
+        if now != name {
+            if now != format!("{name}{SET_ASIDE_SUFFIX}") {
+                return Ok(String::new());
+            }
+            if let Some(h) = held {
+                if restart.replacement.as_deref() != Some(h.id.as_str()) {
+                    return Ok(String::new());
+                }
+                remove_unchecked(&self.docker, deadline, name, &h.id).await?;
+            }
+            old = rename_back(&self.docker, deadline, name, &restart.id).await?;
+            back = true;
+        }
+        back |= start_again(
+            &self.docker,
+            deadline,
+            name,
+            &old,
+            restart,
+            &self.gated_slug,
+        )
+        .await?;
+        Ok(if back {
+            ts("go.runtime.aside.updateUndone", &[("name", name)])
+        } else {
+            String::new()
+        })
     }
 
     /// Go `putBack` (setaside.go:260-292): the sentence for the deploy's error.
@@ -294,12 +488,101 @@ fn wrap(key: &str, args: &[(&str, &str)], err: &DockerError) -> String {
     format!("{}: {err}", ts(key, args))
 }
 
-/// Go `recoverSetAside` (setaside.go:122-198).
-pub async fn recover_set_aside<D: Docker + ?Sized>(
+fn unknown(name: &str, what: &str) -> String {
+    format!(
+        "Docker did not say the {what} of the container that comes back as {name}, so it was not started"
+    )
+}
+
+/// Removes the replacement that did not pass its check.
+async fn remove_unchecked<D: Docker + ?Sized>(
+    docker: &D,
+    deadline: Instant,
+    name: &str,
+    id: &str,
+) -> Result<(), String> {
+    within(deadline, docker.remove(id, true, false))
+        .await
+        .map_err(|e| {
+            wrap(
+                "go.runtime.aside.removeUncheckedFailed",
+                &[("name", name)],
+                &e,
+            )
+        })
+}
+
+/// Gives the set-aside container `id` its name back, and says what it is after that: it
+/// may have run while it was renamed.
+async fn rename_back<D: Docker + ?Sized>(
+    docker: &D,
+    deadline: Instant,
+    name: &str,
+    id: &str,
+) -> Result<Inspect, String> {
+    let aside = format!("{name}{SET_ASIDE_SUFFIX}");
+    within(deadline, docker.rename(id, name))
+        .await
+        .map_err(|e| {
+            wrap(
+                "go.runtime.aside.putBackFailed",
+                &[("aside", &aside), ("name", name)],
+                &e,
+            )
+        })?;
+    within(deadline, docker.inspect(id))
+        .await
+        .map_err(|e| wrap("go.runtime.aside.checkFailed", &[("name", name)], &e))
+}
+
+/// Starts `old`, which has its name back, if the update is what stopped it: it ran
+/// before, has not run since `restart` was recorded, and is not fence-gated by its label
+/// or by the catalog (the fence guard starts those). `false` when it is not for this to
+/// start. What Docker does not say is an error, so that the mark stays.
+async fn start_again<D: Docker + ?Sized>(
+    docker: &D,
+    deadline: Instant,
+    name: &str,
+    old: &Inspect,
+    restart: &Restart,
+    gated_slug: &(dyn Fn(&str) -> bool + Send + Sync),
+) -> Result<bool, String> {
+    let labels = old
+        .labels
+        .as_ref()
+        .filter(|l| l.get(LABEL_SERVICE).is_some_and(|s| !s.is_empty()))
+        .ok_or_else(|| unknown(name, "service"))?;
+    if old.started_at.is_empty() {
+        return Err(unknown(name, "last start"));
+    }
+    match old.state.as_deref() {
+        Some("exited") => {}
+        Some("created" | "running" | "restarting" | "paused") => return Ok(false),
+        _ => return Err(unknown(name, "state")),
+    }
+    if old.started_at != restart.started_at || is_gated(labels, gated_slug) {
+        return Ok(false);
+    }
+    within(deadline, docker.start(&old.id)).await.map_err(|e| {
+        ts(
+            "go.runtime.aside.previousNotStarted",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    Ok(true)
+}
+
+/// Go `recoverSetAside` (setaside.go:122-198). `record` is told which container an undone
+/// update brings back and which one goes, before anything is changed: a pass that ends
+/// halfway leaves the next one those two to act on, and no other. When it fails, nothing
+/// is changed.
+async fn settle_aside<D: Docker + ?Sized>(
     docker: &D,
     deadline: Instant,
     name: &str,
     unchecked: bool,
+    gated_slug: &(dyn Fn(&str) -> bool + Send + Sync),
+    record: &(dyn Fn(&Restart) -> std::io::Result<()> + Send + Sync),
 ) -> Result<String, String> {
     let aside = format!("{name}{SET_ASIDE_SUFFIX}");
     let left = match within(deadline, docker.inspect(&aside)).await {
@@ -337,38 +620,25 @@ pub async fn recover_set_aside<D: Docker + ?Sized>(
         }
     }
     if unchecked {
+        if left.started_at.is_empty() {
+            return Err(unknown(name, "last start"));
+        }
+        let restart = Restart {
+            id: left.id.clone(),
+            replacement: held.as_ref().map(|h| h.id.clone()),
+            service: labels.get(LABEL_SERVICE).cloned().unwrap_or_default(),
+            started_at: left.started_at.clone(),
+        };
+        record(&restart).map_err(|e| {
+            format!("could not record that {name} comes back, so nothing was changed: {e}")
+        })?;
         if let Some(h) = &held {
-            within(deadline, docker.remove(&h.id, true, false))
-                .await
-                .map_err(|e| {
-                    wrap(
-                        "go.runtime.aside.removeUncheckedFailed",
-                        &[("name", name)],
-                        &e,
-                    )
-                })?;
+            remove_unchecked(docker, deadline, name, &h.id).await?;
         }
         // From the rename on, the calls get their own bound (setaside.go:162-165).
         let pdeadline = Instant::now() + CLEANUP_SLACK;
-        within(pdeadline, docker.rename(&left.id, name))
-            .await
-            .map_err(|e| {
-                wrap(
-                    "go.runtime.aside.putBackFailed",
-                    &[("aside", &aside), ("name", name)],
-                    &e,
-                )
-            })?;
-        if labels.get(LABEL_FENCE_GATED).map(String::as_str) != Some("true") {
-            within(pdeadline, docker.start(&left.id))
-                .await
-                .map_err(|e| {
-                    ts(
-                        "go.runtime.aside.previousNotStarted",
-                        &[("error", &e.to_string())],
-                    )
-                })?;
-        }
+        let old = rename_back(docker, pdeadline, name, &left.id).await?;
+        start_again(docker, pdeadline, name, &old, &restart, gated_slug).await?;
         return Ok(ts("go.runtime.aside.updateUndone", &[("name", name)]));
     }
     if let Some(h) = &held {
@@ -502,7 +772,7 @@ pub fn refused_replacement(err: &str, restored: &str) -> String {
 mod tests {
     use super::*;
     use crate::docker::fake::{Container, FakeDocker};
-    use crate::docker::{DESKTOP_RUNTIME, LABEL_MANAGED, LABEL_RUNTIME};
+    use crate::docker::{DESKTOP_RUNTIME, LABEL_FENCE_GATED, LABEL_MANAGED, LABEL_RUNTIME};
 
     fn earner(slug: &str, name: &str, state: &str) -> Container {
         Container {
@@ -521,9 +791,20 @@ mod tests {
         }
     }
 
+    /// Recovery without marks and without a catalog.
+    async fn recover_set_aside(
+        d: &FakeDocker,
+        deadline: Instant,
+        name: &str,
+        unchecked: bool,
+    ) -> Result<String, String> {
+        settle_aside(d, deadline, name, unchecked, &|_| false, &|_| Ok(())).await
+    }
+
     fn aside(slug: &str) -> Container {
         let mut c = earner(slug, &format!("cashpilot-{slug}-replaced"), "exited");
         c.id = format!("id-old-{slug}");
+        c.started_at = "before the update".into();
         c
     }
 
@@ -681,7 +962,7 @@ mod tests {
         );
         let d = FakeDocker::default();
         d.add(aside("pawns"));
-        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
+        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false);
         let (held, _release) = s.locks.slugs.try_lock("pawns").unwrap();
         assert_eq!(
             s.settle(Instant::now(), &held, "pawns", "cashpilot-pawns")
@@ -701,7 +982,7 @@ mod tests {
     async fn the_replacement_lock_is_waited_for_within_the_budget() {
         let d = FakeDocker::default();
         d.add(aside("pawns"));
-        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
+        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false);
         let (held, _release) = s.locks.slugs.try_lock("pawns").unwrap();
         let deploy = s.locks.lock_replacing("cashpilot-pawns").await;
         let soon = Instant::now() + Duration::from_millis(50);
@@ -728,7 +1009,7 @@ mod tests {
         d.add(aside("orderly"));
         d.add(aside("pending"));
         let locks = Arc::new(FenceLocks::default());
-        let mut s = SetAside::new(d.clone(), locks.clone());
+        let mut s = SetAside::new(d.clone(), locks.clone(), |_| false);
         s.budget = Duration::from_millis(100);
         let (_h, _g) = locks.slugs.try_lock("orderly").unwrap();
         s.recover_all().await;
@@ -747,7 +1028,7 @@ mod tests {
         d.before_call("GET /containers/cashpilot-orderly-replaced/json", || {
             Box::pin(std::future::pending())
         });
-        let mut s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
+        let mut s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false);
         s.budget = Duration::from_millis(100);
         tokio::time::timeout(Duration::from_secs(10), s.recover_all())
             .await
@@ -776,7 +1057,7 @@ mod tests {
         let d = FakeDocker::default();
         d.add(aside("orderly"));
         let locks = Arc::new(FenceLocks::default());
-        let mut s = SetAside::new(d.clone(), locks.clone());
+        let mut s = SetAside::new(d.clone(), locks.clone(), |_| false);
         s.budget = Duration::from_millis(100);
         let _held = locks.reconcile.lock().await;
         tokio::time::timeout(Duration::from_secs(10), s.recover_all())
@@ -798,7 +1079,7 @@ mod tests {
         let d = FakeDocker::default();
         d.add(aside("pawns"));
         d.add(earner("pawns", "cashpilot-pawns", "running"));
-        let mut s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
+        let mut s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false);
         s.settling = again;
         let note = s.recover(far(), "cashpilot-pawns").await.unwrap();
         assert!(note.starts_with("Undid the update"), "{note}");
@@ -806,11 +1087,473 @@ mod tests {
         s.settling.clear("cashpilot-pawns").unwrap();
     }
 
+    const PAWNS: &str = "cashpilot-pawns";
+    const RENAME: &str = "POST /containers/cashpilot-pawns-replaced/rename";
+    const START: &str = "POST /containers/cashpilot-pawns/start";
+
+    /// A new process over the same Docker and the same marks folder.
+    fn app(d: &FakeDocker, dir: &std::path::Path) -> SetAside<FakeDocker> {
+        app_with(d, dir, |_| false)
+    }
+
+    fn app_with(
+        d: &FakeDocker,
+        dir: &std::path::Path,
+        gated: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> SetAside<FakeDocker> {
+        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), gated);
+        s.settling.set_dir(dir.to_path_buf());
+        s
+    }
+
+    fn calls(d: &FakeDocker, call: &str) -> usize {
+        let calls = d.calls.lock().unwrap();
+        calls.iter().filter(|c| c.starts_with(call)).count()
+    }
+
+    fn state(d: &FakeDocker) -> String {
+        d.container(PAWNS).unwrap().state
+    }
+
+    /// An update undone up to `call`, which Docker refuses.
+    async fn undone_up_to(dir: &std::path::Path, call: &str) -> FakeDocker {
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        d.add(earner("pawns", PAWNS, "running"));
+        d.fail_call(call, "daemon timed out");
+        let s = app(&d, dir);
+        s.settling.mark(PAWNS).unwrap();
+        let err = s.recover(far(), PAWNS).await.unwrap_err();
+        assert!(err.contains("daemon timed out"), "{err}");
+        d.fail.lock().unwrap().clear();
+        d
+    }
+
+    // The base name is back, so nothing is set aside any more: the app start still has to
+    // find the container, for as long as its start fails, and never after it ran.
+    #[tokio::test]
+    async fn a_restart_that_failed_twice_is_tried_a_third_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = undone_up_to(dir.path(), START).await;
+        assert_eq!(state(&d), "exited");
+        d.fail_call(START, "daemon timed out");
+        app(&d, dir.path()).recover_all().await;
+        assert_eq!((calls(&d, START), state(&d).as_str()), (2, "exited"));
+        d.fail.lock().unwrap().clear();
+        app(&d, dir.path()).recover_all().await;
+        assert_eq!((calls(&d, START), state(&d).as_str()), (3, "running"));
+        assert_eq!(d.container(PAWNS).unwrap().id, "id-old-pawns");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        d.containers.lock().unwrap()[0].state = "exited".into();
+        app(&d, dir.path()).recover_all().await;
+        assert_eq!((calls(&d, START), state(&d).as_str()), (3, "exited"));
+    }
+
+    // Marks kept in memory do the same within one process.
+    #[tokio::test]
+    async fn a_restart_that_failed_is_tried_again_without_a_folder() {
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        d.fail_call(START, "daemon timed out");
+        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false);
+        s.settling.mark(PAWNS).unwrap();
+        s.recover(far(), PAWNS).await.unwrap_err();
+        d.fail.lock().unwrap().clear();
+        s.recover_all().await;
+        assert_eq!(state(&d), "running");
+        assert!(!s.settling.pending(PAWNS));
+    }
+
+    // The app dies between the rename and the start.
+    #[tokio::test]
+    async fn a_crash_after_the_rename_keeps_the_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        d.before_call(START, || Box::pin(std::future::pending()));
+        let s = app(&d, dir.path());
+        s.settling.mark(PAWNS).unwrap();
+        tokio::time::timeout(Duration::from_millis(100), s.recover(far(), PAWNS))
+            .await
+            .unwrap_err();
+        assert_eq!(state(&d), "exited");
+        d.before_call(START, || Box::pin(async {}));
+        app(&d, dir.path()).recover_all().await;
+        assert_eq!(state(&d), "running");
+    }
+
+    // The replacement is gone and Docker refused the rename.
+    #[tokio::test]
+    async fn a_rename_that_failed_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = undone_up_to(dir.path(), RENAME).await;
+        assert_eq!(d.names(), ["cashpilot-pawns-replaced"]);
+        app(&d, dir.path()).recover_all().await;
+        assert_eq!((d.names().len(), state(&d).as_str()), (1, "running"));
+        assert!(!app(&d, dir.path()).settling.pending(PAWNS));
+    }
+
+    // A newer container of the same service took the name after either failure. It is
+    // never removed or started, and the old one is not started beside it.
+    #[tokio::test]
+    async fn a_newer_container_under_the_name_is_left_alone() {
+        for failed in [RENAME, START] {
+            for newer in ["running", "exited", "created"] {
+                let dir = tempfile::tempdir().unwrap();
+                let d = undone_up_to(dir.path(), failed).await;
+                if failed == START {
+                    d.containers.lock().unwrap().clear();
+                }
+                let mut c = earner("pawns", PAWNS, newer);
+                c.id = "id-newer".into();
+                c.started_at = "before the update".into();
+                d.add(c);
+                d.calls.lock().unwrap().clear();
+                let s = app(&d, dir.path());
+                assert_eq!(s.recover(far(), PAWNS).await.unwrap(), "");
+                let case = format!("{failed}, {newer}");
+                assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0, "{case}");
+                assert_eq!(d.container(PAWNS).unwrap().id, "id-newer", "{case}");
+                assert_eq!(state(&d), newer, "{case}");
+                assert_eq!(s.settling.read(PAWNS).unwrap(), None, "{case}");
+            }
+        }
+    }
+
+    // A later deploy's own leftover is not the container the mark names.
+    #[tokio::test]
+    async fn another_set_aside_container_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = undone_up_to(dir.path(), RENAME).await;
+        d.containers.lock().unwrap()[0].id = "id-later".into();
+        d.calls.lock().unwrap().clear();
+        app(&d, dir.path()).recover_all().await;
+        assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
+        assert_eq!(d.names(), ["cashpilot-pawns-replaced"]);
+        assert!(!app(&d, dir.path()).settling.pending(PAWNS));
+    }
+
+    // The owner started it by hand, and stopped it or left it running: the retry is over.
+    #[tokio::test]
+    async fn a_container_that_ran_since_is_not_started_again() {
+        for (then, started_at) in [
+            ("exited", Some("by the owner")),
+            ("running", Some("by the owner")),
+            ("paused", None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = undone_up_to(dir.path(), START).await;
+            {
+                let mut all = d.containers.lock().unwrap();
+                all[0].state = then.into();
+                if let Some(at) = started_at {
+                    all[0].started_at = at.into();
+                }
+            }
+            app(&d, dir.path()).recover_all().await;
+            assert_eq!(calls(&d, START), 1, "{then}, {started_at:?}");
+            assert_eq!(state(&d), then);
+            assert!(!app(&d, dir.path()).settling.pending(PAWNS));
+        }
+    }
+
+    // One Docker never started did not run before the update either.
+    #[tokio::test]
+    async fn a_container_that_never_ran_is_put_back_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        let mut old = aside("pawns");
+        old.state = "created".into();
+        d.add(old);
+        let s = app(&d, dir.path());
+        s.settling.mark(PAWNS).unwrap();
+        s.recover(far(), PAWNS).await.unwrap();
+        assert_eq!((calls(&d, START), state(&d).as_str()), (0, "created"));
+    }
+
+    // Gated by its label, or only by the catalog as one made before the label existed:
+    // left stopped for the fence guard, at the first pass and at a retry.
+    #[tokio::test]
+    async fn a_fence_gated_container_is_never_started_here() {
+        for labelled in [true, false] {
+            for retry in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let d = FakeDocker::default();
+                let mut old = aside("pawns");
+                if labelled {
+                    old.labels.insert(LABEL_FENCE_GATED.into(), "true".into());
+                }
+                d.add(old);
+                let s = app_with(&d, dir.path(), move |slug| !labelled && slug == "pawns");
+                s.settling.mark(PAWNS).unwrap();
+                if retry {
+                    d.fail_call(RENAME, "daemon timed out");
+                    s.recover(far(), PAWNS).await.unwrap_err();
+                    d.fail.lock().unwrap().clear();
+                }
+                s.recover_all().await;
+                let case = format!("labelled {labelled}, retry {retry}");
+                assert_eq!(calls(&d, START), 0, "{case}");
+                assert_eq!(state(&d), "exited", "{case}");
+                assert_eq!(s.settling.read(PAWNS).unwrap(), None, "{case}");
+            }
+        }
+    }
+
+    // The container is gone, or its service has another one now: the app start drops the
+    // mark, which no listing leads to any more.
+    #[tokio::test]
+    async fn the_app_start_drops_a_mark_whose_container_is_gone_or_replaced() {
+        for replaced in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = undone_up_to(dir.path(), START).await;
+            d.containers.lock().unwrap().clear();
+            if replaced {
+                d.add(earner("pawns", PAWNS, "exited"));
+            }
+            app(&d, dir.path()).recover_all().await;
+            assert_eq!(calls(&d, START), 1);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
+    }
+
+    // Not readable is not "no mark", whichever kind it was: nothing is touched and the
+    // mark stays.
+    #[tokio::test]
+    async fn a_mark_that_cannot_be_read_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        d.add(earner("pawns", PAWNS, "running"));
+        let s = app(&d, dir.path());
+        let mark = dir.path().join(PAWNS);
+        std::fs::create_dir(&mark).unwrap();
+        for half in [false, true] {
+            if half {
+                std::fs::remove_dir(&mark).unwrap();
+                std::fs::write(&mark, "{\"id\":").unwrap();
+            }
+            let err = s.recover(far(), PAWNS).await.unwrap_err();
+            assert!(err.contains("could not read the update mark"), "{err}");
+            s.recover_all().await;
+            assert!(s.settling.pending(PAWNS));
+        }
+        assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
+        assert_eq!(d.names().len(), 2);
+    }
+
+    // Not recorded, nothing changed: the replacement keeps running, and the next pass does
+    // it all.
+    #[tokio::test]
+    async fn an_undo_that_cannot_be_recorded_is_not_begun() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        d.add(earner("pawns", PAWNS, "running"));
+        let s = app(&d, dir.path());
+        s.settling.mark(PAWNS).unwrap();
+        let blocker = dir.path().join(format!("{PAWNS}{NEW_MARK}"));
+        std::fs::create_dir(&blocker).unwrap();
+        let err = s.recover(far(), PAWNS).await.unwrap_err();
+        assert!(err.contains("so nothing was changed"), "{err}");
+        assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
+        assert_eq!((d.names().len(), state(&d).as_str()), (2, "running"));
+        assert_eq!(s.settling.read(PAWNS).unwrap(), Some(Mark::Unchecked));
+        std::fs::remove_dir(&blocker).unwrap();
+        s.recover_all().await;
+        assert_eq!(d.container(PAWNS).unwrap().id, "id-old-pawns");
+        assert_eq!(state(&d), "running");
+    }
+
+    // The removal of the replacement ended without an answer. The next pass finds it gone,
+    // still there, or a newer container in its place; or the old container is gone, and
+    // the replacement is all that is left.
+    #[tokio::test]
+    async fn after_a_failed_removal_only_that_replacement_goes() {
+        for (then, left, removals) in [
+            ("gone", "id-old-pawns", 0),
+            ("still there", "id-old-pawns", 1),
+            ("newer", "id-newer", 0),
+            ("old one gone", "id-cashpilot-pawns", 0),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let delete = "DELETE /containers/cashpilot-pawns?force=true&v=false";
+            let d = undone_up_to(dir.path(), delete).await;
+            {
+                let mut all = d.containers.lock().unwrap();
+                match then {
+                    "gone" => all.retain(|c| c.name != PAWNS),
+                    "newer" => all[1].id = "id-newer".into(),
+                    "old one gone" => all.retain(|c| c.name == PAWNS),
+                    _ => {}
+                }
+            }
+            d.calls.lock().unwrap().clear();
+            let s = app(&d, dir.path());
+            s.recover(far(), PAWNS).await.unwrap();
+            assert_eq!(d.container(PAWNS).unwrap().id, left, "{then}");
+            assert_eq!(state(&d), "running", "{then}");
+            assert_eq!(calls(&d, "DELETE"), removals, "{then}");
+            assert_eq!(s.settling.read(PAWNS).unwrap(), None, "{then}");
+        }
+    }
+
+    // The rename had no answer and takes effect while recovery looks: after the look at
+    // the base name, the container has it.
+    #[tokio::test]
+    async fn a_rename_that_lands_late_does_not_lose_the_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = undone_up_to(dir.path(), RENAME).await;
+        for look in ["cashpilot-pawns-replaced", "id-old-pawns"] {
+            let all = d.containers.clone();
+            d.before_call(&format!("GET /containers/{look}/json"), move || {
+                all.lock().unwrap()[0].name = PAWNS.into();
+                Box::pin(async {})
+            });
+        }
+        app(&d, dir.path()).recover(far(), PAWNS).await.unwrap();
+        assert_eq!((calls(&d, START), state(&d).as_str()), (1, "running"));
+    }
+
+    // Docker does not answer for the id: that is not "gone". A container that got another
+    // name is not the update's any more.
+    #[tokio::test]
+    async fn the_mark_goes_only_when_docker_says_where_the_container_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = undone_up_to(dir.path(), RENAME).await;
+        d.fail_call("GET /containers/id-old-pawns/json", "daemon timed out");
+        let s = app(&d, dir.path());
+        s.recover(far(), PAWNS).await.unwrap_err();
+        assert!(s.settling.pending(PAWNS));
+        d.fail.lock().unwrap().clear();
+        d.containers.lock().unwrap()[0].name = "kept-by-the-owner".into();
+        d.calls.lock().unwrap().clear();
+        assert_eq!(s.recover(far(), PAWNS).await.unwrap(), "");
+        assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
+        assert!(!s.settling.pending(PAWNS));
+    }
+
+    // The owner started and stopped it while it was renamed, at the first pass or at a
+    // retry: what it was before the rename no longer decides.
+    #[tokio::test]
+    async fn a_run_during_the_rename_ends_the_restart() {
+        for retry in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = if retry {
+                undone_up_to(dir.path(), RENAME).await
+            } else {
+                let d = FakeDocker::default();
+                d.add(aside("pawns"));
+                app(&d, dir.path()).settling.mark(PAWNS).unwrap();
+                d
+            };
+            let all = d.containers.clone();
+            d.before_call(RENAME, move || {
+                all.lock().unwrap()[0].started_at = "by the owner".into();
+                Box::pin(async {})
+            });
+            let s = app(&d, dir.path());
+            s.recover(far(), PAWNS).await.unwrap();
+            assert_eq!(calls(&d, START), 0, "retry {retry}");
+            assert_eq!(state(&d), "exited", "retry {retry}");
+            assert!(!s.settling.pending(PAWNS), "retry {retry}");
+        }
+    }
+
+    // What Docker leaves out decides nothing: the container stays stopped and the mark
+    // stays, until an answer that is whole.
+    #[tokio::test]
+    async fn an_answer_that_is_not_whole_starts_nothing_and_keeps_the_mark() {
+        for missing in ["service", "last start", "state"] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = undone_up_to(dir.path(), START).await;
+            let whole = d.container(PAWNS).unwrap();
+            {
+                let mut all = d.containers.lock().unwrap();
+                match missing {
+                    "service" => drop(all[0].labels.remove(LABEL_SERVICE)),
+                    "last start" => all[0].started_at.clear(),
+                    _ => all[0].state.clear(),
+                }
+            }
+            let s = app(&d, dir.path());
+            let got = s.recover(far(), PAWNS).await;
+            assert_eq!(calls(&d, START), 1, "{missing}");
+            assert!(got.unwrap_err().contains(missing), "{missing}");
+            assert!(s.settling.pending(PAWNS), "{missing}");
+            d.containers.lock().unwrap()[0] = whole;
+            s.recover(far(), PAWNS).await.unwrap();
+            assert_eq!(state(&d), "running", "{missing}");
+        }
+    }
+
+    // Without its last start, a later run could not be told: the update is not undone yet.
+    #[tokio::test]
+    async fn an_undo_without_the_last_start_is_not_begun() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        let mut old = aside("pawns");
+        old.started_at.clear();
+        d.add(old);
+        d.add(earner("pawns", PAWNS, "running"));
+        let s = app(&d, dir.path());
+        s.settling.mark(PAWNS).unwrap();
+        s.recover(far(), PAWNS).await.unwrap_err();
+        assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
+        assert_eq!(s.settling.read(PAWNS).unwrap(), Some(Mark::Unchecked));
+    }
+
+    // The mark cannot be removed after the start: that is said, and the mark that stays
+    // starts nothing once the owner stopped the container.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_mark_that_cannot_be_removed_is_reported_and_starts_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let d = undone_up_to(dir.path(), START).await;
+        let mode = |m: u32| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(m)).unwrap();
+        };
+        mode(0o500);
+        let s = app(&d, dir.path());
+        let first = s.recover(far(), PAWNS).await;
+        let started = state(&d);
+        d.containers.lock().unwrap()[0].state = "exited".into();
+        s.recover_all().await;
+        mode(0o700);
+        let err = first.unwrap_err();
+        assert!(err.contains("could not remove the update mark"), "{err}");
+        assert_eq!(started, "running");
+        assert_eq!((calls(&d, START), state(&d).as_str()), (2, "exited"));
+        s.recover_all().await;
+        assert_eq!(s.settling.read(PAWNS).unwrap(), None);
+    }
+
+    // A mark as Go and earlier builds write it, an empty file: the update is undone. With
+    // nothing set aside it only goes away.
+    #[tokio::test]
+    async fn an_old_empty_mark_still_undoes_the_update() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(PAWNS), b"").unwrap();
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        d.add(earner("pawns", PAWNS, "running"));
+        app(&d, dir.path()).recover_all().await;
+        assert_eq!(d.container(PAWNS).unwrap().id, "id-old-pawns");
+        assert_eq!((d.names().len(), state(&d).as_str()), (1, "running"));
+        d.containers.lock().unwrap()[0].state = "exited".into();
+        std::fs::write(dir.path().join(PAWNS), b"").unwrap();
+        let s = app(&d, dir.path());
+        assert_eq!(s.recover(far(), PAWNS).await.unwrap(), "");
+        assert_eq!((calls(&d, START), state(&d).as_str()), (1, "exited"));
+        assert!(!s.settling.pending(PAWNS));
+    }
+
     #[tokio::test]
     async fn put_back_says_what_became_of_the_old_container() {
         let d = FakeDocker::default();
         d.add(aside("pawns"));
-        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
+        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false);
         let old = Inspect {
             id: "id-old-pawns".into(),
             network_mode: Some("host".into()),

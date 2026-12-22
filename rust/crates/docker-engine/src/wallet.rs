@@ -280,7 +280,9 @@ fn parse_octal(field: &[u8]) -> Option<usize> {
 }
 
 /// The first regular file in a tar stream, `None` when it holds none
-/// (Go `readContainerFile`, `seedfile.go:568-596`).
+/// (Go `readContainerFile`, `seedfile.go:568-596`). `None` lets a new wallet be written,
+/// so it takes an archive read to its end: one without its end block, cut between two
+/// entries, is an error.
 pub(crate) fn first_regular_file(raw: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let mut pos = 0usize;
     while pos + 512 <= raw.len() {
@@ -306,7 +308,7 @@ pub(crate) fn first_regular_file(raw: &[u8]) -> Result<Option<Vec<u8>>, String> 
         }
         pos = data_start + size.div_ceil(512) * 512;
     }
-    Ok(None)
+    Err("the archive ends early".to_owned())
 }
 
 // --- the file ---
@@ -772,6 +774,32 @@ mod tests {
             "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
         );
         assert_eq!(wordlist().len(), 2048);
+    }
+
+    #[test]
+    fn only_an_archive_read_to_its_end_says_there_is_no_file() {
+        let early = || Err("the archive ends early".to_owned());
+        let file = secret_file_tar("hostd.yml", b"x");
+        let mut folder = secret_file_tar("data", b"");
+        folder[156] = b'5';
+        let entry = &folder[..512];
+        assert_eq!(first_regular_file(&folder), Ok(None));
+        // One zero block ends an archive too, as Go's reader takes it.
+        assert_eq!(first_regular_file(&folder[..1024]), Ok(None));
+        for cut in [0, 1, 511] {
+            assert_eq!(first_regular_file(&file[..cut]), early(), "{cut}");
+        }
+        for cut in [512, 513, 1023] {
+            assert_eq!(first_regular_file(&folder[..cut]), early(), "{cut}");
+        }
+        // The data is there and its padding is not.
+        let mut padded = secret_file_tar("blob", b"xyz");
+        padded[156] = b'7';
+        assert_eq!(first_regular_file(&padded[..515]), early());
+        // A whole file needs nothing after it.
+        assert_eq!(first_regular_file(&file[..513]), Ok(Some(b"x".to_vec())));
+        let after = [entry, &file[..]].concat();
+        assert_eq!(first_regular_file(&after), Ok(Some(b"x".to_vec())));
     }
 
     #[test]

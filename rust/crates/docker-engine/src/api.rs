@@ -3034,7 +3034,16 @@ pub async fn remove_all_proxied_for_slug(
             cancel,
             remove_container_by_name(session, &item.id, true, false),
         )
-        .await?;
+        .await
+        .map_err(|err| match err {
+            ContainerError::Cancelled => err,
+            // Its earner went before it, so nothing that earns was left stopped.
+            err if item.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL) => err,
+            err => refused(
+                err,
+                &format!("{} may be stopped now", summary_name(&item.names)),
+            ),
+        })?;
         removed.push(item.id);
         if let Some(tag) = item.labels.get(LABEL_GATE).filter(|tag| !tag.is_empty()) {
             // Gate cleanup is best effort, as Go's dropGate uses its detached

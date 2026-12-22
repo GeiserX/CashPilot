@@ -220,16 +220,19 @@ pub fn route_left_error(
 /// Go `Route` (routes.go:186-205): routed, with a copy through that proxy and no
 /// container of its own here.
 pub fn route(store: &dyn RouteStore, slug: &str) -> Option<i64> {
-    let id = store.get_route(slug).ok()??;
-    if store.has_deployment(slug).ok()? {
-        return None;
+    running_route(store, slug).ok().flatten()
+}
+
+/// [`route`], with a row that could not be read as an error and not as "no route".
+fn running_route(store: &dyn RouteStore, slug: &str) -> Result<Option<i64>, String> {
+    let Some(id) = store.get_route(slug)? else {
+        return Ok(None);
+    };
+    if store.has_deployment(slug)? {
+        return Ok(None);
     }
-    store
-        .proxied_copy_slugs(id)
-        .ok()?
-        .iter()
-        .any(|s| s == slug)
-        .then_some(id)
+    let copies = store.proxied_copy_slugs(id)?;
+    Ok(copies.iter().any(|s| s == slug).then_some(id))
 }
 
 /// Go `Routes` (routes.go:208-219).
@@ -262,7 +265,9 @@ pub trait RoutedDeploy {
 
 /// Go `deployRouted` (routes.go:236-284), under the slug's lock. When a failed deploy
 /// cannot take its route back either, the error says which route is still recorded:
-/// it goes on refusing a start from this computer's own IP.
+/// it goes on refusing a start from this computer's own IP. A route
+/// through another proxy is replaced only once it is read that no copy runs through it:
+/// an error there ends the deploy, or a second copy would start beside the first.
 pub fn deploy_routed(
     store: &mut dyn RouteStore,
     deploy: &mut dyn RoutedDeploy,
@@ -285,7 +290,7 @@ pub fn deploy_routed(
         return Err(ts("go.services.route.ownIP", &[("name", &svc.name)]));
     }
     let before = store.get_route(slug)?;
-    if before.is_some_and(|b| b != id) && route(&*store, slug).is_some() {
+    if before.is_some_and(|b| b != id) && running_route(&*store, slug)?.is_some() {
         return Err(ts("go.services.route.otherProxy", &[("name", &svc.name)]));
     }
     store.set_route(slug, id).map_err(|err| {
@@ -668,6 +673,95 @@ mod tests {
             let err = deploy_routed(&mut s, &mut Outage(&down), "pawns", 1).unwrap_err();
             assert_eq!(err != "the tunnel did not start", left_behind, "{err}");
             assert_eq!(err.contains("still recorded"), left_behind, "{err}");
+        }
+    }
+
+    /// A store where one read of the running route fails: the named one, from its `from`th
+    /// call on.
+    struct Unreadable<'a> {
+        inner: SqlRoutes<'a>,
+        read: &'static str,
+        from: usize,
+        calls: std::cell::Cell<usize>,
+    }
+
+    impl Unreadable<'_> {
+        fn check(&self, read: &str) -> Result<(), String> {
+            if read != self.read {
+                return Ok(());
+            }
+            self.calls.set(self.calls.get() + 1);
+            if self.calls.get() >= self.from {
+                return Err("database is locked".into());
+            }
+            Ok(())
+        }
+    }
+
+    impl RouteStore for Unreadable<'_> {
+        fn get_route(&self, slug: &str) -> Result<Option<i64>, String> {
+            self.check("route")?;
+            self.inner.get_route(slug)
+        }
+        fn set_route(&mut self, slug: &str, id: i64) -> Result<Option<i64>, String> {
+            self.inner.set_route(slug, id)
+        }
+        fn delete_route(&mut self, slug: &str) -> Result<(), String> {
+            self.inner.delete_route(slug)
+        }
+        fn list_routes(&self) -> Result<BTreeMap<String, i64>, String> {
+            self.inner.list_routes()
+        }
+        fn has_deployment(&self, slug: &str) -> Result<bool, String> {
+            self.check("deployment")?;
+            self.inner.has_deployment(slug)
+        }
+        fn proxied_copy_slugs(&self, id: i64) -> Result<Vec<String>, String> {
+            self.check("copies")?;
+            self.inner.proxied_copy_slugs(id)
+        }
+        fn set_deployment_status(&mut self, slug: &str, status: &str) -> Result<(), String> {
+            self.inner.set_deployment_status(slug, status)
+        }
+        fn record_event(&mut self, slug: &str, event: &str, detail: &str) {
+            self.inner.record_event(slug, event, detail)
+        }
+    }
+
+    // A copy may run through proxy 2: until that is read, its route stays and nothing
+    // starts through proxy 1. `from` 2 fails the read that asks about the copy, after
+    // the deploy's own first read of the same row went well.
+    #[test]
+    fn a_running_route_that_cannot_be_read_is_not_replaced() {
+        for (read, from) in [("copies", 1), ("deployment", 2), ("route", 2)] {
+            let (_d, mut store) = open();
+            let mut routes = SqlRoutes(&mut store);
+            routes.set_route("pawns", 2).unwrap();
+            let mut s = Unreadable {
+                inner: routes,
+                read,
+                from,
+                calls: Default::default(),
+            };
+            let mut dep = Deploy {
+                known: true,
+                fail: false,
+                runs: vec![],
+            };
+            let got = deploy_routed(&mut s, &mut dep, "pawns", 1);
+            assert_eq!(got.unwrap_err(), "database is locked", "{read}");
+            assert!(dep.runs.is_empty(), "{read}: nothing starts");
+            assert_eq!(s.inner.get_route("pawns").unwrap(), Some(2), "{read}");
+            // A listing still shows nothing for it, as Go's does.
+            assert_eq!(route(&s, "pawns"), None, "{read}");
+            // Through the same proxy there is no other route to protect.
+            s.calls.set(0);
+            deploy_routed(&mut s, &mut dep, "pawns", 2).unwrap();
+            assert_eq!(dep.runs, [("pawns".to_owned(), 2)], "{read}");
+            // Read well, and no copy there: the route is replaced as before.
+            s.from = usize::MAX;
+            deploy_routed(&mut s, &mut dep, "pawns", 1).unwrap();
+            assert_eq!(s.inner.get_route("pawns").unwrap(), Some(1), "{read}");
         }
     }
 

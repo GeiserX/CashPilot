@@ -1938,6 +1938,56 @@ mod tests {
         handle.abort();
     }
 
+    /// Docker refuses to delete a copy that was just stopped. Nothing starts it here, since
+    /// its tunnel was not checked; the error says which container may be off. A refused
+    /// tunnel says nothing of the kind: its earner is gone by then.
+    #[tokio::test]
+    async fn a_refused_proxied_delete_says_which_copy_may_be_stopped() {
+        for (refused, left) in [("earner-id", 2), ("tunnel-id", 1)] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            {
+                let mut g = state.lock().unwrap();
+                for (id, name, role) in [
+                    ("tunnel-id", "cashpilot-tunnel-7", "tunnel"),
+                    ("earner-id", "cashpilot-pawns-proxy-7", ""),
+                ] {
+                    g.containers.insert(
+                        name.to_owned(),
+                        json!({
+                            "Id": id, "Name": format!("/{name}"), "Image": "img",
+                            "Status": "running", "Env": [], "HostConfig": {},
+                            "Labels": {
+                                "cashpilot.managed": "true",
+                                "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                                "cashpilot.service": "pawns", "cashpilot.proxy": "7",
+                                "cashpilot.role": role
+                            }
+                        }),
+                    );
+                }
+                g.refuse_delete_once = Some(refused.to_owned());
+            }
+            let locker = SlugLocker::new();
+            let (held, _guard) = locker.try_lock("pawns").unwrap();
+            let session = engine.open_session(CancellationToken::new()).await.unwrap();
+            let err = session
+                .remove_all_proxied(&held, "pawns", CancellationToken::new())
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("injected removal failure"), "{err}");
+            assert_eq!(
+                err.contains("cashpilot-pawns-proxy-7 may be stopped now"),
+                refused == "earner-id",
+                "{err}"
+            );
+            assert_eq!(err.contains("may be stopped"), refused == "earner-id");
+            assert_eq!(state.lock().unwrap().containers.len(), left);
+            assert_eq!(requests_with(&state, "/start"), 0);
+            handle.abort();
+        }
+    }
+
     #[tokio::test]
     async fn proxied_cleanup_leaves_unowned_or_absent_gates_alone() {
         let (engine, state, handle) = start_mock_daemon().await;
@@ -2353,6 +2403,16 @@ mod tests {
             got,
             Err("the file is larger than a wallet file can be".to_owned())
         );
+
+        // The cut falls exactly between a skipped entry and the file: the prefix kept is
+        // whole entries, and still says nothing about a file after them.
+        let fits = vec![b'a'; (128 << 10) - 512];
+        let mut archive = retyped(wallet::secret_file_tar("blob", &fits), b'7');
+        archive.truncate(512 + fits.len());
+        archive.extend(wallet::secret_file_tar("seed.yml", b"phrase: x\n"));
+        state.lock().unwrap().raw_archive = Some(archive);
+        let got = wallet::read_container_file(&session, "cid", "/data/seed.yml").await;
+        assert_eq!(got, Err("the archive ends early".to_owned()));
 
         // The rest of each answer was read and dropped: the connection still serves.
         assert!(api::get_version(&session).await.is_ok());
@@ -3763,6 +3823,43 @@ mod tests {
             assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("new-1"));
         }
         session.close().await;
+        handle.abort();
+    }
+
+    /// The LAN fence recovery left its own mark in the shared folder, with the old container
+    /// still set aside, and a newer container took the name. That one is not an update to
+    /// undo: a deploy that fails puts it back, not the old one.
+    #[tokio::test]
+    async fn a_mark_of_the_fence_recovery_never_undoes_a_newer_container() {
+        const NAME: &str = "cashpilot-sia-hostd";
+        let (engine, state, handle, dir) = update_mock().await;
+        std::fs::write(dir.path().join(NAME), r#"{"id":"old-1"}"#).unwrap();
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.clear();
+            let aside = format!("{NAME}-replaced");
+            g.containers.insert(
+                aside.clone(),
+                desktop_container("old-1", &aside, "sha256:old", "exited"),
+            );
+            g.containers.insert(
+                NAME.to_owned(),
+                desktop_container("newer", NAME, "sha256:old", "running"),
+            );
+            g.fail_create = true;
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            holder_of_name(&state).1,
+            Some((json!("newer"), json!("running")))
+        );
         handle.abort();
     }
 
