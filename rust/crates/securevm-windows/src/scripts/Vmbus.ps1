@@ -1,3 +1,16 @@
+$service = [guid]$in.service
+$key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\' + $service.ToString().ToUpperInvariant()
+function Remove-TestKey {
+  $element = (Get-Item -LiteralPath $key).GetValue('ElementName')
+  # A run that was stopped can leave its key before the key has a name.
+  if ($element -cne $in.element -and -not ($in.remove -and $null -eq $element)) { throw 'The proof registration changed.' }
+  Remove-Item -LiteralPath $key -ErrorAction Stop
+}
+if ($in.remove) {
+  if (Test-Path -LiteralPath $key) { Remove-TestKey }
+  Write-Doc @{ ok = $true }
+  exit 0
+}
 # Keep the same host listener open across registration and withdrawal.
 Add-Type -TypeDefinition @'
 using System;
@@ -16,8 +29,6 @@ public class ProofEndpoint : EndPoint {
   public override EndPoint Create(SocketAddress address) { return this; }
 }
 '@
-$service = [guid]::NewGuid()
-$key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\' + $service.ToString().ToUpperInvariant()
 $cred = New-Object Management.Automation.PSCredential ('cpadmin',(ConvertTo-SecureString $in.password -AsPlainText -Force))
 function Send-TestToken($id,$token) {
   $null = Get-OwnedVM $in.vm $in.owner
@@ -27,10 +38,6 @@ function Send-TestToken($id,$token) {
   if ($result.connected -and $result.result -eq 'connected') { return $true }
   if (-not $result.connected -and $result.result -eq 'refused') { return $false }
   throw 'Guest did not return a connection or explicit refusal.'
-}
-function Remove-TestKey {
-  if ((Get-Item -LiteralPath $key).GetValue('ElementName') -cne $in.element) { throw 'The proof registration changed.' }
-  Remove-Item -LiteralPath $key -ErrorAction Stop
 }
 $listener = New-Object Net.Sockets.Socket ([Net.Sockets.AddressFamily]34,[Net.Sockets.SocketType]::Stream,[Net.Sockets.ProtocolType]1)
 $made = $false

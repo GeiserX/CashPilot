@@ -819,7 +819,7 @@ fn boot<H: Builder>(
 ) -> Result<Status, BuildError> {
     let bg = ctx.without_cancel();
     let mut guard = GuardEngine::new(&d.hv, &d.dir);
-    guard.echo = Some(Box::new(d.hv.echo()));
+    guard.echo = Some(d.hv.echo());
     let status = guard.boot_status(&bg);
     if let Err(e) = d.hv.start_guard_task(&bg, &plan.names, &plan.owner) {
         let mut msg = previous.map(|s| format!("{s}\n")).unwrap_or_default();
@@ -1701,7 +1701,7 @@ impl<H: Builder + ?Sized> Builder for &H {
     ) -> Result<Value, String> {
         (**self).guest(ctx, p, password, script, arg)
     }
-    fn echo(&self) -> fn(&Ctx) -> Vec<IpAddr> {
+    fn echo(&self) -> crate::guard::EchoFn {
         (**self).echo()
     }
     fn run_proof(

@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::*, *},
     Storage::FileSystem::*,
-    System::Threading::*,
+    System::{Diagnostics::ToolHelp::*, JobObjects::*, Threading::*},
 };
 
 fn checked(ok: i32) -> io::Result<()> {
@@ -175,6 +175,82 @@ pub fn trusted(f: &File, setup: bool) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Holds one child and every process it starts. Windows ends them all when
+/// the last handle closes, also when this process dies.
+pub struct Job(HANDLE);
+impl Drop for Job {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+impl Job {
+    /// Takes a child created with `CREATE_SUSPENDED` and then lets it run, so
+    /// nothing it starts can be outside the job.
+    pub fn hold(child: &std::process::Child) -> io::Result<Self> {
+        let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+            BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+                LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        unsafe {
+            let h = CreateJobObjectW(null(), null());
+            if h.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let job = Self(h);
+            checked(SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of_val(&limits) as u32,
+            ))?;
+            checked(AssignProcessToJobObject(job.0, child.as_raw_handle()))?;
+            resume(child.id())?;
+            Ok(job)
+        }
+    }
+    pub fn end(&self) {
+        unsafe {
+            TerminateJobObject(self.0, 1);
+        }
+    }
+}
+/// A suspended new process has one thread. The standard library keeps no handle to it.
+fn resume(pid: u32) -> io::Result<()> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let snap = OwnedHandle::from_raw_handle(snap);
+        let mut t = THREADENTRY32 {
+            dwSize: size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut more = Thread32First(snap.as_raw_handle(), &mut t);
+        while more != 0 {
+            if t.th32OwnerProcessID == pid {
+                let h = OpenThread(THREAD_SUSPEND_RESUME, 0, t.th32ThreadID);
+                if h.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let h = OwnedHandle::from_raw_handle(h);
+                if ResumeThread(h.as_raw_handle()) == u32::MAX {
+                    return Err(io::Error::last_os_error());
+                }
+                return Ok(());
+            }
+            more = Thread32Next(snap.as_raw_handle(), &mut t);
+        }
+    }
+    Err(io::Error::other("the new process has no thread"))
 }
 
 pub struct MutationLock(HANDLE);

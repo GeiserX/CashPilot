@@ -611,8 +611,8 @@ impl Builder for FakeHv {
         });
         Ok(serde_json::json!({"ok":true,"pantherLeft":[]}))
     }
-    fn echo(&self) -> fn(&Ctx) -> Vec<IpAddr> {
-        |_| vec!["203.0.113.10".parse().unwrap()]
+    fn echo(&self) -> cashpilot_securevm_windows::guard::EchoFn {
+        Box::new(|_| vec!["203.0.113.10".parse().unwrap()])
     }
     fn run_proof(
         &self,

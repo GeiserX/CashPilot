@@ -38,7 +38,7 @@ foreach ($file in 'host.rs','runner.rs','capture.rs') {
         Check-Syntax $call.Value $body
         $method = $name.Groups[1].Value
         if ($expected.ContainsKey("host Prober.$method")) { $method = "Prober.$method" }
-        if ($method -notin 'Echo','Pdh','Vmbus') { Check-Pin "host $method" $body }
+        if ($method -notin 'Echo','Pdh','Vmbus','CanaryRule') { Check-Pin "host $method" $body }
         $count++
     }
 }
@@ -114,3 +114,55 @@ $in.rows = @($doc.rows[0])
 . "$dir/RemovePortACLs.ps1"
 if ($deleted.Count -ne 1 -or $deleted[0].SettingData.InstanceID -ne $in.rows[0].id) { throw 'unowned ACL removed' }
 'Owner, NAT, firewall create/repair, disk, capture and ACL checks passed'
+# An unanswered canary goes by its name, group and description alone.
+function Remove-NetFirewallRule { $script:existing = $null }
+function Test-Throws($message, [scriptblock]$run) {
+    $thrown = $false
+    try { . $run } catch { $thrown = $true }
+    if (!$thrown) { throw $message }
+}
+$in = @{id='canary';group='proof';desc="canary $token";port=45000;remote='172.31.250.2/32';program='C:\cp.exe';add=$true}
+function New-CanaryRule {
+    $script:existing = @{InstanceID='canary';Name='canary';Group='proof';Direction='Inbound';Action='Allow';Description="canary $token";Enabled=$true}
+}
+New-CanaryRule
+$in.add = $false
+Test-Throws 'canary without an identity removed' { . "$dir/CanaryRule.ps1" }
+$in.identity = '0' * 64
+Test-Throws 'changed canary removed' { . "$dir/CanaryRule.ps1" }
+$in.identity = Get-FirewallIdentity $existing
+. "$dir/CanaryRule.ps1"
+if ($existing) { throw 'known canary left' }
+. "$dir/CanaryRule.ps1"
+New-CanaryRule
+$in.identity = $null
+$in.unanswered = $true
+$existing.Description = 'other'
+Test-Throws 'foreign canary removed' { . "$dir/CanaryRule.ps1" }
+if (!$existing) { throw 'foreign canary not kept' }
+New-CanaryRule
+. "$dir/CanaryRule.ps1"
+if ($existing) { throw 'unanswered canary left' }
+. "$dir/CanaryRule.ps1"
+# The undo removes only the key of this run, named or not yet named.
+$undo = [regex]::Match((Get-Content "$dir/Vmbus.ps1" -Raw),'(?s)^.*?\r?\n  exit 0\r?\n}').Value.Replace('exit 0','')
+$in = @{service=[guid]::NewGuid().ToString();element='proof';remove=$true}
+function Test-Path { $null -ne $script:key0 }
+function Get-Item {
+    param($LiteralPath)
+    if (!$LiteralPath.EndsWith($in.service.ToUpperInvariant())) { throw 'wrong key' }
+    $script:key0 | Add-Member -PassThru -Force ScriptMethod GetValue { param($n) $this.Element }
+}
+function Remove-Item { $script:key0 = $null }
+foreach ($element in 'proof',$null) {
+    $key0 = [pscustomobject]@{Element=$element}
+    $doc = $null
+    . ([scriptblock]::Create($undo))
+    if ($key0 -or !$doc.ok) { throw 'proof key left' }
+}
+. ([scriptblock]::Create($undo))
+if (!$doc.ok) { throw 'missing proof key is an error' }
+$key0 = [pscustomobject]@{Element='other'}
+Test-Throws 'foreign key removed' { . ([scriptblock]::Create($undo)) }
+if (!$key0) { throw 'foreign key not kept' }
+'Canary and registration undo checks passed'

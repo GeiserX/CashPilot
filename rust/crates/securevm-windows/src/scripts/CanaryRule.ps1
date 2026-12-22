@@ -7,7 +7,7 @@ if ($in.add) {
   $identity = Get-FirewallIdentity $r
 } elseif ($matches.Count -gt 0) {
   if ($matches.Count -ne 1 -or $matches[0].Group -ne $in.group -or $matches[0].Description -cne $in.desc -or
-      -not $in.identity -or (Get-FirewallIdentity $matches[0]) -cne $in.identity -or $matches[0].Enabled.ToString() -ne 'True') {
+      (-not $in.unanswered -and (-not $in.identity -or (Get-FirewallIdentity $matches[0]) -cne $in.identity)) -or $matches[0].Enabled.ToString() -ne 'True') {
     throw 'The canary firewall rule changed and was left in place.'
   }
   Remove-NetFirewallRule -InputObject $matches[0]

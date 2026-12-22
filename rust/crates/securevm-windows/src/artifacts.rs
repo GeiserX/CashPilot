@@ -532,8 +532,18 @@ pub(crate) fn drop_new_scripts(dir: &Path, before: &Records) {
     }
 }
 
+/// The file identity of the program that runs this code. Its path can be spelled
+/// in several ways, and Windows cannot delete it while it runs.
+fn running_program() -> Result<String, String> {
+    std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| e.to_string())
+        .and_then(|exe| artifact_id(&exe))
+}
+
 /// Clean up all tracked artifacts except `desired.json`, `.cashpilot-files.jsonl`,
-/// and (when `unverified_capture` is true) anything under `proof/`.
+/// and (when `unverified_capture` is true) anything under `proof/`. The running
+/// program stays too: whoever started it deletes it after it exits.
 pub fn cleanup_artifacts(dir: &Path, unverified_capture: bool) -> (Vec<String>, Vec<String>) {
     let root = artifact_id(dir);
     let mut removed = Vec::new();
@@ -546,13 +556,17 @@ pub fn cleanup_artifacts(dir: &Path, unverified_capture: bool) -> (Vec<String>, 
             return (removed, errors);
         }
     };
-    let exe = std::env::current_exe().ok();
+    let running = match running_program() {
+        Ok(id) => id,
+        Err(e) => {
+            errors.push(format!("could not identify the running program: {e}"));
+            return (removed, errors);
+        }
+    };
     for (rel, ids) in records.iter().rev() {
         let path = dir.join(rel);
-        if exe.as_ref().is_some_and(|x| {
-            x.to_string_lossy()
-                .eq_ignore_ascii_case(&path.to_string_lossy())
-        }) {
+        let live = artifact_id(&path);
+        if live.as_ref() == Ok(&running) {
             continue;
         }
         if root.is_err() || artifact_id(dir) != root {
@@ -570,7 +584,7 @@ pub fn cleanup_artifacts(dir: &Path, unverified_capture: bool) -> (Vec<String>, 
         }
         // Another file took the recorded one's place. It is not ours to delete,
         // and `unknown_data` lists it (remove.go:290).
-        if artifact_id(&path).is_ok_and(|id| !ids.contains(&id)) {
+        if live.is_ok_and(|id| !ids.contains(&id)) {
             continue;
         }
         match remove_recorded(dir, rel, ids) {
@@ -628,11 +642,11 @@ pub fn unknown_data(dir: &Path) -> Vec<String> {
 
 fn unknown_data_in(dir: &Path, list: &dyn Fn(&Path) -> Listing) -> Vec<String> {
     let mut out = Vec::new();
-    let exe = std::env::current_exe().ok();
+    let running = running_program().ok();
     /// False when the folder is gone, so nothing is left of it.
     fn walk(
         dir: &Path,
-        exe: Option<&Path>,
+        running: Option<&String>,
         list: &dyn Fn(&Path) -> Listing,
         out: &mut Vec<String>,
     ) -> bool {
@@ -650,17 +664,17 @@ fn unknown_data_in(dir: &Path, list: &dyn Fn(&Path) -> Listing) -> Vec<String> {
                     continue;
                 }
             };
-            if exe.is_some_and(|e| e == p) {
+            if running.is_some() && artifact_id(&p).ok().as_ref() == running {
                 continue;
             }
             let folder = p.is_dir() && !p.is_symlink();
-            if !folder || walk(&p, exe, list, out) {
+            if !folder || walk(&p, running, list, out) {
                 out.push(format!("{} (left on disk)", p.display()));
             }
         }
         true
     }
-    walk(dir, exe.as_deref(), list, &mut out);
+    walk(dir, running.as_ref(), list, &mut out);
     out.sort();
     out
 }
@@ -780,6 +794,61 @@ fn a_replaced_file_is_left_without_blocking_removal() {
             .iter()
             .any(|l| l.contains(rel) && l.ends_with("(left on disk)"))
     );
+}
+/// A real program under `guard/` cleans up the folder it runs from.
+#[test]
+fn removal_leaves_the_running_program_to_its_starter() {
+    const DIR: &str = "CPD_TEST_CLEAN_FROM";
+    if let Some(dir) = std::env::var_os(DIR) {
+        let dir = Path::new(&dir);
+        assert_eq!(
+            cleanup_artifacts(dir, false),
+            (vec!["old.log".to_owned()], vec![])
+        );
+        assert_eq!(finish_artifact_removal(dir), Ok(true));
+        let guard = format!("{} (left on disk)", dir.join("guard").display());
+        assert_eq!(unknown_data(dir), [guard]);
+        return;
+    }
+    let name = format!(".remove-exe.{}.exe", "0".repeat(32));
+    for separator in ['\\', '/'] {
+        let dir = tempfile::tempdir().unwrap();
+        let guard = dir.path().join("guard");
+        std::fs::create_dir(&guard).unwrap();
+        let copy = guard.join(&name);
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        for file in ["old.log", PLAN_FILE] {
+            std::fs::write(dir.path().join(file), "{}").unwrap();
+            record_artifact(dir.path(), file).unwrap();
+        }
+        let line = serde_json::to_string(&ArtifactEntry {
+            root: artifact_id(dir.path()).unwrap(),
+            path: format!("guard{separator}{name}"),
+            id: artifact_id(&copy).unwrap(),
+        })
+        .unwrap();
+        let mut journal = OpenOptions::new()
+            .append(true)
+            .open(dir.path().join(ARTIFACT_LOG_NAME))
+            .unwrap();
+        writeln!(journal, "{line}").unwrap();
+        drop(journal);
+        // Started by another spelling of the same path.
+        let out = std::process::Command::new(guard.join(".").join(&name))
+            .args([
+                "--exact",
+                "artifacts::removal_leaves_the_running_program_to_its_starter",
+            ])
+            .env(DIR, dir.path())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && text.contains("1 passed"),
+            "{separator}: {text}"
+        );
+        assert!(copy.exists(), "{separator}");
+    }
 }
 #[test]
 fn only_the_setup_user_may_change_the_preferences() {

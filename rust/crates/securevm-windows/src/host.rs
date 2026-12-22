@@ -219,10 +219,13 @@ pub fn block_firewall_id(n: &Names, owner: &str) -> String {
 
 /// echo.go: `DefaultEcho` — queries public IPv4 echo services with cancellation.
 pub fn default_echo(ctx: &Ctx) -> Vec<IpAddr> {
+    echo_through(&WinHost::new(""), ctx)
+}
+fn echo_through(h: &WinHost, ctx: &Ctx) -> Vec<IpAddr> {
     if ctx.err().is_some() {
         return Vec::new();
     }
-    let mut ips: Vec<IpAddr> = WinHost::new("")
+    let mut ips: Vec<IpAddr> = h
         .call::<Vec<String>>(&short(ctx), script!("Echo"), json!({}))
         .unwrap_or_default()
         .into_iter()
@@ -368,8 +371,8 @@ pub trait Builder: Guarder {
         script: GuestScript,
         arg: Value,
     ) -> Result<Value, String>;
-    fn echo(&self) -> fn(&Ctx) -> Vec<IpAddr> {
-        default_echo
+    fn echo(&self) -> crate::guard::EchoFn {
+        Box::new(default_echo)
     }
     fn run_proof(
         &self,
@@ -483,72 +486,127 @@ impl Staged {
 }
 
 #[cfg(any(windows, test))]
+type Output = std::thread::JoinHandle<std::io::Result<Vec<u8>>>;
+/// How long a script's processes and output may take to end once told to.
+#[cfg(any(windows, test))]
+const END_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A script and every process it started. None of them outlives this value.
+#[cfg(any(windows, test))]
+struct Tree {
+    child: std::process::Child,
+    #[cfg(windows)]
+    job: crate::artifacts::win::Job,
+}
+#[cfg(any(windows, test))]
+impl Tree {
+    fn spawn(command: &mut std::process::Command) -> Result<Self, String> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+            command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+            let mut child = command.spawn().map_err(|e| e.to_string())?;
+            match crate::artifacts::win::Job::hold(&child) {
+                Ok(job) => Ok(Self { child, job }),
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    Err(format!("PowerShell could not be contained: {e}"))
+                }
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let child = command.process_group(0).spawn();
+            Ok(Self {
+                child: child.map_err(|e| e.to_string())?,
+            })
+        }
+    }
+    fn end(&mut self) {
+        #[cfg(windows)]
+        self.job.end();
+        #[cfg(unix)]
+        let _ = std::process::Command::new("/bin/kill")
+            .args(["-KILL", &format!("-{}", self.child.id())])
+            .stderr(std::process::Stdio::null())
+            .status();
+        let _ = self.child.kill();
+    }
+}
+#[cfg(any(windows, test))]
+impl Drop for Tree {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
 /// Runs one PowerShell process. When the input holds a secret, an error names
 /// only the exit code, because it ends up in a log that every user can read.
+#[cfg(any(windows, test))]
 fn execute(ctx: &Ctx, mut command: std::process::Command, secret: bool) -> Result<Vec<u8>, String> {
     use std::io::Read;
     use std::process::Stdio;
-    use std::sync::mpsc::{Receiver, RecvTimeoutError};
     const LIMIT: usize = 1 << 20;
     const RAW_LIMIT: usize = LIMIT.div_ceil(3) * 4 + 64;
     if let Some(e) = ctx.err() {
         return Err(e.to_string());
     }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    fn drain(
-        mut input: impl Read + Send + 'static,
-        max: usize,
-    ) -> Receiver<std::io::Result<Vec<u8>>> {
-        let (tx, rx) = std::sync::mpsc::channel();
+    fn drain(mut input: impl Read + Send + 'static, max: usize) -> Output {
         std::thread::spawn(move || {
             let mut b = Vec::new();
-            let read = input
+            input
                 .by_ref()
                 .take((max + 1) as u64)
                 .read_to_end(&mut b)
-                .and_then(|_| std::io::copy(&mut input, &mut std::io::sink()));
-            let _ = tx.send(read.map(|_| b));
-        });
-        rx
+                .and_then(|_| std::io::copy(&mut input, &mut std::io::sink()))?;
+            Ok(b)
+        })
     }
-    // A process the script left behind can hold the pipe open after it exits.
-    fn drained(ctx: &Ctx, rx: &Receiver<std::io::Result<Vec<u8>>>) -> Result<Vec<u8>, String> {
-        loop {
-            match rx.recv_timeout(Duration::from_millis(25)) {
-                Ok(read) => return read.map_err(|e| e.to_string()),
-                Err(RecvTimeoutError::Disconnected) => return Err("output reader".into()),
-                Err(RecvTimeoutError::Timeout) => {
-                    if let Some(e) = ctx.err() {
-                        return Err(format!("PowerShell output stayed open: {e}"));
-                    }
-                }
-            }
-        }
-    }
-    let stdout = drain(child.stdout.take().unwrap(), RAW_LIMIT);
-    let stderr = drain(child.stderr.take().unwrap(), 4096);
-    let status = loop {
-        let result = match ctx.err() {
-            Some(e) => Err(e.to_string()),
-            None => child.try_wait().map_err(|e| e.to_string()),
+    let mut tree = Tree::spawn(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
+    let stdout = drain(tree.child.stdout.take().unwrap(), RAW_LIMIT);
+    let stderr = drain(tree.child.stderr.take().unwrap(), 4096);
+    let read = || stdout.is_finished() && stderr.is_finished();
+    // A process the script left behind can hold the output open after it exits.
+    let ended = loop {
+        let exited = match tree.child.try_wait() {
+            Ok(Some(s)) if read() => break Ok(s),
+            Ok(s) => s.is_some(),
+            Err(e) => break Err(e.to_string()),
         };
-        match result {
-            Ok(Some(s)) => break s,
-            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(e);
-            }
+        match ctx.err() {
+            Some(e) if exited => break Err(format!("PowerShell output stayed open: {e}")),
+            Some(e) => break Err(e.to_string()),
+            None => std::thread::sleep(Duration::from_millis(25)),
         }
     };
-    let out = drained(ctx, &stdout)?;
-    let err = drained(ctx, &stderr)?;
+    let status = match ended {
+        Ok(s) => s,
+        Err(e) => {
+            tree.end();
+            let limit = std::time::Instant::now() + END_TIMEOUT;
+            while !(read() && matches!(tree.child.try_wait(), Ok(Some(_)))) {
+                if std::time::Instant::now() >= limit {
+                    return Err(format!("{e}, and PowerShell could not be ended"));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            return Err(e);
+        }
+    };
+    let bytes = |r: Output| {
+        r.join()
+            .map_err(|_| "output reader".to_owned())?
+            .map_err(|e| e.to_string())
+    };
+    let (out, err) = (bytes(stdout)?, bytes(stderr)?);
     if !status.success() && secret {
         return Err(format!("PowerShell {status}"));
     }
@@ -1364,6 +1422,12 @@ impl Builder for WinHost {
         }
         serde_json::from_str(&out).map_err(|e| e.to_string())
     }
+    fn echo(&self) -> crate::guard::EchoFn {
+        // Without a directory, so that it writes nothing there.
+        let mut h = self.clone();
+        h.dir.clear();
+        Box::new(move |ctx| echo_through(&h, ctx))
+    }
     fn run_proof(
         &self,
         ctx: &Ctx,
@@ -1850,6 +1914,77 @@ mod tests {
         );
         assert!(now.elapsed() < Duration::from_secs(3));
     }
+    /// Whether the process ended. If not, it is stopped here.
+    fn ended(pid: &str) -> bool {
+        let run = |exe: &str, args: &[&str]| std::process::Command::new(exe).args(args).output();
+        for _ in 0..100 {
+            let gone = if cfg!(windows) {
+                let filter = format!("PID eq {pid}");
+                let out = run("tasklist", &["/NH", "/FI", &filter]).unwrap().stdout;
+                !String::from_utf8_lossy(&out).contains(pid)
+            } else {
+                !run("/bin/kill", &["-0", pid]).unwrap().status.success()
+            };
+            if gone {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = if cfg!(windows) {
+            run("taskkill", &["/F", "/PID", pid])
+        } else {
+            run("/bin/kill", &["-KILL", pid])
+        };
+        false
+    }
+    /// The script starts a process that holds its output open, and then exits
+    /// or hangs. The call ends all of it and its own readers.
+    #[test]
+    fn a_stopped_call_ends_its_whole_process_tree() {
+        for hangs in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("pid");
+            let mut cmd;
+            if cfg!(windows) {
+                let wait = ["", "; Start-Sleep 60"][usize::from(hangs)];
+                cmd = std::process::Command::new("powershell.exe");
+                cmd.args(["-NoProfile", "-NonInteractive", "-Command"])
+                    .arg(format!(
+                        "$p = Start-Process powershell.exe '-NoProfile -Command Start-Sleep 60' \
+                     -NoNewWindow -PassThru; [IO.File]::WriteAllText($env:PID_FILE, \
+                     [string]$p.Id + ' '){wait}"
+                    ));
+            } else {
+                let wait = ["", "; sleep 60"][usize::from(hangs)];
+                cmd = std::process::Command::new("/bin/sh");
+                cmd.arg("-c")
+                    .arg(format!("sleep 60 & echo $! > \"$PID_FILE\"{wait}"));
+            }
+            cmd.env("PID_FILE", &file);
+            let ctx = Ctx::background().with_timeout(Duration::from_secs(40));
+            let stop = ctx.clone();
+            let pid = std::thread::spawn(move || {
+                loop {
+                    let text = std::fs::read_to_string(&file).unwrap_or_default();
+                    if text.ends_with([' ', '\n']) {
+                        // Time for the script to exit, when it does.
+                        std::thread::sleep(Duration::from_millis(300));
+                        stop.cancel();
+                        return text.trim().to_owned();
+                    }
+                    assert!(stop.err().is_none(), "the script did not start");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+            let result = execute(&ctx, cmd, false);
+            let pid = pid.join().unwrap();
+            let ended = ended(&pid);
+            let err = result.unwrap_err();
+            assert!(err.ends_with("context canceled"), "{hangs}: {err}");
+            assert_eq!(err.contains("stayed open"), !hangs, "{err}");
+            assert!(ended, "{hangs}: a process outlived the call");
+        }
+    }
     #[cfg(unix)]
     #[test]
     fn a_call_with_a_secret_reports_only_its_exit_code() {
@@ -1902,25 +2037,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn output_held_by_a_descendant_has_a_deadline() {
-        let dir = tempfile::tempdir().unwrap();
-        let pid = dir.path().join("pid");
         let mut cmd = std::process::Command::new("/bin/sh");
-        cmd.args(["-c", "sleep 8 & echo $! > \"$PID_FILE\"; echo e30="])
-            .env("PID_FILE", &pid);
+        cmd.args(["-c", "sleep 20 & echo e30="]);
         let now = std::time::Instant::now();
-        let result = execute(
-            &Ctx::background().with_timeout(Duration::from_millis(1500)),
-            cmd,
-            false,
-        );
-        let took = now.elapsed();
-        let id = std::fs::read_to_string(&pid).unwrap();
-        let _ = std::process::Command::new("/bin/kill")
-            .arg(id.trim())
-            .stderr(std::process::Stdio::null())
-            .status();
-        assert!(took < Duration::from_secs(6), "waited {took:?}");
-        assert!(result.unwrap_err().contains("deadline"));
+        let ctx = Ctx::background().with_timeout(Duration::from_millis(1500));
+        let err = execute(&ctx, cmd, false).unwrap_err();
+        assert!(err.ends_with("deadline exceeded"), "{err}");
+        assert!(now.elapsed() < Duration::from_secs(6));
     }
     /// Every call of a guard pass, of the final boot and of a Remove has its
     /// own limit, though their contexts have none.
@@ -1933,8 +2056,11 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
         let mut h = WinHost::new(dir.path().to_str().unwrap());
-        h.fake = Some(FakeShell(Arc::new(move |ctx, _, arg, _| {
+        h.fake = Some(FakeShell(Arc::new(move |ctx, script, arg, _| {
             log.lock().unwrap().push(ctx.remaining());
+            if script.ends_with(include_str!("scripts/Echo.ps1")) {
+                return Ok(json!(["203.0.113.10", "10.0.0.1", "203.0.113.10"]));
+            }
             if arg["group"].is_string() && arg["sid"].is_string() {
                 return Ok(json!({
                     "vms": [{"id": p.vm_id, "owner": p.owner}], "switches": [], "nats": [],
@@ -1955,9 +2081,17 @@ mod tests {
         };
         crate::guard::GuardEngine::new(&h, dir.path()).pass_status(&ctx);
         limits(GUARD_CALL_TIMEOUT, 6);
-        assert!(default_echo(&ctx).is_empty());
+        // The answer comes from this host's shell, so no request leaves the test.
+        let public: Vec<IpAddr> = vec!["203.0.113.10".parse().unwrap()];
+        assert_eq!(h.echo()(&ctx), public);
+        limits(GUARD_CALL_TIMEOUT, 1);
         let plan = crate::runner::tests::plan();
         assert!(crate::build::boot_for_test(&ctx, &h, dir.path(), &plan).is_err());
+        let state = crate::guard::GuardEngine::new(&h, dir.path()).load_state();
+        assert_eq!(
+            state.own_ips.prefixes(),
+            [Prefix::new(public[0], 32).unwrap()]
+        );
         limits(CALL_TIMEOUT, 6);
         let deps = crate::build::RemoveDeps::new(&h, dir.path());
         assert!(crate::build::remove_vm(&ctx, &deps, &plan.names).1.is_err());
