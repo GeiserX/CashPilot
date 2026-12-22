@@ -184,7 +184,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut once: Option<String> = None;
     let mut unsupported_hit: Option<&'static str> = None;
     let mut positional = false;
-    let mut vm_earner_password = false;
+    let mut earner_password_role = false;
     let mut operands = false;
     // A flag Go's FlagSet does not define, or a flag Go fails to parse: Go's
     // `parseErr != nil`.
@@ -290,7 +290,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
                     once = Some(val);
                 }
                 "vm-earner-password" => {
-                    vm_earner_password = parse_bool_flag(value, "vm-earner-password")?;
+                    earner_password_role = parse_bool_flag(value, "vm-earner-password")?;
                 }
                 "macvm" => {
                     return Err("macvm");
@@ -309,7 +309,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         // Go parses the flags before the error and dispatches with `parseErr`
         // set: a `--vm-earner-password` already read refuses with its usage text
         // (Go main.go:85-87), never this build's "unsupported" message.
-        if vm_earner_password
+        if earner_password_role
             && vm_guard.is_none()
             && unsupported_hit.is_none_or(|m| m == "disposable")
         {
@@ -321,7 +321,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     if let Some(mode) = unsupported_hit
         // `--disposable` is no Go flag: beside `--vm-earner-password` it is a
         // parse error that the role reports itself.
-        && !(mode == "disposable" && vm_earner_password)
+        && !(mode == "disposable" && earner_password_role)
     {
         return Err(mode);
     }
@@ -333,7 +333,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         }
         return Ok(Command::VmGuard { dir, once });
     }
-    if vm_earner_password {
+    if earner_password_role {
         // Go: `parseErr != nil || fs.NArg() != 0` (main.go:85-87). An unknown
         // flag must refuse before the password is ever read.
         return Ok(Command::VmEarnerPassword {
