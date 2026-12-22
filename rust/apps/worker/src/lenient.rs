@@ -605,10 +605,8 @@ fn convert_shaped(
         JsonShape::Object(fields) => match node {
             PyJson::Object(entries) => {
                 let dedup = dedup_object_entries(entries);
-                let by_key: std::collections::HashMap<&str, &PyJson> = dedup
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), *v))
-                    .collect();
+                let by_key: std::collections::HashMap<&str, &PyJson> =
+                    dedup.iter().map(|(k, v)| (k.as_str(), *v)).collect();
                 let mut map = Map::with_capacity(fields.len());
                 for field in *fields {
                     if let Some(&v) = by_key.get(field.name) {
@@ -683,7 +681,11 @@ mod tests {
             .unwrap();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
-        assert_eq!(body["detail"][0]["loc"], json!(["body", "passphrase"]), "{body}");
+        assert_eq!(
+            body["detail"][0]["loc"],
+            json!(["body", "passphrase"]),
+            "{body}"
+        );
         assert!(
             !String::from_utf8_lossy(&bytes).contains(&huge),
             "422 body must not echo passphrase value"

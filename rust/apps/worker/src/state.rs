@@ -700,7 +700,13 @@ mod shutdown_cleanup_tests {
     #[tokio::test]
     async fn drain_cleanup_tasks_bounds_wait_and_names_stuck_container() {
         let state = Arc::new(WorkerState::new(
-            WorkerAuthConfig { worker_key: None, fleet_key: None, key_pending: false, worker_name: String::new(), worker_url: String::new() },
+            WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            },
             DockerClient::new(DockerEndpoint::Tcp {
                 host: "127.0.0.1".to_owned(),
                 port: 1,

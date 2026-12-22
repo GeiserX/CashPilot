@@ -403,13 +403,8 @@ async fn validate_proxied(
         ));
     }
 
-    let routed = spec
-        .get("routed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if !routed
-        && let Some(volumes) = earner.get("volumes").and_then(Value::as_object)
-    {
+    let routed = spec.get("routed").and_then(Value::as_bool).unwrap_or(false);
+    if !routed && let Some(volumes) = earner.get("volumes").and_then(Value::as_object) {
         let suffix = format!("-p{proxy_id}");
         for source in volumes.keys() {
             if !is_valid_volume_name(source) {
@@ -449,10 +444,12 @@ async fn validate_proxied(
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
-                .filter_map(|v| v.as_str().map(|s| {
-                    let up = s.to_ascii_uppercase();
-                    up.strip_prefix("CAP_").unwrap_or(&up).to_owned()
-                }))
+                .filter_map(|v| {
+                    v.as_str().map(|s| {
+                        let up = s.to_ascii_uppercase();
+                        up.strip_prefix("CAP_").unwrap_or(&up).to_owned()
+                    })
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -476,7 +473,10 @@ async fn validate_proxied(
         .filter(|c| caps.contains(*c) && !acked.contains(c.to_ascii_lowercase().as_str()))
         .collect();
     if !missing_caps.is_empty() {
-        let needs: Vec<String> = missing_caps.iter().map(|c| c.to_ascii_lowercase()).collect();
+        let needs: Vec<String> = missing_caps
+            .iter()
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({
@@ -499,8 +499,13 @@ async fn validate_proxied(
         .map(|arr| {
             arr.iter()
                 .filter_map(|v| {
-                    v.as_str()
-                        .map(|s| s.split(':').next().unwrap_or("").trim_end_matches('/').to_owned())
+                    v.as_str().map(|s| {
+                        s.split(':')
+                            .next()
+                            .unwrap_or("")
+                            .trim_end_matches('/')
+                            .to_owned()
+                    })
                 })
                 .collect()
         })
@@ -534,9 +539,8 @@ async fn validate_proxied(
         ));
     }
 
-    let wants_udp = json_truthy(
-        crate::guards::docker_conf(state, slug).and_then(|d| d.get("udp_port_range")),
-    );
+    let wants_udp =
+        json_truthy(crate::guards::docker_conf(state, slug).and_then(|d| d.get("udp_port_range")));
     if wants_udp {
         let kind = proxy.get("kind").and_then(Value::as_str).unwrap_or("");
         if kind != "tailscale" && kind != "wireguard" {

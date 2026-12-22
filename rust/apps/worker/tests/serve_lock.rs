@@ -558,7 +558,8 @@ mod unix_serve_tests {
                                     let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
                                     return;
                                 }
-                                if method == "GET" && path == "/containers/cashpilot-mysterium/json" {
+                                if method == "GET" && path == "/containers/cashpilot-mysterium/json"
+                                {
                                     let resp = format!(
                                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect}",
                                         inspect.len()
@@ -579,17 +580,22 @@ mod unix_serve_tests {
                                     let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                                     return;
                                 }
-                                if method == "POST" && path == "/containers/id-myst-sigterm/unpause" {
+                                if method == "POST" && path == "/containers/id-myst-sigterm/unpause"
+                                {
                                     events_req.lock().unwrap().push("unpause".into());
                                     unpaused_req.store(true, Ordering::SeqCst);
                                     let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                                     return;
                                 }
-                                if method == "GET" && path.starts_with("/containers/id-myst-sigterm/archive") {
+                                if method == "GET"
+                                    && path.starts_with("/containers/id-myst-sigterm/archive")
+                                {
                                     events_req.lock().unwrap().push("archive".into());
                                     let _ = archive_tx.send(());
                                     let deadline = Instant::now() + archive_hold;
-                                    while Instant::now() < deadline && !stop_req.load(Ordering::Relaxed) {
+                                    while Instant::now() < deadline
+                                        && !stop_req.load(Ordering::Relaxed)
+                                    {
                                         std::thread::sleep(Duration::from_millis(50));
                                     }
                                     return;
@@ -683,7 +689,10 @@ mod unix_serve_tests {
         // SIGTERM arrives while the pause is still in flight.
         send_sigterm(child.id());
         let status = wait_with_deadline(&mut child, Duration::from_secs(10));
-        assert!(status.success(), "serve did not exit 0 on SIGTERM: {status:?}");
+        assert!(
+            status.success(),
+            "serve did not exit 0 on SIGTERM: {status:?}"
+        );
         assert!(
             fake.unpaused.load(Ordering::SeqCst),
             "container left PAUSED after client disconnect during pause + SIGTERM; events={:?}",
@@ -727,7 +736,10 @@ mod unix_serve_tests {
         // Client stays connected; SIGTERM arrives while archive read is still running.
         send_sigterm(child.id());
         let status = wait_with_deadline(&mut child, Duration::from_secs(20));
-        assert!(status.success(), "serve did not exit 0 on SIGTERM: {status:?}");
+        assert!(
+            status.success(),
+            "serve did not exit 0 on SIGTERM: {status:?}"
+        );
         assert!(
             fake.unpaused.load(Ordering::SeqCst),
             "container left PAUSED when connected backup was running at SIGTERM; events={:?}",

@@ -3725,7 +3725,8 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
             json!({"passphrase": pass_val, "bundle_b64": fake_bundle_b64}),
         ),
     ] {
-        let (docker, events, mut archive_rx, mut unpause_rx, unpause_release_tx) = spawn_cancel_backup_docker().await;
+        let (docker, events, mut archive_rx, mut unpause_rx, unpause_release_tx) =
+            spawn_cancel_backup_docker().await;
         let tmp = tempfile::tempdir().unwrap();
         let mut ws = WorkerState::new(default_auth(), docker);
         ws.data_dir = tmp.path().to_path_buf();
@@ -3777,14 +3778,8 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
             StatusCode::CONFLICT,
             "{route}: route guard was released before unpause finished: {body_dup}"
         );
-        let (st_rm, body_rm) = send(
-            &app,
-            Method::DELETE,
-            "/api/containers/mysterium",
-            TOK,
-            None,
-        )
-        .await;
+        let (st_rm, body_rm) =
+            send(&app, Method::DELETE, "/api/containers/mysterium", TOK, None).await;
         assert_eq!(
             st_rm,
             StatusCode::CONFLICT,
@@ -3902,7 +3897,11 @@ async fn deploy_route_keeps_expected_container_and_replace_existing() {
         .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {body}");
         assert_eq!(body["detail"][0]["type"], expected_type, "{field}: {body}");
-        assert_eq!(body["detail"][0]["loc"], json!(["body", field]), "{field}: {body}");
+        assert_eq!(
+            body["detail"][0]["loc"],
+            json!(["body", field]),
+            "{field}: {body}"
+        );
     }
 }
 
@@ -3967,12 +3966,18 @@ async fn wrong_types_in_consumed_fields_return_422_like_3x() {
         )
         .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{payload}: {body}");
-        assert_eq!(body["detail"][0]["type"], expected_type, "{payload}: {body}");
+        assert_eq!(
+            body["detail"][0]["type"], expected_type,
+            "{payload}: {body}"
+        );
     }
 
     // 2. Deploy: env: 5 -> 422 dict_type, expect_image: "zzz" -> 422 string_pattern_mismatch.
     for (payload, expected_type) in [
-        (r#"{"image":"honeygain/honeygain:latest","env":5}"#, "dict_type"),
+        (
+            r#"{"image":"honeygain/honeygain:latest","env":5}"#,
+            "dict_type",
+        ),
         (
             r#"{"image":"honeygain/honeygain:latest","expect_image":"zzz"}"#,
             "string_pattern_mismatch",
@@ -3987,7 +3992,10 @@ async fn wrong_types_in_consumed_fields_return_422_like_3x() {
         )
         .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{payload}: {body}");
-        assert_eq!(body["detail"][0]["type"], expected_type, "{payload}: {body}");
+        assert_eq!(
+            body["detail"][0]["type"], expected_type,
+            "{payload}: {body}"
+        );
     }
 }
 
@@ -4165,7 +4173,9 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
                     let _ = sock.write_all(resp.as_bytes());
                     return;
                 }
-                let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                let _ = sock.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                );
             });
         }
     });
@@ -4265,7 +4275,9 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         .await
         .expect("pull 3 started");
     state.request_shutdown();
-    let _ = state.drain_cleanup_tasks(std::time::Duration::from_secs(2)).await;
+    let _ = state
+        .drain_cleanup_tasks(std::time::Duration::from_secs(2))
+        .await;
     let (st5, _body5) = tokio::time::timeout(std::time::Duration::from_secs(2), check5)
         .await
         .expect("check5 ended on shutdown")
@@ -4291,7 +4303,8 @@ async fn image_check_preserves_404_registry_reason_and_returns_503_when_image_go
         "POST /images/create".into(),
         (
             StatusCode::NOT_FOUND,
-            br#"{"message":"manifest for honeygain/honeygain:latest not found: manifest unknown"}"#.to_vec(),
+            br#"{"message":"manifest for honeygain/honeygain:latest not found: manifest unknown"}"#
+                .to_vec(),
         ),
     );
     let h = harness(fake, |_| {}).await;

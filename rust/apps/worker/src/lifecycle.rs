@@ -346,7 +346,13 @@ fn rfc3339_epoch_nanos(value: &str) -> Option<Result<i128, ()>> {
     let max_day = match mo {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 => if leap { 29 } else { 28 },
+        2 => {
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
         _ => return Some(Err(())),
     };
     if !(1..=max_day).contains(&d)
@@ -396,11 +402,13 @@ fn rfc3339_epoch_nanos(value: &str) -> Option<Result<i128, ()>> {
                     hm.get(2..4).and_then(|v| v.parse::<i64>().ok()),
                     Some(0),
                 ),
-                8 if hm.as_bytes().get(2) == Some(&b':') && hm.as_bytes().get(5) == Some(&b':') => (
-                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
-                    hm.get(3..5).and_then(|v| v.parse::<i64>().ok()),
-                    hm.get(6..8).and_then(|v| v.parse::<i64>().ok()),
-                ),
+                8 if hm.as_bytes().get(2) == Some(&b':') && hm.as_bytes().get(5) == Some(&b':') => {
+                    (
+                        hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                        hm.get(3..5).and_then(|v| v.parse::<i64>().ok()),
+                        hm.get(6..8).and_then(|v| v.parse::<i64>().ok()),
+                    )
+                }
                 6 => (
                     hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
                     hm.get(2..4).and_then(|v| v.parse::<i64>().ok()),
@@ -1479,7 +1487,12 @@ fn own_copy_spec(
 /// `POST /api/containers/{slug}/deploy[-checked]`: the request is checked as 3.x checks it, then
 /// refused, because `deploy_raw` (pull, keep mounts, replace, roll back) is not ported. Nothing
 /// on the box changes.
-pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes, _checked: bool) -> Response {
+pub async fn deploy(
+    state: Arc<WorkerState>,
+    slug: String,
+    body: Bytes,
+    _checked: bool,
+) -> Response {
     if body.is_empty() || body.trim_ascii() == b"null" {
         return lenient::validation_error(json!(["body"]), "missing", "Field required")
             .into_response();
@@ -1519,8 +1532,13 @@ mod rfc3339_nit_tests {
 
     #[test]
     fn parses_short_and_second_offsets_and_rejects_impossible_month() {
-        let base = rfc3339_epoch_nanos("2026-01-01T00:00:00Z").unwrap().unwrap();
-        assert_eq!(rfc3339_epoch_nanos("2026-01-01T00:00:00+00"), Some(Ok(base)));
+        let base = rfc3339_epoch_nanos("2026-01-01T00:00:00Z")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            rfc3339_epoch_nanos("2026-01-01T00:00:00+00"),
+            Some(Ok(base))
+        );
         assert_eq!(
             rfc3339_epoch_nanos("2026-01-01T00:00:00+00:00:00"),
             Some(Ok(base))
