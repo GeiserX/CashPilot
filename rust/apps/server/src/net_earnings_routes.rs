@@ -18,7 +18,7 @@ use axum::{
 use cashpilot_account_history::Error as HistoryError;
 use cashpilot_earnings::Day;
 use cashpilot_income_export::{
-    Error as ExportError, Payout as ExportPayout, Provider as ExportProvider, Rates as ExportRates,
+    Error as ExportError, Payout as ExportPayout, Provider as ExportProvider,
     Request as ExportRequest, Service as ExportService, TAX_REMINDER_KEY, parse_day,
 };
 use cashpilot_net_earnings::{
@@ -282,6 +282,7 @@ fn build_net_snapshot(
 #[derive(Clone)]
 struct IncomeState {
     store: Arc<ServerStore>,
+    rates: LiveRates,
     fixed_now: Option<DateTime<Utc>>,
 }
 
@@ -500,14 +501,20 @@ async fn get_income_csv(
         })
         .collect();
 
-    // 3.x prices every row at its own day's ECB rate, fetched for this export
-    // from Frankfurter (`_income_fiat_rates`, app/main.py:13319-13333). The Rust
-    // server has no daily-rates provider yet (rust/PLAN.md CARRIED), so a
-    // non-USD export with rows answers as 3.x does when the provider cannot be
-    // reached: 502, and no audit row. One live quote is never a daily rate.
-    let csv = match req.build(&providers, &payouts, |_unit, _first, _last| {
-        Err::<ExportRates, _>(ExportError::RatesUnavailable)
-    }) {
+    use cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError;
+    let csv = match req
+        .build_async(&providers, &payouts, |first, last| async move {
+            state
+                .rates
+                .fetch_daily_fiat_on_demand(currency, first, last)
+                .await
+                .map_err(|err| match err {
+                    DailyFiatError::UnknownFiat => ExportError::UnknownFiat,
+                    DailyFiatError::Unavailable => ExportError::RatesUnavailable,
+                })
+        })
+        .await
+    {
         Ok(c) => c,
         Err(ExportError::InvalidDate) => {
             return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
@@ -562,7 +569,7 @@ async fn get_income_csv(
 
 /// 3.x `_obligation_zone`: an IANA zone, or none when unset, UTC or unknown.
 /// Python's ZoneInfo keys are case-sensitive, so the name must match exactly.
-fn obligation_zone(name: Option<&str>) -> Option<jiff::tz::TimeZone> {
+pub(crate) fn obligation_zone(name: Option<&str>) -> Option<jiff::tz::TimeZone> {
     let name = name.filter(|n| !n.is_empty())?;
     let stripped = name.trim_matches(crate::pycompat::py_space);
     if stripped.to_uppercase() == "UTC" {
@@ -630,12 +637,16 @@ pub(crate) fn routes(
     fixed_now: Option<DateTime<Utc>>,
 ) -> Router {
     let net_store = store.clone();
-    let net_rates = rates;
+    let net_rates = rates.clone();
     let net_router = cashpilot_net_earnings::live_router(move |days| {
         build_net_snapshot(&net_store, &net_rates, fixed_now, days)
     });
 
-    let income_state = IncomeState { store, fixed_now };
+    let income_state = IncomeState {
+        store,
+        rates,
+        fixed_now,
+    };
 
     Router::new()
         .route("/api/earnings/income.csv", any(get_income_csv))

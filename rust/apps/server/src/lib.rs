@@ -5,10 +5,12 @@
 pub mod auth_routes;
 pub mod base_path;
 pub mod captcha;
+pub mod collector_routes;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod deployed;
 pub mod deployment_forget;
+pub mod eligibility;
 pub mod fleet_admin_routes;
 pub mod fleet_bridge;
 pub mod listener;
@@ -31,7 +33,7 @@ pub async fn configure(
     #[cfg(feature = "demo")]
     let demo = demo::routes().await;
     let version = cashpilot_health::version_routes(cashpilot_contracts::VersionInfo::server(
-        env!("CARGO_PKG_VERSION"),
+        crate::store_bridge::release().current.as_str(),
         vec!["protocol_v1".into()],
     ));
     move |routes: axum::Router| {

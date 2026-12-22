@@ -355,7 +355,7 @@ fn old_names_are_listed_without_failing_the_check() {
     );
     assert!(settings.is_some());
     assert_eq!(report.exit_code(), 0, "{:?}", report.findings);
-    assert_eq!(messages(&report, Level::Legacy).len(), 2);
+    assert_eq!(messages(&report, Level::Legacy).len(), 1);
     assert_eq!(messages(&report, Level::Ignored).len(), 2);
     // The start logs only the ignored names, one line each.
     let logged: Vec<_> = report.startup_lines().map(|f| f.key.as_str()).collect();

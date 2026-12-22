@@ -17,13 +17,14 @@ use axum::{
     Extension, Json, Router,
     body::to_bytes,
     extract::{Request, State},
-    http::{Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::any,
 };
 use images::{Settings, Target};
 use serde_json::{Value, json};
 
+pub use environment::{EnvLabels, live_info as env_info_live};
 pub use worker::upgrade_mode;
 
 /// Trusted request extensions for the fixture host.
@@ -131,20 +132,64 @@ pub fn routes() -> Router {
         .with_state(Shared::default())
 }
 
-fn authorize(caller: Option<Extension<Caller>>, owner: bool) -> Result<(), Failure> {
-    let Some(Extension(caller)) = caller else {
-        return Err(Failure(
-            StatusCode::UNAUTHORIZED,
-            json!("Not authenticated"),
-        ));
-    };
-    let message = match caller.role.as_str() {
-        "reader" => "Read-only token",
-        "fleet" => "The fleet key only enrolls workers",
-        role if owner && role != "owner" => "Owner access required",
+type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type EnvLabelResolver = Arc<dyn Fn(&HeaderMap) -> EnvLabels + Send + Sync>;
+
+#[derive(Clone)]
+struct EnvInfoState {
+    lookup: EnvLookup,
+    labels: EnvLabelResolver,
+}
+
+/// Real `GET /api/env-info` route matching 3.x `app/main.py:14991-15067`.
+pub fn env_info_routes<F, L>(lookup: F, labels: L) -> Router
+where
+    F: Fn(&str) -> Option<String> + Send + Sync + 'static,
+    L: Fn(&HeaderMap) -> EnvLabels + Send + Sync + 'static,
+{
+    Router::new()
+        .route(ENV, any(handle_env_info))
+        .with_state(EnvInfoState {
+            lookup: Arc::new(lookup),
+            labels: Arc::new(labels),
+        })
+}
+
+async fn handle_env_info(
+    State(state): State<EnvInfoState>,
+    caller: Option<Extension<Caller>>,
+    request: Request,
+) -> Result<Response, Failure> {
+    if request.method() != Method::GET {
+        return Ok((
+            StatusCode::METHOD_NOT_ALLOWED,
+            [(header::ALLOW, "GET")],
+            Json(json!({"detail": "Method Not Allowed"})),
+        )
+            .into_response());
+    }
+    authorize(request.headers(), caller, true)?;
+    let labels = (state.labels)(request.headers());
+    let payload = environment::live_info(|k| (state.lookup)(k), &labels);
+    Ok(Json(payload).into_response())
+}
+
+fn authorize(
+    headers: &HeaderMap,
+    caller: Option<Extension<Caller>>,
+    owner: bool,
+) -> Result<(), Failure> {
+    let (status, key) = match caller.as_ref().map(|Extension(c)| c.role.as_str()) {
+        None => (StatusCode::UNAUTHORIZED, "api.not_authenticated"),
+        Some("reader") => (StatusCode::FORBIDDEN, "api.read_only_token"),
+        Some("fleet") => (StatusCode::FORBIDDEN, "api.fleet_key_only_enrolls_workers"),
+        Some(role) if owner && role != "owner" => {
+            (StatusCode::FORBIDDEN, "api.owner_access_required")
+        }
         _ => return Ok(()),
     };
-    Err(Failure(StatusCode::FORBIDDEN, json!(message)))
+    let messages = cashpilot_server_auth::request_messages(headers);
+    Err(Failure(status, json!(messages.t(key, &Value::Null))))
 }
 
 async fn handle(
@@ -174,7 +219,7 @@ async fn handle(
     } else {
         None
     };
-    authorize(caller, path != STATUS)?;
+    authorize(&parts.headers, caller, path != STATUS)?;
     let Extension(Fixture(f)) = fixture.unwrap_or_else(|| Extension(Fixture::default()));
     match path {
         STATUS => Ok(Json(release::status(&f["release"])).into_response()),

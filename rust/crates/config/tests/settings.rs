@@ -42,7 +42,7 @@ fn each_role_consults_only_its_own_schema_keys() {
             .filter(|key| role.reads(key) && !key.secret && !keys.contains(key.name))
             .map(|key| key.name)
             .collect();
-        // The version is built in and ignored names are only listed by
+        // Ignored names are only listed by
         // `check`. The worker's identity key has its own reader.
         let mut expected: BTreeSet<_> = schema::keys()
             .iter()
@@ -127,8 +127,7 @@ fn empty_values_mean_unset() {
     assert_eq!(s.common.fleet_dir, Path::new("relative"));
     assert_eq!(s.ssl_cert_dir, None);
     assert_eq!(s.timezone, None);
-    // The version is built in; the variable no longer changes it.
-    assert_eq!(s.common.version, "dev");
+    assert_eq!(s.common.version, "v9.9.9");
     assert_eq!(s.hostname_prefix, "cashpilot");
     // A named exception, as in 3.x: an empty ASN URL turns the download off.
     assert_eq!(s.activity_asn_url, None);

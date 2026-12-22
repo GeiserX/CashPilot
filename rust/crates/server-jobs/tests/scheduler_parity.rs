@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use axum::{
     Json, Router,
+    response::IntoResponse,
     routing::{get, post},
 };
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
@@ -13,7 +14,7 @@ use cashpilot_server_jobs::{
     IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, ServerJobs, ServerStoreStamps, jobs,
 };
 use cashpilot_store_server::{NewEarning, OpenOptions, SETUP_TOKEN_LOG_MARKER, ServerStore};
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use rusqlite::Connection;
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -2297,4 +2298,70 @@ async fn exchange_rates_fullwidth_digit_price_stops_the_batch_and_freezes_the_cl
     assert_eq!(snap.crypto_usd.get("ANYONE"), Some(&1.0));
     assert_eq!(snap.crypto_usd.get("UPT"), Some(&1.0));
     assert_eq!(snap.crypto_last_fetch, QUOTE_T0);
+}
+
+#[tokio::test]
+async fn s7c_exchange_rates_job_refreshes_quotes_without_export_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let daily_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = daily_calls.clone();
+    let mock = spawn_mock(Router::new().fallback(move |uri: axum::http::Uri| {
+        if uri.path().contains("..") {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        async { Json(json!({"base":"USD", "rates":{"EUR":0.91}})) }
+    }))
+    .await;
+    let jobs = ServerJobs::new(
+        store,
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &mock)
+            .with_base("exchange_rates_fiat", &mock),
+    );
+    let outcome = jobs::exchange_rates::run_exchange_rates(&jobs).await;
+    assert_eq!(daily_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(jobs.rates.snapshot().fiat.get("EUR"), Some(&0.91));
+    assert_eq!(outcome, Outcome::Success);
+}
+
+#[tokio::test]
+async fn s7d_daily_fiat_rejects_malformed_rates_and_maps_404() {
+    let mock = spawn_mock(Router::new().fallback(|uri: axum::http::Uri| async move {
+        let query = uri.query().unwrap_or_default();
+        if query.contains("to=ZZZ") {
+            return (axum::http::StatusCode::NOT_FOUND, Json(json!({}))).into_response();
+        }
+        let rates = if query.contains("to=GBP") {
+            json!({"2026-11-02":{"GBP":0.93}})
+        } else {
+            json!({"2026-11-01":{"EUR":0.93,"JPY":100},"2026-11-02":{"EUR":true,"JPY":"101"}})
+        };
+        Json(json!({"base":"USD","rates":rates})).into_response()
+    }))
+    .await;
+    let rates = cashpilot_server_jobs::LiveRates::with_provider(
+        HttpClient::default(),
+        EndpointOverrides::new().with_base("exchange_rates_fiat", mock),
+    );
+    let start = NaiveDate::from_ymd_opt(2026, 11, 1)
+        .unwrap()
+        .signed_duration_since(NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
+        .num_days();
+    let end = start + 30;
+    for currency in ["EUR", "JPY", "GBP"] {
+        assert_eq!(
+            rates.fetch_daily_fiat_on_demand(currency, start, end).await,
+            Err(cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError::Unavailable),
+            "{currency}"
+        );
+    }
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("ZZZ", start, end).await,
+        Err(cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError::UnknownFiat)
+    );
 }

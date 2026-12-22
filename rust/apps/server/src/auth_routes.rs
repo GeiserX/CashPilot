@@ -5,7 +5,8 @@ use std::{
 };
 
 use axum::{
-    Form, Router,
+    Form, Json, Router,
+    body::{Body, to_bytes},
     extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
@@ -16,12 +17,16 @@ use cashpilot_server_auth::{
     hash_password, is_private_or_loopback, is_same_origin, verify_password,
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
     captcha,
     metadata_routes::{t_detail, tr},
 };
+
+/// Buffered safety cap for login requests. 3.x has no total-body cap, so this
+/// is documented as a deviation while keeping anonymous request memory bounded.
+pub(crate) const LOGIN_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct LoginQuery {
@@ -54,6 +59,351 @@ impl LoginForm {
             _ => None,
         }
     }
+}
+
+#[derive(Clone, Debug)]
+enum RawField {
+    Text(String),
+    File,
+}
+
+#[derive(Default)]
+struct RawLoginFields {
+    username: Option<RawField>,
+    password: Option<RawField>,
+    next: Option<RawField>,
+    turnstile_response: Option<RawField>,
+    hcaptcha_response: Option<RawField>,
+    recaptcha_response: Option<RawField>,
+}
+
+impl RawLoginFields {
+    fn set_text(&mut self, name: &str, value: String) {
+        let slot = match name {
+            "username" => &mut self.username,
+            "password" => &mut self.password,
+            "next" => &mut self.next,
+            "cf-turnstile-response" => &mut self.turnstile_response,
+            "h-captcha-response" => &mut self.hcaptcha_response,
+            "g-recaptcha-response" => &mut self.recaptcha_response,
+            _ => return,
+        };
+        *slot = Some(RawField::Text(value));
+    }
+
+    fn set_file(&mut self, name: &str) {
+        let slot = match name {
+            "username" => &mut self.username,
+            "password" => &mut self.password,
+            "next" => &mut self.next,
+            "cf-turnstile-response" => &mut self.turnstile_response,
+            "h-captcha-response" => &mut self.hcaptcha_response,
+            "g-recaptcha-response" => &mut self.recaptcha_response,
+            _ => return,
+        };
+        *slot = Some(RawField::File);
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn into_login_form(self) -> Result<LoginForm, Response> {
+        let mut errors = Vec::new();
+        let text = |field: Option<RawField>, name: &str, errors: &mut Vec<Value>| match field {
+            Some(RawField::Text(value)) if !value.is_empty() => Some(value),
+            Some(RawField::File) => {
+                errors.push(json!({
+                    "type": "string_type",
+                    "loc": ["body", name],
+                    "msg": "Input should be a valid string",
+                    "input": null,
+                }));
+                None
+            }
+            _ => {
+                errors.push(json!({
+                    "type": "missing",
+                    "loc": ["body", name],
+                    "msg": "Field required",
+                    "input": null,
+                }));
+                None
+            }
+        };
+        let username = text(self.username, "username", &mut errors).unwrap_or_default();
+        let password = text(self.password, "password", &mut errors).unwrap_or_default();
+        if matches!(self.next, Some(RawField::File)) {
+            errors.push(json!({
+                "type": "string_type",
+                "loc": ["body", "next"],
+                "msg": "Input should be a valid string",
+                "input": null,
+            }));
+        }
+        if !errors.is_empty() {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "detail": errors })),
+            )
+                .into_response());
+        }
+        let optional_text = |field: Option<RawField>| match field {
+            Some(RawField::Text(value)) => Some(value),
+            _ => None,
+        };
+        Ok(LoginForm {
+            username,
+            password,
+            next: optional_text(self.next).unwrap_or_default(),
+            turnstile_response: optional_text(self.turnstile_response),
+            hcaptcha_response: optional_text(self.hcaptcha_response),
+            recaptcha_response: optional_text(self.recaptcha_response),
+        })
+    }
+}
+
+fn bad_multipart_body() -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({ "detail": "There was an error parsing the body" })),
+    )
+        .into_response()
+}
+
+fn bad_multipart_detail(detail: &'static str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "detail": detail }))).into_response()
+}
+
+fn login_media_type(headers: &HeaderMap) -> String {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(header_parts)
+        .and_then(|parts| parts.first().map(|part| part.trim().to_ascii_lowercase()))
+        .unwrap_or_default()
+}
+
+/// Split a MIME header's semicolon-delimited parameters, retaining semicolons in quotes.
+fn header_parts(value: &str) -> Vec<&str> {
+    let bytes = value.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, &byte) in bytes.iter().enumerate() {
+        if escaped {
+            escaped = false;
+        } else if quoted && byte == b'\\' {
+            escaped = true;
+        } else if byte == b'"' {
+            quoted = !quoted;
+        } else if byte == b';' && !quoted {
+            parts.push(&value[start..i]);
+            start = i + 1;
+        }
+    }
+    parts.push(&value[start..]);
+    parts
+}
+
+fn extract_header_param(header_val: &str, target: &str) -> Option<String> {
+    for part in header_parts(header_val).into_iter().skip(1) {
+        let Some((key, value)) = part.trim().split_once('=') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case(target) {
+            continue;
+        }
+        let value = value.trim();
+        let value = if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+            let inner = &value[1..value.len() - 1];
+            let mut out = String::with_capacity(inner.len());
+            let mut escaped = false;
+            for ch in inner.chars() {
+                if escaped {
+                    out.push(ch);
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else {
+                    out.push(ch);
+                }
+            }
+            if escaped {
+                out.push('\\');
+            }
+            out
+        } else {
+            value.to_owned()
+        };
+        return Some(value);
+    }
+    None
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn find_header_end(buf: &[u8]) -> Option<usize> {
+    find_subslice(buf, b"\r\n\r\n")
+}
+
+fn latin1(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(value) => value.to_owned(),
+        Err(_) => bytes.iter().map(|&byte| char::from(byte)).collect(),
+    }
+}
+
+#[allow(clippy::result_large_err)]
+fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, Response> {
+    // Starlette accepts an empty/truncated stream as a parsed form and lets FastAPI
+    // report the required-field 422. A non-empty preamble or malformed first boundary is 400.
+    if body.is_empty() {
+        return Ok(RawLoginFields::default());
+    }
+    let delimiter = format!("--{boundary}");
+    let delimiter = delimiter.as_bytes();
+    if !body.starts_with(delimiter) {
+        return Err(bad_multipart_body());
+    }
+    let mut rest = &body[delimiter.len()..];
+    let mut fields = RawLoginFields::default();
+    let mut field_count = 0usize;
+    let mut file_count = 0usize;
+
+    loop {
+        if rest.starts_with(b"--") {
+            // Closing delimiter, with optional CRLF and arbitrary epilogue.
+            return Ok(fields);
+        }
+        let Some(stripped) = rest.strip_prefix(b"\r\n") else {
+            return Err(bad_multipart_body());
+        };
+        rest = stripped;
+
+        let Some(hdr_end) = find_header_end(rest) else {
+            // python-multipart emits fields already completed before EOF.
+            return Ok(fields);
+        };
+        let hdr_bytes = &rest[..hdr_end];
+        rest = &rest[hdr_end + 4..];
+        let hdr_text = std::str::from_utf8(hdr_bytes).map_err(|_| bad_multipart_body())?;
+        let mut disposition: Option<&str> = None;
+        for line in hdr_text.split("\r\n") {
+            let Some((key, value)) = line.split_once(':') else {
+                return Err(bad_multipart_body());
+            };
+            if key.trim().eq_ignore_ascii_case("content-disposition") {
+                disposition = Some(value);
+            }
+        }
+        if hdr_bytes
+            .split(|&byte| byte == b'\r' || byte == b'\n')
+            .any(|line| line.len() > 4224)
+            || hdr_text.split("\r\n").count() > 8
+        {
+            return Err(bad_multipart_body());
+        }
+        let Some(disposition) = disposition else {
+            return Err(bad_multipart_detail(
+                "The Content-Disposition header field \"name\" must be provided.",
+            ));
+        };
+        let Some(name) = extract_header_param(disposition, "name") else {
+            return Err(bad_multipart_detail(
+                "The Content-Disposition header field \"name\" must be provided.",
+            ));
+        };
+        let is_file = extract_header_param(disposition, "filename").is_some();
+        if is_file {
+            file_count += 1;
+            if file_count > 1000 {
+                return Err(bad_multipart_detail(
+                    "Too many files. Maximum number of files is 1000.",
+                ));
+            }
+        } else {
+            field_count += 1;
+            if field_count > 1000 {
+                return Err(bad_multipart_detail(
+                    "Too many fields. Maximum number of fields is 1000.",
+                ));
+            }
+        }
+
+        let marker = [&b"\r\n"[..], delimiter].concat();
+        let mut search_from = 0;
+        let pos = loop {
+            let Some(relative) = find_subslice(&rest[search_from..], &marker) else {
+                // python-multipart discards an unclosed trailing part at EOF.
+                if !is_file && rest.len() > 1024 * 1024 {
+                    return Err(bad_multipart_detail(
+                        "Part exceeded maximum size of 1024KB.",
+                    ));
+                }
+                return Ok(fields);
+            };
+            let candidate = search_from + relative;
+            let after = candidate + marker.len();
+            if rest[after..].starts_with(b"--") || rest[after..].starts_with(b"\r\n") {
+                break candidate;
+            }
+            search_from = candidate + marker.len();
+        };
+        let value = &rest[..pos];
+        if !is_file && value.len() > 1024 * 1024 {
+            return Err(bad_multipart_detail(
+                "Part exceeded maximum size of 1024KB.",
+            ));
+        }
+        if is_file {
+            fields.set_file(&name);
+        } else {
+            fields.set_text(&name, latin1(value));
+        }
+        rest = &rest[pos + marker.len()..];
+        if rest.starts_with(b"--") {
+            return Ok(fields);
+        }
+        if !rest.starts_with(b"\r\n") {
+            return Err(bad_multipart_body());
+        }
+    }
+}
+
+/// Parse `POST /login` matching FastAPI `Form(...)` (`app/routers/auth.py:126-132`).
+#[allow(clippy::result_large_err)]
+fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Response> {
+    let ct_raw = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let media_type = login_media_type(headers);
+
+    let mut fields = RawLoginFields::default();
+    if media_type == "application/x-www-form-urlencoded" {
+        for (k, v) in url::form_urlencoded::parse(body) {
+            fields.set_text(&k, v.into_owned());
+        }
+    } else if media_type == "multipart/form-data" {
+        let boundary = match extract_header_param(ct_raw, "boundary") {
+            Some(boundary) if !boundary.is_empty() => boundary,
+            Some(_) if body.is_empty() => return fields.into_login_form(),
+            Some(_) => return Err(bad_multipart_body()),
+            None => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "detail": "Missing boundary in multipart." })),
+                )
+                    .into_response());
+            }
+        };
+        fields = parse_multipart_login(body, &boundary)?;
+    }
+    fields.into_login_form()
 }
 
 #[derive(Deserialize)]
@@ -140,44 +490,34 @@ fn escape_html(input: &str) -> String {
 }
 
 fn render_login_page(
+    headers: &HeaderMap,
     prefix: &str,
     status: StatusCode,
     error: &str,
     username: &str,
     next_path: Option<&str>,
 ) -> Response {
-    let action = format!("{prefix}/login");
-    let safe_action = escape_html(&action);
-    let safe_user = escape_html(username);
-    let safe_next_val = escape_html(next_path.unwrap_or(""));
-    let error_block = if error.is_empty() {
-        String::new()
-    } else {
-        format!(
-            r#"<div class="auth-error" role="alert">{}</div>"#,
-            escape_html(error)
-        )
-    };
-    // The sign-in CAPTCHA widget and its script (3.x templates/auth.html:94-123).
-    // Off, this renders nothing at all.
-    let (widget, widget_script) = match captcha::installed() {
-        Some(cfg) => (
-            format!(
-                r#"<div id="cp-captcha" class="{}" data-sitekey="{}" data-theme="dark"></div>"#,
-                escape_html(cfg.provider.widget_class),
-                escape_html(&cfg.site_key)
-            ),
-            format!(
-                r#"<script src="{}" async defer></script>"#,
-                escape_html(cfg.provider.script_url)
-            ),
-        ),
-        None => (String::new(), String::new()),
-    };
-    let html = format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in — CashPilot</title></head><body><main><h1>Sign in</h1>{error_block}<form method="post" action="{safe_action}"><input type="hidden" name="next" value="{safe_next_val}"><label>Username <input name="username" value="{safe_user}" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label>{widget}<button type="submit">Sign in</button></form></main>{widget_script}</body></html>"#
-    );
-    (status, Html(html)).into_response()
+    let fixture = json!({"base_path": prefix, "version": crate::store_bridge::release().display});
+    let layout = cashpilot_pages_api::layout::Layout::new(headers, &fixture, "");
+    let config = captcha::installed();
+    // Only pass the public widget settings to the template.
+    let widget = config.as_ref().map(|cfg| {
+        json!({
+            "site_key": cfg.site_key,
+            "provider": {
+                "widget_class": cfg.provider.widget_class,
+                "script_url": cfg.provider.script_url,
+            },
+        })
+    });
+    let mut response = layout.login(error, username, next_path, widget.unwrap_or(Value::Null));
+    if response.status().is_success() {
+        *response.status_mut() = status;
+        if let Some(cfg) = config {
+            response.extensions_mut().insert(cfg.provider);
+        }
+    }
+    response
 }
 
 fn render_register_page(
@@ -264,6 +604,7 @@ pub(crate) fn routes(auth: Arc<AuthState>) -> Router {
 async fn get_login(
     State(auth): State<Arc<AuthState>>,
     Query(query): Query<LoginQuery>,
+    headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
@@ -276,7 +617,7 @@ async fn get_login(
         let dest = back.as_deref().unwrap_or("/");
         return redirect(&format!("{prefix}{dest}"));
     }
-    render_login_page(&prefix, StatusCode::OK, "", "", back.as_deref())
+    render_login_page(&headers, &prefix, StatusCode::OK, "", "", back.as_deref())
 }
 
 async fn post_login(
@@ -284,7 +625,7 @@ async fn post_login(
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     base: Option<Extension<RequestBasePath>>,
-    Form(form): Form<LoginForm>,
+    body: Body,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     let peer = connect_info.map(|ci| ci.0.0);
@@ -296,6 +637,23 @@ async fn post_login(
             &json!({}),
         );
     }
+    if !matches!(
+        login_media_type(&headers).as_str(),
+        "application/x-www-form-urlencoded" | "multipart/form-data"
+    ) {
+        return match parse_login_form(&headers, &[]) {
+            Ok(_) => unreachable!("empty unsupported form must reject"),
+            Err(response) => response,
+        };
+    }
+    let body = match to_bytes(body, LOGIN_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return bad_multipart_body(),
+    };
+    let form = match parse_login_form(&headers, &body) {
+        Ok(form) => form,
+        Err(resp) => return resp,
+    };
     let resolved_ip =
         client_ip(&headers, peer, auth.trusted_proxy).unwrap_or_else(|| "unknown".to_owned());
     let next_safe = safe_next(Some(&form.next));
@@ -312,6 +670,7 @@ async fn post_login(
             &json!({ "minutes": minutes }),
         );
         let mut resp = render_login_page(
+            &headers,
             &prefix,
             StatusCode::TOO_MANY_REQUESTS,
             &msg,
@@ -337,6 +696,7 @@ async fn post_login(
             crate::metrics_bridge::record_login(false);
             crate::metrics_bridge::record_captcha_failure(outcome.reason());
             return render_login_page(
+                &headers,
                 &prefix,
                 StatusCode::BAD_REQUEST,
                 &tr(&headers, key, &json!({})),
@@ -384,6 +744,7 @@ async fn post_login(
     let Some(token) = verified else {
         crate::metrics_bridge::record_login(false);
         return render_login_page(
+            &headers,
             &prefix,
             StatusCode::UNAUTHORIZED,
             &tr(&headers, "auth.error.login", &json!({})),

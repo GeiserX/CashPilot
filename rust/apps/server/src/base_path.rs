@@ -160,8 +160,35 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
     let policy = if let Some(cashpilot_pages_api::layout::ScriptNonce(nonce)) =
         response.extensions_mut().remove()
     {
+        // 3.x app/captcha.py grants extra origins only to the response
+        // rendering that provider's widget, never to the rest of the UI.
+        let provider = response
+            .extensions_mut()
+            .remove::<crate::captcha::Provider>();
+        let (scripts, styles, connects, frames) = match provider.map(|p| p.name) {
+            Some("turnstile") => {
+                let origin = " https://challenges.cloudflare.com";
+                (origin, "", "", origin)
+            }
+            Some("hcaptcha") => {
+                let origins = " https://hcaptcha.com https://*.hcaptcha.com";
+                (origins, origins, origins, origins)
+            }
+            Some("recaptcha") => (
+                " https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
+                "",
+                " https://www.google.com/recaptcha/",
+                " https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
+            ),
+            _ => ("", "", "", ""),
+        };
+        let frame_src = if frames.is_empty() {
+            String::new()
+        } else {
+            format!("frame-src 'self'{frames}; ")
+        };
         format!(
-            "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; {frame_policy}; object-src 'none'; form-action 'self'"
+            "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'{scripts}; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'{styles}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'{connects}; {frame_src}{frame_policy}; object-src 'none'; form-action 'self'"
         )
     } else {
         frame_policy

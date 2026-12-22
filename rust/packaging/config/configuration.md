@@ -23,7 +23,6 @@ Every setting is an environment variable, declared once in the configuration sch
 - Lists: comma-separated. Only the legacy `CASHPILOT_ALLOWED_VOLUME_ROOTS` uses colons.
 - URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` accepts `unix`, `tcp` and `http` addresses (`https`/TLS, `ssh` and `npipe` are not supported in 4.0 yet).
 - An empty value means unset, so the default applies. Three exceptions keep their 3.x meaning: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked, an empty `CASHPILOT_ACTIVITY_ASN_URL` turns the network-name download off, and an empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain's lookups off.
-- The version is built into each binary. `CASHPILOT_VERSION` is no longer read.
 - A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret that guards access or signs is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. An optional outbound secret that is not valid UTF-8, such as `CASHPILOT_TELEGRAM_BOT_TOKEN`, logs a warning and turns its feature off. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
 
 ## Server
@@ -45,6 +44,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_HOSTNAME_PREFIX` | `cashpilot` | text | warns and uses unset | Prefix of earner container names, as `<prefix>-<service>`. |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | a whole number | refuses to start | Minutes between earnings collections. |
 | `CASHPILOT_COLLECT_TIMEOUT` | 80% of the interval, at most 600 seconds | a number | refuses to start | Time limit in seconds for one collection run, capped at 90% of the interval. |
+| `CASHPILOT_VERSION` | `dev` | text | warns and uses dev | Release tag supplied by the server image. Read once when the server starts. |
 | `CASHPILOT_METRICS_ENABLED` | `false` | true or false | warns and uses off | Serve Prometheus metrics at `/metrics`. |
 | `CASHPILOT_METRICS_TOKEN` | unset | a secret | a value that is not UTF-8 or an unreadable or empty `_FILE` refuses to start | An optional bearer token that `/metrics` then requires. Also read from the file named by `CASHPILOT_METRICS_TOKEN_FILE`. |
 | `CASHPILOT_CAPTCHA_PROVIDER` | unset | `turnstile`, `hcaptcha`, `recaptcha` | refuses to start | A CAPTCHA on the sign-in page: `turnstile`, `hcaptcha` or `recaptcha`. Unset means none. It needs both keys below, or the start refuses. |
@@ -151,7 +151,6 @@ Every setting is an environment variable, declared once in the configuration sch
 
 | Variable | What 4.x does |
 | --- | --- |
-| `CASHPILOT_VERSION` | no longer a setting: the version is built into each binary |
 | `CASHPILOT_PORT` | ignored: set CASHPILOT_WORKER_URL instead; while that is unset this port still goes into the advertised address |
 | `CASHPILOT_ALLOWED_VOLUME_ROOTS` | legacy: still works; the current name is `CASHPILOT_PROXY_BIND_MOUNTS` |
 | `CASHPILOT_PROXY_POLICY` | ignored: the socket proxy image carries its own policy |

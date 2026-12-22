@@ -488,3 +488,159 @@ async fn invalid_writes_collect_field_errors_without_mutation() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn env_info_routes_matches_3x_whitespace_secrets_and_defaults() {
+    use cashpilot_updates_api::{EnvLabels, env_info_routes};
+
+    let sentinel = "super-secret-env-sentinel-98765";
+    let env_map = std::collections::BTreeMap::from([
+        ("CASHPILOT_API_KEY", "   "),
+        ("CASHPILOT_ADMIN_API_KEY", sentinel),
+        ("CASHPILOT_READONLY_API_KEY", ""),
+        ("CASHPILOT_SECRET_KEY", sentinel),
+        ("TZ", "Europe/Madrid"),
+    ]);
+    let app = env_info_routes(
+        move |k| env_map.get(k).map(|v| (*v).to_owned()),
+        |_| EnvLabels::default(),
+    );
+
+    // Owner GET returns exact 8 rows; whitespace CASHPILOT_API_KEY reads as unset;
+    // secret plaintext never leaks.
+    let mut req = Request::builder()
+        .method("GET")
+        .uri(ENV)
+        .body(Body::empty())
+        .unwrap();
+    req.extensions_mut().insert(Caller {
+        uid: 1,
+        role: "owner".to_owned(),
+    });
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let raw_bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    let raw_text = String::from_utf8_lossy(&raw_bytes);
+    assert!(
+        !raw_text.contains(sentinel),
+        "secret plaintext leaked in /api/env-info"
+    );
+    let rows: Value = serde_json::from_slice(&raw_bytes).unwrap();
+    let arr = rows.as_array().unwrap();
+    assert_eq!(arr.len(), 8);
+    assert_eq!(arr[0]["key"], "CASHPILOT_API_KEY");
+    assert_eq!(arr[0]["set_via_env"], false);
+    assert_eq!(arr[0]["is_set"], false);
+    assert_eq!(arr[0]["read_only"], false);
+    assert!(arr[0].get("value").is_none());
+
+    assert_eq!(arr[1]["key"], "CASHPILOT_ADMIN_API_KEY");
+    assert_eq!(arr[1]["set_via_env"], true);
+    assert_eq!(arr[1]["is_set"], true);
+    assert_eq!(arr[1]["read_only"], true);
+    assert!(arr[1].get("value").is_none());
+
+    assert_eq!(arr[2]["key"], "CASHPILOT_READONLY_API_KEY");
+    assert_eq!(arr[2]["set_via_env"], false);
+    assert_eq!(arr[2]["is_set"], false);
+    assert_eq!(arr[2]["read_only"], true);
+
+    assert_eq!(arr[3]["key"], "CASHPILOT_SECRET_KEY");
+    assert_eq!(arr[3]["set_via_env"], true);
+    assert_eq!(arr[3]["is_set"], true);
+    assert_eq!(arr[3]["read_only"], true);
+
+    assert_eq!(arr[4]["key"], "CASHPILOT_HOSTNAME_PREFIX");
+    assert_eq!(arr[4]["value"], "cashpilot");
+    assert_eq!(arr[4]["set_via_env"], false);
+    assert_eq!(arr[4]["read_only"], false);
+
+    assert_eq!(arr[5]["key"], "CASHPILOT_COLLECT_INTERVAL");
+    assert_eq!(arr[5]["value"], "60");
+    assert_eq!(arr[5]["set_via_env"], false);
+
+    assert_eq!(arr[6]["key"], "CASHPILOT_DATA_DIR");
+    assert_eq!(arr[6]["value"], "/data");
+    assert_eq!(arr[6]["read_only"], true);
+
+    assert_eq!(arr[7]["key"], "TZ");
+    assert_eq!(arr[7]["value"], "Europe/Madrid");
+    assert_eq!(arr[7]["set_via_env"], true);
+
+    // Non-GET returns 405 with Allow: GET.
+    let mut post_req = Request::builder()
+        .method("POST")
+        .uri(ENV)
+        .body(Body::empty())
+        .unwrap();
+    post_req.extensions_mut().insert(Caller {
+        uid: 1,
+        role: "owner".to_owned(),
+    });
+    let post_resp = app.oneshot(post_req).await.unwrap();
+    assert_eq!(post_resp.status(), 405);
+    assert_eq!(
+        post_resp
+            .headers()
+            .get("allow")
+            .and_then(|v| v.to_str().ok()),
+        Some("GET")
+    );
+}
+
+#[tokio::test]
+async fn localized_owner_guard_without_server_middleware() {
+    let app = cashpilot_updates_api::env_info_routes(|_| None, |_| Default::default());
+    for (role, detail) in [
+        (None, "No autenticado"),
+        (Some("reader"), "Token de solo lectura"),
+        (
+            Some("fleet"),
+            "La clave de flota solo sirve para dar de alta workers",
+        ),
+        (Some("viewer"), "Se requiere acceso de propietario"),
+    ] {
+        let mut req = Request::get("/api/env-info")
+            .header("accept-language", "en")
+            .header("cookie", "cp-lang=es");
+        if let Some(role) = role {
+            req = req.extension(Caller {
+                uid: 1,
+                role: role.into(),
+            });
+        }
+        let response = app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), if role.is_some() { 403 } else { 401 });
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"detail":detail})
+        );
+    }
+}
+
+#[test]
+fn cr1_env_info_treats_ascii_separators_1c_to_1f_as_blank_for_api_key() {
+    let items = cashpilot_updates_api::env_info_live(
+        |key| {
+            if key == "CASHPILOT_API_KEY" {
+                Some("\u{001c}\u{001d}\u{001e}\u{001f}".to_owned())
+            } else {
+                None
+            }
+        },
+        &cashpilot_updates_api::EnvLabels::default(),
+    );
+    let api_key = items
+        .as_array()
+        .expect("env_info_live returns array")
+        .iter()
+        .find(|item| item["key"] == "CASHPILOT_API_KEY")
+        .expect("CASHPILOT_API_KEY row");
+    assert_eq!(api_key["is_set"], json!(false));
+    assert_eq!(api_key["set_via_env"], json!(false));
+}

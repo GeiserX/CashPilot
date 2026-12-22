@@ -76,7 +76,7 @@ fn before_string(text: &str) -> &str {
 
 // FastAPI reports the JSON decoder's reason and zero-based character position.
 // serde_json exposes line and byte column, with the syntax reason only in Display.
-fn json_error(bytes: &[u8], err: serde_json::Error) -> Failure {
+fn json_diagnostic(bytes: &[u8], err: serde_json::Error) -> (&'static str, usize) {
     let byte = if err.is_eof() {
         bytes.len()
     } else {
@@ -127,13 +127,45 @@ fn json_error(bytes: &[u8], err: serde_json::Error) -> Failure {
             position = before.strip_suffix('\\').unwrap_or(&before);
             "Invalid \\escape"
         }
+        "invalid number" | "EOF while parsing a value" if before.ends_with('-') => {
+            position = before.trim_end_matches('-');
+            "Expecting value"
+        }
+        "expected ident" | "EOF while parsing a value" => {
+            // serde reports the first mismatched byte of a literal. Python
+            // points at its start, even when the literal ends at EOF.
+            position = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+            "Expecting value"
+        }
         _ => "Expecting value",
     };
-    let offset = position.chars().count();
+    (message, position.chars().count())
+}
+
+fn json_error(bytes: &[u8], err: serde_json::Error) -> Failure {
+    let (message, offset) = json_diagnostic(bytes, err);
     invalid(vec![json!({
         "type":"json_invalid", "loc":["body",offset], "msg":"JSON decode error",
         "input":{}, "ctx":{"error":message}
     })])
+}
+
+/// Format a request.json() failure like Python's JSONDecodeError. Offsets
+/// and columns count Unicode characters, not UTF-8 bytes.
+pub fn json_decode_error(bytes: &[u8], err: serde_json::Error) -> String {
+    let (message, offset) = json_diagnostic(bytes, err);
+    let text = String::from_utf8_lossy(bytes);
+    let mut line = 1;
+    let mut column = 1;
+    for c in text.chars().take(offset) {
+        if c == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    format!("{message}: line {line} column {column} (char {offset})")
 }
 
 async fn body(request: Request) -> Result<Value, Failure> {
