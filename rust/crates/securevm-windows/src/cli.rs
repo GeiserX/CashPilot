@@ -16,6 +16,9 @@ pub const VM_EXIT_OK: i32 = 0;
 pub const VM_EXIT_FAILED: i32 = 1;
 pub const VM_EXIT_USAGE: i32 = 2;
 pub const VM_EXIT_PROOF_FAILED: i32 = 3;
+/// `--vm-remove` ended without an error, but it did not confirm that
+/// everything this install made is gone. Its report says what is left.
+pub const VM_EXIT_PARTIAL: i32 = 4;
 
 /// hyperv.go `ErrUnsupported`.
 pub const ERR_UNSUPPORTED: &str = "the Secure VM (Windows 11 Pro) needs Windows 11 with Hyper-V";

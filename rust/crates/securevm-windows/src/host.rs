@@ -684,16 +684,15 @@ impl WinHost {
         arg: Value,
         guest: Option<GuestScript>,
     ) -> Result<T, String> {
-        use std::{os::windows::process::CommandExt, path::Path, process::Command};
-        let root = Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0");
+        use std::{path::Path, process::Command};
         let secret = has_secret(&arg);
+        let root = crate::elevate::powershell_dir()?;
         let input = arg.to_string();
         if input.len() > 64 << 10 {
             return Err("PowerShell input over 64 KiB".into());
         }
         let mut cmd = Command::new(root.join("powershell.exe"));
-        cmd.creation_flags(0x08000000)
-            .args(["-NoProfile", "-NonInteractive"])
+        cmd.args(["-NoProfile", "-NonInteractive"])
             .env(
                 "PSModulePath",
                 format!(

@@ -1,11 +1,12 @@
 //! Elevated setup (`--vm-setup`) and removal (`--vm-remove`) engines
 //! (`internal/winvm/build.go` and `internal/winvm/remove.go`).
 
+use crate::artifacts::{LEFT_ON_DISK, drop_new_scripts, is_own_folder};
 use crate::artifacts::{check_journaled_file, protect_prefs, protect_private};
 use crate::artifacts::{
     cleanup_artifacts, finish_artifact_removal, lock_mutation, unknown_data, write_journaled_atomic,
 };
-use crate::artifacts::{drop_new_scripts, read_artifact_records, remove_journaled, write_prefs};
+use crate::artifacts::{read_artifact_records, remove_journaled, write_prefs};
 use crate::guard::GuardEngine;
 use crate::host::{Builder, KnownIds, adopt, block_firewall_id, matches_recorded_nat, owned_by};
 use crate::host::{GuestScript, dash};
@@ -1088,11 +1089,27 @@ pub fn remove_vm<H: Builder>(
     };
     let plan_path = d.dir.join(PLAN_FILE);
 
+    // The plan is gone after a complete removal, and only it names the owner.
+    let owner = read_capped(&plan_path, MAX_PLAN_BYTES)
+        .ok()
+        .and_then(|raw| load_plan(&raw).ok())
+        .map(|p| p.owner)
+        .unwrap_or_default();
     let (res, ret) = remove_vm_locked(ctx, d, n, &plan_path, &mut res);
-    for left in unknown_data(&d.dir) {
-        push(&mut res.left, left);
+    let mut unknown = unknown_data(&d.dir);
+    // The bootstrap that runs this role goes when the role ends. A second one
+    // is a leftover.
+    if unknown.iter().filter(|l| BOOTSTRAP_RE.is_match(l)).count() == 1 {
+        unknown.retain(|l| !BOOTSTRAP_RE.is_match(l));
     }
-    call_finish(d, &plan_path, res, ret.as_ref().err().map(String::as_str));
+    for left in unknown {
+        let path = left.strip_suffix(LEFT_ON_DISK);
+        match path.filter(|p| is_own_folder(&d.dir, Path::new(p), &owner)) {
+            Some(p) => push(&mut res.kept, format!("{p}{OWN_FOLDER_KEPT}")),
+            None => push(&mut res.left, left),
+        }
+    }
+    call_finish(d, res, ret.as_ref().err().map(String::as_str));
     (res.clone(), ret)
 }
 
@@ -1119,6 +1136,12 @@ fn remove_vm_locked<'a, H: Builder>(
                 let inv = d.hv.inventory(ctx, n, &KnownIds::default(), "")?;
                 for item in list_inventory(&inv, n) {
                     push(&mut res.left, item);
+                }
+                if res.left.is_none() {
+                    push(
+                        &mut res.left,
+                        "(no desired.json, so this install cannot confirm that everything it made is gone)",
+                    );
                 }
                 for item in d.hv.clear_proof(ctx, n, "")?.left {
                     push(&mut res.left, item);
@@ -1471,14 +1494,33 @@ fn remove_vm_locked<'a, H: Builder>(
     }
 }
 
-fn call_finish<H: Builder>(
-    d: &RemoveDeps<H>,
-    plan_path: &Path,
-    res: &RemoveResult,
-    err: Option<&str>,
-) {
+/// How the stub in [`crate::elevate`] names the bootstrap in the guard folder,
+/// as [`unknown_data`] lists it.
+static BOOTSTRAP_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"[\\/]guard[\\/]\.[0-9a-f]{32}\.remove\.ps1 \(left on disk\)$").unwrap()
+});
+
+/// After a folder that a removal leaves, or the record in it. Its own program and
+/// script still run there, and it holds nothing else that is not listed.
+const OWN_FOLDER_KEPT: &str = " (a folder of this install or its record, which stays)";
+
+/// Whether a removal without an error confirmed that everything this install
+/// made is gone: it deleted its own plan, left nothing, and kept only what the
+/// user removes by hand and its own folders.
+pub(crate) fn removed_everything(res: &RemoveResult) -> bool {
+    let list = |l: &Option<Vec<String>>| l.clone().unwrap_or_default();
+    list(&res.removed).iter().any(|r| r == PLAN_FILE)
+        && list(&res.left).is_empty()
+        && list(&res.kept).iter().all(|k| {
+            k == GUARDIAN_CERTIFICATES_KEPT
+                || k.ends_with(OWN_FOLDER_KEPT)
+                || k.starts_with("the Hyper-V Administrators grant for ")
+        })
+}
+
+fn call_finish<H: Builder>(d: &RemoveDeps<H>, res: &RemoveResult, err: Option<&str>) {
     if let Some(ref f) = d.finish
-        && std::fs::symlink_metadata(plan_path).is_ok()
+        && (err.is_some() || !removed_everything(res))
     {
         f(res, err);
     }

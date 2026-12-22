@@ -1,7 +1,10 @@
 //! Go `9aeb83bc` parity tests and Blocker 1–8 regression tests for
 //! `securevm-windows` (DESKTOP.md rows R16–R19, plus `WinVmEngine` R01/R03/R09–R11).
 
-use cashpilot_desktop_app::securevm::{Placement, SecureVmEngine};
+use cashpilot_desktop_app::securevm::{Placement, SecureVmBindings, SecureVmEngine};
+use cashpilot_desktop_app::traits::FakeKeychain;
+use cashpilot_desktop_app::traits::keychain::{Keychain, KeychainError};
+use cashpilot_desktop_runtime::keychain::Secret;
 use cashpilot_securevm_core::types::{FENCE_UNKNOWN, NET_UNKNOWN};
 use cashpilot_securevm_core::{Clock, Ctx, CtxError, FakeClock, GoTime, InstanceId};
 use cashpilot_securevm_windows::artifacts::{
@@ -12,10 +15,11 @@ use cashpilot_securevm_windows::build::{
     remove_vm, save_plan_file,
 };
 use cashpilot_securevm_windows::cli::{
-    VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE, run_vm_guard,
+    VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PARTIAL, VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE, run_vm_guard,
 };
 use cashpilot_securevm_windows::diff::{Inputs, Mode, decide, diff, enhanced_session_label};
-use cashpilot_securevm_windows::engine::{HostVerdict, WinVmEngine};
+use cashpilot_securevm_windows::elevate::{RoleError, RoleLauncher, SecureVmStub};
+use cashpilot_securevm_windows::engine::{HostVerdict, Roles, WinVmEngine};
 use cashpilot_securevm_windows::guard::{GuardEngine, read_proof_lock, write_proof_lock};
 use cashpilot_securevm_windows::host::{
     Builder, Guarder, GuestScript, Inventory, KnownIds, OwnedObject, ProofCleanup, Reader,
@@ -27,6 +31,7 @@ use cashpilot_securevm_windows::inspect::{
     run_vm_inspect, run_vm_remove, run_vm_setup, run_vm_setup_for, vm_setup_main,
 };
 use cashpilot_securevm_windows::names::{Names, instance_names, product_names};
+use cashpilot_securevm_windows::passwords::SecureVmPasswords;
 use cashpilot_securevm_windows::proof::{
     PROOF_FILE, StepResult, all_mandatory_green_steps, read_proof_doc, verdict,
 };
@@ -812,14 +817,39 @@ fn b1_timeouts_and_echo_respect_cancellation() {
     assert!(default_echo(&ctx).is_empty());
 }
 
-/// A data folder as the bootstrap leaves it.
-fn provision_directory(dir: &std::path::Path) -> std::io::Result<()> {
-    use cashpilot_securevm_windows::{DIR_MARKER_FILE, DIR_MARKER_PREFIX, artifact_id};
+/// Makes `dir` a folder as the bootstrap leaves it: with the record of its
+/// identity, and on Windows for SYSTEM and Administrators only.
+fn private_folder(dir: &std::path::Path, prefix: &str) -> std::io::Result<()> {
+    use cashpilot_securevm_windows::{DIR_MARKER_FILE, artifact_id};
+    std::fs::create_dir_all(dir)?;
+    #[cfg(windows)]
+    for args in [
+        &["/setowner", "*S-1-5-32-544"][..],
+        &[
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)F",
+            "*S-1-5-32-544:(OI)(CI)F",
+        ],
+    ] {
+        let mut icacls = std::process::Command::new("icacls");
+        let out = icacls.arg(dir).args(args).output()?;
+        assert!(out.status.success(), "icacls {args:?}: {out:?}");
+    }
     let id = artifact_id(dir).map_err(std::io::Error::other)?;
-    std::fs::write(
-        dir.join(DIR_MARKER_FILE),
-        format!("{DIR_MARKER_PREFIX}{id}"),
-    )
+    std::fs::write(dir.join(DIR_MARKER_FILE), format!("{prefix}{id}"))
+}
+
+/// The data folder.
+fn provision_directory(dir: &std::path::Path) -> std::io::Result<()> {
+    private_folder(dir, cashpilot_securevm_windows::DIR_MARKER_PREFIX)
+}
+
+/// The guard folder in it.
+fn guard_folder(dir: &std::path::Path) -> std::path::PathBuf {
+    let guard = dir.join("guard");
+    private_folder(&guard, "cashpilot-guard:").unwrap();
+    guard
 }
 
 /// The guard copy that the bootstrap puts in place before it starts setup.
@@ -838,8 +868,7 @@ fn b2_directory_identity_symlink_journal_and_mutation_lock() {
     assert!(check_created_directory(dir.path()).is_ok());
 
     // Unjournaled file must be rejected by check_journaled_file.
-    let guard_dir = dir.path().join("guard");
-    std::fs::create_dir_all(&guard_dir).unwrap();
+    let guard_dir = guard_folder(dir.path());
     let f = guard_dir.join(".setup-params.0123456789abcdef0123456789abcdef.json");
     std::fs::write(&f, b"{}").unwrap();
     assert!(check_journaled_file(dir.path(), &f).is_err());
@@ -947,7 +976,7 @@ fn b4_remove_preserves_unjournaled_plan_and_writes_remove_log() {
         |_| RemoveDeps::new(&hv, dir.path()),
         &mut out,
     );
-    assert_eq!(rc, VM_EXIT_OK);
+    assert_eq!(rc, VM_EXIT_PARTIAL);
     // Unjournaled desired.json MUST remain on disk, and remove.log is written!
     assert!(dir.path().join(PLAN_FILE).exists());
     assert!(dir.path().join(REMOVE_LOG_FILE).exists());
@@ -977,8 +1006,7 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
 
     let dir = tempfile::tempdir().unwrap();
     provision_directory(dir.path()).unwrap();
-    let guard_dir = dir.path().join("guard");
-    std::fs::create_dir_all(&guard_dir).unwrap();
+    let guard_dir = guard_folder(dir.path());
     let params_path = guard_dir.join(".setup-params.0123456789abcdef0123456789abcdef.json");
     let sp = SetupParams {
         version: SETUP_PARAMS_VERSION,
@@ -1501,8 +1529,7 @@ fn r16_vm_guard_boot_pass_cut_reprove_and_json_proof_lock() {
 fn r17_vm_setup_params_and_exit_codes() {
     let dir = tempfile::tempdir().unwrap();
     provision_directory(dir.path()).unwrap();
-    let guard_dir = dir.path().join("guard");
-    std::fs::create_dir_all(&guard_dir).unwrap();
+    let guard_dir = guard_folder(dir.path());
     let params_path = guard_dir.join(".setup-params.0123456789abcdef0123456789abcdef.json");
 
     let sp = SetupParams {
@@ -1625,7 +1652,7 @@ fn r18_vm_remove_removes_owned_and_leaves_foreign() {
         |_| RemoveDeps::new(&hv, dir.path()),
         &mut out,
     );
-    assert_eq!(rc, VM_EXIT_OK);
+    assert_eq!(rc, VM_EXIT_PARTIAL);
     let text = String::from_utf8_lossy(&out);
     assert!(text.contains("removed: the guard task"), "{text}");
     assert!(text.contains("removed: the VM"), "{text}");
@@ -1945,4 +1972,277 @@ fn b2_b6_adopt_go_product_plan_and_journal() {
     save_plan_file(dir.path(), &p).unwrap();
     check_journaled_file(dir.path(), &plan).unwrap();
     check_created_directory(dir.path()).unwrap();
+}
+
+/// The plan, and the PC in one case of the Undo test.
+fn undo_plan() -> Plan {
+    let mut p = sample_plan();
+    p.added_admin_sids = vec![TEST_USER_SID.into()];
+    p.guardian_id = "c".repeat(64);
+    p
+}
+fn undo_host(case: &str) -> FakeHv {
+    let p = undo_plan();
+    let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+    {
+        let mut s = hv.0.lock().unwrap();
+        let inv = s.inventory.as_mut().unwrap();
+        inv.guardian = true;
+        inv.guardian_id = p.guardian_id;
+        match case {
+            "no plan and no VM" => *inv = Inventory::default(),
+            "a foreign rule" => inv.firewall.push(OwnedObject {
+                id: "foreign-rule".into(),
+                ..OwnedObject::default()
+            }),
+            "a shared guardian" => inv.guardian_vms.push("another-vm".into()),
+            _ => {}
+        }
+    }
+    hv
+}
+
+const REMOVE_IN: &str = "CPD_TEST_REMOVE_IN";
+const REMOVE_CASE: &str = "CPD_TEST_REMOVE_CASE";
+
+/// Not a test of its own: the program that [`RemoveRole`] starts. It ends with
+/// the exit code of the real remove role.
+#[test]
+fn the_remove_role_runs_here() {
+    let Some(dir) = std::env::var_os(REMOVE_IN) else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let hv = undo_host(&std::env::var(REMOVE_CASE).unwrap());
+    let code = run_vm_remove(
+        &Ctx::background(),
+        &product_names().data_dir,
+        |_| RemoveDeps::new(&hv, &dir),
+        &mut std::io::stderr(),
+    );
+    std::process::exit(code);
+}
+
+/// The admin step of Undo with the real role behind it. Like the bootstrap, it
+/// copies the program into the guard folder, records the copy, runs it from
+/// there, and deletes it and its own script afterwards.
+struct RemoveRole {
+    case: &'static str,
+    dir: std::path::PathBuf,
+}
+
+impl RoleLauncher for RemoveRole {
+    fn user_sid(&self) -> Result<String, String> {
+        Ok(TEST_USER_SID.into())
+    }
+    fn run(&self, stub: &SecureVmStub) -> Result<(), RoleError> {
+        assert_eq!(stub.script_name, "remove.ps1");
+        assert_eq!(stub.data_dir, product_names().data_dir);
+        let guard = self.dir.join("guard");
+        let bootstrap = guard.join(format!(".{}.remove.ps1", "0a".repeat(16)));
+        std::fs::copy(&stub.script, &bootstrap).unwrap();
+        let exe = format!(".remove-exe.{}.exe", "2c".repeat(16));
+        let copy = guard.join(&exe);
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        record_artifact(&self.dir, &format!("guard/{exe}")).unwrap();
+        let out = std::process::Command::new(&copy)
+            .args(["--exact", "the_remove_role_runs_here", "--nocapture"])
+            .env(REMOVE_IN, &self.dir)
+            .env(REMOVE_CASE, self.case)
+            .output()
+            .unwrap();
+        // The role leaves the running program to the bootstrap.
+        std::fs::remove_file(copy).unwrap();
+        std::fs::remove_file(bootstrap).unwrap();
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(!text.contains("panicked"), "{}: {text}", self.case);
+        match out.status.code().unwrap() {
+            0 => Ok(()),
+            code => Err(RoleError::Exit(code as u32)),
+        }
+    }
+}
+
+/// A keychain the test can still read while the engine owns it.
+struct SharedKeychain(std::sync::Arc<FakeKeychain>);
+
+impl Keychain for SharedKeychain {
+    fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+        self.0.get(service, account)
+    }
+    fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+        self.0.set(service, account, value)
+    }
+    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+        self.0.delete(service, account)
+    }
+    fn is_always_present(&self) -> bool {
+        self.0.is_always_present()
+    }
+    fn account_lock_path(&self) -> Result<Option<std::path::PathBuf>, String> {
+        self.0.account_lock_path()
+    }
+}
+
+#[test]
+fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
+    use std::sync::Arc;
+    // What the PC has, and a line of the report. No line means all is gone.
+    let cases: [(&str, Option<&str>); 10] = [
+        ("all of it", None),
+        ("no plan", Some("the VM 11111111")),
+        ("no plan and no VM", Some("no desired.json")),
+        ("a replaced file", Some("trace.etl (left on disk)")),
+        ("a foreign rule", Some("foreign-rule")),
+        ("a shared guardian", Some("other VMs use it")),
+        ("an old bootstrap", Some(".remove.ps1 (left on disk)")),
+        ("an unknown folder", Some("photos (left on disk)")),
+        ("a foreign VM folder", Some("dd (left on disk)")),
+        ("an unreadable plan", Some("")),
+    ];
+    for (case, want) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let p = undo_plan();
+        // The folders of a real install, which stay without their files.
+        provision_directory(d).unwrap();
+        guard_folder(d);
+        let vm = d.join(format!("vm-{}", "0c".repeat(16)));
+        private_folder(&vm, &format!("{}:", p.owner)).unwrap();
+        guard_copy(d);
+        if !case.starts_with("no plan") {
+            save_plan_file(d, &p).unwrap();
+        }
+        match case {
+            "an unknown folder" => std::fs::create_dir(d.join("photos")).unwrap(),
+            "a foreign VM folder" => {
+                let vm = d.join(format!("vm-{}", "dd".repeat(16)));
+                private_folder(&vm, "another-owner:").unwrap();
+            }
+            "a replaced file" => {
+                std::fs::write(d.join("trace.etl"), "ours").unwrap();
+                record_artifact(d, "trace.etl").unwrap();
+                std::fs::write(d.join("new"), "other").unwrap();
+                std::fs::rename(d.join("new"), d.join("trace.etl")).unwrap();
+            }
+            "an old bootstrap" => {
+                let old = format!("guard/.{}.remove.ps1", "1b".repeat(16));
+                std::fs::write(d.join(old), "").unwrap();
+            }
+            "an unreadable plan" => std::fs::write(d.join(PLAN_FILE), "{").unwrap(),
+            _ => {}
+        }
+        let kc = Arc::new(FakeKeychain::default());
+        let store = SecureVmPasswords::new(&*kc, &InstanceId::DEFAULT);
+        store.set("x", "y").unwrap();
+        let exe = tmp.path().join("CashPilot.exe");
+        std::fs::write(&exe, "exe").unwrap();
+        let engine = WinVmEngine::new(
+            InstanceId::DEFAULT,
+            Some(d.to_path_buf()),
+            Box::new(|_, _| Ok(Vec::new())),
+            Box::new(HostVerdict::default),
+            Box::new(|_, _| Ok(())),
+        )
+        .with_roles(Roles {
+            exe,
+            temp_dir: tmp.path().to_path_buf(),
+            keychain: Box::new(SharedKeychain(kc.clone())),
+            launcher: Arc::new(RemoveRole {
+                case,
+                dir: d.to_path_buf(),
+            }),
+            poll: Duration::from_millis(1),
+            setup_wait: Duration::from_secs(60),
+            remove_wait: Duration::from_secs(60),
+        });
+        let app = SecureVmBindings::new("windows", "en").with_default_engine(Arc::new(engine));
+        let end = app.secure_vm_undo(&Ctx::background());
+        let kept = store.get().unwrap() == ("x".into(), "y".into());
+        assert_eq!(kept, want.is_some(), "{case}: {end:?}");
+        match want {
+            None => {
+                assert!(end.unwrap().left.is_none(), "{case}");
+                // Only the empty folders and their records are still there.
+                let mut names: Vec<_> = [d, &d.join("guard"), &vm]
+                    .iter()
+                    .flat_map(|dir| std::fs::read_dir(dir).unwrap())
+                    .map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .collect();
+                names.sort();
+                let marker = cashpilot_securevm_windows::DIR_MARKER_FILE;
+                let vm = vm.file_name().unwrap().to_str().unwrap();
+                assert_eq!(names, [marker, marker, marker, "guard", vm], "{case}");
+            }
+            // Nothing was removed, so there is a report only of what is there.
+            Some(line) => {
+                let r = end.unwrap();
+                let all = [r.kept, r.left].map(Option::unwrap_or_default).concat();
+                assert!(all.iter().any(|l| l.contains(line)), "{case}: {all:?}");
+                // The script that ran this role is not a leftover. Of two
+                // scripts nobody can tell which one that is.
+                let own = all.iter().any(|l| l.contains("0a0a0a"));
+                assert_eq!(own, case == "an old bootstrap", "{case}: {all:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn setup_does_not_end_well_when_its_proof_was_not_saved() {
+    let guard_rel = format!("guard/.setup-params.{}.json", "0a".repeat(16));
+    let setup = |dir: &std::path::Path| {
+        let sp = SetupParams {
+            version: SETUP_PARAMS_VERSION,
+            iso: r"C:\ISO\Win11.iso".into(),
+            image_index: 6,
+            product_key: synthetic_key(),
+            admin_password: synthetic_pw("admin"),
+            earner_password: synthetic_pw("earner"),
+            user_sid: TEST_USER_SID.into(),
+            approve_network: true,
+            ..SetupParams::default()
+        };
+        let params = dir.join(&guard_rel);
+        std::fs::write(&params, serde_json::to_vec(&sp).unwrap()).unwrap();
+        record_artifact(dir, &guard_rel).unwrap();
+        let hv = FakeHv::clean(&sample_plan(), "203.0.113.10".parse().unwrap());
+        hv.0.lock().unwrap().inventory = Ok(Inventory {
+            host_build: "26100.2033".into(),
+            installed_ram: 16 << 30,
+            free_ram: 9 << 30,
+            gcs: Some(vec![]),
+            ..Inventory::default()
+        });
+        let mut err = Vec::new();
+        let code = run_vm_setup_for(
+            &Ctx::background(),
+            &params,
+            &product_names(),
+            dir,
+            |n| BuildDeps::new(&hv, dir, n.guard_exe()),
+            &mut err,
+        );
+        (code, String::from_utf8(err).unwrap())
+    };
+    let dir = tempfile::tempdir().unwrap();
+    provision_directory(dir.path()).unwrap();
+    guard_folder(dir.path());
+    guard_copy(dir.path());
+    // An earlier green proof that this install did not record cannot be
+    // replaced, so the new one is not saved.
+    let old = cashpilot_securevm_windows::ProofDoc {
+        version: 1,
+        at: GoTime::parse("2026-12-20T10:00:00Z").unwrap(),
+        green: true,
+        reason: String::new(),
+        steps: Some(all_mandatory_green_steps()),
+    };
+    let path = dir.path().join(PROOF_FILE);
+    std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    let (code, err) = setup(dir.path());
+    assert_eq!(code, VM_EXIT_FAILED, "{err}");
+    assert!(err.contains("setup failed: proof.json"), "{err}");
+    assert_eq!(read_proof_doc(&path).unwrap(), old);
 }

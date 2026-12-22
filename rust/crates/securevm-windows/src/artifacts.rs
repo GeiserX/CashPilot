@@ -628,6 +628,33 @@ pub fn rotate_journaled_log(dir: &Path, rel: &str) -> Result<(), String> {
     std::fs::rename(dir.join(rel), dir.join(old)).map_err(|e| e.to_string())
 }
 
+/// Whether `path`, still on disk in the data folder `dir`, is only a folder this
+/// install keeps its files in, or the record in it: `guard`, or a VM folder of
+/// `owner`. The record names the identity of its folder, so a folder that came
+/// from elsewhere is never one of them. What such a folder holds is not judged.
+pub(crate) fn is_own_folder(dir: &Path, path: &Path, owner: &str) -> bool {
+    let record = path.file_name().is_some_and(|n| n == DIR_MARKER_FILE);
+    let folder = if record { path.parent() } else { Some(path) };
+    let Some(folder) = folder else { return false };
+    let name = folder.strip_prefix(dir).ok().and_then(Path::to_str);
+    let vm = |n: &str| {
+        n.strip_prefix("vm-")
+            .is_some_and(|n| n.len() == 32 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    let prefix = match name {
+        Some("") => DIR_MARKER_PREFIX.to_owned(),
+        Some("guard") => "cashpilot-guard:".to_owned(),
+        Some(n) if vm(n) && !owner.is_empty() => format!("{owner}:"),
+        _ => return false,
+    };
+    artifact_id(folder).is_ok_and(|id| {
+        read_capped(&folder.join(DIR_MARKER_FILE), 200)
+            .is_ok_and(|raw| raw == format!("{prefix}{id}").as_bytes())
+    })
+}
+
+/// How [`unknown_data`] marks a path that is still there.
+pub(crate) const LEFT_ON_DISK: &str = " (left on disk)";
 type Listing = std::io::Result<Vec<std::io::Result<PathBuf>>>;
 
 /// remove.go:317 `unknownData`: lists every file and folder left on disk in
@@ -669,7 +696,7 @@ fn unknown_data_in(dir: &Path, list: &dyn Fn(&Path) -> Listing) -> Vec<String> {
             }
             let folder = p.is_dir() && !p.is_symlink();
             if !folder || walk(&p, running, list, out) {
-                out.push(format!("{} (left on disk)", p.display()));
+                out.push(format!("{}{LEFT_ON_DISK}", p.display()));
             }
         }
         true

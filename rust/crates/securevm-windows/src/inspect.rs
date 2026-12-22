@@ -5,22 +5,25 @@ use crate::artifacts::{check_created_directory, check_journaled_file, check_jour
 use crate::artifacts::{handle_id, open_file, open_log, remove_journaled, setup_access};
 use crate::build::{
     BuildDeps, BuildError, MAX_PARAMS_BYTES, RemoveDeps, build_vm_for, parse_setup_params,
-    remove_vm, setup_names_for,
+    remove_vm, removed_everything, setup_names_for,
 };
 use crate::cli::{
-    ERR_UNSUPPORTED, VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE, interrupt_ctx,
+    ERR_UNSUPPORTED, VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PARTIAL, VM_EXIT_PROOF_FAILED,
+    VM_EXIT_USAGE, interrupt_ctx,
 };
 use crate::diff::diff;
+use crate::engine::{FileMark, file_mark};
 use crate::host::{Builder, Reader, WinHost};
 use crate::names::{Names, names_for_dir, win_clean};
+use crate::proof::{PROOF_FILE, read_proof_doc};
 use crate::types::{
     Change, CurrentNetwork, DropSample, Dynamic, HostNet, LiveState, Plan, Usage, egress_samples,
     full_tunnel, host_denies, load_plan, read_capped, read_open, static_deny, subnet_collision,
     tunnel_prefixes,
 };
-use cashpilot_securevm_core::Ctx;
 use cashpilot_securevm_core::gojson::marshal_indent;
 use cashpilot_securevm_core::types::RemoveResult;
+use cashpilot_securevm_core::{Ctx, GoTime};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -36,6 +39,8 @@ pub const VM_INSPECT_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 /// vm_setup.go:47,52 log file names.
 pub const SETUP_LOG_FILE: &str = "setup.log";
 pub const REMOVE_LOG_FILE: &str = "remove.log";
+/// The last line of a report in `remove.log`. Without it the report is cut.
+pub const REMOVE_REPORT_END: &str = "remove: end of report";
 
 /// vm_setup.go:144 `setupParamsName`.
 static SETUP_PARAMS_NAME: LazyLock<regex::Regex> =
@@ -354,7 +359,15 @@ pub fn run_vm_setup_for<H: Builder>(
         append_log_line(&setup_log_path, msg);
     }));
 
-    match build_vm_for(ctx, &d, &sp, n.clone()) {
+    let built = file_mark(&dir.join(PROOF_FILE))
+        .map_err(|e| BuildError::Failed(format!("the earlier proof cannot be read: {e}")))
+        .and_then(|before| {
+            let res = build_vm_for(ctx, &d, &sp, n.clone())?;
+            let at = res.plan.as_ref().map(|p| p.proved_at);
+            check_saved_proof(dir, before.as_ref(), at).map_err(BuildError::Failed)?;
+            Ok(res)
+        });
+    match built {
         Ok(res) => {
             let line = format!(
                 "setup done: network={} fence={}",
@@ -379,8 +392,49 @@ pub fn run_vm_setup_for<H: Builder>(
     }
 }
 
+/// Exit code 0 promises that `proof.json` holds the green proof of this run:
+/// a file that was not there before, with the time this run proved the VM.
+fn check_saved_proof(
+    dir: &Path,
+    before: Option<&FileMark>,
+    proved_at: Option<GoTime>,
+) -> Result<(), String> {
+    let path = dir.join(PROOF_FILE);
+    let new = file_mark(&path)?;
+    let doc = read_proof_doc(&path)?;
+    if new.as_ref() == before || !doc.green || Some(doc.at) != proved_at {
+        return Err("the proof passed, but it could not be saved; run it again".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn the_mark_of_an_unfinished_repair_is_never_its_result() {
+    use crate::proof::{StepResult, all_mandatory_green_steps, write_proof};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(PROOF_FILE);
+    let at = |s| GoTime::parse(s).unwrap();
+    let (old, new) = (at("2026-12-20T10:00:00Z"), at("2026-12-21T10:00:00Z"));
+    let write = |at, steps: &[StepResult], why| write_proof(dir.path(), at, steps, why).unwrap();
+    let steps = all_mandatory_green_steps();
+    write(old, &steps, None);
+    let before = file_mark(&path).unwrap();
+    let check = || check_saved_proof(dir.path(), before.as_ref(), Some(new));
+    assert!(check().is_err(), "the earlier proof");
+    // It is a new file with this run's time, but it is red.
+    write(new, &[], Some(crate::build::REPAIR_NOT_FINISHED));
+    assert_ne!(file_mark(&path).unwrap(), before);
+    assert!(check().is_err(), "the mark");
+    write(new, &steps, None);
+    check().unwrap();
+    // A green proof of another run is not this one's.
+    write(old, &steps, None);
+    assert!(check().is_err(), "another time");
+}
+
 /// vm_setup.go:239 `runVMRemove`: wires `d.finish` to append `remove.log`
-/// whenever `desired.json` remains (unfinished removal).
+/// unless everything is gone. [`VM_EXIT_OK`] says that everything is gone, and
+/// [`VM_EXIT_PARTIAL`] that the removal ended without confirming it.
 pub fn run_vm_remove<H: Builder>(
     ctx: &Ctx,
     dir: &str,
@@ -401,8 +455,10 @@ pub fn run_vm_remove<H: Builder>(
             let path = log_dir.join(REMOVE_LOG_FILE);
             if let Ok(mut f) = open_log(&path) {
                 let ts = chrono::Utc::now().format("%Y/%m/%d %H:%M:%S");
-                let _ = writeln!(f, "{ts} remove:");
-                write_remove_result(&mut f, res, err);
+                let mut report = format!("{ts} remove:\n").into_bytes();
+                write_remove_result(&mut report, res, err);
+                let _ = writeln!(report, "{REMOVE_REPORT_END}");
+                let _ = f.write_all(&report);
             }
         }));
     }
@@ -410,8 +466,10 @@ pub fn run_vm_remove<H: Builder>(
     write_remove_result(err_out, &res, err.as_ref().err().map(String::as_str));
     if err.is_err() {
         VM_EXIT_FAILED
-    } else {
+    } else if removed_everything(&res) {
         VM_EXIT_OK
+    } else {
+        VM_EXIT_PARTIAL
     }
 }
 

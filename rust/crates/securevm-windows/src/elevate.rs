@@ -4,10 +4,11 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use cashpilot_securevm_core::Ctx;
 use cashpilot_securevm_core::goflag::go_quote;
 use regex::Regex;
 use sha2::{Digest, Sha256};
+#[cfg(any(windows, test))]
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 /// elevated.go `ExitCancelled` (`ERROR_CANCELLED`): the user said no at the
@@ -24,7 +25,7 @@ const MAX_COMMAND_LINE: usize = 32_767;
 pub enum RoleError {
     /// The role, its bootstrap or the prompt ended with this exit code.
     Exit(u32),
-    /// The step could not start, or the wait for it was cut short.
+    /// The step could not start.
     Other(String),
 }
 
@@ -33,8 +34,10 @@ pub enum RoleError {
 pub trait RoleLauncher: Send + Sync {
     /// The account running the app, for Hyper-V Administrators.
     fn user_sid(&self) -> Result<String, String>;
-    /// Runs `stub` with admin rights and waits for it. `Ok` is exit code 0.
-    fn run(&self, ctx: &Ctx, stub: &SecureVmStub) -> Result<(), RoleError>;
+    /// Runs `stub` with admin rights. `Ok` is exit code 0. It returns only
+    /// when the step has ended or could not start: the caller then deletes the
+    /// files the step reads and lets the next action begin.
+    fn run(&self, stub: &SecureVmStub) -> Result<(), RoleError>;
 }
 
 /// bootstrap.go `Bootstrap`.
@@ -192,6 +195,28 @@ pub fn elevated_args(
     Ok(args)
 }
 
+/// The folder of Windows PowerShell in the system folder that Windows reports,
+/// on whatever drive it is. It is never looked up on PATH.
+#[cfg(windows)]
+pub(crate) fn powershell_dir() -> Result<PathBuf, String> {
+    powershell_dir_in(token::system_directory)
+}
+
+/// The same for the system folder that `system` reads.
+#[cfg(any(windows, test))]
+fn powershell_dir_in(system: impl FnOnce() -> std::io::Result<String>) -> Result<PathBuf, String> {
+    let system = system().map_err(|e| format!("could not find the Windows system folder: {e}"))?;
+    let dir = system.trim().trim_end_matches('\\');
+    let b = dir.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || &b[1..3] != br":\" {
+        return Err(format!(
+            "{} is not an absolute Windows folder",
+            go_quote(&system)
+        ));
+    }
+    Ok(PathBuf::from(format!(r"{dir}\WindowsPowerShell\v1.0")))
+}
+
 /// The Windows admin prompt (firewall_windows.go `RunElevatedContext`). Off
 /// Windows it refuses.
 #[derive(Clone, Copy, Debug, Default)]
@@ -202,7 +227,7 @@ impl RoleLauncher for AdminPrompt {
     fn user_sid(&self) -> Result<String, String> {
         Err(crate::cli::ERR_UNSUPPORTED.into())
     }
-    fn run(&self, _: &Ctx, _: &SecureVmStub) -> Result<(), RoleError> {
+    fn run(&self, _: &SecureVmStub) -> Result<(), RoleError> {
         Err(RoleError::Other(crate::cli::ERR_UNSUPPORTED.into()))
     }
 }
@@ -213,16 +238,12 @@ impl RoleLauncher for AdminPrompt {
         token::user_sid().map_err(|e| e.to_string())
     }
 
-    /// A step already running as admin cannot be stopped from here: when `ctx`
-    /// ends, only the wait ends.
-    fn run(&self, ctx: &Ctx, stub: &SecureVmStub) -> Result<(), RoleError> {
+    /// A step already running as admin cannot be stopped from here, so nothing
+    /// ends this wait early.
+    fn run(&self, stub: &SecureVmStub) -> Result<(), RoleError> {
         use std::os::windows::process::CommandExt;
         use std::process::{Command, Stdio};
         let other = |e: &dyn std::fmt::Display| RoleError::Other(e.to_string());
-        let late = |e| RoleError::Other(format!("the admin step did not finish in time: {e}"));
-        if let Some(e) = ctx.err() {
-            return Err(late(e));
-        }
         let sid = token::user_sid().map_err(|e| {
             RoleError::Other(format!(
                 "could not read which Windows account is signed in: {e}"
@@ -231,7 +252,8 @@ impl RoleLauncher for AdminPrompt {
         let elevated = token::elevated().map_err(|e| other(&e))?;
         let script = stub.build().map_err(RoleError::Other)?;
         let args = elevated_args(&script, &sid, elevated).map_err(RoleError::Other)?;
-        let mut child = Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+        let powershell = powershell_dir().map_err(RoleError::Other)?;
+        let mut child = Command::new(powershell.join("powershell.exe"))
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .args(["-NoProfile", "-NonInteractive"])
             .args(args)
@@ -241,21 +263,11 @@ impl RoleLauncher for AdminPrompt {
             .spawn()
             .map_err(|e| other(&e))?;
         loop {
-            match child.try_wait() {
-                Ok(Some(s)) if s.success() => return Ok(()),
-                Ok(Some(s)) => return Err(RoleError::Exit(s.code().unwrap_or(1) as u32)),
-                Ok(None) if ctx.err().is_none() => {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                end => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(match (end, ctx.err()) {
-                        (Err(e), _) => other(&e),
-                        (_, Some(e)) => late(e),
-                        _ => RoleError::Exit(1),
-                    });
-                }
+            match child.wait() {
+                Ok(s) if s.success() => return Ok(()),
+                Ok(s) => return Err(RoleError::Exit(s.code().unwrap_or(1) as u32)),
+                // A wait that failed says nothing about the step.
+                Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
             }
         }
     }
@@ -295,6 +307,23 @@ mod token {
             let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
             LocalFree(text.cast());
             Ok(sid)
+        }
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    }
+
+    /// The system folder Windows runs from, such as `C:\Windows\System32`.
+    pub fn system_directory() -> io::Result<String> {
+        let mut buf = [0u16; 1024];
+        // The result is the length, or the size it needs when that is larger.
+        let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        match buf.get(..n) {
+            Some([]) => Err(io::Error::last_os_error()),
+            Some(dir) => String::from_utf16(dir).map_err(io::Error::other),
+            None => Err(io::Error::other("its path is too long")),
         }
     }
 
@@ -609,13 +638,26 @@ mod tests {
         assert!(elevated_args("exit 0", "S-1-5-21'; calc; '", false).is_err());
     }
 
+    #[test]
+    fn powershell_is_found_in_the_folder_windows_reports() {
+        for system in [r"D:\WIN\System32", r"D:\WIN\System32\"] {
+            assert_eq!(
+                powershell_dir_in(|| Ok(system.into())).unwrap(),
+                PathBuf::from(r"D:\WIN\System32\WindowsPowerShell\v1.0")
+            );
+        }
+        for bad in ["", "System32", r"\\server\System32", "D:"] {
+            assert!(powershell_dir_in(|| Ok(bad.into())).is_err(), "{bad}");
+        }
+        assert!(powershell_dir_in(|| Err(std::io::Error::other("x"))).is_err());
+        #[cfg(windows)]
+        assert!(powershell_dir().unwrap().join("powershell.exe").is_file());
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn the_prompt_refuses_off_windows() {
         assert!(AdminPrompt.user_sid().is_err());
-        assert!(matches!(
-            AdminPrompt.run(&Ctx::background(), &stub()),
-            Err(RoleError::Other(_))
-        ));
+        assert!(matches!(AdminPrompt.run(&stub()), Err(RoleError::Other(_))));
     }
 }
