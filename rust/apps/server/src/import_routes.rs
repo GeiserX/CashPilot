@@ -649,7 +649,7 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
                 err(
                     StatusCode::CONFLICT,
                     format!(
-                        "{}{prev}",
+                        "{} {prev}",
                         msgs.t("api.cashpilot_s_encryption_key_temporary", &Value::Null)
                     ),
                 )
@@ -657,7 +657,7 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
                 err(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!(
-                        "{}{prev}",
+                        "{} {prev}",
                         msgs.t("api.saving_failed", &json!({"name": s(&r.public["name"])}))
                     ),
                 )

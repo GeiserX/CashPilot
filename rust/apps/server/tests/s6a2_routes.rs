@@ -2567,3 +2567,54 @@ async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {
         "C5: SIGTERM must drain detached ASN refresh so ipgeo.sqlite is saved"
     );
 }
+
+#[tokio::test]
+async fn c6_import_failure_space_before_nothing_saved_en_and_es() {
+    let env = setup();
+    env.store
+        .with_connection(|db| {
+            db.execute(
+                "INSERT OR REPLACE INTO import_drafts(slug,source,env_encrypted) VALUES('honeygain','money4band','enc:unreadable')",
+                [],
+            )
+        })
+        .unwrap();
+    let body = json!({
+        "source": "money4band",
+        "slugs": ["honeygain"],
+        "files": [{"name": ".env", "content": "HONEYGAIN_EMAIL=a@b.invalid\nHONEYGAIN_PASSWD=sample"}]
+    });
+
+    let (st_en, b_en) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/import/apply",
+        Some(&env.owner_cookie),
+        None,
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(st_en, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        b_en["detail"],
+        json!("Saving Honeygain failed. Nothing was saved."),
+        "C6: English import failure must have a space before Nothing was saved."
+    );
+
+    let es_cookie = format!("{}; cp-lang=es", env.owner_cookie);
+    let (st_es, b_es) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/import/apply",
+        Some(&es_cookie),
+        None,
+        Some(body),
+    )
+    .await;
+    assert_eq!(st_es, StatusCode::INTERNAL_SERVER_ERROR);
+    let detail_es = b_es["detail"].as_str().unwrap_or_default();
+    assert!(
+        detail_es.contains(". ") && detail_es.ends_with("No se guardó nada."),
+        "C6: Spanish import failure must have a space before No se guardó nada., got: {detail_es:?}"
+    );
+}
