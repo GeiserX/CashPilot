@@ -3254,7 +3254,7 @@ async fn worker_proxy_types_refuse_https_and_openvpn_with_3x_validation_order() 
         Method::POST,
         "/api/proxied/honeygain/1/deploy",
         TOK,
-        Some(r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"tailscale"}}"#),
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"tailscale"},"acknowledged":["account_risk"]}"#),
     )
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
