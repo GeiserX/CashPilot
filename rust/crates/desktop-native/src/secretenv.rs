@@ -153,7 +153,8 @@ pub struct PlanInput<'a> {
     pub svc: &'a SecretService,
     pub slug: &'a str,
     pub env: &'a BTreeMap<String, String>,
-    /// `None` keeps the image's command (Go nil).
+    /// `None` keeps the image's command (Go nil), and so does an empty list when the
+    /// entrypoint is `None` or empty too, as Docker reads it.
     pub cmd: Option<&'a [String]>,
     /// `None` keeps the image's entrypoint (Go nil).
     pub entrypoint: Option<&'a [String]>,
@@ -226,8 +227,9 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
         }
     }
     let mut tokens: Vec<String> = input.cmd.map(<[String]>::to_vec).unwrap_or_default();
-    if input.cmd.is_none() && input.entrypoint.is_none() {
-        // Docker drops the image's CMD when the entrypoint is set on create.
+    if tokens.is_empty() && input.entrypoint.is_none_or(<[String]>::is_empty) {
+        // Docker drops the image's CMD when the entrypoint is set on create. It goes by
+        // length, so an empty list sets nothing; Go's callers only ever pass nil here.
         tokens = input.image.cmd.clone();
     }
     for token in base.iter().chain(tokens.iter()) {
@@ -837,6 +839,65 @@ mod tests {
         .0
         .unwrap();
         assert_eq!(p.cmd, ["/bin/run"]);
+    }
+
+    // Docker inherits the image's command when both lists are empty, and the image's
+    // entrypoint only when none is given. [""] has one item, so it is a set entrypoint.
+    #[test]
+    fn an_empty_list_keeps_the_image_command_as_docker_does() {
+        let image = ImageRun {
+            entrypoint: vec!["/earner".into()],
+            cmd: vec!["--serve".into()],
+            ..Default::default()
+        };
+        let list = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let (none, blank, run, flag) = (list(&[]), list(&[""]), list(&["/run"]), list(&["-x"]));
+        // (command, entrypoint, the arguments, how many are the entrypoint)
+        for (cmd, entrypoint, want, len) in [
+            (None, None, list(&["/earner", "--serve"]), 1),
+            (Some(&none), None, list(&["/earner", "--serve"]), 1),
+            (None, Some(&none), list(&["--serve"]), 0),
+            (Some(&none), Some(&none), list(&["--serve"]), 0),
+            (Some(&flag), None, list(&["/earner", "-x"]), 1),
+            (Some(&flag), Some(&none), list(&["-x"]), 0),
+            (None, Some(&run), list(&["/run"]), 1),
+            (Some(&none), Some(&run), list(&["/run"]), 1),
+            (Some(&flag), Some(&run), list(&["/run", "-x"]), 1),
+            (None, Some(&blank), list(&[]), 0),
+            (Some(&none), Some(&blank), list(&[]), 0),
+        ] {
+            let (p, logs) = plan(
+                "file",
+                &honeygain(),
+                "honeygain",
+                &honeygain_env(),
+                cmd.map(Vec::as_slice),
+                entrypoint.map(Vec::as_slice),
+                &image,
+                "amd64",
+            );
+            let got = p.map(|p| (p.cmd, p.entrypoint_len));
+            let want = (!want.is_empty()).then_some((want, len));
+            assert_eq!(got, want, "{cmd:?} {entrypoint:?} {logs:?}");
+        }
+        // An inherited command is still checked and still hides the credential.
+        let image = ImageRun {
+            cmd: vec!["-pass".into(), pass()],
+            ..image
+        };
+        let p = plan(
+            "file",
+            &honeygain(),
+            "honeygain",
+            &honeygain_env(),
+            Some(&none),
+            None,
+            &image,
+            "amd64",
+        )
+        .0
+        .unwrap();
+        assert_eq!(p.cmd, ["/earner", "-pass", "${HONEYGAIN_PASSWORD}"]);
     }
 
     // Go: secretenv_test.go:237-249.

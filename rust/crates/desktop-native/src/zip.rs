@@ -17,6 +17,7 @@ pub struct File {
     pub crc32: u32,
     pub compressed: u64,
     pub uncompressed: u64,
+    /// Where the local header is in the data, any bytes before the archive included.
     pub header_offset: u64,
     /// Permission bits (Go `Mode().Perm()`).
     pub mode: u32,
@@ -76,6 +77,75 @@ fn mode_of(creator: u16, external: u32, name: &str) -> (u32, bool, bool) {
     (perm, dir, link)
 }
 
+/// Go `readDirectoryHeader` (reader.go:357-389): the record at `p`, its offset as
+/// stored, and where the next one starts. The fixed part, its signature, then the
+/// name, extra and comment are each read in full.
+fn directory_header(data: &[u8], p: usize) -> Result<(File, usize), &'static str> {
+    match data.len() - p {
+        0 => return Err("EOF"),
+        n if n < 46 => return Err(ERR_UNEXPECTED_EOF),
+        _ => {}
+    }
+    if u32_at(data, p) != 0x0201_4b50 {
+        return Err(ERR_FORMAT);
+    }
+    let creator = u16_at(data, p + 4);
+    let method = u16_at(data, p + 10);
+    let crc32 = u32_at(data, p + 16);
+    let mut compressed = u64::from(u32_at(data, p + 20));
+    let mut uncompressed = u64::from(u32_at(data, p + 24));
+    let (nl, el, cl) = (
+        usize::from(u16_at(data, p + 28)),
+        usize::from(u16_at(data, p + 30)),
+        usize::from(u16_at(data, p + 32)),
+    );
+    let external = u32_at(data, p + 38);
+    let mut header_offset = u64::from(u32_at(data, p + 42));
+    let rec_end = p + 46 + nl + el + cl;
+    if rec_end > data.len() {
+        if p + 46 == data.len() {
+            return Err("EOF");
+        }
+        return Err(ERR_UNEXPECTED_EOF);
+    }
+    let name = String::from_utf8_lossy(&data[p + 46..p + 46 + nl]).into_owned();
+    // Zip64 extra field: the sizes and offset that overflowed 32 bits, in order.
+    let mut extra = &data[p + 46 + nl..p + 46 + nl + el];
+    while extra.len() >= 4 {
+        let (tag, len) = (u16_at(extra, 0), usize::from(u16_at(extra, 2)));
+        if 4 + len > extra.len() {
+            break;
+        }
+        if tag == 0x0001 {
+            let mut f = &extra[4..4 + len];
+            for v in [&mut uncompressed, &mut compressed, &mut header_offset] {
+                if *v == 0xFFFF_FFFF && f.len() >= 8 {
+                    *v = u64_at(f, 0);
+                    f = &f[8..];
+                }
+            }
+        }
+        extra = &extra[4 + len..];
+    }
+    // The marker for "in the zip64 field" with no such field (reader.go:522-524).
+    if compressed == 0xFFFF_FFFF || header_offset == 0xFFFF_FFFF {
+        return Err(ERR_FORMAT);
+    }
+    let (mode, is_dir, is_symlink) = mode_of(creator, external, &name);
+    let file = File {
+        name,
+        method,
+        crc32,
+        compressed,
+        uncompressed,
+        header_offset,
+        mode,
+        is_dir,
+        is_symlink,
+    };
+    Ok((file, rec_end))
+}
+
 /// Every entry in the central directory (Go `zip.NewReader(...).File`).
 pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
     if data.len() < 22 {
@@ -89,6 +159,7 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
     let mut count = u64::from(u16_at(data, eocd + 10));
     let mut size = u64::from(u32_at(data, eocd + 12));
     let mut offset = u64::from(u32_at(data, eocd + 16));
+    let mut directory_end = eocd;
     // Zip64 end of central directory, through its locator just before the record.
     if eocd >= 20 && u32_at(data, eocd - 20) == 0x0706_4b50 {
         let at = usize::try_from(u64_at(data, eocd - 12)).map_err(|_| ERR_FORMAT)?;
@@ -98,13 +169,18 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
         count = u64_at(data, at + 32);
         size = u64_at(data, at + 40);
         offset = u64_at(data, at + 48);
+        directory_end = at;
     }
-    let start = usize::try_from(offset).map_err(|_| ERR_FORMAT)?;
-    let end = start
-        .checked_add(usize::try_from(size).map_err(|_| ERR_FORMAT)?)
+    // Go `readDirectoryEnd` (reader.go:619-642): the directory ends where its end record
+    // starts, so bytes before the archive (a self-extractor's program) move every stored
+    // offset by the same base. A record at the stored offset itself means no base.
+    let offset = usize::try_from(offset).map_err(|_| ERR_FORMAT)?;
+    let mut start = usize::try_from(size)
+        .ok()
+        .and_then(|size| directory_end.checked_sub(size))
         .ok_or(ERR_FORMAT)?;
-    if end > data.len() || start >= data.len() {
-        return Err(ERR_FORMAT.into());
+    if start > offset && directory_header(data, offset).is_ok() {
+        start = offset;
     }
     // Go `Reader.init` (reader.go:139-161): directory records are read from the offset
     // until one does not parse, whatever the declared size, and then the declared
@@ -113,67 +189,21 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
     let mut out = Vec::new();
     let mut p = start;
     let err = loop {
-        // Go `readDirectoryHeader` (reader.go:357-389): the fixed part, its
-        // signature, then the name, extra and comment, each read in full.
-        match data.len() - p {
-            0 => return Err("EOF".into()),
-            n if n < 46 => break ERR_UNEXPECTED_EOF,
-            _ => {}
-        }
-        if u32_at(data, p) != 0x0201_4b50 {
-            break ERR_FORMAT;
-        }
-        let creator = u16_at(data, p + 4);
-        let method = u16_at(data, p + 10);
-        let crc32 = u32_at(data, p + 16);
-        let mut compressed = u64::from(u32_at(data, p + 20));
-        let mut uncompressed = u64::from(u32_at(data, p + 24));
-        let (nl, el, cl) = (
-            usize::from(u16_at(data, p + 28)),
-            usize::from(u16_at(data, p + 30)),
-            usize::from(u16_at(data, p + 32)),
-        );
-        let external = u32_at(data, p + 38);
-        let mut header_offset = u64::from(u32_at(data, p + 42));
-        let rec_end = p + 46 + nl + el + cl;
-        if rec_end > data.len() {
-            if p + 46 == data.len() {
-                return Err("EOF".into());
-            }
-            break ERR_UNEXPECTED_EOF;
-        }
-        let name = String::from_utf8_lossy(&data[p + 46..p + 46 + nl]).into_owned();
-        // Zip64 extra field: the sizes and offset that overflowed 32 bits, in order.
-        let mut extra = &data[p + 46 + nl..p + 46 + nl + el];
-        while extra.len() >= 4 {
-            let (tag, len) = (u16_at(extra, 0), usize::from(u16_at(extra, 2)));
-            if 4 + len > extra.len() {
-                break;
-            }
-            if tag == 0x0001 {
-                let mut f = &extra[4..4 + len];
-                for v in [&mut uncompressed, &mut compressed, &mut header_offset] {
-                    if *v == 0xFFFF_FFFF && f.len() >= 8 {
-                        *v = u64_at(f, 0);
-                        f = &f[8..];
-                    }
+        match directory_header(data, p) {
+            Ok((mut file, next)) => {
+                // Past either end of the data is no header at all, which `open` refuses.
+                file.header_offset = if start >= offset {
+                    file.header_offset.checked_add((start - offset) as u64)
+                } else {
+                    file.header_offset.checked_sub((offset - start) as u64)
                 }
+                .unwrap_or(u64::MAX);
+                out.push(file);
+                p = next;
             }
-            extra = &extra[4 + len..];
+            Err(e @ (ERR_FORMAT | ERR_UNEXPECTED_EOF)) => break e,
+            Err(e) => return Err(e.into()),
         }
-        let (mode, is_dir, is_symlink) = mode_of(creator, external, &name);
-        out.push(File {
-            name,
-            method,
-            crc32,
-            compressed,
-            uncompressed,
-            header_offset,
-            mode,
-            is_dir,
-            is_symlink,
-        });
-        p = rec_end;
     };
     if out.len() as u16 != count as u16 {
         return Err(err.into());
@@ -415,6 +445,89 @@ mod tests {
             };
             assert_eq!(read(&good, &f, 10).unwrap_err(), ERR_FORMAT);
         }
+    }
+
+    fn one_file(name: &str, data: &[u8]) -> Vec<u8> {
+        zip(&[Entry {
+            name,
+            data,
+            unix_mode: 0o100_755,
+            deflate: true,
+        }])
+    }
+
+    // Go 1.26.4 `zip.NewReader` reads each of these archives the same way.
+    #[test]
+    fn bytes_before_the_archive_move_every_offset() {
+        let good = zip(&[
+            Entry {
+                name: "bin/earner",
+                data: b"first body",
+                unix_mode: 0o100_755,
+                deflate: true,
+            },
+            Entry {
+                name: "README",
+                data: b"second body",
+                unix_mode: 0o100_644,
+                deflate: false,
+            },
+        ]);
+        let bodies = |data: &[u8]| -> Vec<Vec<u8>> {
+            let files = entries(data).unwrap();
+            files.iter().map(|f| read(data, f, 99).unwrap()).collect()
+        };
+        let want = [b"first body".to_vec(), b"second body".to_vec()];
+        assert_eq!(bodies(&good), want);
+        // A prefix that is an archive of its own must not lend its entries.
+        let other = one_file("other", b"not this one");
+        for prefix in [&b"s"[..], b"stub", &[0u8; 5000], &other] {
+            let data = [prefix, &good].concat();
+            assert_eq!(bodies(&data), want, "{} bytes", prefix.len());
+            assert_eq!(
+                entries(&data).unwrap()[0].header_offset,
+                prefix.len() as u64
+            );
+        }
+        // Bytes before the archive, and offsets that already count them.
+        let mut data = [&b"stub"[..], &good].concat();
+        let eocd = data.len() - 22;
+        let first = u32_at(&data, eocd + 16) as usize + 4;
+        let second = first + 46 + "bin/earner".len();
+        for at in [first + 42, second + 42, eocd + 16] {
+            let moved = u32_at(&data, at) + 4;
+            data[at..at + 4].copy_from_slice(&moved.to_le_bytes());
+        }
+        assert_eq!(bodies(&data), want);
+    }
+
+    // A size or an offset that does not fit the data is an error, never a panic.
+    #[test]
+    fn a_directory_outside_the_data_is_refused() {
+        let good = one_file("earner", b"bin");
+        let eocd = good.len() - 22;
+        let with = |size: u32, offset: u32| {
+            let mut data = good.clone();
+            data[eocd + 12..eocd + 16].copy_from_slice(&size.to_le_bytes());
+            data[eocd + 16..eocd + 20].copy_from_slice(&offset.to_le_bytes());
+            data
+        };
+        let (size, offset) = (u32_at(&good, eocd + 12), u32_at(&good, eocd + 16));
+        for bad in [
+            with(eocd as u32 + 1, offset),
+            with(u32::MAX, offset),
+            with(u32::MAX, u32::MAX),
+        ] {
+            assert_eq!(entries(&bad).unwrap_err(), ERR_FORMAT);
+        }
+        let mut bad = good.clone();
+        bad[offset as usize + 42..offset as usize + 46].fill(0xFF);
+        assert_eq!(entries(&bad).unwrap_err(), ERR_FORMAT);
+        // The size still finds the directory, but each body is before the data's start.
+        let bad = with(size, offset + 1);
+        let files = entries(&bad).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(read(&bad, &files[0], 10).unwrap_err(), ERR_FORMAT);
     }
 
     // Go 1.26.4 `zip.NewReader` on these bytes, run once to pin the answers: a forged

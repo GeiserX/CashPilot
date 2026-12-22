@@ -601,7 +601,10 @@ async fn prepare_in_helper(
         serde_norway::Value::String(spec.key.clone()),
         serde_norway::Value::String(phrase.clone()),
     );
+    // The block form can be larger than the text it was read from. A file too large to
+    // read back is refused here, while the old one is still in place.
     let content = yaml_v3_marshal(&data)
+        .filter(|c| c.len() <= MAX_SEED_FILE_BYTES)
         .ok_or_else(|| SeedError::Text(t("go.runtime.wallet.writeFailed", &[])))?;
     let archive = secret_file_tar(&path_base(&spec.path), &content);
     if let Some(p) = progress {
@@ -1625,6 +1628,50 @@ mod tests {
             after.contains("\n    <<:\n"),
             "a merge stays a merge: {after}"
         );
+    }
+
+    // A file over the limit cannot be read back, so its phrase could not be shown again.
+    #[tokio::test]
+    async fn a_config_too_large_to_read_back_is_refused_before_the_write() {
+        let refused = "could not write the wallet file. Nothing was deployed";
+        // Small as a flow list, over 72,000 bytes as a block.
+        let grows = format!("a: [{}]\n", vec!["0"; 9_000].join(","));
+        assert!(grows.len() < MAX_SEED_FILE_BYTES);
+        assert_eq!(import_over(&grows).await.unwrap_err().to_string(), refused);
+
+        // The limit itself still fits, and one byte more does not.
+        let phrase = format!("recoveryPhrase: {}\n", PHRASE_A.as_str());
+        let room = MAX_SEED_FILE_BYTES - phrase.len() - "a: \n".len();
+        let at_limit = import_over(&format!("a: {}\n", "x".repeat(room)))
+            .await
+            .unwrap();
+        assert_eq!(at_limit.len(), MAX_SEED_FILE_BYTES);
+        assert_eq!(
+            import_over(&format!("a: {}\n", "x".repeat(room + 1)))
+                .await
+                .unwrap_err()
+                .to_string(),
+            refused
+        );
+
+        // A moved or a new wallet is refused the same way, and no helper stays behind.
+        for (r, live) in [
+            (req(WALLET_KEEP, "", ""), PHRASE_A.as_str()),
+            (req(WALLET_GENERATE, "", ""), ""),
+        ] {
+            let f = FakeSeedDaemon::default();
+            f.with(|st| {
+                st.files.insert(FILE.into(), grows.clone().into_bytes());
+                st.output = format!("Recovery Phrase: {}\n", PHRASE_B.as_str());
+            });
+            let err = prepare(&f, "n", Some(&r), live).await.unwrap_err();
+            assert_eq!(err.to_string(), refused);
+            f.with(|st| {
+                assert_eq!(st.writes, 0);
+                assert_eq!(st.files[FILE], grows.as_bytes());
+                assert!(st.containers.is_empty());
+            });
+        }
     }
 
     #[test]

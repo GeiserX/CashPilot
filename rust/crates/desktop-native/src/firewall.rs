@@ -70,9 +70,22 @@ pub fn go_quote(s: &str) -> String {
     format!("{s:?}")
 }
 
-/// Go `psQuote` (firewall.go:55-57).
+/// The characters PowerShell reads as a single quote: the ASCII one and U+2018,
+/// U+2019, U+201A and U+201B. Any of them ends a single-quoted literal.
+const PS_SINGLE_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'];
+
+/// Go `psQuote` (firewall.go:55-57): a single-quoted literal, every character that
+/// would end it doubled.
 pub fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut out = String::from("'");
+    for c in s.chars() {
+        out.push(c);
+        if PS_SINGLE_QUOTES.contains(&c) {
+            out.push(c);
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// Go `psEncode` (firewall.go:63-70): base64 of the script's UTF-16LE bytes.
@@ -687,6 +700,35 @@ pub mod fake {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
+    /// The value of the single-quoted literal `text` starts with, and what follows it,
+    /// as PowerShell reads them: any two single quotes in a row are the second one, any
+    /// other ends the literal. `None` when there is no literal or it never ends.
+    pub fn ps_literal(text: &str) -> Option<(String, &str)> {
+        let mut chars = text.char_indices().peekable();
+        chars.next().filter(|(_, c)| PS_SINGLE_QUOTES.contains(c))?;
+        let mut value = String::new();
+        while let Some((at, c)) = chars.next() {
+            if !PS_SINGLE_QUOTES.contains(&c) {
+                value.push(c);
+                continue;
+            }
+            match chars.next_if(|(_, next)| PS_SINGLE_QUOTES.contains(next)) {
+                Some((_, second)) => value.push(second),
+                None => return Some((value, &text[at + c.len_utf8()..])),
+            }
+        }
+        None
+    }
+
+    /// The literal given to the first `parameter` of `script`.
+    fn argument(script: &str, parameter: &str) -> String {
+        script
+            .split_once(&format!("{parameter} "))
+            .and_then(|(_, rest)| ps_literal(rest))
+            .map(|(value, _)| value)
+            .unwrap_or_default()
+    }
+
     /// A Windows Firewall in memory: rules by name, every script recorded.
     #[derive(Default)]
     pub struct FakeFirewallHost {
@@ -719,18 +761,9 @@ pub mod fake {
                 return Err(e);
             }
             // Apply what the script asks for, as Windows would.
-            let name = script
-                .split("-DisplayName '")
-                .nth(1)
-                .and_then(|r| r.split('\'').next())
-                .unwrap_or_default()
-                .to_owned();
+            let name = argument(script, "-DisplayName");
             if script.contains("New-NetFirewallRule") {
-                let program = script
-                    .split("-Program '")
-                    .nth(1)
-                    .and_then(|r| r.split('\'').next())
-                    .unwrap_or_default();
+                let program = argument(script, "-Program");
                 let remote = script
                     .split("-RemoteAddress ")
                     .nth(1)
@@ -755,7 +788,7 @@ pub mod fake {
                     name,
                     FirewallState {
                         found: true,
-                        program: program.to_owned(),
+                        program,
                         remote,
                         direction: 2,
                         action: 0,
@@ -824,6 +857,71 @@ mod tests {
         assert!(
             firewall_check_script("R").contains("try { $r = $fw.Rules.Item('R') } catch { }\n")
         );
+    }
+
+    // The scripts run with admin rights: no path or name may end its own literal.
+    #[test]
+    fn every_powershell_single_quote_stays_inside_its_literal() {
+        for q in ['\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'] {
+            for text in [
+                format!(r"C:\Users\O{q}Malley\myst.exe"),
+                format!("x{q}; Write-Output injected; {q}"),
+                format!("{q}{q}{q}"),
+                format!("{q}'{q}\u{2019}'"),
+                q.to_string(),
+            ] {
+                let code = format!("U+{:04X} in {text:?}", q as u32);
+                assert_eq!(
+                    fake::ps_literal(&format!("{} -Next", ps_quote(&text))),
+                    Some((text.clone(), " -Next")),
+                    "{code}"
+                );
+                let create = firewall_create_script(&text, &text, &nets());
+                for (script, before, after) in [
+                    (
+                        &create,
+                        "Get-NetFirewallRule -DisplayName ",
+                        " -ErrorAction",
+                    ),
+                    (
+                        &create,
+                        "New-NetFirewallRule -DisplayName ",
+                        " -Description",
+                    ),
+                    (&create, " -Program ", " -RemoteAddress "),
+                    (
+                        &firewall_remove_script(&text),
+                        "-DisplayName ",
+                        " -ErrorAction",
+                    ),
+                    (&firewall_check_script(&text), ".Rules.Item(", ") } catch"),
+                ] {
+                    let (_, rest) = script.split_once(before).unwrap();
+                    let (value, rest) = fake::ps_literal(rest).unwrap();
+                    assert_eq!(value, text, "{code}: {before}");
+                    assert!(rest.starts_with(after), "{code}: {before}: {rest}");
+                }
+            }
+            // The rule Windows then holds is the one that was asked for.
+            let program = format!(r"C:\Users\O{q}Malley\myst.exe");
+            let fw = HostFirewall(FakeFirewallHost::default());
+            fw.ensure("mysterium", &program, &nets(), true).unwrap();
+            let step = firewall_admin_step(&fw, "mysterium", &program, &nets(), "").unwrap();
+            assert!(!step.needed);
+            fw.remove("mysterium", &program, true).unwrap();
+            assert!(!fw.exists("mysterium", &program).unwrap());
+        }
+        // The double quotes and the prime end nothing, so they are not doubled.
+        assert_eq!(
+            ps_quote("\"\u{201c}\u{201d}\u{2032}`$x"),
+            "'\"\u{201c}\u{201d}\u{2032}`$x'"
+        );
+        // A quote left single ends the literal early: the reader above can fail.
+        assert_eq!(
+            fake::ps_literal("'O\u{2019}Malley'"),
+            Some(("O".to_owned(), "Malley'"))
+        );
+        assert_eq!(fake::ps_literal("'open"), None);
     }
 
     // Go firewall_consent_test: an admin step is needed until the rule matches, and the
