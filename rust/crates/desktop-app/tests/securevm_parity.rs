@@ -6,16 +6,16 @@ use cashpilot_desktop_app::securevm::{
     SecureVmStatus, guest_layers, lock_reason,
 };
 use cashpilot_desktop_app::securevm_sweep::{
-    ERR_SWEEP_INSTALL_GONE, EngineRef, GateState, HostCopy, HostCopySweeper, HostScan,
-    InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING, SWEEP_TIMEOUT,
+    ERR_SWEEP_INSTALL_GONE, ERR_SWEEP_RUNNING, EngineRef, GateState, HostCopy, HostCopySweeper,
+    HostScan, InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING, SWEEP_TIMEOUT,
     SqliteSweepStore, SweepGate, SweepOwed, SweepRecord, SweepStore, read_sweep_gate,
     sweep_install,
 };
 use cashpilot_securevm_core::types::{FENCE_HELD, NET_CONNECTED, Proof, RemoveResult, UndoPlan};
 use cashpilot_securevm_core::{Ctx, FakeClock, GoTime, InstanceId};
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 struct FakeEngine {
@@ -1886,6 +1886,279 @@ fn b10_a_failed_foreground_removal_keeps_its_debt() {
         let calls = world.manager_calls.load(Ordering::SeqCst);
         assert!(!world.run(&sweeper, !then_sweep).finished);
         assert!(world.manager_calls.load(Ordering::SeqCst) > calls);
+    }
+}
+
+/// The two ways to start a run.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Starts {
+    Removal,
+    Sweep,
+}
+
+impl Starts {
+    /// Whether the run says that everything is done.
+    fn run(self, sweeper: &HostCopySweeper) -> Result<bool, String> {
+        let ctx = Ctx::background();
+        match self {
+            Self::Removal => sweeper.remove_host_copies_now(&ctx).map(|_| true),
+            Self::Sweep => sweeper.sweep_once(&ctx, "i").map(|r| r.done),
+        }
+    }
+}
+
+/// What the services do with the row of a container they have removed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Services {
+    Work,
+    Fail,
+    Panic,
+}
+
+type Hook = Box<dyn Fn() + Send + Sync>;
+
+/// One managed copy, and services that remove it before they fail.
+struct OneCopy {
+    there: AtomicBool,
+    services: Mutex<Services>,
+    store: Arc<InMemorySweepStore>,
+}
+
+impl OneCopy {
+    /// `removing` runs when the copy is gone, `locking` before each wait for
+    /// the service locks, `unlocked` after each release of them.
+    fn new(removing: Hook, locking: Hook, unlocked: Hook) -> (Arc<Self>, HostCopySweeper) {
+        let store = Arc::new(InMemorySweepStore::default());
+        store.set_deployment("earnfm", "cid", "g");
+        let world = Arc::new(Self {
+            there: AtomicBool::new(true),
+            services: Mutex::new(Services::Fail),
+            store: store.clone(),
+        });
+        let (list, services) = (world.clone(), world.clone());
+        let unlocked = Arc::new(unlocked);
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| {
+                let mut scan = managed_scan();
+                if !list.there.load(Ordering::SeqCst) {
+                    scan.copies.clear();
+                }
+                Ok(scan)
+            }),
+            Box::new(move |_, slug, _, _| {
+                let how = *services.services.lock().unwrap();
+                if services.there.swap(false, Ordering::SeqCst) {
+                    removing();
+                }
+                match how {
+                    Services::Work => services.store.remove_deployment(slug),
+                    Services::Fail => return Err("the services failed".into()),
+                    Services::Panic => panic!("the services panicked"),
+                }
+                Ok(())
+            }),
+            Box::new(|_, _| panic!("no copy is left to remove by ID")),
+            store,
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(move |_, _| {
+            locking();
+            let unlocked = unlocked.clone();
+            Ok(Box::new(move || unlocked()))
+        }));
+        (world, sweeper)
+    }
+
+    fn quiet() -> (Arc<Self>, HostCopySweeper) {
+        Self::new(Box::new(|| {}), Box::new(|| {}), Box::new(|| {}))
+    }
+
+    fn services(&self, how: Services) {
+        *self.services.lock().unwrap() = how;
+    }
+
+    fn row(&self) -> bool {
+        self.store.get_deployment("earnfm").unwrap().is_some()
+    }
+}
+
+/// The first run has removed the container when the second one starts, and
+/// then fails to clear the row. The order is fixed: the first run goes on
+/// once the second has its answer or waits for the service locks, and the
+/// second gets those locks once the first has let go of them.
+fn overlap(first: Starts, second: Starts) -> (Arc<OneCopy>, HostCopySweeper) {
+    const LONG: Duration = Duration::from_secs(30);
+    let (removed_tx, removed) = mpsc::channel::<()>();
+    let (go_tx, go) = mpsc::channel::<()>();
+    let (free_tx, free) = mpsc::channel::<()>();
+    let (go, free) = (Mutex::new(go), Mutex::new(free));
+    let (at_lock, locks) = (go_tx.clone(), AtomicUsize::new(0));
+    let (world, sweeper) = OneCopy::new(
+        Box::new(move || {
+            removed_tx.send(()).unwrap();
+            go.lock().unwrap().recv_timeout(LONG).unwrap();
+        }),
+        Box::new(move || {
+            if locks.fetch_add(1, Ordering::SeqCst) == 1 {
+                let _ = at_lock.send(());
+                free.lock().unwrap().recv_timeout(LONG).unwrap();
+            }
+        }),
+        Box::new(move || {
+            let _ = free_tx.send(());
+        }),
+    );
+    std::thread::scope(|s| {
+        let one = s.spawn(|| first.run(&sweeper));
+        removed.recv_timeout(LONG).unwrap();
+        let two = s.spawn(|| {
+            let answer = second.run(&sweeper);
+            let _ = go_tx.send(());
+            answer
+        });
+        let (one, two) = (one.join().unwrap(), two.join().unwrap());
+        assert_ne!(one, Ok(true), "{first:?} failed to clear the row");
+        assert_ne!(
+            two,
+            Ok(true),
+            "{second:?} says done while the row {first:?} left is owed"
+        );
+        assert_eq!(two, Err(ERR_SWEEP_RUNNING.into()));
+    });
+    assert!(!world.there.load(Ordering::SeqCst) && world.row());
+    (world, sweeper)
+}
+
+/// Two removals at once: the second never answers that all is done on what
+/// it read before the first one failed, and the row is not forgotten.
+#[test]
+fn b10_two_removals_at_once_never_lose_the_row_of_a_removed_copy() {
+    let (world, sweeper) = overlap(Starts::Removal, Starts::Removal);
+    // Still failing, still not done.
+    assert!(Starts::Removal.run(&sweeper).is_err());
+    world.services(Services::Work);
+    assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
+    assert!(!world.row());
+}
+
+/// The same for a removal and a sweep, whichever starts first.
+#[test]
+fn b10_a_removal_and_a_sweep_at_once_never_lose_the_row_of_a_removed_copy() {
+    for (first, second) in [
+        (Starts::Removal, Starts::Sweep),
+        (Starts::Sweep, Starts::Removal),
+    ] {
+        let (world, sweeper) = overlap(first, second);
+        world.services(Services::Work);
+        assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
+        assert!(!world.row(), "{first:?} then {second:?}");
+        assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
+    }
+}
+
+/// A sweep that takes over the debt of a removal and does not settle it
+/// leaves it to the next removal too, and one that settles it ends it there.
+#[test]
+fn b10_a_sweep_that_settles_nothing_leaves_the_debt_to_the_next_removal() {
+    for settles in [Starts::Removal, Starts::Sweep] {
+        let (world, sweeper) = OneCopy::quiet();
+        assert!(Starts::Removal.run(&sweeper).is_err());
+        assert_eq!(Starts::Sweep.run(&sweeper), Ok(false));
+        assert!(Starts::Removal.run(&sweeper).is_err(), "the row is owed");
+        world.services(Services::Work);
+        assert_eq!(settles.run(&sweeper), Ok(true));
+        assert!(!world.row());
+        for next in [Starts::Removal, Starts::Sweep] {
+            assert_eq!(next.run(&sweeper), Ok(true), "{settles:?} settled it");
+        }
+    }
+}
+
+/// What a sweep could not write to the store is owed to a removal as well.
+#[test]
+fn b10_a_removal_is_not_done_while_an_unwritten_sweep_owes_a_row() {
+    let (world, sweeper) = OneCopy::quiet();
+    world.store.set_fail_next_record(true);
+    assert!(Starts::Sweep.run(&sweeper).is_err());
+    assert!(Starts::Removal.run(&sweeper).is_err(), "the row is owed");
+    world.services(Services::Work);
+    assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
+    assert!(!world.row());
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
+}
+
+/// A run that panics gives its turn back and keeps the debt.
+#[test]
+fn b10_a_run_that_panics_blocks_no_later_run_and_keeps_its_debt() {
+    for first in [Starts::Removal, Starts::Sweep] {
+        let (world, sweeper) = OneCopy::quiet();
+        world.services(Services::Panic);
+        std::thread::scope(|s| {
+            assert!(s.spawn(|| first.run(&sweeper)).join().is_err());
+        });
+        assert!(!world.there.load(Ordering::SeqCst) && world.row());
+        world.services(Services::Work);
+        assert_eq!(first.run(&sweeper), Ok(true));
+        assert!(!world.row(), "{first:?}");
+    }
+}
+
+/// Two services in one run: the one that fails keeps its own debt only.
+#[test]
+fn b10_two_services_in_one_run_are_judged_apart() {
+    for starts in [Starts::Removal, Starts::Sweep] {
+        let store = Arc::new(InMemorySweepStore::default());
+        let copy = |slug: &str| HostCopy {
+            slug: slug.into(),
+            container_id: format!("{slug}-cid"),
+            managed: true,
+            engine: checked_engine(),
+        };
+        let slugs = ["earnfm", "repocket"];
+        for slug in slugs {
+            store.set_deployment(slug, &format!("{slug}-cid"), slug);
+        }
+        let copies = Arc::new(Mutex::new(slugs.map(copy).to_vec()));
+        let failing = Arc::new(AtomicBool::new(true));
+        let (listed, removed) = (copies.clone(), copies.clone());
+        let (rows, fails) = (store.clone(), failing.clone());
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| {
+                Ok(HostScan {
+                    copies: listed.lock().unwrap().clone(),
+                    engines_checked: vec![checked_engine()],
+                    skipped: Vec::new(),
+                })
+            }),
+            Box::new(move |_, slug, _, generation| {
+                assert_eq!(slug, generation, "the row of another service");
+                removed.lock().unwrap().retain(|c| c.slug != slug);
+                if slug == "earnfm" && fails.load(Ordering::SeqCst) {
+                    return Err("the services failed".into());
+                }
+                rows.remove_deployment(slug);
+                Ok(())
+            }),
+            Box::new(|_, _| panic!("no copy is left to remove by ID")),
+            store.clone(),
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
+        let rows = || slugs.map(|slug| store.get_deployment(slug).unwrap().is_some());
+
+        assert_ne!(starts.run(&sweeper), Ok(true));
+        assert!(copies.lock().unwrap().is_empty());
+        assert_eq!(rows(), [true, false], "{starts:?}");
+        if starts == Starts::Sweep {
+            let rec = store.get_sweep("i").unwrap().unwrap();
+            let owed: Vec<_> = rec.owed.iter().map(|o| o.slug.as_str()).collect();
+            assert_eq!(owed, ["earnfm"]);
+        }
+        failing.store(false, Ordering::SeqCst);
+        assert_eq!(starts.run(&sweeper), Ok(true));
+        assert_eq!(rows(), [false, false], "{starts:?}");
     }
 }
 

@@ -10,6 +10,7 @@ use cashpilot_securevm_core::{Clock, Ctx, SystemClock};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ pub const ERR_SWEEP_INSTALL_GONE: &str =
     "the Secure VM install is no longer the one the sweep started for";
 pub const ERR_SWEEP_ENGINE_MOVED: &str = "the Docker engine changed since the list";
 pub const ERR_SWEEP_NOTHING_READ: &str = "no Docker engine could be read";
+pub const ERR_SWEEP_RUNNING: &str = "another removal of host copies is still running";
 pub const ERR_SWEEP_COPY_LATE: &str = "deployed while the sweep ran; the next run removes it";
 
 /// Linux Secure VM install phases (`internal/linuxvm/status.go`).
@@ -461,6 +463,15 @@ impl SqliteSweepStore {
 /// Key of what a removal before any install left to do.
 const NO_INSTALL: &str = "";
 
+/// The turn of the one run a sweeper makes at a time. Dropping it ends the
+/// turn, also after an error or a panic.
+struct Turn<'a>(&'a AtomicBool);
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 struct Held {
     slugs: BTreeSet<String>,
     release: Option<Box<dyn FnOnce() + Send>>,
@@ -497,7 +508,9 @@ pub struct HostCopySweeper {
     clock: Box<dyn Clock + Send + Sync>,
     gate: GateFn,
     install: InstallFn,
-    running: Mutex<BTreeSet<String>>,
+    running: AtomicBool,
+    /// What is left to do and not in the store, by install. Only a run that
+    /// has the turn reads or writes it.
     pending: Mutex<BTreeMap<String, SweepRecord>>,
 }
 
@@ -570,7 +583,7 @@ impl HostCopySweeper {
             clock: Box::new(SystemClock),
             gate,
             install,
-            running: Mutex::new(BTreeSet::new()),
+            running: AtomicBool::new(false),
             pending: Mutex::new(BTreeMap::new()),
         }
     }
@@ -690,23 +703,54 @@ impl HostCopySweeper {
         if install_id.is_empty() {
             return Err(ERR_SWEEP_INSTALL_GONE.into());
         }
-        {
-            let mut running = self
-                .running
-                .lock()
-                .map_err(|_| "lock poisoned".to_owned())?;
-            if !running.insert(install_id.to_owned()) {
-                return self
-                    .store
-                    .get_sweep(install_id)?
-                    .ok_or_else(|| "sweep already running".to_owned());
+        let _turn = self.turn()?;
+        self.sweep_inner(ctx, install_id)
+    }
+
+    /// One run at a time, whatever starts it: two runs would each finish on
+    /// what they read before the other one failed. The second is refused and
+    /// never waits, so nothing can block on it.
+    fn turn(&self) -> Result<Turn<'_>, String> {
+        if self.running.swap(true, Ordering::Acquire) {
+            return Err(ERR_SWEEP_RUNNING.into());
+        }
+        Ok(Turn(&self.running))
+    }
+
+    /// What earlier runs left for this one. A sweep takes its own and what a
+    /// removal before the install left; that removal takes everything.
+    fn left_for(&self, install_id: &str) -> Result<Option<SweepRecord>, String> {
+        let pending = self.pending.lock().map_err(|_| "lock poisoned")?;
+        let mut all: Option<SweepRecord> = None;
+        for (id, left) in pending.iter() {
+            if install_id == NO_INSTALL || id == NO_INSTALL || id == install_id {
+                all.get_or_insert_default().merge(Some(left.clone()));
             }
         }
-        let res = self.sweep_inner(ctx, install_id);
-        if let Ok(mut running) = self.running.lock() {
-            running.remove(install_id);
+        Ok(all)
+    }
+
+    /// Take out of `pending` what `rec` settled, and nothing else. `kept`:
+    /// the rest of `rec` is in the store, or there is none.
+    fn leave(&self, rec: &SweepRecord, kept: bool) -> Result<(), String> {
+        let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
+        for left in pending.values_mut() {
+            left.owed.retain(|o| !rec.settled.contains(o));
+            left.late.retain(|s| !rec.cleared.contains(s));
         }
-        res
+        // `rec` names these copies now. The debts stay here until they are
+        // settled: a removal before the install does not read its record.
+        if let Some(left) = pending.get_mut(NO_INSTALL) {
+            left.removed.clear();
+        }
+        pending.remove(&rec.install_id);
+        if !kept {
+            let mut left = rec.clone();
+            left.merge(None);
+            pending.insert(rec.install_id.clone(), left);
+        }
+        pending.retain(|_, l| !l.owed.is_empty() || !l.late.is_empty() || !l.removed.is_empty());
+        Ok(())
     }
 
     fn sweep_inner(&self, ctx: &Ctx, install_id: &str) -> Result<SweepRecord, String> {
@@ -718,20 +762,11 @@ impl HostCopySweeper {
                 swept_at: self.clock.now().timestamp(),
                 ..Default::default()
             });
-        // What a removal before the install left goes on here too.
-        let pending: Vec<_> = {
-            let pending = self.pending.lock().map_err(|_| "lock poisoned")?;
-            [NO_INSTALL, install_id]
-                .iter()
-                .filter_map(|id| pending.get(*id).cloned())
-                .collect()
-        };
-        if pending.is_empty() && rec.done && rec.owed.is_empty() && rec.late.is_empty() {
+        let left = self.left_for(install_id)?;
+        if left.is_none() && rec.done && rec.owed.is_empty() && rec.late.is_empty() {
             return Ok(rec);
         }
-        for left in pending {
-            rec.merge(Some(left));
-        }
+        rec.merge(left);
         self.gate_check(install_id)?;
         let held = self.lock_slugs(ctx, &rec)?;
         rec.done = false;
@@ -739,18 +774,16 @@ impl HostCopySweeper {
         rec.done =
             result.as_ref().is_ok_and(|o| !o.blind) && rec.late.is_empty() && rec.owed.is_empty();
         let recorded = self.store.record_sweep(rec.clone());
-        let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
-        pending.remove(NO_INSTALL);
-        pending.remove(install_id);
-        if recorded.is_err() {
-            pending.insert(install_id.into(), rec);
-        }
-        drop(pending);
+        self.leave(&rec, recorded.is_ok())?;
         recorded?;
         result?;
-        self.store
+        let mut rec = self
+            .store
             .get_sweep(install_id)?
-            .ok_or_else(|| "sweep record disappeared".into())
+            .ok_or("sweep record disappeared")?;
+        // The store never takes `done` back, the answer of this run does.
+        rec.done &= rec.owed.is_empty() && rec.late.is_empty();
+        Ok(rec)
     }
 
     fn gate_check(&self, id: &str) -> Result<(), String> {
@@ -909,9 +942,21 @@ impl HostCopySweeper {
         })
     }
 
-    /// Record debts before the removal they are for.
+    /// Record debts before the removal they are for. Without an install they
+    /// go to `pending`, so they outlive a run that stops half way.
     fn owe(&self, rec: &SweepRecord, owed: &[SweepOwed]) -> Result<(), String> {
-        if rec.install_id.is_empty() || owed.is_empty() {
+        if owed.is_empty() {
+            return Ok(());
+        }
+        if rec.install_id.is_empty() {
+            let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
+            pending
+                .entry(NO_INSTALL.into())
+                .or_default()
+                .merge(Some(SweepRecord {
+                    owed: owed.to_vec(),
+                    ..SweepRecord::default()
+                }));
             return Ok(());
         }
         self.store.owe_sweep(&rec.install_id, owed)
@@ -951,27 +996,15 @@ impl HostCopySweeper {
     pub fn remove_host_copies_now(&self, ctx: &Ctx) -> Result<Vec<String>, String> {
         // No install, no record: what a failed call left is kept here, so the
         // next call still clears the row of a copy that is already gone.
-        let mut rec = SweepRecord::default();
-        rec.merge(
-            self.pending
-                .lock()
-                .map_err(|_| "lock poisoned")?
-                .get(NO_INSTALL)
-                .cloned(),
-        );
+        let _turn = self.turn()?;
+        let mut rec = self.left_for(NO_INSTALL)?.unwrap_or_default();
         let held = self.lock_slugs(ctx, &rec)?;
         let result = self.cleanup(ctx, &held, &mut rec);
+        let run = rec.clone();
         rec.merge(None);
         let done =
             result.as_ref().is_ok_and(|o| !o.blind) && rec.owed.is_empty() && rec.late.is_empty();
-        {
-            let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
-            if done {
-                pending.remove(NO_INSTALL);
-            } else {
-                pending.insert(NO_INSTALL.into(), rec.clone());
-            }
-        }
+        self.leave(&run, done)?;
         let errors = result?.errors;
         if done {
             Ok(rec.removed)
