@@ -575,7 +575,8 @@ impl SecureVmBindings {
         self.engine_for(id)?.stop(ctx)
     }
 
-    /// R12: `SecureVMRemoveHostCopies` (`securevm_sweep.go`).
+    /// R12: `SecureVMRemoveHostCopies` (`securevm_sweep.go:887`). Once every
+    /// copy is gone it runs Install again, so the page shows the next step.
     pub fn secure_vm_remove_host_copies(&self, ctx: &Ctx) -> Result<Vec<String>, String> {
         self.secure_vm_remove_host_copies_for(ctx, &InstanceId::DEFAULT)
     }
@@ -585,6 +586,9 @@ impl SecureVmBindings {
         ctx: &Ctx,
         id: &InstanceId,
     ) -> Result<Vec<String>, String> {
-        self.engine_for(id)?.remove_host_copies(ctx)
+        let removed = self.engine_for(id)?.remove_host_copies(ctx)?;
+        // The sweep has released its service locks by now.
+        self.secure_vm_install_for(ctx, id)?;
+        Ok(removed)
     }
 }

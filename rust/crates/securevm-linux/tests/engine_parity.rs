@@ -1,16 +1,18 @@
 //! Parity tests for `securevm-linux` (R01, R07, R08, R09, R12) against Go
 //! `internal/linuxvm` at `9aeb83bc`.
 
-use cashpilot_desktop_app::securevm::{Placement, SecureVmEngine};
+use cashpilot_desktop_app::securevm::{Placement, SecureVmBindings, SecureVmEngine};
 use cashpilot_desktop_app::securevm_sweep::{
     EngineRef, GateState, HostCopy, HostCopySweeper, HostScan, InMemorySweepStore, PHASE_READY,
     read_sweep_gate,
 };
 use cashpilot_securevm_core::{Ctx, InstanceId};
 use cashpilot_securevm_linux::{
-    ALLOW_SLUGS, LinuxAppSpec, LinuxVmEngine, LinuxVmNames, allow_image, is_allowed, repository,
+    ALLOW_SLUGS, LinuxAppSpec, LinuxVmEngine, LinuxVmNames, PowerVerb, allow_image, is_allowed,
+    repository,
 };
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[test]
 fn allowlist_repository_and_names_match_go() {
@@ -36,6 +38,10 @@ fn allowlist_repository_and_names_match_go() {
     );
     let second = LinuxVmNames::for_instance(&InstanceId::parse("box-2").unwrap());
     assert_eq!(second.vm, "CashPilot-VM-box-2");
+    assert_eq!(
+        second.install_file.to_string_lossy(),
+        "/var/lib/cashpilot-vm-desktop-box-2/install.json"
+    );
     assert_ne!(def.state_dir, second.state_dir);
 }
 
@@ -172,4 +178,114 @@ fn checked_engine() -> EngineRef {
         engine_id: "docker".into(),
         ..Default::default()
     }
+}
+
+fn empty_engine() -> LinuxVmEngine {
+    LinuxVmEngine::new(
+        InstanceId::DEFAULT,
+        Box::new(|_| Ok(HostScan::default())),
+        Box::new(Vec::new),
+    )
+}
+
+/// Go `engine.go:846-867`: Start and Stop run the wrapper's verb under the
+/// busy guard and report its failure.
+#[test]
+fn start_and_stop_run_the_wrapper_and_report_its_failure() {
+    let ctx = Ctx::background();
+    let verbs = Arc::new(Mutex::new(Vec::new()));
+    let fail = Arc::new(AtomicBool::new(false));
+    let cell: Arc<OnceLock<Arc<LinuxVmEngine>>> = Arc::default();
+    let (v, f, c) = (verbs.clone(), fail.clone(), cell.clone());
+    let engine = Arc::new(empty_engine().with_power(Box::new(move |ctx, verb| {
+        let engine = c.get().unwrap();
+        assert_eq!(engine.status(ctx).busy, verb.as_str());
+        assert!(engine.start(ctx).is_err(), "one action at a time");
+        v.lock().unwrap().push(verb);
+        if f.load(Ordering::SeqCst) {
+            return Err("the wrapper ended with 1".into());
+        }
+        Ok(())
+    })));
+    assert!(cell.set(engine.clone()).is_ok());
+
+    engine.start(&ctx).unwrap();
+    engine.stop(&ctx).unwrap();
+    assert_eq!(*verbs.lock().unwrap(), [PowerVerb::Start, PowerVerb::Stop]);
+
+    fail.store(true, Ordering::SeqCst);
+    assert_eq!(engine.stop(&ctx).unwrap_err(), "the wrapper ended with 1");
+    let st = engine.status(&ctx);
+    assert_eq!(st.last_error, "the wrapper ended with 1");
+    assert_eq!(st.busy, "");
+
+    let ended = Ctx::background();
+    ended.cancel();
+    assert_eq!(engine.start(&ended).unwrap_err(), "context canceled");
+    assert_eq!(verbs.lock().unwrap().len(), 3);
+
+    let without = empty_engine();
+    assert!(without.start(&ctx).is_err());
+    assert!(without.stop(&ctx).is_err());
+}
+
+/// Go `securevm_sweep.go:887`: the Linux Install blocked by a host copy runs
+/// again once the copy is gone, after the sweep gave its locks back.
+#[test]
+fn removing_the_host_copies_runs_install_once_the_locks_are_free() {
+    let present = Arc::new(AtomicBool::new(true));
+    let locked = Arc::new(AtomicBool::new(false));
+    let installs = Arc::new(AtomicUsize::new(0));
+    let (listed, gone) = (present.clone(), present.clone());
+    let (lock, lock_seen, count) = (locked.clone(), locked.clone(), installs.clone());
+    let sweeper = HostCopySweeper::new(
+        Box::new(move |_| {
+            let mut scan = HostScan {
+                engines_checked: vec![checked_engine()],
+                ..HostScan::default()
+            };
+            if listed.load(Ordering::SeqCst) {
+                scan.copies.push(HostCopy {
+                    slug: "earnfm".into(),
+                    container_id: "cid-1".into(),
+                    managed: true,
+                    engine: checked_engine(),
+                });
+            }
+            Ok(scan)
+        }),
+        Box::new(|_, _, _, _| Ok(())),
+        Box::new(move |_, _| {
+            gone.store(false, Ordering::SeqCst);
+            Ok(())
+        }),
+        Arc::new(InMemorySweepStore::default()),
+        Box::new(|_| panic!("the page's offer runs before any install")),
+        Box::new(String::new),
+    )
+    .with_hold(Box::new(move |_, _| {
+        lock.store(true, Ordering::SeqCst);
+        let lock = lock.clone();
+        Ok(Box::new(move || lock.store(false, Ordering::SeqCst)))
+    }));
+    let engine = empty_engine().with_sweeper(Arc::new(sweeper)).with_hooks(
+        Box::new(move |_, _| {
+            assert!(!lock_seen.load(Ordering::SeqCst), "a service lock is held");
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }),
+        Box::new(|_, _| Err("unused".into())),
+        Box::new(|_, _| (Default::default(), Err("unused".into()))),
+        Box::new(|_| Err("unused".into())),
+        Box::new(|_, _, _, _| Ok(())),
+    );
+    let bindings = SecureVmBindings::new("linux", "en").with_default_engine(Arc::new(engine));
+    assert_eq!(
+        bindings
+            .secure_vm_remove_host_copies(&Ctx::background())
+            .unwrap(),
+        ["earnfm"]
+    );
+    assert!(!present.load(Ordering::SeqCst));
+    assert_eq!(installs.load(Ordering::SeqCst), 1);
 }

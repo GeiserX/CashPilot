@@ -2,13 +2,40 @@
 //! host-restart safeguard on busy and unreadable guest state).
 
 use cashpilot_desktop_app::securevm::{
-    HostServiceControl, PlaceError, Placement, SecureVmBindings, SecureVmEngine,
+    HostServiceControl, PlaceError, Placement, SecureVmBindings, SecureVmEngine, SecureVmStatus,
+    Tri, guest_layers,
 };
-use cashpilot_securevm_core::{Ctx, InstanceId, write_json};
-use cashpilot_securevm_macos::engine::{AppSpec, MacVmEngine};
+use cashpilot_securevm_core::types::{FENCE_UNKNOWN, NET_ABSENT, NET_OFF};
+use cashpilot_securevm_core::{Clock, Ctx, FakeClock, GoTime, InstanceId, WallTime, write_json};
+use cashpilot_securevm_macos::engine::{AppSpec, GuestAppState, MacVmEngine};
 use cashpilot_securevm_macos::names::{INSTALL_FILE, MacNames, STATUS_FILE};
 use cashpilot_securevm_macos::status::{FENCE_HELD, Install, NET_CONNECTED, Status};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// The time the tests run at, and the boot of the Mac an hour before it.
+fn now() -> WallTime {
+    GoTime::parse("2026-12-20T10:00:00+01:00")
+        .unwrap()
+        .0
+        .unwrap()
+}
+
+fn ago(secs: u64) -> GoTime {
+    GoTime::at(now() - Duration::from_secs(secs))
+}
+
+struct SharedClock(Arc<FakeClock>);
+
+impl Clock for SharedClock {
+    fn now(&self) -> WallTime {
+        self.0.now()
+    }
+    fn sleep(&self, ctx: &Ctx, d: Duration) -> Result<(), cashpilot_securevm_core::CtxError> {
+        self.0.sleep(ctx, d)
+    }
+}
 
 struct RecordingHostControl {
     stops: Mutex<Vec<String>>,
@@ -56,6 +83,7 @@ fn mac_engine_status_open_screen_stop_and_multi_instance_vnc() {
         &names.paths.state.join(STATUS_FILE),
         &Status {
             version: 1,
+            written_at: ago(30),
             vm: names.vm.clone(),
             network: NET_CONNECTED.into(),
             fence: FENCE_HELD.into(),
@@ -110,6 +138,8 @@ fn mac_engine_status_open_screen_stop_and_multi_instance_vnc() {
             Ok(())
         }),
     )
+    .with_clock(Box::new(FakeClock::at(now())))
+    .with_boot_time(Box::new(|_| ago(3600).0))
     .with_stop_vm(Box::new(move |_, vm| {
         stopped_c.lock().unwrap().push(vm.to_owned());
         Ok(())
@@ -202,4 +232,186 @@ fn b9_mac_place_busy_and_unreadable_guest_preserve_may_still_run() {
         host_ctrl.starts.lock().unwrap().is_empty(),
         "host copy must NOT restart when guest may still run"
     );
+}
+
+/// An installed VM with its files in a temp folder, at the time of [`now`].
+struct Lab {
+    root: tempfile::TempDir,
+    names: MacNames,
+    clock: Arc<FakeClock>,
+}
+
+impl Lab {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let names = MacNames::at(
+            &InstanceId::DEFAULT,
+            root.path(),
+            root.path().join("d.plist"),
+        );
+        std::fs::create_dir_all(&names.paths.state).unwrap();
+        let vm_dir = names.vm_dir(&root.path().join("tart"));
+        std::fs::create_dir_all(&vm_dir).unwrap();
+        std::fs::write(vm_dir.join("config.json"), b"{}").unwrap();
+        write_json(
+            &names.paths.state.join(INSTALL_FILE),
+            &Install::default(),
+            0o644,
+        )
+        .unwrap();
+        Self {
+            root,
+            names,
+            clock: Arc::new(FakeClock::at(now())),
+        }
+    }
+
+    fn guard_wrote(&self, written_at: GoTime, proving: bool) {
+        write_json(
+            &self.names.paths.state.join(STATUS_FILE),
+            &Status {
+                written_at,
+                network: NET_CONNECTED.into(),
+                fence: FENCE_HELD.into(),
+                changes: Some(vec!["cut once".into()]),
+                blocked: Some(7),
+                start_error: "old".into(),
+                proving,
+                ..Status::default()
+            },
+            0o644,
+        )
+        .unwrap();
+    }
+
+    fn engine(&self) -> MacVmEngine {
+        MacVmEngine::new(
+            InstanceId::DEFAULT,
+            self.names.clone(),
+            self.root.path().join("tart"),
+            "",
+            Box::new(|| {
+                vec![AppSpec {
+                    slug: "earnfm".into(),
+                    name: "EarnFM".into(),
+                    refused: String::new(),
+                    has_macos_guest: true,
+                    on_host: true,
+                }]
+            }),
+            Box::new(|_, _, _| Ok(())),
+            Box::new(|_, _| Ok(())),
+        )
+        .with_clock(Box::new(SharedClock(self.clock.clone())))
+        .with_boot_time(Box::new(|_| ago(3600).0))
+    }
+
+    fn status(&self) -> SecureVmStatus {
+        self.engine().status(&Ctx::background())
+    }
+}
+
+/// Go `engine.go:194-229` and `248 fromBeforeBoot`: an old reading of the
+/// guard never shows as the state now.
+#[test]
+fn old_guard_readings_are_not_shown_as_current() {
+    let lab = Lab::new();
+    let silent = lab.status();
+    assert_eq!(silent.network, NET_ABSENT);
+    assert_eq!(silent.reason, "The guard has not reported yet.");
+
+    // (written, proving, fence, still proving, age the reason names)
+    for (secs, proving, fence, still, age) in [
+        (180, false, FENCE_HELD, false, None),
+        (181, false, FENCE_UNKNOWN, false, Some("3m0s")),
+        (1800, true, FENCE_HELD, true, None),
+        (1801, true, FENCE_UNKNOWN, false, Some("30m0s")),
+    ] {
+        lab.guard_wrote(ago(secs), proving);
+        let st = lab.status();
+        assert_eq!(st.network, NET_CONNECTED, "{secs}");
+        assert_eq!((st.fence.as_str(), st.proving), (fence, still), "{secs}");
+        assert_eq!(
+            st.reason,
+            age.map_or(String::new(), |age| format!(
+                "The guard has not checked the fence for {age}. Restart the Mac if this stays."
+            ))
+        );
+    }
+
+    // Before this boot, or with no time at all.
+    for written in [ago(3601), GoTime::ZERO] {
+        lab.guard_wrote(written, false);
+        let st = lab.status();
+        assert_eq!(st.network, NET_OFF);
+        assert_eq!(st.fence, FENCE_UNKNOWN);
+        assert!(st.reason.starts_with("The Mac has just started."));
+        assert_eq!((st.changes, st.blocked), (None, None));
+        assert_eq!(st.start_error, "");
+    }
+
+    // No install record: whatever the file says is not this VM's state.
+    lab.guard_wrote(ago(1), false);
+    std::fs::remove_file(lab.names.paths.state.join(INSTALL_FILE)).unwrap();
+    let st = lab.status();
+    assert_eq!(st.network, NET_ABSENT);
+    assert!(st.leftovers);
+}
+
+/// Go `engine.go:181`: Install writes the marker last.
+#[test]
+fn a_vm_without_its_prepared_marker_is_unfinished() {
+    let lab = Lab::new();
+    assert!(lab.status().unfinished);
+    std::fs::write(lab.names.prepared_file(&lab.root.path().join("tart")), b"").unwrap();
+    assert!(!lab.status().unfinished);
+}
+
+/// Go `engine.go:257-316 appList`: an app installed in the guest is placed
+/// there, also while its host deployment is kept.
+#[test]
+fn an_app_installed_in_the_guest_is_placed_in_the_vm() {
+    let lab = Lab::new();
+    lab.guard_wrote(ago(1), false);
+    let reading = Arc::new(Mutex::new(Ok(GuestAppState {
+        installed: Tri::Yes,
+        running: Tri::No,
+        signed_in: Tri::Yes,
+    })));
+    let reads = Arc::new(Mutex::new(0));
+    let (answer, count) = (reading.clone(), reads.clone());
+    let engine = lab.engine().with_guest_apps(Box::new(move |ctx, slugs| {
+        assert_eq!(slugs, ["earnfm"]);
+        assert!(ctx.remaining().unwrap() <= Duration::from_secs(20));
+        *count.lock().unwrap() += 1;
+        let state = answer.lock().unwrap().clone()?;
+        Ok(BTreeMap::from([("earnfm".to_owned(), state)]))
+    }));
+    let ctx = Ctx::background();
+    let app = || engine.status(&ctx).apps.unwrap().remove(0);
+
+    let placed = app();
+    assert_eq!(placed.placement, Placement::Vm);
+    assert_eq!(placed.layers, Some(guest_layers()));
+    assert_eq!((placed.installed, placed.running), (Tri::Yes, Tri::No));
+    assert_eq!(placed.detail, "It is not running in the Secure VM.");
+    app();
+    assert_eq!(*reads.lock().unwrap(), 1, "one read stands for 30 s");
+
+    // An action's end asks again, and so does time. A failed read proves nothing.
+    engine.start(&ctx).unwrap();
+    app();
+    assert_eq!(*reads.lock().unwrap(), 2);
+    *reading.lock().unwrap() = Err::<GuestAppState, String>("no agent".into());
+    lab.clock.advance(Duration::from_secs(30));
+    let unread = app();
+    assert_eq!(*reads.lock().unwrap(), 3);
+    assert_eq!(unread.placement, Placement::Host);
+    assert_eq!(unread.installed, Tri::Unknown);
+
+    // A VM that is off is not asked.
+    lab.guard_wrote(ago(3601), false);
+    lab.clock.advance(Duration::from_secs(30));
+    assert_eq!(app().placement, Placement::Host);
+    assert_eq!(*reads.lock().unwrap(), 3);
 }

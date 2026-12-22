@@ -3,6 +3,7 @@
 //! preserving the [`InstanceId`] + `vnc_endpoint()` multi-instance seam and
 //! Go's `MayStillRun` host-restart safeguard on every error path (including busy).
 
+use crate::daemon::GUARD_INTERVAL;
 use crate::names::{INSTALL_FILE, MacNames, STATUS_FILE};
 use crate::start::VNC_EXACT;
 use crate::status::{Install, Status as DaemonStatus};
@@ -12,11 +13,25 @@ use cashpilot_desktop_app::securevm::{
     Tri, guest_layers, lock_reason,
 };
 use cashpilot_securevm_core::gojson::read_json;
-use cashpilot_securevm_core::types::{FENCE_UNPROVEN, NET_ABSENT, Proof, RemoveResult};
-use cashpilot_securevm_core::{Ctx, InstanceId};
+use cashpilot_securevm_core::types::{
+    FENCE_HELD, FENCE_UNKNOWN, FENCE_UNPROVEN, NET_ABSENT, NET_CONNECTED, NET_DISCONNECTED,
+    NET_OFF, Proof, RemoveResult,
+};
+use cashpilot_securevm_core::{
+    Clock, Ctx, Exec, GoTime, InstanceId, Runner, SystemClock, WallTime,
+};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
+
+/// engine.go:437 `proofLimit`: how long a proof may take.
+pub const PROOF_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// engine.go:441 `guardStaleAfter`: how old the guard's status may be before
+/// it proves nothing about the fence now.
+pub const GUARD_STALE_AFTER: Duration = Duration::from_secs(3 * GUARD_INTERVAL.as_secs());
+/// engine.go:263: how long one read of the guest's apps stands.
+const GUEST_APPS_FRESH: Duration = Duration::from_secs(30);
 
 /// `engine.go:24 AppSpec`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -49,6 +64,19 @@ pub type OpenVncFn = Box<dyn Fn(&Ctx, &str, &str) -> Result<(), String> + Send +
 pub type RequestFn = Box<dyn Fn(&Ctx, &str) -> Result<(), String> + Send + Sync>;
 pub type StopVmFn = Box<dyn Fn(&Ctx, &str) -> Result<(), String> + Send + Sync>;
 pub type GuestMayRunFn = Box<dyn Fn(&Ctx, &str) -> Result<bool, String> + Send + Sync>;
+/// One earner inside the guest (`guest.go:211 AppState`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct GuestAppState {
+    pub installed: Tri,
+    pub running: Tri,
+    pub signed_in: Tri,
+}
+
+/// Reads the state of the named earners inside the guest (`guest.go:219 ReadApps`).
+pub type GuestAppsFn =
+    Box<dyn Fn(&Ctx, &[String]) -> Result<BTreeMap<String, GuestAppState>, String> + Send + Sync>;
+/// When this Mac started, or `None` when that cannot be read.
+pub type BootTimeFn = Box<dyn Fn(&Ctx) -> Option<WallTime> + Send + Sync>;
 pub type ActionFn = Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> Result<(), String> + Send + Sync>;
 pub type VerifyFn = Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> Result<Proof, String> + Send + Sync>;
 pub type UndoFn =
@@ -61,6 +89,50 @@ struct EngineState {
     step: String,
     fraction: f64,
     last_err: String,
+    guest_apps: BTreeMap<String, GuestAppState>,
+    guest_apps_at: Option<WallTime>,
+    /// Each action's end moves it, so a read from before it is dropped.
+    guest_apps_gen: u64,
+}
+
+/// `kern.boottime`, as gopsutil's `host.BootTime` reads it (whole seconds).
+fn system_boot_time(ctx: &Ctx) -> Option<WallTime> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let ctx = ctx.with_timeout(Duration::from_secs(5));
+    let out = Exec
+        .run(&ctx, "/usr/sbin/sysctl", &["-n", "kern.boottime"])
+        .ok()?;
+    parse_boot_time(&out)
+}
+
+/// Reads `{ sec = 1797596192, usec = 203314 } Fri Dec 18 ...`.
+fn parse_boot_time(out: &str) -> Option<WallTime> {
+    let (_, rest) = out.split_once("sec = ")?;
+    let sec = rest.split(',').next()?.trim().parse().ok()?;
+    Some(chrono::DateTime::from_timestamp(sec, 0)?.fixed_offset())
+}
+
+/// `age.Round(time.Minute).String()` of Go, for an age of at least a minute.
+fn go_minutes(age: chrono::Duration) -> String {
+    let minutes = (age.num_seconds() + 30) / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m}m0s"),
+        (h, m) => format!("{h}h{m}m0s"),
+    }
+}
+
+/// engine.go:248 `fromBeforeBoot`: until the guard's first pass after the
+/// boot, the file still says what it saw before the shutdown.
+fn from_before_boot(locale: &str, st: &mut SecureVmStatus) {
+    st.network = NET_OFF.into();
+    st.reason = i18n::t(locale, "go.macvm.guardBooting", &[]);
+    st.changes = None;
+    st.blocked = None;
+    st.blocked_since = GoTime::ZERO;
+    st.start_error.clear();
+    st.guest_limit = false;
 }
 
 /// App-side macOS Secure VM engine (`internal/macvm/engine.go`).
@@ -75,6 +147,9 @@ pub struct MacVmEngine {
     send_request: RequestFn,
     stop_vm: Option<StopVmFn>,
     guest_may_run: Option<GuestMayRunFn>,
+    guest_apps: Option<GuestAppsFn>,
+    boot_time: BootTimeFn,
+    clock: Box<dyn Clock + Send + Sync>,
     on_install: Option<ActionFn>,
     on_verify: Option<VerifyFn>,
     on_undo: Option<UndoFn>,
@@ -103,6 +178,9 @@ impl MacVmEngine {
             send_request,
             stop_vm: None,
             guest_may_run: None,
+            guest_apps: None,
+            boot_time: Box::new(system_boot_time),
+            clock: Box::new(SystemClock),
             on_install: None,
             on_verify: None,
             on_undo: None,
@@ -112,6 +190,9 @@ impl MacVmEngine {
                 step: String::new(),
                 fraction: -1.0,
                 last_err: String::new(),
+                guest_apps: BTreeMap::new(),
+                guest_apps_at: None,
+                guest_apps_gen: 0,
             }),
         }
     }
@@ -128,6 +209,21 @@ impl MacVmEngine {
 
     pub fn with_guest_may_run(mut self, probe: GuestMayRunFn) -> Self {
         self.guest_may_run = Some(probe);
+        self
+    }
+
+    pub fn with_guest_apps(mut self, read: GuestAppsFn) -> Self {
+        self.guest_apps = Some(read);
+        self
+    }
+
+    pub fn with_boot_time(mut self, boot_time: BootTimeFn) -> Self {
+        self.boot_time = boot_time;
+        self
+    }
+
+    pub fn with_clock(mut self, clock: Box<dyn Clock + Send + Sync>) -> Self {
+        self.clock = clock;
         self
     }
 
@@ -211,6 +307,8 @@ impl MacVmEngine {
             s.busy.clear();
             s.step.clear();
             s.fraction = -1.0;
+            s.guest_apps_at = None;
+            s.guest_apps_gen += 1;
             if let Some(e) = err {
                 s.last_err = e.to_owned();
             }
@@ -223,6 +321,105 @@ impl MacVmEngine {
             s.fraction = fraction;
         }
     }
+
+    /// engine.go:194-229: the guard's own reading, only as far as its age
+    /// lets it say something about now.
+    fn read_guard_status(&self, ctx: &Ctx, st: &mut SecureVmStatus) {
+        let Ok(ds) = read_json::<DaemonStatus>(&self.names.paths.state.join(STATUS_FILE)) else {
+            st.reason = i18n::t(&self.locale, "go.macvm.guardSilent", &[]);
+            return;
+        };
+        st.network = ds.network;
+        st.fence = ds.fence;
+        st.reason = ds.reason;
+        st.changes = ds.changes;
+        st.proved_at = ds.proved_at;
+        st.proving = ds.proving;
+        st.start_error = ds.start_error;
+        st.guest_limit = ds.guest_limit;
+        st.free_disk = ds.free_disk;
+        st.blocked = ds.blocked;
+        st.blocked_since = ds.blocked_since;
+
+        // A proof can keep the guard from writing for minutes.
+        let limit = if ds.proving {
+            PROOF_LIMIT
+        } else {
+            GUARD_STALE_AFTER
+        };
+        // No time at all reads as Go's zero time: as old as a duration gets.
+        let age = ds
+            .written_at
+            .0
+            .map_or(chrono::Duration::nanoseconds(i64::MAX), |written| {
+                self.clock.now() - written
+            });
+        if age.to_std().is_ok_and(|age| age > limit) {
+            // A silent guard proves nothing about the fence now.
+            st.fence = FENCE_UNKNOWN.into();
+            st.proving = false;
+            st.reason = i18n::t(
+                &self.locale,
+                "go.macvm.guardStale",
+                &[("age", &go_minutes(age))],
+            );
+        }
+        if let Some(boot) = (self.boot_time)(ctx)
+            && ds.written_at.0.is_none_or(|written| written < boot)
+        {
+            from_before_boot(&self.locale, st);
+        }
+    }
+
+    /// engine.go:259-293: the guest's apps, read at most every 30 s and only
+    /// while the VM runs and no action does. A failed read confirms nothing.
+    fn guest_states(
+        &self,
+        ctx: &Ctx,
+        st: &SecureVmStatus,
+        specs: &[AppSpec],
+    ) -> BTreeMap<String, GuestAppState> {
+        let Some(read) = &self.guest_apps else {
+            return BTreeMap::new();
+        };
+        if st.network != NET_CONNECTED && st.network != NET_DISCONNECTED {
+            return BTreeMap::new();
+        }
+        let now = self.clock.now();
+        let Ok((known, at, generation)) = self
+            .state
+            .lock()
+            .map(|s| (s.guest_apps.clone(), s.guest_apps_at, s.guest_apps_gen))
+        else {
+            return BTreeMap::new();
+        };
+        let fresh = at.is_some_and(|at| {
+            (now - at)
+                .to_std()
+                .is_ok_and(|since| since < GUEST_APPS_FRESH)
+        });
+        let slugs: Vec<String> = specs
+            .iter()
+            .filter(|sp| has_guest(sp))
+            .map(|sp| sp.slug.clone())
+            .collect();
+        if fresh || !st.busy.is_empty() || slugs.is_empty() {
+            return known;
+        }
+        let got = read(&ctx.with_timeout(Duration::from_secs(20)), &slugs).unwrap_or_default();
+        if let Ok(mut s) = self.state.lock()
+            && s.guest_apps_gen == generation
+        {
+            s.guest_apps = got.clone();
+            s.guest_apps_at = Some(self.clock.now());
+        }
+        got
+    }
+}
+
+/// `engine.go:49 guestApp`: whether the earner has, or once had, a guest app.
+fn has_guest(sp: &AppSpec) -> bool {
+    sp.has_macos_guest || (!sp.refused.is_empty() && is_withdrawn_guest(&sp.slug))
 }
 
 impl SecureVmEngine for MacVmEngine {
@@ -231,7 +428,7 @@ impl SecureVmEngine for MacVmEngine {
     }
 
     /// engine.go:160 `Status`.
-    fn status(&self, _ctx: &Ctx) -> SecureVmStatus {
+    fn status(&self, ctx: &Ctx) -> SecureVmStatus {
         let mut st = SecureVmStatus {
             platform: "macos".into(),
             available: cfg!(target_os = "macos"),
@@ -265,44 +462,51 @@ impl SecureVmEngine for MacVmEngine {
             if !self.app_version.is_empty() && inst.app != self.app_version {
                 st.update_needed = true;
             }
-            if !vm_exists {
-                st.unfinished = true;
-            }
+            // engine.go:181: Install writes this file last, so a VM without
+            // it was left half prepared.
+            st.unfinished =
+                vm_exists && std::fs::metadata(self.names.prepared_file(&self.tart_home)).is_err();
+            self.read_guard_status(ctx, &mut st);
         } else if vm_exists || self.names.paths.state.join(STATUS_FILE).exists() {
             st.leftovers = true;
         }
 
-        if let Ok(ds) = read_json::<DaemonStatus>(&self.names.paths.state.join(STATUS_FILE)) {
-            st.network = ds.network;
-            st.fence = ds.fence;
-            st.reason = ds.reason;
-            st.changes = ds.changes;
-            st.proved_at = ds.proved_at;
-            st.proving = ds.proving;
-            st.start_error = ds.start_error;
-            st.guest_limit = ds.guest_limit;
-            st.free_disk = ds.free_disk;
-            st.blocked = ds.blocked;
-            st.blocked_since = ds.blocked_since;
-        }
-
         let specs = (self.apps)();
         if !specs.is_empty() {
+            let guest = self.guest_states(ctx, &st, &specs);
+            let online = st.network == NET_CONNECTED && st.fence == FENCE_HELD;
             let apps = specs
                 .into_iter()
                 .map(|sp| {
-                    let has_guest = sp.has_macos_guest
-                        || (!sp.refused.is_empty() && is_withdrawn_guest(&sp.slug));
-                    let (can_vm, locked) = lock_reason(&self.locale, &sp.refused, has_guest);
-                    let placement = if sp.on_host {
+                    let (can_vm, locked) = lock_reason(&self.locale, &sp.refused, has_guest(&sp));
+                    let app = guest.get(&sp.slug).copied().unwrap_or_default();
+                    // An app installed in the guest wins over a host
+                    // deployment that is only kept (engine.go:303-316).
+                    let placement = if app.installed == Tri::Yes {
+                        Placement::Vm
+                    } else if sp.on_host {
                         Placement::Host
                     } else {
                         Placement::None
                     };
-                    let layers = if placement == Placement::Vm {
-                        Some(guest_layers())
+                    let (layers, detail) = if placement == Placement::Vm {
+                        let key = if !online {
+                            "go.macvm.appCutOff"
+                        } else if app.running == Tri::No {
+                            "go.macvm.appNotRunning"
+                        } else if app.signed_in == Tri::No {
+                            "go.macvm.appSignedOut"
+                        } else {
+                            ""
+                        };
+                        let detail = if key.is_empty() {
+                            String::new()
+                        } else {
+                            i18n::t(&self.locale, key, &[])
+                        };
+                        (Some(guest_layers()), detail)
                     } else {
-                        Some(Vec::new())
+                        (Some(Vec::new()), String::new())
                     };
                     SecureVmApp {
                         slug: sp.slug,
@@ -310,10 +514,10 @@ impl SecureVmEngine for MacVmEngine {
                         placement,
                         can_vm,
                         locked,
-                        installed: Tri::Unknown,
-                        running: Tri::Unknown,
-                        signed_in: Tri::Unknown,
-                        detail: String::new(),
+                        installed: app.installed,
+                        running: app.running,
+                        signed_in: app.signed_in,
+                        detail,
                         note: String::new(),
                         layers,
                         record: String::new(),
@@ -449,5 +653,33 @@ impl SecureVmEngine for MacVmEngine {
         };
         self.finish(res.as_ref().err().map(String::as_str));
         res
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boot_time_and_age_read_as_go_has_them() {
+        let boot = parse_boot_time("{ sec = 1797596192, usec = 203314 } Fri Dec 18 13:16:32 2026")
+            .unwrap();
+        assert_eq!(boot.timestamp(), 1_797_596_192);
+        assert_eq!(parse_boot_time("unknown oid"), None);
+        #[cfg(target_os = "macos")]
+        assert!(system_boot_time(&Ctx::background()).unwrap() < SystemClock.now());
+        // Go: (d).Round(time.Minute).String().
+        for (secs, want) in [
+            (181, "3m0s"),
+            (210, "4m0s"),
+            (3600, "1h0m0s"),
+            (86_460, "24h1m0s"),
+        ] {
+            assert_eq!(go_minutes(chrono::Duration::seconds(secs)), want);
+        }
+        assert_eq!(
+            go_minutes(chrono::Duration::nanoseconds(i64::MAX)),
+            "2562047h47m0s"
+        );
     }
 }

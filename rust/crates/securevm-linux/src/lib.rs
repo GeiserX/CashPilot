@@ -92,14 +92,12 @@ impl LinuxVmNames {
     pub fn for_instance(id: &InstanceId) -> Self {
         let vm = id.suffixed("CashPilot-VM", "-");
         // allow/gate.go:17-20: default install file is /var/lib/cashpilot-vm-desktop/install.json.
-        let state_dir = match id.slug() {
-            None => PathBuf::from("/var/lib/cashpilot-vm-desktop"),
-            Some(slug) => PathBuf::from(format!("/var/lib/cashpilot-vm-desktop-{slug}")),
-        };
-        let install_file = state_dir.join("install.json");
+        // Paths of a Linux host, built as text: a join on Windows adds a backslash.
+        let state_dir = id.suffixed("/var/lib/cashpilot-vm-desktop", "-");
+        let install_file = PathBuf::from(format!("{state_dir}/install.json"));
         Self {
             vm,
-            state_dir,
+            state_dir: state_dir.into(),
             install_file,
         }
     }
@@ -131,8 +129,26 @@ pub type ActionFn = Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> Result<(), String> + Se
 pub type VerifyFn = Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> Result<Proof, String> + Send + Sync>;
 pub type UndoFn =
     Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> (RemoveResult, Result<(), String>) + Send + Sync>;
+/// Runs the root wrapper with one verb and reports its failure (`engine.go:705 wrapper`).
+pub type PowerFn = Box<dyn Fn(&Ctx, PowerVerb) -> Result<(), String> + Send + Sync>;
 pub type PlaceFn =
     Box<dyn Fn(&Ctx, &str, Placement, &ProgressFn<'_>) -> Result<(), PlaceError> + Send + Sync>;
+
+/// The wrapper verbs that switch the VM (`root.go:56-57`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PowerVerb {
+    Start,
+    Stop,
+}
+
+impl PowerVerb {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Stop => "stop",
+        }
+    }
+}
 
 struct EngineState {
     busy: String,
@@ -164,6 +180,7 @@ pub struct LinuxVmEngine {
     on_undo: Option<UndoFn>,
     on_undo_plan: Option<UndoPlanFn>,
     on_place: Option<PlaceFn>,
+    on_power: Option<PowerFn>,
     state: Mutex<EngineState>,
 }
 
@@ -182,6 +199,7 @@ impl LinuxVmEngine {
             on_undo: None,
             on_undo_plan: None,
             on_place: None,
+            on_power: None,
             state: Mutex::new(EngineState {
                 busy: String::new(),
                 step: String::new(),
@@ -219,6 +237,11 @@ impl LinuxVmEngine {
         self.on_undo = Some(on_undo);
         self.on_undo_plan = Some(on_undo_plan);
         self.on_place = Some(on_place);
+        self
+    }
+
+    pub fn with_power(mut self, on_power: PowerFn) -> Self {
+        self.on_power = Some(on_power);
         self
     }
 
@@ -266,6 +289,18 @@ impl LinuxVmEngine {
                 s.last_err = e.to_owned();
             }
         }
+    }
+
+    /// `engine.go:851 simple`: one wrapper call under the busy guard.
+    fn power(&self, ctx: &Ctx, verb: PowerVerb) -> Result<(), String> {
+        self.begin(verb.as_str())?;
+        let res = match (&self.on_power, ctx.err()) {
+            (_, Some(e)) => Err(e.to_string()),
+            (Some(f), None) => f(ctx, verb),
+            (None, None) => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
+        };
+        self.finish(res.as_ref().err().map(String::as_str));
+        res
     }
 }
 
@@ -465,12 +500,14 @@ impl SecureVmEngine for LinuxVmEngine {
         Err("the Linux Secure VM has no screen".into())
     }
 
-    fn start(&self, _ctx: &Ctx) -> Result<(), String> {
-        Ok(())
+    /// R10: start the VM through the wrapper (`engine.go:846`).
+    fn start(&self, ctx: &Ctx) -> Result<(), String> {
+        self.power(ctx, PowerVerb::Start)
     }
 
-    fn stop(&self, _ctx: &Ctx) -> Result<(), String> {
-        Ok(())
+    /// R11: stop the VM through the wrapper (`engine.go:849`).
+    fn stop(&self, ctx: &Ctx) -> Result<(), String> {
+        self.power(ctx, PowerVerb::Stop)
     }
 
     /// R12: Remove Desktop-managed host copies of allowlisted earners.

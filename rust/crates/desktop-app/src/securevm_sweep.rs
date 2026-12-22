@@ -574,11 +574,26 @@ impl HostCopySweeper {
         })
     }
 
+    /// The address of the engine Desktop resolves now, as a list names it.
+    /// `None` when nothing resolves it or the read fails.
+    fn resolved_addr(&self) -> Option<String> {
+        let cur = self.resolved.as_ref()?().ok()?;
+        Some(self.canon_addr(&cur))
+    }
+
     fn pinned(&self, expected: &EngineRef, scan: &HostScan) -> bool {
         scan.checked(expected)
-            && self.resolved.as_ref().is_none_or(|resolve| {
-                resolve().is_ok_and(|cur| self.canon_addr(&cur) == expected.addr)
-            })
+            && (self.resolved.is_none()
+                || self.resolved_addr().as_deref() == Some(expected.addr.as_str()))
+    }
+
+    /// The engine Desktop resolves now as `scan` checked it, or `None`.
+    fn resolved_in(&self, scan: &HostScan) -> Option<EngineRef> {
+        let addr = self.resolved_addr()?;
+        scan.engines_checked
+            .iter()
+            .find(|r| r.addr == addr && scan.checked(r))
+            .cloned()
     }
 
     /// Return human-readable lines recorded for `install_id` (`Status.changes`),
@@ -694,6 +709,15 @@ impl HostCopySweeper {
                     engine: copy.engine.clone(),
                     generation: d.generation,
                 });
+                // The services act only on the engine Desktop resolves, so a
+                // copy on another one goes by its ID. Its entry then clears
+                // the row.
+                if self
+                    .resolved_addr()
+                    .is_some_and(|addr| addr != copy.engine.addr)
+                {
+                    by_id.push(copy);
+                }
             } else {
                 by_id.push(copy);
             }
@@ -773,6 +797,30 @@ impl HostCopySweeper {
                 rec.settled.push(o);
             }
         }
+        // An entry whose engine reads clean has nothing left there. When Desktop
+        // resolves another checked engine now, the services clear the row there
+        // (securevm_sweep.go:792-836). Any copy left of the slug keeps the entry.
+        let now = self.resolved_in(&after);
+        for o in &rec.owed {
+            let Some(now) = now.as_ref().filter(|n| !n.same(&o.engine)) else {
+                continue;
+            };
+            if rec.settled.contains(o)
+                || o.generation.is_empty()
+                || !held.slugs.contains(&o.slug)
+                || !after.checked(&o.engine)
+                || after.copies.iter().any(|c| c.managed && c.slug == o.slug)
+            {
+                continue;
+            }
+            let dep = self.store.get_deployment(&o.slug)?;
+            self.gate_check(&rec.install_id)?;
+            if dep.is_some_and(|d| d.generation == o.generation && !d.container_id.is_empty())
+                && (self.remove_slug)(ctx, &o.slug, now, &o.generation).is_ok()
+            {
+                rec.settled.push(o.clone());
+            }
+        }
         rec.owed.retain(|o| !rec.settled.contains(o));
         if after.skipped.is_empty() && !after.engines_checked.is_empty() {
             rec.late.retain(|s| {
@@ -792,11 +840,14 @@ impl HostCopySweeper {
     }
 
     /// Run the watch loop until `wait()` returns false (`securevm_sweep.go:178`).
+    /// Each attempt gets its own [`SWEEP_TIMEOUT`] (`securevm_sweep.go:279`).
     pub fn watch(&self, ctx: &Ctx, mut wait: impl FnMut() -> bool) {
         loop {
             let id = (self.install)();
             if !id.is_empty() {
-                let _ = self.sweep_once(ctx, &id);
+                let attempt = ctx.with_timeout(SWEEP_TIMEOUT);
+                let _ = self.sweep_once(&attempt, &id);
+                attempt.cancel();
             }
             if ctx.err().is_some() || !wait() {
                 break;

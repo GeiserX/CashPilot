@@ -7,14 +7,16 @@ use cashpilot_desktop_app::securevm::{
 };
 use cashpilot_desktop_app::securevm_sweep::{
     ERR_SWEEP_INSTALL_GONE, EngineRef, GateState, HostCopy, HostCopySweeper, HostScan,
-    InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING, SqliteSweepStore, SweepGate,
-    SweepRecord, SweepStore, read_sweep_gate, sweep_install,
+    InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING, SWEEP_TIMEOUT,
+    SqliteSweepStore, SweepGate, SweepOwed, SweepRecord, SweepStore, read_sweep_gate,
+    sweep_install,
 };
 use cashpilot_securevm_core::types::{FENCE_HELD, NET_CONNECTED, Proof, RemoveResult, UndoPlan};
 use cashpilot_securevm_core::{Ctx, FakeClock, GoTime, InstanceId};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 struct FakeEngine {
     id: InstanceId,
@@ -25,6 +27,9 @@ struct FakeEngine {
     started: AtomicUsize,
     stopped: AtomicUsize,
     opened: Mutex<Vec<String>>,
+    installs: AtomicUsize,
+    install_err: Mutex<Option<String>>,
+    copies_err: Mutex<Option<String>>,
 }
 
 impl FakeEngine {
@@ -38,6 +43,9 @@ impl FakeEngine {
             started: AtomicUsize::new(0),
             stopped: AtomicUsize::new(0),
             opened: Mutex::new(Vec::new()),
+            installs: AtomicUsize::new(0),
+            install_err: Mutex::new(None),
+            copies_err: Mutex::new(None),
         }
     }
 }
@@ -64,7 +72,11 @@ impl SecureVmEngine for FakeEngine {
         Ok(())
     }
     fn install(&self, _: &Ctx, progress: &ProgressFn<'_>) -> Result<(), String> {
+        self.installs.fetch_add(1, Ordering::SeqCst);
         progress("creating", 0.5);
+        if let Some(e) = self.install_err.lock().unwrap().clone() {
+            return Err(e);
+        }
         progress("done", 1.0);
         Ok(())
     }
@@ -110,7 +122,10 @@ impl SecureVmEngine for FakeEngine {
         Ok(())
     }
     fn remove_host_copies(&self, _: &Ctx) -> Result<Vec<String>, String> {
-        Ok(vec!["earnfm".into()])
+        match self.copies_err.lock().unwrap().clone() {
+            Some(e) => Err(e),
+            None => Ok(vec!["earnfm".into()]),
+        }
     }
 }
 
@@ -734,4 +749,205 @@ fn b10_sqlite_go_rows_legacy_and_concurrent_writers() {
             && json.contains(r#""gen":"g""#)
             && !json.contains("engine")
     );
+}
+
+/// Go `securevm_sweep.go:887` and `TestSecureVMRemoveHostCopiesBinding`.
+#[test]
+fn r12_removing_host_copies_runs_install_again() {
+    let ctx = Ctx::background();
+    let engine = Arc::new(FakeEngine::new(InstanceId::DEFAULT, "linux"));
+    let steps = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = steps.clone();
+    let bindings = SecureVmBindings::new("linux", "en")
+        .with_default_engine(engine.clone())
+        .with_progress_sink(Box::new(move |step, _| {
+            sink.lock().unwrap().push(step.into())
+        }));
+    assert_eq!(
+        bindings.secure_vm_remove_host_copies(&ctx).unwrap(),
+        ["earnfm"]
+    );
+    assert_eq!(engine.installs.load(Ordering::SeqCst), 1);
+    assert_eq!(*steps.lock().unwrap(), ["creating", "done"]);
+
+    *engine.install_err.lock().unwrap() = Some("another copy runs".into());
+    assert_eq!(
+        bindings.secure_vm_remove_host_copies(&ctx).unwrap_err(),
+        "another copy runs"
+    );
+    assert_eq!(engine.installs.load(Ordering::SeqCst), 2);
+
+    *engine.copies_err.lock().unwrap() = Some("the engine refused".into());
+    assert_eq!(
+        bindings.secure_vm_remove_host_copies(&ctx).unwrap_err(),
+        "the engine refused"
+    );
+    assert_eq!(engine.installs.load(Ordering::SeqCst), 2);
+}
+
+fn engine_b() -> EngineRef {
+    EngineRef {
+        addr: "unix:///home/u/.colima/docker.sock".into(),
+        engine_id: "colima".into(),
+        ..Default::default()
+    }
+}
+
+/// Go `securevm_sweep.go:777-836`: a generation owed on engine A while Desktop
+/// resolves B settles through B, but only once A was read without a copy.
+#[test]
+fn b10_owed_entry_moves_to_the_resolved_engine_once_its_own_reads_clean() {
+    let copy = |engine: EngineRef, id: &str| HostCopy {
+        slug: "earnfm".into(),
+        container_id: id.into(),
+        managed: true,
+        engine,
+    };
+    for (case, copies, checked, row, settles, pins, ids) in [
+        (
+            "gone",
+            vec![],
+            vec![checked_engine(), engine_b()],
+            "g",
+            true,
+            1,
+            vec![],
+        ),
+        (
+            "still on A",
+            vec![copy(checked_engine(), "cid")],
+            vec![checked_engine(), engine_b()],
+            "g",
+            true,
+            1,
+            vec!["cid"],
+        ),
+        (
+            "a copy stays on B",
+            vec![copy(engine_b(), "stuck")],
+            vec![checked_engine(), engine_b()],
+            "g",
+            false,
+            0,
+            vec!["stuck"],
+        ),
+        ("A unread", vec![], vec![engine_b()], "g", false, 0, vec![]),
+        (
+            "B unread",
+            vec![],
+            vec![checked_engine()],
+            "g",
+            false,
+            0,
+            vec![],
+        ),
+        (
+            "deployed again",
+            vec![],
+            vec![checked_engine(), engine_b()],
+            "newer",
+            true,
+            0,
+            vec![],
+        ),
+    ] {
+        let store = Arc::new(InMemorySweepStore::default());
+        store.set_deployment("earnfm", "cid", row);
+        store
+            .owe_sweep(
+                "i",
+                &[SweepOwed {
+                    slug: "earnfm".into(),
+                    engine: checked_engine(),
+                    generation: "g".into(),
+                }],
+            )
+            .unwrap();
+        let copies = Arc::new(Mutex::new(copies));
+        let slug_calls = Arc::new(Mutex::new(Vec::new()));
+        let id_calls = Arc::new(Mutex::new(Vec::new()));
+        let (listed, removed) = (copies.clone(), copies.clone());
+        let (slugs, by_id, db) = (slug_calls.clone(), id_calls.clone(), store.clone());
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| {
+                Ok(HostScan {
+                    copies: listed.lock().unwrap().clone(),
+                    engines_checked: checked.clone(),
+                    skipped: Vec::new(),
+                })
+            }),
+            Box::new(move |_, slug, engine, generation| {
+                assert_eq!((slug, generation), ("earnfm", "g"));
+                slugs.lock().unwrap().push(engine.clone());
+                db.remove_deployment(slug);
+                Ok(())
+            }),
+            Box::new(move |_, c| {
+                by_id.lock().unwrap().push(c.container_id.clone());
+                if c.container_id == "stuck" {
+                    return Err("device busy".into());
+                }
+                removed.lock().unwrap().clear();
+                Ok(())
+            }),
+            store.clone(),
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+        .with_engine_pin(Box::new(|| Ok(engine_b().addr)), Box::new(str::to_owned));
+
+        let rec = sweeper.sweep_once(&Ctx::background(), "i").unwrap();
+        assert_eq!(rec.owed.is_empty(), settles, "{case}: {rec:?}");
+        assert_eq!(rec.done, settles, "{case}: {rec:?}");
+        assert_eq!(
+            *slug_calls.lock().unwrap(),
+            vec![engine_b(); pins],
+            "{case}"
+        );
+        assert_eq!(*id_calls.lock().unwrap(), ids, "{case}");
+    }
+}
+
+/// Go `securevm_sweep.go:279`: every attempt of the watch has two minutes of
+/// its own, so a list that waits for its deadline gives the locks back.
+#[test]
+fn r21_each_watched_sweep_has_its_own_deadline() {
+    let deadlines = Arc::new(Mutex::new(Vec::<Instant>::new()));
+    let releases = Arc::new(AtomicUsize::new(0));
+    let (seen, freed) = (deadlines.clone(), releases.clone());
+    let lists = AtomicUsize::new(0);
+    let sweeper = HostCopySweeper::new(
+        Box::new(move |ctx| {
+            let left = ctx.remaining().ok_or("no deadline: this list never ends")?;
+            assert!(left <= SWEEP_TIMEOUT && left > SWEEP_TIMEOUT - Duration::from_secs(30));
+            if lists.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {
+                return Ok(HostScan::default());
+            }
+            // The list under the locks runs into the deadline.
+            seen.lock().unwrap().push(Instant::now() + left);
+            Err("context deadline exceeded".into())
+        }),
+        Box::new(|_, _, _, _| panic!("nothing to remove")),
+        Box::new(|_, _| panic!("nothing to remove")),
+        Arc::new(InMemorySweepStore::default()),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(|| "i".into()),
+    )
+    .with_hold(Box::new(move |_, _| {
+        let freed = freed.clone();
+        Ok(Box::new(move || {
+            freed.fetch_add(1, Ordering::SeqCst);
+        }))
+    }));
+    let mut waits = 0;
+    sweeper.watch(&Ctx::background(), || {
+        waits += 1;
+        std::thread::sleep(Duration::from_millis(20));
+        waits < 2
+    });
+    let deadlines = deadlines.lock().unwrap();
+    assert_eq!(deadlines.len(), 2);
+    assert!(deadlines[1] - deadlines[0] >= Duration::from_millis(15));
+    assert_eq!(releases.load(Ordering::SeqCst), 2);
 }
