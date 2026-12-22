@@ -232,8 +232,6 @@ const DEPLOY_SPEC_FIELDS: &[FieldSpec] = &[
 
 pub const DEPLOY_SHAPE: JsonShape = JsonShape::Object(DEPLOY_SPEC_FIELDS);
 
-pub const RESTORE_SHAPE: JsonShape = DEPLOY_SHAPE;
-
 pub const CHECKED_DEPLOY_SHAPE: JsonShape = JsonShape::Object(&[
     req("image", JsonShape::String),
     opt("env", JsonShape::Map(&STRING_SHAPE)),

@@ -611,7 +611,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         "/api/containers/honeygain/restore",
         tok,
         Some(&format!(
-            r#"{{"bundle_b64":"{sample_b64}","step_up_approval":"{restore_approval}"}}"#
+            r#"{{"bundle_b64":"{sample_b64}","passphrase":"pw","approval":"{restore_approval}","image":"honeygain/honeygain:latest"}}"#
         )),
     )
     .await;
@@ -2694,7 +2694,7 @@ async fn backup_verify_and_restore_take_a_bundle_of_the_largest_export() {
         }
     };
     let bundle = "A".repeat(3 * 1024 * 1024);
-    let body = json!({"passphrase": "pw", "bundle_b64": bundle, "approval": "x"}).to_string();
+    let body = json!({"passphrase": "pw", "bundle_b64": bundle, "approval": "x", "image": "honeygain/honeygain:latest"}).to_string();
     for path in [
         "/api/containers/honeygain/backup/verify",
         "/api/containers/honeygain/restore",
@@ -2970,7 +2970,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Method::POST,
         "/api/containers/honeygain/restore",
         tok,
-        Some(r#"{"ignored":-Infinity,"bundle_b64":"YWJj"}"#),
+        Some(r#"{"ignored":-Infinity,"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":"honeygain/honeygain:latest"}"#),
     )
     .await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
@@ -3953,4 +3953,63 @@ async fn wrong_types_in_consumed_fields_return_422_like_3x() {
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{payload}: {body}");
         assert_eq!(body["detail"][0]["type"], expected_type, "{payload}: {body}");
     }
+}
+
+#[tokio::test]
+async fn restore_returns_400_for_invalid_json_or_bad_fields() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Invalid JSON `{bad` -> 400 with 3.x text, not 422.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some("{bad"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"], "Expected a JSON object", "{body}");
+
+    // 2. Non-object JSON `[]` -> 400.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some("[]"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"], "Expected a JSON object", "{body}");
+
+    // 3. `passphrase: NaN` -> 400 with 3.x text, not 422.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some(r#"{"bundle_b64":"YWJj","passphrase":NaN,"approval":"ok","image":"honeygain/honeygain:latest"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"].as_str().unwrap_or("").contains("passphrase"),
+        "expected 3.x restore 400 text, got: {body}"
+    );
+
+    // 4. Malformed DeploySpec field -> 400 with 3.x text, not 422.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some(r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":5}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"].as_str().unwrap_or("").contains("malformed"),
+        "expected 3.x malformed deploy spec 400 text, got: {body}"
+    );
 }
