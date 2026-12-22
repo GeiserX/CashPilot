@@ -54,9 +54,18 @@ pub fn excluded_top_level_names() -> Vec<String> {
 /// SQLite backup API (so its WAL comes along), and every other file of the app folder.
 /// `source_app_version` is the 2.x helper record's version when one is known.
 pub fn final_snapshot_spec(app_dir: &Path, source_app_version: Option<&str>) -> BackupSpec {
+    final_snapshot_spec_for(app_dir, BACKUP_DIR_NAME, source_app_version)
+}
+
+/// [`final_snapshot_spec`] for a copy with the name `label`.
+pub fn final_snapshot_spec_for(
+    app_dir: &Path,
+    label: &str,
+    source_app_version: Option<&str>,
+) -> BackupSpec {
     BackupSpec {
         root: app_dir.to_path_buf(),
-        label: BACKUP_DIR_NAME.to_owned(),
+        label: label.to_owned(),
         entries: vec![
             EntryKind::SqliteFile(format!("data/{DATABASE_NAME}")),
             EntryKind::Folder {
@@ -171,17 +180,23 @@ fn restore_into_scratch(
             "the pre-3.0.0 backup restored a manifest other than the one checked".to_owned(),
         );
     }
+    check_restored_files(scratch, manifest)
+}
+
+/// Every file of `manifest` is in `root` with the content it names, and every database in it
+/// passes SQLite's own check.
+pub(crate) fn check_restored_files(root: &Path, manifest: &BackupManifest) -> Result<(), String> {
     for (rel, expected) in &manifest.files {
-        let path = scratch.join(rel);
+        let path = root.join(rel);
         let actual = sha256_path(&path)?;
         if &actual != expected {
             return Err(format!(
-                "the pre-3.0.0 backup restored {rel} with other content than its manifest records"
+                "{rel} was restored with other content than the manifest of the copy records"
             ));
         }
     }
     for rel in &manifest.sqlite_files {
-        quick_check(&scratch.join(rel))?;
+        quick_check(&root.join(rel))?;
     }
     Ok(())
 }

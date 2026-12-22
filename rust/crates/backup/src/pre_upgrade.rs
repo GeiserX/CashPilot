@@ -1791,6 +1791,29 @@ fn write_payload_and_manifest(
     Ok((manifest, total_bytes))
 }
 
+/// Whether [`copy_data_root_into`] could read everything `spec` selects: it lists the same
+/// paths with the same checks, and opens every file. It writes nothing and does not open a
+/// database, so a program that still uses the folder is not disturbed. The error names the
+/// file.
+pub fn check_source_readable(spec: &BackupSpec) -> Result<(), PreUpgradeError> {
+    check_declared_entries(spec)?;
+    for entry in list_checked_entries(spec)? {
+        let read = File::open(&entry.abs_path).and_then(|mut f| f.read(&mut [0u8; 1]));
+        match read {
+            Ok(_) => {}
+            // A running program removed it since the listing.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(PreUpgradeError::Io(io::Error::new(
+                    e.kind(),
+                    format!("cannot read {}: {e}", entry.abs_path.display()),
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Copy the data root `spec.root` into a new folder `<dest_root>/backups/<spec.label>`, for a
 /// caller that checks the copy in `dest_root` before it moves it to its final place.
 ///

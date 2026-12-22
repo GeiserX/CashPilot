@@ -3,3 +3,22 @@
 
 pub mod failure;
 pub mod folder;
+pub mod work;
+
+/// Why a step stopped: a code for programs, and for the user the cause and what to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stop {
+    pub reason: &'static str,
+    pub cause: String,
+    pub next: String,
+}
+
+impl Stop {
+    pub fn new(reason: &'static str, cause: impl Into<String>, next: impl Into<String>) -> Self {
+        Self {
+            reason,
+            cause: cause.into(),
+            next: next.into(),
+        }
+    }
+}
