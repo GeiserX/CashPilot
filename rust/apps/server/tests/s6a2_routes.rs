@@ -3601,6 +3601,79 @@ async fn d3_n4_correct_password_resets_step_up_lockout_count() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d3_n5_import_apply_disconnect_while_waiting_on_lock_still_saves() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    let env = setup();
+    let addr = serve_ephemeral(env.app.clone()).await;
+    let body = json!({
+        "source": "money4band",
+        "slugs": ["honeygain"],
+        "files": [{"name": ".env", "content": "HONEYGAIN_EMAIL=a@b.invalid\nHONEYGAIN_PASSWD=sample"}]
+    })
+    .to_string();
+
+    let mut blocker = rusqlite::Connection::open(env.store.db_path().unwrap()).unwrap();
+    blocker
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    let tx = blocker
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+
+    let body1 = body.clone();
+    let (app1, cookie1) = (env.app.clone(), env.owner_cookie.clone());
+    let first = tokio::spawn(async move {
+        send_json(
+            &app1,
+            Method::POST,
+            "/api/import/apply",
+            Some(&cookie1),
+            None,
+            Some(serde_json::from_str(&body1).unwrap()),
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+    let body2 = json!({
+        "source": "money4band",
+        "slugs": ["earnapp"],
+        "files": [{"name": ".env", "content": "EARNAPP_UUID=sdk-node-0123456789abcdef0123456789abcdef"}]
+    })
+    .to_string();
+    let stream2 = send_raw_http(addr, "POST", "/api/import/apply", &env.owner_cookie, &body2).await;
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    drop(stream2);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    tx.commit().unwrap();
+    let (st1, _) = first.await.unwrap();
+    assert_eq!(st1, StatusCode::OK);
+
+    for _ in 0..80 {
+        if query_i64(
+            &env.store,
+            "SELECT COUNT(*) FROM import_drafts WHERE slug='earnapp'",
+        ) == 1
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(
+        query_i64(
+            &env.store,
+            "SELECT COUNT(*) FROM import_drafts WHERE slug='earnapp'",
+        ),
+        1,
+        "D3 NIT 5: import apply must still save after browser disconnects while waiting on import lock"
+    );
+    })
+    .await
+    .expect("d3_n5_import_apply_disconnect_while_waiting_on_lock_still_saves timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn d3_m3_stale_claim_preserves_fresh_yes_consent_fields() {
     tokio::time::timeout(std::time::Duration::from_secs(60), async {
         let env = setup();

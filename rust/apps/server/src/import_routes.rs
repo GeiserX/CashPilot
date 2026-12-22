@@ -573,11 +573,11 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
         if apply { &body["extra"] } else { &Value::Null },
         msgs,
     )?;
-    let _guard = state.lock.lock().await;
-    let db = &state.store;
-    let config = db.get_all_config().map_err(internal)?;
-    let is_set = |k: &String| config.get(k).is_some_and(|v| !v.is_empty());
     if !apply {
+        let _guard = state.lock.lock().await;
+        let db = &state.store;
+        let config = db.get_all_config().map_err(internal)?;
+        let is_set = |k: &String| config.get(k).is_some_and(|v| !v.is_empty());
         let mut public = vec![];
         for mut r in rows {
             let slug = s(&r.public["slug"]);
@@ -623,141 +623,157 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
         }
         return Ok(Json(json!({"rows":public,"source":u.source,"source_name":SOURCES["tools"][&u.source]["name"],"not_imported":u.skip,"notices":u.notices})).into_response());
     }
-    let mut chosen = vec![];
-    for slug in selected {
-        let r = rows
-            .iter()
-            .find(|r| r.public["slug"] == slug)
-            .ok_or_else(|| {
-                bad(msgs.t(
-                    "api.not_these_files",
-                    &json!({"slug": slug.chars().take(60).collect::<String>()}),
-                ))
-            })?;
-        if r.public["state"] != "ready" {
-            return Err(bad(msgs.t(
-                "api.cannot_imported_yet",
-                &json!({"name": s(&r.public["name"]), "reason": s(&r.public["reason"])}),
-            )));
+    let selected: Vec<String> = selected.into_iter().map(str::to_owned).collect();
+    let job = crate::detached::spawn(async move {
+        let _guard = state.lock.lock().await;
+        let db = &state.store;
+        let config = db.get_all_config().map_err(internal)?;
+        let is_set = |k: &String| config.get(k).is_some_and(|v| !v.is_empty());
+        let mut chosen = vec![];
+        for slug in &selected {
+            let r = rows
+                .iter()
+                .find(|r| r.public["slug"] == slug.as_str())
+                .ok_or_else(|| {
+                    bad(msgs.t(
+                        "api.not_these_files",
+                        &json!({"slug": slug.chars().take(60).collect::<String>()}),
+                    ))
+                })?;
+            if r.public["state"] != "ready" {
+                return Err(bad(msgs.t(
+                    "api.cannot_imported_yet",
+                    &json!({"name": s(&r.public["name"]), "reason": s(&r.public["reason"])}),
+                )));
+            }
+            chosen.push((slug.as_str(), r));
         }
-        chosen.push((slug, r));
-    }
-    let mut saved = vec![];
-    let mut collectors = vec![];
-    for (slug, r) in chosen {
-        let failure = |done: &Vec<&str>| {
-            let prev = if done.is_empty() {
-                msgs.t("api.import_nothing_saved", &Value::Null)
-            } else {
-                msgs.t(
-                    "api.import_already_saved",
-                    &json!({"saved": done.join(", "), "n": done.len()}),
-                )
+        let mut saved = vec![];
+        let mut collectors = vec![];
+        for (slug, r) in chosen {
+            let failure = |done: &Vec<&str>| {
+                let prev = if done.is_empty() {
+                    msgs.t("api.import_nothing_saved", &Value::Null)
+                } else {
+                    msgs.t(
+                        "api.import_already_saved",
+                        &json!({"saved": done.join(", "), "n": done.len()}),
+                    )
+                };
+                if db.is_ephemeral_key() {
+                    err(
+                        StatusCode::CONFLICT,
+                        format!(
+                            "{} {prev}",
+                            msgs.t("api.cashpilot_s_encryption_key_temporary", &Value::Null)
+                        ),
+                    )
+                } else {
+                    err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!(
+                            "{} {prev}",
+                            msgs.t("api.saving_failed", &json!({"name": s(&r.public["name"])}))
+                        ),
+                    )
+                }
             };
             if db.is_ephemeral_key() {
-                err(
-                    StatusCode::CONFLICT,
-                    format!(
-                        "{} {prev}",
-                        msgs.t("api.cashpilot_s_encryption_key_temporary", &Value::Null)
-                    ),
-                )
-            } else {
-                err(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!(
-                        "{} {prev}",
-                        msgs.t("api.saving_failed", &json!({"name": s(&r.public["name"])}))
-                    ),
-                )
+                return Err(failure(&saved));
             }
-        };
-        if db.is_ephemeral_key() {
-            return Err(failure(&saved));
-        }
-        let blob = db
-            .fernet()
-            .encrypt_value(&r.env.to_string())
-            .map_err(|_| failure(&saved))?;
-        let set_login = !r.keys.is_empty() && !r.keys.keys().any(is_set);
-        let login_available = |tx: &rusqlite::Transaction<'_>| -> std::result::Result<bool, cashpilot_store_server::StoreError> {
-            for key in r.keys.keys() {
-                if db.get_config_checked_in(tx, key)?.is_some_and(|v| !v.is_empty()) {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        };
-        // Validate only documents this service would overwrite. Prior services
-        // keep their own commits, as in the 3.x partial-save contract.
-        let save_login = db
-            .with_connection_mut(
-                |c| -> std::result::Result<bool, cashpilot_store_server::StoreError> {
-                    let tx =
-                        c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let previous = tx
-                        .query_row(
-                            "SELECT env_encrypted FROM import_drafts WHERE slug=?",
-                            [slug],
-                            |row| row.get::<_, String>(0),
-                        )
-                        .optional()?;
-                    if previous.is_some_and(|text| {
-                        crate::stored_json::encrypted_object(db, &text).is_none()
-                    }) {
-                        return Err(cashpilot_store_server::StoreError::ConfigWriteSkipped);
+            let blob = db
+                .fernet()
+                .encrypt_value(&r.env.to_string())
+                .map_err(|_| failure(&saved))?;
+            let set_login = !r.keys.is_empty() && !r.keys.keys().any(is_set);
+            let login_available = |tx: &rusqlite::Transaction<'_>| -> std::result::Result<
+                bool,
+                cashpilot_store_server::StoreError,
+            > {
+                for key in r.keys.keys() {
+                    if db
+                        .get_config_checked_in(tx, key)?
+                        .is_some_and(|v| !v.is_empty())
+                    {
+                        return Ok(false);
                     }
-                    let save_login = set_login && login_available(&tx)?;
-                    tx.execute(
-                        "INSERT INTO import_drafts(slug,source,env_encrypted) VALUES (?,?,?)
-             ON CONFLICT(slug) DO UPDATE SET source=excluded.source,
-             env_encrypted=excluded.env_encrypted,imported_at=datetime('now')",
-                        rusqlite::params![slug, u.source, blob],
-                    )?;
-                    tx.commit()?;
-                    Ok(save_login)
-                },
-            )
-            .map_err(|_| failure(&saved))?;
-        saved.push(slug);
-        if save_login {
-            let mut merged = config.clone();
-            merged.extend(r.keys.clone());
-            let complete =
-                cashpilot_collectors_live::fully_configured_slugs(&merged).contains(slug);
-            // Drafts commit independently. A collector login and its wait marker
-            // must commit together so a retry can never start collection early.
-            let wrote_login = db
+                }
+                Ok(true)
+            };
+            // Validate only documents this service would overwrite. Prior services
+            // keep their own commits, as in the 3.x partial-save contract.
+            let save_login = db
                 .with_connection_mut(
                     |c| -> std::result::Result<bool, cashpilot_store_server::StoreError> {
                         let tx =
                             c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                        // Settings may have changed after the independent draft commit.
-                        if !login_available(&tx)? {
-                            return Ok(false);
+                        let previous = tx
+                            .query_row(
+                                "SELECT env_encrypted FROM import_drafts WHERE slug=?",
+                                [slug],
+                                |row| row.get::<_, String>(0),
+                            )
+                            .optional()?;
+                        if previous.is_some_and(|text| {
+                            crate::stored_json::encrypted_object(db, &text).is_none()
+                        }) {
+                            return Err(cashpilot_store_server::StoreError::ConfigWriteSkipped);
                         }
-                        for (k, v) in &r.keys {
-                            db.set_config_with_scope_in(&tx, k, v, false)?
-                        }
-                        if complete {
-                            tx.execute(
-                                "INSERT OR REPLACE INTO config(key,value,updated_at)
-                        SELECT ?,datetime('now'),datetime('now')
-                        WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug=?)",
-                                rusqlite::params![format!("_import_waiting:{slug}"), slug],
-                            )?;
-                        }
+                        let save_login = set_login && login_available(&tx)?;
+                        tx.execute(
+                            "INSERT INTO import_drafts(slug,source,env_encrypted) VALUES (?,?,?)
+             ON CONFLICT(slug) DO UPDATE SET source=excluded.source,
+             env_encrypted=excluded.env_encrypted,imported_at=datetime('now')",
+                            rusqlite::params![slug, u.source, blob],
+                        )?;
                         tx.commit()?;
-                        Ok(true)
+                        Ok(save_login)
                     },
                 )
                 .map_err(|_| failure(&saved))?;
-            if wrote_login {
-                collectors.push(slug)
+            saved.push(slug);
+            if save_login {
+                let mut merged = config.clone();
+                merged.extend(r.keys.clone());
+                let complete =
+                    cashpilot_collectors_live::fully_configured_slugs(&merged).contains(slug);
+                // Drafts commit independently. A collector login and its wait marker
+                // must commit together so a retry can never start collection early.
+                let wrote_login = db
+                    .with_connection_mut(
+                        |c| -> std::result::Result<bool, cashpilot_store_server::StoreError> {
+                            let tx = c.transaction_with_behavior(
+                                rusqlite::TransactionBehavior::Immediate,
+                            )?;
+                            // Settings may have changed after the independent draft commit.
+                            if !login_available(&tx)? {
+                                return Ok(false);
+                            }
+                            for (k, v) in &r.keys {
+                                db.set_config_with_scope_in(&tx, k, v, false)?
+                            }
+                            if complete {
+                                tx.execute(
+                                    "INSERT OR REPLACE INTO config(key,value,updated_at)
+                        SELECT ?,datetime('now'),datetime('now')
+                        WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug=?)",
+                                    rusqlite::params![format!("_import_waiting:{slug}"), slug],
+                                )?;
+                            }
+                            tx.commit()?;
+                            Ok(true)
+                        },
+                    )
+                    .map_err(|_| failure(&saved))?;
+                if wrote_login {
+                    collectors.push(slug)
+                }
             }
         }
-    }
-    Ok(Json(json!({"saved":saved,"collectors_set":collectors})).into_response())
+        Ok(Json(json!({"saved":saved,"collectors_set":collectors})).into_response())
+    });
+    job.await
+        .map_err(|_| internal("import apply task panicked"))?
 }
 pub fn routes(store: Arc<ServerStore>) -> Router {
     Router::new()
@@ -767,4 +783,64 @@ pub fn routes(store: Arc<ServerStore>) -> Router {
             store,
             lock: Default::default(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::routes;
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Method, Request, StatusCode, header},
+    };
+    use cashpilot_store_server::{KeySource, ServerStore};
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn d3_n3_import_409_ephemeral_key_space_en_and_es() {
+        tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            let dir = tempfile::tempdir().unwrap();
+            let (migrated, _) =
+                ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default())
+                    .unwrap();
+            let key = migrated.fernet().clone();
+            drop(migrated);
+            let conn = rusqlite::Connection::open(dir.path().join("cashpilot.db")).unwrap();
+            let store = Arc::new(
+                ServerStore::from_connection(conn, key, KeySource::Generated, true).unwrap(),
+            );
+            assert!(store.is_ephemeral_key());
+            let app = routes(store);
+            let body = json!({
+                "source": "money4band",
+                "slugs": ["honeygain"],
+                "files": [{"name": ".env", "content": "HONEYGAIN_EMAIL=a@b.invalid\nHONEYGAIN_PASSWD=sample"}]
+            });
+
+            for (lang, expected_suffix) in [
+                ("en", ". Nothing was saved."),
+                ("es", ". No se guardó nada."),
+            ] {
+                let req = Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/import/apply")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, format!("cp-lang={lang}"))
+                    .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                    .unwrap();
+                let resp = app.clone().oneshot(req).await.unwrap();
+                assert_eq!(resp.status(), StatusCode::CONFLICT);
+                let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+                let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+                let detail = parsed["detail"].as_str().unwrap_or_default();
+                assert!(
+                    detail.ends_with(expected_suffix),
+                    "D3 NIT 3 ({lang}): 409 ephemeral-key import error must have a space before nothing-saved suffix, got: {detail:?}"
+                );
+            }
+        })
+        .await
+        .expect("d3_n3_import_409_ephemeral_key_space_en_and_es timed out");
+    }
 }
