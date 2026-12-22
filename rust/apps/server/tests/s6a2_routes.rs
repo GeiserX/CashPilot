@@ -3241,6 +3241,210 @@ async fn d3_m2_shutdown_shared_8s_deadline_with_connected_browser() {
     .expect("d3_m2_shutdown_shared_8s_deadline_with_connected_browser timed out");
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        use rustls::{
+            DigitallySignedStruct, SignatureScheme,
+            client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+            pki_types::{CertificateDer, ServerName, UnixTime},
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        #[derive(Debug)]
+        struct AcceptAnyFleetCert;
+        impl ServerCertVerifier for AcceptAnyFleetCert {
+            fn verify_server_cert(
+                &self,
+                _end_entity: &CertificateDer<'_>,
+                _intermediates: &[CertificateDer<'_>],
+                _server_name: &ServerName<'_>,
+                _ocsp_response: &[u8],
+                _now: UnixTime,
+            ) -> Result<ServerCertVerified, rustls::Error> {
+                Ok(ServerCertVerified::assertion())
+            }
+            fn verify_tls12_signature(
+                &self,
+                _message: &[u8],
+                _cert: &CertificateDer<'_>,
+                _dss: &DigitallySignedStruct,
+            ) -> Result<HandshakeSignatureValid, rustls::Error> {
+                Ok(HandshakeSignatureValid::assertion())
+            }
+            fn verify_tls13_signature(
+                &self,
+                _message: &[u8],
+                _cert: &CertificateDer<'_>,
+                _dss: &DigitallySignedStruct,
+            ) -> Result<HandshakeSignatureValid, rustls::Error> {
+                Ok(HandshakeSignatureValid::assertion())
+            }
+            fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+                vec![
+                    SignatureScheme::ECDSA_NISTP256_SHA256,
+                    SignatureScheme::ED25519,
+                    SignatureScheme::RSA_PSS_SHA256,
+                ]
+            }
+        }
+
+        async fn connect_idle_fleet_tls(
+            fleet_port: u16,
+        ) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
+            #[allow(deprecated)]
+            let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AcceptAnyFleetCert))
+            .with_no_client_auth();
+            let connector = tokio_rustls::TlsConnector::from(Arc::new(cfg));
+            let tcp = tokio::net::TcpStream::connect(("127.0.0.1", fleet_port))
+                .await
+                .unwrap();
+            let name = ServerName::try_from("localhost".to_owned()).unwrap();
+            connector.connect(name, tcp).await.unwrap()
+        }
+
+        // Case 1: idle TLS client on fleet port + 35 s download -> exits under 10 s.
+        // Case 2: idle TLS client on fleet port + 6 s download -> completes with 200 and saves ipgeo.sqlite.
+        for (delay_secs, expect_complete) in [(35u64, false), (5u64, true)] {
+            let body = Arc::new(gzip_sample_asn());
+            let hit = Arc::new(tokio::sync::Notify::new());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mock_addr = listener.local_addr().unwrap();
+            let hit_srv = hit.clone();
+            let body_srv = body.clone();
+            let mock_srv = tokio::spawn(async move {
+                let (mut tcp, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = tcp.read(&mut buf).await;
+                hit_srv.notify_one();
+                tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body_srv.len()
+                );
+                let _ = tcp.write_all(resp.as_bytes()).await;
+                let _ = tcp.write_all(&body_srv).await;
+                let _ = tcp.shutdown().await;
+            });
+
+            let dir = tempfile::tempdir().unwrap();
+            let data_dir = dir.path().join("data");
+            let fleet_dir = dir.path().join("fleet");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            let port_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let ui_port = port_probe.local_addr().unwrap().port();
+            drop(port_probe);
+            let fleet_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let fleet_port = fleet_probe.local_addr().unwrap().port();
+            drop(fleet_probe);
+            let admin_key = "d4-m1-test-admin-key-0123456789abcdef";
+            let log_path = dir.path().join("server.log");
+            let log_file = std::fs::File::create(&log_path).unwrap();
+            let log_err = log_file.try_clone().unwrap();
+
+            let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-server"))
+                .args(["serve", "--host", "127.0.0.1", "--port", &ui_port.to_string()])
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_ADMIN_API_KEY", admin_key)
+                .env(
+                    "CASHPILOT_ACTIVITY_ASN_URL",
+                    format!("http://{mock_addr}/table.tsv.gz"),
+                )
+                .env("CASHPILOT_PORT", ui_port.to_string())
+                .env("CASHPILOT_FLEET_PORT", fleet_port.to_string())
+                .stdout(std::process::Stdio::from(log_file))
+                .stderr(std::process::Stdio::from(log_err))
+                .spawn()
+                .expect("spawn cashpilot-server binary");
+
+            let mut ready_port = None;
+            for _ in 0..150 {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                if let Ok(text) = std::fs::read_to_string(&log_path)
+                    && let Some(idx) = text.find("ready on ")
+                {
+                    let rest = &text[idx + "ready on ".len()..];
+                    if let Some(addr_str) = rest.split_whitespace().next()
+                        && let Some((_, p)) = addr_str.rsplit_once(':')
+                        && let Ok(parsed) = p.parse::<u16>()
+                    {
+                        ready_port = Some(parsed);
+                        break;
+                    }
+                }
+                if child.try_wait().unwrap().is_some() {
+                    break;
+                }
+            }
+            let port = ready_port.expect("cashpilot-server did not become ready");
+
+            // Hold an idle TLS connection open on the fleet port.
+            let _fleet_idle = connect_idle_fleet_tls(fleet_port).await;
+
+            let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            let req = format!(
+                "POST /api/activity/asn/refresh HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {admin_key}\r\nContent-Length: 0\r\n\r\n"
+            );
+            stream.write_all(req.as_bytes()).await.unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5), hit.notified())
+                .await
+                .expect("provider download should start");
+
+            let started = std::time::Instant::now();
+            let pid = child.id().to_string();
+            assert!(
+                std::process::Command::new("kill")
+                    .args(["-TERM", &pid])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let wait_child = tokio::task::spawn_blocking(move || child.wait());
+            let mut resp_buf = [0u8; 256];
+            let (wait_res, read_n) = if expect_complete {
+                let read_fut = async { stream.read(&mut resp_buf).await.unwrap_or(0) };
+                tokio::join!(wait_child, read_fut)
+            } else {
+                (wait_child.await, 0)
+            };
+            let exited = wait_res.unwrap().unwrap();
+            let elapsed = started.elapsed();
+            drop(stream);
+            drop(_fleet_idle);
+            mock_srv.abort();
+
+            assert!(exited.success(), "server should exit cleanly on SIGTERM");
+            assert!(
+                elapsed < std::time::Duration::from_secs(10),
+                "D4 MINOR 1 (delay={delay_secs}s): shutdown with idle fleet TLS client must finish under 10 s, took {elapsed:?}"
+            );
+            if expect_complete {
+                let head = String::from_utf8_lossy(&resp_buf[..read_n]);
+                assert!(
+                    head.starts_with("HTTP/1.1 200"),
+                    "D4 MINOR 1: 6 s dashboard request must complete with 200 during shutdown with idle fleet TLS client, got: {head:?}"
+                );
+                assert!(
+                    data_dir.join("ipgeo.sqlite").exists(),
+                    "D4 MINOR 1: 6 s dashboard request must finish saving ipgeo.sqlite during shutdown"
+                );
+            }
+        }
+    })
+    .await
+    .expect("d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request timed out");
+}
+
 #[tokio::test]
 async fn d3_m3_claim_and_check_with_stale_consent_keep_provider_wait() {
     tokio::time::timeout(std::time::Duration::from_secs(60), async {

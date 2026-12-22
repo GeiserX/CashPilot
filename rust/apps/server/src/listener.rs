@@ -331,16 +331,18 @@ impl PreparedServer {
 
         let _ = conn_shutdown_tx.send(true);
         eprintln!("shutdown: draining");
-        self.fleet_listener.stop().await;
         let drain_start = std::time::Instant::now();
-        let drain = async { while connections.join_next().await.is_some() {} };
-        if tokio::time::timeout(self.drain_timeout, drain)
-            .await
-            .is_err()
-        {
-            connections.abort_all();
-            while connections.join_next().await.is_some() {}
-        }
+        let drain_ui = async {
+            let drain = async { while connections.join_next().await.is_some() {} };
+            if tokio::time::timeout(self.drain_timeout, drain)
+                .await
+                .is_err()
+            {
+                connections.abort_all();
+                while connections.join_next().await.is_some() {}
+            }
+        };
+        tokio::join!(self.fleet_listener.stop(), drain_ui);
         let remaining = self.drain_timeout.saturating_sub(drain_start.elapsed());
         crate::detached::drain(remaining).await;
 
