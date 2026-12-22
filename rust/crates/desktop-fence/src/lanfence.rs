@@ -93,11 +93,21 @@ pub fn earner_from_summary(
             .map(|n| n.strip_prefix('/').unwrap_or(n).to_owned())
             .unwrap_or_default(),
         slug: labels.get(LABEL_SERVICE).cloned().unwrap_or_default(),
-        running: state.eq_ignore_ascii_case("running"),
+        running: ["running", "paused"]
+            .iter()
+            .any(|s| state.eq_ignore_ascii_case(s)),
         tunnel: labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL),
         network_mode: network_mode.to_owned(),
         networks: networks.cloned().unwrap_or_default(),
     }
+}
+
+/// Whether a container in `state` has a process, or gets one back without the app: a paused
+/// one goes on where it was, and Docker starts a restarting one itself.
+pub fn is_live(state: &str) -> bool {
+    ["running", "paused", "restarting"]
+        .iter()
+        .any(|s| state.eq_ignore_ascii_case(s))
 }
 
 /// Go `onDefaultBridge` (lanfence.go:306-312).

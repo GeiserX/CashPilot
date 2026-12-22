@@ -8,6 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 #[derive(Default)]
 struct Io {
+    docker: FakeDocker,
+    /// Docker says a stop worked, and the container runs on.
+    stop_does_nothing: AtomicBool,
+    /// The state the node takes when the attached containers are read.
+    attached_starts: Mutex<Option<&'static str>>,
     off: AtomicBool,
     podman: AtomicBool,
     conflict: AtomicBool,
@@ -61,6 +66,9 @@ impl FenceIo for Io {
         panic!()
     }
     fn attached<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<Summary>, String>> {
+        if let Some(state) = *self.attached_starts.lock().unwrap() {
+            self.docker.set_state("node", state);
+        }
         ready(Ok(if self.foreign.load(SeqCst) {
             vec![Summary {
                 id: "foreign".into(),
@@ -80,6 +88,9 @@ impl FenceIo for Io {
     }
     fn stop<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>> {
         self.note(id);
+        if !self.stop_does_nothing.load(SeqCst) {
+            self.docker.set_state(id, "exited");
+        }
         ready(Ok(()))
     }
     fn helper(&self, s: HelperSpec) -> BoxFuture<'_, Result<String, String>> {
@@ -99,6 +110,9 @@ impl FenceIo for Io {
     }
     fn other_exits(&self) -> (Vec<String>, bool) {
         (vec![], true)
+    }
+    fn gated_services(&self) -> Vec<String> {
+        vec!["node".into()]
     }
     fn tunnel_entries(&self) -> BoxFuture<'_, Vec<String>> {
         ready(vec![])
@@ -122,7 +136,10 @@ fn fixture(state: &str) -> (Reconciler<FakeDocker>, Arc<Io>) {
         networks: vec![FENCE_NETWORK.into()],
         ..Default::default()
     });
-    let io = Arc::new(Io::default());
+    let io = Arc::new(Io {
+        docker: docker.clone(),
+        ..Default::default()
+    });
     (
         Reconciler::new(
             GatedStarts::new(docker, SlugLocker::new(), |s| s == "node"),
@@ -173,10 +190,7 @@ async fn go_off_keeps_table_for_busy_or_foreign_nodes() {
     io.foreign.store(false, SeqCst);
     f.reconcile_once().await;
     assert_eq!(f.snapshot().state, "reduced");
-    assert_eq!(
-        *io.trace.lock().unwrap(),
-        ["node", "node", "lookup", "reduce"]
-    );
+    assert_eq!(*io.trace.lock().unwrap(), ["node", "lookup", "reduce"]);
 }
 
 impl GuardJobs for Io {
@@ -276,6 +290,7 @@ async fn go_conflict_and_podman_stop_gated_without_touching_the_network() {
     let status = f.snapshot();
     assert_eq!(status.state, "failed");
     assert!(status.error.starts_with("fence conflict:"));
+    io.docker.set_state("node", "running");
     io.podman.store(true, SeqCst);
     f.reconcile_once().await;
     assert_eq!(f.snapshot().state, "unsupported");
@@ -301,5 +316,138 @@ async fn go_stale_endpoint_only_restarts_a_missing_network_failure() {
             f.gated.docker.container("cashpilot-node").unwrap().state,
             state
         );
+    }
+}
+
+/// Docker goes on with a paused container where it was, past the app's own start check. So it
+/// is stopped before the filter goes, and whenever the filter could not be applied.
+#[tokio::test]
+async fn a_paused_gated_earner_is_stopped_before_the_filter_goes() {
+    for state in ["paused", "restarting", "running"] {
+        let (f, io) = fixture(state);
+        io.off.store(true, SeqCst);
+        f.reconcile_once().await;
+        assert_eq!(f.snapshot().state, "reduced", "{state}");
+        assert_eq!(
+            *io.trace.lock().unwrap(),
+            ["node", "lookup", "reduce"],
+            "{state}"
+        );
+    }
+    let (f, io) = fixture("paused");
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().inside, Some(vec!["node".into()]));
+    assert_eq!(*io.trace.lock().unwrap(), ["lookup", "apply"]);
+    io.fail.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(
+        *io.trace.lock().unwrap(),
+        ["lookup", "apply", "apply", "node"]
+    );
+}
+
+/// The filter stays while a gated earner may still run: a stop that did nothing, a container
+/// that came back after the stop, and a deploy that is making one.
+#[tokio::test]
+async fn the_filter_stays_until_no_gated_earner_can_run() {
+    let kept = |f: &Reconciler<FakeDocker>, io: &Io, case: &str| {
+        let status = f.snapshot();
+        assert_eq!(status.state, "failed", "{case}");
+        assert!(status.error.contains("node"), "{case}: {}", status.error);
+        assert!(
+            !io.trace.lock().unwrap().contains(&"reduce".into()),
+            "{case}"
+        );
+    };
+    let (f, io) = fixture("running");
+    io.off.store(true, SeqCst);
+    io.stop_does_nothing.store(true, SeqCst);
+    f.reconcile_once().await;
+    kept(&f, &io, "a stop that did nothing");
+
+    // The attached containers are read after the stop pass and right before the change.
+    let (f, io) = fixture("exited");
+    io.off.store(true, SeqCst);
+    *io.attached_starts.lock().unwrap() = Some("paused");
+    f.reconcile_once().await;
+    kept(&f, &io, "it came back after the stop pass");
+
+    // A deploy holds its service from before it asks for the network until its start.
+    for made in [true, false] {
+        let (f, io) = fixture("created");
+        io.off.store(true, SeqCst);
+        if !made {
+            io.docker.containers.lock().unwrap().clear();
+        }
+        let deploy = f.gated.slugs.try_lock("node").unwrap();
+        f.reconcile_once().await;
+        kept(&f, &io, "a deploy under way");
+        drop(deploy);
+        f.reconcile_once().await;
+        assert_eq!(f.snapshot().state, "reduced");
+        assert!(
+            f.gated.slugs.try_lock("node").is_ok(),
+            "the hold is given back"
+        );
+    }
+}
+
+/// Repairing a stale network endpoint starts no gated earner: a second network would let it
+/// out, and the owner may have stopped it. The start after the filter decides that.
+#[tokio::test]
+async fn a_stale_endpoint_repair_never_starts_a_gated_earner() {
+    // Gated by the catalog, and by the label alone.
+    for slug in ["node", "other"] {
+        for (second_network, user_stop) in [(true, false), (false, true), (false, false)] {
+            let case = format!("{slug}, second network {second_network}, stopped {user_stop}");
+            let (f, io) = fixture("exited");
+            {
+                let mut nodes = f.gated.docker.containers.lock().unwrap();
+                nodes[0].state_error = "network old not found".into();
+                nodes[0].labels.insert(LABEL_SERVICE.into(), slug.into());
+                if slug == "other" {
+                    nodes[0]
+                        .labels
+                        .insert(LABEL_FENCE_GATED.into(), "true".into());
+                }
+                if second_network {
+                    nodes[0].networks.push("home".into());
+                }
+            }
+            if user_stop {
+                f.gated.stopped.mark("cashpilot-node", true).unwrap();
+            }
+            io.replaced.store(true, SeqCst);
+            let state = || io.docker.container("cashpilot-node").unwrap().state;
+            // The deploy of another earner applies the filter too, and starts nothing.
+            f.network_for_deploy(false).await.unwrap();
+            assert_eq!(state(), "exited", "{case}");
+            assert_eq!(
+                *io.trace.lock().unwrap(),
+                ["lookup", "apply", "detach", "attach"],
+                "{case}"
+            );
+            f.reconcile_once().await;
+            let runs = !second_network && !user_stop;
+            assert_eq!(state(), if runs { "running" } else { "exited" }, "{case}");
+        }
+    }
+}
+
+/// A deploy or a switch-on that cannot apply the filter stops what the filter no longer holds,
+/// and does not leave it to the next check.
+#[tokio::test]
+async fn a_failed_apply_outside_a_reconcile_stops_gated_earners() {
+    for state in ["running", "paused"] {
+        for deploy in [true, false] {
+            let (f, io) = fixture(state);
+            io.fail.store(true, SeqCst);
+            if deploy {
+                assert!(f.network_for_deploy(false).await.is_err());
+            } else {
+                assert!(f.enable(CancellationToken::new()).await.is_err());
+            }
+            assert_eq!(*io.trace.lock().unwrap(), ["lookup", "apply", "node"]);
+        }
     }
 }

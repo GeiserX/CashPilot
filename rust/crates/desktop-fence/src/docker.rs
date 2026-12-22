@@ -288,6 +288,13 @@ pub mod fake {
                 .find(|c| c.name == name)
                 .cloned()
         }
+        pub fn set_state(&self, id: &str, state: &str) {
+            for c in self.containers.lock().unwrap().iter_mut() {
+                if c.id == id {
+                    c.state = state.to_owned();
+                }
+            }
+        }
         pub fn names(&self) -> Vec<String> {
             self.containers
                 .lock()

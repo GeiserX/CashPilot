@@ -7,6 +7,7 @@ use crate::{
 use cashpilot_desktop_app::{BoxFuture, FenceStatus as AppStatus, FirewallError, LanFence};
 use cashpilot_desktop_native::i18n::ts;
 use std::{
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -65,6 +66,8 @@ pub trait FenceIo: Send + Sync {
     fn helper(&self, spec: HelperSpec) -> BoxFuture<'_, Result<String, String>>;
     fn lookup_egress(&self) -> BoxFuture<'_, String>;
     fn other_exits(&self) -> (Vec<String>, bool);
+    /// The services the catalog marks fence-gated, deployed or not.
+    fn gated_services(&self) -> Vec<String>;
     fn tunnel_entries(&self) -> BoxFuture<'_, Vec<String>>;
 }
 
@@ -233,6 +236,13 @@ impl<D: Docker> Reconciler<D> {
         parse_fence_result(&raw)
     }
 
+    fn gated(&self, c: &Summary) -> bool {
+        is_gated(&c.labels, |s| (self.gated.gated_slug)(s))
+    }
+
+    /// Move stopped earners off a fence network that is gone. One that Docker could not start
+    /// for that reason is started again, but never a fence-gated one: only
+    /// [`GatedStarts::start_gated`] starts those, after its own checks.
     async fn reattach(&self, net: &str) {
         for e in self.earners().await.unwrap_or_default() {
             if e.running || !stale_endpoint(&e, net) {
@@ -242,12 +252,11 @@ impl<D: Docker> Reconciler<D> {
                 continue;
             };
             let _ = timeout(HELD_CHANGE_BOUND, async {
-                let fresh = self
-                    .earners()
-                    .await
-                    .ok()?
-                    .into_iter()
-                    .find(|c| c.id == e.id && c.slug == e.slug)?;
+                let summary = self.list().await.ok()?.into_iter().find(|c| c.id == e.id)?;
+                let fresh = earner(&summary);
+                if fresh.slug != e.slug {
+                    return None;
+                }
                 if fresh.running || !stale_endpoint(&fresh, net) {
                     return None;
                 }
@@ -260,7 +269,7 @@ impl<D: Docker> Reconciler<D> {
                     .unwrap_or_default();
                 let _ = self.io.disconnect_force(net, &e.id).await;
                 self.io.connect(net, &e.id).await.ok()?;
-                if err.contains("network") && err.contains("not found") {
+                if !self.gated(&summary) && err.contains("network") && err.contains("not found") {
                     let _ = self.gated.docker.start(&e.id).await;
                 }
                 Some(())
@@ -302,9 +311,15 @@ impl<D: Docker> Reconciler<D> {
     }
 
     fn must_stop(&self, c: &Summary, applied: bool) -> bool {
-        is_gated(&c.labels, |s| (self.gated.gated_slug)(s))
-            && matches!(c.state.as_str(), "running" | "restarting")
-            && !(applied && fenced_alone(&earner(c)))
+        self.gated(c) && is_live(&c.state) && !(applied && fenced_alone(&earner(c)))
+    }
+
+    /// Apply the filter and stop every fence-gated earner it does not hold: all of them when
+    /// it could not be applied, since the table may be gone.
+    async fn enforce(&self) -> Result<(), String> {
+        let applied = self.apply().await;
+        self.append(self.stop_gated(applied.is_ok()).await);
+        applied
     }
 
     async fn stop_gated(&self, applied: bool) -> Result<(), String> {
@@ -344,12 +359,45 @@ impl<D: Docker> Reconciler<D> {
         }
     }
 
+    /// Drop the filter, only while nothing fence-gated can run without it. Every gated
+    /// service is held from the check to the end of the change, so the app cannot create or
+    /// start one meanwhile, and a deploy that has not made its container yet keeps the filter.
     async fn reduce(&self, net: &Network) -> Result<(), String> {
+        let slug = |c: &Summary| c.labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
+        let mut slugs: BTreeSet<String> = self.io.gated_services().into_iter().collect();
+        let before = self.list().await.map_err(kept)?;
+        slugs.extend(before.iter().filter(|c| self.gated(c)).map(slug));
+        let (mut held, mut busy) = (BTreeMap::new(), BTreeSet::new());
+        for s in slugs {
+            match self.gated.slugs.try_lock(&s) {
+                Ok(hold) => {
+                    held.insert(s, hold);
+                }
+                Err(_) => {
+                    busy.insert(s);
+                }
+            }
+        }
         let attached = self.io.attached(&net.id).await.map_err(kept)?;
         if let Some(c) = attached.iter().find(|c| !is_desktop_container(&c.labels)) {
             let name = container_label(c);
             let name = if name.is_empty() { &c.id } else { &name };
             return Err(kept(ts("go.runtime.other.notDesktops", &[("name", name)])));
+        }
+        let now = self.list().await.map_err(kept)?;
+        busy.extend(
+            now.iter()
+                .chain(&attached)
+                .filter(|c| self.gated(c))
+                .filter(|c| is_live(&c.state) || !held.contains_key(&slug(c)))
+                .map(container_label),
+        );
+        if !busy.is_empty() {
+            let names = busy.into_iter().collect::<Vec<_>>().join(", ");
+            return Err(kept(ts(
+                "go.runtime.fence.stopGatedFailed",
+                &[("names", &names)],
+            )));
         }
         let r = self.table(net, false).await?;
         self.record(if r.ok { "reduced" } else { "failed" }, r.backend, r.error);
@@ -401,7 +449,7 @@ impl<D: Docker> Reconciler<D> {
         if mode != FENCE_MODE_ON {
             return Ok("");
         }
-        self.apply().await.map_err(|e| {
+        self.enforce().await.map_err(|e| {
             let key = if gated {
                 "go.runtime.fence.gatedHint"
             } else {
@@ -421,8 +469,7 @@ impl<D: Docker> Reconciler<D> {
         let pin = self.gated.pin_gated_restart().await;
         let mut start = Ok(());
         if mode == FENCE_MODE_ON {
-            let applied = self.apply().await.is_ok();
-            self.append(self.stop_gated(applied).await);
+            let applied = self.enforce().await.is_ok();
             if applied {
                 start = self.gated.start_gated().await
             }
@@ -533,7 +580,7 @@ impl<D: Docker> LanFence for Reconciler<D> {
                     ts("go.runtime.fence.podmanUnsupported", &[])
                 )));
             }
-            self.apply().await.map_err(FirewallError::Failed)?;
+            self.enforce().await.map_err(FirewallError::Failed)?;
             if !self.io.remembered() {
                 self.io.remember(true)
             }
