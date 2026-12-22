@@ -34,8 +34,9 @@ use crate::router::{ServerRouterConfig, build_routers_with_setup_token};
 pub const DEFAULT_UI_PORT: u16 = 8080;
 /// Timeout for receiving complete HTTP/1.1 request headers on the UI listener.
 pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// Maximum time to wait for in-flight UI requests to finish during graceful shutdown.
-pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum shared time to wait for in-flight UI requests and detached tasks during graceful shutdown
+/// (below Docker's 10 s stop grace period, matching 3.x `app/fleet_tls.py:98-108`).
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Read a secret from `<NAME>_FILE` (trimmed) or `<NAME>` (nonblank).
 fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
@@ -331,6 +332,7 @@ impl PreparedServer {
         let _ = conn_shutdown_tx.send(true);
         eprintln!("shutdown: draining");
         self.fleet_listener.stop().await;
+        let drain_start = std::time::Instant::now();
         let drain = async { while connections.join_next().await.is_some() {} };
         if tokio::time::timeout(self.drain_timeout, drain)
             .await
@@ -339,7 +341,8 @@ impl PreparedServer {
             connections.abort_all();
             while connections.join_next().await.is_some() {}
         }
-        crate::detached::drain(self.drain_timeout).await;
+        let remaining = self.drain_timeout.saturating_sub(drain_start.elapsed());
+        crate::detached::drain(remaining).await;
 
         Ok(())
     }

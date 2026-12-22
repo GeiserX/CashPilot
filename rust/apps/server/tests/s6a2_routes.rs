@@ -3167,3 +3167,113 @@ async fn d3_n4_correct_password_resets_step_up_lockout_count() {
     .await
     .expect("d3_n4_correct_password_resets_step_up_lockout_count timed out");
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d3_m2_shutdown_shared_8s_deadline_with_connected_browser() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let hit = Arc::new(tokio::sync::Notify::new());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = listener.local_addr().unwrap();
+    let hit_srv = hit.clone();
+    let mock_srv = tokio::spawn(async move {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = tcp.read(&mut buf).await;
+        hit_srv.notify_one();
+        // Stall for 35 s so shutdown hits the shared drain deadline.
+        tokio::time::sleep(std::time::Duration::from_secs(35)).await;
+        let _ = tcp.shutdown().await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let port_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let ui_port = port_probe.local_addr().unwrap().port();
+    drop(port_probe);
+    let fleet_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let fleet_port = fleet_probe.local_addr().unwrap().port();
+    drop(fleet_probe);
+    let admin_key = "d3-m2-test-admin-key-0123456789abcdef";
+    let log_path = dir.path().join("server.log");
+    let log_file = std::fs::File::create(&log_path).unwrap();
+    let log_err = log_file.try_clone().unwrap();
+
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-server"))
+        .args(["serve", "--host", "127.0.0.1", "--port", &ui_port.to_string()])
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+        .env("CASHPILOT_ADMIN_API_KEY", admin_key)
+        .env(
+            "CASHPILOT_ACTIVITY_ASN_URL",
+            format!("http://{mock_addr}/table.tsv.gz"),
+        )
+        .env("CASHPILOT_PORT", ui_port.to_string())
+        .env("CASHPILOT_FLEET_PORT", fleet_port.to_string())
+        .stdout(std::process::Stdio::from(log_file))
+        .stderr(std::process::Stdio::from(log_err))
+        .spawn()
+        .expect("spawn cashpilot-server binary");
+
+    let mut ready_port = None;
+    for _ in 0..150 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if let Ok(text) = std::fs::read_to_string(&log_path)
+            && let Some(idx) = text.find("ready on ")
+        {
+            let rest = &text[idx + "ready on ".len()..];
+            if let Some(addr_str) = rest.split_whitespace().next()
+                && let Some((_, p)) = addr_str.rsplit_once(':')
+                && let Ok(parsed) = p.parse::<u16>()
+            {
+                ready_port = Some(parsed);
+                break;
+            }
+        }
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+    }
+    let port = ready_port.expect("cashpilot-server did not become ready");
+
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /api/activity/asn/refresh HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {admin_key}\r\nContent-Length: 0\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), hit.notified())
+        .await
+        .expect("provider download should start");
+
+    // Keep browser connected and send SIGTERM.
+    let started = std::time::Instant::now();
+    let pid = child.id().to_string();
+    assert!(
+        std::process::Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let exited = tokio::task::spawn_blocking(move || child.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    let elapsed = started.elapsed();
+    drop(stream);
+    mock_srv.abort();
+    assert!(exited.success(), "server should exit cleanly on SIGTERM");
+    assert!(
+        elapsed < std::time::Duration::from_secs(10),
+        "D3 MINOR 2: shutdown with connected browser during 35 s download must finish under 10 s, took {elapsed:?}"
+    );
+    })
+    .await
+    .expect("d3_m2_shutdown_shared_8s_deadline_with_connected_browser timed out");
+}
