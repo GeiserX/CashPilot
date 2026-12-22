@@ -2221,6 +2221,108 @@ async fn c1_claim_actions_lock_and_disconnect() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn c2_concurrent_claims_reads_lapse_once_and_preserve_fresh_yes() {
+    // Part 1: 12 concurrent GET /api/claims after a login change, repeated 20 rounds.
+    for round in 0..20 {
+        let env = setup();
+        env.store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE claim_state SET auto_enabled=1, login_fp='someone-else', enabled_at='2026-12-01T00:00:00Z', paused=NULL WHERE slug='mysterium'",
+                    [],
+                )
+            })
+            .unwrap();
+        let q_log = "SELECT COUNT(*) FROM claim_log WHERE result='turned_off'";
+        let q_aud = "SELECT COUNT(*) FROM audit_events WHERE action='reward_auto_off'";
+        let (log0, aud0) = (query_i64(&env.store, q_log), query_i64(&env.store, q_aud));
+        let barrier = Arc::new(tokio::sync::Barrier::new(12));
+        let mut joins = Vec::with_capacity(12);
+        for _ in 0..12 {
+            let (app, cookie, b) = (env.app.clone(), env.owner_cookie.clone(), barrier.clone());
+            joins.push(tokio::spawn(async move {
+                b.wait().await;
+                send_json(&app, Method::GET, "/api/claims", Some(&cookie), None, None)
+                    .await
+                    .0
+            }));
+        }
+        for j in joins {
+            assert_eq!(j.await.unwrap(), StatusCode::OK);
+        }
+        assert_eq!(
+            query_i64(&env.store, q_log) - log0,
+            1,
+            "C2 round {round}: expected exactly 1 turned_off row"
+        );
+        assert_eq!(
+            query_i64(&env.store, q_aud) - aud0,
+            1,
+            "C2 round {round}: expected exactly 1 reward_auto_off audit row"
+        );
+    }
+
+    // Part 2: a fresh "yes" given after GET /api/claims took its snapshot is never overwritten.
+    let env = setup();
+    env.store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE claim_state SET auto_enabled=1, login_fp='someone-else', enabled_at='2026-12-01T00:00:00Z', paused=NULL WHERE slug='mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    let q_log = "SELECT COUNT(*) FROM claim_log WHERE result='turned_off'";
+    let q_aud = "SELECT COUNT(*) FROM audit_events WHERE action='reward_auto_off'";
+    let (log0, aud0) = (query_i64(&env.store, q_log), query_i64(&env.store, q_aud));
+
+    let db_path = env.store.db_path().unwrap().to_path_buf();
+    let mut writer = rusqlite::Connection::open(&db_path).unwrap();
+    writer
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    let tx = writer
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+
+    // Start GET /api/claims: reads old snapshot (enabled_at='2026-12-01...'), then blocks on write lock.
+    let (app, cookie) = (env.app.clone(), env.owner_cookie.clone());
+    let get_task = tokio::spawn(async move {
+        send_json(&app, Method::GET, "/api/claims", Some(&cookie), None, None).await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+    // Fresh "yes" commits with a new enabled_at before the stale GET writes.
+    tx.execute(
+        "UPDATE claim_state SET auto_enabled=1, enabled_at='2026-12-26T13:14:15Z', login_fp='fresh-fp' WHERE slug='mysterium'",
+        [],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+
+    let (status, _) = get_task.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        query_i64(
+            &env.store,
+            "SELECT auto_enabled FROM claim_state WHERE slug='mysterium'"
+        ),
+        1,
+        "C2: fresh yes must never be overwritten by a stale GET /api/claims lapse"
+    );
+    assert_eq!(
+        query_i64(&env.store, q_log) - log0,
+        0,
+        "C2: stale lapse must not write a turned_off log row when a fresh yes won"
+    );
+    assert_eq!(
+        query_i64(&env.store, q_aud) - aud0,
+        0,
+        "C2: stale lapse must not write a reward_auto_off audit row when a fresh yes won"
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {

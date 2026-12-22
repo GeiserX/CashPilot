@@ -1,7 +1,7 @@
 //! Live projection and write-through adapter for the claims and reminder engines.
 use crate::{
     live_routes::{catalog_overlay, load_catalog, loaded_catalog},
-    net_earnings_routes::add_audit_event,
+    net_earnings_routes::add_audit_event_in,
     outside::Client,
 };
 use axum::{
@@ -435,15 +435,53 @@ fn insert_log(db: &Connection, entry: &Entry, accounts: &Accounts) -> rusqlite::
     }
     Ok(())
 }
-fn persist(
+fn auto_is_on(row: Option<&Value>) -> bool {
+    let Some(v) = row.and_then(|r| r.get("auto_enabled")) else {
+        return false;
+    };
+    v.as_bool() == Some(true) || v.as_i64() == Some(1)
+}
+
+fn persist_with_audits(
     db: &Connection,
     scene: &Scene,
     after: &Memory,
     accounts: &Accounts,
+    audits: &[Value],
+    user: &Principal,
 ) -> rusqlite::Result<()> {
     let before = &scene.seed;
+    // Identify consent-lapse transitions so each one uses a conditional UPDATE
+    // keyed on the snapshot's `enabled_at` (matching 3.x `turn_off_claim_auto`).
+    let mut lapse_slugs = std::collections::BTreeSet::new();
+    for audit in audits {
+        if s(&audit["action"]) == "reward_auto_off" && s(&audit["result"]) == "not_offered" {
+            let slug = s(&audit["subject"]);
+            if auto_is_on(before.claim_state.get(slug)) && !auto_is_on(after.claim_state.get(slug))
+            {
+                lapse_slugs.insert(slug.to_owned());
+            }
+        }
+    }
+    let mut applied_lapses = std::collections::BTreeSet::new();
     for (slug, row) in &after.claim_state {
         if row.is_null() || before.claim_state.get(slug) == Some(row) {
+            continue;
+        }
+        if lapse_slugs.contains(slug) {
+            let enabled_at = before
+                .claim_state
+                .get(slug)
+                .and_then(|r| r.get("enabled_at"))
+                .and_then(Value::as_str);
+            let changed = db.execute(
+                "UPDATE claim_state SET auto_enabled = 0, next_attempt_at = NULL, updated_at = datetime('now') \
+                 WHERE slug = ?1 AND auto_enabled = 1 AND enabled_at IS ?2",
+                params![slug, enabled_at],
+            )?;
+            if changed > 0 {
+                applied_lapses.insert(slug.clone());
+            }
             continue;
         }
         let mut row = row.clone();
@@ -482,6 +520,13 @@ fn persist(
         )?;
     }
     for entry in after.claim_log.iter().skip(before.claim_log.len()) {
+        if entry.result == "turned_off"
+            && entry.trigger == "system"
+            && lapse_slugs.contains(&entry.slug)
+            && !applied_lapses.contains(&entry.slug)
+        {
+            continue;
+        }
         insert_log(db, entry, accounts)?;
     }
     // Match the catalog order used when 3.x inserts newly observed anchors.
@@ -523,6 +568,28 @@ fn persist(
                 old,
             )?;
         }
+    }
+    for audit in audits {
+        let action = s(&audit["action"]);
+        let subject = s(&audit["subject"]);
+        let result = s(&audit["result"]);
+        if action == "reward_auto_off"
+            && result == "not_offered"
+            && lapse_slugs.contains(subject)
+            && !applied_lapses.contains(subject)
+        {
+            continue;
+        }
+        let actor = audit["actor"].as_i64().map(|_| user);
+        add_audit_event_in(
+            db,
+            action,
+            subject,
+            result,
+            actor,
+            None,
+            s(&audit["detail"]),
+        )?;
     }
     Ok(())
 }
@@ -711,29 +778,14 @@ async fn handle(
         if memory.claim_state != scene.seed.claim_state
             || memory.obligation_state != scene.seed.obligation_state
             || memory.claim_log.len() != scene.seed.claim_log.len()
+            || !intents.audits.is_empty()
         {
             let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
-                let tx = db.transaction()?;
-                persist(&tx, &scene, &memory, &accounts)?;
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                persist_with_audits(&tx, &scene, &memory, &accounts, &intents.audits, &user)?;
                 tx.commit()
             });
             if write.is_err() {
-                return failed(op, msgs);
-            }
-        }
-        for audit in intents.audits {
-            let actor = audit["actor"].as_i64().map(|_| &user);
-            if add_audit_event(
-                store,
-                s(&audit["action"]),
-                s(&audit["subject"]),
-                s(&audit["result"]),
-                actor,
-                None,
-                s(&audit["detail"]),
-            )
-            .is_err()
-            {
                 return failed(op, msgs);
             }
         }
@@ -844,28 +896,12 @@ async fn handle(
             }
         } else if !matches!(lock_mode, LockMode::Try) || guard.is_some() {
             let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
-                let tx = db.transaction()?;
-                persist(&tx, &scene, &memory, &accounts)?;
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                persist_with_audits(&tx, &scene, &memory, &accounts, &intents.audits, &user)?;
                 tx.commit()
             });
             if write.is_err() {
                 return failed(op, msgs);
-            }
-            for audit in intents.audits {
-                let actor = audit["actor"].as_i64().map(|_| &user);
-                if add_audit_event(
-                    store,
-                    s(&audit["action"]),
-                    s(&audit["subject"]),
-                    s(&audit["result"]),
-                    actor,
-                    None,
-                    s(&audit["detail"]),
-                )
-                .is_err()
-                {
-                    return failed(op, msgs);
-                }
             }
         }
         drop(guard);
