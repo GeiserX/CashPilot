@@ -1,0 +1,205 @@
+name: Windows package probe
+on:
+  push:
+    branches: ["rust/probe-**"]
+permissions:
+  contents: read
+env:
+  PACKAGES: -p cashpilot-securevm-windows -p cashpilot-desktop-app -p cashpilot-securevm-macos -p cashpilot-securevm-linux
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test the packages
+        working-directory: rust
+        shell: bash
+        run: |
+          cargo test --locked --no-fail-fast $PACKAGES 2>&1 | tee out.txt
+          for t in two_writers_and_a_shorter_journal_lose_no_record the_answer_iso_is_complete_and_on_record \
+            the_private_folder_takes_no_access_from_its_parent a_folder_of_another_account_is_left_alone \
+            the_roles_accept_what_the_bootstrap_makes windows_powershell_can_read_every_elevated_script \
+            powershell_runs_its_command_with_the_held_file a_new_app_waits_for_the_step_of_the_last_one; do
+            grep -E "$t.* \.\.\. ok" out.txt || { echo "did not run: $t"; exit 1; }
+          done
+  clippy:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Lint the packages
+        working-directory: rust
+        shell: bash
+        run: cargo clippy --all-targets --locked $PACKAGES -- -D warnings
+  red:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: The write test fails when a file is opened without READ_CONTROL
+        working-directory: rust
+        shell: bash
+        run: |
+          f=crates/securevm-windows/src/windows_file.rs
+          grep -c 'READ_CONTROL | WRITE_DAC | FILE_READ' $f
+          sed -i 's/READ_CONTROL | WRITE_DAC | FILE_READ/WRITE_DAC | FILE_READ/' $f
+          sed -i 's/^use windows_sys/#[allow(unused_imports)]\nuse windows_sys/' $f
+          cargo test --locked --no-run -p cashpilot-securevm-windows --test go_parity
+          if cargo test --locked -p cashpilot-securevm-windows --test go_parity b2_b6 > out.txt 2>&1; then cat out.txt; echo 'still green'; exit 1; fi
+          cat out.txt; grep -q 'b2_b6_adopt_go_product_plan_and_journal ... FAILED' out.txt
+  red-windows-only:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Write the red run
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/red.py" <<'E'
+          import re, subprocess, sys
+          S = 'rust/crates/securevm-windows/src/'
+          RED = {
+            'append': ('two_writers_and_a_shorter_journal_lose_no_record', r'panicked at', [
+              ('scripts/files.ps1', '0x80000004, 3,', '0xC0000000, 3,'),
+              ('scripts/files.ps1', '  private static void Check(bool ok) {', '  [DllImport("kernel32.dll", SetLastError=true)]\n  private static extern bool SetFilePointerEx(SafeFileHandle file, long move, IntPtr now, uint from);\n  private static void Check(bool ok) {'),
+              ('scripts/files.ps1', '      Check(WriteFile(', '      Check(SetFilePointerEx(handle, 0, IntPtr.Zero, 2)); Thread.Sleep(5);\n      Check(WriteFile('),
+            ]),
+            'iso': ('the_answer_iso_is_complete_and_on_record', r'left: \["answer.iso"\]', [
+              ('scripts/WriteAnswerISO.ps1', '$isoID = New-CPDFile $j $isoRel { param($out) [CpdIso]::Write($image, $out) }', '[CpdIso]::Write($image, $in.path)'),
+              ('scripts/WriteAnswerISO.ps1', 'Write-CPDFileRecord $j $rel $isoID', 'Write-CPDFileRecord $j $rel ([CpdDirectory]::FileID($in.path))'),
+              ('scripts/WriteAnswerISO.ps1', '[IO.File]::Move((Join-Path $root $isoRel), $in.path)', ''),
+            ]),
+            'staging': ('the_private_folder_takes_no_access_from_its_parent', r'other accounts have access to it', [
+              ('windows_file.rs', 'CreateDirectoryW(name.as_ptr(), &attributes)', 'CreateDirectoryW(name.as_ptr(), { let _ = &attributes; null() })'),
+              ('engine.rs', 'private.map(|()| folder)', '{ let _ = private; Ok(folder) }'),
+            ]),
+            'account': ('a_folder_of_another_account_is_left_alone', r'it was deleted', [
+              ('engine.rs', '!PrivateFolder::is_of_another_account(&entry.path())', '(PrivateFolder::is_of_another_account(&entry.path()) || true)'),
+            ]),
+          }
+          test, says, edits = RED[sys.argv[1]]
+          for f, a, b in edits:
+            s = open(S + f, encoding='utf-8').read()
+            assert s.count(a) == 1, (f, a, s.count(a))
+            open(S + f, 'w', encoding='utf-8').write(s.replace(a, b))
+          cargo = ['cargo', 'test', '--locked', '-p', 'cashpilot-securevm-windows', '--lib']
+          subprocess.run(cargo + ['--no-run'], cwd='rust', check=True)
+          tries = 3 if sys.argv[1] == 'append' else 1
+          for n in range(tries):
+            r = subprocess.run(cargo + [test], cwd='rust', capture_output=True, text=True, encoding='utf-8', errors='replace')
+            print(r.stdout[-6000:], r.stderr[-2000:])
+            if r.returncode: break
+          subprocess.run(['git', 'checkout', '--', 'rust'], check=True)
+          ok = r.returncode and test + ' ... FAILED' in r.stdout and re.search(says, r.stdout)
+          sys.exit(0 if ok else 'the test did not fail as it must')
+          E
+      - name: Lines are lost when the journal is not opened for appending only
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python "$RUNNER_TEMP/red.py" append
+      - name: A part of answer.iso stays when it is written under its own name
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python "$RUNNER_TEMP/red.py" iso
+      - name: The staging folder takes the access of its parent without its own list
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python "$RUNNER_TEMP/red.py" staging
+      - name: Another account's folder is deleted when the list is not read
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python "$RUNNER_TEMP/red.py" account
+  powershell:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Parse every script and compile its C#
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          "PowerShell $($PSVersionTable.PSVersion)"
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'not Windows PowerShell' }
+          $files = @(Get-ChildItem rust/crates/securevm-windows/src/scripts -Filter *.ps1)
+          $compiled = 0
+          foreach ($f in $files) {
+            $e = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
+            if ($e) { throw "$($f.Name): $e" }
+            foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Add-Type' }, $true)) {
+              if ($c.Extent.Text -notmatch '-TypeDefinition') { continue }
+              Invoke-Expression $c.Extent.Text
+              "compiled the C# of $($f.Name)"
+              $compiled++
+            }
+          }
+          "parsed $($files.Count) scripts, compiled $compiled C# blocks"
+          if ($files.Count -lt 60 -or $compiled -lt 8) { throw 'scripts are missing' }
+      - name: Show what icacls leaves on a temporary folder
+        shell: powershell
+        run: |
+          $d = Join-Path $env:TEMP ('cpd-' + [guid]::NewGuid().ToString('N'))
+          $null = [IO.Directory]::CreateDirectory($d)
+          "new:   $((Get-Acl $d).Sddl)"
+          icacls $d /setowner '*S-1-5-32-544'
+          icacls $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+          "after: $((Get-Acl $d).Sddl)"
+          Remove-Item $d
+      - name: Call the folder and ISO helpers on temporary files
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($n in 'directory','CreateVM') {
+            $e = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "rust/crates/securevm-windows/src/scripts/$n.ps1").Path, [ref]$null, [ref]$e)
+            $c = $ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq 'Add-Type' }, $true)[0]
+            Invoke-Expression $c.Extent.Text
+          }
+          $dir = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP ('cpd-' + [guid]::NewGuid().ToString('N')))).FullName
+          $sub = Join-Path $dir 'pinned'
+          [CpdDirectory]::CreatePrivate($sub)
+          $pin = [CpdDirectory]::Pin($sub)
+          if ($pin.Id -cnotmatch '^[0-9a-f]{48}$' -or $pin.Id -cne [CpdDirectory]::FileID($sub)) { throw 'folder ID' }
+          $moved = $true
+          try { [IO.Directory]::Move($sub, $sub + '2') } catch { $moved = $false }
+          if ($moved) { throw 'an empty pinned folder was renamed' }
+          $pin.Dispose()
+          [IO.Directory]::Move($sub, $sub + '2')
+          'a pinned folder keeps its name, a released one can change it'
+          $iso = Join-Path $dir 'Test Win.iso'
+          [IO.File]::WriteAllText($iso, 'iso')
+          $link = Join-Path $dir 'link.iso'
+          $null = New-Item -ItemType SymbolicLink -Path $link -Target $iso
+          foreach ($p in $iso, $link) {
+            $f = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+            try {
+              $final = [CpdHeld]::FinalPath($f.SafeFileHandle)
+              if ($final -notmatch '^\\\\\?\\[A-Za-z]:\\.+\.iso$' -or -not $final.EndsWith('\Test Win.iso')) { throw "final path $final" }
+              $held = $false
+              try { [IO.File]::WriteAllText($iso, 'other') } catch { $held = $true }
+              if (-not $held) { throw 'the held ISO was changed' }
+            } finally { $f.Dispose() }
+          }
+          'the held ISO gives its real path, also through a link'
+          $refused = $false
+          try { $null = [CpdDirectory]::FileID($link) } catch { $refused = $true }
+          if (-not $refused) { throw 'a link was opened' }
+          $id = [CpdDirectory]::FileID($iso)
+          if ([CpdDirectory]::DeleteOwned($iso, 'other') -or -not (Test-Path $iso)) { throw 'a foreign file was deleted' }
+          if (-not [CpdDirectory]::DeleteOwned($iso, $id) -or (Test-Path $iso)) { throw 'our file was not deleted' }
+          'links are refused and only the recorded file is deleted'
+          Remove-Item -Recurse -Force $dir
+      - name: Run the script checks against their fakes
+        shell: powershell
+        run: ./rust/crates/securevm-windows/tests/powershell.ps1
