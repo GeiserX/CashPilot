@@ -834,8 +834,8 @@ pub(crate) async fn get_services_deployed(
     }
 
     let health_map = load_health_scores_7d(&state.store, now);
-    let config = state.store.get_all_config().unwrap_or_else(|_| {
-        eprintln!("Could not load config for collector-setup check");
+    let config = state.store.get_all_config().unwrap_or_else(|err| {
+        eprintln!("Could not load config for collector-setup check: {err}");
         BTreeMap::new()
     });
 
@@ -913,8 +913,8 @@ pub(crate) async fn get_services_deployed(
             Ok(placement_specs) => {
                 missing_slugs = missing_deployments(&deployments, &placement_specs, &workers, now);
             }
-            Err(_) => {
-                eprintln!("Could not load deployment specs");
+            Err(err) => {
+                eprintln!("Could not load deployment specs: {err}");
             }
         }
     }
