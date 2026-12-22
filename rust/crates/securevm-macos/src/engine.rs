@@ -44,7 +44,7 @@ pub struct AppSpec {
 }
 
 /// `engine.go:40 withdrawnGuests`: earners earlier versions put in the VM
-/// that the catalog now refuses.
+/// that it no longer takes.
 pub fn is_withdrawn_guest(slug: &str) -> bool {
     slug == "uprock"
 }
@@ -148,9 +148,12 @@ fn go_minutes(age: chrono::Duration) -> String {
 }
 
 /// engine.go:248 `fromBeforeBoot`: until the guard's first pass after the
-/// boot, the file still says what it saw before the shutdown.
+/// boot, the file still says what it saw before the shutdown. However young
+/// it is, it proves nothing about the fence of this boot.
 fn from_before_boot(locale: &str, st: &mut SecureVmStatus) {
     st.network = NET_OFF.into();
+    st.fence = FENCE_UNKNOWN.into();
+    st.proving = false;
     st.reason = i18n::t(locale, "go.macvm.guardBooting", &[]);
     st.changes = None;
     st.blocked = None;
@@ -441,9 +444,11 @@ impl MacVmEngine {
     }
 }
 
-/// `engine.go:49 guestApp`: whether the earner has, or once had, a guest app.
+/// `engine.go:49 guestApp`: whether a copy of the earner can be in the guest,
+/// because it has a guest app or once had one. Whether it may be put there now
+/// is `has_macos_guest` alone.
 fn has_guest(sp: &AppSpec) -> bool {
-    sp.has_macos_guest || (!sp.refused.is_empty() && is_withdrawn_guest(&sp.slug))
+    sp.has_macos_guest || is_withdrawn_guest(&sp.slug)
 }
 
 impl SecureVmEngine for MacVmEngine {
@@ -502,7 +507,8 @@ impl SecureVmEngine for MacVmEngine {
             let apps = specs
                 .into_iter()
                 .map(|sp| {
-                    let (can_vm, locked) = lock_reason(&self.locale, &sp.refused, has_guest(&sp));
+                    let (can_vm, locked) =
+                        lock_reason(&self.locale, &sp.refused, sp.has_macos_guest);
                     let app = guest.get(&sp.slug).copied().unwrap_or_default();
                     // An app installed in the guest wins over a host
                     // deployment that is only kept (engine.go:303-316).
@@ -602,7 +608,7 @@ impl SecureVmEngine for MacVmEngine {
     }
 
     /// engine.go:668-727 `Place`: installs the `MayStillRun` safeguard BEFORE
-    /// `begin("place")`, so ANY failure (including `busy`!) on an eligible guest
+    /// `begin("place")`, so ANY failure (including `busy`!) on a known guest
     /// checks `guest_may_run` and wraps as `PlaceError::MayStillRun` whenever the
     /// guest may still be running or its state is unreadable.
     fn place(
@@ -617,7 +623,7 @@ impl SecureVmEngine for MacVmEngine {
             .iter()
             .find(|s| s.slug == slug)
             .ok_or_else(|| PlaceError::Other(format!("unknown app \"{slug}\"")))?;
-        let check_may_run = where_ == Placement::Vm && spec.has_macos_guest;
+        let check_may_run = where_ == Placement::Vm && has_guest(spec);
 
         let wrap_err = |err: PlaceError| -> PlaceError {
             if check_may_run && !err.is_may_still_run() && self.check_guest_may_run(ctx, slug) {
@@ -635,7 +641,9 @@ impl SecureVmEngine for MacVmEngine {
             self.update_step(step, frac);
             progress(step, frac);
         };
+        let (can_vm, locked) = lock_reason(&self.locale, &spec.refused, spec.has_macos_guest);
         let res = match &self.on_place {
+            _ if where_ == Placement::Vm && !can_vm => Err(PlaceError::Other(locked)),
             Some(f) => f(ctx, slug, where_, &tee),
             None => Err(PlaceError::Other(i18n::t(
                 &self.locale,

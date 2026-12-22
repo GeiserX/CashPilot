@@ -415,3 +415,116 @@ fn an_app_installed_in_the_guest_is_placed_in_the_vm() {
     assert_eq!(app().placement, Placement::Host);
     assert_eq!(*reads.lock().unwrap(), 3);
 }
+
+/// A reading from before the boot is dropped whole, also when it is too
+/// young for its age alone to say so.
+#[test]
+fn a_young_reading_from_before_the_boot_proves_nothing() {
+    let lab = Lab::new();
+    for proving in [false, true] {
+        lab.guard_wrote(ago(30), proving);
+        let status = |boot: u64| {
+            lab.engine()
+                .with_boot_time(Box::new(move |_| ago(boot).0))
+                .status(&Ctx::background())
+        };
+        let after = status(10);
+        assert_eq!(after.network, NET_OFF);
+        assert_eq!(
+            (after.fence.as_str(), after.proving),
+            (FENCE_UNKNOWN, false),
+            "written with proving={proving}"
+        );
+        assert!(after.reason.starts_with("The Mac has just started."));
+        // The same reading, written after the boot, still counts.
+        let same_boot = status(40);
+        assert_eq!(
+            (same_boot.fence.as_str(), same_boot.proving),
+            (FENCE_HELD, proving)
+        );
+    }
+}
+
+/// An earner that the VM no longer takes, but that an earlier version put
+/// there: nothing installs it again, its copy is still read, and its host copy
+/// stays stopped for as long as the guest copy may run.
+#[test]
+fn a_withdrawn_guest_is_never_installed_but_keeps_its_host_copy_stopped() {
+    let lab = Lab::new();
+    lab.guard_wrote(ago(1), false);
+    // The reason of the refusal must not matter, nor whether there is one.
+    for refused in ["terms", "unsigned", "another reason", ""] {
+        for (probe, starts) in [(Ok(true), 0), (Err("no agent"), 0), (Ok(false), 1)] {
+            for busy in [true, false] {
+                let case = format!("refused={refused:?} probe={probe:?} busy={busy}");
+                let asked = Arc::new(Mutex::new(Vec::new()));
+                let hook_ran = Arc::new(Mutex::new(false));
+                let (slugs_read, hook) = (asked.clone(), hook_ran.clone());
+                let engine = Arc::new(
+                    MacVmEngine::new(
+                        InstanceId::DEFAULT,
+                        lab.names.clone(),
+                        lab.root.path().join("tart"),
+                        "",
+                        Box::new(move || {
+                            vec![AppSpec {
+                                slug: "uprock".into(),
+                                name: "UpRock".into(),
+                                refused: refused.into(),
+                                has_macos_guest: false,
+                                on_host: true,
+                            }]
+                        }),
+                        Box::new(|_, _, _| Ok(())),
+                        Box::new(|_, _| Ok(())),
+                    )
+                    .with_clock(Box::new(SharedClock(lab.clock.clone())))
+                    .with_boot_time(Box::new(|_| ago(3600).0))
+                    .with_guest_may_run(Box::new(move |_, _| probe.map_err(String::from)))
+                    .with_guest_apps(Box::new(move |_, slugs| {
+                        slugs_read.lock().unwrap().extend_from_slice(slugs);
+                        Ok(BTreeMap::new())
+                    }))
+                    .with_hooks(
+                        Box::new(|_, _| Ok(())),
+                        Box::new(|_, _| Err("unused".into())),
+                        Box::new(|_, _| (Default::default(), Ok(()))),
+                        Box::new(move |_, _, where_, _| {
+                            *hook.lock().unwrap() = true;
+                            assert_eq!(where_, Placement::Host, "installed again");
+                            Ok(())
+                        }),
+                    ),
+                );
+                let ctx = Ctx::background();
+                let app = engine.status(&ctx).apps.unwrap().remove(0);
+                assert!(!app.can_vm, "{case}");
+                assert_ne!(app.locked, "", "{case}");
+                assert_eq!(*asked.lock().unwrap(), ["uprock"], "{case}");
+
+                if busy {
+                    engine.set_busy_for_test("verify");
+                }
+                let host = Arc::new(RecordingHostControl {
+                    stops: Mutex::new(Vec::new()),
+                    starts: Mutex::new(Vec::new()),
+                });
+                let bindings = SecureVmBindings::new("darwin", "en")
+                    .with_default_engine(engine.clone())
+                    .with_host_control(host.clone());
+                assert!(
+                    bindings.secure_vm_place(&ctx, "uprock", "vm").is_err(),
+                    "{case}"
+                );
+                assert!(!*hook_ran.lock().unwrap(), "{case}");
+                assert_eq!(host.starts.lock().unwrap().len(), starts, "{case}");
+
+                // Taking it out of the VM stays possible.
+                if !busy {
+                    bindings.secure_vm_place(&ctx, "uprock", "host").unwrap();
+                    assert!(*hook_ran.lock().unwrap(), "{case}");
+                }
+            }
+        }
+    }
+}
