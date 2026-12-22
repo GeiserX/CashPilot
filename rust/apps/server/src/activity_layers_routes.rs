@@ -12,13 +12,14 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Bytes,
     extract::{Path, RawQuery, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use cashpilot_server_auth::GuardDeferred;
 use cashpilot_store_server::{ServerStore, WorkerRow};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, params};
@@ -240,6 +241,7 @@ type LatestRows = BTreeMap<i64, Vec<Value>>;
 /// Port of `app/routers/activity.py:api_activity_summary`.
 async fn get_activity_summary(
     State(state): State<ActivityLayersState>,
+    deferred: Option<Extension<GuardDeferred>>,
     RawQuery(query): RawQuery,
     tr: Tr,
 ) -> Response {
@@ -247,6 +249,9 @@ async fn get_activity_summary(
     let days = query_int_or(query.as_deref(), "days", 1, &mut errors);
     if !errors.is_empty() {
         return validation(errors);
+    }
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
     }
     if !matches!(days, 1 | 7 | 30) {
         return detail(StatusCode::BAD_REQUEST, tr.s("api.days_must_1_7_30"));
@@ -418,6 +423,7 @@ fn activity_summary(state: &ActivityLayersState, days: i64) -> Result<Value, rus
 /// Port of `app/routers/activity.py:api_activity_container`.
 async fn get_activity_container(
     State(state): State<ActivityLayersState>,
+    deferred: Option<Extension<GuardDeferred>>,
     RawQuery(query): RawQuery,
     tr: Tr,
 ) -> Response {
@@ -428,6 +434,9 @@ async fn get_activity_container(
     let days = query_int_or(q, "days", 1, &mut errors);
     if !errors.is_empty() {
         return validation(errors);
+    }
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
     }
     if container.is_empty() {
         return detail(StatusCode::BAD_REQUEST, tr.s("api.container_required"));
@@ -897,6 +906,7 @@ async fn get_layers(State(state): State<ActivityLayersState>, tr: Tr) -> Respons
 /// Port of `app/routers/layers.py:api_runtime_choice`.
 async fn post_runtime_choice(
     State(state): State<ActivityLayersState>,
+    deferred: Option<Extension<GuardDeferred>>,
     Path(raw_id): Path<String>,
     tr: Tr,
     bytes: Bytes,
@@ -926,6 +936,9 @@ async fn post_runtime_choice(
     }
     if !errors.is_empty() {
         return validation(errors);
+    }
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
     }
     let Some(worker_id) = worker_id else {
         return internal_error();
@@ -1054,6 +1067,7 @@ fn ui_url(tr: Tr, raw: &str) -> Result<(String, String), Response> {
 /// Port of `app/routers/secure_vm.py:api_secure_vm_commands`.
 async fn get_secure_vm_commands(
     State(state): State<ActivityLayersState>,
+    deferred: Option<Extension<GuardDeferred>>,
     Path(raw_id): Path<String>,
     RawQuery(query): RawQuery,
     tr: Tr,
@@ -1066,6 +1080,9 @@ async fn get_secure_vm_commands(
             None,
         )]);
     };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     let raw_url = query_last(query.as_deref(), "ui_url").unwrap_or_default();
     let Ok(workers) = list_workers(&state.store) else {
         return internal_error();

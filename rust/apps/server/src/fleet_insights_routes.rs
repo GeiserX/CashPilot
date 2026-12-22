@@ -6,19 +6,17 @@
 //! - `GET /api/usage` (`app/main.py:13811`)
 //! - `GET /api/fleet/isolation-guide` (`app/main.py:13930`, `app/lan_isolation.py`)
 //! - `GET /api/env-info` (`app/main.py:14991`)
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::get,
 };
 use base64::Engine;
+use cashpilot_server_auth::GuardDeferred;
 use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -180,7 +178,7 @@ async fn get_credentials_health(State(state): State<InsightsState>) -> Response 
     let Ok(waiting) = state.store.import_waiting_slugs() else {
         return crate::s6a_support::internal_error();
     };
-    let rejected: BTreeSet<String> = BTreeSet::new();
+    let rejected = crate::deployed::rejected_credentials(&state.store, now);
 
     let mut rows = Vec::new();
     for &(slug, args) in COLLECTOR_ARGS {
@@ -308,6 +306,7 @@ fn egress_of(w: &Value) -> Option<String> {
 async fn get_service_preflight(
     State(state): State<InsightsState>,
     tr: crate::s6a_support::Tr,
+    deferred: Option<Extension<GuardDeferred>>,
     Path(slug): Path<String>,
     uri: axum::http::Uri,
 ) -> Response {
@@ -331,6 +330,9 @@ async fn get_service_preflight(
     let instances = int_param("instances");
     if !errors.is_empty() {
         return validation(errors);
+    }
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
     }
     let planned = query_last(query, "planned").unwrap_or_default();
 
@@ -604,11 +606,18 @@ struct UsageAgg {
 }
 
 /// Port of `app/main.py:api_usage` (`GET /api/usage`).
-async fn get_usage(State(state): State<InsightsState>, uri: axum::http::Uri) -> Response {
+async fn get_usage(
+    State(state): State<InsightsState>,
+    deferred: Option<Extension<GuardDeferred>>,
+    uri: axum::http::Uri,
+) -> Response {
     let q = match UsageQuery::parse(uri.query()) {
         Ok(q) => q,
         Err(resp) => return resp,
     };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     let days = q.days.clamp(1, 30);
     let step: i64 = if days <= 7 { 3600 } else { 6 * 3600 };
     let now_ts = now_utc(state.fixed_now).timestamp();

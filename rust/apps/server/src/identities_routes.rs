@@ -24,7 +24,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use base64::Engine;
-use cashpilot_server_auth::{AuthState, Principal, client_ip, verify_password};
+use cashpilot_server_auth::{AuthState, GuardDeferred, Principal, client_ip, verify_password};
 use cashpilot_store_server::{ServerStore, WorkerRow};
 use chrono::{DateTime, Utc};
 use ring::{
@@ -774,8 +774,20 @@ async fn reveal_identity(
     State(state): State<IdentitiesState>,
     tr: Tr,
     principal: Option<Extension<Principal>>,
-    Path(identity_id): Path<i64>,
+    deferred: Option<Extension<GuardDeferred>>,
+    Path(raw_id): Path<String>,
 ) -> Response {
+    let mut errs = crate::pycompat::Errors::new();
+    let parsed = crate::pycompat::path_int(&raw_id, "identity_id", &mut errs);
+    if !errs.is_empty() {
+        return errs.into_response();
+    }
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
+    let Some(identity_id) = parsed.and_then(|v| v.small) else {
+        return detail(StatusCode::NOT_FOUND, tr.s("api.no_such_device_id"));
+    };
     let row = match or_500(load_identity_by_id(&state.store, identity_id)) {
         Ok(Some(r)) if !r.value.is_empty() => r,
         Ok(_) => return detail(StatusCode::NOT_FOUND, tr.s("api.no_such_device_id")),
@@ -820,8 +832,20 @@ async fn forget_identity(
     State(state): State<IdentitiesState>,
     tr: Tr,
     principal: Option<Extension<Principal>>,
-    Path(identity_id): Path<i64>,
+    deferred: Option<Extension<GuardDeferred>>,
+    Path(raw_id): Path<String>,
 ) -> Response {
+    let mut errs = crate::pycompat::Errors::new();
+    let parsed = crate::pycompat::path_int(&raw_id, "identity_id", &mut errs);
+    if !errs.is_empty() {
+        return errs.into_response();
+    }
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
+    let Some(identity_id) = parsed.and_then(|v| v.small) else {
+        return detail(StatusCode::NOT_FOUND, tr.s("api.no_such_device_id"));
+    };
     let row = match or_500(load_identity_by_id(&state.store, identity_id)) {
         Ok(Some(r)) => r,
         Ok(None) => return detail(StatusCode::NOT_FOUND, tr.s("api.no_such_device_id")),
@@ -982,6 +1006,7 @@ fn identity_in_use(
 async fn reuse_identities(
     State(state): State<IdentitiesState>,
     tr: Tr,
+    deferred: Option<Extension<GuardDeferred>>,
     Path(slug): Path<String>,
     uri: Uri,
 ) -> Response {
@@ -990,6 +1015,9 @@ async fn reuse_identities(
         Ok(w) => w,
         Err(r) => return r,
     };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     let cat = live_routes::load_catalog();
     let known = cat.get(&slug).is_some_and(|svc| {
         catalog_identity_keys(svc.data())
