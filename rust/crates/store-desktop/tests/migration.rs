@@ -63,6 +63,11 @@ fn fresh_schema_matches_go_inventory_and_reopen_metadata() {
             assert_eq!(sql.pop(), Some(')'));
             sql.push_str(",api_key_encTEXTNOTNULLDEFAULT'',reportTEXTNOTNULLDEFAULT'')");
         }
+        // The Rust-only Secure VM instance column, appended the same way.
+        if line.starts_with("CREATE TABLE IF NOT EXISTS securevm_placements ") {
+            assert_eq!(sql.pop(), Some(')'));
+            sql.push_str(",instance_idTEXTNOTNULLDEFAULT'default')");
+        }
         expected.insert(sql);
     }
     let actual: BTreeSet<_> = db
@@ -848,6 +853,92 @@ fn r11_migrated_check_needs_every_column_and_reads_sql_structurally() {
     }
 }
 
+/// A migrated install from before `securevm_placements.instance_id` existed lacks that
+/// column until its next writable open. Both checks accept exactly that text, and only
+/// that text; the other checks on the file stay as strict.
+#[test]
+fn a_migrated_install_may_still_await_the_placement_instance_column() {
+    const AWAITS: &str = "ALTER TABLE securevm_placements DROP COLUMN instance_id;";
+    // A column an old install got from ALTER TABLE is not where a new file has it.
+    const REORDERED: &str = "ALTER TABLE deployments DROP COLUMN custom_image;
+         ALTER TABLE deployments ADD COLUMN custom_image TEXT NOT NULL DEFAULT '';";
+    let check = |mutation: &str| -> (bool, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        (
+            Store::validate_accounts_readonly(&db).is_ok(),
+            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
+        )
+    };
+    assert_eq!(check(REORDERED), (true, true), "control: reordered column");
+    assert_eq!(check(AWAITS), (true, true));
+    assert_eq!(check(&format!("{AWAITS}{REORDERED}")), (true, true));
+    assert_eq!(
+        check(&format!(
+            "{AWAITS}ALTER TABLE credentials ADD COLUMN future_note TEXT;"
+        )),
+        (false, true),
+        "beside a plain appended column"
+    );
+    for (label, mutation) in [
+        (
+            "another column on the same table",
+            "ALTER TABLE securevm_placements ADD COLUMN other TEXT;",
+        ),
+        (
+            "the column with another default",
+            "ALTER TABLE securevm_placements ADD COLUMN instance_id TEXT NOT NULL DEFAULT 'x';",
+        ),
+        (
+            "a second missing column on the same table",
+            "ALTER TABLE securevm_placements DROP COLUMN container_id;",
+        ),
+        (
+            "the state check removed",
+            "DROP TABLE securevm_placements;
+             CREATE TABLE securevm_placements (
+                 slug TEXT PRIMARY KEY, state TEXT NOT NULL, install_id TEXT NOT NULL,
+                 sent_at INTEGER, container_id TEXT NOT NULL DEFAULT '',
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+             );",
+        ),
+        (
+            "a missing column on another table",
+            "ALTER TABLE securevm_sweeps DROP COLUMN late;",
+        ),
+        (
+            "a constrained column on another table",
+            "ALTER TABLE credentials ADD COLUMN c INTEGER CHECK (c > 0);",
+        ),
+        ("a missing table", "DROP TABLE credentials;"),
+    ] {
+        let (_, migrated) = check(&format!("{AWAITS}{mutation}"));
+        assert!(!migrated, "{label} must be refused");
+    }
+
+    // The next writable open adds the column.
+    let dir = tempfile::tempdir().unwrap();
+    drop(Store::open_with_accounts(dir.path()).unwrap());
+    let path = dir.path().join(DATABASE_NAME);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(AWAITS)
+        .unwrap();
+    drop(Store::open_with_accounts(dir.path()).unwrap());
+    let added: bool = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('securevm_placements')
+             WHERE name='instance_id' AND dflt_value='''default''')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(added);
+}
+
 /// CodeRabbit #1434 schema.rs:436: SQLite keeps the line break after a `--` comment
 /// in an appended column's text. The validator must still see a `CHECK` on the next
 /// line (created here through SQLite itself), while a comment before a plain `DEFAULT`
@@ -873,4 +964,96 @@ fn r16_a_check_after_a_line_comment_is_still_a_constraint() {
         lax("ALTER TABLE credentials ADD COLUMN d INTEGER -- a note\n DEFAULT 0;"),
         "a plain column with a comment is still accepted"
     );
+}
+
+/// The pinned Go 2.3 baseline (compat/storage/desktop.txt), as Go creates it.
+fn go_230_baseline(path: &std::path::Path, edit: impl Fn(&str) -> String) {
+    let db = Connection::open(path).unwrap();
+    let inventory = include_str!("../../../compat/storage/desktop.txt");
+    for line in inventory.lines().filter(|line| line.starts_with("CREATE ")) {
+        db.execute_batch(&edit(line)).unwrap();
+    }
+    for line in inventory.lines().filter(|line| line.starts_with("ALTER ")) {
+        // Redundant where the CREATE already has the column, as in Go.
+        let _ = db.execute_batch(line);
+    }
+    db.execute_batch(
+        "INSERT INTO securevm_placements(slug,state,install_id,sent_at,container_id)
+         VALUES ('x','placed','vm-1',7,'c1')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn go_230_placements_read_the_default_instance_after_migration() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    go_230_baseline(&path, str::to_owned);
+    let db = Connection::open(&path).unwrap();
+    assert!(
+        !scalar::<String>(
+            &db,
+            "SELECT sql FROM sqlite_schema WHERE name='securevm_placements'"
+        )
+        .contains("instance_id")
+    );
+    drop(db);
+
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT slug,state,install_id,sent_at,container_id,instance_id FROM securevm_placements"
+        ),
+        vec![vec![
+            Value::Text("x".into()),
+            Value::Text("placed".into()),
+            Value::Text("vm-1".into()),
+            Value::Integer(7),
+            Value::Text("c1".into()),
+            Value::Text("default".into()),
+        ]]
+    );
+    // Go names its columns (internal/store/securevm_placements.go:49), so a
+    // downgraded Go still writes, and its rows read `default` too.
+    db.execute_batch(
+        "INSERT INTO securevm_placements (slug, state, install_id, sent_at, container_id, updated_at)
+         VALUES ('y', 'deploying', 'vm-1', NULL, '', datetime('now'))",
+    )
+    .unwrap();
+    assert_eq!(
+        scalar::<String>(
+            &db,
+            "SELECT instance_id FROM securevm_placements WHERE slug='y'"
+        ),
+        "default"
+    );
+    let before = metadata(&db);
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(metadata(&db), before);
+}
+
+#[test]
+fn go_230_placements_with_a_changed_check_are_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    go_230_baseline(&path, |line| {
+        line.replace("'placed', 'removing')", "'placed', 'removing', 'gone')")
+    });
+    let db = Connection::open(&path).unwrap();
+    assert!(
+        scalar::<String>(
+            &db,
+            "SELECT sql FROM sqlite_schema WHERE name='securevm_placements'"
+        )
+        .contains("'gone'")
+    );
+    let before = metadata(&db);
+    drop(db);
+    assert!(matches!(migrate(&path), Err(Error::Unsupported(_))));
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(metadata(&db), before);
 }

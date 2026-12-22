@@ -29,6 +29,15 @@ const ADDITIONS: &[(&str, &str, &str)] = &[
     ("securevm_sweeps", "owed", "TEXT NOT NULL DEFAULT '[]'"),
 ];
 
+// Rust-only columns, after Go's. Each names the Secure VM instance a row
+// belongs to; rows Go wrote read `default`. Go names its columns in every
+// statement on these tables, so a downgraded Go still reads and writes them.
+const RUST_ADDITIONS: &[(&str, &str, &str)] = &[(
+    "securevm_placements",
+    "instance_id",
+    "TEXT NOT NULL DEFAULT 'default'",
+)];
+
 // Go Desktop 2.4.0 (CashPilot-Desktop@25918aaf) always creates `obligation_anchors`
 // and adds `securevm_sweeps.late` on top of the accounts schema. Keep them in
 // `Layout::Accounts` so the pinned v2.3.0 baseline inventory stays unchanged.
@@ -93,7 +102,7 @@ fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!("fleet.sql"))?;
     let mut exists =
         tx.prepare("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)")?;
-    for &(table, name, definition) in ADDITIONS {
+    for &(table, name, definition) in ADDITIONS.iter().chain(RUST_ADDITIONS) {
         if !exists.query_row([table, name], |row| row.get::<_, bool>(0))? {
             // All interpolated identifiers and definitions are constants above.
             tx.execute_batch(&format!(
@@ -117,6 +126,9 @@ fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
 pub(crate) struct Reference {
     objects: BTreeMap<(String, String), String>,
     evolving: BTreeMap<String, BTreeMap<String, Column>>,
+    /// The text Go wrote for each table [`RUST_ADDITIONS`] extends, which
+    /// the upgrade still has to extend.
+    go_text: BTreeMap<(String, String), String>,
 }
 
 #[derive(PartialEq)]
@@ -244,10 +256,28 @@ impl Reference {
                 evolving.insert(table.to_owned(), columns(&tx, table)?);
             }
         }
+        let go = Connection::open_in_memory()?;
+        go.execute_batch(include_str!("schema.sql"))?;
+        let go_objects = objects(&go)?;
+        let go_text = RUST_ADDITIONS
+            .iter()
+            .filter_map(|&(table, _, _)| {
+                let key = ("table".to_owned(), table.to_owned());
+                go_objects.get(&key).map(|sql| (key, sql.clone()))
+            })
+            .collect();
         Ok(Self {
             objects: objects(&tx)?,
             evolving,
+            go_text,
         })
+    }
+
+    /// Whether `sql` is exactly the text of a [`RUST_ADDITIONS`] table before its Rust
+    /// column was added. A migrated install has it until its next writable open adds
+    /// the column, so both checks accept it. Any other difference is still refused.
+    fn awaits_rust_columns(&self, key: &(String, String), sql: &str) -> bool {
+        self.go_text.get(key).is_some_and(|text| text == sql)
     }
 
     pub(crate) fn validate(&self, db: &Connection) -> Result<()> {
@@ -256,7 +286,8 @@ impl Reference {
 
     /// `validate`, where `allow_missing_guarded` decides whether a guarded column the
     /// upgrade would add may be absent. Before migration it may; on a migrated install
-    /// every column was added, so a missing one means the file is not that install's.
+    /// every column was added, so a missing one means the file is not that install's. The
+    /// one exception, in both cases, is [`Self::awaits_rust_columns`].
     fn validate_columns(&self, db: &Connection, allow_missing_guarded: bool) -> Result<()> {
         for pragma in ["application_id", "user_version"] {
             let value: i64 = db.pragma_query_value(None, pragma, |row| row.get(0))?;
@@ -270,7 +301,7 @@ impl Reference {
             let Some(original) = self.objects.get(&key) else {
                 return Err(Error::Unsupported(name.clone()));
             };
-            if original == &sql {
+            if original == &sql || self.awaits_rust_columns(&key, &sql) {
                 continue;
             }
             let Some(expected) = self.evolving.get(name) else {
@@ -343,8 +374,8 @@ impl Reference {
                 return Err(Error::Unsupported(format!("missing {}", key.1)));
             }
         }
-        // The known shapes of a migrated install: every column present, none missing.
-        // A missing guarded column is accepted only before migration (`validate`).
+        // The known shapes of a migrated install: every column present, none missing but
+        // a Rust column the next open adds. A missing guarded column is accepted only before migration (`validate`).
         if self.validate_columns(db, false).is_ok() {
             return Ok(());
         }
@@ -359,7 +390,7 @@ impl Reference {
             let Some(original) = self.objects.get(&key) else {
                 return Err(Error::Unsupported(name.clone()));
             };
-            if original == &sql {
+            if original == &sql || self.awaits_rust_columns(&key, &sql) {
                 continue;
             }
             if kind != "table" {
