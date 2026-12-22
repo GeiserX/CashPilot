@@ -504,4 +504,234 @@ mod unix_serve_tests {
             "readiness was announced before the bind failed: {stderr}"
         );
     }
+
+    struct BackupSigtermDocker {
+        addr: std::net::SocketAddr,
+        stop: Arc<AtomicBool>,
+        pause_started_rx: mpsc::Receiver<()>,
+        archive_started_rx: mpsc::Receiver<()>,
+        unpaused: Arc<AtomicBool>,
+        events: Arc<std::sync::Mutex<Vec<String>>>,
+        handle: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl BackupSigtermDocker {
+        fn start(pause_delay: Duration, archive_hold: Duration) -> Self {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_flag = Arc::clone(&stop);
+            let unpaused = Arc::new(AtomicBool::new(false));
+            let unpaused_bg = Arc::clone(&unpaused);
+            let events = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+            let events_bg = Arc::clone(&events);
+            let (pause_started_tx, pause_started_rx) = mpsc::channel();
+            let (archive_started_tx, archive_started_rx) = mpsc::channel();
+
+            let inspect = r#"{"Id":"id-myst-sigterm","Name":"/cashpilot-mysterium","Config":{"Image":"mysteriumnetwork/myst:latest","Labels":{"cashpilot.managed":"true","cashpilot.service":"mysterium","cashpilot.instance":"1"}},"State":{"Status":"running","Running":true},"Mounts":[{"Type":"volume","Name":"mysterium-data","Destination":"/var/lib/mysterium-node"}]}"#.to_owned();
+
+            let handle = std::thread::spawn(move || {
+                while !stop_flag.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((mut sock, _)) => {
+                            let _ = sock.set_nonblocking(false);
+                            let stop_req = Arc::clone(&stop_flag);
+                            let unpaused_req = Arc::clone(&unpaused_bg);
+                            let events_req = Arc::clone(&events_bg);
+                            let pause_tx = pause_started_tx.clone();
+                            let archive_tx = archive_started_tx.clone();
+                            let inspect = inspect.clone();
+                            std::thread::spawn(move || {
+                                let mut buf = [0u8; 8192];
+                                let n = sock.read(&mut buf).unwrap_or(0);
+                                if n == 0 {
+                                    return;
+                                }
+                                let req = String::from_utf8_lossy(&buf[..n]);
+                                let first = req.lines().next().unwrap_or("");
+                                let mut parts = first.split_whitespace();
+                                let method = parts.next().unwrap_or("");
+                                let path = parts.next().unwrap_or("");
+
+                                if method == "GET" && path == "/_ping" {
+                                    let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                                    return;
+                                }
+                                if method == "GET" && path == "/containers/cashpilot-mysterium/json" {
+                                    let resp = format!(
+                                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect}",
+                                        inspect.len()
+                                    );
+                                    let _ = sock.write_all(resp.as_bytes());
+                                    return;
+                                }
+                                if method == "GET" && path.starts_with("/containers/json") {
+                                    let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
+                                    return;
+                                }
+                                if method == "POST" && path == "/containers/id-myst-sigterm/pause" {
+                                    events_req.lock().unwrap().push("pause".into());
+                                    let _ = pause_tx.send(());
+                                    if !pause_delay.is_zero() {
+                                        std::thread::sleep(pause_delay);
+                                    }
+                                    let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                    return;
+                                }
+                                if method == "POST" && path == "/containers/id-myst-sigterm/unpause" {
+                                    events_req.lock().unwrap().push("unpause".into());
+                                    unpaused_req.store(true, Ordering::SeqCst);
+                                    let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                    return;
+                                }
+                                if method == "GET" && path.starts_with("/containers/id-myst-sigterm/archive") {
+                                    events_req.lock().unwrap().push("archive".into());
+                                    let _ = archive_tx.send(());
+                                    let deadline = Instant::now() + archive_hold;
+                                    while Instant::now() < deadline && !stop_req.load(Ordering::Relaxed) {
+                                        std::thread::sleep(Duration::from_millis(50));
+                                    }
+                                    return;
+                                }
+                                let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 23\r\nConnection: close\r\n\r\n{\"message\":\"not found\"}");
+                            });
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+
+            Self {
+                addr,
+                stop,
+                pause_started_rx,
+                archive_started_rx,
+                unpaused,
+                events,
+                handle: Some(handle),
+            }
+        }
+    }
+
+    impl Drop for BackupSigtermDocker {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(h) = self.handle.take() {
+                let _ = h.join();
+            }
+        }
+    }
+
+    fn free_local_port() -> u16 {
+        let sock = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        sock.local_addr().unwrap().port()
+    }
+
+    fn send_backup_request(port: u16, api_key: &str) -> std::net::TcpStream {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let body = format!("{{\"passphrase\":\"sigterm-backup-{}\"}}", "1234567890");
+        let req = format!(
+            "POST /api/containers/mysterium/backup HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {api_key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(req.as_bytes()).unwrap();
+        stream.flush().unwrap();
+        stream
+    }
+
+    #[test]
+    fn serve_sigterm_unpauses_after_client_disconnects_during_pause() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+
+        let fake = BackupSigtermDocker::start(Duration::from_millis(700), Duration::from_secs(5));
+        let port = free_local_port();
+        let api_key = format!("worker-sigterm-{}", "pause-test");
+
+        let mut child = ChildGuard(
+            Command::new(BIN)
+                .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+                .env_clear()
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_WORKER_NAME", "test-box")
+                .env("CASHPILOT_API_KEY", &api_key)
+                .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let _stderr = wait_for_ready_stderr(&mut child);
+
+        let client = send_backup_request(port, &api_key);
+        fake.pause_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("worker never called pause");
+
+        // Client disconnects while Docker is still answering the pause request.
+        drop(client);
+        std::thread::sleep(Duration::from_millis(100));
+
+        // SIGTERM arrives while the pause is still in flight.
+        send_sigterm(child.id());
+        let status = wait_with_deadline(&mut child, Duration::from_secs(10));
+        assert!(status.success(), "serve did not exit 0 on SIGTERM: {status:?}");
+        assert!(
+            fake.unpaused.load(Ordering::SeqCst),
+            "container left PAUSED after client disconnect during pause + SIGTERM; events={:?}",
+            fake.events.lock().unwrap()
+        );
+    }
+
+    #[test]
+    fn serve_sigterm_unpauses_connected_backup_still_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+
+        let fake = BackupSigtermDocker::start(Duration::ZERO, Duration::from_secs(20));
+        let port = free_local_port();
+        let api_key = format!("worker-sigterm-{}", "connected-test");
+
+        let mut child = ChildGuard(
+            Command::new(BIN)
+                .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+                .env_clear()
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_WORKER_NAME", "test-box")
+                .env("CASHPILOT_API_KEY", &api_key)
+                .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let _stderr = wait_for_ready_stderr(&mut child);
+
+        let _client = send_backup_request(port, &api_key);
+        fake.archive_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("worker never started archive read");
+
+        // Client stays connected; SIGTERM arrives while archive read is still running.
+        send_sigterm(child.id());
+        let status = wait_with_deadline(&mut child, Duration::from_secs(20));
+        assert!(status.success(), "serve did not exit 0 on SIGTERM: {status:?}");
+        assert!(
+            fake.unpaused.load(Ordering::SeqCst),
+            "container left PAUSED when connected backup was running at SIGTERM; events={:?}",
+            fake.events.lock().unwrap()
+        );
+    }
 }

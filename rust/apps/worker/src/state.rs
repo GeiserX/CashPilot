@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -153,6 +153,49 @@ pub struct WorkerState {
     pub probe_resume: tokio::sync::Mutex<Resume>,
     /// The health probe's reads in flight (`health_probe._slots`).
     pub probe_slots: Arc<tokio::sync::Semaphore>,
+    /// Latched shutdown signal set on SIGTERM / Ctrl-C so background cleanup tasks cancel reads
+    /// and finish unpausing before the runtime exits.
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+    next_cleanup_id: AtomicU64,
+    cleanup_tasks: Mutex<HashMap<u64, CleanupTaskEntry>>,
+    /// Upper bound for waiting on tracked cleanup tasks during shutdown.
+    pub cleanup_drain_timeout: Duration,
+}
+
+struct CleanupTaskEntry {
+    container_name: Arc<Mutex<String>>,
+    done: tokio::sync::watch::Receiver<bool>,
+}
+
+/// Keeps a backup/verify cleanup task registered in [`WorkerState`] until the task finishes
+/// (including unpause and guard release) or panics.
+pub struct CleanupTaskGuard {
+    state: Arc<WorkerState>,
+    id: u64,
+    container_name: Arc<Mutex<String>>,
+    done_tx: tokio::sync::watch::Sender<bool>,
+}
+
+impl CleanupTaskGuard {
+    pub fn set_container_name(&self, name: &str) {
+        if !name.is_empty() {
+            *self
+                .container_name
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
+        }
+    }
+}
+
+impl Drop for CleanupTaskGuard {
+    fn drop(&mut self) {
+        let _ = self.done_tx.send(true);
+        self.state
+            .cleanup_tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+    }
 }
 
 /// The catalog the worker image ships, as 3.x's worker reads `services/`.
@@ -225,6 +268,96 @@ impl WorkerState {
             gated_lock: tokio::sync::Mutex::new(()),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
+            shutdown_tx: tokio::sync::watch::channel(false).0,
+            next_cleanup_id: AtomicU64::new(1),
+            cleanup_tasks: Mutex::new(HashMap::new()),
+            cleanup_drain_timeout: Duration::from_secs(120),
+        }
+    }
+
+    pub fn shutdown_rx(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown_tx.subscribe()
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        *self.shutdown_tx.borrow()
+    }
+
+    pub fn request_shutdown(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    pub fn register_cleanup_task(
+        self: &Arc<Self>,
+        initial_label: impl Into<String>,
+    ) -> CleanupTaskGuard {
+        let id = self.next_cleanup_id.fetch_add(1, Ordering::Relaxed);
+        let container_name = Arc::new(Mutex::new(initial_label.into()));
+        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
+        self.cleanup_tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(
+                id,
+                CleanupTaskEntry {
+                    container_name: container_name.clone(),
+                    done: done_rx,
+                },
+            );
+        CleanupTaskGuard {
+            state: self.clone(),
+            id,
+            container_name,
+            done_tx,
+        }
+    }
+
+    /// Wait for all tracked backup/verify cleanup tasks to finish (including unpause) up to
+    /// `bound`. Logs an error naming every unfinished container if the bound is hit and returns
+    /// those container names.
+    pub async fn drain_cleanup_tasks(&self, bound: Duration) -> Vec<String> {
+        let deadline = tokio::time::Instant::now() + bound;
+        loop {
+            let pending: Vec<tokio::sync::watch::Receiver<bool>> = {
+                let tasks = self.cleanup_tasks.lock().unwrap_or_else(|e| e.into_inner());
+                tasks
+                    .values()
+                    .filter(|entry| !*entry.done.borrow())
+                    .map(|entry| entry.done.clone())
+                    .collect()
+            };
+            if pending.is_empty() {
+                return Vec::new();
+            }
+            for mut done in pending {
+                if tokio::time::timeout_at(deadline, done.wait_for(|finished| *finished))
+                    .await
+                    .is_err()
+                {
+                    let mut stuck: Vec<String> = {
+                        let tasks = self.cleanup_tasks.lock().unwrap_or_else(|e| e.into_inner());
+                        tasks
+                            .values()
+                            .filter(|entry| !*entry.done.borrow())
+                            .map(|entry| {
+                                entry
+                                    .container_name
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .clone()
+                            })
+                            .collect()
+                    };
+                    stuck.sort();
+                    for name in &stuck {
+                        eprintln!(
+                            "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
+                            bound.as_secs_f64()
+                        );
+                    }
+                    return stuck;
+                }
+            }
         }
     }
 
@@ -475,4 +608,31 @@ pub fn classify_outside_earners(
 /// single-label name is let through.
 pub fn ui_url_refused(raw: &str) -> bool {
     !cashpilot_enrollment_api::cleartext::bearer_allowed(raw)
+}
+
+#[cfg(test)]
+mod shutdown_cleanup_tests {
+    use super::*;
+    use crate::WorkerAuthConfig;
+    use cashpilot_worker_runtime::DockerEndpoint;
+
+    #[tokio::test]
+    async fn drain_cleanup_tasks_bounds_wait_and_names_stuck_container() {
+        let state = Arc::new(WorkerState::new(
+            WorkerAuthConfig { worker_key: None, fleet_key: None, key_pending: false, worker_name: String::new(), worker_url: String::new() },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: 1,
+            }),
+        ));
+        let guard = state.register_cleanup_task("mysterium");
+        guard.set_container_name("cashpilot-mysterium");
+
+        let stuck = state.drain_cleanup_tasks(Duration::from_millis(50)).await;
+        assert_eq!(stuck, vec!["cashpilot-mysterium".to_owned()]);
+
+        drop(guard);
+        let after = state.drain_cleanup_tasks(Duration::from_millis(50)).await;
+        assert!(after.is_empty());
+    }
 }

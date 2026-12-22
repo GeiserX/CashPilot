@@ -463,14 +463,23 @@ async fn read_critical_state(
         ));
     };
 
+    if state.is_shutting_down() {
+        return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+    }
     let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
     let mut cancel_guard = CancelOnDrop(Some(cancel_tx));
+    let cleanup_guard = state.register_cleanup_task(slug);
+    let mut shutdown_rx = state.shutdown_rx();
     let state = state.clone();
     let slug = slug.to_owned();
 
     let handle = tokio::spawn(async move {
+        let _cleanup = cleanup_guard;
         let _held = held;
         let _route = route_guard;
+        if cancel_rx.try_recv().is_ok() || *shutdown_rx.borrow() {
+            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        }
         let container = match guards::find_container(&state, &slug, 1).await {
             Ok(c) => c,
             Err(Lookup::Missing(msg)) => return Err(refusal(StatusCode::BAD_REQUEST, msg)),
@@ -478,6 +487,10 @@ async fn read_critical_state(
                 return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
             }
         };
+        _cleanup.set_container_name(&guards::name_of(&container));
+        if cancel_rx.try_recv().is_ok() || *shutdown_rx.borrow() {
+            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        }
         let cid = guards::id_of(&container).to_owned();
         let was_running = guards::status_of(&container) == "running";
         if was_running && state.docker.pause_container(&cid).await.is_err() {
@@ -492,6 +505,10 @@ async fn read_critical_state(
             let read_res = tokio::select! {
                 biased;
                 _ = &mut cancel_rx => {
+                    cancelled = true;
+                    break;
+                }
+                _ = shutdown_rx.wait_for(|stop| *stop) => {
                     cancelled = true;
                     break;
                 }
@@ -523,6 +540,10 @@ async fn read_critical_state(
             tokio::select! {
                 biased;
                 _ = &mut cancel_rx => {
+                    cancelled = true;
+                    None
+                }
+                _ = shutdown_rx.wait_for(|stop| *stop) => {
                     cancelled = true;
                     None
                 }
