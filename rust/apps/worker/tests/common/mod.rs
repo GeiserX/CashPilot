@@ -172,11 +172,27 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
+                    if let Some((status, body)) = guard.replies.get(&format!("GET /containers/{id}/json")) {
+                        return (*status, body.clone()).into_response();
+                    }
                     if let Some(c) = resolve(&guard, &id).and_then(|k| guard.containers.get(&k)) {
                         let running =
                             c.get("State").and_then(Value::as_str) == Some("running");
                         let mut full = c.clone();
                         full["State"] = json!({"Running": running, "Status": c["State"]});
+                        if full.get("Config").and_then(|cfg| cfg.get("Image")).is_none() {
+                            let img = c.get("Image").cloned().unwrap_or(Value::Null);
+                            let labels = c.get("Labels").cloned().unwrap_or_else(|| json!({}));
+                            match full.get_mut("Config").and_then(Value::as_object_mut) {
+                                Some(cfg) => {
+                                    cfg.insert("Image".into(), img);
+                                    cfg.entry("Labels").or_insert(labels);
+                                }
+                                None => {
+                                    full["Config"] = json!({"Image": img, "Labels": labels});
+                                }
+                            }
+                        }
                         return Json(full).into_response();
                     }
                     (

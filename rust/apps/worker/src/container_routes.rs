@@ -298,11 +298,28 @@ async fn api_image_check(
             .into_response();
     }
 
+    // 3.x `orchestrator.check_image` reads each inspected container's `Config.Image` (not
+    // the list's `Image`, which Docker rewrites to the old `sha256:...` ID once a tag moves).
+    let mut inspected_copies: Vec<(&Value, Value)> = Vec::with_capacity(found.len());
     let mut refs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for c in &found {
-        let img = c.get("Image").and_then(Value::as_str).unwrap_or("");
+        let cid = c.get("Id").and_then(Value::as_str).unwrap_or("");
+        if cid.is_empty() {
+            return docker_did_not_answer();
+        }
+        let inspect_res = state.docker.inspect_container(cid).await;
+        state.record_docker_result(&inspect_res);
+        let Ok(inspected) = inspect_res else {
+            return docker_did_not_answer();
+        };
+        let img = inspected
+            .pointer("/Config/Image")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         refs.insert(img.to_owned());
+        inspected_copies.push((c, inspected));
     }
+    let _ = &inspected_copies;
     if refs.len() != 1 {
         return Json(json!({
             "floating": false,

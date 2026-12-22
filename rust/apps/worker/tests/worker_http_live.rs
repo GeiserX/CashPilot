@@ -3447,3 +3447,139 @@ async fn image_check_streams_pull_progress_uses_deadline_and_reports_stream_erro
         "{body}"
     );
 }
+
+
+#[tokio::test]
+async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_and_failed_inspect() {
+    let old_id = format!("sha256:{}", "1".repeat(64));
+    let new_id = format!("sha256:{}", "2".repeat(64));
+
+    // 1. Moved tag + copy selection:
+    //    - Primary copy has list Image = old sha256 (tag moved!), but inspected Config.Image = honeygain/honeygain:latest.
+    //    - Stopped set-aside copy has a different Config.Image and must be excluded.
+    //    - Proxied copy has a different Config.Image and must be excluded.
+    let mut fake = FakeDockerState::default();
+    let mut primary = managed(
+        "honeygain",
+        "cashpilot-honeygain",
+        "id-hg-moved",
+        json!({}),
+        json!({}),
+    );
+    primary["Image"] = json!(old_id);
+    primary["ImageID"] = json!(old_id);
+    primary["Config"] = json!({
+        "Image": "honeygain/honeygain:latest",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+    });
+    let mut stopped_aside = managed(
+        "honeygain",
+        "cashpilot-honeygain-replaced",
+        "id-hg-aside",
+        json!({}),
+        json!({}),
+    );
+    stopped_aside["State"] = json!("exited");
+    stopped_aside["Image"] = json!("honeygain/honeygain:0.9");
+    stopped_aside["Config"] = json!({
+        "Image": "honeygain/honeygain:0.9",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+    });
+    let mut proxied = managed(
+        "honeygain",
+        "cashpilot-honeygain-p1",
+        "id-hg-proxied",
+        json!({"cashpilot.proxy": "1"}),
+        json!({"NetworkMode": "container:cashpilot-tunnel-p1"}),
+    );
+    proxied["Image"] = json!("honeygain/honeygain:other");
+    proxied["Config"] = json!({
+        "Image": "honeygain/honeygain:other",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain", "cashpilot.proxy": "1"}
+    });
+
+    fake.containers.insert("cashpilot-honeygain".into(), primary);
+    fake.containers
+        .insert("cashpilot-honeygain-replaced".into(), stopped_aside);
+    fake.containers
+        .insert("cashpilot-honeygain-p1".into(), proxied);
+    fake.images.insert(
+        "honeygain/honeygain:latest".into(),
+        json!({"Id": new_id, "RepoDigests": []}),
+    );
+    fake.images
+        .insert(old_id.clone(), json!({"Id": old_id, "RepoDigests": []}));
+
+    let h = harness(fake, |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["floating"], true, "{body}");
+    assert_eq!(body["ref"], "honeygain/honeygain:latest", "{body}");
+    assert_eq!(body["latest"]["id"], new_id, "{body}");
+    assert_eq!(body["containers"].as_array().map(Vec::len), Some(1), "{body}");
+    assert!(
+        h.fake
+            .lock()
+            .unwrap()
+            .pulled_images
+            .iter()
+            .any(|p| p.contains("honeygain")),
+        "must pull Config.Image ref"
+    );
+
+    // 2. Two copies with different inspected Config.Image (even with matching list Image) -> not floating, no pull.
+    let mut second = managed(
+        "honeygain",
+        "cashpilot-honeygain-2",
+        "id-hg-2",
+        json!({"cashpilot.instance": "2"}),
+        json!({}),
+    );
+    second["Image"] = json!(old_id);
+    second["Config"] = json!({
+        "Image": "honeygain/honeygain:beta",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain", "cashpilot.instance": "2"}
+    });
+    h.fake.lock().unwrap().pulled_images.clear();
+    h.fake
+        .lock()
+        .unwrap()
+        .containers
+        .insert("cashpilot-honeygain-2".into(), second);
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["floating"], false, "{body}");
+    assert_eq!(body["reason"], "its copies run different images", "{body}");
+    assert!(h.fake.lock().unwrap().pulled_images.is_empty());
+
+    // 3. Failed container inspection -> 503 docker_did_not_answer, no pull.
+    h.fake.lock().unwrap().containers.remove("cashpilot-honeygain-2");
+    h.fake.lock().unwrap().replies.insert(
+        "GET /containers/id-hg-moved/json".into(),
+        (StatusCode::INTERNAL_SERVER_ERROR, b"inspect boom".to_vec()),
+    );
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(h.fake.lock().unwrap().pulled_images.is_empty());
+}
