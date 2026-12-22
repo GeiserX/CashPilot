@@ -79,7 +79,7 @@ pub fn locale_json(code: &str) -> Option<&'static [u8]> {
     LOCALES.get(code).map(Vec::as_slice)
 }
 
-/// Jinja sources for the signed-in layout and its child templates.
+/// Jinja sources for the sign-in page, signed-in layout and child templates.
 pub fn page_templates() -> &'static BTreeMap<String, Vec<u8>> {
     static PAGES: LazyLock<BTreeMap<String, Vec<u8>>> = LazyLock::new(|| {
         unpack(include_bytes!(concat!(

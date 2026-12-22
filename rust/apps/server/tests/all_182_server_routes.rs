@@ -995,7 +995,9 @@ async fn metrics_serves_the_3x_exposition_after_token_check() {
     let text = String::from_utf8_lossy(&body);
     assert!(text.contains(&format!(
         "cashpilot_info{{title=\"CashPilotClub\",version=\"{}\"}} 1.0\n",
-        env!("CARGO_PKG_VERSION")
+        cashpilot_config::ServerSettings::release_version(
+            std::env::var("CASHPILOT_VERSION").ok().as_deref()
+        )
     )));
     for line in [
         "cashpilot_workers_total{status=\"online\"} 1.0\n",
@@ -1426,7 +1428,7 @@ async fn blockers_6_7_8_9_config_and_workers_parity() {
 }
 
 /// Blocker 13: `/api/health` never hard-codes scheduler_running=true, and unimplemented routes
-/// (like `/api/collect`, `/api/services/{slug}/start`) return explicit 501.
+/// (like `/api/services/{slug}/start`) return explicit 501.
 #[tokio::test]
 async fn blocker13_no_fake_success_stubs() {
     let env = setup_server(false, true);
@@ -1444,10 +1446,8 @@ async fn blocker13_no_fake_success_stubs() {
     assert_eq!(hbody["status"], "degraded");
 
     // Unimplemented routes return explicit 501 {"detail":"not_implemented_in_rust_yet"}.
-    for (method, path) in [
-        (Method::POST, "/api/collect"),
-        (Method::POST, "/api/services/honeygain/start"),
-    ] {
+    {
+        let (method, path) = (Method::POST, "/api/services/honeygain/start");
         let resp = env
             .app
             .clone()
@@ -1619,10 +1619,6 @@ async fn f2_faithful_fleet_summary_earnings_and_honest_501s() {
     for (method, path) in [
         (Method::GET, "/api/compose"),
         (Method::GET, "/api/compose/honeygain"),
-        (Method::GET, "/api/services/deployed"),
-        (Method::GET, "/api/collector-alerts"),
-        (Method::GET, "/api/notifications"),
-        (Method::PUT, "/api/notifications"),
     ] {
         let resp = env
             .app
@@ -1856,7 +1852,7 @@ async fn f4_m4b_worker_a_cannot_import_under_worker_b_client_id() {
     );
 }
 
-/// F5: Worker JSON uses release version (not 0.1.0), series skew, plain-http public `url_refused`,
+/// F5: Worker JSON uses the running release, series skew, plain-http public `url_refused`,
 /// and `unmetered` from `power.is_metered(system_info)`.
 #[tokio::test]
 async fn f5_worker_json_version_skew_url_refused_and_unmetered() {
@@ -1886,10 +1882,11 @@ async fn f5_worker_json_version_skew_url_refused_and_unmetered() {
     let list: Value =
         serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
     let w = &list[0];
-    assert_ne!(
+    assert_eq!(
         w["ui_version"],
-        json!("0.1.0"),
-        "ui_version must not be crate 0.1.0"
+        cashpilot_config::ServerSettings::release_version(
+            std::env::var("CASHPILOT_VERSION").ok().as_deref()
+        )
     );
     assert_eq!(
         w["unmetered"],

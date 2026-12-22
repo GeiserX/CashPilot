@@ -35,6 +35,7 @@ async fn check(
     if let Some(role) = role {
         request = request.extension(Caller {
             uid: 1,
+            username: "owner".into(),
             role: role.into(),
         });
     }
@@ -253,4 +254,40 @@ async fn invalid_saves_do_not_reuse_observations_or_mutate_the_view() {
     }
     check(&app, "DELETE", OWNER, None, "{}", 400, invalid).await;
     check(&app, "GET", OWNER, None, "", 200, saved()).await;
+}
+
+#[tokio::test]
+async fn localized_owner_guard_without_server_middleware() {
+    let app = routes();
+    for (role, detail) in [
+        (None, "No autenticado"),
+        (Some("reader"), "Token de solo lectura"),
+        (
+            Some("fleet"),
+            "La clave de flota solo sirve para dar de alta workers",
+        ),
+        (Some("viewer"), "Se requiere acceso de propietario"),
+    ] {
+        let mut req = Request::get("/api/supporter-key")
+            .header("accept-language", "en")
+            .header("cookie", "cp-lang=es");
+        if let Some(role) = role {
+            req = req.extension(Caller {
+                uid: 1,
+                username: "viewer".into(),
+                role: role.into(),
+            });
+        }
+        let response = app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), if role.is_some() { 403 } else { 401 });
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"detail":detail})
+        );
+    }
 }

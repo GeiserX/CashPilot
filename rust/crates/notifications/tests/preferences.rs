@@ -105,6 +105,7 @@ fn all_snapshot_kinds_belong_to_exactly_one_group() {
         "collector",
         "notice",
         "account_disabled",
+        "retention",
         "flatline",
         "stall",
         "container",
@@ -241,4 +242,23 @@ fn view_has_translated_groups_channel_names_and_local_quiet_status() {
     let fallback = prefs.view(channels, None, str::to_owned);
     assert_eq!(fallback["timezone"], "UTC");
     assert_eq!(fallback["quiet_now"], false);
+}
+
+#[test]
+fn cr1_quiet_hours_equal_parsed_endpoints_with_newline_treated_as_overnight() {
+    let prefs = Preferences::normalize(&json!({
+        "quiet": {
+            "on": true,
+            "from": "21:00\n",
+            "to": "21:00",
+            "days": [4]
+        }
+    }))
+    .expect("distinct strings with final newline pass validation");
+    // Friday 22:00 is in the evening part of Friday's overnight window.
+    assert!(prefs.in_quiet_hours(LocalTime::new(4, 22, 0).unwrap()));
+    // Saturday 08:00 is in the morning part belonging to Friday.
+    assert!(prefs.in_quiet_hours(LocalTime::new(5, 8, 0).unwrap()));
+    // Saturday 22:00 is not in Friday's window.
+    assert!(!prefs.in_quiet_hours(LocalTime::new(5, 22, 0).unwrap()));
 }

@@ -2883,3 +2883,27 @@ async fn health_refuses_the_ui_urls_3x_refuses() {
         );
     }
 }
+
+#[tokio::test]
+async fn gvisor_cleanup_not_found_leaves_no_leftover() {
+    let mut fake = gvisor_engine();
+    let id = "a".repeat(64);
+    fake.replies.insert(
+        format!("DELETE /containers/{id}"),
+        (
+            StatusCode::NOT_FOUND,
+            br#"{"message":"No such container"}"#.to_vec(),
+        ),
+    );
+    let (app, engine) = probe_app(fake).await;
+    let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert!(
+        engine
+            .lock()
+            .unwrap()
+            .requests
+            .contains(&format!("DELETE /containers/{id}?force=1&v=1"))
+    );
+    assert!(body.get("leftovers").is_none(), "{body}");
+    assert_eq!(body["state"], "green", "{body}");
+}

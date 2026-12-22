@@ -368,8 +368,13 @@ async fn post_backup_confirm(
     let Some(text) = crate::pycompat::py_decode_json_bytes(&body) else {
         return t(StatusCode::BAD_REQUEST, "api.expected_json_object");
     };
-    let Ok(crate::pycompat::PyVal::Dict(obj)) = crate::pycompat::py_json_loads(&text) else {
-        return t(StatusCode::BAD_REQUEST, "api.expected_json_object");
+    // _json_object catches ValueError, but RecursionError reaches Starlette.
+    let obj = match crate::pycompat::py_json_loads(&text) {
+        Ok(crate::pycompat::PyVal::Dict(obj)) => obj,
+        Err(crate::pycompat::JsonError::RecursionLimit) => {
+            return crate::pycompat::internal_server_error();
+        }
+        _ => return t(StatusCode::BAD_REQUEST, "api.expected_json_object"),
     };
     // 3.x `_backup_box`.
     let cat = live_routes::load_catalog();

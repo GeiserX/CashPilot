@@ -185,8 +185,22 @@ async fn login_page_shows_the_widget() {
         .insert(ConnectInfo(SocketAddr::from(([10, 1, 0, 1], 50000))));
     let resp = env.app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    let policy = resp.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(policy.contains("frame-src 'self' https://challenges.cloudflare.com;"));
+    assert!(!policy.contains("hcaptcha.com"));
     let html =
         String::from_utf8_lossy(&to_bytes(resp.into_body(), 1 << 20).await.unwrap()).into_owned();
+    let nonce = html
+        .split_once(r#"nonce=""#)
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    assert!(policy.contains(&format!("'nonce-{nonce}'")));
     assert!(
         html.contains(r#"class="cf-turnstile" data-sitekey="site-id-for-tests""#),
         "{html}"
@@ -282,4 +296,59 @@ async fn auth_i18n_captcha_denials_use_request_language() {
             "{message}"
         );
     }
+}
+
+#[tokio::test]
+async fn multipart_login_verifies_captcha_identically() {
+    let env = setup();
+    let boundary = "----CaptchaMultipartBoundary99";
+    let build = |pw: &str, token: Option<&str>| {
+        let mut out = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{pw}\r\n"
+        );
+        if let Some(tok) = token {
+            out.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"cf-turnstile-response\"\r\n\r\n{tok}\r\n"
+            ));
+        }
+        out.push_str(&format!("--{boundary}--\r\n"));
+        out
+    };
+    let send = |peer: [u8; 4], body: String| {
+        let app = env.app.clone();
+        async move {
+            let mut req = Request::post("/login")
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(body))
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from((peer, 50000))));
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+            (status, String::from_utf8_lossy(&bytes).into_owned())
+        }
+    };
+
+    // Missing token -> 400 before password check.
+    let (st, html) = send([10, 1, 0, 7], build(&password(), None)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{html}");
+    assert!(
+        html.contains("Complete the CAPTCHA check and try again."),
+        "{html}"
+    );
+
+    // Rejected token -> 400 and siteverify saw it.
+    let (st, html) = send([10, 1, 0, 8], build(&password(), Some("bad-mp1"))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{html}");
+    assert_eq!(seen("bad-mp1"), 1);
+
+    // Valid token + valid password -> 303 See Other.
+    let (st, html) = send([10, 1, 0, 9], build(&password(), Some("good-mp1"))).await;
+    assert_eq!(st, StatusCode::SEE_OTHER, "{html}");
+    assert_eq!(seen("good-mp1"), 1);
 }

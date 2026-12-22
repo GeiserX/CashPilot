@@ -175,7 +175,7 @@ pub fn snapshot(conn: &Connection, now: f64, rates: &Rates) -> Value {
     let deployments = query(conn, "SELECT * FROM deployments ORDER BY slug");
     json!({
         "title": "CashPilotClub",
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::store_bridge::release().current.as_str(),
         "now": now,
         "workers": query(conn, "SELECT * FROM workers ORDER BY name"),
         "earnings_summary": earnings_summary(conn),
