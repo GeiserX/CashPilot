@@ -4069,6 +4069,7 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
     let pull_count = Arc::new(AtomicUsize::new(0));
     let pull_count_bg = pull_count.clone();
     let (pull_started_tx, mut pull_started_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (pull_closed_tx, mut pull_closed_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
     let (release_tx, release_rx) = tokio::sync::watch::channel(0usize);
     let release_rx_bg = release_rx.clone();
 
@@ -4113,6 +4114,7 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
             };
             let pull_count = pull_count_bg.clone();
             let pull_started_tx = pull_started_tx.clone();
+            let pull_closed_tx = pull_closed_tx.clone();
             let release_rx = release_rx_bg.clone();
             let list_body = list_body.clone();
             let inspect_container = inspect_container.clone();
@@ -4154,10 +4156,21 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
                     let _ = sock.write_all(line1);
                     let _ = sock.write_all(b"\r\n");
                     let _ = sock.flush();
-                    // Hold stream until release_rx >= seq (or up to 5s).
+                    // Hold stream until release_rx >= seq, or detect peer close via periodic keepalive chunk.
                     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                     while *release_rx.borrow() < seq && std::time::Instant::now() < deadline {
-                        std::thread::sleep(std::time::Duration::from_millis(15));
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                        let ping = b"{\"status\":\"Waiting\"}\n";
+                        if sock
+                            .write_all(format!("{:x}\r\n", ping.len()).as_bytes())
+                            .is_err()
+                            || sock.write_all(ping).is_err()
+                            || sock.write_all(b"\r\n").is_err()
+                            || sock.flush().is_err()
+                        {
+                            let _ = pull_closed_tx.send(());
+                            return;
+                        }
                     }
                     let line2 = b"{\"status\":\"Downloaded\"}\n";
                     let _ = sock.write_all(format!("{:x}\r\n", line2.len()).as_bytes());
@@ -4259,9 +4272,16 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         "check after caller disconnect must join the background pull"
     );
 
-    // 4. Shutdown stops an in-flight pull cleanly.
+    // 4. Shutdown stops an in-flight pull cleanly and closes the Docker pull connection.
     let _ = pull_started_rx.try_recv();
-    let app5 = app.clone();
+    while pull_closed_rx.try_recv().is_ok() {}
+    let docker5 = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(5));
+    let mut ws5 = WorkerState::new(default_auth(), docker5);
+    ws5.image_check_timeout = std::time::Duration::from_secs(5);
+    let state5 = Arc::new(ws5);
+    let app5 = build_worker_router_with_state(state5.clone());
     let check5 = tokio::spawn(async move {
         send(
             &app5,
@@ -4275,8 +4295,8 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
     tokio::time::timeout(std::time::Duration::from_secs(2), pull_started_rx.recv())
         .await
         .expect("pull 3 started");
-    state.request_shutdown();
-    let _ = state
+    state5.request_shutdown();
+    let _ = state5
         .drain_cleanup_tasks(std::time::Duration::from_secs(2))
         .await;
     let (st5, _body5) = tokio::time::timeout(std::time::Duration::from_secs(2), check5)
@@ -4284,6 +4304,10 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         .expect("check5 ended on shutdown")
         .unwrap();
     assert_ne!(st5, StatusCode::OK);
+    tokio::time::timeout(std::time::Duration::from_secs(2), pull_closed_rx.recv())
+        .await
+        .expect("shutdown must close the in-flight Docker pull connection")
+        .expect("pull_closed channel open");
 }
 
 #[tokio::test]
@@ -4362,4 +4386,154 @@ async fn proxied_restart_accepts_null_body_like_3x() {
     )
     .await;
     assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+}
+
+#[tokio::test]
+async fn restore_refuses_non_first_instance_with_400() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some(r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":"honeygain/honeygain:latest","instance":2}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"].as_str().unwrap_or("").contains("first copy"),
+        "expected first-copy 400 refusal, got: {body}"
+    );
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn image_check_returns_503_when_docker_unreachable_during_pull() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let list_body = json!([{
+            "Id": "cid-hg-conn",
+            "Names": ["/cashpilot-honeygain"],
+            "Image": "honeygain/honeygain:latest",
+            "ImageID": "sha256:old",
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.service": "honeygain",
+                "cashpilot.instance": "1"
+            }
+        }])
+        .to_string();
+        let inspect_body = json!({
+            "Id": "cid-hg-conn",
+            "Name": "/cashpilot-honeygain",
+            "Image": "sha256:old",
+            "Config": {
+                "Image": "honeygain/honeygain:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "honeygain",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true}
+        })
+        .to_string();
+        let mut served = 0;
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else { break };
+            let mut buf = [0u8; 4096];
+            let n = sock.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first = req.lines().next().unwrap_or("");
+            if first.starts_with("GET /containers/json") {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list_body}",
+                    list_body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                served += 1;
+            } else if first.starts_with("GET /containers/cid-hg-conn/json") {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect_body}",
+                    inspect_body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                served += 1;
+            }
+            if served >= 2 {
+                break;
+            }
+        }
+        drop(listener);
+    });
+    let docker = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(5));
+    let state = Arc::new(WorkerState::new(default_auth(), docker));
+    let app = build_worker_router_with_state(state);
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn proxied_deploy_enforces_cap_ack_account_risk_and_deploy_spec() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. NET_ADMIN capability without acknowledgement -> 400 acknowledge_reduced_isolation (net_admin).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","cap_add":["NET_ADMIN"]},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"]["error"], "acknowledge_reduced_isolation", "{body}");
+    assert_eq!(body["detail"]["needs"], json!(["net_admin"]), "{body}");
+
+    // 2. proxy_risk service (honeygain) without account_risk acknowledgement -> 400 acknowledge_reduced_isolation.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"]["error"], "acknowledge_reduced_isolation", "{body}");
+    assert_eq!(body["detail"]["needs"], json!(["account_risk"]), "{body}");
+
+    // 3. Deploy spec check (privileged: true) runs before proxy validation -> 403.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","privileged":true},"proxy":{"kind":"https","host":"1.2.3.4","port":443},"acknowledged":["account_risk"]}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{body}");
+    })
+    .await
+    .expect("test timed out");
 }

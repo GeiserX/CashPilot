@@ -1461,3 +1461,45 @@ pub fn demux_docker_stream(raw: &[u8]) -> String {
     demux.finish(&mut out);
     String::from_utf8_lossy(&out).into_owned()
 }
+
+#[cfg(test)]
+mod archive_timeout_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[tokio::test]
+    async fn get_archive_uses_per_read_timeout_not_total_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut sock, _)) = listener.accept() else {
+                return;
+            };
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf);
+            let _ = sock.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/x-tar\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            let _ = sock.flush();
+            // 4 chunks spaced 120ms apart = 480ms total (> 250ms client timeout), each read < 250ms.
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_millis(120));
+                let _ = sock.write_all(b"4\r\nabcd\r\n");
+                let _ = sock.flush();
+            }
+            let _ = sock.write_all(b"0\r\n\r\n");
+            let _ = sock.flush();
+        });
+        let client = DockerClient::from_host(&format!("tcp://{addr}"))
+            .unwrap()
+            .with_timeout(Duration::from_millis(250));
+        let bytes = tokio::time::timeout(
+            Duration::from_secs(30),
+            client.get_archive("cid-slow", "/data", 1024 * 1024),
+        )
+        .await
+        .expect("archive test timed out")
+        .expect("per-read timeout must allow slow stream whose total duration exceeds timeout");
+        assert_eq!(bytes.as_ref(), b"abcdabcdabcdabcd");
+    }
+}
