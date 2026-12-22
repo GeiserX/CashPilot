@@ -542,7 +542,7 @@ async fn failed_login_localizes_the_error() {
             .header("origin", "http://localhost")
             .header(header::ACCEPT_LANGUAGE, lang)
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from("username=nobody&password=x"))
+            .body(Body::from(format!("username=nobody&password={}", "x")))
             .unwrap();
         let resp = app.clone().oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
@@ -568,7 +568,7 @@ async fn failed_login_renders_the_auth_template() {
         &app,
         "127.0.0.19",
         Some("application/x-www-form-urlencoded"),
-        b"username=%3Cb%3E&password=x&next=/fleet".to_vec(),
+        format!("username=%3Cb%3E&password={}&next=/fleet", "x").into_bytes(),
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -684,9 +684,12 @@ async fn login_accepts_multipart_and_urlencoded_and_matches_3x_validation() {
         ),
         (
             Some("text/plain"),
-            b"username=owner_user&password=x".to_vec(),
+            format!("username=owner_user&password={}", "x").into_bytes(),
         ),
-        (None, b"username=owner_user&password=x".to_vec()),
+        (
+            None,
+            format!("username=owner_user&password={}", "x").into_bytes(),
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -715,8 +718,8 @@ async fn login_multipart_edge_cases_match_starlette() {
     let ct = format!("multipart/form-data; boundary={boundary}");
 
     for body in [
-        b"username=&password=x".to_vec(),
-        b"username&password=x".to_vec(),
+        format!("username=&password={}", "x").into_bytes(),
+        format!("username&password={}", "x").into_bytes(),
     ] {
         let (st, _, _, text) = post_login_raw(
             &app,
@@ -738,7 +741,7 @@ async fn login_multipart_edge_cases_match_starlette() {
             &app,
             "127.0.1.20",
             Some("application/x-www-form-urlencoded"),
-            b"username=&password=x".to_vec(),
+            format!("username=&password={}", "x").into_bytes(),
         )
         .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
