@@ -201,6 +201,9 @@ struct FakeHvState {
     /// What the proof finds at this path, before it takes the path over.
     proof_file: Option<std::path::PathBuf>,
     proof_before: Vec<u8>,
+    /// The proof file, and whether it was green at each disconnect.
+    saved_proof: Option<std::path::PathBuf>,
+    green_at_disconnect: Vec<bool>,
     capture: bool,
     disk_left: Vec<String>,
     removed_rows: Vec<PortAcl>,
@@ -297,6 +300,8 @@ impl FakeHv {
             runner_error: false,
             proof_file: None,
             proof_before: vec![],
+            saved_proof: None,
+            green_at_disconnect: vec![],
             capture: false,
             disk_left: vec![],
             removed_rows: vec![],
@@ -349,6 +354,10 @@ impl Guarder for FakeHv {
         let mut s = self.0.lock().unwrap();
         s.events.push("disconnect");
         s.disconnects += 1;
+        if let Some(path) = &s.saved_proof {
+            let green = read_proof_doc(path).unwrap().green;
+            s.green_at_disconnect.push(green);
+        }
         if let Some(ref e) = s.fail_disconnect {
             return Err(e.clone());
         }
@@ -1183,6 +1192,42 @@ fn a_repair_turns_the_old_proof_red_and_needs_the_new_one_on_disk() {
         assert!(s.events[after..].contains(&"disconnect"));
         assert!(s.events[after..].contains(&"task"));
     }
+}
+
+#[test]
+fn a_repair_calls_the_old_proof_red_before_it_changes_the_pc() {
+    let sp = SetupParams {
+        version: SETUP_PARAMS_VERSION,
+        admin_password: synthetic_pw("admin"),
+        earner_password: synthetic_pw("earner"),
+        user_sid: TEST_USER_SID.into(),
+        ..SetupParams::default()
+    };
+    let p = sample_plan();
+    let dir = test_dir();
+    let file = dir.path().join(PROOF_FILE);
+    save_plan_file(dir.path(), &p).unwrap();
+    let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+    let deps = BuildDeps::new(&hv, dir.path(), product_names().guard_exe());
+    build_vm(&Ctx::background(), &deps, &sp).unwrap();
+    assert!(read_proof_doc(&file).unwrap().green);
+    hv.0.lock().unwrap().saved_proof = Some(file.clone());
+    build_vm(&Ctx::background(), &deps, &sp).unwrap();
+    {
+        let mut s = hv.0.lock().unwrap();
+        assert_eq!(s.green_at_disconnect.first(), Some(&false));
+        s.events.clear();
+    }
+    // A proof that cannot be called red stops the repair before any change.
+    let raw = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(dir.path().join("other"), raw).unwrap();
+    std::fs::rename(dir.path().join("other"), &file).unwrap();
+    let e = build_vm(&Ctx::background(), &deps, &sp).unwrap_err();
+    assert!(e.to_string().contains("proof.json"), "{e}");
+    // Only the guard ran, as after every repair that failed.
+    assert_eq!(hv.0.lock().unwrap().events, ["disconnect", "task"]);
+    assert!(read_proof_doc(&file).unwrap().green);
 }
 
 #[test]
@@ -2170,16 +2215,15 @@ fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
         match want {
             None => {
                 assert!(end.unwrap().left.is_none(), "{case}");
-                // Only the empty folders and their records are still there.
-                let mut names: Vec<_> = [d, &d.join("guard"), &vm]
+                // Only the shared folders and their records are still there.
+                let mut names: Vec<_> = [d, &d.join("guard")]
                     .iter()
                     .flat_map(|dir| std::fs::read_dir(dir).unwrap())
                     .map(|e| e.unwrap().file_name().into_string().unwrap())
                     .collect();
                 names.sort();
                 let marker = cashpilot_securevm_windows::DIR_MARKER_FILE;
-                let vm = vm.file_name().unwrap().to_str().unwrap();
-                assert_eq!(names, [marker, marker, marker, "guard", vm], "{case}");
+                assert_eq!(names, [marker, marker, "guard"], "{case}");
             }
             // Nothing was removed, so there is a report only of what is there.
             Some(line) => {

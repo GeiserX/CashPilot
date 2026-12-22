@@ -6,7 +6,8 @@ use crate::artifacts::{check_journaled_file, protect_prefs, protect_private};
 use crate::artifacts::{
     cleanup_artifacts, finish_artifact_removal, lock_mutation, unknown_data, write_journaled_atomic,
 };
-use crate::artifacts::{read_artifact_records, remove_journaled, write_prefs};
+use crate::artifacts::{read_artifact_records, read_journaled, remove_journaled};
+use crate::artifacts::{remove_vm_folders, write_prefs};
 use crate::guard::GuardEngine;
 use crate::host::{Builder, KnownIds, adopt, block_firewall_id, matches_recorded_nat, owned_by};
 use crate::host::{GuestScript, dash};
@@ -226,6 +227,8 @@ pub struct BuildDeps<H: Builder> {
     pub dir: PathBuf,
     pub exe: String,
     pub logf: Option<BuildLogFn>,
+    /// The app's action that this run answers with a receipt. Empty for none.
+    pub action: String,
 }
 
 impl<H: Builder> BuildDeps<H> {
@@ -236,6 +239,7 @@ impl<H: Builder> BuildDeps<H> {
             dir: dir.into(),
             exe: exe.into(),
             logf: None,
+            action: String::new(),
         }
     }
 
@@ -413,6 +417,19 @@ pub fn build_vm_for<H: Builder>(
             )));
         }
 
+        // An earlier proof says nothing about the fence this run changes, from its first
+        // change on. The file stays, because the app reads from it that a VM is
+        // installed.
+        if d.dir
+            .join(PROOF_FILE)
+            .try_exists()
+            .map_err(|e| BuildError::Failed(format!("proof.json: {e}")))?
+        {
+            let now = GoTime::at(d.clock.now());
+            write_proof(&d.dir, now, &[], Some(REPAIR_NOT_FINISHED))
+                .map_err(|e| BuildError::Failed(format!("proof.json: {e}")))?;
+        }
+
         // Repair disconnect & recorded adapter verification BEFORE any fence mutation.
         if let Some(ref p) = prev {
             let owned_vm = adopt(&inv.vms, &p.vm_id, &p.owner);
@@ -534,17 +551,6 @@ pub fn build_vm_for<H: Builder>(
         plan.host_build = inv.host_build.clone();
         if let Some(ref gcs) = inv.gcs {
             plan.set_gcs_baseline(gcs);
-        }
-        // An earlier proof says nothing about the fence this run changes. The
-        // file stays, because the app reads from it that a VM is installed.
-        if d.dir
-            .join(PROOF_FILE)
-            .try_exists()
-            .map_err(|e| BuildError::Failed(format!("proof.json: {e}")))?
-        {
-            let now = GoTime::at(d.clock.now());
-            write_proof(&d.dir, now, &[], Some(REPAIR_NOT_FINISHED))
-                .map_err(|e| BuildError::Failed(format!("proof.json: {e}")))?;
         }
         save_plan_file(&d.dir, &plan).map_err(|e| BuildError::Failed(format!("journal: {e}")))?;
 
@@ -921,10 +927,8 @@ struct InstallState {
 fn install_state(dir: &Path, create: bool) -> Result<Option<InstallState>, String> {
     let path = dir.join("install.json");
     if path.try_exists().map_err(|e| e.to_string())? {
-        check_journaled_file(dir, &path)?;
-        let st: InstallState =
-            serde_json::from_slice(&read_capped(&path, 4096).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
+        let st: InstallState = serde_json::from_slice(&read_journaled(dir, &path, 4096)?)
+            .map_err(|e| e.to_string())?;
         if st.version != 1 {
             return Err("unsupported install state".into());
         }
@@ -1056,6 +1060,8 @@ pub struct RemoveDeps<H: Builder> {
     pub dir: PathBuf,
     pub logf: Option<BuildLogFn>,
     pub finish: Option<RemoveFinishFn>,
+    /// The app's action that this run answers with a receipt. Empty for none.
+    pub action: String,
 }
 
 impl<H: Builder> RemoveDeps<H> {
@@ -1065,6 +1071,7 @@ impl<H: Builder> RemoveDeps<H> {
             dir: dir.into(),
             logf: None,
             finish: None,
+            action: String::new(),
         }
     }
 
@@ -1483,6 +1490,22 @@ fn remove_vm_locked<'a, H: Builder>(
     }
     if keep_network || disk_left || unverified_capture {
         return (res, Ok(()));
+    }
+    // The next install has another owner and could not tell these folders from
+    // foreign ones.
+    match remove_vm_folders(&d.dir, &p.owner) {
+        Ok((gone, all)) => {
+            for name in gone {
+                push(&mut res.removed, name);
+            }
+            if !all {
+                return (res, Ok(()));
+            }
+        }
+        Err(e) => {
+            let e = format!("Remove VM did not finish; run it again: VM folder: {e}");
+            return (res, Err(e));
+        }
     }
     match finish_artifact_removal(&d.dir) {
         Ok(true) => {

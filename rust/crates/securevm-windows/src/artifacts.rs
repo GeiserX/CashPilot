@@ -490,6 +490,15 @@ pub(crate) fn check_journaled_id(dir: &Path, path: &Path, id: &str) -> Result<()
     Ok(())
 }
 
+/// Reads the recorded file `path` of `dir`, of at most `max` bytes. It is opened
+/// once, so the file that is checked is the file that is read.
+pub(crate) fn read_journaled(dir: &Path, path: &Path, max: usize) -> Result<Vec<u8>, String> {
+    let f = open_file(path, false).map_err(|e| e.to_string())?;
+    let id = handle_id(&f).map_err(|e| e.to_string())?;
+    check_journaled_id(dir, path, &id)?;
+    crate::types::read_open(&f, max).map_err(|e| e.to_string())
+}
+
 /// Remove `dir/rel` only if its current identity is in `recorded_ids`.
 pub fn remove_recorded(dir: &Path, rel: &str, recorded_ids: &[String]) -> Result<bool, String> {
     let full = dir.join(local(rel)?);
@@ -642,6 +651,63 @@ pub fn rotate_journaled_log(dir: &Path, rel: &str) -> Result<(), String> {
     std::fs::rename(dir.join(rel), dir.join(old)).map_err(|e| e.to_string())
 }
 
+fn is_vm_folder(name: &str) -> bool {
+    name.strip_prefix("vm-")
+        .is_some_and(|n| n.len() == 32 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Deletes the VM folders of `owner` in the data folder `dir` that hold no file
+/// any more, each with its record, and says whether none of them stays. Only the
+/// plan names the owner, so this comes before the plan goes. A removal that
+/// stopped between the record and the folder leaves an empty folder without a
+/// record, which goes too. Any other folder is not touched.
+pub(crate) fn remove_vm_folders(dir: &Path, owner: &str) -> Result<(Vec<String>, bool), String> {
+    /// Deletes what holds no file under `folder`. False when something stays.
+    fn clear(folder: &Path, record: Option<&str>) -> std::io::Result<bool> {
+        let mut empty = true;
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                if clear(&entry.path(), None)? {
+                    std::fs::remove_dir(entry.path())?;
+                } else {
+                    empty = false;
+                }
+            } else if record.is_none_or(|r| entry.file_name() != r) {
+                empty = false;
+            }
+        }
+        Ok(empty)
+    }
+    let (mut removed, mut all) = (Vec::new(), true);
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|n| is_vm_folder(n)) else {
+            continue;
+        };
+        let why = |e: std::io::Error| format!("{}: {e}", path.display());
+        if !entry.file_type().map_err(why)?.is_dir() {
+            continue;
+        }
+        let id = artifact_id(&path)?;
+        if is_own_folder(dir, &path, owner) {
+            if !clear(&path, Some(DIR_MARKER_FILE)).map_err(why)? {
+                all = false;
+                continue;
+            }
+            let record = artifact_id(&path.join(DIR_MARKER_FILE))?;
+            remove_recorded(dir, &format!("{name}/{DIR_MARKER_FILE}"), &[record])?;
+        } else if std::fs::read_dir(&path).map_err(why)?.next().is_some() {
+            continue;
+        }
+        remove_recorded(dir, name, &[id])?;
+        removed.push(name.to_owned());
+    }
+    Ok((removed, all))
+}
+
 /// Whether `path`, still on disk in the data folder `dir`, is only a folder this
 /// install keeps its files in, or the record in it: `guard`, or a VM folder of
 /// `owner`. The record names the identity of its folder, so a folder that came
@@ -651,14 +717,10 @@ pub(crate) fn is_own_folder(dir: &Path, path: &Path, owner: &str) -> bool {
     let folder = if record { path.parent() } else { Some(path) };
     let Some(folder) = folder else { return false };
     let name = folder.strip_prefix(dir).ok().and_then(Path::to_str);
-    let vm = |n: &str| {
-        n.strip_prefix("vm-")
-            .is_some_and(|n| n.len() == 32 && n.bytes().all(|b| b.is_ascii_hexdigit()))
-    };
     let prefix = match name {
         Some("") => DIR_MARKER_PREFIX.to_owned(),
         Some("guard") => "cashpilot-guard:".to_owned(),
-        Some(n) if vm(n) && !owner.is_empty() => format!("{owner}:"),
+        Some(n) if is_vm_folder(n) && !owner.is_empty() => format!("{owner}:"),
         _ => return false,
     };
     artifact_id(folder).is_ok_and(|id| {
@@ -950,4 +1012,44 @@ fn b2_ntfs_file_id_order() {
         file_id([1, 0x22, 0x33]),
         "000000000000000100000000000000330000000000000022"
     );
+}
+
+#[test]
+fn only_our_vm_folders_without_files_are_removed() {
+    let root = test_dir();
+    let d = root.path();
+    let owner = "0a".repeat(16);
+    let vm = |n: &str, owner: Option<&str>| {
+        let path = d.join(format!("vm-{}", n.repeat(16)));
+        std::fs::create_dir(&path).unwrap();
+        if let Some(owner) = owner {
+            let id = artifact_id(&path).unwrap();
+            std::fs::write(path.join(DIR_MARKER_FILE), format!("{owner}:{id}")).unwrap();
+        }
+        path
+    };
+    let empty = vm("01", Some(&owner));
+    let nested = vm("02", Some(&owner));
+    std::fs::create_dir_all(nested.join("Snapshots/x")).unwrap();
+    // What a removal that stopped halfway leaves.
+    let bare = vm("03", None);
+    let foreign = vm("04", Some("another"));
+    let unknown = vm("05", None);
+    std::fs::write(unknown.join("photo"), "").unwrap();
+    let notes = d.join("vm-notes");
+    std::fs::create_dir(&notes).unwrap();
+    let (mut gone, all) = remove_vm_folders(d, &owner).unwrap();
+    gone.sort();
+    assert_eq!((gone.len(), all), (3, true), "{gone:?}");
+    assert!(![empty, nested, bare].iter().any(|p| p.exists()));
+    assert!(foreign.join(DIR_MARKER_FILE).exists() && unknown.join("photo").exists());
+    assert!(notes.exists());
+    // One with a file keeps its record, so the next removal still knows it.
+    let used = vm("06", Some(&owner));
+    std::fs::create_dir(used.join("sub")).unwrap();
+    std::fs::write(used.join("sub/disk"), "").unwrap();
+    assert_eq!(remove_vm_folders(d, &owner).unwrap(), (vec![], false));
+    assert!(is_own_folder(d, &used, &owner) && used.join("sub/disk").exists());
+    std::fs::remove_file(used.join("sub/disk")).unwrap();
+    assert!(remove_vm_folders(d, &owner).unwrap().1 && !used.exists());
 }
