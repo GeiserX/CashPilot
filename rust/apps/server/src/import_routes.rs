@@ -128,10 +128,19 @@ struct Upload {
 }
 fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
     let tools = &SOURCES["tools"];
+    let is_falsy = |v: &Value| match v {
+        Value::Null => true,
+        Value::Bool(b) => !*b,
+        Value::Number(n) => n.as_f64() == Some(0.0),
+        Value::String(text) => text.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+    };
     let source = match body.get("source") {
-        None | Some(Value::Null) => "auto",
-        Some(v) if v == "" => "auto",
-        Some(v) => s(v),
+        None => "auto",
+        Some(v) if is_falsy(v) => "auto",
+        Some(Value::String(text)) => text.as_str(),
+        Some(_) => return Err(bad(msgs.t("api.unknown_tool", &Value::Null))),
     };
     if source != "auto" && tools.get(source).is_none() {
         return Err(bad(msgs.t("api.unknown_tool", &Value::Null)));

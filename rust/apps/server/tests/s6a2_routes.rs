@@ -2618,3 +2618,39 @@ async fn c6_import_failure_space_before_nothing_saved_en_and_es() {
         "C6: Spanish import failure must have a space before No se guardó nada., got: {detail_es:?}"
     );
 }
+
+#[tokio::test]
+async fn c7_import_falsy_source_treated_as_auto() {
+    let env = setup();
+    for falsy in [json!(0), json!(false), json!([]), json!({})] {
+        let (st, body) = send_json(
+            &env.app,
+            Method::POST,
+            "/api/import/preview",
+            Some(&env.owner_cookie),
+            None,
+            Some(json!({"source": falsy, "files": [{"name": "a.txt", "content": "x"}]})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert_ne!(
+            body["detail"],
+            json!("Unknown tool."),
+            "C7: falsy source {falsy} must be treated as auto, not unknown tool"
+        );
+    }
+    let (st_ok, body_ok) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/import/preview",
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({
+            "source": 0,
+            "files": [{"name": ".env", "content": "COMPOSE_PROJECT_NAME=money4band\nHONEYGAIN_EMAIL=a@b.invalid\nHONEYGAIN_PASSWD=sample"}]
+        })),
+    )
+    .await;
+    assert_eq!(st_ok, StatusCode::OK);
+    assert_eq!(body_ok["source"], json!("money4band"));
+}
