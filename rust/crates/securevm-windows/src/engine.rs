@@ -164,7 +164,11 @@ impl Roles {
                 .to_str()
                 .and_then(|n| n.strip_prefix(&base)?.strip_prefix('-'))
                 .is_some_and(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()));
-            if ours && let Err(e) = ManuallyDrop::new(PrivateFolder::at(entry.path())).remove() {
+            // Another account can have the same temporary folder, and it has its own lock.
+            if ours
+                && !PrivateFolder::is_of_another_account(&entry.path())
+                && let Err(e) = ManuallyDrop::new(PrivateFolder::at(entry.path())).remove()
+            {
                 left.push(e);
             }
         }
@@ -1003,7 +1007,7 @@ pub(crate) fn file_mark(path: &Path) -> Result<Option<FileMark>, String> {
 /// instead: one made under `C:\` lets every account read what is new in it. So this
 /// folder has its own access list from the moment it exists. An administrator's
 /// account is on it because the admin prompt can be answered with another account.
-struct PrivateFolder {
+pub(crate) struct PrivateFolder {
     path: PathBuf,
     /// Keeps others from putting another folder in its place.
     #[cfg(windows)]
@@ -1012,7 +1016,7 @@ struct PrivateFolder {
 
 impl PrivateFolder {
     /// [`Roles::hold`] finds it by its name when this app ends first.
-    fn new(parent: &Path, id: &InstanceId) -> Result<Self, String> {
+    pub(crate) fn new(parent: &Path, id: &InstanceId) -> Result<Self, String> {
         let base = id.suffixed("cashpilot-vm", "-");
         let dir = parent.join(format!("{base}-{}", random_hex(8)?));
         #[cfg(unix)]
@@ -1043,8 +1047,23 @@ impl PrivateFolder {
         }
     }
 
+    /// The access list names the account that made the folder. One that lets others
+    /// in, or keeps this account out, is not from here.
+    #[cfg(windows)]
+    fn is_of_another_account(path: &Path) -> bool {
+        use crate::artifacts::win::{open, private_to};
+        let read = windows_sys::Win32::Foundation::GENERIC_READ;
+        let private = crate::elevate::token::user_sid()
+            .and_then(|user| open(path, read).and_then(|f| private_to(&f, &user)));
+        private.is_err_and(|e| e.kind() == ErrorKind::PermissionDenied)
+    }
+    #[cfg(unix)]
+    fn is_of_another_account(_: &Path) -> bool {
+        false
+    }
+
     /// Writes a new file and returns its path.
-    fn write(&self, name: &str, body: &[u8]) -> Result<String, String> {
+    pub(crate) fn write(&self, name: &str, body: &[u8]) -> Result<String, String> {
         let path = self.path.join(name);
         std::fs::File::create_new(&path)
             .and_then(|mut f| f.write_all(body))
@@ -1056,7 +1075,7 @@ impl PrivateFolder {
 impl PrivateFolder {
     /// Deletes the folder and checks that it is gone. A scanner can hold a new
     /// file open for a moment.
-    fn remove(&mut self) -> Result<(), String> {
+    pub(crate) fn remove(&mut self) -> Result<(), String> {
         #[cfg(windows)]
         drop(self.lease.take());
         for attempt in 0.. {
@@ -1985,6 +2004,27 @@ mod tests {
         let new = newer.passwords(newer.roles.as_ref().unwrap()).unwrap();
         assert_ne!(new, old);
         assert_eq!(kc.kept(), new);
+    }
+
+    /// Two accounts can have one temporary folder, for example `C:\Temp`. Each has its
+    /// own lock, so this one cannot tell whether the other's admin step still runs.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_of_another_account_is_left_alone() {
+        let tmp = crate::artifacts::test_dir();
+        let other = tmp.path().join("cashpilot-vm-0123456789abcdef");
+        drop(crate::artifacts::win::private_dir(&other, SID).unwrap());
+        std::fs::write(other.join("params.json"), "{}").unwrap();
+        let ours = PrivateFolder::new(tmp.path(), &InstanceId::DEFAULT).unwrap();
+        let (ours, lease) = {
+            let mut ours = ManuallyDrop::new(ours);
+            (ours.path.clone(), ours.lease.take())
+        };
+        drop(lease);
+        let l = lab_with(SID, |r| r.temp_dir = tmp.path().into(), |_, _| Ok(()));
+        assert!(!ours.exists(), "the folder of an ended app stayed");
+        assert!(other.join("params.json").exists(), "it was deleted");
+        assert_eq!(l.status().last_error, "");
     }
 
     /// The parent gives every account full access, as a folder can that TEMP names.

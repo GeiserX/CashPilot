@@ -934,6 +934,9 @@ pub(crate) mod tests {
         /// Nobody can read the trace's file ID while pktmon writes it.
         #[cfg(unix)]
         hidden_trace: bool,
+        /// This journal cannot be written any more after this script.
+        #[cfg(unix)]
+        unwritable: Option<(&'static str, PathBuf)>,
         /// Pktmon stops, and then its metadata cannot be read.
         unread_trace: bool,
         stats: [u64; 2],
@@ -1451,6 +1454,11 @@ pub(crate) mod tests {
                 pc.killed = ctx.err().is_some();
                 let result = pc.answer(name, arg);
                 pc.killed = false;
+                #[cfg(unix)]
+                if let Some((_, journal)) = pc.unwritable.take_if(|u| u.0 == name) {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(journal, PermissionsExt::from_mode(0o400)).unwrap();
+                }
                 match ctx.err() {
                     Some(e) => Err(e.to_string()),
                     None => result,
@@ -1758,6 +1766,25 @@ pub(crate) mod tests {
         assert_eq!(r.step(STEP_RED1_LAN).outcome, "broken");
         assert!(!verdict(&r.steps).0);
         r.assert_clean("hidden trace");
+    }
+
+    /// Whatever the capture makes goes in the call that could not record it.
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_without_its_record_leaves_no_file() {
+        use std::os::unix::fs::PermissionsExt;
+        for script in ["PktmonList", "PktmonStop"] {
+            let mut r = Rig::new(|_, _| {});
+            let journal = r.dir.path().join(crate::ARTIFACT_LOG_NAME);
+            r.pc.lock().unwrap().unwritable = Some((script, journal.clone()));
+            let _ = r.run();
+            let pc = r.pc.lock().unwrap();
+            assert!(pc.unwritable.is_none() && pc.session.is_none(), "{script}");
+            assert_eq!(r.captures(), Vec::<PathBuf>::new(), "{script}");
+            let proof = r.dir.path().join("proof");
+            assert_eq!(proof.exists(), script == "PktmonStop", "{script}");
+            std::fs::set_permissions(journal, PermissionsExt::from_mode(0o600)).unwrap();
+        }
     }
 
     #[test]

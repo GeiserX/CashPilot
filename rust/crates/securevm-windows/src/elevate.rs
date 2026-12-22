@@ -642,8 +642,10 @@ mod tests {
         use crate::artifacts::*;
         let dir = crate::artifacts::test_dir();
         let data = dir.path().join("data");
-        let source = dir.path().join("source.exe");
-        std::fs::write(&source, "exe").unwrap();
+        // As the app hands its files over, in a folder that it holds open.
+        let id = cashpilot_securevm_core::InstanceId::DEFAULT;
+        let mut staged = crate::engine::PrivateFolder::new(dir.path(), &id).unwrap();
+        let source = PathBuf::from(staged.write("source.exe", b"exe").unwrap());
         // The stub sets the scene, up to where it reads its own script.
         let stub = stub().build().unwrap();
         let own = stub.lines().find(|l| l.contains("::OwnNewFilesBy("));
@@ -677,7 +679,8 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         );
         let out = powershell(&script, &[&data, &source]);
         assert!(out.status.success(), "{out:?}");
-        assert!(open_file(&dir.path().join("source.exe.user"), false).is_err());
+        assert!(open_file(&source.with_extension("exe.user"), false).is_err());
+        staged.remove().unwrap();
         let guard = data.join("guard");
         check_created_directory(&data).unwrap();
         setup_access(&guard).unwrap();

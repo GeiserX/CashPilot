@@ -1,5 +1,7 @@
 //! Match proof traffic only after reconciling pktmon's NIC inventory and ETL.
-use crate::artifacts::{artifact_id, check_journaled_file, record_artifact, remove_journaled};
+use crate::artifacts::{
+    artifact_id, check_journaled_file, record_artifact, remove_journaled, remove_recorded,
+};
 use crate::host::{HOLE_TIMEOUT, Reader, WinHost, script, whole};
 use crate::proof::Evidence;
 use crate::types::{IfClass, Plan, Prefix, classify};
@@ -145,7 +147,10 @@ impl Capture {
                 check_journaled_file(&root, &path)?;
             } else {
                 std::fs::create_dir(&path).map_err(|e| e.to_string())?;
-                record_artifact(&root, name)?;
+                record_artifact(&root, name).inspect_err(|_| {
+                    // Without its record no later proof could use or delete it.
+                    let _ = std::fs::remove_dir(&path);
+                })?;
             }
         }
         // Use native separators in ETW and Join-Path comparisons.
@@ -232,7 +237,11 @@ impl Capture {
         if !std::fs::symlink_metadata(&self.etl).is_ok_and(|m| m.is_file()) {
             return Err("pktmon left no finished trace".into());
         }
-        record_artifact(&self.root, &self.trace())
+        let id = artifact_id(&self.etl)?;
+        record_artifact(&self.root, &self.trace()).inspect_err(|_| {
+            // Without its record nobody could tell later whose trace this is.
+            let _ = remove_recorded(&self.root, &self.trace(), &[id]);
+        })
     }
     /// Deletes what the journal records for this capture, and nothing else.
     fn clean(&self) {
