@@ -721,7 +721,8 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         }
     }
 
-    /// The real script makes the ISO, and only the ISO stays.
+    /// The real script makes the ISO, and only the ISO stays. One that cannot be
+    /// completed leaves nothing.
     #[cfg(windows)]
     #[test]
     fn the_answer_iso_is_complete_and_on_record() {
@@ -736,8 +737,35 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         );
         let out = powershell(&script, &[&data]);
         assert!(out.status.success(), "{out:?}");
-        let h = crate::host::WinHost::new(data.to_string_lossy());
         let iso = data.join("answer.iso");
+        // The disk is full after the first byte.
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'\n{}\n{}\n{}\n{}",
+            r#"$in = @{ path = $args[0]; xml = 'PHg+' }
+function Write-Doc { }
+Add-Type -TypeDefinition @'
+using System.IO;
+public static class CpdIso {
+  public static void Write(object image, Stream to) { to.WriteByte(1); throw new IOException("full"); }
+  public static void Write(object image, string to) {
+    using (var f = new FileStream(to, FileMode.CreateNew)) { Write(image, f); }
+  }
+}
+'@"#,
+            directory_ps(),
+            include_str!("scripts/files.ps1"),
+            include_str!("scripts/WriteAnswerISO.ps1"),
+        );
+        let out = powershell(&script, &[&iso]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && error.contains("full"), "{out:?}");
+        let left = || {
+            let names = std::fs::read_dir(&data).unwrap();
+            let names = names.map(|e| e.unwrap().file_name().into_string().unwrap());
+            names.filter(|n| n.contains("answer")).collect::<Vec<_>>()
+        };
+        assert_eq!(left(), Vec::<String>::new());
+        let h = crate::host::WinHost::new(data.to_string_lossy());
         let ctx = cashpilot_securevm_core::Ctx::background();
         h.write_answer_iso(&ctx, &iso.to_string_lossy(), b"<unattend/>")
             .unwrap();
@@ -745,10 +773,7 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         let bytes = std::fs::read(&iso).unwrap();
         assert!(bytes.windows(5).any(|w| w == b"CD001"));
         assert!(bytes.windows(11).any(|w| w == b"<unattend/>"));
-        for entry in std::fs::read_dir(&data).unwrap() {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            assert!(!name.starts_with(".answer"), "{name}");
-        }
+        assert_eq!(left(), ["answer.iso"]);
     }
 
     /// A script that runs elevated changes only on purpose, with its digest here.
