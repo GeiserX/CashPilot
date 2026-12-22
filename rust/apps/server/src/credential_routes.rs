@@ -49,7 +49,7 @@ async fn status(State(auth): State<Arc<AuthState>>) -> Answer {
 }
 
 async fn confirm(
-    auth: &AuthState,
+    auth: &Arc<AuthState>,
     user: &Principal,
     req: Request,
     action: &str,
@@ -113,18 +113,48 @@ async fn confirm(
         })
         .map_err(|_| unavailable())?;
     let password = password.to_owned();
-    if !tokio::task::spawn_blocking(move || hash.is_some_and(|h| verify_password(&password, &h)))
+    let auth_bg = auth.clone();
+    let user_bg = user.clone();
+    let action_bg = action.to_owned();
+    let ip_bg = ip.clone();
+    let bucket_bg = bucket.clone();
+    let wrong_msg = msgs.t("api.password_not_correct", &Value::Null);
+    crate::detached::spawn(async move {
+        let verified = tokio::task::spawn_blocking(move || {
+            hash.is_some_and(|h| verify_password(&password, &h))
+        })
         .await
-        .map_err(|_| unavailable())?
-    {
-        audit("failed", "wrong password")?;
-        return Err(denied(
-            "step_up_failed",
-            &msgs.t("api.password_not_correct", &Value::Null),
-        ));
-    }
-    auth.rate_limiter.clear(&ip, &bucket);
-    audit("confirmed", "")
+        .map_err(|_| unavailable())?;
+        if !verified {
+            add_audit_event(
+                &auth_bg.store,
+                &action_bg,
+                TARGET,
+                "failed",
+                Some(&user_bg),
+                None,
+                "wrong password",
+            )
+            .map_err(|_| unavailable())?;
+            return Err(failure(
+                StatusCode::FORBIDDEN,
+                json!({"error":"step_up_failed","message":wrong_msg}),
+            ));
+        }
+        auth_bg.rate_limiter.clear(&ip_bg, &bucket_bg);
+        add_audit_event(
+            &auth_bg.store,
+            &action_bg,
+            TARGET,
+            "confirmed",
+            Some(&user_bg),
+            None,
+            "",
+        )
+        .map_err(|_| unavailable())
+    })
+    .await
+    .map_err(|_| unavailable())?
 }
 
 async fn reveal(

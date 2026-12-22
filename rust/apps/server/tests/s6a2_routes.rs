@@ -2400,6 +2400,49 @@ async fn c3_table_download_honors_ssl_cert_file() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn c4_confirm_failed_password_disconnect_still_audits() {
+    for (path, action) in [
+        (
+            "/api/settings/encryption-key/reveal",
+            "reveal-encryption-key",
+        ),
+        (
+            "/api/settings/encryption-key/remove-data-copy",
+            "remove-key-copy",
+        ),
+    ] {
+        let env = setup();
+        let addr = serve_ephemeral(env.app.clone()).await;
+        let sql = format!(
+            "SELECT COUNT(*) FROM audit_events WHERE action='{action}' AND outcome='failed'"
+        );
+        let before = query_i64(&env.store, &sql);
+        let stream = send_raw_http(
+            addr,
+            "POST",
+            path,
+            &env.owner_cookie,
+            r#"{"step_up_password":"wrong-password"}"#,
+        )
+        .await;
+        // Disconnect while password hashing is still in progress.
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        drop(stream);
+        for _ in 0..80 {
+            if query_i64(&env.store, &sql) > before {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert_eq!(
+            query_i64(&env.store, &sql),
+            before + 1,
+            "C4: failed password audit row for {action} must survive browser disconnect during hashing"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {
