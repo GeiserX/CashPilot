@@ -55,6 +55,12 @@ pub fn validates_before_guard(method: &Method, path: &str) -> bool {
             )
             | (&Method::DELETE, ["api", "deployments", _])
             | (&Method::POST, ["api", "activity", "settings" | "delete"])
+            | (&Method::GET, ["api", "fleet", "egress-groups"])
+            | (&Method::POST, ["api", "ip-scores", "refresh"])
+            | (&Method::POST, ["api", "obligations", _, _])
+            | (&Method::POST, ["api", "claims", _, "mark"])
+            | (&Method::PUT, ["api", "claims", _, "auto"])
+            | (&Method::GET, ["api", "claims", _, "log"])
     )
 }
 

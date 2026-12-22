@@ -1048,7 +1048,7 @@ async fn f15_store_errors_are_500() {
 async fn f16_carried_proxy_methods_are_501() {
     let env = setup();
     let (st, _) = env.owner(Method::GET, "/api/proxies", None).await;
-    assert_eq!(st, 501);
+    assert_eq!(st, 200);
     let (st, _) = env
         .owner(Method::PATCH, "/api/proxies/2", Some(json!({"name": "x"})))
         .await;

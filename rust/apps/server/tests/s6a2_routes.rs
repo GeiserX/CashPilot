@@ -1170,3 +1170,115 @@ async fn recheck_import_login_after_draft_commit() {
         assert!(preserved);
     });
 }
+
+/// S6a-2 review finding #1: 6 routes validate typed body/query parameters
+/// before the role guard runs (3.x `s6a2_validation.json`: 6 routes x 9 roles
+/// = 54 probes -> 422), while valid input from refused callers still gets
+/// 401/403 with zero DB changes.
+#[tokio::test]
+async fn finding_1_validation_before_auth_matches_3x() {
+    let env = setup();
+    let probes: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/s6a2_validation.json")).unwrap();
+    assert_eq!(probes.len(), 6);
+    let metrics_bearer = format!("Bearer met-s6a2-{}", "d".repeat(12));
+    let invalid_bearer = format!("Bearer bad-s6a2-{}", "x".repeat(12));
+    let before = snapshot(&env.store);
+    for probe in &probes {
+        let method = Method::from_bytes(probe["method"].as_str().unwrap().as_bytes()).unwrap();
+        let path = probe["path"].as_str().unwrap();
+        let body = (!probe["body"].is_null()).then(|| probe["body"].clone());
+        let statuses = probe["statuses"].as_object().unwrap();
+        assert_eq!(statuses.len(), 9);
+        for (role, expected) in statuses {
+            let (cookie, auth) = match role.as_str() {
+                "anonymous" => (None, None),
+                "owner" => (Some(env.owner_cookie.as_str()), None),
+                "writer" => (Some(env.writer_cookie.as_str()), None),
+                "viewer" => (Some(env.viewer_cookie.as_str()), None),
+                "reader" => (None, Some(env.reader.as_str())),
+                "admin" => (None, Some(env.admin_bearer.as_str())),
+                "fleet" => (None, Some(env.fleet.as_str())),
+                "metrics" => (None, Some(metrics_bearer.as_str())),
+                "invalid" => (None, Some(invalid_bearer.as_str())),
+                other => panic!("unexpected role {other}"),
+            };
+            let (status, _) =
+                send_json(&env.app, method.clone(), path, cookie, auth, body.clone()).await;
+            assert_eq!(
+                status.as_u16(),
+                expected.as_u64().unwrap() as u16,
+                "{method} {path} as {role}"
+            );
+        }
+    }
+    assert_eq!(snapshot(&env.store), before, "validation probes mutated DB");
+
+    // Valid inputs from refused callers must still be denied without side effects.
+    for (method, path, body, role, expected) in [
+        (
+            Method::POST,
+            "/api/ip-scores/refresh",
+            Some(json!({"ip": "8.8.8.8"})),
+            "anonymous",
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            Method::POST,
+            "/api/ip-scores/refresh",
+            Some(json!({"ip": "8.8.8.8"})),
+            "writer",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::POST,
+            "/api/obligations/honeygain/cash-out",
+            Some(json!({"action": "done"})),
+            "viewer",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::POST,
+            "/api/claims/honeygain/mark",
+            Some(json!({"result": "claimed"})),
+            "viewer",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::PUT,
+            "/api/claims/honeygain/auto",
+            Some(json!({"enabled": true})),
+            "writer",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::GET,
+            "/api/claims/honeygain/log?limit=10",
+            None,
+            "anonymous",
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            Method::GET,
+            "/api/fleet/egress-groups?check_ip_quality=false",
+            None,
+            "reader",
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let (cookie, auth) = match role {
+            "anonymous" => (None, None),
+            "writer" => (Some(env.writer_cookie.as_str()), None),
+            "viewer" => (Some(env.viewer_cookie.as_str()), None),
+            "reader" => (None, Some(env.reader.as_str())),
+            _ => unreachable!(),
+        };
+        let (status, _) = send_json(&env.app, method.clone(), path, cookie, auth, body).await;
+        assert_eq!(status, expected, "valid {method} {path} as {role}");
+    }
+    assert_eq!(
+        snapshot(&env.store),
+        before,
+        "denied valid calls mutated DB"
+    );
+}

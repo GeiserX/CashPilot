@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
 };
 use cashpilot_fleet_summary_api::egress::quality;
-use cashpilot_server_auth::{Principal, Role};
+use cashpilot_server_auth::{GuardDeferred, Principal, Role};
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -152,7 +152,11 @@ fn groups_of(workers: &[Worker]) -> BTreeMap<Option<String>, Vec<&Worker>> {
     }
     groups
 }
-async fn groups(State(ctx): State<Ctx>, Query(q): Query<BTreeMap<String, String>>) -> Answer {
+async fn groups(
+    State(ctx): State<Ctx>,
+    deferred: Option<Extension<GuardDeferred>>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Answer {
     let custom = match q
         .get("check_ip_quality")
         .map(|v| v.to_lowercase())
@@ -167,6 +171,9 @@ async fn groups(State(ctx): State<Ctx>, Query(q): Query<BTreeMap<String, String>
             ));
         }
     };
+    if deferred.is_some() {
+        return Ok(Json(json!({})));
+    }
     let workers = workers(&ctx)?;
     let config = ctx.store.get_all_config().map_err(failed)?;
     let mut groups: Vec<_> = groups_of(&workers).into_iter().collect();
@@ -435,9 +442,38 @@ async fn inventory(State(ctx): State<Ctx>) -> Answer {
 }
 async fn scores(
     State(ctx): State<Ctx>,
-    Extension(user): Extension<Principal>,
+    user: Option<Extension<Principal>>,
+    deferred: Option<Extension<GuardDeferred>>,
     req: Request,
 ) -> Answer {
+    let refresh_ip = if req.method() == axum::http::Method::POST {
+        let body = cashpilot_claims_api::validation::body(req)
+            .await
+            .map_err(|e| error(e.0, e.1))?;
+        if !body["ip"].is_string() {
+            let missing = body.get("ip").is_none();
+            return Err(error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!([{
+                    "type":if missing{"missing"}else{"string_type"}, "loc":["body","ip"],
+                    "msg":if missing{"Field required"}else{"Input should be a valid string"},
+                    "input":if missing{&body}else{&body["ip"]}
+                }]),
+            ));
+        }
+        if deferred.is_some() {
+            return Ok(Json(json!({})));
+        }
+        Some(body["ip"].clone())
+    } else {
+        if deferred.is_some() {
+            return Ok(Json(json!({})));
+        }
+        None
+    };
+    let Some(Extension(user)) = user else {
+        return Err(error(StatusCode::UNAUTHORIZED, "Not authenticated"));
+    };
     let mut known = BTreeMap::new();
     for (ip, members) in groups_of(&workers(&ctx)?) {
         if let Some(ip) = ip
@@ -454,22 +490,8 @@ async fn scores(
         }
     }
     let cfg = ctx.store.get_all_config().map_err(failed)?;
-    if req.method() == axum::http::Method::POST {
-        let body = cashpilot_claims_api::validation::body(req)
-            .await
-            .map_err(|e| error(e.0, e.1))?;
-        if !body["ip"].is_string() {
-            let missing = body.get("ip").is_none();
-            return Err(error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!([{
-                    "type":if missing{"missing"}else{"string_type"}, "loc":["body","ip"],
-                    "msg":if missing{"Field required"}else{"Input should be a valid string"},
-                    "input":if missing{&body}else{&body["ip"]}
-                }]),
-            ));
-        }
-        let (ip, (hint, _)) = public(&body["ip"])
+    if let Some(ip_val) = refresh_ip {
+        let (ip, (hint, _)) = public(&ip_val)
             .and_then(|ip| known.get_key_value(&ip))
             .ok_or_else(|| {
                 error(

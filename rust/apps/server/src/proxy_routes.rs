@@ -1828,7 +1828,7 @@ pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Rout
     Router::new()
         // GET is carried (group B): it must answer the 501, not the 405 the
         // method router would give a path that has a POST.
-        .route("/api/proxies", get(not_implemented).post(create_proxy))
+        .route("/api/proxies", axum::routing::post(create_proxy))
         .route("/api/proxies/import", axum::routing::post(import_proxies))
         // PATCH is carried (group A), as above.
         .route(

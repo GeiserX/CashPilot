@@ -13,7 +13,7 @@ use cashpilot_claims_api::{
     rewards::{Entry, Observation},
 };
 use cashpilot_collectors_live::{collector_args, login_fingerprint};
-use cashpilot_server_auth::Principal;
+use cashpilot_server_auth::{GuardDeferred, Principal};
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, FixedOffset, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -552,7 +552,8 @@ fn failed(op: Op) -> Response {
 }
 async fn handle(
     ctx: Rewards,
-    user: Principal,
+    user: Option<Extension<Principal>>,
+    deferred: Option<Extension<GuardDeferred>>,
     op: Op,
     params: BTreeMap<String, String>,
     req: Request,
@@ -560,6 +561,12 @@ async fn handle(
     let body = match engine::validation::parse(op, req).await {
         Ok(b) => b,
         Err(e) => return e.into_response(),
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
+    let Some(Extension(user)) = user else {
+        return StatusCode::UNAUTHORIZED.into_response();
     };
     let caller = Caller {
         uid: user.uid,
@@ -711,9 +718,10 @@ pub fn routes(
             on(
                 op.method().try_into().unwrap(),
                 move |State(ctx): State<Rewards>,
-                      Extension(user): Extension<Principal>,
+                      user: Option<Extension<Principal>>,
+                      deferred: Option<Extension<GuardDeferred>>,
                       Path(params): Path<BTreeMap<String, String>>,
-                      req: Request| handle(ctx, user, op, params, req),
+                      req: Request| handle(ctx, user, deferred, op, params, req),
             ),
         );
     }
