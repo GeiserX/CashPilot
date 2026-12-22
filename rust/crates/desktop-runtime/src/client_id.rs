@@ -9,6 +9,7 @@
 //!
 //! Falling back to `"desktop"` only if the OS call fails or returns empty.
 
+use crate::lock_wait::{LockDeadline, LockWaitError};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -81,6 +82,21 @@ impl ClientIdentity {
         )
     }
 
+    /// [`Self::load_or_init`] that waits for `.client_id.lock` no longer than `deadline`.
+    pub fn load_or_init_by(
+        app_dir: &Path,
+        legacy_hostname: Option<&str>,
+        deadline: &LockDeadline<'_>,
+    ) -> Result<Self, LockWaitError> {
+        Self::load_or_init_locking(
+            app_dir,
+            legacy_hostname,
+            crate::crypto::write_private_atomic_report_published,
+            sync_dir,
+            &|file| deadline.lock_file(file, "data/.client_id.lock"),
+        )
+    }
+
     fn load_or_init_with<W, S>(
         app_dir: &Path,
         legacy_hostname: Option<&str>,
@@ -91,31 +107,45 @@ impl ClientIdentity {
         W: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
         S: Fn(&Path) -> std::io::Result<()>,
     {
+        Self::load_or_init_locking(app_dir, legacy_hostname, writer, sync, &wait_forever)
+            .map_err(|e| e.to_string())
+    }
+
+    fn load_or_init_locking<W, S>(
+        app_dir: &Path,
+        legacy_hostname: Option<&str>,
+        writer: W,
+        sync: S,
+        lock: IdentityLock<'_>,
+    ) -> Result<Self, LockWaitError>
+    where
+        W: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
+        S: Fn(&Path) -> std::io::Result<()>,
+    {
         // An identity is returned only once its folder is known synced in this process
         // (CodeRabbit #1434 client_id.rs:80, r15b B2, r15c F8). What is known synced is
         // one identity file (its file id and content), not a path: another identity
         // at the same path, or a rewrite whose sync failed, owes a sync again. Nothing
         // is kept across processes: a write by an earlier process may have lost its
         // sync in a crash, so this process syncs once before it first returns it.
-        if let Some(existing) = Self::validate_existing(app_dir)? {
-            ensure_data_dir_synced(app_dir, &existing, &sync)?;
+        if let Some(existing) = Self::validate_existing(app_dir).map_err(LockWaitError::Failed)? {
+            ensure_data_dir_synced(app_dir, &existing, &sync, lock)?;
             return Ok(existing);
         }
         let data_dir = app_dir.join("data");
         fs::create_dir_all(&data_dir)
-            .map_err(|e| format!("failed to create data directory: {e}"))?;
+            .map_err(|e| LockWaitError::Failed(format!("failed to create data directory: {e}")))?;
         let lock_path = data_dir.join(".client_id.lock");
-        let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
-            .map_err(|e| format!("failed to open data/.client_id.lock: {e}"))?;
-        lock_file
-            .lock()
-            .map_err(|e| format!("failed to lock data/.client_id.lock: {e}"))?;
+        let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true).map_err(|e| {
+            LockWaitError::Failed(format!("failed to open data/.client_id.lock: {e}"))
+        })?;
+        lock(&lock_file)?;
 
         let res = Self::load_or_init_locked(app_dir, legacy_hostname, writer);
         let _ = lock_file.unlock();
-        let (identity, wrote) = res?;
+        let (identity, wrote) = res.map_err(LockWaitError::Failed)?;
         if !wrote {
-            ensure_data_dir_synced(app_dir, &identity, &sync)?;
+            ensure_data_dir_synced(app_dir, &identity, &sync, lock)?;
         }
         Ok(identity)
     }
@@ -324,13 +354,22 @@ fn forget_synced(app_dir: &Path) {
     }
 }
 
+/// Takes `.client_id.lock` on the opened file, or says why not.
+type IdentityLock<'a> = &'a dyn Fn(&fs::File) -> Result<(), LockWaitError>;
+
+fn wait_forever(file: &fs::File) -> Result<(), LockWaitError> {
+    file.lock()
+        .map_err(|e| LockWaitError::Failed(format!("failed to lock data/.client_id.lock: {e}")))
+}
+
 /// Sync `data/` of `app_dir` unless this process already knows `identity`'s file there
 /// synced.
 fn ensure_data_dir_synced<S>(
     app_dir: &Path,
     identity: &ClientIdentity,
     sync: &S,
-) -> Result<(), String>
+    lock: IdentityLock<'_>,
+) -> Result<(), LockWaitError>
 where
     S: Fn(&Path) -> std::io::Result<()>,
 {
@@ -344,13 +383,16 @@ where
     // sync failed) cannot be recorded as synced by this earlier sync.
     let lock_file =
         crate::crypto::open_regular_lock_file(&app_dir.join("data").join(".client_id.lock"), true)
-            .map_err(|e| format!("failed to open data/.client_id.lock: {e}"))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to lock data/.client_id.lock: {e}"))?;
+            .map_err(|e| {
+                LockWaitError::Failed(format!("failed to open data/.client_id.lock: {e}"))
+            })?;
+    lock(&lock_file)?;
     let known = synced_key(app_dir, identity);
-    let res = sync(&app_dir.join("data"))
-        .map_err(|e| format!("failed to sync data/ after writing .client_id: {e}"));
+    let res = sync(&app_dir.join("data")).map_err(|e| {
+        LockWaitError::Failed(format!(
+            "failed to sync data/ after writing .client_id: {e}"
+        ))
+    });
     if res.is_ok()
         && let Some((folder, key)) = known
     {
