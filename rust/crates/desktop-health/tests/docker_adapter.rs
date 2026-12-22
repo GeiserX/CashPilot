@@ -15,6 +15,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use regex::Regex;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -35,9 +36,21 @@ struct MockHealthDocker {
     restarted: Vec<String>,
     restart_queries: Vec<String>,
     stop_timeout: Option<i64>,
+    /// Labels the earner has instead of its own; an empty value takes the label away.
+    labels: BTreeMap<String, String>,
+    /// The daemon new connections reach.
+    daemon: String,
+    /// The daemon behind the connection each restart came over.
+    restarted_on: Vec<String>,
+    /// The containers whose logs were read, as the request named them.
+    logs_of: Vec<String>,
+    /// The earner was removed, and another container has its name.
+    replaced: bool,
 }
 
 struct TestRestartPolicy {
+    /// What happens while the policy is asked.
+    meanwhile: Mutex<Option<Box<dyn Fn() + Send>>>,
     direct_err: Mutex<Option<String>>,
     proxied_err: Mutex<Option<String>>,
 }
@@ -45,6 +58,7 @@ struct TestRestartPolicy {
 impl TestRestartPolicy {
     fn allow_all() -> Self {
         Self {
+            meanwhile: Mutex::new(None),
             direct_err: Mutex::new(None),
             proxied_err: Mutex::new(None),
         }
@@ -53,6 +67,9 @@ impl TestRestartPolicy {
 
 impl RestartPolicy for TestRestartPolicy {
     fn direct_start_allowed(&self, _slug: &str) -> Result<(), String> {
+        if let Some(happens) = &*self.meanwhile.lock().unwrap() {
+            happens();
+        }
         match self.direct_err.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(()),
@@ -131,6 +148,11 @@ async fn start_mock_docker() -> (
         restarted: Vec::new(),
         restart_queries: Vec::new(),
         stop_timeout: None,
+        labels: BTreeMap::new(),
+        daemon: "MOCK-HEALTH-1".to_owned(),
+        restarted_on: Vec::new(),
+        logs_of: Vec::new(),
+        replaced: false,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -142,6 +164,7 @@ async fn start_mock_docker() -> (
                 break;
             };
             let st = Arc::clone(&state_srv);
+            let daemon = st.lock().unwrap().daemon.clone();
             tokio::spawn(async move {
                 while let Some((method, target)) = read_full_http_request(&mut stream).await {
                     let (path_only, query) = target.split_once('?').unwrap_or((&target, ""));
@@ -155,14 +178,23 @@ async fn start_mock_docker() -> (
                         ("GET", "/info") => (
                             "200 OK",
                             "Content-Type: application/json\r\n",
-                            br#"{"ID":"MOCK-HEALTH-1"}"#.to_vec(),
+                            serde_json::json!({ "ID": daemon }).to_string().into_bytes(),
                         ),
                         ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => {
                             let name = p
                                 .trim_start_matches("/containers/")
                                 .trim_end_matches("/json");
                             let g = st.lock().unwrap();
-                            if name.contains("-tunnel-") {
+                            // By name, or by the ID an earlier answer gave.
+                            let by_id = name.strip_prefix("id-");
+                            let name = by_id.unwrap_or(name);
+                            if g.replaced && by_id.is_some() {
+                                (
+                                    "404 Not Found",
+                                    "Content-Type: application/json\r\n",
+                                    br#"{"message":"no such container"}"#.to_vec(),
+                                )
+                            } else if name.contains("-tunnel-") {
                                 (
                                     "200 OK",
                                     "Content-Type: application/json\r\n",
@@ -196,11 +228,17 @@ async fn start_mock_docker() -> (
                                 if name.ends_with("-p7") {
                                     labels["cashpilot.proxy"] = serde_json::json!("7");
                                 }
+                                if name.ends_with("-2") {
+                                    labels["cashpilot.instance"] = serde_json::json!("2");
+                                }
+                                for (key, value) in &g.labels {
+                                    labels[key.as_str()] = serde_json::json!(value);
+                                }
                                 (
                                         "200 OK",
                                         "Content-Type: application/json\r\n",
                                         serde_json::json!({
-                                            "Id": "earner-cid-1",
+                                            "Id": format!("id-{name}"),
                                             "Config": { "Labels": labels, "StopTimeout": g.stop_timeout },
                                             "HostConfig": { "NetworkMode": g.earner_network_mode },
                                             "State": {
@@ -217,6 +255,8 @@ async fn start_mock_docker() -> (
                         ("GET", p) if p.starts_with("/containers/") && p.ends_with("/logs") => {
                             let mut g = st.lock().unwrap();
                             g.last_logs_query = query.to_owned();
+                            let of = p.trim_start_matches("/containers/");
+                            g.logs_of.push(of.trim_end_matches("/logs").to_owned());
                             (
                                 "200 OK",
                                 "Content-Type: application/octet-stream\r\n",
@@ -230,6 +270,7 @@ async fn start_mock_docker() -> (
                             let mut g = st.lock().unwrap();
                             g.restarted.push(name.to_owned());
                             g.restart_queries.push(query.to_owned());
+                            g.restarted_on.push(daemon.clone());
                             ("204 No Content", "", Vec::new())
                         }
                         _ => (
@@ -391,9 +432,9 @@ async fn docker_health_adapter_covers_all_six_traits_and_catalog_lookup() {
     assert_eq!(
         state.lock().unwrap().restarted,
         vec![
-            "cashpilot-proxybase",
-            "cashpilot-proxybase-2",
-            "cashpilot-proxybase-p7",
+            "id-cashpilot-proxybase",
+            "id-cashpilot-proxybase-2",
+            "id-cashpilot-proxybase-p7",
         ]
     );
 
@@ -476,7 +517,7 @@ async fn d10_finding8_tls_logs_matching_streams() {
                         (
                             http::StatusCode::OK,
                             Bytes::from_static(
-                                br#"{"Id":"earner-cid-1","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker"}},"State":{"Status":"running","StartedAt":"2026-12-20T18:00:00Z","FinishedAt":"2026-12-20T17:59:55Z"}}"#,
+                                br#"{"Id":"earner-cid-1","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker","cashpilot.service":"proxybase"}},"State":{"Status":"running","StartedAt":"2026-12-20T18:00:00Z","FinishedAt":"2026-12-20T17:59:55Z"}}"#,
                             ),
                         )
                     } else if path.ends_with("/logs") {
@@ -627,7 +668,7 @@ async fn d10_finding4_enforces_policy_cap_tunnel_readiness_pair_and_running_stat
         .unwrap();
     assert_eq!(
         state.lock().unwrap().restarted,
-        vec!["cashpilot-proxybase-p7"]
+        vec!["id-cashpilot-proxybase-p7"]
     );
 
     handle.abort();
@@ -720,5 +761,127 @@ async fn a_broken_log_stream_is_an_error() {
         .await
         .unwrap_err();
     assert!(err.contains("unreadable"), "{err}");
+    handle.abort();
+}
+
+/// Labels of another container that has the name of the one that is meant.
+const FOREIGN: [(&str, &str); 6] = [
+    ("cashpilot.managed", ""),
+    ("cashpilot.runtime", "other"),
+    ("cashpilot.service", "honeygain"),
+    ("cashpilot.instance", "3"),
+    ("cashpilot.proxy", "9"),
+    ("cashpilot.role", "tunnel"),
+];
+
+/// Only the container whose labels say it is that service, copy or proxy is restarted.
+#[tokio::test]
+async fn an_automatic_restart_leaves_another_container_of_that_name_alone() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+        .with_policy(Arc::new(TestRestartPolicy::allow_all()) as Arc<dyn RestartPolicy>);
+    let listed_at = UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    let cancel = CancellationToken::new();
+    for (key, value) in FOREIGN {
+        state.lock().unwrap().labels = [(key.to_owned(), value.to_owned())].into();
+        adapter
+            .restart_stuck("proxybase", listed_at, "stuck", cancel.clone())
+            .await
+            .unwrap();
+        adapter
+            .restart_stuck_copy("proxybase", 2, 0, listed_at, "stuck", cancel.clone())
+            .await
+            .unwrap();
+        // The earner behind a proxy carries no copy number.
+        if key != "cashpilot.instance" {
+            adapter
+                .restart_stuck_copy("proxybase", 0, 7, listed_at, "stuck", cancel.clone())
+                .await
+                .unwrap();
+        }
+        let restarted = state.lock().unwrap().restarted.clone();
+        assert!(restarted.is_empty(), "{key}={value}: {restarted:?}");
+    }
+    handle.abort();
+}
+
+/// The policy may take its time. The restart stays on the engine that was checked, and what
+/// the owner or a deploy did meanwhile is seen.
+#[tokio::test]
+async fn an_automatic_restart_looks_again_after_the_policy_on_the_same_engine() {
+    for (case, restarts) in [
+        ("another engine answers", 1),
+        ("stopped", 0),
+        ("replaced", 0),
+        ("the owner pressed stop", 0),
+    ] {
+        for instance in [1, 2] {
+            let (engine, state, handle) = start_mock_docker().await;
+            let policy = Arc::new(TestRestartPolicy::allow_all());
+            let adapter = Arc::new(
+                DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+                    .with_policy(Arc::clone(&policy) as Arc<dyn RestartPolicy>),
+            );
+            let listed_at = UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+            let (st, owner) = (Arc::clone(&state), Arc::clone(&adapter));
+            *policy.meanwhile.lock().unwrap() = Some(Box::new(move || match case {
+                "another engine answers" => st.lock().unwrap().daemon = "MOCK-OTHER".to_owned(),
+                "stopped" => st.lock().unwrap().state_status = "exited".to_owned(),
+                "replaced" => st.lock().unwrap().replaced = true,
+                _ => owner.note_owner_stop("proxybase", instance, 0, listed_at),
+            }));
+            let cancel = CancellationToken::new();
+            if instance == 1 {
+                adapter.restart_stuck("proxybase", listed_at, "stuck", cancel)
+            } else {
+                adapter.restart_stuck_copy("proxybase", 2, 0, listed_at, "stuck", cancel)
+            }
+            .await
+            .unwrap();
+            assert_eq!(
+                state.lock().unwrap().restarted_on,
+                vec!["MOCK-HEALTH-1"; restarts],
+                "{case}, copy {instance}"
+            );
+            policy.meanwhile.lock().unwrap().take();
+            handle.abort();
+        }
+    }
+}
+
+/// Logs that decide a service's health are read from its own container only, by its ID.
+#[tokio::test]
+async fn logs_of_another_container_of_that_name_are_never_read() {
+    let (engine, state, handle) = start_mock_docker().await;
+    state.lock().unwrap().state_status = "exited".to_owned();
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    let any = Regex::new("relay").unwrap();
+    let hour = Duration::from_secs(3600);
+    let cancel = CancellationToken::new();
+    for (key, value) in FOREIGN {
+        state.lock().unwrap().labels = [(key.to_owned(), value.to_owned())].into();
+        let last = adapter.last_run_logs("proxybase", 20, cancel.clone()).await;
+        assert!(last.is_err(), "{key}={value}: {last:?}");
+        let window = adapter
+            .logs_matching("proxybase", hour, &any, 5, cancel.clone())
+            .await;
+        assert!(window.is_err(), "{key}={value}: {window:?}");
+        let copy = adapter
+            .copy_logs_matching("proxybase", 2, 0, hour, &any, 5, cancel.clone())
+            .await;
+        assert!(copy.is_err(), "{key}={value}: {copy:?}");
+        assert!(state.lock().unwrap().logs_of.is_empty(), "{key}={value}");
+    }
+    state.lock().unwrap().labels.clear();
+    let last = adapter.last_run_logs("proxybase", 20, cancel.clone()).await;
+    assert!(last.unwrap().contains("relay dead 3"));
+    adapter
+        .copy_logs_matching("proxybase", 0, 7, hour, &any, 5, cancel)
+        .await
+        .unwrap();
+    assert_eq!(
+        state.lock().unwrap().logs_of,
+        ["id-cashpilot-proxybase", "id-cashpilot-proxybase-p7"]
+    );
     handle.abort();
 }

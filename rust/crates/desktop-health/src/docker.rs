@@ -16,8 +16,9 @@ use crate::windowed::{
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{BoxFuture, ContainerRuntime, DesktopApp, SlugLocker};
 use cashpilot_docker_engine::{
-    DockerEngine, EndpointTarget, EngineSession, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE,
-    ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
+    DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
+    LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
+    is_proxied, normalize_instance,
 };
 use chrono::{DateTime, Datelike};
 use http::Method;
@@ -177,6 +178,55 @@ struct InspectState {
     started_at: String,
     #[serde(rename = "FinishedAt", default)]
     finished_at: String,
+}
+
+impl InspectContainerResp {
+    fn status(&self) -> &str {
+        self.state.as_ref().map_or("", |s| s.status.as_str())
+    }
+
+    fn runs(&self) -> bool {
+        self.status().eq_ignore_ascii_case("running")
+    }
+
+    fn runs_or_restarts(&self) -> bool {
+        self.runs() || self.status().eq_ignore_ascii_case("restarting")
+    }
+}
+
+/// Which container of a service is meant, as its labels say.
+#[derive(Clone, Copy)]
+enum Wanted<'a> {
+    /// The service (instance 1) or a numbered copy, on this machine's own connection.
+    Direct { slug: &'a str, instance: u32 },
+    /// The earner of the copy that runs through a proxy.
+    Proxied { slug: &'a str, proxy_id: i64 },
+    /// The tunnel of that copy.
+    Tunnel { slug: &'a str, proxy_id: i64 },
+}
+
+impl Wanted<'_> {
+    fn is(self, c: &InspectContainerResp) -> bool {
+        let Some(labels) = c.config.as_ref().and_then(|c| c.labels.as_ref()) else {
+            return false;
+        };
+        let label = |key: &str| labels.get(key).map_or("", String::as_str);
+        let through = |id: i64| label(LABEL_PROXY) == id.to_string();
+        let (slug, rest) = match self {
+            Wanted::Direct { slug, instance } => {
+                let own = label(LABEL_INSTANCE).parse().unwrap_or(1);
+                let same = normalize_instance(own) == normalize_instance(instance);
+                (slug, same && !is_proxied(labels))
+            }
+            Wanted::Proxied { slug, proxy_id } => {
+                (slug, through(proxy_id) && label(LABEL_ROLE) != ROLE_TUNNEL)
+            }
+            Wanted::Tunnel { slug, proxy_id } => {
+                (slug, through(proxy_id) && label(LABEL_ROLE) == ROLE_TUNNEL)
+            }
+        };
+        !c.id.is_empty() && is_desktop_container(labels) && label(LABEL_SERVICE) == slug && rest
+    }
 }
 
 fn parse_docker_time(raw: &str) -> Option<SystemTime> {
@@ -448,12 +498,13 @@ impl DockerHealthAdapter {
         vars
     }
 
-    async fn inspect_owned(
+    /// Inspect a container by name or ID on the caller's checked session.
+    async fn inspect(
         session: &EngineSession,
-        name: &str,
+        name_or_id: &str,
         cancel: &CancellationToken,
     ) -> Result<InspectContainerResp, String> {
-        let path = format!("/containers/{}/json", percent_encode(name));
+        let path = format!("/containers/{}/json", percent_encode(name_or_id));
         let resp = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err("cancelled".to_owned()),
@@ -462,22 +513,106 @@ impl DockerHealthAdapter {
             }
         };
         if !resp.status.is_success() {
-            return Err(format!("docker inspect {name} returned {}", resp.status));
-        }
-        let parsed: InspectContainerResp =
-            serde_json::from_slice(&resp.body).map_err(|e| format!("decode inspect: {e}"))?;
-        let labels = parsed
-            .config
-            .as_ref()
-            .and_then(|c| c.labels.as_ref())
-            .cloned()
-            .unwrap_or_default();
-        if !is_desktop_container(&labels) {
             return Err(format!(
-                "container {name} is not managed by CashPilot Desktop"
+                "docker inspect {name_or_id} returned {}",
+                resp.status
             ));
         }
-        Ok(parsed)
+        serde_json::from_slice(&resp.body).map_err(|e| format!("decode inspect: {e}"))
+    }
+
+    /// Inspect the container named `name` and make sure its labels say it is `copy`, made by
+    /// CashPilot Desktop. A name can be reused, so what follows acts on the ID in the answer,
+    /// on the same session.
+    async fn inspect_copy(
+        session: &EngineSession,
+        name: &str,
+        copy: Wanted<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<InspectContainerResp, String> {
+        let got = Self::inspect(session, name, cancel).await?;
+        if !copy.is(&got) {
+            return Err(format!(
+                "container {name} is not the CashPilot Desktop container it should be"
+            ));
+        }
+        Ok(got)
+    }
+
+    /// Restart the container `id`, never a name: the one whose labels were checked.
+    async fn restart_id(
+        session: &EngineSession,
+        id: &str,
+        name: &str,
+        grace: u32,
+        cancel: &CancellationToken,
+    ) -> Result<(), String> {
+        let path = format!("/containers/{}/restart?t={grace}", percent_encode(id));
+        let limit = Duration::from_secs(u64::from(grace)) + RESTART_MARGIN;
+        let resp = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err("cancelled".to_owned()),
+            r = session.request(Method::POST, &path, None, None, limit) => {
+                r.map_err(|e| e.to_string())?
+            }
+        };
+        if !resp.status.is_success() {
+            return Err(format!("docker restart {name} returned {}", resp.status));
+        }
+        Ok(())
+    }
+
+    /// Restart copy `instance` of `slug`; `false` when there is nothing to restart. One checked
+    /// session carries the whole of it, and the container is looked at again after the policy,
+    /// which may take its time, so that a stop or a replacement meanwhile is respected.
+    async fn restart_direct(
+        &self,
+        slug: &str,
+        instance: u32,
+        listed_at: SystemTime,
+        cancel: &CancellationToken,
+    ) -> Result<bool, String> {
+        // No restart on a guess: a Docker that cannot be read has nothing to restart.
+        let Ok(session) = self.engine.open_engine_session().await else {
+            return Ok(false);
+        };
+        let res = self
+            .restart_direct_on(&session, slug, instance, listed_at, cancel)
+            .await;
+        session.close().await;
+        res
+    }
+
+    async fn restart_direct_on(
+        &self,
+        session: &EngineSession,
+        slug: &str,
+        instance: u32,
+        listed_at: SystemTime,
+        cancel: &CancellationToken,
+    ) -> Result<bool, String> {
+        let name = container_name(slug, instance);
+        let copy = Wanted::Direct { slug, instance };
+        let up = |c: &InspectContainerResp| copy.is(c) && c.runs_or_restarts();
+        let Ok(found) = Self::inspect(session, &name, cancel).await else {
+            return Ok(false);
+        };
+        if !up(&found) {
+            return Ok(false);
+        }
+        self.policy.direct_start_allowed(slug)?;
+        if self.stopped_since(&copy_stop_key(slug, instance, 0), listed_at) {
+            return Ok(false);
+        }
+        let Ok(now) = Self::inspect(session, &found.id, cancel).await else {
+            return Ok(false);
+        };
+        if now.id != found.id || !up(&now) {
+            return Ok(false);
+        }
+        let grace = self.stop_timeout(slug, &now);
+        Self::restart_id(session, &now.id, &name, grace, cancel).await?;
+        Ok(true)
     }
 
     /// Stream a Docker logs endpoint frame-by-frame on TCP or Unix sockets, applying
@@ -511,6 +646,7 @@ impl DockerHealthAdapter {
     async fn logs_matching_named(
         &self,
         name: &str,
+        copy: Wanted<'_>,
         since: Duration,
         filter: &Regex,
         lines: usize,
@@ -527,11 +663,13 @@ impl DockerHealthAdapter {
             .open_engine_session()
             .await
             .map_err(|e| e.to_string())?;
-        let owned = Self::inspect_owned(&session, name, &cancel).await;
-        if let Err(err) = owned {
-            session.close().await;
-            return Err(err);
-        }
+        let id = match Self::inspect_copy(&session, name, copy, &cancel).await {
+            Ok(got) => got.id,
+            Err(err) => {
+                session.close().await;
+                return Err(err);
+            }
+        };
         let now = (self.clock)();
         let since_unix = now
             .checked_sub(since)
@@ -540,7 +678,7 @@ impl DockerHealthAdapter {
             .unwrap_or(0);
         let path = format!(
             "/containers/{}/logs?stdout=1&stderr=1&since={since_unix}&timestamps=1",
-            percent_encode(name)
+            percent_encode(&id)
         );
 
         let mut demux = StreamingDockerDemux::new();
@@ -578,105 +716,49 @@ impl DockerHealthAdapter {
         // Policy gate first: capped or unready proxy never touches Docker restart.
         self.policy.proxied_restart_allowed(slug, proxy_id)?;
 
-        let earner_name = proxied_container_name(slug, proxy_id);
-        let tunnel_name = tunnel_container_name(slug, proxy_id);
-        let proxy_str = proxy_id.to_string();
-
         let session = self
             .engine
             .open_engine_session()
             .await
             .map_err(|e| e.to_string())?;
+        let res = self
+            .restart_proxied_on(&session, slug, proxy_id, cancel)
+            .await;
+        session.close().await;
+        res
+    }
 
-        let tunnel = match Self::inspect_owned(&session, &tunnel_name, cancel).await {
-            Ok(t) => t,
-            Err(_) => {
-                session.close().await;
-                return Ok(false);
-            }
+    async fn restart_proxied_on(
+        &self,
+        session: &EngineSession,
+        slug: &str,
+        proxy_id: i64,
+        cancel: &CancellationToken,
+    ) -> Result<bool, String> {
+        let earner_name = proxied_container_name(slug, proxy_id);
+        let tunnel_name = tunnel_container_name(slug, proxy_id);
+        let copy = Wanted::Tunnel { slug, proxy_id };
+        let Ok(tunnel) = Self::inspect_copy(session, &tunnel_name, copy, cancel).await else {
+            return Ok(false);
         };
-        let tunnel_labels = tunnel
-            .config
-            .as_ref()
-            .and_then(|c| c.labels.as_ref())
-            .cloned()
-            .unwrap_or_default();
-        let tunnel_running = tunnel
-            .state
-            .as_ref()
-            .is_some_and(|s| s.status.eq_ignore_ascii_case("running"));
-        let tunnel_matches = tunnel_labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL)
-            && tunnel_labels.get(LABEL_SERVICE).map(String::as_str) == Some(slug)
-            && tunnel_labels.get(LABEL_PROXY).map(String::as_str) == Some(proxy_str.as_str());
-        if !tunnel_running || !tunnel_matches {
-            session.close().await;
+        if !tunnel.runs() {
             return Ok(false);
         }
-
-        let earner = match Self::inspect_owned(&session, &earner_name, cancel).await {
-            Ok(e) => e,
-            Err(_) => {
-                session.close().await;
-                return Ok(false);
-            }
+        let copy = Wanted::Proxied { slug, proxy_id };
+        let Ok(earner) = Self::inspect_copy(session, &earner_name, copy, cancel).await else {
+            return Ok(false);
         };
-        let earner_labels = earner
-            .config
-            .as_ref()
-            .and_then(|c| c.labels.as_ref())
-            .cloned()
-            .unwrap_or_default();
-        // Go `internal/runtime/proxied.go:1544-1565`: only restart a running earner (never restarting).
-        let earner_running = earner
-            .state
-            .as_ref()
-            .is_some_and(|s| s.status.eq_ignore_ascii_case("running"));
-        let earner_matches = earner_labels.get(LABEL_SERVICE).map(String::as_str) == Some(slug)
-            && earner_labels.get(LABEL_PROXY).map(String::as_str) == Some(proxy_str.as_str())
-            && earner_labels.get(LABEL_ROLE).map(String::as_str) != Some(ROLE_TUNNEL);
-        let net_mode = earner
+        let paired_with_tunnel = earner
             .host_config
             .as_ref()
-            .map(|h| h.network_mode.as_str())
-            .unwrap_or("");
-        let paired_with_tunnel = net_mode.strip_prefix("container:").is_some_and(|target| {
-            (!tunnel.id.is_empty() && target == tunnel.id) || target == tunnel_name
-        });
-
-        if !earner_running || !earner_matches || !paired_with_tunnel {
-            session.close().await;
+            .and_then(|h| h.network_mode.strip_prefix("container:"))
+            .is_some_and(|target| target == tunnel.id || target == tunnel_name);
+        // Go `internal/runtime/proxied.go:1544-1565`: only restart a running earner (never restarting).
+        if !earner.runs() || !paired_with_tunnel {
             return Ok(false);
         }
-
         let grace = self.stop_timeout(slug, &earner);
-        let path = format!(
-            "/containers/{}/restart?t={grace}",
-            percent_encode(&earner_name)
-        );
-        let limit = Duration::from_secs(u64::from(grace)) + RESTART_MARGIN;
-        let resp = tokio::select! {
-            biased;
-            () = cancel.cancelled() => {
-                session.close().await;
-                return Err("cancelled".to_owned());
-            }
-            r = session.request(Method::POST, &path, None, None, limit) => {
-                match r {
-                    Ok(resp) => resp,
-                    Err(e) => {
-                        session.close().await;
-                        return Err(e.to_string());
-                    }
-                }
-            }
-        };
-        session.close().await;
-        if !resp.status.is_success() {
-            return Err(format!(
-                "docker restart {earner_name} returned {}",
-                resp.status
-            ));
-        }
+        Self::restart_id(session, &earner.id, &earner_name, grace, cancel).await?;
         Ok(true)
     }
 }
@@ -714,35 +796,12 @@ impl RunLogReader for DockerHealthAdapter {
                 .open_engine_session()
                 .await
                 .map_err(|e| e.to_string())?;
-            let inspect_path = format!("/containers/{}/json", percent_encode(&name));
-            let inspect_resp = tokio::select! {
-                biased;
-                () = cancel.cancelled() => {
-                    session.close().await;
-                    return Err("cancelled".to_owned());
-                }
-                r = session.request(Method::GET, &inspect_path, None, None, INSPECT_TIMEOUT) => {
-                    match r {
-                        Ok(resp) => resp,
-                        Err(e) => {
-                            session.close().await;
-                            return Err(e.to_string());
-                        }
-                    }
-                }
-            };
-            if !inspect_resp.status.is_success() {
-                session.close().await;
-                return Err(format!(
-                    "docker inspect {name} returned {}",
-                    inspect_resp.status
-                ));
-            }
-            let parsed: InspectContainerResp = match serde_json::from_slice(&inspect_resp.body) {
-                Ok(v) => v,
+            let copy = Wanted::Direct { slug, instance: 1 };
+            let parsed = match Self::inspect_copy(&session, &name, copy, &cancel).await {
+                Ok(got) => got,
                 Err(e) => {
                     session.close().await;
-                    return Err(format!("decode inspect: {e}"));
+                    return Err(e);
                 }
             };
             let Some(state) = parsed.state else {
@@ -780,7 +839,7 @@ impl RunLogReader for DockerHealthAdapter {
 
             let logs_path = format!(
                 "/containers/{}/logs?stdout=1&stderr=1&tail={lines}&{bound_param}",
-                percent_encode(&name)
+                percent_encode(&parsed.id)
             );
             let mut raw_buf: Vec<u8> = Vec::new();
             let streamed = self
@@ -809,7 +868,8 @@ impl WindowReader for DockerHealthAdapter {
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let name = container_name(slug, 1);
-            self.logs_matching_named(&name, since, filter, lines, cancel)
+            let copy = Wanted::Direct { slug, instance: 1 };
+            self.logs_matching_named(&name, copy, since, filter, lines, cancel)
                 .await
         })
     }
@@ -828,41 +888,21 @@ impl Restarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            let (_held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
             if self.stopped_since(slug, listed_at) {
                 return Ok(());
             }
-            let name = container_name(slug, 1);
-            let session = self
-                .engine
-                .open_engine_session()
-                .await
-                .map_err(|e| e.to_string())?;
-            let inspected = Self::inspect_owned(&session, &name, &cancel).await;
-            session.close().await;
-            let Ok(inspected) = inspected else {
-                return Ok(());
-            };
-            let status = inspected
-                .state
-                .as_ref()
-                .map(|s| s.status.to_ascii_lowercase())
-                .unwrap_or_default();
-            if status != "running" && status != "restarting" {
-                return Ok(());
+            match self.restart_direct(slug, 1, listed_at, &cancel).await {
+                Ok(true) => {
+                    self.record_event(slug, EVENT_AUTO_RESTARTED, reason);
+                    Ok(())
+                }
+                Ok(false) => Ok(()),
+                Err(err) => {
+                    self.record_event(slug, EVENT_RESTART_ERROR, &err);
+                    Err(err)
+                }
             }
-            if let Err(err) = self.policy.direct_start_allowed(slug) {
-                self.record_event(slug, EVENT_RESTART_ERROR, &err);
-                return Err(err);
-            }
-            let grace = self.stop_timeout(slug, &inspected);
-            if let Err(err) = self.engine.restart(&held, slug, 1, grace, cancel).await {
-                let msg = err.to_string();
-                self.record_event(slug, EVENT_RESTART_ERROR, &msg);
-                return Err(msg);
-            }
-            self.record_event(slug, EVENT_AUTO_RESTARTED, reason);
-            Ok(())
         })
     }
 }
@@ -879,12 +919,18 @@ impl CopyWindowReader for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
-            let name = if proxy_id > 0 {
-                proxied_container_name(slug, proxy_id)
+            let (name, copy) = if proxy_id > 0 {
+                (
+                    proxied_container_name(slug, proxy_id),
+                    Wanted::Proxied { slug, proxy_id },
+                )
             } else {
-                container_name(slug, instance)
+                (
+                    container_name(slug, instance),
+                    Wanted::Direct { slug, instance },
+                )
             };
-            self.logs_matching_named(&name, since, filter, lines, cancel)
+            self.logs_matching_named(&name, copy, since, filter, lines, cancel)
                 .await
         })
     }
@@ -905,82 +951,34 @@ impl CopyRestarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            let (_held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
             let key = copy_stop_key(slug, instance, proxy_id);
             if self.stopped_since(&key, listed_at) {
                 return Ok(());
             }
-            if proxy_id > 0 {
-                match self
-                    .restart_proxied_if_eligible(slug, proxy_id, &cancel)
-                    .await
-                {
-                    Ok(true) => {
-                        self.record_event(
-                            slug,
-                            EVENT_AUTO_RESTARTED,
-                            &format!("copy through proxy {proxy_id}: {reason}"),
-                        );
-                        Ok(())
-                    }
-                    Ok(false) => Ok(()),
-                    Err(err) => {
-                        self.record_event(
-                            slug,
-                            EVENT_RESTART_ERROR,
-                            &format!("copy through proxy {proxy_id}: {err}"),
-                        );
-                        Err(err)
-                    }
-                }
+            let (done, which) = if proxy_id > 0 {
+                (
+                    self.restart_proxied_if_eligible(slug, proxy_id, &cancel)
+                        .await,
+                    format!("copy through proxy {proxy_id}"),
+                )
             } else {
-                let name = container_name(slug, instance);
-                let session = self
-                    .engine
-                    .open_engine_session()
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let inspected = Self::inspect_owned(&session, &name, &cancel).await;
-                session.close().await;
-                let Ok(inspected) = inspected else {
-                    return Ok(());
-                };
-                let status = inspected
-                    .state
-                    .as_ref()
-                    .map(|s| s.status.to_ascii_lowercase())
-                    .unwrap_or_default();
-                if status != "running" && status != "restarting" {
-                    return Ok(());
+                (
+                    self.restart_direct(slug, instance, listed_at, &cancel)
+                        .await,
+                    format!("copy {instance}"),
+                )
+            };
+            match done {
+                Ok(true) => {
+                    self.record_event(slug, EVENT_AUTO_RESTARTED, &format!("{which}: {reason}"));
+                    Ok(())
                 }
-                if let Err(err) = self.policy.direct_start_allowed(slug) {
-                    self.record_event(
-                        slug,
-                        EVENT_RESTART_ERROR,
-                        &format!("copy {instance}: {err}"),
-                    );
-                    return Err(err);
+                Ok(false) => Ok(()),
+                Err(err) => {
+                    self.record_event(slug, EVENT_RESTART_ERROR, &format!("{which}: {err}"));
+                    Err(err)
                 }
-                let grace = self.stop_timeout(slug, &inspected);
-                if let Err(err) = self
-                    .engine
-                    .restart(&held, slug, instance, grace, cancel)
-                    .await
-                {
-                    let msg = err.to_string();
-                    self.record_event(
-                        slug,
-                        EVENT_RESTART_ERROR,
-                        &format!("copy {instance}: {msg}"),
-                    );
-                    return Err(msg);
-                }
-                self.record_event(
-                    slug,
-                    EVENT_AUTO_RESTARTED,
-                    &format!("copy {instance}: {reason}"),
-                );
-                Ok(())
             }
         })
     }
