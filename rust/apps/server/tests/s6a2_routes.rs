@@ -30,6 +30,10 @@ struct Fake {
     unavailable: std::sync::atomic::AtomicBool,
     started: tokio::sync::Notify,
     release: tokio::sync::Notify,
+    download_body: std::sync::Mutex<Option<Vec<u8>>>,
+    download_block: std::sync::atomic::AtomicBool,
+    download_started: tokio::sync::Notify,
+    download_release: tokio::sync::Notify,
 }
 #[async_trait::async_trait]
 impl Client for Fake {
@@ -64,7 +68,15 @@ impl Client for Fake {
         Ok(vec![json!({"name":"one"}), json!({"name":"two"})])
     }
     async fn download(&self, _: &str) -> Result<Vec<u8>, Failure> {
-        Err(Failure::Unavailable)
+        if self.download_block.load(Ordering::SeqCst) {
+            self.download_started.notify_one();
+            self.download_release.notified().await;
+        }
+        self.download_body
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(Failure::Unavailable)
     }
     async fn lookup(&self, id: &str, ip: &str, _: &str) -> Result<Value, Failure> {
         assert_eq!(id, "proxycheck");
@@ -1862,6 +1874,41 @@ async fn minor5_claims_and_obligations_reads_do_not_wait_for_provider_call() {
 #[tokio::test]
 async fn minor6_rejected_credential_alert_forces_likely_expired_and_suppresses_reminder() {
     let env = setup();
+    // Refresh bytelixir credential timestamp so it is fresh before any rejected alert.
+    env.store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE config SET updated_at = '2026-12-26 13:10:00' WHERE key = 'bytelixir_session_cookie'",
+                [],
+            )
+        })
+        .unwrap();
+    let (pre_status, pre_health) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/credentials/health",
+        Some(env.owner_cookie.as_str()),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(pre_status, StatusCode::OK);
+    let pre_rows: Vec<&Value> = pre_health
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["service"] == "bytelixir")
+        .collect();
+    assert!(
+        !pre_rows.is_empty(),
+        "expected bytelixir credential health row"
+    );
+    for row in pre_rows {
+        assert_eq!(
+            row["status"], "fresh",
+            "bytelixir credential must start fresh before the rejected alert"
+        );
+    }
     // Insert an active collector/auth alert for bytelixir into the alerts table.
     env.store
         .with_connection(|db| {
@@ -1945,10 +1992,32 @@ async fn minor8_egress_groups_refused_caller_in_online_mode_starts_zero_lookups(
     )
     .await;
     assert_eq!(reader_status, StatusCode::FORBIDDEN);
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     assert_eq!(
         env.fake.lookups.load(Ordering::SeqCst),
         0,
         "refused caller must not trigger outbound IP lookups"
+    );
+    // Confirm the same online fixture genuinely starts lookups for an authorized caller.
+    let (owner_status, _) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/fleet/egress-groups?check_ip_quality=true",
+        Some(env.owner_cookie.as_str()),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(owner_status, StatusCode::OK);
+    for _ in 0..50 {
+        if env.fake.lookups.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(
+        env.fake.lookups.load(Ordering::SeqCst) > 0,
+        "authorized caller in online mode must start outbound IP lookups"
     );
 }
 
@@ -2653,4 +2722,256 @@ async fn c7_import_falsy_source_treated_as_auto() {
     .await;
     assert_eq!(st_ok, StatusCode::OK);
     assert_eq!(body_ok["source"], json!("money4band"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn c8_asn_refresh_disconnect_still_builds_table() {
+    let env = setup_mode("online", true);
+    *env.fake.download_body.lock().unwrap() = Some(gzip_sample_asn());
+    env.fake.download_block.store(true, Ordering::SeqCst);
+    let addr = serve_ephemeral(env.app.clone()).await;
+
+    let stream = send_raw_http(
+        addr,
+        "POST",
+        "/api/activity/asn/refresh",
+        &env.owner_cookie,
+        "",
+    )
+    .await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        env.fake.download_started.notified(),
+    )
+    .await
+    .unwrap();
+    // Disconnect mid-download.
+    drop(stream);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    env.fake.download_release.notify_one();
+
+    let ipgeo_path = env
+        .store
+        .db_path()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("ipgeo.sqlite");
+    let mut ready = false;
+    for _ in 0..80 {
+        if ipgeo_path.exists() {
+            let (st, body) = send_json(
+                &env.app,
+                Method::GET,
+                "/api/ip-checks",
+                Some(&env.owner_cookie),
+                None,
+                None,
+            )
+            .await;
+            if st == StatusCode::OK
+                && body["network_table"]["present"] == json!(true)
+                && body["network_table"]["rows"].as_i64().unwrap_or(0) > 0
+            {
+                ready = true;
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        ready,
+        "C8: ASN refresh must finish building the table after browser disconnect"
+    );
+}
+
+#[tokio::test]
+async fn c8a_s6a1_deferred_guard_early_stop_all_nine_routes() {
+    use cashpilot_server::{activity_layers_routes, fleet_insights_routes, identities_routes};
+    use cashpilot_server_auth::{AuthState, GuardDeferred};
+
+    let env = setup();
+    // Seed a real device identity row so reveal/delete would mutate the DB if not stopped early.
+    let enc_val = env.store.fernet().encrypt_value("dev-id-secret").unwrap();
+    env.store
+        .with_connection(|db| {
+            db.execute(
+                "INSERT INTO device_identities(id, slug, worker_id, instance, kind, name, value_encrypted, source, status)
+                 VALUES(1, 'honeygain', 1, '1', 'env', 'DEVICE_ID', ?1, 'deploy', 'active')",
+                [enc_val],
+            )
+        })
+        .unwrap();
+
+    // All nine S6a-1 routes in policy::validates_before_guard:
+    let cases: [(&str, Method, &str, Option<Value>, &str, bool); 9] = [
+        (
+            "get_activity_summary",
+            Method::GET,
+            "/api/activity/summary?window=24h",
+            None,
+            &env.fleet,
+            false,
+        ),
+        (
+            "get_activity_container",
+            Method::GET,
+            "/api/activity/container?worker_id=1&container=honeygain",
+            None,
+            &env.fleet,
+            false,
+        ),
+        (
+            "preflight",
+            Method::GET,
+            "/api/services/honeygain/preflight?worker_id=1&instances=1",
+            None,
+            &env.fleet,
+            false,
+        ),
+        (
+            "get_usage",
+            Method::GET,
+            "/api/usage?days=7",
+            None,
+            &env.fleet,
+            false,
+        ),
+        (
+            "reuse_identities",
+            Method::GET,
+            "/api/identities/reuse/honeygain?key=DEVICE_ID",
+            None,
+            &env.reader,
+            false,
+        ),
+        (
+            "reveal_identity",
+            Method::POST,
+            "/api/identities/1/reveal",
+            None,
+            &env.writer_cookie,
+            true,
+        ),
+        (
+            "forget_identity",
+            Method::DELETE,
+            "/api/identities/1",
+            None,
+            &env.writer_cookie,
+            true,
+        ),
+        (
+            "get_secure_vm_commands",
+            Method::GET,
+            "/api/workers/1/secure-vm/commands",
+            None,
+            &env.reader,
+            false,
+        ),
+        (
+            "set_runtime_choice",
+            Method::POST,
+            "/api/workers/1/runtime-choice",
+            Some(json!({"slug": "honeygain", "choice": "docker"})),
+            &env.reader,
+            false,
+        ),
+    ];
+
+    let before = snapshot(&env.store);
+    for (name, method, path, body, low_cred, is_cookie) in &cases {
+        let (st_anon, _) =
+            send_json(&env.app, method.clone(), path, None, None, body.clone()).await;
+        assert_eq!(
+            st_anon,
+            StatusCode::UNAUTHORIZED,
+            "C8a {name}: anonymous valid request must return 401"
+        );
+        let (cookie, auth) = if *is_cookie {
+            (Some(*low_cred), None)
+        } else {
+            (None, Some(*low_cred))
+        };
+        let (st_low, _) =
+            send_json(&env.app, method.clone(), path, cookie, auth, body.clone()).await;
+        assert_eq!(
+            st_low,
+            StatusCode::FORBIDDEN,
+            "C8a {name}: too-low role valid request must return 403"
+        );
+    }
+    assert_eq!(
+        before,
+        snapshot(&env.store),
+        "C8a: refused callers on all nine S6a-1 routes must leave the database untouched"
+    );
+    assert_eq!(env.fake.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(env.fake.lookups.load(Ordering::SeqCst), 0);
+    assert_eq!(env.fake.node_calls.load(Ordering::SeqCst), 0);
+
+    // Direct GuardDeferred check on the merged S6a-1 sub-routers: every handler
+    // must stop at `if deferred.is_some()` and return an empty 200 OK without
+    // running its body or reading/writing the database.
+    let fixed_now: chrono::DateTime<chrono::Utc> =
+        oracle()["now"].as_str().unwrap().parse().unwrap();
+    let auth_state = Arc::new(
+        AuthState::new(
+            env.store.clone(),
+            Secret::new(format!("c8a-session-{}", "0".repeat(24))),
+            BearerKeys::default(),
+            0.0,
+            SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap(),
+    );
+    let sub = axum::Router::new()
+        .merge(identities_routes::routes(
+            env.store.clone(),
+            auth_state,
+            Some(fixed_now),
+        ))
+        .merge(activity_layers_routes::routes(
+            env.store.clone(),
+            Some(fixed_now),
+        ))
+        .merge(fleet_insights_routes::routes(
+            env.store.clone(),
+            cashpilot_server_jobs::LiveRates::default(),
+            Some(fixed_now),
+        ));
+    for (name, method, path, body, _, _) in &cases {
+        let mut req_builder = Request::builder()
+            .method(method.clone())
+            .uri(*path)
+            .header(header::HOST, "localhost:8080")
+            .extension(GuardDeferred);
+        let req = if let Some(val) = body {
+            req_builder = req_builder.header(header::CONTENT_TYPE, "application/json");
+            req_builder
+                .body(Body::from(serde_json::to_vec(val).unwrap()))
+                .unwrap()
+        } else {
+            req_builder.body(Body::empty()).unwrap()
+        };
+        let resp = sub.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "C8a {name}: handler with GuardDeferred must return 200 OK early"
+        );
+        assert!(
+            bytes.is_empty(),
+            "C8a {name}: handler with GuardDeferred must return empty body without running handler body, got: {}",
+            String::from_utf8_lossy(&bytes)
+        );
+    }
+    assert_eq!(
+        before,
+        snapshot(&env.store),
+        "C8a: GuardDeferred direct check must leave the database untouched"
+    );
 }
