@@ -24,12 +24,38 @@ pub trait Client: Send + Sync {
     async fn download(&self, url: &str) -> Result<Vec<u8>, Failure>;
     async fn lookup(&self, id: &str, ip: &str, key: &str) -> Result<Value, Failure>;
 }
-/// Embedded Mozilla root store used by the network-table downloader so it works
-/// inside minimal container images that do not ship system CA certificates.
+/// Embedded Mozilla root store plus `SSL_CERT_FILE` / system CA bundle,
+/// matching `crates/collectors-live/src/transport.rs`.
 pub fn download_roots() -> rustls::RootCertStore {
-    rustls::RootCertStore {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let mut roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let mut candidates = Vec::new();
+    if let Ok(file) = std::env::var("SSL_CERT_FILE")
+        && !file.trim().is_empty()
+    {
+        candidates.push(file);
     }
+    for path in [
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+        "/etc/ssl/ca-bundle.pem",
+    ] {
+        candidates.push(path.to_owned());
+    }
+    for path in candidates {
+        if std::path::Path::new(&path).is_file()
+            && let Ok(certs) = CertificateDer::pem_file_iter(&path)
+        {
+            for cert in certs.flatten() {
+                let _ = roots.add(cert);
+            }
+            break;
+        }
+    }
+    roots
 }
 
 /// Build the production `reqwest` downloader with an explicit `ring` rustls
