@@ -2544,16 +2544,12 @@ mod tests {
         w.execute_batch(
             "PRAGMA journal_mode=DELETE; PRAGMA cache_size=1; PRAGMA cache_spill=1;
              CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);
-             INSERT INTO credentials VALUES ('svc', 'k', 'old');",
-        )
-        .unwrap();
-        w.execute_batch(
-            "BEGIN;
-             UPDATE credentials SET value = 'new';
              WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
-             INSERT INTO credentials SELECT 'svc', i, hex(zeroblob(400)) FROM n;",
+             INSERT INTO credentials SELECT 'old', i, hex(zeroblob(400)) FROM n;",
         )
         .unwrap();
+        w.execute_batch("BEGIN; UPDATE credentials SET slug = 'new';")
+            .unwrap();
         let data = dir.join("data");
         fs::create_dir_all(&data).unwrap();
         let live = data.join(DATABASE_NAME);
@@ -2574,16 +2570,23 @@ mod tests {
         assert!(is_hot_journal(&journal).unwrap(), "no hot journal was made");
         let before = (fs::read(&live).unwrap(), fs::read(&journal).unwrap());
 
+        let changed = |conn: &Connection| -> i64 {
+            conn.query_row(
+                "SELECT count(*) FROM credentials WHERE slug <> 'old'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let bare = tmp.path().join("bare.db");
+        fs::copy(&live, &bare).unwrap();
+        assert!(
+            changed(&Connection::open(&bare).unwrap()) > 0,
+            "the write never reached the database file"
+        );
         let guard = open_db_readonly_without_sidecars(&live).unwrap();
-        let rows: Vec<String> = guard
-            .connection()
-            .prepare("SELECT value FROM credentials")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert_eq!(rows, ["old"]);
+        assert_eq!(staged_count(&guard), 400);
+        assert_eq!(changed(guard.connection()), 0);
         assert_eq!(
             (fs::read(&live).unwrap(), fs::read(&journal).unwrap()),
             before,
