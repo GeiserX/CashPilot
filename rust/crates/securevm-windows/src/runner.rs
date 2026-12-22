@@ -127,8 +127,13 @@ fn run_with(
     let result = r.steps(ctx, net, own, steps);
     let bg = ctx.without_cancel();
     let restore = r.restore().and_then(|_| r.closed(&bg).map(|_| ()));
+    // A fence that may still have a hole keeps no VM on the network.
+    let off = match &restore {
+        Ok(()) => Ok(()),
+        Err(_) => h.disconnect(&bg, &r.p.vm_id, &r.p.owner, &r.p.adapter_id),
+    };
     let unlock = remove_journaled(dir, LOCK_FILE);
-    let errors: Vec<_> = [result, restore, unlock]
+    let errors: Vec<_> = [result, restore, off, unlock]
         .into_iter()
         .filter_map(Result::err)
         .collect();
@@ -766,6 +771,8 @@ pub(crate) mod tests {
         /// This script's first call fails after it took effect. The role is then
         /// interrupted, so that no later step hides what the failure left.
         fail: Option<(&'static str, Ctx)>,
+        /// The firewall rule can no longer be turned on again.
+        stuck_open: bool,
         /// Someone swaps the capture folder just after pktmon stopped.
         swap_folder: bool,
     }
@@ -793,6 +800,7 @@ pub(crate) mod tests {
             "Inventory",
             "DropCounters",
             "Connect",
+            "Disconnect",
             "Start",
             "AddPortACLs",
             "RemovePortACLs",
@@ -920,6 +928,8 @@ pub(crate) mod tests {
                     self.acls.retain(|a| !gone.contains(a));
                     Ok(json!({"ok": true}))
                 }
+                "SetL3" if self.stuck_open && arg["on"] == true => Err("SetL3 is stuck".into()),
+                "Disconnect" => Ok(json!({"connected": 0})),
                 "SetL3" => {
                     self.l3 = arg["on"] == true;
                     Ok(json!({"ok": true}))
@@ -1225,6 +1235,15 @@ pub(crate) mod tests {
             assert!(!verdict(&r.steps).0, "{name}");
             r.assert_clean(name);
         }
+    }
+
+    #[test]
+    fn a_hole_that_stays_open_takes_the_vm_off_the_network() {
+        let mut r = Rig::new(|pc, _| pc.stuck_open = true);
+        let err = r.run().unwrap_err();
+        assert!(err.contains("SetL3 is stuck"), "{err}");
+        let pc = r.pc.lock().unwrap();
+        assert!(!pc.l3 && pc.calls.last().unwrap() == "Disconnect");
     }
 
     /// The new trace is ours only after a stop that succeeded.

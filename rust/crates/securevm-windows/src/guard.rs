@@ -374,10 +374,14 @@ impl<H: Guarder> GuardEngine<H> {
             st.reason =
                 "The guard cannot prove which VM belongs to this install. Run Repair or Remove VM."
                     .into();
-            if st.network != NET_ABSENT
-                && m != Mode::Periodic
-                && !(retrying && self.proof_lock(now))
-            {
+            let proving = self.proof_lock(now);
+            let cut = if m == Mode::Periodic {
+                // Nothing shows that the VM is still ours and still fenced.
+                inv_res.is_err() && !proving
+            } else {
+                !(retrying && proving)
+            };
+            if st.network != NET_ABSENT && cut {
                 if let Err(e) = self.hv.disconnect(ctx, &p.vm_id, &p.owner, &p.adapter_id) {
                     self.log(&format!("disconnect failed: {e}"));
                     st.reason.push_str(&format!(

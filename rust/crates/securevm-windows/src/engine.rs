@@ -876,7 +876,7 @@ mod tests {
             at: GoTime(Some(now() + chrono::Duration::minutes(minute))),
             green,
             reason: if green { "" } else { "step green: failed" }.into(),
-            steps: None,
+            steps: green.then(crate::proof::all_mandatory_green_steps),
         };
         std::fs::write(dir.join(PROOF_FILE), serde_json::to_vec(&doc).unwrap()).unwrap();
     }
@@ -1047,6 +1047,27 @@ mod tests {
             l.install().unwrap_err();
         }
         assert!(!none.status().last_error.is_empty());
+    }
+
+    #[test]
+    fn a_proof_of_another_version_or_without_its_steps_is_not_green() {
+        for (key, value) in [
+            ("version", serde_json::json!(2)),
+            ("steps", serde_json::json!(null)),
+        ] {
+            let l = lab(|_| Ok(()));
+            l.built();
+            assert_eq!(l.status().fence, FENCE_HELD);
+            let path = l.dir().join(PROOF_FILE);
+            let mut doc: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            doc[key] = value;
+            std::fs::write(&path, doc.to_string()).unwrap();
+            let st = l.status();
+            assert_ne!(st.fence, FENCE_HELD, "{key}");
+            assert!(!st.proof.is_some_and(|p| p.green), "{key}");
+            assert!(!st.needs_media, "{key}: the VM reads as not installed");
+        }
     }
 
     #[test]

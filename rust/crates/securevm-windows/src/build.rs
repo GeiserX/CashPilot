@@ -9,7 +9,7 @@ use crate::guard::GuardEngine;
 use crate::host::{Builder, KnownIds, adopt, block_firewall_id, matches_recorded_nat, owned_by};
 use crate::host::{GuestScript, dash};
 use crate::names::{Names, product_names};
-use crate::proof::{StepResult, mark_proven, write_proof};
+use crate::proof::{PROOF_FILE, StepResult, mark_proven, write_proof};
 use crate::types::{
     Dynamic, GIB, HostNet, LabOverrides, LiveNat, MAX_PLAN_BYTES, PLAN_FILE, PREFS_FILE, Plan,
     PlanOptions, Prefix, Prefs, Status, WIN_PATH_RE, decode_strict_json, egress_samples,
@@ -36,6 +36,8 @@ pub const MIN_HOST_RAM: u64 = 12 * GIB;
 
 /// build.go:243 `ErrProofFailed`.
 pub const ERR_PROOF_FAILED: &str = "the fence proof did not pass";
+/// The reason in `proof.json` from the start of a Repair until its own proof.
+pub const REPAIR_NOT_FINISHED: &str = "Repair has not finished";
 /// build.go:215 `ErrNotOwned`.
 pub const ERR_NOT_OWNED: &str = "CashPilotClub could not verify ownership of a host object";
 
@@ -518,6 +520,17 @@ pub fn build_vm_for<H: Builder>(
         if let Some(ref gcs) = inv.gcs {
             plan.set_gcs_baseline(gcs);
         }
+        // An earlier proof says nothing about the fence this run changes. The
+        // file stays, because the app reads from it that a VM is installed.
+        if d.dir
+            .join(PROOF_FILE)
+            .try_exists()
+            .map_err(|e| BuildError::Failed(format!("proof.json: {e}")))?
+        {
+            let now = GoTime::at(d.clock.now());
+            write_proof(&d.dir, now, &[], Some(REPAIR_NOT_FINISHED))
+                .map_err(|e| BuildError::Failed(format!("proof.json: {e}")))?;
+        }
         save_plan_file(&d.dir, &plan).map_err(|e| BuildError::Failed(format!("journal: {e}")))?;
 
         // Switch
@@ -758,8 +771,15 @@ pub fn build_vm_for<H: Builder>(
                 .and_then(|_| save_plan_file(&d.dir, &plan).map_err(BuildError::Failed)),
         };
         let reason = proof.as_ref().err().map(ToString::to_string);
+        // Setup cannot end well without its proof on disk. `restart` still holds
+        // the plan here, so the guard routine runs on this way out too.
         if let Err(e) = write_proof(&d.dir, now, &steps, reason.as_deref()) {
-            d.log(&format!("could not write proof.json: {e}"))
+            let e = format!("could not write proof.json: {e}");
+            return Err(match proof {
+                Ok(()) => BuildError::Failed(e),
+                Err(BuildError::Failed(p)) => BuildError::Failed(format!("{p}\n{e}")),
+                Err(BuildError::ProofFailed(p)) => BuildError::ProofFailed(format!("{p}\n{e}")),
+            });
         }
         restart = None;
         let status = boot(ctx, d, &plan, reason.as_deref())?;

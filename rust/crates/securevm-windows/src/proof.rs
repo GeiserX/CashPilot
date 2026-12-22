@@ -176,6 +176,7 @@ pub fn write_proof(
 }
 
 /// Read `proof.json` in Go's `proofDoc` format (also tolerates legacy UI `why`).
+/// It is green only when its own steps pass the verdict.
 pub fn read_proof_doc(path: &Path) -> Result<ProofDoc, String> {
     let raw = read_capped(path, 512 << 10).map_err(|e| e.to_string())?;
     let mut doc: ProofDoc = serde_json::from_slice(&raw).map_err(|e| format!("proof: {e}"))?;
@@ -184,6 +185,18 @@ pub fn read_proof_doc(path: &Path) -> Result<ProofDoc, String> {
         && let Some(why) = v.get("why").and_then(|x| x.as_str())
     {
         doc.reason = why.to_owned();
+    }
+    if doc.version != PROOF_DOC_VERSION {
+        return Err(format!(
+            "proof version {}, this code reads {PROOF_DOC_VERSION}",
+            doc.version
+        ));
+    }
+    if doc.green
+        && let (false, why) = verdict(doc.steps.as_deref().unwrap_or_default())
+    {
+        doc.green = false;
+        doc.reason = why;
     }
     Ok(doc)
 }

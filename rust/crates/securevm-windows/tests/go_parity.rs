@@ -193,6 +193,9 @@ struct FakeHvState {
     proof_steps: Vec<StepResult>,
     events: Vec<&'static str>,
     runner_error: bool,
+    /// What the proof finds at this path, before it takes the path over.
+    proof_file: Option<std::path::PathBuf>,
+    proof_before: Vec<u8>,
     capture: bool,
     disk_left: Vec<String>,
     removed_rows: Vec<PortAcl>,
@@ -285,6 +288,8 @@ impl FakeHv {
             proof_steps: all_mandatory_green_steps(),
             events: vec![],
             runner_error: false,
+            proof_file: None,
+            proof_before: vec![],
             capture: false,
             disk_left: vec![],
             removed_rows: vec![],
@@ -607,6 +612,11 @@ impl Builder for FakeHv {
         let mut s = self.0.lock().unwrap();
         s.events.push("proof");
         steps.extend(s.proof_steps.clone());
+        if let Some(path) = s.proof_file.take() {
+            s.proof_before = std::fs::read(&path).unwrap_or_default();
+            let _ = std::fs::remove_file(&path);
+            std::fs::create_dir(&path).unwrap();
+        }
         if s.runner_error {
             ctx.cancel();
             return Err("proof interrupted".into());
@@ -1068,6 +1078,75 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
             .ends_with(&["proof", "disconnect", "task"])
     );
     assert!(!read_proof_doc(&dir3.path().join(PROOF_FILE)).unwrap().green);
+}
+
+#[test]
+fn a_repair_turns_the_old_proof_red_and_needs_the_new_one_on_disk() {
+    let sp = SetupParams {
+        version: SETUP_PARAMS_VERSION,
+        admin_password: synthetic_pw("admin"),
+        earner_password: synthetic_pw("earner"),
+        user_sid: TEST_USER_SID.into(),
+        ..SetupParams::default()
+    };
+    let p = sample_plan();
+    for green in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(PROOF_FILE);
+        save_plan_file(dir.path(), &p).unwrap();
+        let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+        let deps = BuildDeps::new(&hv, dir.path(), product_names().guard_exe());
+        // A first run writes the proof that the second one finds.
+        build_vm(&Ctx::background(), &deps, &sp).unwrap();
+        assert!(read_proof_doc(&file).unwrap().green);
+        {
+            let mut s = hv.0.lock().unwrap();
+            s.proof_file = Some(file.clone());
+            s.events.clear();
+            if !green {
+                s.proof_steps.clear();
+            }
+        }
+        let err = build_vm(&Ctx::background(), &deps, &sp).unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("could not write proof.json"), "{text}");
+        assert_eq!(
+            matches!(
+                err,
+                cashpilot_securevm_windows::build::BuildError::ProofFailed(_)
+            ),
+            !green,
+            "{text}"
+        );
+        let s = hv.0.lock().unwrap();
+        let before: serde_json::Value = serde_json::from_slice(&s.proof_before).unwrap();
+        assert_eq!(before["green"], false);
+        assert_eq!(before["reason"], "Repair has not finished");
+        // The guard routine still ran, and its task started.
+        let after = s.events.iter().rposition(|e| *e == "proof").unwrap();
+        assert!(s.events[after..].contains(&"disconnect"));
+        assert!(s.events[after..].contains(&"task"));
+    }
+}
+
+#[test]
+fn a_periodic_pass_that_cannot_list_the_vms_takes_ours_off_the_network() {
+    let ctx = Ctx::background();
+    let now = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    for proving in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let p = sample_plan();
+        save_plan_file(dir.path(), &p).unwrap();
+        if proving {
+            write_proof_lock(dir.path(), now).unwrap();
+        }
+        let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+        hv.0.lock().unwrap().inventory = Err("the service does not answer".into());
+        let mut guard = GuardEngine::new(&hv, dir.path());
+        guard.clock = Box::new(FakeClock::at(now.fixed_offset()));
+        guard.pass_status(&ctx);
+        assert_eq!(hv.0.lock().unwrap().disconnects, usize::from(!proving));
+    }
 }
 
 #[test]
