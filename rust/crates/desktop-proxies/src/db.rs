@@ -168,20 +168,30 @@ impl Db<'_> {
             })?
             .collect::<rusqlite::Result<_>>()?)
     }
+    /// Record a copy before it exists, and say whether it was recorded already. A record
+    /// that is there stays as it is until `deployed`: the deploy can still fail.
     pub fn reserve(&self, h: &HeldSlug, id: i64, needs: &[String]) -> Result<bool> {
         h.verify(h.slug()).map_err(err)?;
         let had = self.records(id)?.iter().any(|c| c.slug == h.slug());
-        let changed = self.conn.execute(
+        let added = self.conn.execute(
             "INSERT INTO proxied_copies(proxy_id,slug,created_at,acknowledged) \
              SELECT ?1,?2,datetime('now'),?3 WHERE EXISTS (SELECT 1 FROM proxies WHERE id=?1) \
-             ON CONFLICT(proxy_id,slug) DO UPDATE SET stopped_by_cap=0,stopped_by_owner=0, \
-             tripped=0,acknowledged=excluded.acknowledged",
+             ON CONFLICT(proxy_id,slug) DO NOTHING",
             params![id, h.slug(), needs.join(",")],
         )?;
-        if changed == 0 {
+        if added == 0 && !had {
             return Err(err(MISSING));
         }
         Ok(had)
+    }
+    /// The new copy runs: what stopped the one before it no longer holds.
+    pub fn deployed(&self, h: &HeldSlug, id: i64, needs: &[String]) -> Result<()> {
+        self.mark(h, id, Mark::Clear)?;
+        self.conn.execute(
+            "UPDATE proxied_copies SET acknowledged=? WHERE proxy_id=? AND slug=?",
+            params![needs.join(","), id, h.slug()],
+        )?;
+        Ok(())
     }
     pub fn mark(&self, h: &HeldSlug, id: i64, change: Mark) -> Result<()> {
         h.verify(h.slug()).map_err(err)?;

@@ -29,6 +29,10 @@ struct Provider {
     fail: AtomicBool,
     /// What a failure says instead of its usual text.
     says: Mutex<String>,
+    /// The engine never answers a deploy.
+    hang: AtomicBool,
+    /// A failed deploy was refused before anything was created.
+    not_created: AtomicBool,
     sweeps: AtomicUsize,
 }
 fn answer<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
@@ -76,7 +80,14 @@ impl ProxyProvider for Provider {
         assert_eq!(req.acknowledged, ["account_risk"]);
         assert_eq!(req.service.docker.image, "example/image:2");
         self.note("deploy");
-        answer(self.exit(req.start.definition))
+        if self.hang.load(SeqCst) {
+            return Box::pin(std::future::pending());
+        }
+        let not_created = self.not_created.load(SeqCst);
+        answer(self.exit(req.start.definition).map_err(|e| match e {
+            ProxyError::Failed(e) if not_created => ProxyError::NotCreated(e),
+            e => e,
+        }))
     }
     fn sweep_tests<'a>(&'a self, _: &'a mut crate::probe::SeenTests) -> Operation<'a, ()> {
         self.sweeps.fetch_add(1, SeqCst);
@@ -372,6 +383,7 @@ async fn s38_go_refusal_reservation_and_rollback() {
     assert!(h.b.deploy_proxied_copy("sample", 1, &[]).await.is_err());
     assert!(h.p.calls().is_empty());
     h.p.fail.store(true, SeqCst);
+    h.p.not_created.store(true, SeqCst);
     let ack = ["account_risk".into()];
     assert_eq!(
         h.b.deploy_proxied_copy("sample", 1, &ack)
@@ -558,6 +570,86 @@ async fn s43_go_busy_stop_retries_and_trip_blocks_automatic_start() {
     assert!(rows[0].tripped && !rows[0].capped);
     h.b.tick_once().await;
     assert_eq!(h.p.calls().iter().filter(|s| *s == "auto").count(), 1);
+}
+
+/// Docker can still finish a deploy that failed or ran out of time, so its pair keeps a
+/// record: it is shown, and its proxy cannot be deleted under it.
+#[tokio::test(start_paused = true)]
+async fn s38_a_deploy_with_an_unclear_end_keeps_its_record() {
+    let ack = ["account_risk".into()];
+    for hang in [true, false] {
+        let h = fixture();
+        h.b.save_proxy(0, &values()).await.unwrap();
+        h.p.hang.store(hang, SeqCst);
+        h.p.fail.store(!hang, SeqCst);
+        h.b.deploy_proxied_copy("sample", 1, &ack)
+            .await
+            .unwrap_err();
+        assert_eq!(h.b.read(|db| db.records(1)).unwrap().len(), 1, "{hang}");
+        assert!(h.b.delete_proxy(1).is_err(), "{hang}");
+        // A later attempt that creates nothing says nothing about the earlier one.
+        h.p.hang.store(false, SeqCst);
+        h.p.fail.store(true, SeqCst);
+        h.p.not_created.store(true, SeqCst);
+        h.b.deploy_proxied_copy("sample", 1, &ack)
+            .await
+            .unwrap_err();
+        assert!(h.b.delete_proxy(1).is_err(), "{hang}");
+        // Removing the copy, which asks Docker, is what clears it.
+        h.p.fail.store(false, SeqCst);
+        h.b.remove_proxied_copy("sample", 1).await.unwrap();
+        h.b.delete_proxy(1).unwrap();
+    }
+}
+
+/// Until the new pair runs, the record says what is true of the old one: who stopped it
+/// and what its owner agreed to. So nothing starts a pair its owner stopped.
+#[tokio::test(start_paused = true)]
+async fn s38_a_redeploy_that_does_not_finish_leaves_the_record_as_it_was() {
+    let ack = ["account_risk".to_owned()];
+    let row = |h: &Harness| {
+        let r = h.b.read(|db| db.records(1)).unwrap().remove(0);
+        (r.owner, r.tripped, r.capped, r.acknowledged)
+    };
+    // The app ends in the middle, the deadline passes, the engine refuses.
+    for end in ["crash", "deadline", "refusal"] {
+        let h = deployed().await;
+        h.b.app
+            .with_store(|s| {
+                s.connection().execute(
+                    "UPDATE proxied_copies SET stopped_by_owner=1,tripped=1,stopped_by_cap=1,acknowledged='net_raw'",
+                    [],
+                )
+            })
+            .unwrap()
+            .unwrap();
+        let before = (true, true, true, vec!["net_raw".to_owned()]);
+        for c in h.p.live.lock().unwrap().iter_mut() {
+            c.status = "exited".into();
+            c.tunnel_status = "exited".into();
+        }
+        h.p.hang.store(end != "refusal", SeqCst);
+        h.p.fail.store(end == "refusal", SeqCst);
+        let deploy = h.b.deploy_proxied_copy("sample", 1, &ack);
+        if end == "crash" {
+            assert!(
+                tokio::time::timeout(Duration::from_secs(1), deploy)
+                    .await
+                    .is_err()
+            );
+        } else {
+            deploy.await.unwrap_err();
+        }
+        assert_eq!(h.p.calls(), ["deploy"], "{end}");
+        assert_eq!(row(&h), before, "{end}");
+        h.p.fail.store(false, SeqCst);
+        h.b.tick_once().await;
+        assert!(!h.p.calls().contains(&"auto".to_owned()), "{end}");
+
+        h.p.hang.store(false, SeqCst);
+        h.b.deploy_proxied_copy("sample", 1, &ack).await.unwrap();
+        assert_eq!(row(&h), (false, false, false, ack.to_vec()), "{end}");
+    }
 }
 
 /// Whatever form a provider's error gives the login, and wherever the length limit falls,

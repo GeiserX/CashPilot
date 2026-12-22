@@ -70,6 +70,10 @@ pub struct LiveCopy {
 pub enum ProxyError {
     Tripped(String),
     Missing(String),
+    /// Refused before the engine was asked to create anything of the copy, so nothing of
+    /// this attempt exists or can still appear. Only a deploy answers it.
+    NotCreated(String),
+    /// Anything else. The copy may exist.
     Failed(String),
 }
 impl std::fmt::Debug for ProxyError {
@@ -77,6 +81,7 @@ impl std::fmt::Debug for ProxyError {
         f.write_str(match self {
             Self::Tripped(_) => "Tripped(..)",
             Self::Missing(_) => "Missing(..)",
+            Self::NotCreated(_) => "NotCreated(..)",
             Self::Failed(_) => "Failed(..)",
         })
     }
@@ -84,7 +89,7 @@ impl std::fmt::Debug for ProxyError {
 impl ProxyError {
     pub(crate) fn message(&self) -> &str {
         match self {
-            Self::Tripped(x) | Self::Missing(x) | Self::Failed(x) => x,
+            Self::Tripped(x) | Self::Missing(x) | Self::NotCreated(x) | Self::Failed(x) => x,
         }
     }
 }
@@ -507,13 +512,18 @@ impl ProxyBindings {
             Err(e) => {
                 let msg = scrub(&d, e.message());
                 record_runtime_event(&self.app, slug, "proxied_deploy_error", &msg);
-                if !had {
+                // Any other end, the deadline too, can leave a copy that runs: its record
+                // stays, so it is shown and its proxy cannot be deleted under it.
+                if !had && matches!(e, ProxyError::NotCreated(_)) {
                     let _ = self.mark(&h, id, Mark::Remove);
                 }
                 return Err(msg);
             }
             Ok(exit) => exit,
         };
+        if let Err(e) = self.write(|db| db.deployed(&h, id, &ticks)) {
+            record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
+        }
         self.event(&h, id, "proxied_deployed");
         let _ = self.write(|db| db.clear_removed(slug));
         let exit_ip = public_ip(&exit.exit_ip);
