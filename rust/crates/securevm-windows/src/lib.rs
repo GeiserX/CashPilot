@@ -14,6 +14,7 @@ pub mod build;
 mod capture;
 pub mod cli;
 pub mod diff;
+pub mod elevate;
 pub mod engine;
 pub mod guard;
 pub mod host;
