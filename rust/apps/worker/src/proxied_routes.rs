@@ -32,15 +32,6 @@ use crate::{
     step_up,
 };
 
-const PROXY_KINDS: &[&str] = &[
-    "http",
-    "https",
-    "socks5",
-    "wireguard",
-    "openvpn",
-    "tailscale",
-];
-
 pub fn routes() -> Router<Arc<WorkerState>> {
     Router::new()
         .route(
@@ -68,30 +59,7 @@ pub fn routes() -> Router<Arc<WorkerState>> {
 }
 
 fn validate_proxy_object(proxy: &Map<String, Value>) -> Result<(), Response> {
-    let kind = proxy.get("kind").and_then(Value::as_str).unwrap_or("");
-    if !PROXY_KINDS.contains(&kind) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!({"detail": format!("Unknown proxy type '{kind}'")})),
-        )
-            .into_response());
-    }
-    if matches!(kind, "http" | "https" | "socks5") {
-        let host = proxy
-            .get("host")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
-        let port = proxy.get("port").and_then(Value::as_i64).unwrap_or(0);
-        if host.is_empty() || !(1..=65535).contains(&port) {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(json!({"detail": "A proxy needs a host name or IPv4 address and a port"})),
-            )
-                .into_response());
-        }
-    }
-    Ok(())
+    proxy_test::validate(proxy).map_err(|message| detail(StatusCode::BAD_REQUEST, message))
 }
 
 /// The proxied copy paths need `app/proxy_tunnel.py` (the tunnel sidecar, its shared

@@ -3179,3 +3179,88 @@ async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_bo
         "{body}"
     );
 }
+
+
+#[tokio::test]
+async fn worker_proxy_types_refuse_https_and_openvpn_with_3x_validation_order() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Refuse https and openvpn on deploy, start, and start-checked with 3.x message.
+    for kind in ["https", "openvpn"] {
+        let deploy_body = json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": kind, "host": "1.2.3.4", "port": 8080},
+        })
+        .to_string();
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/proxied/honeygain/1/deploy",
+            TOK,
+            Some(&deploy_body),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "deploy {kind}: {body}");
+        assert_eq!(body["detail"], format!("Unknown proxy type \x27{kind}\x27"));
+
+        let start_body = json!({
+            "proxy": {"kind": kind, "host": "1.2.3.4", "port": 8080},
+        })
+        .to_string();
+        for path in [
+            "/api/proxied/honeygain/1/start",
+            "/api/proxied/honeygain/1/start-checked",
+        ] {
+            let (st, body) = send(&h.app, Method::POST, path, TOK, Some(&start_body)).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{path} {kind}: {body}");
+            assert_eq!(body["detail"], format!("Unknown proxy type \x27{kind}\x27"));
+        }
+    }
+
+    // 2. Validation order on deploy: runtime_choice is refused before proxy validation.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","runtime_choice":"gvisor"},"proxy":{"kind":"https","host":"1.2.3.4","port":8080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_ne!(body["detail"], "Unknown proxy type \x27https\x27", "{body}");
+
+    // 3. Validation order on start and start-checked: invalid group_approval (409) precedes
+    //    proxy type validation (400).
+    for path in [
+        "/api/proxied/honeygain/1/start",
+        "/api/proxied/honeygain/1/start-checked",
+    ] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            path,
+            TOK,
+            Some(r#"{"expected_containers":{"earner":"cid-1"},"group_approval":"bad","proxy":{"kind":"https","host":"1.2.3.4","port":8080}}"#),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "{path}: {body}");
+        assert_eq!(body["detail"]["error"], "invalid_proxy_start_approval");
+    }
+
+    // 4. Tailscale/WireGuard validation runs via the shared 3.x validator on deploy/start/start-checked.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"tailscale"}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .is_some_and(|s| s.contains("Tailscale")),
+        "{body}"
+    );
+}
