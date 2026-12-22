@@ -144,6 +144,36 @@ New-CanaryRule
 . "$dir/CanaryRule.ps1"
 if ($existing) { throw 'unanswered canary left' }
 . "$dir/CanaryRule.ps1"
+# A search that fails is not a rule that is absent. The old way to ask, which hides
+# the failure, must fail this check.
+$existing = $null
+$fault = $null
+function Get-NetFirewallRule {
+    [CmdletBinding()] param($Name,$Group)
+    if ($script:fault) { Write-Error 'search failed' -Category $script:fault; return }
+    if ($script:existing) { $script:existing }
+}
+function Get-EtwTraceSession { [CmdletBinding()] param($Name) if ($script:fault) { Write-Error 'search failed' -Category $script:fault } }
+function Test-SearchFailure($file) {
+    $text = Get-Content "$dir/$file.ps1" -Raw
+    $hidden = $text.Replace('-ErrorAction Stop','-ErrorAction SilentlyContinue')
+    if ($hidden -ceq $text) { throw "$file does not ask for errors" }
+    $script:fault = 'ConnectionError'
+    Test-Throws "$file hid a failed search" { . ([scriptblock]::Create($text)) }
+    . ([scriptblock]::Create($hidden))
+    $script:fault = 'ObjectNotFound'
+    $script:doc = $null
+    . ([scriptblock]::Create($text))
+    if (!$script:doc) { throw "$file takes an absent rule for an error" }
+    $script:fault = $null
+}
+New-CanaryRule
+Test-SearchFailure 'CanaryRule'
+if (!$existing) { throw 'canary removed without a search' }
+$existing = $null
+function Test-Path { $false }
+Test-SearchFailure 'ClearProof'
+'A failed search is never an absent rule'
 # The undo removes only the key of this run, named or not yet named.
 $undo = [regex]::Match((Get-Content "$dir/Vmbus.ps1" -Raw),'(?s)^.*?\r?\n  exit 0\r?\n}').Value.Replace('exit 0','')
 $in = @{service=[guid]::NewGuid().ToString();element='proof';remove=$true}

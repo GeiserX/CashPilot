@@ -103,6 +103,10 @@ struct Run<'a> {
     undo: Vec<Hole>,
     /// Put back once, though their scripts gave no answer.
     recheck: Vec<Hole>,
+    /// Nobody knows what a change left, so the proof goes no further.
+    unresolved: bool,
+    /// The VM is off the network because of that.
+    off: bool,
 }
 pub fn run(
     h: &WinHost,
@@ -140,19 +144,15 @@ fn run_with(
         idx: 0,
         undo: vec![],
         recheck: vec![],
+        unresolved: false,
+        off: false,
     };
     let result = r.steps(ctx, net, own, steps);
     let bg = ctx.without_cancel();
-    // A fence that may still have a hole keeps no VM on the network, and it does
-    // not wait for the last look to take it off.
     let cut = |p: &Plan| h.disconnect(&bg, &p.vm_id, &p.owner, &p.adapter_id);
     let restore = match r.restore() {
-        Ok(()) if r.recheck.is_empty() => Ok(()),
-        Ok(()) => r.settle(),
-        Err(_) => {
-            let _ = cut(r.p);
-            r.settle()
-        }
+        Ok(()) if !r.unresolved => Ok(()),
+        _ => r.settle(),
     };
     let restore = restore.and_then(|_| r.closed(&bg).map(|_| ()));
     let off = restore.as_ref().map_or_else(|_| cut(r.p), |_| Ok(()));
@@ -412,18 +412,15 @@ impl Run<'_> {
                         let listeners = [self.canary(ctx, addr, port)?];
                         self.observe(ctx, &[(addr, port)], &listeners, false, &mut e)?;
                         let mut second = Evidence::default();
-                        if let Err(err) =
-                            whole(ctx)
-                                .and_then(|c| self.binding(&c, false))
-                                .and_then(|_| {
-                                    self.observe(
-                                        ctx,
-                                        &[(addr, port)],
-                                        &listeners,
-                                        true,
-                                        &mut second,
-                                    )
-                                })
+                        let closed = whole(ctx).and_then(|c| self.binding(&c, false));
+                        if closed.is_err() {
+                            for h in &mut self.undo {
+                                h.answered &= !matches!(h.undo, Undo::Binding);
+                            }
+                        }
+                        let to = [(addr, port)];
+                        if let Err(err) = closed
+                            .and_then(|_| self.observe(ctx, &to, &listeners, true, &mut second))
                         {
                             second.err = err
                         }
@@ -486,6 +483,10 @@ impl Run<'_> {
                 ))
             }
             self.restore()?;
+            if self.unresolved {
+                // The step has failed, and it says why.
+                return ctx.err().map_or(Ok(()), |e| Err(e.to_string()));
+            }
         }
         Ok(())
     }
@@ -637,8 +638,22 @@ impl Run<'_> {
         l.set_nonblocking(true).map_err(|e| e.to_string())?;
         Ok(l)
     }
+    /// A fence that may have a hole keeps no VM on the network, not even while
+    /// the proof waits or tries again to close it.
+    fn take_off(&mut self) {
+        self.unresolved = true;
+        if !self.off {
+            let p = &self.p;
+            let ctx = Ctx::background();
+            let cut = self.h.disconnect(&ctx, &p.vm_id, &p.owner, &p.adapter_id);
+            self.off = cut.is_ok();
+        }
+    }
     /// Closes every hole still open, whatever happened to the role's context.
     fn restore(&mut self) -> Result<(), String> {
+        if self.undo.iter().any(|h| !h.answered) {
+            self.take_off();
+        }
         let mut errors = Vec::new();
         let mut retry = Vec::new();
         while let Some(mut hole) = self.undo.pop() {
@@ -669,6 +684,7 @@ impl Run<'_> {
                     .ok(ctx, script!("buildPrelude", "Vmbus"), arg.clone()),
             };
             if let Err(e) = result {
+                self.take_off();
                 errors.push(e);
                 hole.answered = false;
                 retry.push(hole)
@@ -921,6 +937,9 @@ pub(crate) mod tests {
         stuck_open: bool,
         /// Someone swaps the capture folder just after pktmon stopped.
         swap_folder: bool,
+        on_network: bool,
+        /// Whether the VM was on the network when a late change took effect.
+        late_reached: Option<bool>,
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -988,6 +1007,7 @@ pub(crate) mod tests {
             Self {
                 acls,
                 l3: true,
+                on_network: true,
                 rules: vec!["an older canary".into()],
                 services: vec!["an older service".into()],
                 ..Default::default()
@@ -1110,7 +1130,10 @@ pub(crate) mod tests {
                     Ok(json!({"ok": true}))
                 }
                 "SetL3" if self.stuck_open && arg["on"] == true => Err("SetL3 is stuck".into()),
-                "Disconnect" => Ok(json!({"connected": 0})),
+                "Disconnect" => {
+                    self.on_network = false;
+                    Ok(json!({"connected": 0}))
+                }
                 "SetL3" => {
                     self.l3 = arg["on"] == true;
                     Ok(json!({"ok": true}))
@@ -1308,6 +1331,7 @@ pub(crate) mod tests {
                     return Err(e.to_string());
                 }
                 if let Some((_, name, arg)) = pc.late.take_if(|l| time.now() >= l.0) {
+                    pc.late_reached = Some(pc.on_network);
                     let _ = pc.answer(name, &arg);
                 }
                 let fault = pc.fail.take_if(|f| {
@@ -1460,6 +1484,58 @@ pub(crate) mod tests {
                 role: ctx.clone(),
             })
         })
+    }
+    /// A change that failed, in a step or while it was put back, takes the VM off
+    /// the network before anything else is tried, also when nobody stops the role.
+    #[test]
+    fn an_unresolved_change_takes_the_vm_off_first() {
+        let scripts = [
+            "AddPortACLs",
+            "RemovePortACLs",
+            "CanaryRule",
+            "SetL3",
+            "SetBinding",
+            "Vmbus",
+        ];
+        std::thread::scope(|s| {
+            for script in scripts {
+                for effect in [Effect::None, Effect::Late] {
+                    s.spawn(move || {
+                        for skip in 0.. {
+                            let mut r = failing(script, skip, effect);
+                            // The role itself goes on.
+                            r.ctx = Ctx::background();
+                            let result = r.run();
+                            let why = format!("{script} {effect:?}, call {skip}");
+                            let pc = r.pc.lock().unwrap();
+                            if pc.fail.is_some() {
+                                assert!(skip > 0 && result.is_ok(), "{why}: {result:?}");
+                                assert!(pc.on_network, "{why}: a good proof cut the VM off");
+                                return;
+                            }
+                            assert!(!verdict(&r.steps).0, "{why}");
+                            let calls = |name: &str| {
+                                let at = pc.calls.iter().enumerate();
+                                at.filter(|c| c.1 == name).map(|c| c.0).collect::<Vec<_>>()
+                            };
+                            let next = calls(script)[skip] + 1;
+                            assert_eq!(pc.calls[next], "Disconnect", "{why}");
+                            assert!(!pc.on_network, "{why}");
+                            assert_ne!(pc.late_reached, Some(true), "{why}");
+                            let more = pc.calls[next..].iter();
+                            assert!(
+                                !more
+                                    .clone()
+                                    .any(|c| c.starts_with("Guest") || c == "PktmonStart"),
+                                "{why}: the proof went on"
+                            );
+                            drop(pc);
+                            r.assert_clean(&why);
+                        }
+                    });
+                }
+            }
+        });
     }
     /// Fails every call of a script in turn, those that put things back included.
     fn fail_each(script: &'static str, effect: Effect) {

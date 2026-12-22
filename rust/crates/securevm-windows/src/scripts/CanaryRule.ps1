@@ -1,5 +1,8 @@
 $name = $in.id
-$matches = @(Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)
+# A search that failed says nothing about the rule. Only a rule that is not there is absent.
+$matches = @()
+try { $matches = @(Get-NetFirewallRule -Name $name -ErrorAction Stop) }
+catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } }
 $identity = ''
 if ($in.add) {
   if ($matches.Count -ne 0) { throw 'A canary rule with this name already exists.' }
