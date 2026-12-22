@@ -3807,71 +3807,118 @@ async fn d3_n4_correct_password_resets_step_up_lockout_count() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn d3_n5_import_apply_disconnect_while_waiting_on_lock_still_saves() {
     tokio::time::timeout(std::time::Duration::from_secs(60), async {
-    let env = setup();
-    let addr = serve_ephemeral(env.app.clone()).await;
-    let body = json!({
-        "source": "money4band",
-        "slugs": ["honeygain"],
-        "files": [{"name": ".env", "content": "HONEYGAIN_EMAIL=a@b.invalid\nHONEYGAIN_PASSWD=sample"}]
-    })
-    .to_string();
+        let env = setup();
+        env.store
+            .with_connection(|db| db.execute("DELETE FROM import_drafts WHERE slug='earnapp'", []))
+            .unwrap();
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM import_drafts WHERE slug='earnapp'",
+            ),
+            0,
+            "earnapp draft must be absent before test starts"
+        );
+        let body1 = json!({
+            "source": "money4band",
+            "slugs": ["honeygain"],
+            "files": [{"name": ".env", "content": "HONEYGAIN_EMAIL=a@b.invalid\nHONEYGAIN_PASSWD=sample"}]
+        });
+        let body2 = json!({
+            "source": "money4band",
+            "slugs": ["earnapp"],
+            "files": [{"name": ".env", "content": "EARNAPP_UUID=sdk-node-0123456789abcdef0123456789abcdef"}]
+        });
 
-    let mut blocker = rusqlite::Connection::open(env.store.db_path().unwrap()).unwrap();
-    blocker
-        .busy_timeout(std::time::Duration::from_secs(5))
-        .unwrap();
-    let tx = blocker
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .unwrap();
-
-    let body1 = body.clone();
-    let (app1, cookie1) = (env.app.clone(), env.owner_cookie.clone());
-    let first = tokio::spawn(async move {
-        send_json(
-            &app1,
+        // Warm up import parser/catalog OnceLocks so both requests reach state.lock immediately.
+        let (warm_st, _) = send_json(
+            &env.app,
             Method::POST,
-            "/api/import/apply",
-            Some(&cookie1),
+            "/api/import/preview",
             None,
-            Some(serde_json::from_str(&body1).unwrap()),
+            Some(&env.admin_bearer),
+            Some(body1.clone()),
         )
-        .await
-    });
-    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        .await;
+        assert_eq!(warm_st, StatusCode::OK);
 
-    let body2 = json!({
-        "source": "money4band",
-        "slugs": ["earnapp"],
-        "files": [{"name": ".env", "content": "EARNAPP_UUID=sdk-node-0123456789abcdef0123456789abcdef"}]
-    })
-    .to_string();
-    let stream2 = send_raw_http(addr, "POST", "/api/import/apply", &env.owner_cookie, &body2).await;
-    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-    drop(stream2);
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let mut blocker = rusqlite::Connection::open(env.store.db_path().unwrap()).unwrap();
+        blocker
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let tx = blocker
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
 
-    tx.commit().unwrap();
-    let (st1, _) = first.await.unwrap();
-    assert_eq!(st1, StatusCode::OK);
+        let (app1, key1) = (env.app.clone(), env.admin_bearer.clone());
+        let first = tokio::spawn(async move {
+            send_json(
+                &app1,
+                Method::POST,
+                "/api/import/apply",
+                None,
+                Some(&key1),
+                Some(body1),
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(
+            !first.is_finished(),
+            "first import apply must be blocked on SQLite holding state.lock"
+        );
 
-    for _ in 0..80 {
-        if query_i64(
-            &env.store,
-            "SELECT COUNT(*) FROM import_drafts WHERE slug='earnapp'",
-        ) == 1
-        {
-            break;
+        // Request 2 authenticates via in-memory admin bearer key (does not block on SQLite),
+        // parses body2, and parks on state.lock.lock().await.
+        let (app2, key2) = (env.app.clone(), env.admin_bearer.clone());
+        let second = tokio::spawn(async move {
+            send_json(
+                &app2,
+                Method::POST,
+                "/api/import/apply",
+                None,
+                Some(&key2),
+                Some(body2),
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(
+            !second.is_finished(),
+            "second import apply must be waiting on state.lock"
+        );
+
+        // Cancel request 2's handler future while it is parked awaiting state.lock.
+        second.abort();
+        let cancelled = second.await.unwrap_err();
+        assert!(cancelled.is_cancelled());
+        assert!(
+            !first.is_finished(),
+            "first import apply must still be holding state.lock when client 2 disconnects"
+        );
+
+        tx.commit().unwrap();
+        let (st1, _) = first.await.unwrap();
+        assert_eq!(st1, StatusCode::OK);
+
+        for _ in 0..80 {
+            if query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM import_drafts WHERE slug='earnapp'",
+            ) == 1
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    assert_eq!(
-        query_i64(
-            &env.store,
-            "SELECT COUNT(*) FROM import_drafts WHERE slug='earnapp'",
-        ),
-        1,
-        "D3 NIT 5: import apply must still save after browser disconnects while waiting on import lock"
-    );
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM import_drafts WHERE slug='earnapp'",
+            ),
+            1,
+            "D3 NIT 5: import apply must still save after browser disconnects while waiting on import lock"
+        );
     })
     .await
     .expect("d3_n5_import_apply_disconnect_while_waiting_on_lock_still_saves timed out");
