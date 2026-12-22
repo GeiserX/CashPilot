@@ -150,25 +150,28 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
         }
     }
     let mut response = next.run(request).await;
-    if let Some(prefix) = prefix {
+    let (frame, ancestors) = if let Some(prefix) = prefix {
         prefix_location(&mut response, &prefix);
-        let headers = response.headers_mut();
-        headers.insert(
-            header::X_FRAME_OPTIONS,
-            HeaderValue::from_static("SAMEORIGIN"),
-        );
-        headers.insert(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("frame-ancestors 'self'; base-uri 'none'"),
-        );
+        ("SAMEORIGIN", "'self'")
     } else {
-        let headers = response.headers_mut();
-        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-        headers.insert(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("frame-ancestors 'none'; base-uri 'none'"),
-        );
-    }
+        ("DENY", "'none'")
+    };
+    let frame_policy = format!("frame-ancestors {ancestors}; base-uri 'none'");
+    let policy = if let Some(cashpilot_pages_api::layout::ScriptNonce(nonce)) =
+        response.extensions_mut().remove()
+    {
+        format!(
+            "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; {frame_policy}; object-src 'none'; form-action 'self'"
+        )
+    } else {
+        frame_policy
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static(frame));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        policy.parse().expect("static policy and base64 nonce"),
+    );
     response
 }
 

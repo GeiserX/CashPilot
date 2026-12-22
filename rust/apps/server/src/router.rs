@@ -22,7 +22,10 @@ use ipnet::IpNet;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::{auth_routes, base_path, fleet_bridge, live_routes, store_bridge};
+use crate::{
+    auth_routes, base_path, fleet_admin_routes, fleet_bridge, live_routes, metadata_routes,
+    net_earnings_routes, store_bridge, ui_routes, users_routes,
+};
 
 /// Configuration for building the authenticated production server routers.
 pub struct ServerRouterConfig {
@@ -37,8 +40,10 @@ pub struct ServerRouterConfig {
     pub collect_interval_minutes: u32,
     pub trusted_proxy: bool,
     pub scheduler: Option<cashpilot_scheduler_runtime::Handle>,
-    /// Shared live exchange rates refreshed by `Job::ExchangeRates` for `/metrics`.
-    /// `None` starts with an empty quote cache (USD-only; non-USD falls back to stored `priced_usd`).
+    /// Shared live exchange rates refreshed by `Job::ExchangeRates` for `/metrics`,
+    /// Dashboard (`/api/earnings/*`), Payouts (`/api/earnings/payouts`,
+    /// `/api/services/{slug}/payout-progress`) and `/api/exchange-rates`.
+    /// `None` starts with an empty quote cache (USD-only; non-USD falls back as in 3.x).
     pub rates: Option<LiveRates>,
     /// Optional frozen UTC clock for deterministic tests and parity gates.
     /// `None` uses the real system clock (`Utc::now()`).
@@ -68,6 +73,44 @@ fn open_db_connection(store: &ServerStore) -> Result<Connection, String> {
 
 fn utc_now() -> DateTime<Utc> {
     Utc::now()
+}
+
+/// Port of 3.x `GET /api/exchange-rates` (`app/main.py:14476-14480`, `app/exchange_rates.py:333-342`).
+async fn api_exchange_rates(rates: LiveRates, fixed_now: Option<DateTime<Utc>>) -> Json<Value> {
+    let cache = rates.cache_snapshot();
+    let now = fixed_now.map_or_else(
+        || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0.0, |d| d.as_secs_f64())
+        },
+        |t| t.timestamp() as f64 + f64::from(t.timestamp_subsec_nanos()) * 1e-9,
+    );
+    let fiat: BTreeMap<&str, f64> = cache
+        .fiat
+        .iter()
+        .filter(|(_, q)| q.is_finite())
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    let crypto_usd: BTreeMap<&str, f64> = cache
+        .crypto_usd
+        .iter()
+        .filter(|(_, q)| q.is_finite())
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    let last_updated = if cache.last_fetch == 0.0 {
+        json!(0)
+    } else {
+        json!(cache.last_fetch)
+    };
+    Json(json!({
+        "fiat": fiat,
+        "crypto_usd": crypto_usd,
+        "last_updated": last_updated,
+        "stale": cache.rates_stale(now),
+        "crypto_stale": cache.crypto_rates_stale(now),
+        "fiat_stale": cache.fiat_rates_stale(now),
+    }))
 }
 
 async fn not_implemented() -> impl IntoResponse {
@@ -192,13 +235,16 @@ pub fn build_routers_with_setup_token(
 
     let interval = cfg.collect_interval_minutes.max(1);
     let fixed_now = cfg.fixed_now;
+    let shared_rates = cfg.rates.unwrap_or_default();
 
     // Live ServerStore-backed earnings views (summary, breakdown, daily, history).
     let earnings_store = cfg.store.clone();
+    let earnings_rates = shared_rates.clone();
     let earnings_router = cashpilot_earnings_api::demo_router(
         move || {
             store_bridge::load_earnings_snapshot_at(
                 &earnings_store,
+                &earnings_rates,
                 fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
             )
         },
@@ -259,13 +305,11 @@ pub fn build_routers_with_setup_token(
     }
     let version = version_routes(VersionInfo::server(env!("CARGO_PKG_VERSION"), features));
 
-    let payout_ctx = cashpilot_payout_api::Context {
-        services: catalog_payout_services(),
-        rates: Default::default(),
-    };
-    let payout_router = cashpilot_payout_api::router_with_connection(
+    let payout_rates = shared_rates.clone();
+    let payout_router = cashpilot_payout_api::router_with_connection_and_rates(
         payout_conn,
-        payout_ctx,
+        catalog_payout_services(),
+        move || payout_rates.snapshot(),
         move || fixed_now.unwrap_or_else(utc_now),
         BTreeMap::new(),
     );
@@ -278,6 +322,7 @@ pub fn build_routers_with_setup_token(
 
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
+        .merge(ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy))
         .merge(fleet_bridge::ui_worker_ingest_routes(auth.clone()))
         .merge(store_bridge::config_routes(cfg.store.clone()))
         .merge(store_bridge::worker_directory_routes(
@@ -290,23 +335,41 @@ pub fn build_routers_with_setup_token(
             &cfg.secret_key,
         ))
         .merge(cashpilot_star_prompt_api::routes(cfg.store.clone()))
+        .merge(net_earnings_routes::routes(
+            cfg.store.clone(),
+            shared_rates.clone(),
+            fixed_now,
+        ))
+        .merge(users_routes::routes(cfg.store.clone(), auth.clone()))
+        .merge(fleet_admin_routes::routes(
+            cfg.store.clone(),
+            auth.clone(),
+            fixed_now,
+        ))
+        .merge(metadata_routes::routes(cfg.store.clone()))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
         .merge(reading_health_router)
         .merge(cashpilot_preferences_api::routes(prefs_conn))
         .merge(health_router.reset_fallback())
         .merge(version)
+        .route(
+            "/api/exchange-rates",
+            axum::routing::get({
+                let fx_rates = shared_rates.clone();
+                move || api_exchange_rates(fx_rates.clone(), fixed_now)
+            }),
+        )
         // Every unimplemented route (including /api/collector-alerts, /api/notifications,
-        // /api/compose, /api/services/deployed, carried mutations, Docker/collector runtime
-        // actions, net earnings, income.csv, and UI pages) returns explicit 501 after
-        // auth/CSRF/role enforcement — never fake success.
+        // /api/compose, /api/services/deployed, carried mutations, and Docker/collector runtime
+        // actions) returns explicit 501 after auth/CSRF/role enforcement — never fake success.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
         // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.
         crate::metrics_bridge::init();
         let metrics_store = cfg.store.clone();
         let cache = crate::metrics_bridge::Cache::default();
-        let metrics_rates = cfg.rates.unwrap_or_default();
+        let metrics_rates = shared_rates;
         primary = primary.route(
             "/metrics",
             axum::routing::get(move || {

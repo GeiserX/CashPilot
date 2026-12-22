@@ -207,19 +207,17 @@ pub(super) async fn show(
     let declared = (!declared.is_empty()).then_some(declared.as_str());
     let ledger = confirmed.iter().map(|r| r.as_payout()).collect::<Vec<_>>();
     let lifetime = lifetime_earned(balance, &unit, policy, &ledger, service.node_lifetime);
-    let quotes =
-        |(code, rate): (&String, &f64)| !is_points(code) && rate.is_finite() && *rate > 0.0;
-    let rates = &app.context.rates;
+    let rates = (app.rates)();
     let fiat = rates
         .fiat
         .iter()
-        .filter(|pair| quotes(*pair))
+        .filter(|(code, rate)| !is_points(code) && rate.is_finite() && **rate > 0.0)
         .map(|(k, v)| (k.as_str(), *v))
         .collect::<Vec<_>>();
     let tokens = rates
         .crypto_usd
         .iter()
-        .filter(|pair| quotes(*pair))
+        .filter(|(code, rate)| !is_points(code) && rate.is_finite())
         .map(|(k, v)| (k.as_str(), *v))
         .collect::<Vec<_>>();
     let rates = Rates {

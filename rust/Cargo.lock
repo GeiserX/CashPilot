@@ -888,7 +888,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
- "html-escape",
+ "cashpilot-pages-api",
  "indexmap 2.14.2",
  "regex",
  "serde",
@@ -976,6 +976,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
 ]
 
@@ -1850,6 +1851,7 @@ name = "cashpilot-pages-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-catalog-ui",
@@ -1859,7 +1861,9 @@ dependencies = [
  "cashpilot-preferences-ui",
  "cashpilot-ui",
  "form_urlencoded",
+ "getrandom 0.3.4",
  "leptos",
+ "minijinja",
  "serde_json",
  "tokio",
  "tower",
@@ -2120,6 +2124,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-account-history",
+ "cashpilot-api-docs-api",
+ "cashpilot-assets-api",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-collectors-live",
@@ -2132,6 +2138,7 @@ dependencies = [
  "cashpilot-earning-accounts-api",
  "cashpilot-earnings",
  "cashpilot-earnings-api",
+ "cashpilot-enrollment-api",
  "cashpilot-fleet",
  "cashpilot-fleet-tls",
  "cashpilot-health",
@@ -2142,6 +2149,7 @@ dependencies = [
  "cashpilot-metrics-api",
  "cashpilot-net-earnings",
  "cashpilot-notification-api",
+ "cashpilot-pages-api",
  "cashpilot-payout-api",
  "cashpilot-payouts",
  "cashpilot-preferences-api",
@@ -2157,10 +2165,12 @@ dependencies = [
  "cashpilot-store-server",
  "cashpilot-web",
  "chrono",
+ "flate2",
  "hex",
  "hyper",
  "hyper-util",
  "ipnet",
+ "jiff 1.1.1",
  "ring",
  "rusqlite",
  "rustls",
@@ -2221,7 +2231,9 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bcrypt",
+ "cashpilot-bundled-assets",
  "cashpilot-config",
+ "cashpilot-i18n",
  "cashpilot-store-server",
  "chrono",
  "cookie",
@@ -4501,6 +4513,7 @@ checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
  "jiff-core 1.1.1",
  "jiff-static 1.1.1",
+ "jiff-tzdb 1.0.0",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
@@ -4992,6 +5005,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "memo-map"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5449c8c750f1a07ea702bbd212bd999fceece9b3d1508b17023b3e174583124b"
+
+[[package]]
 name = "memoffset"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5005,6 +5024,17 @@ name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
+
+[[package]]
+name = "minijinja"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
+dependencies = [
+ "memo-map",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "minimal-lexical"
@@ -6261,7 +6291,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

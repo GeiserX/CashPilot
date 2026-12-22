@@ -415,7 +415,8 @@ pub async fn prepare_with_store(
 
     Ok(PreparedServer {
         tcp,
-        ui: routers.ui,
+        // Publish the actual bind/identity result (including failures) to the Fleet page.
+        ui: routers.ui.layer(axum::Extension(fleet_listener.status())),
         fleet_listener,
         local_addr,
         header_read_timeout: HEADER_READ_TIMEOUT,

@@ -9,6 +9,7 @@ use cashpilot_config::secrets::Secret;
 use cashpilot_server::router::{ServerRouterConfig, build_routers};
 use cashpilot_server_auth::{
     AccessClass, BearerKeys, Role, SecureCookiePolicy, classify_server_route, hash_password,
+    validates_before_guard,
 };
 use cashpilot_store_server::{OpenOptions, ServerStore};
 use serde_json::{Value, json};
@@ -18,6 +19,26 @@ const READONLY_KEY: &str = "ro-matrix-key-111111";
 const ADMIN_KEY: &str = "adm-matrix-key-222222";
 const FLEET_KEY: &str = "flt-matrix-key-333333";
 const METRICS_KEY: &str = "met-matrix-key-444444";
+
+/// S4 routes whose 3.x body model is checked before the role guard.
+const BODY_FIRST_S4: &[(&str, &str)] = &[
+    ("POST", "/api/fleet/enrollment-tokens"),
+    ("PATCH", "/api/users/1"),
+    ("POST", "/api/activity/settings"),
+    ("POST", "/api/activity/delete"),
+];
+
+/// Valid-input routes whose handler performs the GuardDeferred check after
+/// path/query validation. Refused callers must not mutate storage on any of
+/// them, including read-shaped handlers that can still audit or revoke.
+const GUARD_DEFERRED_S4: &[(&str, &str)] = &[
+    ("GET", "/api/fleet/enrollment-tokens/1"),
+    ("DELETE", "/api/fleet/enrollment-tokens/1"),
+    ("GET", "/api/audit"),
+    ("GET", "/api/earnings/net"),
+    ("DELETE", "/api/deployments/honeygain"),
+    ("DELETE", "/api/users/1"),
+];
 
 fn test_strong_pw() -> String {
     format!("{}{}{}", "Strong", "Pass", 123)
@@ -42,6 +63,7 @@ struct TestEnv {
     app: axum::Router,
     owner_cookie: String,
     writer_cookie: String,
+    owner2_cookie: String,
     viewer_cookie: String,
 }
 
@@ -101,6 +123,10 @@ fn setup_server(trusted_proxy: bool, seed_owner: bool) -> TestEnv {
         .auth
         .sessions
         .create_token(3, "viewer", Role::Viewer);
+    let owner2_tok = routers
+        .auth
+        .sessions
+        .create_token(4, "another", Role::Owner);
 
     TestEnv {
         _dir: dir,
@@ -108,6 +134,7 @@ fn setup_server(trusted_proxy: bool, seed_owner: bool) -> TestEnv {
         app: routers.ui,
         owner_cookie: format!("cashpilot_session={owner_tok}"),
         writer_cookie: format!("cashpilot_session={writer_tok}"),
+        owner2_cookie: format!("cashpilot_session={owner2_tok}"),
         viewer_cookie: format!("cashpilot_session={viewer_tok}"),
     }
 }
@@ -126,7 +153,7 @@ fn load_server_routes_from_compat() -> Vec<(Method, String)> {
                 let method = Method::from_bytes(parts.next().unwrap().as_bytes()).unwrap();
                 let tmpl = parts.next().unwrap();
                 let concrete = tmpl
-                    .replace("{path:path}", "app.js")
+                    .replace("{path:path}", "favicon.svg")
                     .replace("{locale}", "en")
                     .replace("{slug}", "honeygain")
                     .replace("{worker_id}", "1")
@@ -183,14 +210,147 @@ fn build_req(
 /// Blocker 14: Role-by-route matrix loaded from `rust/compat/http/routes.jsonl` (not a hand list).
 /// Proves that Reader cannot reach Auth/Writer/Owner/OwnerSession routes, Viewer cannot reach
 /// Writer/Owner/OwnerSession routes, Writer cannot reach Owner/OwnerSession routes,
-/// AdminBearer cannot reach OwnerSession routes, and Fleet key cannot reach UI/API routes.
+/// AdminBearer cannot reach OwnerSession routes, and fleet credentials only reach the general HTML pages among protected UI routes.
 #[tokio::test]
 async fn role_by_route_matrix_from_compat_jsonl() {
     let env = setup_server(false, true);
     let routes = load_server_routes_from_compat();
+    let reference: Value =
+        serde_json::from_str(include_str!("../../../compat/pages-http/s5.json")).unwrap();
 
+    // Use a fresh, complete inventory after the deployment grace period.
+    // The second owner can change or delete user 1 without targeting itself.
+    env.store.with_connection(|conn| {
+        conn.execute_batch(
+            "INSERT INTO workers(name,client_id,url,status,system_info,containers,last_heartbeat)
+             VALUES('B','cid-B','http://localhost','online','{\"docker_available\":true,\"containers_listed\":true,\"proxied\":[],\"proxied_listed\":true,\"routes_read\":true}','[]',datetime('now'));
+             INSERT INTO activity_samples(worker_id,container,window_end,status) VALUES(1,'c',1,'ok');
+             INSERT INTO deployments(slug,container_id,deployed_at,status) VALUES('honeygain','',datetime('now','-1 day'),'running');
+             INSERT INTO enrollment_tokens(token_hash,name,expires_at) VALUES('matrix-token','Matrix token',datetime('now','+1 hour'));
+             INSERT INTO users(username,password,role) SELECT 'another',password,'owner' FROM users WHERE id=1;"
+        ).unwrap();
+    });
+    let stored = || {
+        env.store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT (SELECT count(*) FROM enrollment_tokens), (SELECT count(*) FROM session_revocations),
+                        (SELECT role FROM users WHERE id=1), (SELECT count(*) FROM users), (SELECT count(*) FROM activity_samples),
+                        (SELECT value FROM config WHERE key='worker_cid-B_activity'), (SELECT count(*) FROM audit_events),
+                        (SELECT count(*) FROM deployments), (SELECT revoked_at IS NOT NULL FROM enrollment_tokens WHERE id=1)",
+                [],
+                |r| Ok(json!({
+                    "tokens": r.get::<_,i64>(0)?,
+                    "revocations": r.get::<_,i64>(1)?,
+                    "role": r.get::<_,Option<String>>(2)?,
+                    "users": r.get::<_,i64>(3)?,
+                    "samples": r.get::<_,i64>(4)?,
+                    "enabled": r.get::<_,Option<String>>(5)?,
+                    "audits": r.get::<_,i64>(6)?,
+                    "deployments": r.get::<_,i64>(7)?,
+                    "revoked": r.get::<_,Option<bool>>(8)?,
+                })),
+            ).unwrap()
+        })
+    };
+    let mut controls = Vec::new();
+    let mut tested = 0;
     for (method, path) in routes {
         let class = classify_server_route(&method, &path);
+        let route = (method.as_str(), path.as_str());
+        assert_eq!(
+            validates_before_guard(&method, &path),
+            BODY_FIRST_S4.contains(&route) || GUARD_DEFERRED_S4.contains(&route),
+            "deferred guard coverage for {method} {path}"
+        );
+
+        // 3.x validates these bodies before any guard, the fleet-key refusal
+        // included, so an empty body gets 422 from every caller (S4 review
+        // finding 10).
+        if BODY_FIRST_S4.contains(&route) {
+            tested += 1;
+            let body = match path.as_str() {
+                "/api/fleet/enrollment-tokens" => {
+                    json!({"name":"Review-2","address":"100.80.11.21","ui_url":"https://fleet.example.org","upgrade_mode":"managed"})
+                }
+                "/api/users/1" => json!({"role":"writer"}),
+                "/api/activity/settings" => json!({"worker_id":1,"enabled":true}),
+                "/api/activity/delete" => json!({"worker_id":1}),
+                _ => unreachable!(),
+            };
+            let valid_request = |auth: Option<&str>, cookie: Option<&str>| {
+                let mut request = build_req(&method, &path, auth, cookie);
+                request
+                    .headers_mut()
+                    .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+                *request.body_mut() = Body::from(body.to_string());
+                request
+            };
+            controls.push(valid_request(None, Some(&env.owner2_cookie)));
+            let before = stored();
+            for (auth, cookie) in [
+                (None, None),
+                (Some(format!("Bearer {READONLY_KEY}")), None),
+                (Some(format!("Bearer {FLEET_KEY}")), None),
+                (None, Some(env.viewer_cookie.as_str())),
+                (None, Some(env.writer_cookie.as_str())),
+            ] {
+                let resp = env
+                    .app
+                    .clone()
+                    .oneshot(build_req(&method, &path, auth.as_deref(), cookie))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "{method} {path}"
+                );
+                let request = valid_request(auth.as_deref(), cookie);
+                let resp = env.app.clone().oneshot(request).await.unwrap();
+                let expected = if auth.is_none() && cookie.is_none() {
+                    StatusCode::UNAUTHORIZED
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                assert_eq!(resp.status(), expected, "{method} {path}");
+                assert_eq!(stored(), before, "denied {method} {path} changed storage");
+            }
+            continue;
+        }
+
+        if GUARD_DEFERRED_S4.contains(&route) {
+            let allowed = if path == "/api/deployments/honeygain" {
+                &env.writer_cookie
+            } else {
+                &env.owner2_cookie
+            };
+            controls.push(build_req(&method, &path, None, Some(allowed)));
+            let before = stored();
+            for (auth, cookie) in [
+                (None, None),
+                (Some(format!("Bearer {READONLY_KEY}")), None),
+                (Some(format!("Bearer {FLEET_KEY}")), None),
+                (None, Some(env.viewer_cookie.as_str())),
+            ] {
+                let resp = env
+                    .app
+                    .clone()
+                    .oneshot(build_req(&method, &path, auth.as_deref(), cookie))
+                    .await
+                    .unwrap();
+                let net_reader = path == "/api/earnings/net" && cookie.is_some();
+                let expected = if auth.is_none() && cookie.is_none() {
+                    StatusCode::UNAUTHORIZED
+                } else if net_reader {
+                    StatusCode::OK
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                assert_eq!(resp.status(), expected, "{method} {path}");
+                assert_eq!(stored(), before, "denied {method} {path} changed storage");
+            }
+            continue;
+        }
 
         // 1. Anonymous caller
         let anon = env
@@ -221,6 +381,26 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                     "anon {method} {path}"
                 );
             }
+        }
+
+        // 3.x ignores malformed JSON and unrelated query parameters on S5
+        // reads. Public assets still serve their bytes, and protected reads
+        // still redirect or refuse the anonymous caller before dispatch.
+        let asset = matches!(path.as_str(), "/static/favicon.svg" | "/i18n/en.js");
+        if asset || class == AccessClass::Page || path == "/api/openapi.json" {
+            assert!(!validates_before_guard(&method, &path), "{method} {path}");
+            if asset {
+                assert_eq!(class, AccessClass::Public);
+                assert_eq!(anon.status(), StatusCode::OK, "{method} {path}");
+            }
+            let uri = format!("{path}?worker_id=bad&limit=bad&lang=%FF&v=bad");
+            let mut request = build_req(&method, &uri, None, None);
+            request
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+            *request.body_mut() = Body::from("{");
+            let malformed = env.app.clone().oneshot(request).await.unwrap();
+            assert_eq!(malformed.status(), anon.status(), "{method} {path}");
         }
 
         // 2. Reader (readonly Bearer)
@@ -302,7 +482,7 @@ async fn role_by_route_matrix_from_compat_jsonl() {
             );
         }
 
-        // 6. Fleet key cannot reach UI/API routes
+        // 6. Fleet keys follow 3.x page policy and cannot access protected APIs.
         if matches!(
             class,
             AccessClass::Page
@@ -323,12 +503,60 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 ))
                 .await
                 .unwrap();
-            assert_eq!(
-                resp.status(),
-                StatusCode::FORBIDDEN,
-                "Fleet key must get 403 on {class:?} route {method} {path}"
-            );
+            if class == AccessClass::Page {
+                assert_eq!(
+                    reference["pages"]["fleet"][&path][0],
+                    resp.status().as_u16(),
+                    "fleet {method} {path}"
+                );
+            } else {
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::FORBIDDEN,
+                    "fleet {class:?} route {method} {path}"
+                );
+            }
         }
+    }
+    assert_eq!(tested, BODY_FIRST_S4.len());
+    // Exercise the exact same inputs after all denials. Read before revocation
+    // and PATCH before DELETE, independent of the order of the route inventory.
+    assert_eq!(
+        controls.len(),
+        BODY_FIRST_S4.len() + GUARD_DEFERRED_S4.len()
+    );
+    for &(verb, uri) in BODY_FIRST_S4.iter().chain(GUARD_DEFERRED_S4) {
+        assert!(
+            controls
+                .iter()
+                .any(|r| r.method().as_str() == verb && r.uri().path() == uri),
+            "missing control for {verb} {uri}"
+        );
+    }
+    controls.sort_by_key(|r| r.method() == Method::DELETE);
+    for request in controls {
+        let method = request.method().clone();
+        let path = request.uri().path().to_owned();
+        let before = stored();
+        let allowed = env.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(allowed.status(), StatusCode::OK, "allowed {method} {path}");
+        let after = stored();
+        let (field, from, to) = match (method.as_str(), path.as_str()) {
+            ("GET", _) => {
+                assert_eq!(after, before, "read {method} {path} changed storage");
+                continue;
+            }
+            ("POST", "/api/fleet/enrollment-tokens") => ("tokens", json!(1), json!(2)),
+            ("DELETE", "/api/fleet/enrollment-tokens/1") => ("revoked", json!(false), json!(true)),
+            ("PATCH", "/api/users/1") => ("role", json!("owner"), json!("writer")),
+            ("DELETE", "/api/users/1") => ("users", json!(4), json!(3)),
+            ("POST", "/api/activity/settings") => ("enabled", Value::Null, json!("true")),
+            ("POST", "/api/activity/delete") => ("samples", json!(1), json!(0)),
+            ("DELETE", "/api/deployments/honeygain") => ("deployments", json!(1), json!(0)),
+            _ => panic!("missing control for {method} {path}"),
+        };
+        assert_eq!(before[field], from, "fixture for {method} {path}");
+        assert_eq!(after[field], to, "allowed {method} {path}");
     }
 }
 
@@ -1198,7 +1426,7 @@ async fn blockers_6_7_8_9_config_and_workers_parity() {
 }
 
 /// Blocker 13: `/api/health` never hard-codes scheduler_running=true, and unimplemented routes
-/// (like `/api/earnings/net`, `/api/earnings/income.csv`, `/api/collect`) return explicit 501.
+/// (like `/api/collect`, `/api/services/{slug}/start`) return explicit 501.
 #[tokio::test]
 async fn blocker13_no_fake_success_stubs() {
     let env = setup_server(false, true);
@@ -1217,8 +1445,6 @@ async fn blocker13_no_fake_success_stubs() {
 
     // Unimplemented routes return explicit 501 {"detail":"not_implemented_in_rust_yet"}.
     for (method, path) in [
-        (Method::GET, "/api/earnings/net"),
-        (Method::GET, "/api/earnings/income.csv"),
         (Method::POST, "/api/collect"),
         (Method::POST, "/api/services/honeygain/start"),
     ] {

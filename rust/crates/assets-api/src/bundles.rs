@@ -62,11 +62,15 @@ pub(super) async fn serve(path: Result<Path<String>, PathRejection>, request: Re
         return not_found().await;
     };
     let Some(locale) = path
+        .trim_end_matches('/')
         .strip_suffix(".js")
         .filter(|v| !v.is_empty() && !v.contains('/'))
     else {
         return not_found().await;
     };
+    if request.uri().path().ends_with('/') {
+        return crate::slash_redirect(&request, request.uri().path().trim_end_matches('/'));
+    }
     let catalogs = fixture(&request)
         .get("catalogs")
         .unwrap_or_else(|| LazyLock::force(&SHIPPED));

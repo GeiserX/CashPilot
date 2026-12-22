@@ -13,6 +13,7 @@ const CATALOG_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalog.bin.
 const LOCALES_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locales.bin.gz"));
 const THEMES_JSON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/themes.json"));
 const STATIC_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/static.bin.gz"));
+const OPENAPI_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/openapi.json.gz"));
 
 fn unpack(compressed: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let mut decoder = GzDecoder::new(compressed);
@@ -78,6 +79,17 @@ pub fn locale_json(code: &str) -> Option<&'static [u8]> {
     LOCALES.get(code).map(Vec::as_slice)
 }
 
+/// Jinja sources for the signed-in layout and its child templates.
+pub fn page_templates() -> &'static BTreeMap<String, Vec<u8>> {
+    static PAGES: LazyLock<BTreeMap<String, Vec<u8>>> = LazyLock::new(|| {
+        unpack(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/templates.bin.gz"
+        )))
+    });
+    &PAGES
+}
+
 /// Raw JSON bytes for `app/themes.json`.
 pub fn themes_json() -> &'static [u8] {
     THEMES_JSON
@@ -91,4 +103,29 @@ pub fn static_files() -> &'static BTreeMap<String, Vec<u8>> {
 /// Raw bytes for one static asset relative to `app/static/` (e.g. `"favicon.svg"`).
 pub fn static_file(rel_path: &str) -> Option<&'static [u8]> {
     STATIC.get(rel_path).map(Vec::as_slice)
+}
+
+/// Quoted SHA-256 of the uncompressed bytes, computed when packing the asset.
+pub fn static_etag(path: &str) -> Option<&'static str> {
+    static TAGS: LazyLock<BTreeMap<String, Vec<u8>>> = LazyLock::new(|| {
+        unpack(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/static-tags.bin.gz"
+        )))
+    });
+    std::str::from_utf8(TAGS.get(path)?).ok()
+}
+
+static OPENAPI: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let mut decoder = GzDecoder::new(OPENAPI_GZ);
+    let mut raw = Vec::new();
+    decoder
+        .read_to_end(&mut raw)
+        .expect("decompress bundled openapi.json");
+    raw
+});
+
+/// Raw JSON bytes for the 3.x-generated OpenAPI schema (`rust/compat/http/openapi.json`).
+pub fn openapi_json() -> &'static [u8] {
+    &OPENAPI
 }

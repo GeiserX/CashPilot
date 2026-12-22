@@ -50,6 +50,35 @@ fn reject_bad_prices_and_overflow_without_converting_points() {
     assert_eq!(rates.to_usd(f64::NAN, "USD"), None);
 }
 
+#[test]
+fn server_to_usd_prices_zero_and_negative_crypto_but_requires_positive_fiat() {
+    let rates = Rates {
+        fiat: [
+            ("EUR".into(), 0.8),
+            ("BAD".into(), 0.0),
+            ("NEG".into(), -1.0),
+        ]
+        .into(),
+        crypto_usd: [
+            ("KAS".into(), 0.0),
+            ("NEG_COIN".into(), -0.5),
+            ("NAN_COIN".into(), f64::NAN),
+            ("GRASS".into(), 0.0),
+        ]
+        .into(),
+    };
+    assert_eq!(rates.server_to_usd(100.0, "KAS"), Some(0.0));
+    assert_eq!(rates.server_to_usd(10.0, "NEG_COIN"), Some(-5.0));
+    assert_eq!(rates.server_to_usd(10.0, "NAN_COIN"), None);
+    assert_eq!(rates.server_to_usd(10.0, "GRASS"), None);
+    assert_eq!(rates.server_to_usd(80.0, "EUR"), Some(100.0));
+    assert_eq!(rates.server_to_usd(10.0, "BAD"), None);
+    assert_eq!(rates.server_to_usd(10.0, "NEG"), None);
+    // Desktop to_usd keeps positive-only rule for crypto.
+    assert_eq!(rates.to_usd(100.0, "KAS"), None);
+    assert_eq!(rates.to_usd(10.0, "NEG_COIN"), None);
+}
+
 // CashPilot c3c833f4, tests/test_exchange_rates.py::TestPerSourceStaleness.
 // Desktop 26eaf87a, internal/exchange/daily_fiat_test.go:12.
 #[test]
