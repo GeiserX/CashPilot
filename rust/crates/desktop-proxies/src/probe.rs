@@ -936,7 +936,8 @@ mod engine_test {
                 labels.as_object_mut().unwrap().remove(key);
             }
         };
-        let cases: Vec<Box<dyn Fn(&mut Value) + Send>> = vec![
+        type Change = Box<dyn Fn(&mut Value) + Send>;
+        let cases: Vec<Change> = vec![
             Box::new(|labels| *labels = Value::Null),
             Box::new(|labels| labels[LABEL_TEST] = json!("0".repeat(32))),
             Box::new(|labels| labels[api::LABEL_PROXY] = json!("1")),

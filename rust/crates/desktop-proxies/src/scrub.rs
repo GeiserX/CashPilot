@@ -99,7 +99,8 @@ mod tests {
     fn no_form_of_a_login_survives() {
         let d = login();
         let percent = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
-        let forms: Vec<Box<dyn Fn(&str) -> String>> = vec![
+        type Form = Box<dyn Fn(&str) -> String>;
+        let forms: Vec<Form> = vec![
             Box::new(|s| s.to_owned()),
             Box::new(percent),
             Box::new(move |s| lower_hex(&percent(s))),
