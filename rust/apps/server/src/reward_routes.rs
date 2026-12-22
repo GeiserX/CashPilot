@@ -742,18 +742,28 @@ async fn handle(
             Err(e) => e.into_response(),
         };
     }
-    let provider = matches!(op, Op::Claim | Op::Check);
-    let guard = if provider {
-        ctx.lock.clone().try_lock_owned().ok()
-    } else {
-        Some(ctx.lock.clone().lock_owned().await)
+    #[derive(Clone, Copy)]
+    enum LockMode {
+        Try,
+        Wait,
+        None,
+    }
+    let lock_mode = match op {
+        Op::Claim | Op::Check => LockMode::Try,
+        Op::Auto if body["enabled"] == json!(false) => LockMode::Wait,
+        Op::Mark | Op::Act | Op::Resume | Op::Auto => LockMode::None,
+        Op::Claims | Op::Reminders | Op::Log => unreachable!(),
     };
     let slug = slug.to_owned();
     let rule = rule.to_owned();
-    // Run the provider call and all state/log/audit writes in a detached task
-    // holding the owned lock so a client disconnect mid-call cannot drop writes.
-    let job = tokio::spawn(async move {
-        let _guard_ref = &guard;
+    // Spawn before awaiting any lock so a client disconnect while waiting on
+    // `claim_lock` (auto-off) or during a provider call cannot drop writes.
+    let job = crate::detached::spawn(async move {
+        let guard = match lock_mode {
+            LockMode::Try => ctx.lock.clone().try_lock_owned().ok(),
+            LockMode::Wait => Some(ctx.lock.clone().lock_owned().await),
+            LockMode::None => None,
+        };
         let store = &ctx.store;
         let Ok(settings) = store.config_snapshot() else {
             return failed(op, msgs);
@@ -765,7 +775,7 @@ async fn handle(
         }) else {
             return failed(op, msgs);
         };
-        scene.busy = guard.is_none();
+        scene.busy = matches!(lock_mode, LockMode::Try) && guard.is_none();
         if let Err(e) = scene.prepare() {
             return e.into_response();
         }
@@ -811,7 +821,8 @@ async fn handle(
         // A browser open is independent of the adapter lock (claims.py:450).
         // During a live call append only this event, never replay a stale snapshot
         // of the provider's consent, cooldown or status.
-        if guard.is_none()
+        if matches!(lock_mode, LockMode::Try)
+            && guard.is_none()
             && matches!(op, Op::Claim)
             && result.as_ref().is_ok_and(|v| v["manual"] == "open")
         {
@@ -831,7 +842,7 @@ async fn handle(
             {
                 return failed(op, msgs);
             }
-        } else if guard.is_some() {
+        } else if !matches!(lock_mode, LockMode::Try) || guard.is_some() {
             let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
                 let tx = db.transaction()?;
                 persist(&tx, &scene, &memory, &accounts)?;

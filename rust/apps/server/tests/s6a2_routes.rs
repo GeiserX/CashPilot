@@ -2013,6 +2013,214 @@ fn gzip_sample_asn() -> Vec<u8> {
     enc.finish().unwrap()
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn c1_claim_actions_lock_and_disconnect() {
+    use tokio::io::AsyncReadExt;
+
+    // Actions that do NOT wait for claim_lock: answer at once while lock is held,
+    // AND still record when the browser disconnects immediately.
+    struct Case {
+        name: &'static str,
+        method: &'static str,
+        path: &'static str,
+        body: &'static str,
+        prep_sql: Option<&'static str>,
+        check_sql: &'static str,
+    }
+    let non_blocking = [
+        Case {
+            name: "mark claimed",
+            method: "POST",
+            path: "/api/claims/honeygain/mark",
+            body: r#"{"result":"claimed"}"#,
+            prep_sql: None,
+            check_sql: "SELECT COUNT(*) FROM audit_events WHERE action='reward_claimed'",
+        },
+        Case {
+            name: "mark skipped",
+            method: "POST",
+            path: "/api/claims/honeygain/mark",
+            body: r#"{"result":"skipped"}"#,
+            prep_sql: None,
+            check_sql: "SELECT COUNT(*) FROM audit_events WHERE action='reward_skipped'",
+        },
+        Case {
+            name: "obligation mute",
+            method: "POST",
+            path: "/api/obligations/honeygain/*",
+            body: r#"{"action":"mute"}"#,
+            prep_sql: None,
+            check_sql: "SELECT COUNT(*) FROM audit_events WHERE action='obligation_mute'",
+        },
+        Case {
+            name: "resume",
+            method: "POST",
+            path: "/api/claims/mysterium/resume",
+            body: r#"{}"#,
+            prep_sql: Some("UPDATE claim_state SET paused='failures' WHERE slug='mysterium'"),
+            check_sql: "SELECT COUNT(*) FROM audit_events WHERE action='reward_auto_resume'",
+        },
+        Case {
+            name: "auto on",
+            method: "PUT",
+            path: "/api/claims/mysterium/auto",
+            body: r#"{"enabled":true}"#,
+            prep_sql: Some("UPDATE claim_state SET auto_enabled=0 WHERE slug='mysterium'"),
+            check_sql: "SELECT COUNT(*) FROM audit_events WHERE action='reward_auto_on'",
+        },
+    ];
+
+    for case in &non_blocking {
+        for stay in [true, false] {
+            let env = setup();
+            let (rs, _) = send_json(
+                &env.app,
+                Method::POST,
+                "/api/claims/mysterium/resume",
+                Some(&env.owner_cookie),
+                None,
+                None,
+            )
+            .await;
+            assert_eq!(rs, StatusCode::OK);
+            let addr = serve_ephemeral(env.app.clone()).await;
+
+            // Hold claim_lock with a blocked provider call.
+            env.fake.block.store(true, Ordering::SeqCst);
+            let _claim = send_raw_http(
+                addr,
+                "POST",
+                "/api/claims/mysterium/claim",
+                &env.owner_cookie,
+                "",
+            )
+            .await;
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                env.fake.started.notified(),
+            )
+            .await
+            .unwrap();
+
+            if let Some(sql) = case.prep_sql {
+                env.store.with_connection(|db| db.execute(sql, [])).unwrap();
+            }
+            let before = query_i64(&env.store, case.check_sql);
+            let mut act =
+                send_raw_http(addr, case.method, case.path, &env.owner_cookie, case.body).await;
+            if stay {
+                let mut buf = [0u8; 256];
+                let n = tokio::time::timeout(
+                    std::time::Duration::from_millis(1000),
+                    act.read(&mut buf),
+                )
+                .await
+                .unwrap_or_else(|_| {
+                    panic!(
+                        "C1: {} must answer at once while claim_lock is held",
+                        case.name
+                    )
+                })
+                .unwrap();
+                let head = String::from_utf8_lossy(&buf[..n]);
+                assert!(
+                    head.starts_with("HTTP/1.1 200"),
+                    "C1: {} expected 200 while lock held, got {head}",
+                    case.name
+                );
+            } else {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                drop(act);
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+            let after = query_i64(&env.store, case.check_sql);
+            env.fake.release.notify_one();
+            assert_eq!(
+                after,
+                before + 1,
+                "C1: {} (stay={stay}) must record its audit row even while lock held",
+                case.name
+            );
+        }
+    }
+
+    // auto-off WAITS for claim_lock, and still records when the browser leaves mid-wait.
+    let env = setup();
+    let (rs, _) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/claims/mysterium/resume",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(rs, StatusCode::OK);
+    let addr = serve_ephemeral(env.app.clone()).await;
+    env.fake.block.store(true, Ordering::SeqCst);
+    let _claim = send_raw_http(
+        addr,
+        "POST",
+        "/api/claims/mysterium/claim",
+        &env.owner_cookie,
+        "",
+    )
+    .await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        env.fake.started.notified(),
+    )
+    .await
+    .unwrap();
+
+    let mut off = send_raw_http(
+        addr,
+        "PUT",
+        "/api/claims/mysterium/auto",
+        &env.owner_cookie,
+        r#"{"enabled":false}"#,
+    )
+    .await;
+    let mut buf = [0u8; 64];
+    let early = tokio::time::timeout(std::time::Duration::from_millis(250), off.read(&mut buf))
+        .await
+        .is_ok();
+    assert!(
+        !early,
+        "C1: auto-off must wait for claim_lock while provider call runs"
+    );
+    // Browser leaves while auto-off is waiting for claim_lock.
+    drop(off);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    env.fake.release.notify_one();
+    for _ in 0..50 {
+        if query_i64(
+            &env.store,
+            "SELECT 1 - auto_enabled FROM claim_state WHERE slug='mysterium'",
+        ) == 1
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        query_i64(
+            &env.store,
+            "SELECT 1 - auto_enabled FROM claim_state WHERE slug='mysterium'"
+        ),
+        1,
+        "C1: auto-off must survive browser disconnect while waiting for claim_lock"
+    );
+    assert_eq!(
+        query_i64(
+            &env.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action='reward_auto_off' AND outcome='ok'"
+        ),
+        1,
+        "C1: auto-off audit row must be recorded after disconnect"
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {
