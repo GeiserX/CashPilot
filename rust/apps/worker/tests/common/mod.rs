@@ -43,6 +43,8 @@ pub(super) struct FakeDockerState {
     pub(super) volumes: HashMap<String, Value>,
     /// Every image pull fails, as an unreachable registry makes it.
     pub(super) pull_fails: bool,
+    /// Optional `Warnings` returned in `/containers/create` replies.
+    pub(super) create_warnings: Vec<String>,
 }
 
 /// The container a Docker path names: by name, or by full id.
@@ -167,7 +169,15 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                         "Mounts": []
                     });
                     guard.containers.insert(name, entry);
-                    (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
+                    if guard.create_warnings.is_empty() {
+                        (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
+                    } else {
+                        (
+                            StatusCode::CREATED,
+                            Json(json!({"Id": id, "Warnings": guard.create_warnings})),
+                        )
+                            .into_response()
+                    }
                 },
             ),
         )

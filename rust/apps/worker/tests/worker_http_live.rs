@@ -3841,3 +3841,16 @@ async fn gvisor_pre_cleanup_warns_post_cleanup_reports_leftovers_and_never_remov
     assert!(engine.removed.is_empty(), "removed={:?}", engine.removed);
     assert!(engine.containers.contains_key(&pname));
 }
+
+#[tokio::test]
+async fn gvisor_create_warnings_do_not_fail_probe() {
+    let mut fake = gvisor_engine();
+    fake.create_warnings = vec![
+        "Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.".into(),
+    ];
+    let (app, engine) = probe_app(fake).await;
+    let (st, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "green", "{body}");
+    assert_probe_cleaned(&engine.lock().unwrap());
+}

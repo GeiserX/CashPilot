@@ -385,6 +385,7 @@ async fn observe(state: &WorkerState, id: &str) -> Result<Value> {
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 struct Created {
     id: String,
+    #[allow(dead_code)]
     warnings: Option<Vec<String>>,
 }
 
@@ -442,9 +443,7 @@ async fn probe(
         }
     };
     let result = match creation {
-        Ok(created) if created.id == id && created.warnings.as_ref().is_none_or(Vec::is_empty) => {
-            observe(state, &id).await
-        }
+        Ok(created) if created.id == id => observe(state, &id).await,
         _ => Err(invalid()),
     };
     // 3.x `gvisor_check._probe`: post-cleanup removal failure records a leftover without
