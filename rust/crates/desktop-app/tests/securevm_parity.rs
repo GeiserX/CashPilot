@@ -1889,6 +1889,53 @@ fn b10_a_failed_foreground_removal_keeps_its_debt() {
     }
 }
 
+/// Lists one after the other, the last one again and again. Nothing on them
+/// is managed, so nothing may be removed.
+fn listing(store: &Arc<InMemorySweepStore>, lists: Vec<HostScan>) -> HostCopySweeper {
+    let calls = AtomicUsize::new(0);
+    HostCopySweeper::new(
+        Box::new(move |_| {
+            let n = calls.fetch_add(1, Ordering::SeqCst);
+            Ok(lists[n.min(lists.len() - 1)].clone())
+        }),
+        Box::new(|_, _, _, _| panic!("nothing to remove")),
+        Box::new(|_, _| panic!("nothing to remove")),
+        store.clone(),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(|| "i".into()),
+    )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+}
+
+fn skipping(names: &[&str]) -> HostScan {
+    HostScan {
+        skipped: names.iter().map(|n| (*n).to_owned()).collect(),
+        ..HostScan::default()
+    }
+}
+
+/// A socket that appears between the lists and cannot be read hides whatever
+/// runs behind it. Without any socket there is nothing to look at.
+#[test]
+fn b10_a_socket_that_appears_unread_keeps_the_run_open() {
+    let nothing = HostScan::default();
+    // The lists for the locks, under the locks and at the end.
+    for (last, done) in [
+        (skipping(&["unix:///late.sock"]), false),
+        (nothing.clone(), true),
+    ] {
+        for starts in [Starts::Removal, Starts::Sweep] {
+            let store = Arc::new(InMemorySweepStore::default());
+            let lists = vec![nothing.clone(), nothing.clone(), last.clone()];
+            let answer = starts.run(&listing(&store, lists));
+            assert_eq!(answer == Ok(true), done, "{starts:?} {last:?}: {answer:?}");
+            if let Some(rec) = store.get_sweep("i").unwrap() {
+                assert_eq!((rec.done, rec.skipped), (done, last.skipped.clone()));
+            }
+        }
+    }
+}
+
 /// The two ways to start a run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Starts {

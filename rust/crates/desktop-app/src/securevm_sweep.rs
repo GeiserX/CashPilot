@@ -527,7 +527,7 @@ impl HostScan {
 /// What one cleanup found out besides the record it fills.
 #[derive(Default)]
 struct Outcome {
-    /// Neither list read an engine, and at least one socket was skipped: no
+    /// Neither list read an engine, and the last one skipped a socket: no
     /// copy is known, and none can be ruled out.
     blind: bool,
     /// The failures of the copies and rows that stay pending.
@@ -832,7 +832,7 @@ impl HostCopySweeper {
         let last = self.read(ctx)?;
         self.gate_check(&rec.install_id)?;
         rec.skipped.extend(last.scan.skipped.iter().cloned());
-        if first.blind() && last.blind() {
+        if first.scan.engines_checked.is_empty() && last.blind() {
             // Nothing was looked at, so what was pending stays as it is.
             unique(&mut rec.skipped);
             return Ok(Outcome {
