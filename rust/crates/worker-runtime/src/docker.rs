@@ -1074,7 +1074,7 @@ impl DockerClient {
     pub const IMAGE_CHECK_PULL_TIMEOUT: Duration = Duration::from_secs(900);
 
     /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming progress lines
-    /// under [`Self::IMAGE_CHECK_PULL_TIMEOUT`].
+    /// under the client's normal request timeout (`self.timeout`).
     pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
         self.pull_image_with_deadline(image_ref, self.timeout).await
     }

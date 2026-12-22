@@ -179,7 +179,7 @@ async fn api_deploy_container(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    lifecycle::deploy(state, slug, body, false).await
+    lifecycle::deploy(state, slug, body).await
 }
 
 async fn api_deploy_container_checked(
@@ -187,7 +187,7 @@ async fn api_deploy_container_checked(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    lifecycle::deploy(state, slug, body, true).await
+    lifecycle::deploy(state, slug, body).await
 }
 
 fn is_floating_ref(image_ref: &str) -> bool {

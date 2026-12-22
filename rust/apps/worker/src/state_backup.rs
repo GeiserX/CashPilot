@@ -595,11 +595,7 @@ async fn read_critical_state(
     outcome
 }
 
-fn body_object(
-    body: &[u8],
-    shape: &lenient::JsonShape,
-    string_fields: &[&str],
-) -> Result<Map<String, Value>, Response> {
+fn body_object(body: &[u8], shape: &lenient::JsonShape) -> Result<Map<String, Value>, Response> {
     if body.trim_ascii().is_empty() {
         return Err(
             lenient::validation_error(json!(["body"]), "missing", "Field required").into_response(),
@@ -619,23 +615,6 @@ fn body_object(
         };
         return Err(lenient::validation_error(json!(["body"]), kind, msg).into_response());
     };
-    let issues: Vec<Value> = string_fields
-        .iter()
-        .filter(|key| {
-            obj.get(**key)
-                .is_some_and(|v| !v.is_string() && (**key == "bundle_b64" || !v.is_null()))
-        })
-        .map(|key| {
-            json!({"loc": ["body", key], "type": "string_type", "msg": "Input should be a valid string"})
-        })
-        .collect();
-    if !issues.is_empty() {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"detail": issues})),
-        )
-            .into_response());
-    }
     Ok(obj)
 }
 
@@ -650,11 +629,7 @@ pub async fn api_backup(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    let obj = match body_object(
-        &body,
-        &lenient::BACKUP_SHAPE,
-        &["passphrase", "recipient_public_key"],
-    ) {
+    let obj = match body_object(&body, &lenient::BACKUP_SHAPE) {
         Ok(obj) => obj,
         Err(resp) => return resp,
     };
@@ -747,16 +722,7 @@ pub async fn api_backup_verify(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    let obj = match body_object(
-        &body,
-        &lenient::VERIFY_SHAPE,
-        &[
-            "passphrase",
-            "recipient_public_key",
-            "bundle_b64",
-            "recipient_private_key",
-        ],
-    ) {
+    let obj = match body_object(&body, &lenient::VERIFY_SHAPE) {
         Ok(obj) => obj,
         Err(resp) => return resp,
     };
