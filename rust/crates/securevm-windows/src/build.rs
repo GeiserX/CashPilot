@@ -5,7 +5,7 @@ use crate::artifacts::{check_journaled_file, protect_prefs, protect_private};
 use crate::artifacts::{
     cleanup_artifacts, finish_artifact_removal, lock_mutation, unknown_data, write_journaled_atomic,
 };
-use crate::artifacts::{remove_journaled, write_prefs};
+use crate::artifacts::{drop_new_scripts, read_artifact_records, remove_journaled, write_prefs};
 use crate::guard::GuardEngine;
 use crate::host::{Builder, KnownIds, adopt, block_firewall_id, matches_recorded_nat, owned_by};
 use crate::host::{GuestScript, dash};
@@ -66,7 +66,7 @@ static TIME_ZONE_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^[A-Za-z0-9 ._+/()-]{1,64}$").unwrap());
 
 /// build.go:41 `SetupParams`. Accepts `"extraExits": null` as Go emits.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SetupParams {
     pub version: i32,
@@ -87,6 +87,21 @@ pub struct SetupParams {
     pub approve_network: bool,
     #[serde(default)]
     pub lab: Option<LabOverrides>,
+}
+
+/// Leaves out the passwords and the product key.
+impl std::fmt::Debug for SetupParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SetupParams")
+            .field("version", &self.version)
+            .field("iso", &self.iso)
+            .field("image_index", &self.image_index)
+            .field("time_zone", &self.time_zone)
+            .field("user_sid", &self.user_sid)
+            .field("extra_exits", &self.extra_exits)
+            .field("approve_network", &self.approve_network)
+            .finish_non_exhaustive()
+    }
 }
 
 /// answer.go:51-60 `checkPassword`: 16..=128 printable ASCII excluding spaces (`0x21..=0x7e`).
@@ -1097,22 +1112,23 @@ fn remove_vm_locked<'a, H: Builder>(
             }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let inv = match d.hv.inventory(ctx, n, &KnownIds::default(), "") {
-                Ok(inv) => inv,
-                Err(err) => return (res, Err(err)),
-            };
-            for item in list_inventory(&inv, n) {
-                push(&mut res.left, item);
-            }
-            match d.hv.clear_proof(ctx, n, "") {
-                Ok(proof) => {
-                    for item in proof.left {
-                        push(&mut res.left, item);
-                    }
-                    return (res, Ok(()));
+            // Listing the host stages scripts here. This Remove touches nothing
+            // else, so it deletes the ones it wrote, and only those.
+            let before = read_artifact_records(&d.dir);
+            let listed = (|| {
+                let inv = d.hv.inventory(ctx, n, &KnownIds::default(), "")?;
+                for item in list_inventory(&inv, n) {
+                    push(&mut res.left, item);
                 }
-                Err(err) => return (res, Err(err)),
+                for item in d.hv.clear_proof(ctx, n, "")?.left {
+                    push(&mut res.left, item);
+                }
+                Ok(())
+            })();
+            if let Ok(before) = before {
+                drop_new_scripts(&d.dir, &before.unwrap_or_default());
             }
+            return (res, listed);
         }
         Err(e) => {
             let err = format!("desired.json cannot be read, so nothing was removed: {e}");

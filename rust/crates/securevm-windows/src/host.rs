@@ -133,10 +133,17 @@ pub struct VmCreated {
 }
 
 /// hyperv.go:213 `Cred`. Password never serializes.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Cred {
     pub user: String,
     pub password: String,
+}
+impl std::fmt::Debug for Cred {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cred")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
 }
 
 /// wim.go `WIMImage`.
@@ -476,7 +483,9 @@ impl Staged {
 }
 
 #[cfg(any(windows, test))]
-fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, String> {
+/// Runs one PowerShell process. When the input holds a secret, an error names
+/// only the exit code, because it ends up in a log that every user can read.
+fn execute(ctx: &Ctx, mut command: std::process::Command, secret: bool) -> Result<Vec<u8>, String> {
     use std::io::Read;
     use std::process::Stdio;
     use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -540,6 +549,9 @@ fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, Str
     };
     let out = drained(ctx, &stdout)?;
     let err = drained(ctx, &stderr)?;
+    if !status.success() && secret {
+        return Err(format!("PowerShell {status}"));
+    }
     if !status.success() {
         return Err(format!(
             "PowerShell {status}: {}",
@@ -556,6 +568,12 @@ fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, Str
         return Err("PowerShell document over 1 MiB".into());
     }
     Ok(doc)
+}
+
+/// The guest's password and the answer file travel under these two names.
+#[cfg(any(windows, test))]
+fn has_secret(arg: &Value) -> bool {
+    ["password", "xml"].iter().any(|k| arg.get(k).is_some())
 }
 
 impl WinHost {
@@ -610,6 +628,7 @@ impl WinHost {
     ) -> Result<T, String> {
         use std::{os::windows::process::CommandExt, path::Path, process::Command};
         let root = Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0");
+        let secret = has_secret(&arg);
         let input = arg.to_string();
         if input.len() > 64 << 10 {
             return Err("PowerShell input over 64 KiB".into());
@@ -642,7 +661,7 @@ impl WinHost {
                     staged.push(file);
                 }
             }
-            serde_json::from_slice(&execute(ctx, cmd)?).map_err(|e| e.to_string())
+            serde_json::from_slice(&execute(ctx, cmd, secret)?).map_err(|e| e.to_string())
         })();
         drop(staged);
         result
@@ -1823,12 +1842,62 @@ mod tests {
         assert!(
             execute(
                 &Ctx::background().with_timeout(Duration::from_millis(80)),
-                cmd
+                cmd,
+                false
             )
             .unwrap_err()
             .contains("deadline")
         );
         assert!(now.elapsed() < Duration::from_secs(3));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_call_with_a_secret_reports_only_its_exit_code() {
+        for (arg, secret) in [
+            (json!({"password": "x"}), true),
+            (json!({"xml": "x"}), true),
+            (json!({"vm": "x"}), false),
+        ] {
+            assert_eq!(has_secret(&arg), secret);
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.args(["-c", "echo said-by-the-script >&2; exit 7"]);
+            let e = execute(&Ctx::background(), cmd, has_secret(&arg)).unwrap_err();
+            assert!(e.contains('7'), "{e}");
+            assert_eq!(e.contains("said-by-the-script"), !secret, "{e}");
+        }
+    }
+    /// A Remove without a plan deletes the scripts that it staged itself.
+    #[test]
+    fn a_remove_without_a_plan_leaves_no_script_of_its_own() {
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let put = |root: &std::path::Path, name: &str| {
+            crate::artifacts::write_journaled_atomic(root, name, b"x", 0o600).unwrap()
+        };
+        put(&root, "cashpilot-old.ps1");
+        put(&root, "status.json");
+        let mut h = WinHost::new("");
+        h.fake = Some(FakeShell(Arc::new(move |_, script, _, _| {
+            put(&root, "cashpilot-new.ps1");
+            put(&root, "setup.log");
+            if script.ends_with(include_str!("scripts/ClearProof.ps1")) {
+                return Err("stuck".into());
+            }
+            Ok(json!({
+                "vms": [], "switches": [], "nats": [], "firewall": [], "task": null,
+                "guardian": false, "hypervAdmin": true, "enhancedSession": false, "gcs": [],
+                "hostBuild": "", "installedRam": 0, "freeRam": 0
+            }))
+        })));
+        let deps = crate::build::RemoveDeps::new(&h, dir.path());
+        let names = crate::names::product_names();
+        let (res, end) = crate::build::remove_vm(&Ctx::background(), &deps, &names);
+        assert_eq!(end.unwrap_err(), "stuck");
+        let here = |name: &str| dir.path().join(name).exists();
+        assert!(!here("cashpilot-new.ps1"));
+        assert!(here("cashpilot-old.ps1") && here("status.json") && here("setup.log"));
+        assert!(!res.left.unwrap().join(" ").contains("cashpilot-new"));
     }
     #[cfg(unix)]
     #[test]
@@ -1842,6 +1911,7 @@ mod tests {
         let result = execute(
             &Ctx::background().with_timeout(Duration::from_millis(1500)),
             cmd,
+            false,
         );
         let took = now.elapsed();
         let id = std::fs::read_to_string(&pid).unwrap();

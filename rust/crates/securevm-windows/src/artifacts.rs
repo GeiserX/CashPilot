@@ -514,6 +514,24 @@ pub fn remove_recorded(dir: &Path, rel: &str, recorded_ids: &[String]) -> Result
     Ok(true)
 }
 
+/// Deletes the scripts that host calls staged in `dir` after its journal held
+/// `before`. The journal only grows, so a record is new by its place in it.
+pub(crate) fn drop_new_scripts(dir: &Path, before: &Records) {
+    let Ok(_g) = JOURNAL.lock() else { return };
+    let Ok(Some(now)) = read_artifact_records(dir) else {
+        return;
+    };
+    for (rel, ids) in &now {
+        let new = ids.get(before.get(rel).map_or(0, Vec::len)..);
+        let staged = rel.starts_with("cashpilot-") && rel.ends_with(".ps1") && !rel.contains('/');
+        if let Some(new @ [_, ..]) = new
+            && staged
+        {
+            let _ = remove_recorded(dir, rel, new);
+        }
+    }
+}
+
 /// Clean up all tracked artifacts except `desired.json`, `.cashpilot-files.jsonl`,
 /// and (when `unverified_capture` is true) anything under `proof/`.
 pub fn cleanup_artifacts(dir: &Path, unverified_capture: bool) -> (Vec<String>, Vec<String>) {
@@ -598,8 +616,8 @@ pub fn rotate_journaled_log(dir: &Path, rel: &str) -> Result<(), String> {
 
 type Listing = std::io::Result<Vec<std::io::Result<PathBuf>>>;
 
-/// remove.go:317 `unknownData`: lists unrecognized files left on disk in `dir`,
-/// and every folder it could not list to the end.
+/// remove.go:317 `unknownData`: lists every file and folder left on disk in
+/// `dir`, and every folder it could not list to the end.
 pub fn unknown_data(dir: &Path) -> Vec<String> {
     unknown_data_in(dir, &|d| {
         Ok(std::fs::read_dir(d)?
@@ -611,45 +629,36 @@ pub fn unknown_data(dir: &Path) -> Vec<String> {
 fn unknown_data_in(dir: &Path, list: &dyn Fn(&Path) -> Listing) -> Vec<String> {
     let mut out = Vec::new();
     let exe = std::env::current_exe().ok();
+    /// False when the folder is gone, so nothing is left of it.
     fn walk(
         dir: &Path,
         exe: Option<&Path>,
         list: &dyn Fn(&Path) -> Listing,
         out: &mut Vec<String>,
-    ) {
-        let mut failed = |e: std::io::Error| {
-            // Only a folder that is gone has nothing left in it.
-            if e.kind() != std::io::ErrorKind::NotFound {
-                out.push(format!("could not list {}: {e}", dir.display()));
-            }
+    ) -> bool {
+        let entries = match list(dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+            Err(e) => vec![Err(e)],
+            Ok(entries) => entries,
         };
-        let mut paths = Vec::new();
-        match list(dir) {
-            Err(e) => failed(e),
-            Ok(entries) => {
-                for entry in entries {
-                    match entry {
-                        Ok(p) => paths.push(p),
-                        Err(e) => failed(e),
-                    }
+        for entry in entries {
+            let p = match entry {
+                Ok(p) => p,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    out.push(format!("could not list {}: {e}", dir.display()));
+                    continue;
                 }
-            }
-        }
-        for p in paths {
-            if let Some(name) = p.file_name().and_then(|n| n.to_str())
-                && matches!(name, DIR_MARKER_FILE | MUTATION_LOCK_FILE)
-            {
-                continue;
-            }
+            };
             if exe.is_some_and(|e| e == p) {
                 continue;
             }
-            if p.is_dir() && !p.is_symlink() {
-                walk(&p, exe, list, out);
-            } else {
+            let folder = p.is_dir() && !p.is_symlink();
+            if !folder || walk(&p, exe, list, out) {
                 out.push(format!("{} (left on disk)", p.display()));
             }
         }
+        true
     }
     walk(dir, exe.as_deref(), list, &mut out);
     out.sort();
@@ -722,6 +731,13 @@ fn unlisted_folders_are_reported() {
     std::fs::create_dir(&locked).unwrap();
     std::fs::create_dir(&gone).unwrap();
     std::fs::write(dir.path().join("stray"), "").unwrap();
+    std::fs::write(dir.path().join(DIR_MARKER_FILE), "").unwrap();
+    let left = unknown_data(dir.path());
+    for name in ["locked", "gone", "stray", DIR_MARKER_FILE] {
+        let want = format!("{} (left on disk)", dir.path().join(name).display());
+        assert!(left.contains(&want), "{left:?}");
+    }
+    assert_eq!(left.len(), 4);
     let left = unknown_data_in(dir.path(), &|d| {
         if d == locked {
             return Err(ErrorKind::PermissionDenied.into());
@@ -738,6 +754,7 @@ fn unlisted_folders_are_reported() {
     assert_eq!(
         left,
         [
+            format!("{} (left on disk)", locked.display()),
             format!("{} (left on disk)", dir.path().join("stray").display()),
             format!(
                 "could not list {}: {}",

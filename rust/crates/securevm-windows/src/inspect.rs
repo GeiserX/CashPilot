@@ -1,8 +1,8 @@
 //! Command-line entry points for `--vm-setup` (R17), `--vm-remove` (R18),
 //! and `--vm-inspect` (R19), ported from Go `vm_setup.go` and `vm_inspect.go`.
 
-use crate::artifacts::{check_created_directory, check_journaled_id, handle_id};
-use crate::artifacts::{open_file, open_log, setup_access};
+use crate::artifacts::{check_created_directory, check_journaled_file, check_journaled_id};
+use crate::artifacts::{handle_id, open_file, open_log, remove_journaled, setup_access};
 use crate::build::{
     BuildDeps, BuildError, MAX_PARAMS_BYTES, RemoveDeps, build_vm_for, parse_setup_params,
     remove_vm, setup_names_for,
@@ -289,17 +289,23 @@ pub fn run_vm_setup_for<H: Builder>(
         );
         return VM_EXIT_USAGE;
     }
+    let exe = guard.join("CashPilot-guard.exe");
     if setup_access(guard.as_path())
         .and_then(|_| setup_access(params))
+        .and_then(|_| setup_access(&exe))
         .is_err()
     {
         let _ = writeln!(
             err_out,
-            "vm-setup: the params path must exist without links or junctions"
+            "vm-setup: the params file and the guard copy must exist without links or junctions, for administrators only"
         );
         return VM_EXIT_USAGE;
     }
     if let Err(e) = check_created_directory(dir) {
+        let _ = writeln!(err_out, "vm-setup: {e}");
+        return VM_EXIT_USAGE;
+    }
+    if let Err(e) = check_journaled_file(dir, &exe) {
         let _ = writeln!(err_out, "vm-setup: {e}");
         return VM_EXIT_USAGE;
     }
@@ -318,6 +324,10 @@ pub fn run_vm_setup_for<H: Builder>(
             return VM_EXIT_USAGE;
         }
     };
+    // It holds the guest passwords, and nothing reads it again.
+    if let Err(e) = remove_journaled(dir, &format!("guard/{file_name}")) {
+        let _ = writeln!(err_out, "vm-setup: the params file stays: {e}");
+    }
     let sp = match parse_setup_params(&raw) {
         Ok(sp) => sp,
         Err(e) => {

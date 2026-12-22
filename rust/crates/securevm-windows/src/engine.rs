@@ -54,12 +54,22 @@ pub struct HostVerdict {
 }
 
 /// Validated Windows installation media kept in memory until Install (`engine.go:84`).
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct Media {
     pub iso: String,
     pub edition: String,
     pub product_key: String,
     pub image_index: i32,
+}
+/// Leaves out the product key.
+impl std::fmt::Debug for Media {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Media")
+            .field("iso", &self.iso)
+            .field("edition", &self.edition)
+            .field("image_index", &self.image_index)
+            .finish_non_exhaustive()
+    }
 }
 
 pub type ImagesFn = Box<dyn Fn(&Ctx, &str) -> Result<Vec<WimImage>, String> + Send + Sync>;
@@ -1065,6 +1075,31 @@ mod tests {
             assert!(!st.proof.is_some_and(|p| p.green), "{key}");
             assert!(!st.needs_media, "{key}: the VM reads as not installed");
         }
+    }
+
+    #[test]
+    fn debug_text_leaves_out_every_secret() {
+        let secret = "never-shown";
+        let sp = SetupParams {
+            product_key: secret.into(),
+            admin_password: secret.into(),
+            earner_password: secret.into(),
+            user_sid: SID.into(),
+            ..SetupParams::default()
+        };
+        let media = Media {
+            iso: "a.iso".into(),
+            edition: "pro".into(),
+            product_key: secret.into(),
+            image_index: 6,
+        };
+        let cred = crate::host::Cred {
+            user: "cpadmin".into(),
+            password: secret.into(),
+        };
+        let text = format!("{sp:?} {media:?} {cred:?}");
+        assert!(!text.contains(secret), "{text}");
+        assert!(text.contains(SID) && text.contains("a.iso") && text.contains("cpadmin"));
     }
 
     #[test]

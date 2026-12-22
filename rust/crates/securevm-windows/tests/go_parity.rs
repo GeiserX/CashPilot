@@ -822,6 +822,12 @@ fn provision_directory(dir: &std::path::Path) -> std::io::Result<()> {
     )
 }
 
+/// The guard copy that the bootstrap puts in place before it starts setup.
+fn guard_copy(dir: &std::path::Path) {
+    std::fs::write(dir.join("guard/CashPilot-guard.exe"), b"exe").unwrap();
+    record_artifact(dir, "guard/CashPilot-guard.exe").unwrap();
+}
+
 #[test]
 fn b2_directory_identity_symlink_journal_and_mutation_lock() {
     let dir = tempfile::tempdir().unwrap();
@@ -1004,6 +1010,7 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
         ..Inventory::default()
     });
     hv.0.lock().unwrap().proof_steps = bad_steps;
+    guard_copy(dir.path());
 
     let mut err = Vec::new();
     let rc = run_vm_setup_for(
@@ -1026,6 +1033,7 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
             .events
             .ends_with(&["proof", "disconnect", "task"])
     );
+    assert!(!params_path.exists(), "the passwords stay on disk");
     // Failed proof.json MUST be written with version=1, green=false, reason non-empty!
     let doc = read_proof_doc(&dir.path().join(PROOF_FILE)).unwrap();
     assert_eq!(doc.version, 1);
@@ -1544,6 +1552,24 @@ fn r17_vm_setup_params_and_exit_codes() {
         gcs: Some(vec!["{11111111-1111-1111-1111-111111111111}".into()]),
         ..Inventory::default()
     });
+    // Without the recorded guard copy, setup changes nothing.
+    let exe = guard_dir.join("CashPilot-guard.exe");
+    for case in ["absent", "unrecorded"] {
+        if case == "unrecorded" {
+            std::fs::write(&exe, b"other").unwrap();
+        }
+        let rc = run_vm_setup_for(
+            &ctx,
+            &params_path,
+            &product_names(),
+            dir.path(),
+            |n| BuildDeps::new(&hv, dir.path(), n.guard_exe()),
+            &mut Vec::new(),
+        );
+        assert_eq!(rc, VM_EXIT_USAGE, "{case}");
+        assert!(params_path.exists() && !dir.path().join(PLAN_FILE).exists());
+    }
+    guard_copy(dir.path());
     let mut err = Vec::new();
     let rc = run_vm_setup_for(
         &ctx,
@@ -1554,6 +1580,7 @@ fn r17_vm_setup_params_and_exit_codes() {
         &mut err,
     );
     assert_eq!(rc, VM_EXIT_OK, "stderr: {}", String::from_utf8_lossy(&err));
+    assert!(!params_path.exists(), "the passwords stay on disk");
     assert!(dir.path().join(PLAN_FILE).exists());
     assert!(hv.0.lock().unwrap().answer_isos_written >= 1);
     // The answer ISO was private before the VM got it.

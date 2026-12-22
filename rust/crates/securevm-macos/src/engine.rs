@@ -49,6 +49,30 @@ pub fn is_withdrawn_guest(slug: &str) -> bool {
     slug == "uprock"
 }
 
+/// Reads a short text file. A link, a pipe or anything else that is not a
+/// regular file is refused at once, and so is a file over 4 KiB.
+fn read_small_file(path: &std::path::Path) -> std::io::Result<String> {
+    use std::io::{Error, Read};
+    const MAX: u64 = 4096;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let f = opts.open(path)?;
+    if !f.metadata()?.is_file() {
+        return Err(Error::other("not a regular file"));
+    }
+    let mut text = String::new();
+    f.take(MAX + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX {
+        return Err(Error::other(format!("over {MAX} bytes")));
+    }
+    Ok(text)
+}
+
 /// Measured cost of the macOS Tart VM (`engine.go`).
 pub fn macos_cost() -> SecureVmCost {
     SecureVmCost {
@@ -255,7 +279,7 @@ impl MacVmEngine {
     /// Read and validate the saved `vnc://` endpoint from `self.names.vnc_endpoint()`.
     pub fn read_vnc_url(&self) -> Result<String, String> {
         let path = self.names.vnc_endpoint();
-        let raw = std::fs::read_to_string(&path)
+        let raw = read_small_file(&path)
             .map_err(|e| format!("could not read VNC endpoint {}: {e}", path.display()))?;
         let url = raw.trim();
         if !VNC_EXACT.is_match(url) {
@@ -659,6 +683,29 @@ impl SecureVmEngine for MacVmEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_short_regular_file_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("url"), "text").unwrap();
+        assert_eq!(read_small_file(&at("url")).unwrap(), "text");
+        std::os::unix::fs::symlink(at("url"), at("link")).unwrap();
+        assert!(read_small_file(&at("link")).is_err());
+        assert!(read_small_file(dir.path()).is_err());
+        std::fs::write(at("long"), "x".repeat(4097)).unwrap();
+        assert!(read_small_file(&at("long")).is_err());
+        // Nobody writes to this pipe, so a read that waits never ends.
+        let made = std::process::Command::new("mkfifo")
+            .arg(at("pipe"))
+            .status();
+        assert!(made.unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pipe = at("pipe");
+        std::thread::spawn(move || tx.send(read_small_file(&pipe).is_err()));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
+    }
 
     #[test]
     fn boot_time_and_age_read_as_go_has_them() {
