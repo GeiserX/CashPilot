@@ -3057,3 +3057,125 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
     .await;
     assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
 }
+
+
+#[tokio::test]
+async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_boundary() {
+    // Wait until subsec_millis < 750 so `(floor(now) - 2) + 0.950s` is strictly < 2.0s old
+    // (actual age 1.05s..1.80s) while dropping fractional seconds yields >= 2.0s.
+    loop {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_millis();
+        if ms < 750 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let now = chrono::Utc::now();
+    let young_dt = chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 2, 950_000_000)
+        .unwrap();
+    let young_ts = young_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+
+    let mut fake = FakeDockerState::default();
+    let mut myst = managed(
+        "mysterium",
+        "cashpilot-mysterium",
+        "id-myst-frac",
+        json!({}),
+        json!({"NetworkMode": "bridge"}),
+    );
+    myst["Mounts"] = json!([{
+        "Type": "volume",
+        "Name": "mysterium-data",
+        "Destination": "/var/lib/mysterium-node"
+    }]);
+    fake.containers.insert("cashpilot-mysterium".into(), myst);
+    fake.volumes.insert(
+        "mysterium-data".into(),
+        json!({"Name": "mysterium-data", "CreatedAt": young_ts}),
+    );
+    let h = harness(fake, |_| {}).await;
+
+    // 1. Volume review must treat the < 2.0s fractional CreatedAt as unreadable ("?").
+    let (st, body) = send(
+        &h.app,
+        Method::DELETE,
+        "/api/containers/mysterium?delete_volumes=true",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"]["error"], "critical_volume", "{body}");
+    assert_eq!(body["detail"]["critical_set"], "mysterium-data@?", "{body}");
+
+    // 2. Approved deletion with a valid step-up approval for that exact timestamp must also
+    //    refuse as unreadable and keep the volume.
+    let set = format!("mysterium-data@{young_ts}");
+    let target = step_up::delete_target("mysterium", &h.state.client_id, Some(&set));
+    let approval = step_up::sign(
+        TOK.unwrap(),
+        ACTION_DELETE_CRITICAL,
+        &target,
+        300,
+        None,
+        "nonce-frac-1",
+    )
+    .unwrap();
+    let resp = h
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri(format!(
+                    "/api/containers/mysterium?delete_volumes=true&allow_delete_critical=true&critical_set={set}"
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {}", TOK.unwrap()))
+                .header(step_up::APPROVAL_HEADER, approval)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let st = resp.status();
+    let raw = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["detail"]["error"], "critical_volume",
+        "{body}"
+    );
+    assert_eq!(body["detail"]["critical_set"], "mysterium-data@?", "{body}");
+    assert!(
+        h.fake.lock().unwrap().volumes.contains_key("mysterium-data"),
+        "volume must not be removed"
+    );
+
+    // 3. A volume > 2.0s old with fractional seconds binds to its exact CreatedAt string.
+    let old_dt = chrono::DateTime::<chrono::Utc>::from_timestamp(now.timestamp() - 3, 500_000_000)
+        .unwrap();
+    let old_ts = old_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+    h.fake.lock().unwrap().volumes.insert(
+        "mysterium-data".into(),
+        json!({"Name": "mysterium-data", "CreatedAt": old_ts}),
+    );
+    let (st, body) = send(
+        &h.app,
+        Method::DELETE,
+        "/api/containers/mysterium?delete_volumes=true",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["detail"]["critical_set"],
+        format!("mysterium-data@{old_ts}"),
+        "{body}"
+    );
+}
