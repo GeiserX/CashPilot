@@ -1,7 +1,7 @@
 //! Synthetic server surface for reminders and daily rewards. No clock, provider or persistent store.
 #![forbid(unsafe_code)]
 mod actions;
-pub use actions::no_reward;
+pub use actions::{no_reward, no_reward_in};
 pub mod calendar;
 pub mod reminders;
 pub mod rewards;
@@ -54,7 +54,10 @@ fn name(service: &Value) -> &str {
 fn array(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
-fn t(key: &str, params: Value) -> String {
+fn tr(catalog: Option<&cashpilot_i18n::Catalog<'_>>, key: &str, params: Value) -> String {
+    if let Some(cat) = catalog {
+        return cat.t(key, &params);
+    }
     static EN: LazyLock<Value> =
         LazyLock::new(|| serde_json::from_str(include_str!("en.json")).unwrap());
     cashpilot_i18n::format_message("en", EN[key].as_str().unwrap_or(key), &params)
@@ -165,6 +168,7 @@ struct Desk<'a> {
     user: &'a Caller,
     intents: Intents,
     live: bool,
+    catalog: Option<&'a cashpilot_i18n::Catalog<'a>>,
 }
 
 pub struct Failure(pub StatusCode, pub Value);
@@ -173,8 +177,15 @@ impl IntoResponse for Failure {
         (self.0, Json(json!({"detail":self.1}))).into_response()
     }
 }
+fn fail_in(
+    catalog: Option<&cashpilot_i18n::Catalog<'_>>,
+    status: StatusCode,
+    key: &str,
+) -> Failure {
+    Failure(status, json!(tr(catalog, key, Value::Null)))
+}
 fn fail(status: StatusCode, key: &str) -> Failure {
-    Failure(status, json!(t(key, Value::Null)))
+    fail_in(None, status, key)
 }
 fn unavailable() -> Failure {
     fail(StatusCode::SERVICE_UNAVAILABLE, "api.could_not_check")
@@ -228,12 +239,28 @@ pub fn evaluate(
     rule: &str,
     body: &Value,
 ) -> (Result<Value, Failure>, Intents) {
+    evaluate_in(scene, memory, user, op, slug, rule, body, None)
+}
+
+/// Same as [`evaluate`], resolving user-facing strings against `catalog` when provided.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_in(
+    scene: &Scene,
+    memory: &mut Memory,
+    user: &Caller,
+    op: Op,
+    slug: &str,
+    rule: &str,
+    body: &Value,
+    catalog: Option<&cashpilot_i18n::Catalog<'_>>,
+) -> (Result<Value, Failure>, Intents) {
     let mut desk = Desk {
         scene,
         memory,
         user,
         intents: Intents::default(),
         live: true,
+        catalog,
     };
     let result = match op {
         Op::Reminders => desk.reminders(),
@@ -315,6 +342,7 @@ async fn handle(
         user: &caller,
         intents: Intents::default(),
         live: false,
+        catalog: None,
     };
     let slug = params.get("slug").map(String::as_str).unwrap_or_default();
     let result = match op {

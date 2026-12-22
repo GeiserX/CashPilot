@@ -1,4 +1,4 @@
-use super::{Desk, Failure, Op, array, fail, flag, s, t};
+use super::{Desk, Failure, Op, array, fail_in, flag, s, tr};
 use crate::{
     reminders,
     rewards::{self, Entry, Observation, Outcome},
@@ -10,14 +10,26 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 type Answer = Result<Value, Failure>;
-pub fn no_reward() -> Failure {
-    fail(StatusCode::NOT_FOUND, "claims.api.no_reward")
+pub fn no_reward_in(catalog: Option<&cashpilot_i18n::Catalog<'_>>) -> Failure {
+    fail_in(catalog, StatusCode::NOT_FOUND, "claims.api.no_reward")
 }
-fn conflict(key: &str) -> Failure {
-    fail(StatusCode::CONFLICT, key)
+pub fn no_reward() -> Failure {
+    no_reward_in(None)
 }
 
 impl Desk<'_> {
+    fn fail(&self, status: StatusCode, key: &str) -> Failure {
+        fail_in(self.catalog, status, key)
+    }
+    fn conflict(&self, key: &str) -> Failure {
+        self.fail(StatusCode::CONFLICT, key)
+    }
+    fn no_reward(&self) -> Failure {
+        no_reward_in(self.catalog)
+    }
+    fn t(&self, key: &str, params: Value) -> String {
+        tr(self.catalog, key, params)
+    }
     fn audit(
         &mut self,
         action: &str,
@@ -31,11 +43,12 @@ impl Desk<'_> {
 
     pub(super) fn reminders(&mut self) -> Answer {
         let (today, now) = self.scene.local()?;
-        let mut evaluation = reminders::evaluate(
+        let mut evaluation = reminders::evaluate_in(
             &self.scene.services,
             &self.scene.facts,
             &mut self.memory.obligation_state,
             today,
+            self.catalog,
         );
         for item in &mut evaluation.items {
             let slug = s(&item["slug"]);
@@ -61,7 +74,7 @@ impl Desk<'_> {
         if !matches!(action, "done" | "snooze" | "mute" | "unmute") {
             return Err(Failure(
                 StatusCode::BAD_REQUEST,
-                json!(t(
+                json!(self.t(
                     "api.action_must_one",
                     json!({"actions":"done, snooze, mute, unmute"})
                 )),
@@ -71,9 +84,10 @@ impl Desk<'_> {
         if (rule.starts_with(reminders::PREFIX) && self.user.role != "owner")
             || !reminders::known(service, rule)
         {
-            return Err(fail(StatusCode::NOT_FOUND, "api.no_such_reminder"));
+            return Err(self.fail(StatusCode::NOT_FOUND, "api.no_such_reminder"));
         }
         let mut result = json!({"slug":slug,"rule":rule,"action":action});
+        let cat = self.catalog;
         let state = &mut self.memory.obligation_state;
         let uid = self.user.uid;
         if matches!(action, "mute" | "unmute") {
@@ -96,7 +110,7 @@ impl Desk<'_> {
                         && i["rule"] == rule
                         && (body["occurrence"].is_null() || i["occurrence"] == body["occurrence"])
                 })
-                .ok_or_else(|| fail(StatusCode::NOT_FOUND, "api.reminder_not_due_now"))?;
+                .ok_or_else(|| fail_in(cat, StatusCode::NOT_FOUND, "api.reminder_not_due_now"))?;
             let row = state
                 .entry(slug.into())
                 .or_default()
@@ -104,7 +118,7 @@ impl Desk<'_> {
                 .or_default();
             if action == "done" {
                 if item["can_done"] != true {
-                    return Err(fail(
+                    return Err(self.fail(
                         StatusCode::BAD_REQUEST,
                         "api.one_clears_itself_once_fixed",
                     ));
@@ -119,9 +133,9 @@ impl Desk<'_> {
                 let days = body["days"]
                     .as_i64()
                     .filter(|d| matches!(d, 1 | 7))
-                    .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "api.days_must_1_7"))?;
+                    .ok_or_else(|| fail_in(cat, StatusCode::BAD_REQUEST, "api.days_must_1_7"))?;
                 if item["can_snooze"] != true {
-                    return Err(conflict("api.too_close_deadline_snooze"));
+                    return Err(self.conflict("api.too_close_deadline_snooze"));
                 }
                 let until = json!(today + Duration::days(days));
                 row["snoozed_until"] = until.clone();
@@ -193,7 +207,7 @@ impl Desk<'_> {
             listed.insert(slug);
             let obs = scene.observations.get(slug).unwrap_or(&empty);
             let marks = rewards::marks(&self.memory.claim_log, slug, obs.account, now);
-            let row = self.memory.claim_state.entry(slug.into()).or_default();
+        let row = self.memory.claim_state.entry(slug.into()).or_default();
             if flag(&row["auto_enabled"])
                 && obs.account.is_some()
                 && row["account"].as_u64() != obs.account
@@ -248,7 +262,7 @@ impl Desk<'_> {
 
     pub(super) fn reward(&mut self, op: Op, slug: &str, body: &Value) -> Answer {
         if matches!(op, Op::Mark) && !matches!(s(&body["result"]), "claimed" | "skipped") {
-            return Err(fail(StatusCode::BAD_REQUEST, "claims.api.bad_mark"));
+            return Err(self.fail(StatusCode::BAD_REQUEST, "claims.api.bad_mark"));
         }
         let now = self.scene.now()?;
         if matches!(op, Op::Claims) {
@@ -265,10 +279,10 @@ impl Desk<'_> {
                 && (matches!(s(&service["status"]), "dead" | "dropped" | "broken")
                     || rewards::reward(service).is_none())
             {
-                return Err(no_reward());
+                return Err(self.no_reward());
             }
             if enabled {
-                let row = self.memory.claim_state.entry(slug.into()).or_default();
+        let row = self.memory.claim_state.entry(slug.into()).or_default();
                 row["auto_enabled"] = json!(false);
                 row["next_attempt_at"] = Value::Null;
                 row["notify_pending"] = Value::Null;
@@ -296,7 +310,7 @@ impl Desk<'_> {
             }
             Op::Mark => {
                 if item["manual"] == "call" {
-                    return Err(conflict("claims.api.not_offered"));
+                    return Err(self.conflict("claims.api.not_offered"));
                 }
                 let result = if body["result"] == "claimed" {
                     "claimed"
@@ -331,7 +345,7 @@ impl Desk<'_> {
             };
             return Err(Failure(
                 StatusCode::CONFLICT,
-                json!(t(
+                json!(self.t(
                     &format!("claims.auto.{reason}"),
                     json!({"name":item["name"]})
                 )),
@@ -369,7 +383,7 @@ impl Desk<'_> {
     fn resume(&mut self, slug: &str, now: Time, item: &Value) -> Answer {
         let reason = item["auto"]["paused"]
             .as_str()
-            .ok_or_else(|| conflict("claims.api.not_paused"))?;
+            .ok_or_else(|| self.conflict("claims.api.not_paused"))?;
         let obs = self.scene.observations.get(slug).and_then(|o| o.account);
         let marks = rewards::marks(&self.memory.claim_log, slug, obs, now);
         let win = Window::from_reward(&self.scene.service(slug)["daily_reward"]);
@@ -386,18 +400,19 @@ impl Desk<'_> {
 
     fn simulate(&mut self, slug: &str, now: Time, item: &Value, check: bool) -> Answer {
         if item["manual"] != "call" {
-            return Err(conflict("claims.api.not_offered"));
+            return Err(self.conflict("claims.api.not_offered"));
         }
         if self.user.role != "owner" {
-            return Err(fail(StatusCode::FORBIDDEN, "claims.api.owner_only"));
+            return Err(self.fail(StatusCode::FORBIDDEN, "claims.api.owner_only"));
         }
         if !item["auto"]["paused"].is_null() {
-            return Err(conflict("claims.api.paused"));
+            return Err(self.conflict("claims.api.paused"));
         }
         if !check && item["due"] == false {
-            return Err(conflict("claims.api.not_due"));
+            return Err(self.conflict("claims.api.not_due"));
         }
         let obs = &self.scene.observations[slug];
+        let cat = self.catalog;
         let row = self.memory.claim_state.entry(slug.into()).or_default();
         let held = schedule::hold_until(now, row).is_some();
         if check
@@ -406,10 +421,10 @@ impl Desk<'_> {
             return self.item(slug, now);
         }
         if held {
-            return Err(conflict("claims.api.wait"));
+            return Err(self.conflict("claims.api.wait"));
         }
         if self.scene.busy {
-            return Err(conflict("claims.api.busy"));
+            return Err(self.conflict("claims.api.busy"));
         }
         let op = if check { "status" } else { "claim" };
         self.intents
@@ -419,7 +434,7 @@ impl Desk<'_> {
         let mut out = rewards::outcome(
             observed
                 .as_ref()
-                .ok_or_else(|| conflict("claims.api.not_offered"))?,
+                .ok_or_else(|| fail_in(cat, StatusCode::CONFLICT, "claims.api.not_offered"))?,
             check,
         );
         match out.result {

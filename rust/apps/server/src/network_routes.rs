@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
 };
 use cashpilot_fleet_summary_api::egress::quality;
-use cashpilot_server_auth::{GuardDeferred, Principal, Role};
+use cashpilot_server_auth::{GuardDeferred, Principal, Role, request_messages};
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -446,6 +446,7 @@ async fn scores(
     deferred: Option<Extension<GuardDeferred>>,
     req: Request,
 ) -> Answer {
+    let msgs = request_messages(req.headers());
     let refresh_ip = if req.method() == axum::http::Method::POST {
         let body = cashpilot_claims_api::validation::body(req)
             .await
@@ -496,7 +497,7 @@ async fn scores(
             .ok_or_else(|| {
                 error(
                     StatusCode::NOT_FOUND,
-                    "That address is not an egress of this fleet",
+                    msgs.t("api.ipq.unknown_egress", &Value::Null),
                 )
             })?;
         return Ok(Json(
@@ -516,23 +517,25 @@ async fn checks(State(ctx): State<Ctx>) -> Answer {
     let config = ctx.store.get_all_config().map_err(failed)?;
     Ok(Json(ctx.status(&config).map_err(failed)?))
 }
-async fn refresh(State(ctx): State<Ctx>) -> Answer {
+async fn refresh(State(ctx): State<Ctx>, headers: axum::http::HeaderMap) -> Answer {
+    let msgs = request_messages(&headers);
     let url = ctx.settings.asn_url.clone();
     if url.is_empty() {
         return Err(error(
             StatusCode::CONFLICT,
-            "The download is disabled (CASHPILOT_ACTIVITY_ASN_URL is empty).",
+            msgs.t("api.download_disabled_cashpilot_activity_asn", &Value::Null),
         ));
     }
-    let guard = ctx
-        .download
-        .clone()
-        .try_lock_owned()
-        .map_err(|_| error(StatusCode::CONFLICT, "A download is already running."))?;
+    let guard = ctx.download.clone().try_lock_owned().map_err(|_| {
+        error(
+            StatusCode::CONFLICT,
+            msgs.t("api.download_already_running", &Value::Null),
+        )
+    })?;
     let problem = || {
         error(
             StatusCode::BAD_GATEWAY,
-            "The network table could not be downloaded.",
+            msgs.t("api.network_table_could_not_downloaded", &Value::Null),
         )
     };
     let job = tokio::spawn(async move {

@@ -1,5 +1,9 @@
 //! Live projection and write-through adapter for the claims and reminder engines.
-use crate::{live_routes::load_catalog, net_earnings_routes::add_audit_event, outside::Client};
+use crate::{
+    live_routes::{catalog_overlay, load_catalog, loaded_catalog},
+    net_earnings_routes::add_audit_event,
+    outside::Client,
+};
 use axum::{
     Extension, Json, Router,
     extract::{Path, Request, State},
@@ -13,7 +17,7 @@ use cashpilot_claims_api::{
     rewards::{Entry, Observation},
 };
 use cashpilot_collectors_live::{collector_args, login_fingerprint};
-use cashpilot_server_auth::{GuardDeferred, Principal};
+use cashpilot_server_auth::{GuardDeferred, Principal, request_messages};
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, FixedOffset, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -181,6 +185,7 @@ fn snapshot(
     op: Op,
     now: DateTime<Utc>,
     rates: &cashpilot_server_jobs::LiveRates,
+    locale: &str,
 ) -> rusqlite::Result<(Scene, Accounts)> {
     let config = &settings.values;
     let reminders = matches!(op, Op::Act | Op::Reminders);
@@ -299,7 +304,9 @@ fn snapshot(
     if reminders {
         add_credentials(db, &mut facts, config, now, scene.local_now.unwrap())?;
     }
-    for svc in load_catalog().services() {
+    let (catalog, catalog_source) = loaded_catalog();
+    let overlay = catalog_overlay(catalog_source.as_deref(), locale);
+    for svc in catalog.services() {
         let slug = svc.slug();
         let data = svc.data();
         if !used.contains(slug)
@@ -352,7 +359,7 @@ fn snapshot(
                 },
             );
         }
-        scene.services.push(data.clone());
+        scene.services.push(overlay.localized(svc));
     }
     if !reminders {
         let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -543,9 +550,13 @@ fn update(
     Ok(())
 }
 
-fn failed(op: Op) -> Response {
+fn failed(op: Op, msgs: &cashpilot_i18n::Catalog<'_>) -> Response {
     if matches!(op, Op::Claims | Op::Reminders | Op::Act) {
-        engine::Failure(StatusCode::SERVICE_UNAVAILABLE, json!("Could not check")).into_response()
+        engine::Failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!(msgs.t("api.could_not_check", &Value::Null)),
+        )
+        .into_response()
     } else {
         (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
     }
@@ -558,6 +569,7 @@ async fn handle(
     params: BTreeMap<String, String>,
     req: Request,
 ) -> Response {
+    let msgs = request_messages(req.headers());
     let body = match engine::validation::parse(op, req).await {
         Ok(b) => b,
         Err(e) => return e.into_response(),
@@ -579,7 +591,7 @@ async fn handle(
             .get(slug)
             .is_some_and(|service| engine::rewards::reward(service.data()).is_some())
         {
-            return engine::no_reward().into_response();
+            return engine::no_reward_in(Some(msgs)).into_response();
         }
         let limit = body["limit"].as_i64().unwrap_or(50).clamp(1, 500);
         let entries = ctx.store.with_connection(|db| -> rusqlite::Result<Vec<_>> {
@@ -598,7 +610,7 @@ async fn handle(
         });
         return match entries {
             Ok(rows) => Json(json!({"slug":slug,"entries":rows})).into_response(),
-            Err(_) => failed(op),
+            Err(_) => failed(op, msgs),
         };
     }
     let provider = matches!(op, Op::Claim | Op::Check);
@@ -615,13 +627,13 @@ async fn handle(
         let _guard_ref = &guard;
         let store = &ctx.store;
         let Ok(settings) = store.config_snapshot() else {
-            return failed(op);
+            return failed(op, msgs);
         };
         let now = ctx.fixed.unwrap_or_else(Utc::now);
         let Ok((mut scene, accounts)) =
-            store.with_connection(|db| snapshot(db, &settings, op, now, &ctx.rates))
+            store.with_connection(|db| snapshot(db, &settings, op, now, &ctx.rates, msgs.locale()))
         else {
-            return failed(op);
+            return failed(op, msgs);
         };
         scene.busy = guard.is_none();
         if let Err(e) = scene.prepare() {
@@ -629,16 +641,16 @@ async fn handle(
         }
         let mut memory = scene.seed.clone();
         let (mut result, mut intents) =
-            engine::evaluate(&scene, &mut memory, &caller, op, &slug, &rule, &body);
+            engine::evaluate_in(&scene, &mut memory, &caller, op, &slug, &rule, &body, Some(msgs));
         if !intents.operations.is_empty() {
             // The policy has already checked ownership, consent, pause, hold, cooldown,
             // and the reward window. Reuse the same login snapshot for both calls.
             let Some(obs) = scene.observations.get_mut(&slug) else {
-                return failed(op);
+                return failed(op, msgs);
             };
             let check = matches!(op, Op::Check);
             let Ok(out) = ctx.client.reward(&slug, &settings.values, check).await else {
-                return failed(op);
+                return failed(op, msgs);
             };
             let value = json!({"result":out.result.as_str(),"amount":out.amount,"currency":out.currency,"retry_after":out.retry_after,"detail":out.detail});
             if check {
@@ -648,7 +660,7 @@ async fn handle(
             }
             memory = scene.seed.clone();
             (result, intents) =
-                engine::evaluate(&scene, &mut memory, &caller, op, &slug, &rule, &body);
+                engine::evaluate_in(&scene, &mut memory, &caller, op, &slug, &rule, &body, Some(msgs));
         }
         // A browser open is independent of the adapter lock (claims.py:450).
         // During a live call append only this event, never replay a stale snapshot
@@ -665,13 +677,13 @@ async fn handle(
                     row.slug == slug && row.result == "opened" && row.trigger == "manual"
                 })
             else {
-                return failed(op);
+                return failed(op, msgs);
             };
             if store
                 .with_connection(|db| insert_log(db, entry, &accounts))
                 .is_err()
             {
-                return failed(op);
+                return failed(op, msgs);
             }
         } else if guard.is_some() {
             let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
@@ -680,7 +692,7 @@ async fn handle(
                 tx.commit()
             });
             if write.is_err() {
-                return failed(op);
+                return failed(op, msgs);
             }
             for audit in intents.audits {
                 let actor = audit["actor"].as_i64().map(|_| &user);
@@ -695,7 +707,7 @@ async fn handle(
                 )
                 .is_err()
                 {
-                    return failed(op);
+                    return failed(op, msgs);
                 }
             }
         }
@@ -705,7 +717,7 @@ async fn handle(
             Err(e) => e.into_response(),
         }
     });
-    job.await.unwrap_or_else(|_| failed(op))
+    job.await.unwrap_or_else(|_| failed(op, msgs))
 }
 pub fn routes(
     store: Arc<ServerStore>,

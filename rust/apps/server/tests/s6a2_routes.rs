@@ -1539,3 +1539,82 @@ async fn major2_claim_disconnect_still_records_log_and_audit() {
 
     server.abort();
 }
+
+
+#[tokio::test]
+async fn major3_s6a2_routes_honor_request_language_en_and_es() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/s6a2_i18n_oracle.json")).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(cases.len() >= 33);
+
+    let env = setup_mode("local", false);
+    let data_dir = env._dir.path().to_string_lossy().into_owned();
+    let pw = test_owner_pw();
+
+    for (idx, case) in cases.iter().enumerate() {
+        let method = Method::from_bytes(case["method"].as_str().unwrap().as_bytes()).unwrap();
+        let path = case["path"].as_str().unwrap();
+        let role = case["role"].as_str().unwrap();
+        let body = if case["body"].is_null() {
+            None
+        } else {
+            let s = case["body"].to_string().replace("$password", &pw);
+            Some(serde_json::from_str::<Value>(&s).unwrap())
+        };
+
+        // Interleave en, cookie cp-lang=es, and Accept-Language: es on the same
+        // live router to verify language is strictly per-request (never global).
+        for (mode, expected_key) in [("en", "en"), ("cookie_es", "es"), ("header_es", "es")] {
+            let mut b = Request::builder()
+                .method(method.clone())
+                .uri(path)
+                .header(header::HOST, "localhost:8080");
+            let mut cookies = Vec::new();
+            match role {
+                "owner" => cookies.push(env.owner_cookie.as_str()),
+                "writer" => cookies.push(env.writer_cookie.as_str()),
+                "viewer" => cookies.push(env.viewer_cookie.as_str()),
+                "admin" => b = b.header(header::AUTHORIZATION, env.admin_bearer.as_str()),
+                "reader" => b = b.header(header::AUTHORIZATION, env.reader.as_str()),
+                other => panic!("unexpected role {other}"),
+            }
+            if mode == "cookie_es" {
+                cookies.push("cp-lang=es");
+            } else if mode == "header_es" {
+                b = b.header(header::ACCEPT_LANGUAGE, "es");
+            }
+            if !cookies.is_empty() {
+                b = b.header(header::COOKIE, cookies.join("; "));
+                if matches!(
+                    method,
+                    Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+                ) {
+                    b = b.header(header::ORIGIN, "http://localhost:8080");
+                }
+            }
+            let req = if let Some(val) = &body {
+                b.header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::to_vec(val).unwrap()))
+                    .unwrap()
+            } else {
+                b.body(Body::empty()).unwrap()
+            };
+            let resp = env.app.clone().oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), 10 * 1024 * 1024).await.unwrap();
+            let raw_text = String::from_utf8_lossy(&bytes).replace(&data_dir, "$data");
+            let actual: Value = serde_json::from_str(&raw_text).unwrap_or(Value::String(raw_text));
+            let expected = &case[expected_key];
+            assert_eq!(
+                status.as_u16(),
+                expected["status"].as_u64().unwrap() as u16,
+                "case {idx} ({mode}) {method} {path} ({role}) status"
+            );
+            assert_eq!(
+                actual, expected["body"],
+                "case {idx} ({mode}) {method} {path} ({role}) body"
+            );
+        }
+    }
+}

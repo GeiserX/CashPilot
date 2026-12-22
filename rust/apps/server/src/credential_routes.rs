@@ -7,7 +7,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use cashpilot_server_auth::{AuthMethod, AuthState, Principal, client_ip, verify_password};
+use cashpilot_server_auth::{
+    AuthMethod, AuthState, Principal, client_ip, request_messages, verify_password,
+};
 use cashpilot_store_server::{
     DataKeyCopy, FernetError, encryption_key_status, remove_data_folder_key,
 };
@@ -57,6 +59,7 @@ async fn confirm(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|v| v.0);
+    let msgs = request_messages(req.headers());
     let ip = client_ip(req.headers(), peer, auth.trusted_proxy).unwrap_or_else(|| "unknown".into());
     let denied = |error: &str, message: &str| {
         failure(
@@ -88,7 +91,7 @@ async fn confirm(
         audit("refused", "an API key cannot confirm with a password")?;
         return Err(denied(
             "step_up_api_key",
-            "This needs the owner's password, so it cannot be done with an API key. Sign in to the dashboard and do it there.",
+            &msgs.t("api.needs_owner_s_password_cannot", &Value::Null),
         ));
     }
     let bucket = format!("step-up:{}", user.username);
@@ -115,7 +118,7 @@ async fn confirm(
         .map_err(|_| unavailable())?
     {
         audit("failed", "wrong password")?;
-        return Err(denied("step_up_failed", "The password is not correct."));
+        return Err(denied("step_up_failed", &msgs.t("api.password_not_correct", &Value::Null)));
     }
     auth.rate_limiter.clear(&ip, &bucket);
     audit("confirmed", "")

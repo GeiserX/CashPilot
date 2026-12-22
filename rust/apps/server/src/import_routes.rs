@@ -7,6 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
+use cashpilot_server_auth::request_messages;
 use cashpilot_store_server::ServerStore;
 use regex::Regex;
 use rusqlite::OptionalExtension;
@@ -125,7 +126,7 @@ struct Upload {
     skip: Vec<Value>,
     notices: Vec<String>,
 }
-fn read(body: &Value) -> Result<Upload> {
+fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
     let tools = &SOURCES["tools"];
     let source = match body.get("source") {
         None | Some(Value::Null) => "auto",
@@ -133,14 +134,14 @@ fn read(body: &Value) -> Result<Upload> {
         Some(v) => s(v),
     };
     if source != "auto" && tools.get(source).is_none() {
-        return Err(bad("Unknown tool."));
+        return Err(bad(msgs.t("api.unknown_tool", &Value::Null)));
     }
     let files = body["files"]
         .as_array()
         .filter(|v| !v.is_empty())
-        .ok_or_else(|| bad("Add at least one file."))?;
+        .ok_or_else(|| bad(msgs.t("err.importers_parse.add_least_one_file", &Value::Null)))?;
     if files.len() > 4 {
-        return Err(bad("At most 4 files at a time."));
+        return Err(bad(msgs.t("err.importers_parse.most_files_time", &json!({"max_files": 4}))));
     }
     let mut out = Upload::default();
     let mut seen = BTreeSet::new();
@@ -149,12 +150,12 @@ fn read(body: &Value) -> Result<Upload> {
     for (i, f) in files.iter().enumerate() {
         let text = f["content"]
             .as_str()
-            .ok_or_else(|| bad("Each file needs a name and its content."))?;
+            .ok_or_else(|| bad(msgs.t("err.importers_parse.each_file_needs_name_content", &Value::Null)))?;
         total += text.len();
         if total > 65536 {
             return Err(err(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                "The files add up to more than 64 KiB.",
+                msgs.t("err.importers_parse.files_add_up_more_than", &json!({"value": 64})),
             ));
         }
         let mut name: String = s(&f["name"])
@@ -167,36 +168,30 @@ fn read(body: &Value) -> Result<Upload> {
         }
         let text = text.trim_start_matches('\u{feff}');
         if text.contains('\0') {
-            return Err(bad(format!("{name} is not a text file.")));
+            return Err(bad(msgs.t("err.importers_parse.not_text_file", &json!({"name": name}))));
         }
         if text.trim_start().starts_with("M4B_ENCRYPTED:") {
-            return Err(bad(format!(
-                "{name} is an encrypted money4band 5.0 file. In your money4band folder, run `config edit` with the release file for your system (for example `./Money4Band-linux-amd64 config edit`), or `python run.py config edit` from source. Copy the decrypted JSON it opens, and paste it here."
-            )));
+            return Err(bad(msgs.t("err.importers_parse.encrypted_money4band", &json!({"name": name}))));
         }
         if text.lines().count() > 5000 {
-            return Err(bad(format!(
-                "{name} has more than 5000 lines; this is not a config file."
-            )));
+            return Err(bad(msgs.t("err.importers_parse.has_more_than_lines_not", &json!({"name": name, "max_lines": 5000}))));
         }
         if text.lines().any(|l| l.len() > 8192) {
-            return Err(bad(format!("{name} has a line longer than 8 KiB.")));
+            return Err(bad(msgs.t("err.importers_parse.has_line_longer_than_kib", &json!({"name": name, "value": 8}))));
         }
         if text.trim_start().starts_with('{') {
-            let data:Value=serde_json::from_str(text).map_err(|e|bad(format!(
-                "{name} is not valid JSON at line {}, column {}. The file may be cut off: copy the whole file again from the old tool, then check it again.",
-                e.line(),e.column()+usize::from(e.is_eof()),
-            )))?;
+            let data: Value = serde_json::from_str(text).map_err(|e| {
+                bad(msgs.t(
+                    "err.importers_parse.not_valid_json_at",
+                    &json!({"name": name, "line": e.line(), "column": e.column() + usize::from(e.is_eof())}),
+                ))
+            })?;
             let (keys, depth) = dimensions(&data);
             if keys > 1000 {
-                return Err(bad(format!(
-                    "{name} has more than 1000 keys; this is not a config file."
-                )));
+                return Err(bad(msgs.t("err.importers_parse.has_more_than_keys_not", &json!({"name": name, "max_json_keys": 1000}))));
             }
             if depth > 20 {
-                return Err(bad(format!(
-                    "{name} is nested too deeply; this is not a config file."
-                )));
+                return Err(bad(msgs.t("err.importers_parse.nested_too_deeply_not_config", &json!({"name": name}))));
             }
             if data["apps"].is_object() {
                 seen.insert("money4band");
@@ -245,7 +240,7 @@ fn read(body: &Value) -> Result<Upload> {
             }
             if hits > 1 {
                 return Err(bad(
-                    "These files could come from more than one tool. Pick the tool you used.",
+                    msgs.t("err.importers_parse.these_files_could_come_more", &Value::Null),
                 ));
             }
             texts.push(text);
@@ -259,21 +254,20 @@ fn read(body: &Value) -> Result<Upload> {
     if source == "auto" {
         if seen.len() > 1 {
             return Err(bad(
-                "These files come from different tools. Import one tool at a time.",
+                msgs.t("err.importers_parse.these_files_come_different_tools", &Value::Null),
             ));
         }
         out.source = seen
             .first()
             .ok_or_else(|| {
-                bad("Could not tell which tool wrote these files. Pick the tool you used.")
+                bad(msgs.t("err.importers_parse.could_not_tell_which_tool", &Value::Null))
             })?
             .to_string();
     } else {
         if let Some(other) = seen.into_iter().find(|v| *v != source) {
-            return Err(bad(format!(
-                "These files look like {}'s, not {}'s. Check the tool.",
-                s(&tools[other]["name"]),
-                s(&tools[source]["name"])
+            return Err(bad(msgs.t(
+                "err.importers_parse.these_files_look_like_s",
+                &json!({"name": s(&tools[other]["name"]), "name2": s(&tools[source]["name"])}),
             )));
         }
         out.source = source.to_owned();
@@ -383,7 +377,7 @@ fn row(app: &str, spec: &Value, values: &Value, enabled: bool, extra: &Value) ->
     }
     Some(r)
 }
-fn rows(u: &mut Upload, extra: &Value) -> Result<Vec<Row>> {
+fn rows(u: &mut Upload, extra: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Vec<Row>> {
     let tool = &SOURCES["tools"][&u.source];
     let apps = &tool["apps"];
     let mut result = vec![];
@@ -404,8 +398,16 @@ fn rows(u: &mut Upload, extra: &Value) -> Result<Vec<Row>> {
                 u.skip.push(skipped(tool, k))
             }
         }
-        if !doc["apps"].is_null() && !doc["apps"].is_object() {
-            return Err(bad("The apps setting is not an object."));
+        let apps_truthy = match &doc["apps"] {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+            Value::String(s) => !s.is_empty(),
+            Value::Array(a) => !a.is_empty(),
+            Value::Object(o) => !o.is_empty(),
+        };
+        if apps_truthy && !doc["apps"].is_object() {
+            return Err(bad(msgs.t("err.importers_parse.apps_setting_not_object", &Value::Null)));
         }
         for (app, conf) in fields(&doc["apps"]) {
             if !conf.is_object() {
@@ -488,42 +490,43 @@ struct Imports {
     lock: Arc<tokio::sync::Mutex<()>>,
 }
 async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> {
+    let msgs = request_messages(req.headers());
     let apply = req.uri().path().ends_with("/apply");
     let bytes = axum::body::to_bytes(req.into_body(), 256 * 1024)
         .await
         .map_err(|_| {
             err(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                "The upload is larger than 256 KiB.",
+                msgs.t("api.upload_larger_than_kib", &json!({"value": 256})),
             )
         })?;
     let body =
-        serde_json::from_slice::<Value>(&bytes).map_err(|_| bad("Expected a JSON object."))?;
+        serde_json::from_slice::<Value>(&bytes).map_err(|_| bad(msgs.t("api.expected_json_object", &Value::Null)))?;
     if !body.is_object() {
-        return Err(bad("Expected a JSON object."));
+        return Err(bad(msgs.t("api.expected_json_object", &Value::Null)));
     }
     let mut selected = vec![];
     if apply {
         for v in items(&body["slugs"]) {
             let slug = v
                 .as_str()
-                .ok_or_else(|| bad("Choose at least one service."))?;
+                .ok_or_else(|| bad(msgs.t("api.choose_least_one_service", &Value::Null)))?;
             if !selected.contains(&slug) {
                 selected.push(slug)
             }
         }
         if selected.is_empty() {
-            return Err(bad("Choose at least one service."));
+            return Err(bad(msgs.t("api.choose_least_one_service", &Value::Null)));
         }
         if !body["extra"].is_null() && !body["extra"].is_object() {
-            return Err(bad("extra must be an object."));
+            return Err(bad(msgs.t("api.extra_must_object", &Value::Null)));
         }
         if fields(&body["extra"]).any(|(_, v)| !v.is_object()) {
-            return Err(bad("extra must map each service to its fields."));
+            return Err(bad(msgs.t("api.extra_must_map_each_service", &Value::Null)));
         }
     }
-    let mut u = read(&body)?;
-    let rows = rows(&mut u, if apply { &body["extra"] } else { &Value::Null })?;
+    let mut u = read(&body, msgs)?;
+    let rows = rows(&mut u, if apply { &body["extra"] } else { &Value::Null }, msgs)?;
     let _guard = state.lock.lock().await;
     let db = &state.store;
     let config = db.get_all_config().map_err(internal)?;
@@ -580,16 +583,15 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
             .iter()
             .find(|r| r.public["slug"] == slug)
             .ok_or_else(|| {
-                bad(format!(
-                    "{} is not in these files.",
-                    slug.chars().take(60).collect::<String>()
+                bad(msgs.t(
+                    "api.not_these_files",
+                    &json!({"slug": slug.chars().take(60).collect::<String>()}),
                 ))
             })?;
         if r.public["state"] != "ready" {
-            return Err(bad(format!(
-                "{} cannot be imported yet: {}",
-                s(&r.public["name"]),
-                s(&r.public["reason"])
+            return Err(bad(msgs.t(
+                "api.cannot_imported_yet",
+                &json!({"name": s(&r.public["name"]), "reason": s(&r.public["reason"])}),
             )));
         }
         chosen.push((slug, r));
@@ -598,22 +600,29 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
     let mut collectors = vec![];
     for (slug, r) in chosen {
         let failure = |done: &Vec<&str>| {
-            let prev = match done.len() {
-                0 => "Nothing was saved.".into(),
-                1 => format!("1 service is already saved: {}.", done[0]),
-                n => format!("{n} services are already saved: {}.", done.join(", ")),
+            let prev = if done.is_empty() {
+                msgs.t("api.import_nothing_saved", &Value::Null)
+            } else {
+                msgs.t(
+                    "api.import_already_saved",
+                    &json!({"saved": done.join(", "), "n": done.len()}),
+                )
             };
             if db.is_ephemeral_key() {
                 err(
                     StatusCode::CONFLICT,
                     format!(
-                        "CashPilotClub's encryption key is temporary, so it will not store credentials. Set CASHPILOT_ENCRYPTION_KEY or fix the data directory, then restart. {prev}"
+                        "{}{prev}",
+                        msgs.t("api.cashpilot_s_encryption_key_temporary", &Value::Null)
                     ),
                 )
             } else {
                 err(
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Saving {} failed. {prev}", s(&r.public["name"])),
+                    format!(
+                        "{}{prev}",
+                        msgs.t("api.saving_failed", &json!({"name": s(&r.public["name"])}))
+                    ),
                 )
             }
         };
