@@ -235,6 +235,8 @@ if (!$key0) { throw 'foreign key not kept' }
 # A capture that stopped is reported as stopped, whatever could not be read around it.
 $stop = (Get-Content "$dir/PktmonStop.ps1" -Raw).Replace('& $pm stop | Out-Null','Stop-FakeCapture').Replace('[CpdDisk]::Identify($in.etl)','(Get-FakeID)')
 if ($stop -notmatch 'Stop-FakeCapture' -or $stop -notmatch 'Get-FakeID') { throw 'PktmonStop has another shape' }
+# The script only joins this path, and its call is the fake.
+if (!$env:SystemRoot) { $env:SystemRoot = '/' }
 function Stop-FakeCapture { $script:stops++; $global:LASTEXITCODE = $script:stopCode }
 function Get-FakeID { 'id' }
 function Get-EtwTraceSession { @{LocalFilePath=$script:running} }
