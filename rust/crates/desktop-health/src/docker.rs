@@ -49,8 +49,9 @@ fn append_bounded_log(raw: &mut Vec<u8>, chunk: &[u8]) -> bool {
 
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(5);
 const LOGS_TIMEOUT: Duration = Duration::from_secs(30);
-const RESTART_HTTP_TIMEOUT: Duration = Duration::from_secs(60);
-const DEFAULT_STOP_TIMEOUT_SECS: u32 = 10;
+/// What a restart may take beyond the grace period the earner gets to shut down.
+const RESTART_MARGIN: Duration = Duration::from_secs(30);
+const DEFAULT_STOP_TIMEOUT_SECS: u32 = 30;
 
 /// Event written to `runtime_events` when a stuck copy is auto-restarted (`auto_restart.go:125`).
 pub const EVENT_AUTO_RESTARTED: &str = "auto_restarted";
@@ -158,6 +159,8 @@ struct InspectContainerResp {
 struct InspectConfig {
     #[serde(rename = "Labels", default)]
     labels: Option<BTreeMap<String, String>>,
+    #[serde(rename = "StopTimeout", default)]
+    stop_timeout: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -269,6 +272,7 @@ struct StreamingDockerDemux {
     remaining_frame: usize,
     raw_mode: bool,
     started: bool,
+    malformed: bool,
 }
 
 impl StreamingDockerDemux {
@@ -279,11 +283,12 @@ impl StreamingDockerDemux {
             remaining_frame: 0,
             raw_mode: false,
             started: false,
+            malformed: false,
         }
     }
 
     fn push(&mut self, mut chunk: &[u8], mut sink: impl FnMut(&[u8])) {
-        while !chunk.is_empty() {
+        while !chunk.is_empty() && !self.malformed {
             if self.raw_mode {
                 sink(chunk);
                 return;
@@ -320,9 +325,8 @@ impl StreamingDockerDemux {
                     sink(&self.header);
                     self.header_len = 0;
                 } else {
-                    // Malformed trailing bytes after valid header: stop decoding.
-                    self.header_len = 0;
-                    return;
+                    // No frame starts here: Go's StdCopy fails on it.
+                    self.malformed = true;
                 }
             }
         }
@@ -339,7 +343,6 @@ pub struct DockerHealthAdapter {
     policy: Arc<dyn RestartPolicy>,
     stops: Mutex<HashMap<String, SystemTime>>,
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
-    stop_timeout_secs: u32,
 }
 
 impl DockerHealthAdapter {
@@ -357,7 +360,6 @@ impl DockerHealthAdapter {
             policy: Arc::new(FailClosedRestartPolicy),
             stops: Mutex::new(HashMap::new()),
             clock: Arc::new(SystemTime::now),
-            stop_timeout_secs: DEFAULT_STOP_TIMEOUT_SECS,
         }
     }
 
@@ -373,9 +375,22 @@ impl DockerHealthAdapter {
         self
     }
 
-    pub fn with_stop_timeout_secs(mut self, secs: u32) -> Self {
-        self.stop_timeout_secs = secs;
-        self
+    /// How long `slug` gets to shut down before Docker kills it (Go `Manager.stopTimeout`,
+    /// `stopTimeoutForContainer`): the catalog's `stop_timeout`, or its default. For a
+    /// service the catalog no longer has, what the container was made with.
+    fn stop_timeout(&self, slug: &str, container: &InspectContainerResp) -> u32 {
+        let known = self.catalog.as_ref().and_then(|c| c.get(slug));
+        let secs = match known {
+            Some(svc) => svc
+                .data()
+                .get("docker")
+                .and_then(|d| d.get("stop_timeout"))
+                .and_then(serde_json::Value::as_i64),
+            None => container.config.as_ref().and_then(|c| c.stop_timeout),
+        };
+        secs.and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)
     }
 
     /// Record an owner-initiated stop so an in-flight windowed health check will not
@@ -467,30 +482,20 @@ impl DockerHealthAdapter {
 
     /// Stream a Docker logs endpoint frame-by-frame on TCP or Unix sockets, applying
     /// `on_chunk` as bytes arrive (never buffering an unbounded response in memory).
-    /// Returns `Ok(true)` if handled by streaming, `Ok(false)` if the endpoint needs the
-    /// session fallback (TLS/npipe), or `Err` on transport/HTTP failure.
-    async fn stream_logs_if_supported(
+    async fn stream_logs(
         &self,
         session: &EngineSession,
-        _api_version: &str,
         path_and_query: &str,
         cancel: &CancellationToken,
-        on_chunk: impl FnMut(&[u8]) -> bool,
-    ) -> Result<bool, String> {
+        mut on_chunk: impl FnMut(&[u8]) -> bool + Send,
+    ) -> Result<(), String> {
         if cancel.is_cancelled() {
             return Err("cancelled".to_owned());
         }
         if matches!(self.engine.endpoint().target, EndpointTarget::Ssh { .. }) {
             return Err("LogsMatching refuses SSH Docker contexts".to_owned());
         }
-        let stream = session.stream(
-            Method::GET,
-            path_and_query,
-            None,
-            None,
-            LOGS_TIMEOUT,
-            on_chunk,
-        );
+        let stream = session.stream(Method::GET, path_and_query, LOGS_TIMEOUT, &mut on_chunk);
         let status = tokio::select! {
             _ = cancel.cancelled() => return Err("cancelled".to_owned()),
             result = tokio::time::timeout(LOGS_TIMEOUT, stream) => result
@@ -500,7 +505,7 @@ impl DockerHealthAdapter {
         if !status.is_success() {
             return Err(format!("docker logs returned {status}"));
         }
-        Ok(true)
+        Ok(())
     }
 
     async fn logs_matching_named(
@@ -522,7 +527,6 @@ impl DockerHealthAdapter {
             .open_engine_session()
             .await
             .map_err(|e| e.to_string())?;
-        let api_version = session.engine_ref().api_version.clone();
         let owned = Self::inspect_owned(&session, name, &cancel).await;
         if let Err(err) = owned {
             session.close().await;
@@ -542,29 +546,21 @@ impl DockerHealthAdapter {
         let mut demux = StreamingDockerDemux::new();
         let mut line_filter = StreamingLineFilter::new(filter, lines);
         let streamed = self
-            .stream_logs_if_supported(&session, &api_version, &path, &cancel, |chunk| {
+            .stream_logs(&session, &path, &cancel, |chunk| {
                 if cancel.is_cancelled() {
                     return false;
                 }
                 demux.push(chunk, |payload| line_filter.push_bytes(payload));
-                true
+                !demux.malformed
             })
             .await;
 
-        match streamed {
-            Ok(true) => {
-                session.close().await;
-                Ok(line_filter.finish())
-            }
-            Err(e) => {
-                session.close().await;
-                Err(e)
-            }
-            Ok(false) => {
-                session.close().await;
-                Err("Docker log streaming was not available".to_owned())
-            }
+        session.close().await;
+        streamed?;
+        if demux.malformed {
+            return Err(format!("unreadable docker log stream of {name}"));
         }
+        Ok(line_filter.finish())
     }
 
     /// Restart a proxied copy's earner ONLY when:
@@ -652,18 +648,19 @@ impl DockerHealthAdapter {
             return Ok(false);
         }
 
+        let grace = self.stop_timeout(slug, &earner);
         let path = format!(
-            "/containers/{}/restart?t={}",
-            percent_encode(&earner_name),
-            self.stop_timeout_secs
+            "/containers/{}/restart?t={grace}",
+            percent_encode(&earner_name)
         );
+        let limit = Duration::from_secs(u64::from(grace)) + RESTART_MARGIN;
         let resp = tokio::select! {
             biased;
             () = cancel.cancelled() => {
                 session.close().await;
                 return Err("cancelled".to_owned());
             }
-            r = session.request(Method::POST, &path, None, None, RESTART_HTTP_TIMEOUT) => {
+            r = session.request(Method::POST, &path, None, None, limit) => {
                 match r {
                     Ok(resp) => resp,
                     Err(e) => {
@@ -717,7 +714,6 @@ impl RunLogReader for DockerHealthAdapter {
                 .open_engine_session()
                 .await
                 .map_err(|e| e.to_string())?;
-            let api_version = session.engine_ref().api_version.clone();
             let inspect_path = format!("/containers/{}/json", percent_encode(&name));
             let inspect_resp = tokio::select! {
                 biased;
@@ -788,7 +784,7 @@ impl RunLogReader for DockerHealthAdapter {
             );
             let mut raw_buf: Vec<u8> = Vec::new();
             let streamed = self
-                .stream_logs_if_supported(&session, &api_version, &logs_path, &cancel, |chunk| {
+                .stream_logs(&session, &logs_path, &cancel, |chunk| {
                     if cancel.is_cancelled() {
                         return false;
                     }
@@ -796,20 +792,8 @@ impl RunLogReader for DockerHealthAdapter {
                 })
                 .await;
 
-            match streamed {
-                Ok(true) => {
-                    session.close().await;
-                    Ok(demux_docker_logs(&raw_buf))
-                }
-                Err(e) => {
-                    session.close().await;
-                    Err(e)
-                }
-                Ok(false) => {
-                    session.close().await;
-                    Err("Docker log streaming was not available".to_owned())
-                }
-            }
+            session.close().await;
+            streamed.map(|()| demux_docker_logs(&raw_buf))
         })
     }
 }
@@ -848,10 +832,6 @@ impl Restarter for DockerHealthAdapter {
             if self.stopped_since(slug, listed_at) {
                 return Ok(());
             }
-            if let Err(err) = self.policy.direct_start_allowed(slug) {
-                self.record_event(slug, EVENT_RESTART_ERROR, &err);
-                return Err(err);
-            }
             let name = container_name(slug, 1);
             let session = self
                 .engine
@@ -871,10 +851,16 @@ impl Restarter for DockerHealthAdapter {
             if status != "running" && status != "restarting" {
                 return Ok(());
             }
-            self.engine
-                .restart(&held, slug, 1, self.stop_timeout_secs, cancel)
-                .await
-                .map_err(|e| e.to_string())?;
+            if let Err(err) = self.policy.direct_start_allowed(slug) {
+                self.record_event(slug, EVENT_RESTART_ERROR, &err);
+                return Err(err);
+            }
+            let grace = self.stop_timeout(slug, &inspected);
+            if let Err(err) = self.engine.restart(&held, slug, 1, grace, cancel).await {
+                let msg = err.to_string();
+                self.record_event(slug, EVENT_RESTART_ERROR, &msg);
+                return Err(msg);
+            }
             self.record_event(slug, EVENT_AUTO_RESTARTED, reason);
             Ok(())
         })
@@ -933,7 +919,7 @@ impl CopyRestarter for DockerHealthAdapter {
                         self.record_event(
                             slug,
                             EVENT_AUTO_RESTARTED,
-                            &format!("proxy {proxy_id}: {reason}"),
+                            &format!("copy through proxy {proxy_id}: {reason}"),
                         );
                         Ok(())
                     }
@@ -942,20 +928,12 @@ impl CopyRestarter for DockerHealthAdapter {
                         self.record_event(
                             slug,
                             EVENT_RESTART_ERROR,
-                            &format!("proxy {proxy_id}: {err}"),
+                            &format!("copy through proxy {proxy_id}: {err}"),
                         );
                         Err(err)
                     }
                 }
             } else {
-                if let Err(err) = self.policy.direct_start_allowed(slug) {
-                    self.record_event(
-                        slug,
-                        EVENT_RESTART_ERROR,
-                        &format!("copy {instance}: {err}"),
-                    );
-                    return Err(err);
-                }
                 let name = container_name(slug, instance);
                 let session = self
                     .engine
@@ -975,9 +953,18 @@ impl CopyRestarter for DockerHealthAdapter {
                 if status != "running" && status != "restarting" {
                     return Ok(());
                 }
+                if let Err(err) = self.policy.direct_start_allowed(slug) {
+                    self.record_event(
+                        slug,
+                        EVENT_RESTART_ERROR,
+                        &format!("copy {instance}: {err}"),
+                    );
+                    return Err(err);
+                }
+                let grace = self.stop_timeout(slug, &inspected);
                 if let Err(err) = self
                     .engine
-                    .restart(&held, slug, instance, self.stop_timeout_secs, cancel)
+                    .restart(&held, slug, instance, grace, cancel)
                     .await
                 {
                     let msg = err.to_string();

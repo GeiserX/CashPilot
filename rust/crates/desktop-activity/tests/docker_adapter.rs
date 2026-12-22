@@ -17,6 +17,7 @@ struct MockDockerState {
     image_present: bool,
     wait_status: i64,
     fail_remove: bool,
+    refuse_create: bool,
     removed_ids: Vec<String>,
     created_bodies: Vec<serde_json::Value>,
     probe_stdout: Vec<u8>,
@@ -118,6 +119,7 @@ async fn start_mock_docker() -> (
         image_present: false,
         wait_status: 0,
         fail_remove: false,
+        refuse_create: false,
         removed_ids: Vec::new(),
         created_bodies: Vec::new(),
         probe_stdout: muxed,
@@ -316,6 +318,11 @@ async fn start_mock_docker() -> (
                                     br#"{"status":"Downloaded newer image"}"#.to_vec(),
                                 )
                             }
+                            ("POST", "/containers/create") if st.lock().unwrap().refuse_create => (
+                                "400 Bad Request",
+                                "Content-Type: application/json\r\n",
+                                br#"{"message":"invalid mount"}"#.to_vec(),
+                            ),
                             ("POST", "/containers/create") => {
                                 if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
                                     st.lock().unwrap().created_bodies.push(v);
@@ -439,6 +446,14 @@ async fn docker_activity_engine_runs_full_round_and_sweeps_stale_probes() {
         assert!(st.removed_ids.iter().any(|id| id == "probe-cid-1"));
         assert_eq!(st.created_bodies.len(), 1);
         assert_eq!(st.created_bodies[0]["Image"], HELPER_IMAGE);
+        // A running helper must not look like an earner to the passes that list them.
+        assert_eq!(
+            st.created_bodies[0]["Labels"],
+            serde_json::json!({
+                "cashpilot.probe": "activity",
+                "cashpilot.probe.worker": "desktop-test"
+            })
+        );
         assert_eq!(st.created_bodies[0]["User"], "65534:65534");
         assert_eq!(st.created_bodies[0]["HostConfig"]["ReadonlyRootfs"], true);
         assert_eq!(st.created_bodies[0]["HostConfig"]["Privileged"], false);
@@ -543,7 +558,7 @@ async fn d09_finding7_delayed_post_cancel_visibility_still_cleans_owned_probe() 
                                 (
                                         "200 OK",
                                         "Content-Type: application/json\r\n",
-                                        br#"{"Id":"probe-cid-old","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker","cashpilot.probe":"activity","cashpilot.probe.worker":"desktop-test"}}}"#.to_vec(),
+                                        br#"{"Id":"probe-cid-old","Config":{"Labels":{"cashpilot.probe":"activity","cashpilot.probe.worker":"desktop-test"}}}"#.to_vec(),
                                     )
                             }
                         }
@@ -687,6 +702,25 @@ async fn d09_finding7_same_name_unrelated_container_is_never_deleted() {
             .iter()
             .any(|id| id == "same-name-unrelated")
     );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn a_refused_create_leaves_nothing_behind() {
+    let (docker, state, handle) = start_mock_docker().await;
+    state.lock().unwrap().refuse_create = true;
+    let engine = DockerActivityEngine::new(docker);
+    let spec = ProbeSpec {
+        name: "cashpilot-activity-probe-refused".to_owned(),
+        owner_id: "earner-aaa111222333".to_owned(),
+        kind: "netns".to_owned(),
+        worker: "desktop-test".to_owned(),
+        context: Default::default(),
+    };
+    let (_out, leftover, err) = engine.run_probe(&spec, CancellationToken::new()).await;
+    assert_eq!(err.unwrap().reason, "run_error");
+    assert!(!leftover, "Docker made no container, so none was left");
+    assert!(state.lock().unwrap().removed_ids.is_empty());
     handle.abort();
 }
 

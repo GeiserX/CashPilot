@@ -33,6 +33,8 @@ struct MockHealthDocker {
     last_logs_query: String,
     log_payload: Vec<u8>,
     restarted: Vec<String>,
+    restart_queries: Vec<String>,
+    stop_timeout: Option<i64>,
 }
 
 struct TestRestartPolicy {
@@ -127,6 +129,8 @@ async fn start_mock_docker() -> (
         last_logs_query: String::new(),
         log_payload: default_logs,
         restarted: Vec::new(),
+        restart_queries: Vec::new(),
+        stop_timeout: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -143,60 +147,61 @@ async fn start_mock_docker() -> (
                     let (path_only, query) = target.split_once('?').unwrap_or((&target, ""));
                     let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
 
-                    let (status, extra_headers, body): (&str, &str, Vec<u8>) =
-                        match (method.as_str(), stripped) {
-                            ("GET", "/_ping") => {
-                                ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec())
-                            }
-                            ("GET", "/info") => (
-                                "200 OK",
-                                "Content-Type: application/json\r\n",
-                                br#"{"ID":"MOCK-HEALTH-1"}"#.to_vec(),
-                            ),
-                            ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => {
-                                let name = p
-                                    .trim_start_matches("/containers/")
-                                    .trim_end_matches("/json");
-                                let g = st.lock().unwrap();
-                                if name.contains("-tunnel-") {
-                                    (
-                                        "200 OK",
-                                        "Content-Type: application/json\r\n",
-                                        serde_json::json!({
-                                            "Id": "tunnel-cid-7",
-                                            "Config": {
-                                                "Labels": {
-                                                    "cashpilot.managed": "true",
-                                                    "cashpilot.runtime": "existing-docker",
-                                                    "cashpilot.service": "proxybase",
-                                                    "cashpilot.proxy": "7",
-                                                    "cashpilot.role": "tunnel"
-                                                }
-                                            },
-                                            "State": {
-                                                "Status": g.tunnel_status,
-                                                "StartedAt": g.started_at,
-                                                "FinishedAt": g.finished_at
+                    let (status, extra_headers, body): (&str, &str, Vec<u8>) = match (
+                        method.as_str(),
+                        stripped,
+                    ) {
+                        ("GET", "/_ping") => ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec()),
+                        ("GET", "/info") => (
+                            "200 OK",
+                            "Content-Type: application/json\r\n",
+                            br#"{"ID":"MOCK-HEALTH-1"}"#.to_vec(),
+                        ),
+                        ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => {
+                            let name = p
+                                .trim_start_matches("/containers/")
+                                .trim_end_matches("/json");
+                            let g = st.lock().unwrap();
+                            if name.contains("-tunnel-") {
+                                (
+                                    "200 OK",
+                                    "Content-Type: application/json\r\n",
+                                    serde_json::json!({
+                                        "Id": "tunnel-cid-7",
+                                        "Config": {
+                                            "Labels": {
+                                                "cashpilot.managed": "true",
+                                                "cashpilot.runtime": "existing-docker",
+                                                "cashpilot.service": "proxybase",
+                                                "cashpilot.proxy": "7",
+                                                "cashpilot.role": "tunnel"
                                             }
-                                        })
-                                        .to_string()
-                                        .into_bytes(),
-                                    )
-                                } else {
-                                    let mut labels = serde_json::json!({
-                                        "cashpilot.managed": "true",
-                                        "cashpilot.runtime": "existing-docker",
-                                        "cashpilot.service": "proxybase"
-                                    });
-                                    if name.ends_with("-p7") {
-                                        labels["cashpilot.proxy"] = serde_json::json!("7");
-                                    }
-                                    (
+                                        },
+                                        "State": {
+                                            "Status": g.tunnel_status,
+                                            "StartedAt": g.started_at,
+                                            "FinishedAt": g.finished_at
+                                        }
+                                    })
+                                    .to_string()
+                                    .into_bytes(),
+                                )
+                            } else {
+                                let mut labels = serde_json::json!({
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.runtime": "existing-docker",
+                                    "cashpilot.service":
+                                        if name.contains("storj") { "storj" } else { "proxybase" }
+                                });
+                                if name.ends_with("-p7") {
+                                    labels["cashpilot.proxy"] = serde_json::json!("7");
+                                }
+                                (
                                         "200 OK",
                                         "Content-Type: application/json\r\n",
                                         serde_json::json!({
                                             "Id": "earner-cid-1",
-                                            "Config": { "Labels": labels },
+                                            "Config": { "Labels": labels, "StopTimeout": g.stop_timeout },
                                             "HostConfig": { "NetworkMode": g.earner_network_mode },
                                             "State": {
                                                 "Status": g.state_status,
@@ -207,32 +212,32 @@ async fn start_mock_docker() -> (
                                         .to_string()
                                         .into_bytes(),
                                     )
-                                }
                             }
-                            ("GET", p) if p.starts_with("/containers/") && p.ends_with("/logs") => {
-                                let mut g = st.lock().unwrap();
-                                g.last_logs_query = query.to_owned();
-                                (
-                                    "200 OK",
-                                    "Content-Type: application/octet-stream\r\n",
-                                    g.log_payload.clone(),
-                                )
-                            }
-                            ("POST", p)
-                                if p.starts_with("/containers/") && p.ends_with("/restart") =>
-                            {
-                                let name = p
-                                    .trim_start_matches("/containers/")
-                                    .trim_end_matches("/restart");
-                                st.lock().unwrap().restarted.push(name.to_owned());
-                                ("204 No Content", "", Vec::new())
-                            }
-                            _ => (
-                                "404 Not Found",
-                                "Content-Type: application/json\r\n",
-                                br#"{"message":"not found"}"#.to_vec(),
-                            ),
-                        };
+                        }
+                        ("GET", p) if p.starts_with("/containers/") && p.ends_with("/logs") => {
+                            let mut g = st.lock().unwrap();
+                            g.last_logs_query = query.to_owned();
+                            (
+                                "200 OK",
+                                "Content-Type: application/octet-stream\r\n",
+                                g.log_payload.clone(),
+                            )
+                        }
+                        ("POST", p) if p.starts_with("/containers/") && p.ends_with("/restart") => {
+                            let name = p
+                                .trim_start_matches("/containers/")
+                                .trim_end_matches("/restart");
+                            let mut g = st.lock().unwrap();
+                            g.restarted.push(name.to_owned());
+                            g.restart_queries.push(query.to_owned());
+                            ("204 No Content", "", Vec::new())
+                        }
+                        _ => (
+                            "404 Not Found",
+                            "Content-Type: application/json\r\n",
+                            br#"{"message":"not found"}"#.to_vec(),
+                        ),
+                    };
 
                     let header = format!(
                         "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n",
@@ -625,5 +630,95 @@ async fn d10_finding4_enforces_policy_cap_tunnel_readiness_pair_and_running_stat
         vec!["cashpilot-proxybase-p7"]
     );
 
+    handle.abort();
+}
+
+/// Storj asks for 300 seconds to flush its data. An automatic restart that gave it less
+/// would have Docker kill it halfway.
+#[tokio::test]
+async fn an_automatic_restart_gives_the_earner_its_own_grace_period() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    let services_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let catalog = Arc::new(Catalog::load(&services_dir).unwrap());
+    let adapter = |catalog| {
+        DockerHealthAdapter::new(
+            Arc::clone(&engine),
+            Arc::new(SlugLocker::new()),
+            catalog,
+            None,
+        )
+        .with_policy(Arc::new(TestRestartPolicy::allow_all()) as Arc<dyn RestartPolicy>)
+    };
+    let known = adapter(Some(catalog));
+    let cancel = CancellationToken::new();
+    known
+        .restart_stuck("storj", listed_at, "stuck", cancel.clone())
+        .await
+        .unwrap();
+    known
+        .restart_stuck_copy("storj", 2, 0, listed_at, "stuck", cancel.clone())
+        .await
+        .unwrap();
+    known
+        .restart_stuck_copy("proxybase", 0, 7, listed_at, "stuck", cancel.clone())
+        .await
+        .unwrap();
+    // A service the catalog no longer has keeps what its container was made with.
+    let unknown = adapter(None);
+    for own in [Some(120), None] {
+        state.lock().unwrap().stop_timeout = own;
+        unknown
+            .restart_stuck("proxybase", listed_at, "stuck", cancel.clone())
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        state.lock().unwrap().restart_queries,
+        ["t=300", "t=300", "t=30", "t=120", "t=30"]
+    );
+    handle.abort();
+}
+
+/// The owner's stopped service is left alone, and no failed restart is told about it.
+#[tokio::test]
+async fn a_stopped_earner_is_left_alone_before_the_policy_is_asked() {
+    let (engine, state, handle) = start_mock_docker().await;
+    state.lock().unwrap().state_status = "exited".to_owned();
+    let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    let refuses = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    let cancel = CancellationToken::new();
+    refuses
+        .restart_stuck("proxybase", listed_at, "stuck", cancel.clone())
+        .await
+        .unwrap();
+    refuses
+        .restart_stuck_copy("proxybase", 2, 0, listed_at, "stuck", cancel)
+        .await
+        .unwrap();
+    assert!(state.lock().unwrap().restarted.is_empty());
+    handle.abort();
+}
+
+/// A log stream that stops making sense is an error, not a window with no matches.
+#[tokio::test]
+async fn a_broken_log_stream_is_an_error() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let mut broken = docker_mux_frame(1, b"relay dead 1\n");
+    broken.extend_from_slice(b"\x09garbage that starts no frame\n");
+    broken.extend_from_slice(&docker_mux_frame(1, b"relay dead 2\n"));
+    state.lock().unwrap().log_payload = broken;
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    let err = adapter
+        .logs_matching(
+            "proxybase",
+            Duration::from_secs(3600),
+            &Regex::new("relay dead").unwrap(),
+            5,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("unreadable"), "{err}");
     handle.abort();
 }

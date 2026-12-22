@@ -385,7 +385,7 @@ impl EngineSession {
     /// pinned equivalent. An engine that cannot be checked (no stable daemon ID, no socket
     /// identity) is never reopened: `open_pinned` refuses it, since another engine at the
     /// same address could not be told apart from it.
-    pub async fn redial(&self) -> Result<(), SessionError> {
+    async fn redial(&self) -> Result<(), SessionError> {
         let fresh = Self::open_pinned(
             &self.target,
             &self.engine_ref.api_version,
@@ -450,22 +450,24 @@ impl EngineSession {
         Ok(status)
     }
 
-    pub async fn stream<F>(
+    /// `request_each_chunk` whose `sink` returns `false` to stop early
+    /// ([`PinnedConnection::stream`]). A closed connection is replaced as `request`
+    /// replaces it, both here and by the request after an early stop.
+    pub async fn stream(
         &self,
         method: Method,
         path_and_query: &str,
-        body: Option<Bytes>,
-        content_type: Option<&str>,
         timeout: Duration,
-        on_chunk: F,
-    ) -> Result<StatusCode, TransportError>
-    where
-        F: FnMut(&[u8]) -> bool,
-    {
+        sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
+    ) -> Result<StatusCode, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
-        self.conn
-            .stream(method, &path, body, content_type, &[], timeout, on_chunk)
-            .await
+        match self.conn.stream(method.clone(), &path, timeout, sink).await {
+            Err(TransportError::Closed(msg)) => {
+                self.reopen(msg).await?;
+                self.conn.stream(method, &path, timeout, sink).await
+            }
+            other => other,
+        }
     }
 
     pub async fn close(&self) {
@@ -818,17 +820,10 @@ mod tests {
             .unwrap();
         let mut received = Vec::new();
         let status = session
-            .stream(
-                Method::GET,
-                "/logs",
-                None,
-                None,
-                Duration::from_secs(2),
-                |chunk| {
-                    received.extend_from_slice(chunk);
-                    true
-                },
-            )
+            .stream(Method::GET, "/logs", Duration::from_secs(2), &mut |chunk| {
+                received.extend_from_slice(chunk);
+                true
+            })
             .await
             .unwrap();
         assert_eq!(status, StatusCode::OK);
@@ -837,10 +832,8 @@ mod tests {
             .stream(
                 Method::GET,
                 "/timeout",
-                None,
-                None,
                 Duration::from_millis(100),
-                |_| true,
+                &mut |_| true,
             )
             .await
             .unwrap_err();
@@ -927,8 +920,8 @@ mod tests {
             tls: None,
         };
         let long = Duration::from_secs(5);
-        for first in ["/stall", "/closing"] {
-            for next in ["request", "bounded", "chunks"] {
+        for first in ["/stall", "/closing", "/stopped"] {
+            for next in ["request", "bounded", "chunks", "stream"] {
                 for bound in [false, true] {
                     let mut sess = EngineSession::open(&target, "1.45", &ResolveEnv::default())
                         .await
@@ -941,11 +934,17 @@ mod tests {
                     } else {
                         (long, 3)
                     };
-                    let kept = sess
-                        .request_bounded(Method::GET, first, short, limit)
-                        .await
-                        .unwrap();
-                    assert_eq!(kept.body.len(), limit);
+                    if first == "/stopped" {
+                        sess.stream(Method::GET, "/stall", long, &mut |_| false)
+                            .await
+                            .unwrap();
+                    } else {
+                        let kept = sess
+                            .request_bounded(Method::GET, first, short, limit)
+                            .await
+                            .unwrap();
+                        assert_eq!(kept.body.len(), limit);
+                    }
                     let before = conns.load(Ordering::SeqCst);
                     let got = match next {
                         "request" => sess
@@ -956,6 +955,15 @@ mod tests {
                             .request_bounded(Method::GET, "/next", long, 64)
                             .await
                             .map(|r| r.body.to_vec()),
+                        "stream" => {
+                            let mut all = Vec::new();
+                            sess.stream(Method::GET, "/next", long, &mut |c| {
+                                all.extend_from_slice(c);
+                                true
+                            })
+                            .await
+                            .map(|_| all)
+                        }
                         _ => {
                             let mut all = Vec::new();
                             sess.request_each_chunk(Method::GET, "/next", long, &mut |c| {

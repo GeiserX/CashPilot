@@ -43,6 +43,8 @@ pub struct HttpResponse {
 /// How a streamed body read ended.
 enum BodyEnd {
     Complete,
+    /// The sink asked for no more.
+    Stopped,
     TimedOut(String),
 }
 
@@ -217,11 +219,12 @@ impl PinnedConnection {
                     let take = chunk.len().min(limit - buf.len());
                     buf.extend_from_slice(&chunk[..take]);
                     full = buf.len() == limit;
+                    true
                 },
             )
             .await;
         match res {
-            Ok((status, headers, BodyEnd::Complete)) => Ok(HttpResponse {
+            Ok((status, headers, BodyEnd::Complete | BodyEnd::Stopped)) => Ok(HttpResponse {
                 status,
                 headers,
                 body: Bytes::from(buf),
@@ -262,16 +265,20 @@ impl PinnedConnection {
                 content_type,
                 extra_headers,
                 timeout,
-                sink,
+                &mut |chunk| {
+                    sink(chunk);
+                    true
+                },
             )
             .await?
         {
-            (status, headers, BodyEnd::Complete) => Ok((status, headers)),
+            (status, headers, BodyEnd::Complete | BodyEnd::Stopped) => Ok((status, headers)),
             (_, _, BodyEnd::TimedOut(msg)) => Err(TransportError::Timeout(msg)),
         }
     }
 
-    /// `request_each_chunk`, saying whether the body ended or the deadline cut it.
+    /// `request_each_chunk`, saying how the body ended: `sink` returns `false` to stop
+    /// early, and the deadline can cut it. Both drop the connection under the unread tail.
     #[allow(clippy::too_many_arguments)]
     async fn send_streaming(
         &self,
@@ -281,7 +288,7 @@ impl PinnedConnection {
         content_type: Option<&str>,
         extra_headers: &[(&str, &str)],
         timeout: Duration,
-        sink: &mut (dyn FnMut(&[u8]) + Send),
+        sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
     ) -> Result<(StatusCode, HeaderMap, BodyEnd), TransportError> {
         let full_path = if self.base_path.is_empty() {
             path_and_query.to_owned()
@@ -348,8 +355,11 @@ impl PinnedConnection {
                     frame.map_err(|e| TransportError::Http(format!("read response body: {e}")))?
                 }
             };
-            if let Some(data) = frame.data_ref() {
-                sink(data);
+            if let Some(data) = frame.data_ref()
+                && !sink(data)
+            {
+                self.retire().await;
+                return Ok((status, headers, BodyEnd::Stopped));
             }
         }
         Ok((status, headers, BodyEnd::Complete))
@@ -378,91 +388,23 @@ impl PinnedConnection {
         *driver = fresh.driver_task.into_inner();
     }
 
-    /// Stream response data without collecting the body. The callback may stop the
-    /// stream once its caller's byte budget is reached.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn stream<F>(
+    /// `request_each_chunk` whose `sink` returns `false` once it has enough. The rest of
+    /// the answer is then not read: the connection is dropped, and the next request fails
+    /// with `Closed`. For answers that can be far larger than what the caller keeps.
+    pub async fn stream(
         &self,
         method: Method,
         path_and_query: &str,
-        body: Option<Bytes>,
-        content_type: Option<&str>,
-        extra_headers: &[(&str, &str)],
         timeout: Duration,
-        mut on_chunk: F,
-    ) -> Result<StatusCode, TransportError>
-    where
-        F: FnMut(&[u8]) -> bool,
-    {
-        let full_path = if self.base_path.is_empty() {
-            path_and_query.to_owned()
-        } else {
-            format!("{}{}", self.base_path, path_and_query)
-        };
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(&full_path)
-            .header(http::header::HOST, &self.host_header)
-            .header(http::header::USER_AGENT, "cashpilot-docker-engine/0.1");
-        if let Some(ct) = content_type {
-            builder = builder.header(http::header::CONTENT_TYPE, ct);
+        sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
+    ) -> Result<StatusCode, TransportError> {
+        match self
+            .send_streaming(method, path_and_query, None, None, &[], timeout, sink)
+            .await?
+        {
+            (status, _, BodyEnd::Complete | BodyEnd::Stopped) => Ok(status),
+            (_, _, BodyEnd::TimedOut(msg)) => Err(TransportError::Timeout(msg)),
         }
-        for &(k, v) in extra_headers {
-            builder = builder.header(
-                HeaderName::from_bytes(k.as_bytes())
-                    .map_err(|e| TransportError::Http(format!("invalid header name {k:?}: {e}")))?,
-                HeaderValue::from_str(v)
-                    .map_err(|e| TransportError::Http(format!("invalid header value: {e}")))?,
-            );
-        }
-        let req = builder
-            .body(Full::new(body.unwrap_or_default()))
-            .map_err(|e| TransportError::Http(format!("build request: {e}")))?;
-        let deadline = tokio::time::Instant::now() + timeout;
-        let mut guard = tokio::time::timeout_at(deadline, self.sender.lock())
-            .await
-            .map_err(|_| {
-                TransportError::Timeout(format!("waiting for connection on {full_path}"))
-            })?;
-        let Some(sender) = guard.as_mut() else {
-            return Err(TransportError::ConnectionLost(
-                "connection already closed".to_owned(),
-            ));
-        };
-        tokio::time::timeout_at(deadline, sender.ready())
-            .await
-            .map_err(|_| TransportError::Timeout(format!("waiting for connection on {full_path}")))?
-            .map_err(|e| TransportError::ConnectionLost(format!("connection closed: {e}")))?;
-        let resp = tokio::time::timeout_at(deadline, sender.send_request(req))
-            .await
-            .map_err(|_| TransportError::Timeout(format!("request {full_path} timed out")))?
-            .map_err(|e| TransportError::ConnectionLost(format!("send_request failed: {e}")))?;
-        let status = resp.status();
-        let mut body = resp.into_body();
-        let mut stopped_early = false;
-        loop {
-            let next = tokio::time::timeout_at(deadline, body.frame())
-                .await
-                .map_err(|_| TransportError::Timeout(format!("reading body for {full_path}")))?;
-            let Some(frame) = next else { break };
-            let frame =
-                frame.map_err(|e| TransportError::Http(format!("read response body: {e}")))?;
-            if let Some(data) = frame.data_ref()
-                && !on_chunk(data)
-            {
-                stopped_early = true;
-                break;
-            }
-        }
-        if stopped_early {
-            drop(body);
-            *guard = None;
-            drop(guard);
-            if let Some(handle) = self.driver_task.lock().await.take() {
-                handle.abort();
-            }
-        }
-        Ok(status)
     }
 
     /// Close this pinned connection so all subsequent requests fail with `ConnectionLost`.
@@ -1042,7 +984,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stream_early_stop_invalidates_the_pinned_sender() {
+    async fn stream_early_stop_drops_the_connection_before_reuse() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -1071,15 +1013,7 @@ mod tests {
         };
         let conn = PinnedConnection::connect(&target).await.unwrap();
         let status = conn
-            .stream(
-                Method::GET,
-                "/logs",
-                None,
-                None,
-                &[],
-                Duration::from_secs(5),
-                |_| false,
-            )
+            .stream(Method::GET, "/logs", Duration::from_secs(5), &mut |_| false)
             .await
             .unwrap();
         assert_eq!(status, StatusCode::OK);
@@ -1094,7 +1028,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(matches!(err, TransportError::ConnectionLost(_)), "{err}");
+        assert!(matches!(err, TransportError::Closed(_)), "{err}");
         server.abort();
     }
 
@@ -1179,18 +1113,10 @@ mod tests {
         assert_eq!(resp.body.as_ref(), b"TLS-OK");
         let mut streamed = Vec::new();
         let status = conn
-            .stream(
-                Method::GET,
-                "/logs",
-                None,
-                None,
-                &[],
-                Duration::from_secs(5),
-                |chunk| {
-                    streamed.extend_from_slice(chunk);
-                    true
-                },
-            )
+            .stream(Method::GET, "/logs", Duration::from_secs(5), &mut |chunk| {
+                streamed.extend_from_slice(chunk);
+                true
+            })
             .await
             .unwrap();
         assert_eq!(status, StatusCode::OK);

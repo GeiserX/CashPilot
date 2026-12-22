@@ -10,7 +10,7 @@ use bytes::Bytes;
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_docker_engine::{
     DESKTOP_RUNTIME_LABEL, DockerEngine, EngineSession, LABEL_MANAGED, LABEL_RUNTIME,
-    check_pull_stream_errors, is_desktop_container,
+    check_pull_stream_errors,
 };
 use chrono::{DateTime, Datelike};
 use http::{Method, StatusCode};
@@ -348,27 +348,42 @@ async fn remove_on_session(
     ))
 }
 
+/// The ID of this worker's own helper called `name`: `Ok(None)` when Docker says there is
+/// none or that it belongs to someone else, `Err` when Docker did not say.
 async fn owned_probe_id_on_session(
     session: &EngineSession,
     name: &str,
     worker: &str,
-) -> Option<String> {
-    let inspected =
-        inspect_raw_on_session(session, name, INSPECT_TIMEOUT, &CancellationToken::new()).await?;
-    let labels = inspected
+) -> Result<Option<String>, String> {
+    let path = format!("/containers/{}/json", percent_encode(name));
+    let resp = session
+        .request(Method::GET, &path, None, None, INSPECT_TIMEOUT)
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !resp.status.is_success() {
+        return Err(format!("docker inspect {name} returned {}", resp.status));
+    }
+    let inspected: DockerInspectPayload =
+        serde_json::from_slice(&resp.body).map_err(|e| format!("decode inspect: {e}"))?;
+    let Some(labels) = inspected
         .config
         .as_ref()
-        .and_then(|config| config.labels.as_ref())?;
-    if !is_desktop_container(labels)
-        || labels.get(PROBE_LABEL).map(String::as_str) != Some(PROBE_KIND)
+        .and_then(|config| config.labels.as_ref())
+    else {
+        return Ok(None);
+    };
+    if labels.get(PROBE_LABEL).map(String::as_str) != Some(PROBE_KIND)
         || labels.get(WORKER_LABEL).map(String::as_str) != Some(worker)
     {
-        return None;
+        return Ok(None);
     }
     if inspected.id.is_empty() {
-        return None;
+        return Err(format!("docker inspect {name} returned no ID"));
     }
-    Some(inspected.id)
+    Ok(Some(inspected.id))
 }
 
 impl ActivityEngine for DockerActivityEngine {
@@ -734,7 +749,7 @@ impl ActivityEngine for DockerActivityEngine {
             // labels first and remove by the inspected ID, so a same-name unrelated
             // container is never touched during cancellation cleanup.
             if !cancel.is_cancelled()
-                && let Some(leftover_id) =
+                && let Ok(Some(leftover_id)) =
                     owned_probe_id_on_session(&session, &spec.name, &spec.worker).await
             {
                 let _ =
@@ -777,6 +792,8 @@ impl ActivityEngine for DockerActivityEngine {
             // wins while Docker is processing the create request (Finding 7, Go `docker.go:330-345`).
             let create_attempted = !cancel.is_cancelled();
             let mut create_cancelled = false;
+            // Docker answered the create with an error, so it made no container.
+            let mut create_refused = false;
             let container_id = if cancel.is_cancelled() {
                 create_cancelled = true;
                 String::new()
@@ -802,6 +819,10 @@ impl ActivityEngine for DockerActivityEngine {
                             .map(|c| c.id)
                             .unwrap_or_default()
                     }
+                    Some(Ok(_)) => {
+                        create_refused = true;
+                        String::new()
+                    }
                     _ => String::new(),
                 }
             };
@@ -820,7 +841,11 @@ impl ActivityEngine for DockerActivityEngine {
             } else {
                 tokio::time::timeout(REMOVE_TIMEOUT, async {
                     let target = if container_id.is_empty() && !create_cancelled {
-                        owned_probe_id_on_session(&session, &spec.name, &spec.worker).await
+                        match owned_probe_id_on_session(&session, &spec.name, &spec.worker).await {
+                            // Nothing was made and nothing of ours holds the name.
+                            Ok(None) if create_refused => return true,
+                            found => found.ok().flatten(),
+                        }
                     } else if !container_id.is_empty() {
                         Some(container_id.clone())
                     } else {
@@ -845,7 +870,9 @@ impl ActivityEngine for DockerActivityEngine {
                                 for attempt in 0..3 {
                                     found =
                                         owned_probe_id_on_session(&s2, &spec.name, &spec.worker)
-                                            .await;
+                                            .await
+                                            .ok()
+                                            .flatten();
                                     if found.is_some() || attempt == 2 {
                                         break;
                                     }
@@ -889,13 +916,14 @@ async fn fetch_probe_logs_bounded(
     let logs_path = format!("/containers/{}/logs?stdout=1&stderr=0", percent_encode(id));
     let mut raw = Vec::new();
     let mut cancelled = false;
-    let stream = session.stream(Method::GET, &logs_path, None, None, LOGS_TIMEOUT, |chunk| {
+    let mut sink = |chunk: &[u8]| {
         if cancel.is_cancelled() {
             cancelled = true;
             return false;
         }
         append_bounded(&mut raw, chunk, MAX_PROBE_STDOUT)
-    });
+    };
+    let stream = session.stream(Method::GET, &logs_path, LOGS_TIMEOUT, &mut sink);
     let status = tokio::select! {
         _ = cancel.cancelled() => return Err(ProbeError::new("bad_output")),
         result = tokio::time::timeout(LOGS_TIMEOUT, stream) => result
