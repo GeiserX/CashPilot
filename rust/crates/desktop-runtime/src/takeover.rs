@@ -6671,9 +6671,13 @@ impl HelperRegistrar for OsHelperRegistrar {
                                 ));
                             }
                         }
-                        classify_macos_launchctl_print(print)?.ok_or_else(|| {
-                            "LaunchAgent rollback did not leave the prior job loaded".to_owned()
-                        })
+                        let running =
+                            matches!(&print, Ok((_, out, _)) if launchctl_print_says_running(out));
+                        classify_macos_launchctl_print(print)?
+                            .map(|_| running)
+                            .ok_or_else(|| {
+                                "LaunchAgent rollback did not leave the prior job loaded".to_owned()
+                            })
                     },
                 )?;
             }
@@ -6750,9 +6754,12 @@ impl HelperRegistrar for OsHelperRegistrar {
                         String::from_utf8_lossy(&run_out.stderr).trim()
                     ));
                 }
-                wait_for_restored_job("Windows task", true, SUPERVISOR_COMMAND_TIMEOUT, |_| {
-                    query_windows_task_running()
-                })?;
+                wait_for_restored_job(
+                    "Windows task",
+                    true,
+                    SUPERVISOR_COMMAND_TIMEOUT,
+                    query_windows_task_running,
+                )?;
             }
             Ok(true)
         }
@@ -7030,20 +7037,34 @@ fn wait_for_restored_job(
     mut probe: impl FnMut(Duration) -> Result<bool, String>,
 ) -> Result<(), String> {
     let deadline = std::time::Instant::now() + timeout;
-    loop {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if probe(left.max(Duration::from_secs(1)))? || !ran_before {
+    let left = || deadline.saturating_duration_since(std::time::Instant::now());
+    while !left().is_zero() {
+        let good = probe(left())? || !ran_before;
+        // An answer that took longer than the wait comes too late.
+        if left().is_zero() {
+            break;
+        }
+        if good {
             return Ok(());
         }
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Err(format!(
-                "{what} rollback restored the old job, but it did not start running within {} s",
-                timeout.as_secs()
-            ));
-        }
-        std::thread::sleep(DEFAULT_POLL_INTERVAL.min(left));
+        std::thread::sleep(DEFAULT_POLL_INTERVAL.min(left()));
     }
+    Err(format!(
+        "{what} rollback restored the old job, but it was not seen {} within {} s",
+        if ran_before { "running" } else { "loaded" },
+        timeout.as_secs()
+    ))
+}
+
+/// Whether `launchctl print` says that the job itself runs. A job that is starting or
+/// stopping does not: it may never run. The first `state` is the job's own, later ones are
+/// about its endpoints.
+#[cfg(any(target_os = "macos", test))]
+fn launchctl_print_says_running(stdout: &str) -> bool {
+    stdout
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("state = "))
+        == Some("running")
 }
 
 /// The macOS fence: unload a loaded job that starts another executable (`unload`), then
@@ -7116,7 +7137,7 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn query_windows_task_running() -> Result<bool, String> {
+fn query_windows_task_running(timeout: Duration) -> Result<bool, String> {
     let (task_path, task_name) = match WINDOWS_TASK_NAME.rfind('\\') {
         Some(i) => (
             format!("\\{}\\", WINDOWS_TASK_NAME[..i].trim_matches('\\')),
@@ -7131,11 +7152,8 @@ fn query_windows_task_running() -> Result<bool, String> {
     );
     let mut cmd = std::process::Command::new("powershell");
     cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
-    let out = crate::helper::run_command_with_timeout(
-        cmd,
-        SUPERVISOR_COMMAND_TIMEOUT,
-        "Get-ScheduledTask State (verify)",
-    )?;
+    let out =
+        crate::helper::run_command_with_timeout(cmd, timeout, "Get-ScheduledTask State (verify)")?;
     if !out.status.success() {
         return Err(format!(
             "cannot verify scheduled task state: {}",
@@ -7680,9 +7698,53 @@ mod restored_job_tests {
     }
 
     #[test]
+    fn an_answer_after_the_deadline_is_too_late_and_none_is_asked_for() {
+        for ran_before in [true, false] {
+            let mut asked = 0;
+            let late =
+                wait_for_restored_job("job", ran_before, Duration::from_millis(40), |left| {
+                    asked += 1;
+                    assert!(
+                        left <= Duration::from_millis(40),
+                        "{left:?} is more than is left"
+                    );
+                    std::thread::sleep(Duration::from_millis(60));
+                    Ok(true)
+                });
+            assert!(late.is_err(), "a late yes counted");
+            assert_eq!(asked, 1);
+        }
+        let none = wait_for_restored_job("job", true, Duration::ZERO, |_| {
+            panic!("asked with no time left")
+        });
+        assert!(none.is_err());
+    }
+
+    #[test]
+    fn only_a_job_that_runs_itself_is_running() {
+        let print = |state: &str| {
+            format!(
+                "gui/501/job = {{\n\tactive count = 1\n\tstate = {state}\n\n\tendpoints = {{\n\t\t\"x\" = {{\n\t\t\tstate = running\n\t\t}}\n\t}}\n}}\n"
+            )
+        };
+        assert!(launchctl_print_says_running(&print("running")));
+        for state in [
+            "spawning",
+            "spawn scheduled",
+            "activating",
+            "terminating",
+            "waiting",
+            "not running",
+        ] {
+            assert!(!launchctl_print_says_running(&print(state)), "{state}");
+        }
+        assert!(!launchctl_print_says_running(""));
+    }
+
+    #[test]
     fn a_job_that_never_starts_or_is_another_one_is_a_failed_rollback() {
         let (result, asked) = wait(true, &[Ok(false)]);
-        assert!(result.unwrap_err().contains("did not start running"));
+        assert!(result.unwrap_err().contains("was not seen running"));
         assert!(asked > 1);
         let (result, asked) = wait(true, &[Ok(false), Err("another program")]);
         assert_eq!(
