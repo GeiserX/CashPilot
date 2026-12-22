@@ -118,10 +118,9 @@ impl Desk<'_> {
                 .or_default();
             if action == "done" {
                 if item["can_done"] != true {
-                    return Err(self.fail(
-                        StatusCode::BAD_REQUEST,
-                        "api.one_clears_itself_once_fixed",
-                    ));
+                    return Err(
+                        self.fail(StatusCode::BAD_REQUEST, "api.one_clears_itself_once_fixed")
+                    );
                 }
                 let spec = array(&service["obligations"])
                     .iter()
@@ -207,7 +206,7 @@ impl Desk<'_> {
             listed.insert(slug);
             let obs = scene.observations.get(slug).unwrap_or(&empty);
             let marks = rewards::marks(&self.memory.claim_log, slug, obs.account, now);
-        let row = self.memory.claim_state.entry(slug.into()).or_default();
+            let row = self.memory.claim_state.entry(slug.into()).or_default();
             if flag(&row["auto_enabled"])
                 && obs.account.is_some()
                 && row["account"].as_u64() != obs.account
@@ -282,7 +281,7 @@ impl Desk<'_> {
                 return Err(self.no_reward());
             }
             if enabled {
-        let row = self.memory.claim_state.entry(slug.into()).or_default();
+                let row = self.memory.claim_state.entry(slug.into()).or_default();
                 row["auto_enabled"] = json!(false);
                 row["next_attempt_at"] = Value::Null;
                 row["notify_pending"] = Value::Null;

@@ -118,7 +118,10 @@ async fn confirm(
         .map_err(|_| unavailable())?
     {
         audit("failed", "wrong password")?;
-        return Err(denied("step_up_failed", &msgs.t("api.password_not_correct", &Value::Null)));
+        return Err(denied(
+            "step_up_failed",
+            &msgs.t("api.password_not_correct", &Value::Null),
+        ));
     }
     auth.rate_limiter.clear(&ip, &bucket);
     audit("confirmed", "")

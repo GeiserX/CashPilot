@@ -141,21 +141,30 @@ fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
         .filter(|v| !v.is_empty())
         .ok_or_else(|| bad(msgs.t("err.importers_parse.add_least_one_file", &Value::Null)))?;
     if files.len() > 4 {
-        return Err(bad(msgs.t("err.importers_parse.most_files_time", &json!({"max_files": 4}))));
+        return Err(bad(msgs.t(
+            "err.importers_parse.most_files_time",
+            &json!({"max_files": 4}),
+        )));
     }
     let mut out = Upload::default();
     let mut seen = BTreeSet::new();
     let mut texts = vec![];
     let mut total = 0;
     for (i, f) in files.iter().enumerate() {
-        let text = f["content"]
-            .as_str()
-            .ok_or_else(|| bad(msgs.t("err.importers_parse.each_file_needs_name_content", &Value::Null)))?;
+        let text = f["content"].as_str().ok_or_else(|| {
+            bad(msgs.t(
+                "err.importers_parse.each_file_needs_name_content",
+                &Value::Null,
+            ))
+        })?;
         total += text.len();
         if total > 65536 {
             return Err(err(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                msgs.t("err.importers_parse.files_add_up_more_than", &json!({"value": 64})),
+                msgs.t(
+                    "err.importers_parse.files_add_up_more_than",
+                    &json!({"value": 64}),
+                ),
             ));
         }
         let mut name: String = s(&f["name"])
@@ -168,16 +177,27 @@ fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
         }
         let text = text.trim_start_matches('\u{feff}');
         if text.contains('\0') {
-            return Err(bad(msgs.t("err.importers_parse.not_text_file", &json!({"name": name}))));
+            return Err(bad(
+                msgs.t("err.importers_parse.not_text_file", &json!({"name": name}))
+            ));
         }
         if text.trim_start().starts_with("M4B_ENCRYPTED:") {
-            return Err(bad(msgs.t("err.importers_parse.encrypted_money4band", &json!({"name": name}))));
+            return Err(bad(msgs.t(
+                "err.importers_parse.encrypted_money4band",
+                &json!({"name": name}),
+            )));
         }
         if text.lines().count() > 5000 {
-            return Err(bad(msgs.t("err.importers_parse.has_more_than_lines_not", &json!({"name": name, "max_lines": 5000}))));
+            return Err(bad(msgs.t(
+                "err.importers_parse.has_more_than_lines_not",
+                &json!({"name": name, "max_lines": 5000}),
+            )));
         }
         if text.lines().any(|l| l.len() > 8192) {
-            return Err(bad(msgs.t("err.importers_parse.has_line_longer_than_kib", &json!({"name": name, "value": 8}))));
+            return Err(bad(msgs.t(
+                "err.importers_parse.has_line_longer_than_kib",
+                &json!({"name": name, "value": 8}),
+            )));
         }
         if text.trim_start().starts_with('{') {
             let data: Value = serde_json::from_str(text).map_err(|e| {
@@ -188,10 +208,16 @@ fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
             })?;
             let (keys, depth) = dimensions(&data);
             if keys > 1000 {
-                return Err(bad(msgs.t("err.importers_parse.has_more_than_keys_not", &json!({"name": name, "max_json_keys": 1000}))));
+                return Err(bad(msgs.t(
+                    "err.importers_parse.has_more_than_keys_not",
+                    &json!({"name": name, "max_json_keys": 1000}),
+                )));
             }
             if depth > 20 {
-                return Err(bad(msgs.t("err.importers_parse.nested_too_deeply_not_config", &json!({"name": name}))));
+                return Err(bad(msgs.t(
+                    "err.importers_parse.nested_too_deeply_not_config",
+                    &json!({"name": name}),
+                )));
             }
             if data["apps"].is_object() {
                 seen.insert("money4band");
@@ -239,9 +265,10 @@ fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
                 }
             }
             if hits > 1 {
-                return Err(bad(
-                    msgs.t("err.importers_parse.these_files_could_come_more", &Value::Null),
-                ));
+                return Err(bad(msgs.t(
+                    "err.importers_parse.these_files_could_come_more",
+                    &Value::Null,
+                )));
             }
             texts.push(text);
             continue;
@@ -253,14 +280,18 @@ fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
     }
     if source == "auto" {
         if seen.len() > 1 {
-            return Err(bad(
-                msgs.t("err.importers_parse.these_files_come_different_tools", &Value::Null),
-            ));
+            return Err(bad(msgs.t(
+                "err.importers_parse.these_files_come_different_tools",
+                &Value::Null,
+            )));
         }
         out.source = seen
             .first()
             .ok_or_else(|| {
-                bad(msgs.t("err.importers_parse.could_not_tell_which_tool", &Value::Null))
+                bad(msgs.t(
+                    "err.importers_parse.could_not_tell_which_tool",
+                    &Value::Null,
+                ))
             })?
             .to_string();
     } else {
@@ -407,7 +438,9 @@ fn rows(u: &mut Upload, extra: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Re
             Value::Object(o) => !o.is_empty(),
         };
         if apps_truthy && !doc["apps"].is_object() {
-            return Err(bad(msgs.t("err.importers_parse.apps_setting_not_object", &Value::Null)));
+            return Err(bad(
+                msgs.t("err.importers_parse.apps_setting_not_object", &Value::Null)
+            ));
         }
         for (app, conf) in fields(&doc["apps"]) {
             if !conf.is_object() {
@@ -500,8 +533,8 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
                 msgs.t("api.upload_larger_than_kib", &json!({"value": 256})),
             )
         })?;
-    let body =
-        serde_json::from_slice::<Value>(&bytes).map_err(|_| bad(msgs.t("api.expected_json_object", &Value::Null)))?;
+    let body = serde_json::from_slice::<Value>(&bytes)
+        .map_err(|_| bad(msgs.t("api.expected_json_object", &Value::Null)))?;
     if !body.is_object() {
         return Err(bad(msgs.t("api.expected_json_object", &Value::Null)));
     }
@@ -526,7 +559,11 @@ async fn handle(State(state): State<Imports>, req: Request) -> Result<Response> 
         }
     }
     let mut u = read(&body, msgs)?;
-    let rows = rows(&mut u, if apply { &body["extra"] } else { &Value::Null }, msgs)?;
+    let rows = rows(
+        &mut u,
+        if apply { &body["extra"] } else { &Value::Null },
+        msgs,
+    )?;
     let _guard = state.lock.lock().await;
     let db = &state.store;
     let config = db.get_all_config().map_err(internal)?;

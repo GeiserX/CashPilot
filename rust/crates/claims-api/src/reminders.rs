@@ -293,7 +293,7 @@ fn muted_title(
         "*" => Some(tr(catalog, "obligations.muted.every", Value::Null)),
         CASH => Some(tr(catalog, "obligations.muted.cash_out", Value::Null)),
         _ if rule.starts_with(PREFIX) => Some(tr(
-        catalog,
+            catalog,
             "obligations.muted.credential",
             json!({"field":&rule[PREFIX.len()..]}),
         )),

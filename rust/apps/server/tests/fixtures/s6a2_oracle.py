@@ -403,8 +403,7 @@ def generate():
             json.dumps(dict(scenarios=recovery, traces=traces), indent=2, sort_keys=True) + "\n"
         )
 
-        # Pending the S4 GuardDeferred rebase. Keep these separate from the
-        # replay until both body and query validation run before the role guard.
+        # Validation-before-auth probes exercised against GuardDeferred in Rust.
         validation = []
         for method, path, body in (
             ("POST", "ip-scores/refresh", {}),

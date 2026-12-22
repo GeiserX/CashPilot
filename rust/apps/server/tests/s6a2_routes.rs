@@ -1283,7 +1283,6 @@ async fn finding_1_validation_before_auth_matches_3x() {
     );
 }
 
-
 #[tokio::test]
 async fn major1_live_download_uses_ring_and_webpki_roots() {
     use cashpilot_server::outside::{
@@ -1357,9 +1356,7 @@ async fn major1_live_download_uses_ring_and_webpki_roots() {
         let mut buf = [0u8; 1024];
         let _ = tls.read(&mut buf).await;
         let _ = tls
-            .write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\ntls-ok",
-            )
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\ntls-ok")
             .await;
         let _ = tls.shutdown().await;
     });
@@ -1405,7 +1402,10 @@ async fn major1_all_live_outbound_clients_build_and_connect() {
         EndpointOverrides::new().with_base("mysterium", format!("http://{addr}")),
     );
     let mut cfg = BTreeMap::new();
-    cfg.insert("mysterium_email".to_owned(), "owner@example.invalid".to_owned());
+    cfg.insert(
+        "mysterium_email".to_owned(),
+        "owner@example.invalid".to_owned(),
+    );
     cfg.insert(
         "mysterium_password".to_owned(),
         format!("{}-{}", "fixture", "pass"),
@@ -1455,7 +1455,6 @@ async fn major1_all_live_outbound_clients_build_and_connect() {
 
     server.abort();
 }
-
 
 #[tokio::test]
 async fn major2_claim_disconnect_still_records_log_and_audit() {
@@ -1517,9 +1516,12 @@ async fn major2_claim_disconnect_still_records_log_and_audit() {
     stream.flush().await.unwrap();
 
     // Wait until the provider call is in flight, then drop the client socket.
-    tokio::time::timeout(std::time::Duration::from_secs(5), env.fake.started.notified())
-        .await
-        .expect("provider call should start");
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        env.fake.started.notified(),
+    )
+    .await
+    .expect("provider call should start");
     drop(stream);
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -1533,13 +1535,24 @@ async fn major2_claim_disconnect_still_records_log_and_audit() {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
 
-    assert_eq!(env.fake.calls.load(Ordering::SeqCst), 1, "exactly one provider call");
-    assert_eq!(count_log(&env.store) - log_before, 1, "claim_log row must survive client disconnect");
-    assert_eq!(count_audit(&env.store) - audit_before, 1, "audit_events row must survive client disconnect");
+    assert_eq!(
+        env.fake.calls.load(Ordering::SeqCst),
+        1,
+        "exactly one provider call"
+    );
+    assert_eq!(
+        count_log(&env.store) - log_before,
+        1,
+        "claim_log row must survive client disconnect"
+    );
+    assert_eq!(
+        count_audit(&env.store) - audit_before,
+        1,
+        "audit_events row must survive client disconnect"
+    );
 
     server.abort();
 }
-
 
 #[tokio::test]
 async fn major3_s6a2_routes_honor_request_language_en_and_es() {
@@ -1619,7 +1632,6 @@ async fn major3_s6a2_routes_honor_request_language_en_and_es() {
     }
 }
 
-
 #[tokio::test]
 async fn minor1_and_2_pycompat_body_limit_and_parsing_on_four_routes() {
     let env = setup();
@@ -1643,7 +1655,11 @@ async fn minor1_and_2_pycompat_body_limit_and_parsing_on_four_routes() {
             .body(Body::from(big.clone()))
             .unwrap();
         let resp_owner = env.app.clone().oneshot(req_owner).await.unwrap();
-        assert_eq!(resp_owner.status(), StatusCode::PAYLOAD_TOO_LARGE, "{method} {path} owner >2MiB");
+        assert_eq!(
+            resp_owner.status(),
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "{method} {path} owner >2MiB"
+        );
 
         let req_anon = Request::builder()
             .method(method.clone())
@@ -1653,7 +1669,11 @@ async fn minor1_and_2_pycompat_body_limit_and_parsing_on_four_routes() {
             .body(Body::from(big.clone()))
             .unwrap();
         let resp_anon = env.app.clone().oneshot(req_anon).await.unwrap();
-        assert_eq!(resp_anon.status(), StatusCode::UNAUTHORIZED, "{method} {path} anon >2MiB");
+        assert_eq!(
+            resp_anon.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {path} anon >2MiB"
+        );
     }
 
     // MINOR 2: Invalid UTF-8 -> 400 (not 422), missing Content-Type -> 422 (not executed),
@@ -1673,7 +1693,11 @@ async fn minor1_and_2_pycompat_body_limit_and_parsing_on_four_routes() {
             .body(Body::from(vec![0x80, 0x81, 0x82]))
             .unwrap();
         let resp = env.app.clone().oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{method} {path} invalid UTF-8");
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "{method} {path} invalid UTF-8"
+        );
 
         // Missing Content-Type even with valid JSON -> 422
         let req = Request::builder()
@@ -1682,16 +1706,23 @@ async fn minor1_and_2_pycompat_body_limit_and_parsing_on_four_routes() {
             .header(header::HOST, "localhost:8080")
             .header(header::COOKIE, env.owner_cookie.as_str())
             .header(header::ORIGIN, "http://localhost:8080")
-            .body(Body::from(r#"{"ip":"8.8.8.8","result":"claimed","enabled":false,"action":"done"}"#))
+            .body(Body::from(
+                r#"{"ip":"8.8.8.8","result":"claimed","enabled":false,"action":"done"}"#,
+            ))
             .unwrap();
         let resp = env.app.clone().oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY, "{method} {path} missing Content-Type");
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{method} {path} missing Content-Type"
+        );
     }
 
     // UTF-8 BOM + NaN + 400-digit extra field accepted by pycompat::json_body (reaches auth 401/handler).
     let huge_num = "9".repeat(400);
     let mut bom_body = vec![0xef, 0xbb, 0xbf];
-    bom_body.extend_from_slice(format!(r#"{{"ip":"8.8.8.8","x":NaN,"big":{huge_num}}}"#).as_bytes());
+    bom_body
+        .extend_from_slice(format!(r#"{{"ip":"8.8.8.8","x":NaN,"big":{huge_num}}}"#).as_bytes());
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/ip-scores/refresh")
@@ -1700,5 +1731,239 @@ async fn minor1_and_2_pycompat_body_limit_and_parsing_on_four_routes() {
         .body(Body::from(bom_body))
         .unwrap();
     let resp = env.app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "BOM+NaN+400-digit JSON should parse and reach auth");
+    assert_eq!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED,
+        "BOM+NaN+400-digit JSON should parse and reach auth"
+    );
+}
+
+#[tokio::test]
+async fn minor3_and_4_s6a1_validation_before_auth_and_identity_422() {
+    let env = setup();
+
+    // MINOR 3: Anonymous caller with invalid input gets 422 on all 9 S6a-1 routes.
+    for (method, path, body) in [
+        (
+            Method::GET,
+            "/api/services/honeygain/preflight?worker_id=bad",
+            None,
+        ),
+        (Method::GET, "/api/usage?days=bad", None),
+        (
+            Method::GET,
+            "/api/identities/reuse/honeygain?worker_id=bad",
+            None,
+        ),
+        (Method::GET, "/api/activity/summary?days=bad", None),
+        (Method::GET, "/api/activity/container?worker_id=bad", None),
+        (Method::GET, "/api/workers/bad/secure-vm/commands", None),
+        (
+            Method::POST,
+            "/api/workers/bad/runtime-choice",
+            Some(json!({"choice": null})),
+        ),
+        (Method::POST, "/api/identities/abc/reveal", None),
+        (Method::DELETE, "/api/identities/abc", None),
+    ] {
+        let (status, _) = send_json(&env.app, method.clone(), path, None, None, body).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "anon {method} {path}"
+        );
+    }
+
+    // MINOR 4: Owner caller gets 422 (not 400) for non-numeric identity id.
+    for (method, path) in [
+        (Method::POST, "/api/identities/abc/reveal"),
+        (Method::DELETE, "/api/identities/abc"),
+    ] {
+        let (status, _) = send_json(
+            &env.app,
+            method.clone(),
+            path,
+            Some(env.owner_cookie.as_str()),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "owner {method} {path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn minor5_claims_and_obligations_reads_do_not_wait_for_provider_call() {
+    let env = setup();
+    assert_eq!(
+        send_json(
+            &env.app,
+            Method::POST,
+            "/api/claims/mysterium/resume",
+            Some(env.owner_cookie.as_str()),
+            None,
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+
+    env.fake.block.store(true, Ordering::SeqCst);
+    let app_claim = env.app.clone();
+    let cookie_claim = env.owner_cookie.clone();
+    let claim_task = tokio::spawn(async move {
+        send_json(
+            &app_claim,
+            Method::POST,
+            "/api/claims/mysterium/claim",
+            Some(cookie_claim.as_str()),
+            None,
+            None,
+        )
+        .await
+    });
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        env.fake.started.notified(),
+    )
+    .await
+    .expect("provider call should start");
+
+    // While the provider call is blocked, GET /api/claims and GET /api/obligations
+    // must answer immediately without waiting for ctx.lock.
+    for path in ["/api/claims", "/api/obligations"] {
+        let (status, _) = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            send_json(
+                &env.app,
+                Method::GET,
+                path,
+                Some(env.owner_cookie.as_str()),
+                None,
+                None,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{path} blocked while provider call was in flight"));
+        assert_eq!(status, StatusCode::OK, "{path} during in-flight claim");
+    }
+
+    env.fake.release.notify_one();
+    let (status, _) = claim_task.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn minor6_rejected_credential_alert_forces_likely_expired_and_suppresses_reminder() {
+    let env = setup();
+    // Insert an active collector/auth alert for bytelixir into the alerts table.
+    env.store
+        .with_connection(|db| {
+            db.execute(
+                "INSERT INTO alerts(kind, subject, message, category, created_at)
+                 VALUES('collector', 'bytelixir', 'Authentication failed', 'auth', '2026-12-26 12:00:00')",
+                [],
+            )
+        })
+        .unwrap();
+
+    let (status, health) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/credentials/health",
+        Some(env.owner_cookie.as_str()),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let hg_rows: Vec<&Value> = health
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["service"] == "bytelixir")
+        .collect();
+    assert!(
+        !hg_rows.is_empty(),
+        "expected bytelixir credential health row"
+    );
+    for row in hg_rows {
+        assert_eq!(
+            row["status"], "likely_expired",
+            "rejected alert must force likely_expired"
+        );
+    }
+    let (ob_status, obligations) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/obligations",
+        Some(env.owner_cookie.as_str()),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(ob_status, StatusCode::OK);
+    let hg_cred_reminders: Vec<&Value> = obligations["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["slug"] == "bytelixir" && r["kind"] == "credential")
+        .collect();
+    assert!(
+        hg_cred_reminders.is_empty(),
+        "rejected alert must suppress duplicate credential reminder"
+    );
+}
+
+#[tokio::test]
+async fn minor8_egress_groups_refused_caller_in_online_mode_starts_zero_lookups() {
+    let env = setup_mode("online", true);
+    let (anon_status, _) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/fleet/egress-groups?check_ip_quality=true",
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(anon_status, StatusCode::UNAUTHORIZED);
+
+    let (reader_status, _) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/fleet/egress-groups?check_ip_quality=true",
+        None,
+        Some(env.reader.as_str()),
+        None,
+    )
+    .await;
+    assert_eq!(reader_status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        env.fake.lookups.load(Ordering::SeqCst),
+        0,
+        "refused caller must not trigger outbound IP lookups"
+    );
+}
+
+#[tokio::test]
+async fn minor9_live_auto_switch_off_unknown_service_returns_404() {
+    let env = setup();
+    let (status, body) = send_json(
+        &env.app,
+        Method::PUT,
+        "/api/claims/nope/auto",
+        Some(env.owner_cookie.as_str()),
+        None,
+        Some(json!({"enabled": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body["detail"].as_str().is_some_and(|s| !s.is_empty()));
 }

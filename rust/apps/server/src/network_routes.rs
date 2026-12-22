@@ -6,10 +6,10 @@ use crate::{
     stored_json,
 };
 use axum::{
-    response::{IntoResponse, Response},
     Extension, Json, Router,
     extract::{Path, Query, Request, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use cashpilot_fleet_summary_api::egress::quality;

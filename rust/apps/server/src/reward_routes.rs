@@ -114,6 +114,7 @@ fn add_credentials(
     config: &Config,
     now: DateTime<Utc>,
     local: DateTime<FixedOffset>,
+    rejected: &BTreeSet<String>,
 ) -> rusqlite::Result<()> {
     use cashpilot_collectors_live::{COLLECTOR_SLUGS, credential_lifetime, durable_alternative};
     let rows = records(
@@ -174,7 +175,7 @@ fn add_credentials(
                 "expiring_soon"
             };
             let due = deadline.with_timezone(local.offset()).date_naive();
-            facts.entry(slug.into()).or_default().credentials.push(json!({"field":field,"status":status,"occurrence":stamp,"due":due,"rejected":false}));
+            facts.entry(slug.into()).or_default().credentials.push(json!({"field":field,"status":status,"occurrence":stamp,"due":due,"rejected":rejected.contains(slug)}));
         }
     }
     Ok(())
@@ -186,6 +187,7 @@ fn snapshot(
     now: DateTime<Utc>,
     rates: &cashpilot_server_jobs::LiveRates,
     locale: &str,
+    rejected: &BTreeSet<String>,
 ) -> rusqlite::Result<(Scene, Accounts)> {
     let config = &settings.values;
     let reminders = matches!(op, Op::Act | Op::Reminders);
@@ -302,7 +304,14 @@ fn snapshot(
         }
     }
     if reminders {
-        add_credentials(db, &mut facts, config, now, scene.local_now.unwrap())?;
+        add_credentials(
+            db,
+            &mut facts,
+            config,
+            now,
+            scene.local_now.unwrap(),
+            rejected,
+        )?;
     }
     let (catalog, catalog_source) = loaded_catalog();
     let overlay = catalog_overlay(catalog_source.as_deref(), locale);
@@ -673,6 +682,66 @@ async fn handle(
             Err(_) => failed(op, msgs),
         };
     }
+    if matches!(op, Op::Claims | Op::Reminders) {
+        let store = &ctx.store;
+        let Ok(settings) = store.config_snapshot() else {
+            return failed(op, msgs);
+        };
+        let now = ctx.fixed.unwrap_or_else(Utc::now);
+        let rejected = crate::deployed::rejected_credentials(store, now);
+        let Ok((mut scene, accounts)) = store.with_connection(|db| {
+            snapshot(db, &settings, op, now, &ctx.rates, msgs.locale(), &rejected)
+        }) else {
+            return failed(op, msgs);
+        };
+        if let Err(e) = scene.prepare() {
+            return e.into_response();
+        }
+        let mut memory = scene.seed.clone();
+        let (result, intents) = engine::evaluate_in(
+            &scene,
+            &mut memory,
+            &caller,
+            op,
+            slug,
+            rule,
+            &body,
+            Some(msgs),
+        );
+        if memory.claim_state != scene.seed.claim_state
+            || memory.obligation_state != scene.seed.obligation_state
+            || memory.claim_log.len() != scene.seed.claim_log.len()
+        {
+            let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
+                let tx = db.transaction()?;
+                persist(&tx, &scene, &memory, &accounts)?;
+                tx.commit()
+            });
+            if write.is_err() {
+                return failed(op, msgs);
+            }
+        }
+        for audit in intents.audits {
+            let actor = audit["actor"].as_i64().map(|_| &user);
+            if add_audit_event(
+                store,
+                s(&audit["action"]),
+                s(&audit["subject"]),
+                s(&audit["result"]),
+                actor,
+                None,
+                s(&audit["detail"]),
+            )
+            .is_err()
+            {
+                return failed(op, msgs);
+            }
+        }
+        return match result {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => e.into_response(),
+        };
+    }
     let provider = matches!(op, Op::Claim | Op::Check);
     let guard = if provider {
         ctx.lock.clone().try_lock_owned().ok()
@@ -690,9 +759,10 @@ async fn handle(
             return failed(op, msgs);
         };
         let now = ctx.fixed.unwrap_or_else(Utc::now);
-        let Ok((mut scene, accounts)) =
-            store.with_connection(|db| snapshot(db, &settings, op, now, &ctx.rates, msgs.locale()))
-        else {
+        let rejected = crate::deployed::rejected_credentials(store, now);
+        let Ok((mut scene, accounts)) = store.with_connection(|db| {
+            snapshot(db, &settings, op, now, &ctx.rates, msgs.locale(), &rejected)
+        }) else {
             return failed(op, msgs);
         };
         scene.busy = guard.is_none();
@@ -700,8 +770,16 @@ async fn handle(
             return e.into_response();
         }
         let mut memory = scene.seed.clone();
-        let (mut result, mut intents) =
-            engine::evaluate_in(&scene, &mut memory, &caller, op, &slug, &rule, &body, Some(msgs));
+        let (mut result, mut intents) = engine::evaluate_in(
+            &scene,
+            &mut memory,
+            &caller,
+            op,
+            &slug,
+            &rule,
+            &body,
+            Some(msgs),
+        );
         if !intents.operations.is_empty() {
             // The policy has already checked ownership, consent, pause, hold, cooldown,
             // and the reward window. Reuse the same login snapshot for both calls.
@@ -719,8 +797,16 @@ async fn handle(
                 obs.claim = Some(value)
             }
             memory = scene.seed.clone();
-            (result, intents) =
-                engine::evaluate_in(&scene, &mut memory, &caller, op, &slug, &rule, &body, Some(msgs));
+            (result, intents) = engine::evaluate_in(
+                &scene,
+                &mut memory,
+                &caller,
+                op,
+                &slug,
+                &rule,
+                &body,
+                Some(msgs),
+            );
         }
         // A browser open is independent of the adapter lock (claims.py:450).
         // During a live call append only this event, never replay a stale snapshot

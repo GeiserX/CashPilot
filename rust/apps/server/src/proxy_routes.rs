@@ -6,8 +6,8 @@
 //! - `DELETE /api/proxies/{proxy_id}` (`app/main.py:10009`)
 //! - `GET /api/proxies/{proxy_id}/copies/needs` (`app/main.py:10343`)
 //!
-//! `GET /api/proxies` and `PATCH /api/proxies/{proxy_id}` are not ported yet:
-//! they answer the 501 every carried route answers.
+//! `PATCH /api/proxies/{proxy_id}` is not ported yet and answers 501;
+//! `GET /api/proxies` is served by `network_routes`.
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     net::Ipv4Addr,
@@ -1826,8 +1826,7 @@ async fn not_implemented() -> Response {
 
 pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
     Router::new()
-        // GET is carried (group B): it must answer the 501, not the 405 the
-        // method router would give a path that has a POST.
+        // GET /api/proxies is mounted by `network_routes`.
         .route("/api/proxies", axum::routing::post(create_proxy))
         .route("/api/proxies/import", axum::routing::post(import_proxies))
         // PATCH is carried (group A), as above.
