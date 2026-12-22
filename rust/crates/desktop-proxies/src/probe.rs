@@ -588,7 +588,8 @@ mod engine_test {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let host = host(&listener);
         let (creating, created) = tokio::sync::oneshot::channel();
-        let server = std::thread::spawn(move || {
+        let (deleted, removal) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
             let mut creating = Some(creating);
             let mut name = String::new();
             loop {
@@ -609,7 +610,8 @@ mod engine_test {
                         },
                     );
                     if let Some(rest) = first.strip_prefix("DELETE /containers/") {
-                        return (name, rest.split('?').next().unwrap().to_owned());
+                        let removed = rest.split('?').next().unwrap().to_owned();
+                        return deleted.send((name, removed));
                     }
                 }
             }
@@ -619,8 +621,9 @@ mod engine_test {
             _ = run(&host, &definition, "") => panic!("the create is never answered"),
             _ = created => {}
         }
-        let (name, removed) = tokio::task::spawn_blocking(|| server.join().unwrap())
+        let (name, removed) = timeout(Duration::from_secs(20), removal)
             .await
+            .expect("the tunnel was never removed")
             .unwrap();
         assert!(name.starts_with("cashpilot-tunnel-test-"), "{name}");
         assert_eq!(removed, name);
