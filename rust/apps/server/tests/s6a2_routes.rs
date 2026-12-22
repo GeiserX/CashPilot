@@ -1581,7 +1581,6 @@ async fn major3_s6a2_routes_honor_request_language_en_and_es() {
     assert!(cases.len() >= 33);
 
     let env = setup_mode("local", false);
-    let data_dir = env._dir.path().to_string_lossy().into_owned();
     let pw = test_owner_pw();
 
     for (idx, case) in cases.iter().enumerate() {
@@ -1635,8 +1634,18 @@ async fn major3_s6a2_routes_honor_request_language_en_and_es() {
             let resp = env.app.clone().oneshot(req).await.unwrap();
             let status = resp.status();
             let bytes = to_bytes(resp.into_body(), 10 * 1024 * 1024).await.unwrap();
-            let raw_text = String::from_utf8_lossy(&bytes).replace(&data_dir, "$data");
-            let actual: Value = serde_json::from_str(&raw_text).unwrap_or(Value::String(raw_text));
+            let raw_text = String::from_utf8_lossy(&bytes).into_owned();
+            let mut actual: Value =
+                serde_json::from_str(&raw_text).unwrap_or(Value::String(raw_text));
+            // Compare the parsed path: in the raw JSON text a Windows path is escaped.
+            if let Some(file) = actual.get("data_file").and_then(Value::as_str) {
+                assert_eq!(
+                    std::path::Path::new(file),
+                    env.store.resolved_key().unwrap().data_key_path,
+                    "case {idx} ({mode}) {method} {path} ({role}) data_file"
+                );
+                actual["data_file"] = json!("$data/.fernet_key");
+            }
             let expected = &case[expected_key];
             assert_eq!(
                 status.as_u16(),
