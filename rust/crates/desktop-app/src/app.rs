@@ -34,7 +34,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 #[cfg(test)]
 use cashpilot_desktop_runtime::config::read_pairing;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, PendingCarryOver,
     carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
@@ -1597,6 +1597,8 @@ impl DesktopApp {
     }
 
     /// Set the traffic stall entries for the notification bell (Go `stallNotifications`).
+    /// Dynamic stall entries retain their parameters and are localized again when
+    /// the bell is read.
     pub fn set_stall_notifications(&self, stalls: Vec<Notification>) -> Result<(), String> {
         let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
@@ -3207,11 +3209,16 @@ fn clear_own_slot(
 }
 
 /// P2-4: After a publication commits, delete the previous slot's credential, delete the
-/// new slot too when it must stay empty, and retire this folder's legacy files
+/// new slot too when it must stay empty, and retire the pre-revision credentials
 /// (Go pairing.go:114-130).
 ///
-/// Untagged legacy entries and the legacy keychain accounts carry no folder owner tag,
-/// so they are never deleted here (Go deletes them unconditionally).
+/// Untagged pairing slot entries carry no folder owner tag, so they are never deleted
+/// here. The two pre-revision keychain accounts are deleted on every publication, as Go
+/// does (pairing.go:118-123): they are shared by every data folder, and left in place
+/// they would let a folder with no pairing.json carry over another folder's 1.x key.
+/// They go only once pairing.json (written with fsync, then rename) reads back as
+/// `published_revision`, so a publication that did not land keeps them. A failed
+/// deletion is ignored, as in Go: config.json's marker already records the revision.
 #[allow(clippy::too_many_arguments)]
 fn retire_after_publication(
     account_lock: &AccountKeychainGuard,
@@ -3221,10 +3228,20 @@ fn retire_after_publication(
     new_alternate: bool,
     clear_new_slot: bool,
     owner: &str,
+    published_revision: &str,
 ) {
     clear_own_slot(account_lock, backend, app_dir, prev_alternate, owner);
     if clear_new_slot {
         clear_own_slot(account_lock, backend, app_dir, new_alternate, owner);
+    }
+    if matches!(read_pairing_file(app_dir), Ok(Some(ref p)) if !published_revision.is_empty() && p.revision == published_revision)
+    {
+        for account in [
+            cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_ENROL,
+            cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_WORKER,
+        ] {
+            let _ = backend.delete(KEYRING_SERVICE, account);
+        }
     }
     for legacy_file in [
         ".upstream_worker_key",
@@ -3311,8 +3328,17 @@ fn publish_pairing_locked_with_report(
     // config.json names a revision that pairing.json does not: an earlier publication
     // wrote its config marker but has not completed. Its credential and staging record
     // must survive until it completes, so never publish over it. A save completes it
-    // before planning, so this is reached only when one landed after that step.
-    if !cfg.pairing_revision.is_empty() && cfg.pairing_revision != disk_rev {
+    // before planning, so this is reached only when one landed after that step, or when
+    // it could not be completed. One Go staged in a folder with no pairing.json never
+    // completes here (`cashpilot_desktop_runtime::config::interrupted_carry_over`): it
+    // waits for the user to join or leave, so that publication replaces it, as in Go
+    // (`pairing.go:74-112`).
+    if !cfg.pairing_revision.is_empty()
+        && cfg.pairing_revision != disk_rev
+        && !(disk_rev.is_empty()
+            && staged_untagged_for_revision(app_dir, backend, true, &cfg.pairing_revision)?
+                == Some(true))
+    {
         return Err(format!(
             "an earlier pairing change to revision {:?} has not completed (pairing.json is at {:?}); save again to complete it first",
             cfg.pairing_revision, disk_rev
@@ -3474,6 +3500,7 @@ fn publish_pairing_locked_with_report(
     // A shared entry this publication wrote, with what it replaced, until the config
     // marker commits it. A known failure before the marker puts the old entry back.
     let mut staged: Option<StagedSlot> = None;
+    let mut carry_over = None;
     // This folder's fallback file this publication wrote, with what it wrote, when the
     // credential went to the fallback only. A known failure before the config marker
     // removes it, so an uncommitted key is not left behind.
@@ -3576,6 +3603,14 @@ fn publish_pairing_locked_with_report(
             }
             slot.written = cred_json.clone();
         }
+        if disk_rev.is_empty() && !cfg.pairing_revision.is_empty() {
+            carry_over = PendingCarryOver::preserve(app_dir, cfg, &next_rev).inspect_err(|_| {
+                if staged.is_some() {
+                    clear_staged_marker(app_dir);
+                }
+                restore_owned_markers();
+            })?;
+        }
         let written = cred_json.clone();
         if let Err(err) = write_secret(target, app_dir, account, fallback, &Secret::new(cred_json))
         {
@@ -3583,7 +3618,7 @@ fn publish_pairing_locked_with_report(
                 slot.roll_back(app_dir, backend);
             }
             restore_owned_markers();
-            return Err(err);
+            return Err(roll_back_fallback(app_dir, None, carry_over.as_ref(), err));
         }
         if staged.is_none() {
             fallback_written = Some((fallback, written));
@@ -3628,9 +3663,13 @@ fn publish_pairing_locked_with_report(
             if let Some(slot) = staged.take() {
                 slot.roll_back(app_dir, backend);
             }
-            roll_back_fallback(app_dir, fallback_written.as_ref());
             restore_owned_markers();
-            return Err(err);
+            return Err(roll_back_fallback(
+                app_dir,
+                fallback_written.as_ref(),
+                carry_over.as_ref(),
+                err,
+            ));
         }
         true
     } else {
@@ -3673,10 +3712,14 @@ fn publish_pairing_locked_with_report(
             if let Some(slot) = staged.take() {
                 slot.roll_back(app_dir, backend);
             }
-            roll_back_fallback(app_dir, fallback_written.as_ref());
             restore_owned_markers();
             restore_firewall_marker();
-            return Err(err);
+            return Err(roll_back_fallback(
+                app_dir,
+                fallback_written.as_ref(),
+                carry_over.as_ref(),
+                err,
+            ));
         }
         Err((true, err)) => {
             // config.json was already renamed into place with `next_rev` before a
@@ -3701,10 +3744,14 @@ fn publish_pairing_locked_with_report(
                 if let Some(slot) = staged.take() {
                     slot.roll_back(app_dir, backend);
                 }
-                roll_back_fallback(app_dir, fallback_written.as_ref());
                 restore_owned_markers();
                 restore_firewall_marker();
-                format!("failed to write pairing.json: {err}")
+                roll_back_fallback(
+                    app_dir,
+                    fallback_written.as_ref(),
+                    carry_over.as_ref(),
+                    format!("failed to write pairing.json: {err}"),
+                )
             }
             // Rollback was not durably synced (either rename failed or post-rename dir
             // sync failed). Retain the staged credential and recovery records until
@@ -3731,6 +3778,7 @@ fn publish_pairing_locked_with_report(
         alternate,
         server_url.is_empty() && key.is_empty(),
         &owner,
+        &next_rev,
     );
     if !active_owned_retires.is_empty() {
         let (_, recovered_notice) = recover_owned_retirement_with_lock_report(
@@ -3752,6 +3800,7 @@ fn publish_pairing_locked_with_report(
         eprintln!("CashPilotClub Desktop: {notice}");
     }
 
+    PendingCarryOver::committed(app_dir, &next_rev);
     Ok((next_rev, legacy_notice))
 }
 
@@ -4335,17 +4384,29 @@ fn recover_staged_slot_locked(
     Ok(())
 }
 
-/// Remove the credential an uncommitted publication wrote to this folder's fallback file,
-/// if the file still holds exactly that value. Only that publication's own value goes.
-fn roll_back_fallback(app_dir: &Path, written: Option<&(&'static str, String)>) {
+/// Restore a pending carry-over even if a successful shared write removed its
+/// fallback. Otherwise remove only the value this publication wrote.
+fn roll_back_fallback(
+    app_dir: &Path,
+    written: Option<&(&'static str, String)>,
+    carry_over: Option<&PendingCarryOver>,
+    cause: String,
+) -> String {
+    if let Some(previous) = carry_over {
+        return match previous.restore(app_dir) {
+            Ok(()) => cause,
+            Err(err) => format!("{cause}; {err}"),
+        };
+    }
     let Some((fallback, value)) = written else {
-        return;
+        return cause;
     };
     if let Ok(Some(current)) = read_secret(&FallbackOnly, app_dir, "", fallback)
         && current.expose() == value.as_str()
     {
         let _ = std::fs::remove_file(app_dir.join(fallback));
     }
+    cause
 }
 
 /// A shared pairing entry written by a publication that has not committed yet.
@@ -4567,9 +4628,10 @@ fn slot_worker_presence(
 /// The marker names the new revision and server, and the credential for it was written
 /// before the marker, so finishing the publication needs no input from the user. The
 /// caller holds the config lock. Returns `None` when config and pairing.json agree and
-/// no persisted Leave firewall retirement is pending, or when the change's staged slot
-/// cannot be checked now and the change stays inactive
-/// (`cashpilot_desktop_runtime::config::staged_keychain_entry`).
+/// no persisted Leave firewall retirement is pending, or when the change stays inactive
+/// and no file changes: its staged slot cannot be checked now
+/// (`cashpilot_desktop_runtime::config::staged_keychain_entry`), or Go staged it and its
+/// 1.x key is gone (`cashpilot_desktop_runtime::config::interrupted_carry_over`).
 fn complete_interrupted_publication_locked(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
@@ -4578,6 +4640,12 @@ fn complete_interrupted_publication_locked(
 ) -> Result<Option<RecoveredPublication>, String> {
     let (cfg, exists) = load_config(app_dir)?;
     if !exists || cfg.pairing_revision.is_empty() {
+        if exists
+            && let Ok(None) = read_pairing_file(app_dir)
+            && let Err(err) = PendingCarryOver::recover(app_dir, &cfg, "")
+        {
+            eprintln!("Pairing recovery deferred: {err}");
+        }
         recover_staged_slot_locked(app_dir, backend, keychain_lock, &[])?;
         let owned_legacy_notice =
             recover_owned_retirement_locked(app_dir, backend, keychain_lock, &[])?;
@@ -4590,6 +4658,9 @@ fn complete_interrupted_publication_locked(
         }));
     }
     let prev = read_pairing_file(app_dir)?;
+    let carry_over =
+        PendingCarryOver::recover(app_dir, &cfg, prev.as_ref().map_or("", |p| &p.revision))
+            .inspect_err(|err| eprintln!("Pairing recovery deferred: {err}"));
     if let Some(ref p) = prev
         && p.revision == cfg.pairing_revision
     {
@@ -4688,33 +4759,63 @@ fn complete_interrupted_publication_locked(
     // tagged with this folder's exact owner ID). Otherwise config.json goes back to
     // where the publication started, as Go's rollback does, and the pairing that was
     // live stays live. Nothing changes when the owner ID or a credential store cannot
-    // be read, so the next start retries.
-    let pairing = match cashpilot_desktop_runtime::config::decide_interrupted_publication(
+    // be read, so the next start retries, or when Go staged the credential and its 1.x
+    // key is gone, so the user joins or leaves (`interrupted_carry_over`).
+    let decision = cashpilot_desktop_runtime::config::decide_interrupted_publication(
         &cfg,
         prev.as_ref(),
         firewall_needed,
         |next| {
-            let Some(go_staged) =
-                staged_untagged_for_revision(app_dir, backend, next.alternate, &next.revision)?
-            else {
-                return Ok(None);
-            };
-            cashpilot_desktop_runtime::config::legacy_1x_carry_over_present(
+            cashpilot_desktop_runtime::config::interrupted_carry_over(
                 app_dir,
                 backend,
                 &cfg.upstream_url,
-                go_staged,
+                staged_untagged_for_revision(app_dir, backend, next.alternate, &next.revision)?,
             )
-            .map(Some)
         },
-        |next| staged_join_proven(app_dir, backend, next.alternate, &next.revision),
-    )? {
+        |next| {
+            // An unsafe record cannot prove rollback. An independently proven
+            // join or an explicit Leave can still complete.
+            let proof = staged_join_proven(app_dir, backend, next.alternate, &next.revision);
+            if carry_over.is_err() && !matches!(proof, Ok(Some(true))) {
+                return Ok(None);
+            }
+            proof
+        },
+    )?;
+    let carry_over = carry_over.ok().flatten();
+    let pairing = match decision {
         cashpilot_desktop_runtime::config::InterruptedPublication::Complete(pairing) => pairing,
-        // The staged slot cannot be checked now: no file changes, and the start goes on
-        // with the change inactive (the shared policy,
-        // `cashpilot_desktop_runtime::config::staged_keychain_entry`).
-        cashpilot_desktop_runtime::config::InterruptedPublication::Unchecked => return Ok(None),
-        cashpilot_desktop_runtime::config::InterruptedPublication::RollBack(back) => {
+        // The staged slot cannot be checked now (the shared policy,
+        // `cashpilot_desktop_runtime::config::staged_keychain_entry`), or Go staged it and
+        // its 1.x key is gone (`interrupted_carry_over`). Leave the change inactive.
+        cashpilot_desktop_runtime::config::InterruptedPublication::Unchecked => {
+            // A pre-marker crash can leave a shared entry staged alongside
+            // the restored carry-over, which otherwise waits indefinitely.
+            if prev.is_none()
+                && carry_over.is_none()
+                && let Ok(Some(staged)) = read_staged_marker(app_dir)
+                && staged.revision != cfg.pairing_revision
+                && staged_untagged_for_revision(
+                    app_dir,
+                    &FallbackOnly,
+                    true,
+                    &cfg.pairing_revision,
+                )? == Some(true)
+            {
+                recover_staged_slot_locked(
+                    app_dir,
+                    backend,
+                    keychain_lock,
+                    &[&cfg.pairing_revision],
+                )?;
+            }
+            return Ok(None);
+        }
+        cashpilot_desktop_runtime::config::InterruptedPublication::RollBack(mut back) => {
+            if let Some(previous) = carry_over {
+                previous.restore_config(&mut back);
+            }
             // The caller holds the config lock.
             cashpilot_desktop_runtime::config::write_config_unlocked(app_dir, &back)?;
             return complete_interrupted_publication_locked(
@@ -4882,6 +4983,7 @@ fn complete_interrupted_publication_locked(
         alternate,
         retire_new,
         &owner,
+        &cfg.pairing_revision,
     );
     if !active_owned_records.is_empty() {
         let (_, recovered_notice) = recover_owned_retirement_with_lock_report(
@@ -4909,6 +5011,7 @@ fn complete_interrupted_publication_locked(
     if let Some(ref notice) = legacy_notice {
         eprintln!("CashPilotClub Desktop: {notice}");
     }
+    PendingCarryOver::committed(app_dir, &cfg.pairing_revision);
     Ok(Some(RecoveredPublication {
         revision: cfg.pairing_revision,
         left,
@@ -5475,6 +5578,79 @@ mod tests {
             saved.published_rev.as_deref(),
             Some(disk.pairing_revision.as_str())
         );
+    }
+
+    /// D8, Go `pairing.go:118-123`: a publication deletes the two shared pre-revision
+    /// keychain accounts, but only once pairing.json reads back as the new revision. A
+    /// failed pairing.json write, or a write that did not land, keeps them.
+    #[tokio::test]
+    async fn d8_publication_deletes_the_shared_legacy_accounts_only_once_pairing_json_lands() {
+        use cashpilot_desktop_runtime::keychain::{ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER};
+        let dir = tempfile::TempDir::new().unwrap();
+        let (_engines, kc, _upstream) = test_engines();
+        let pairing = seed_follower(dir.path(), &kc);
+        for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
+            kc.set(
+                KEYRING_SERVICE,
+                account,
+                &Secret::new(format!("leg-{account}")),
+            )
+            .unwrap();
+        }
+        let legacy_left = || {
+            [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER]
+                .iter()
+                .filter(|a| kc.get(KEYRING_SERVICE, a).is_ok())
+                .count()
+        };
+        let backend = KeychainBackendAdapter(kc.as_ref());
+        type WritePairing<'w> = &'w dyn Fn(&Path, &[u8]) -> Result<(), String>;
+        let publish = |write: WritePairing<'_>| {
+            let mut cfg = load_config(dir.path()).unwrap().0;
+            publish_pairing_locked_with(
+                dir.path(),
+                &backend,
+                &Ok(None),
+                false,
+                &mut cfg,
+                &pairing.revision,
+                "",
+                "",
+                "",
+                true,
+                write,
+            )
+        };
+
+        // A failed pairing.json write keeps them.
+        let err =
+            publish(&|_, _| Err("injected pairing.json write failure".to_owned())).unwrap_err();
+        assert!(err.contains("injected pairing.json write failure"), "{err}");
+        assert_eq!(
+            legacy_left(),
+            2,
+            "a failed publication keeps the shared accounts"
+        );
+
+        // A write that reports success but leaves the old pairing.json keeps them too.
+        publish(&|_, _| Ok(())).unwrap();
+        assert_eq!(
+            legacy_left(),
+            2,
+            "pairing.json does not read back as the new revision"
+        );
+
+        // Repair the marker that publication left, then publish for real.
+        let mut cfg = load_config(dir.path()).unwrap().0;
+        cfg.pairing_revision = pairing.revision.clone();
+        cfg.upstream_url = pairing.server_url.clone();
+        cfg.mode = "follower".to_owned();
+        save_config(dir.path(), &cfg).unwrap();
+        let rev = publish(&|path, bytes| write_file_atomic(path, bytes)).unwrap();
+        let on_disk: Pairing =
+            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap()).unwrap();
+        assert_eq!(on_disk.revision, rev);
+        assert_eq!(legacy_left(), 0, "Go deletes them on every publication");
     }
 
     /// When pairing.json and the config rollback both fail, the error names both, and the
@@ -6930,6 +7106,718 @@ mod tests {
         assert!(err.contains("Desktop 1.x"), "{err}");
         assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
         assert!(read_pairing_file(dir.path()).unwrap().is_none());
+    }
+
+    const OLD_SERVER: &str = "https://old-hub.example.test:8443";
+    const NEW_SERVER: &str = "https://new-hub.example.test:8443";
+
+    fn pending_earlier_version_file(dir: &Path) -> DesktopConfig {
+        let cfg = DesktopConfig {
+            pairing_revision: "rev-old".to_owned(),
+            upstream_url: OLD_SERVER.to_owned(),
+            mode: "follower".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        write_config_atomic(dir, &cfg).unwrap();
+        cashpilot_desktop_runtime::crypto::write_private_atomic(
+            &dir.join(FALLBACK_PAIRING_ALT),
+            untagged_credential("rev-old").as_bytes(),
+        )
+        .unwrap();
+        cfg
+    }
+
+    fn check_pending_earlier_version_file(
+        dir: &Path,
+        kc: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    ) {
+        for _ in 0..2 {
+            complete_interrupted_publication_locked(dir, kc, &Ok(None), false).unwrap();
+            let cfg = load_config(dir).unwrap().0;
+            assert_eq!(cfg.upstream_url, OLD_SERVER);
+            assert!(!dir.join(CARRY_FILE).exists());
+            assert_eq!(cfg.mode, "follower");
+            assert_eq!(cfg.pairing_revision, "rev-old");
+            assert!(read_pairing_file(dir).unwrap().is_none());
+            assert!(
+                std::fs::read(dir.join(FALLBACK_PAIRING_ALT))
+                    .is_ok_and(|v| v == untagged_credential("rev-old").as_bytes())
+            );
+        }
+    }
+
+    fn fail_earlier_version_replacement(
+        kc: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+        crash: bool,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = pending_earlier_version_file(dir.path());
+        if crash {
+            AFTER_SHARED_SLOT_WRITE.with(|hook| {
+                *hook.borrow_mut() = Some(Box::new(|| panic!("stop after credential")))
+            });
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            publish_pairing_locked_with(
+                dir.path(),
+                kc,
+                &Ok(None),
+                false,
+                &mut cfg,
+                "",
+                NEW_SERVER,
+                "next",
+                "",
+                false,
+                |_, _| Err("injected pairing failure".to_owned()),
+            )
+        }));
+        if crash {
+            assert!(result.is_err());
+            assert!(dir.path().join(CARRY_FILE).is_file());
+        } else {
+            assert!(
+                result
+                    .unwrap()
+                    .is_err_and(|e| e.contains("injected pairing failure"))
+            );
+            assert!(!dir.path().join(CARRY_FILE).exists());
+            assert!(
+                std::fs::read(dir.path().join(FALLBACK_PAIRING_ALT))
+                    .is_ok_and(|v| v == untagged_credential("rev-old").as_bytes())
+            );
+        }
+        check_pending_earlier_version_file(dir.path(), kc);
+        assert!(!dir.path().join(STAGED_PAIRING_FILE).exists());
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_shared_error() {
+        fail_earlier_version_replacement(&SharedSlots::default(), false);
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_shared_crash() {
+        let slots = SharedSlots::default();
+        fail_earlier_version_replacement(&slots, true);
+        assert!(slots.entry(ACCOUNT_PAIRING_ALT).is_none());
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_file_error() {
+        fail_earlier_version_replacement(&FallbackOnly, false);
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_file_crash() {
+        fail_earlier_version_replacement(&FallbackOnly, true);
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_shared_write_falls_back() {
+        // Ownership allowed a shared write but the keychain rejected the set.
+        // write_secret then uses the file despite the shared staging marker.
+        for crash in [false, true] {
+            let kc = FakeKeychain::default();
+            kc.set_set_error(Some(crate::traits::KeychainError::LockedOrDenied(
+                "locked".to_owned(),
+            )));
+            fail_earlier_version_replacement(&KeychainBackendAdapter(&kc), crash);
+            assert!(kc.is_empty());
+        }
+    }
+
+    const CARRY_FILE: &str = ".pairing-carry-over.json";
+
+    fn interrupted_replacement(dir: &Path) -> DesktopConfig {
+        let cfg = pending_earlier_version_file(dir);
+        PendingCarryOver::preserve(dir, &cfg, "attempt")
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(dir.join(FALLBACK_PAIRING_ALT)).unwrap();
+        cfg
+    }
+
+    fn restart(dir: &Path) {
+        complete_interrupted_publication_locked(dir, &SharedSlots::default(), &Ok(None), false)
+            .unwrap();
+    }
+
+    #[test]
+    fn carry_retry_after_an_earlier_version_changes_nothing_joins_or_leaves() {
+        for choice in [None, Some(NEW_SERVER), Some("")] {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path();
+            let mut cfg = pending_earlier_version_file(dir);
+            let file = dir.join(FALLBACK_PAIRING_ALT);
+            AFTER_SHARED_SLOT_WRITE
+                .with(|hook| *hook.borrow_mut() = Some(Box::new(|| panic!("stop before marker"))));
+            let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                publish_pairing_locked_with(
+                    dir,
+                    &FallbackOnly,
+                    &Ok(None),
+                    false,
+                    &mut cfg,
+                    "",
+                    "https://attempt.example.test",
+                    "next",
+                    "",
+                    false,
+                    write_file_atomic,
+                )
+            }));
+            assert!(stopped.is_err());
+            assert!(dir.join(CARRY_FILE).exists());
+            assert!(std::fs::read(&file).unwrap() != untagged_credential("rev-old").as_bytes());
+            // Simulate the files written by an earlier version, which knows
+            // nothing about the recovery record.
+            if let Some(server) = choice {
+                if server.is_empty() {
+                    std::fs::remove_file(&file).unwrap();
+                } else {
+                    std::fs::write(&file, untagged_credential("later")).unwrap();
+                }
+                cfg = seed_pairing(dir, "later", server, true);
+            }
+            let kc = Arc::new(FakeKeychain::default());
+            for _ in 0..2 {
+                let (mut engines, _, _) = test_engines();
+                engines.keychain = kc.clone();
+                let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+                app.startup(StartupOptions::new(dir)).unwrap();
+                assert_eq!(app.get_settings_state().unwrap().config.mode, cfg.mode);
+                let disk = load_config(dir).unwrap().0;
+                assert_eq!(disk.pairing_revision, cfg.pairing_revision);
+                assert_eq!(disk.upstream_url, cfg.upstream_url);
+                assert_eq!(disk.mode, cfg.mode);
+                assert_eq!(
+                    read_pairing_file(dir).unwrap().map(|p| p.server_url),
+                    choice.map(str::to_owned)
+                );
+                assert!(!dir.join(CARRY_FILE).exists());
+                if choice == Some("") {
+                    assert!(!file.exists());
+                } else {
+                    assert!(
+                        std::fs::read(&file).unwrap()
+                            == untagged_credential(&cfg.pairing_revision).as_bytes()
+                    );
+                }
+                app.shutdown().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn carry_retry_marker_dropped_preserves_the_saved_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut cfg = interrupted_replacement(dir);
+        cfg.pairing_revision.clear();
+        cfg.upstream_url = NEW_SERVER.to_owned();
+        write_config_atomic(dir, &cfg).unwrap();
+        for _ in 0..2 {
+            restart(dir);
+            assert_eq!(load_config(dir).unwrap().0.upstream_url, NEW_SERVER);
+            assert!(load_config(dir).unwrap().0.pairing_revision.is_empty());
+            assert!(!dir.join(CARRY_FILE).exists());
+            assert!(
+                std::fs::read(dir.join(FALLBACK_PAIRING_ALT)).unwrap()
+                    == untagged_credential("rev-old").as_bytes()
+            );
+        }
+        publish_pairing_locked_with(
+            dir,
+            &FallbackOnly,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            NEW_SERVER,
+            "next",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap();
+        for _ in 0..2 {
+            restart(dir);
+            assert_eq!(
+                read_pairing_file(dir).unwrap().unwrap().revision,
+                cfg.pairing_revision
+            );
+        }
+    }
+
+    #[test]
+    fn carry_retry_interruption_before_another_marker() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        interrupted_replacement(dir);
+        std::fs::write(
+            dir.join(FALLBACK_PAIRING_ALT),
+            untagged_credential("other-attempt"),
+        )
+        .unwrap();
+        check_pending_earlier_version_file(dir, &SharedSlots::default());
+    }
+
+    #[test]
+    fn carry_retry_unmatched_marker_is_not_a_commit() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut cfg = interrupted_replacement(dir);
+        cfg.pairing_revision = "another".to_owned();
+        cfg.upstream_url = NEW_SERVER.to_owned();
+        write_config_atomic(dir, &cfg).unwrap();
+        std::fs::write(
+            dir.join(FALLBACK_PAIRING_ALT),
+            untagged_credential("another"),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            restart(dir);
+            assert!(dir.join(CARRY_FILE).is_file());
+            assert_eq!(load_config(dir).unwrap().0.pairing_revision, "another");
+            assert!(
+                std::fs::read(dir.join(FALLBACK_PAIRING_ALT)).unwrap()
+                    == untagged_credential("another").as_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn carry_retry_invalid_record_never_overrides_current_state() {
+        for kind in ["invalid", "oversized", "directory", "link"] {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path();
+            let mut cfg = seed_pairing(dir, "current", NEW_SERVER, true);
+            let file = dir.join(CARRY_FILE);
+            let target = dir.join("target");
+            match kind {
+                "invalid" => std::fs::write(&file, b"{").unwrap(),
+                "oversized" => std::fs::File::create(&file)
+                    .unwrap()
+                    .set_len(600 * 1024)
+                    .unwrap(),
+                "directory" => std::fs::create_dir(&file).unwrap(),
+                #[cfg(unix)]
+                "link" => {
+                    std::fs::write(&target, b"untouched").unwrap();
+                    std::os::unix::fs::symlink(&target, &file).unwrap();
+                }
+                _ => continue,
+            }
+            for _ in 0..2 {
+                restart(dir);
+                assert_eq!(load_config(dir).unwrap().0.pairing_revision, "current");
+            }
+            publish_pairing_locked_with(
+                dir,
+                &SharedSlots::default(),
+                &Ok(None),
+                false,
+                &mut cfg,
+                "current",
+                "",
+                "",
+                "",
+                true,
+                write_file_atomic,
+            )
+            .unwrap();
+            restart(dir);
+            assert_eq!(load_config(dir).unwrap().0.mode, "lead");
+            if kind == "link" {
+                assert_eq!(std::fs::read(&target).unwrap(), b"untouched");
+                assert!(file.is_symlink());
+            }
+        }
+    }
+
+    #[test]
+    fn carry_retry_unreadable_record_allows_a_fresh_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut cfg = pending_earlier_version_file(dir);
+        let damaged = dir.join(CARRY_FILE);
+        let spare = dir.join(".pairing-carry-over-next.json");
+        std::fs::create_dir(&damaged).unwrap();
+        AFTER_SHARED_SLOT_WRITE
+            .with(|hook| *hook.borrow_mut() = Some(Box::new(|| panic!("stop before marker"))));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            publish_pairing_locked_with(
+                dir,
+                &FallbackOnly,
+                &Ok(None),
+                false,
+                &mut cfg,
+                "",
+                NEW_SERVER,
+                "next",
+                "",
+                false,
+                write_file_atomic,
+            )
+        }));
+        assert!(result.is_err());
+        assert!(spare.is_file());
+        for _ in 0..2 {
+            restart(dir);
+            assert!(damaged.is_dir());
+            assert!(!spare.exists());
+            assert!(
+                std::fs::read(dir.join(FALLBACK_PAIRING_ALT)).unwrap()
+                    == untagged_credential("rev-old").as_bytes()
+            );
+            assert_eq!(load_config(dir).unwrap().0.upstream_url, OLD_SERVER);
+        }
+        publish_pairing_locked_with(
+            dir,
+            &FallbackOnly,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            NEW_SERVER,
+            "next",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap();
+        assert!(!spare.exists());
+        restart(dir);
+        assert_eq!(
+            read_pairing_file(dir).unwrap().unwrap().server_url,
+            NEW_SERVER
+        );
+        assert!(damaged.is_dir());
+    }
+
+    #[test]
+    fn carry_retry_commit_survives_failed_cleanup() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut cfg = pending_earlier_version_file(dir);
+        let backup = dir.join(CARRY_FILE);
+        let held = dir.join("held");
+        let published = publish_pairing_locked_with(
+            dir,
+            &FallbackOnly,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            NEW_SERVER,
+            "next",
+            "",
+            false,
+            |path, bytes| {
+                write_file_atomic(path, bytes)?;
+                std::fs::rename(&backup, &held).unwrap();
+                std::fs::create_dir(&backup).unwrap();
+                Ok(())
+            },
+        );
+        assert!(published.is_ok());
+        restart(dir);
+        std::fs::remove_dir(&backup).unwrap();
+        std::fs::rename(held, &backup).unwrap();
+        for _ in 0..2 {
+            restart(dir);
+            assert!(!backup.exists());
+            assert_eq!(
+                read_pairing_file(dir).unwrap().unwrap().revision,
+                cfg.pairing_revision
+            );
+        }
+    }
+
+    #[test]
+    fn carry_retry_failed_restore_reports_both_errors() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut cfg = pending_earlier_version_file(dir);
+        let file = dir.join(FALLBACK_PAIRING_ALT);
+        let err = publish_pairing_locked_with(
+            dir,
+            &FallbackOnly,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            NEW_SERVER,
+            "next",
+            "",
+            false,
+            |_, _| {
+                std::fs::remove_file(&file).unwrap();
+                std::fs::create_dir(&file).unwrap();
+                Err("pairing write injected".to_owned())
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("pairing write injected") && err.contains(CARRY_FILE));
+        std::fs::remove_dir(&file).unwrap();
+        check_pending_earlier_version_file(dir, &SharedSlots::default());
+    }
+
+    #[test]
+    fn carry_retry_app_rolls_back_unproven_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut cfg = interrupted_replacement(dir);
+        cfg.pairing_revision = "attempt".to_owned();
+        cfg.upstream_url = NEW_SERVER.to_owned();
+        write_config_atomic(dir, &cfg).unwrap();
+        // The new credential did not survive. There is no owner proof to join.
+        check_pending_earlier_version_file(dir, &SharedSlots::default());
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_marker_and_commit_boundaries() {
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        enum Stop {
+            ConfigWrite,
+            ConfigSync,
+            AfterConfig,
+            RollbackSync,
+            AfterPairing,
+            Committed,
+        }
+        use Stop::*;
+        for shared in [false, true] {
+            for stop in [
+                ConfigWrite,
+                ConfigSync,
+                AfterConfig,
+                RollbackSync,
+                AfterPairing,
+                Committed,
+            ] {
+                let temp = tempfile::tempdir().unwrap();
+                let dir = temp.path();
+                let mut cfg = pending_earlier_version_file(dir);
+                let slots = SharedSlots::default();
+                let kc: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend =
+                    if shared { &slots } else { &FallbackOnly };
+                let backup = dir.join(CARRY_FILE);
+                let file = dir.join(FALLBACK_PAIRING_ALT);
+                let config = dir.join(CONFIG_FILE);
+                let saved = dir.join("original");
+                if stop == ConfigWrite {
+                    let original = config.clone();
+                    let saved = saved.clone();
+                    AFTER_SHARED_SLOT_WRITE.with(|hook| {
+                        *hook.borrow_mut() = Some(Box::new(move || {
+                            std::fs::rename(&original, saved).unwrap();
+                            std::fs::create_dir(original).unwrap();
+                        }))
+                    });
+                }
+                let _fail_sync = (stop == ConfigSync).then(FailConfigSyncAfterPublishGuard::enable);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    publish_pairing_locked_with(
+                        dir,
+                        kc,
+                        &Ok(None),
+                        false,
+                        &mut cfg,
+                        "",
+                        NEW_SERVER,
+                        "next",
+                        "",
+                        false,
+                        |path, bytes| {
+                            match stop {
+                                AfterConfig => panic!("stop after config"),
+                                RollbackSync => {
+                                    FAIL_CONFIG_SYNC_AFTER_PUBLISH.with(|f| f.set(true));
+                                    return Err("injected".to_owned());
+                                }
+                                _ => {}
+                            }
+                            write_file_atomic(path, bytes)?;
+                            if stop == AfterPairing {
+                                panic!("stop after pairing");
+                            }
+                            Ok(())
+                        },
+                    )
+                }));
+                match stop {
+                    ConfigWrite => {
+                        std::fs::remove_dir(&config).unwrap();
+                        std::fs::rename(saved, config).unwrap();
+                        assert!(result.unwrap().is_err());
+                        assert!(!backup.exists());
+                    }
+                    ConfigSync | RollbackSync => assert!(result.unwrap().is_err()),
+                    AfterConfig | AfterPairing => assert!(result.is_err()),
+                    Committed => {
+                        assert!(result.unwrap().is_ok());
+                        assert!(!backup.exists());
+                    }
+                }
+                if !matches!(stop, ConfigWrite | Committed) {
+                    assert!(backup.is_file());
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        assert_eq!(
+                            backup.metadata().unwrap().permissions().mode() & 0o777,
+                            0o600
+                        );
+                    }
+                }
+                if matches!(stop, ConfigWrite | RollbackSync) {
+                    check_pending_earlier_version_file(dir, kc);
+                    assert!(slots.entry(ACCOUNT_PAIRING_ALT).is_none());
+                } else {
+                    for _ in 0..2 {
+                        complete_interrupted_publication_locked(dir, kc, &Ok(None), false).unwrap();
+                        assert!(!backup.exists(), "first recovery must finish cleanup");
+                        let cfg = load_config(dir).unwrap().0;
+                        let (pairing, cred) =
+                            read_pairing_owned_with_backend(dir, kc).unwrap().unwrap();
+                        assert_eq!(cfg.mode, "follower");
+                        assert_eq!(cfg.upstream_url, NEW_SERVER);
+                        assert_eq!(pairing.server_url, NEW_SERVER);
+                        assert_eq!(pairing.revision, cfg.pairing_revision);
+                        assert!(cred.is_some_and(|c| c.enrolment == "next"));
+                        assert_eq!(file.exists(), !shared);
+                    }
+                }
+                assert!(!backup.exists());
+                assert!(!dir.join(STAGED_PAIRING_FILE).exists());
+            }
+        }
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_backup_and_restore_are_retryable() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let cfg = pending_earlier_version_file(dir);
+        let backup = dir.join(CARRY_FILE);
+        let file = dir.join(FALLBACK_PAIRING_ALT);
+        // Neither a backup nor its spare may overwrite an unreadable record.
+        let spare = dir.join(".pairing-carry-over-next.json");
+        std::fs::create_dir(&backup).unwrap();
+        std::fs::create_dir(&spare).unwrap();
+        assert!(PendingCarryOver::preserve(dir, &cfg, "new").is_err());
+        std::fs::remove_dir(&backup).unwrap();
+        std::fs::remove_dir(&spare).unwrap();
+        check_pending_earlier_version_file(dir, &SharedSlots::default());
+        // A stop just after the durable backup, before a credential write.
+        PendingCarryOver::preserve(dir, &cfg, "new")
+            .unwrap()
+            .unwrap();
+        assert!(backup.is_file());
+        check_pending_earlier_version_file(dir, &SharedSlots::default());
+        // Make a restore fail after a credential write, then retry it.
+        PendingCarryOver::preserve(dir, &cfg, "new")
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        restart(dir);
+        assert!(backup.exists());
+        assert_eq!(load_config(dir).unwrap().0.upstream_url, OLD_SERVER);
+        std::fs::remove_dir(&file).unwrap();
+        check_pending_earlier_version_file(dir, &SharedSlots::default());
+    }
+
+    /// A Go 2.x carry-over stopped after its marker, whose shared 1.x keychain accounts
+    /// another folder's publication deleted since (Go `pairing.go:118-124`): the start
+    /// succeeds and changes nothing, twice, as Go does (`mode.go:431-463`). A Leave from
+    /// Settings then publishes over the stopped revision (Go `pairing.go:74-112`).
+    #[tokio::test]
+    async fn interrupted_go_carry_over_whose_key_another_folder_retired_waits_for_the_user() {
+        use crate::traits::Keychain;
+        const SERVER: &str = "https://new-hub.example.test:8443";
+        let kc = Arc::new(FakeKeychain::default());
+        let legacy = cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_ENROL;
+        kc.set(
+            KEYRING_SERVICE,
+            legacy,
+            &Secret::new(["legacy", "enrol", "value"].join("-")),
+        )
+        .unwrap();
+        let go_staged = r#"{"revision":"rev-go","worker":"","enrolment":""}"#;
+        kc.set(
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING_ALT,
+            &Secret::new(go_staged.to_owned()),
+        )
+        .unwrap();
+        let dir = tempfile::TempDir::new().unwrap();
+        write_config_atomic(
+            dir.path(),
+            &DesktopConfig {
+                mode: "follower".to_owned(),
+                upstream_url: SERVER.to_owned(),
+                pairing_revision: "rev-go".to_owned(),
+                first_run_complete: true,
+                ..DesktopConfig::default()
+            },
+        )
+        .unwrap();
+        let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+
+        // Another folder publishes through the app's own publication.
+        let other = tempfile::TempDir::new().unwrap();
+        publish_pairing_locked_with(
+            other.path(),
+            &KeychainBackendAdapter(kc.as_ref()),
+            &Ok(None),
+            false,
+            &mut DesktopConfig::default(),
+            "",
+            "https://other-hub.example.test:8443",
+            "enr-other",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap();
+        assert!(kc.get(KEYRING_SERVICE, legacy).is_err());
+
+        let start = || {
+            let (mut engines, _, _) = test_engines();
+            engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            app.startup(StartupOptions::new(dir.path()))
+                .expect("the start succeeds");
+            app
+        };
+        for _ in 0..2 {
+            let app = start();
+            assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+            assert!(read_pairing_file(dir.path()).unwrap().is_none());
+            assert_eq!(app.get_settings_state().unwrap().config.mode, "follower");
+        }
+
+        let leave = BTreeMap::from([
+            ("upstreamUrl".to_owned(), String::new()),
+            ("upstreamKey".to_owned(), String::new()),
+        ]);
+        start().save_settings(&leave).await.unwrap();
+        let (cfg, _) = load_config(dir.path()).unwrap();
+        let left = read_pairing_file(dir.path()).unwrap().unwrap();
+        assert_eq!(cfg.pairing_revision, left.revision);
+        assert_ne!(left.revision, "rev-go");
+        assert_eq!(
+            (
+                left.server_url.as_str(),
+                cfg.upstream_url.as_str(),
+                cfg.mode.as_str()
+            ),
+            ("", "", "lead")
+        );
     }
 
     /// A first join from a folder whose client ID cannot be read stages an untagged

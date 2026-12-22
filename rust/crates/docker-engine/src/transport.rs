@@ -40,6 +40,12 @@ pub struct HttpResponse {
     pub body: Bytes,
 }
 
+/// How a streamed body read ended.
+enum BodyEnd {
+    Complete,
+    TimedOut(String),
+}
+
 /// Transport-level error.
 #[derive(Debug)]
 pub enum TransportError {
@@ -165,6 +171,118 @@ impl PinnedConnection {
         extra_headers: &[(&str, &str)],
         timeout: Duration,
     ) -> Result<HttpResponse, TransportError> {
+        let mut buf = Vec::new();
+        let (status, headers) = self
+            .request_each_chunk(
+                method,
+                path_and_query,
+                body,
+                content_type,
+                extra_headers,
+                timeout,
+                &mut |chunk| buf.extend_from_slice(chunk),
+            )
+            .await?;
+        Ok(HttpResponse {
+            status,
+            headers,
+            body: Bytes::from(buf),
+        })
+    }
+
+    /// Send one request and keep at most `limit` bytes of the answer, as Go's
+    /// `io.LimitReader` does. The rest is read and dropped, so the memory used stays
+    /// bounded and the pinned connection stays usable for the next request. When the
+    /// deadline ends that drain after the kept part is complete, the kept part is
+    /// returned and the connection is dropped before it can be reused: the next request
+    /// fails with `Closed`.
+    pub async fn request_bounded(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<HttpResponse, TransportError> {
+        let mut buf = Vec::new();
+        let mut full = false;
+        let res = self
+            .send_streaming(
+                method,
+                path_and_query,
+                None,
+                None,
+                &[],
+                timeout,
+                &mut |chunk| {
+                    let take = chunk.len().min(limit - buf.len());
+                    buf.extend_from_slice(&chunk[..take]);
+                    full = buf.len() == limit;
+                },
+            )
+            .await;
+        match res {
+            Ok((status, headers, BodyEnd::Complete)) => Ok(HttpResponse {
+                status,
+                headers,
+                body: Bytes::from(buf),
+            }),
+            Ok((status, headers, BodyEnd::TimedOut(_))) if full => {
+                // The kept prefix is usable. `send_streaming` already dropped the
+                // connection the unread tail is on.
+                Ok(HttpResponse {
+                    status,
+                    headers,
+                    body: Bytes::from(buf),
+                })
+            }
+            Ok((_, _, BodyEnd::TimedOut(msg))) => Err(TransportError::Timeout(msg)),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Send one request and hand each piece of the answer's body to `sink` as it
+    /// arrives, never the whole body at once. The body is always read to its end, so the
+    /// pinned connection stays usable. Returns the status and headers.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn request_each_chunk(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Bytes>,
+        content_type: Option<&str>,
+        extra_headers: &[(&str, &str)],
+        timeout: Duration,
+        sink: &mut (dyn FnMut(&[u8]) + Send),
+    ) -> Result<(StatusCode, HeaderMap), TransportError> {
+        match self
+            .send_streaming(
+                method,
+                path_and_query,
+                body,
+                content_type,
+                extra_headers,
+                timeout,
+                sink,
+            )
+            .await?
+        {
+            (status, headers, BodyEnd::Complete) => Ok((status, headers)),
+            (_, _, BodyEnd::TimedOut(msg)) => Err(TransportError::Timeout(msg)),
+        }
+    }
+
+    /// `request_each_chunk`, saying whether the body ended or the deadline cut it.
+    #[allow(clippy::too_many_arguments)]
+    async fn send_streaming(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Bytes>,
+        content_type: Option<&str>,
+        extra_headers: &[(&str, &str)],
+        timeout: Duration,
+        sink: &mut (dyn FnMut(&[u8]) + Send),
+    ) -> Result<(StatusCode, HeaderMap, BodyEnd), TransportError> {
         let full_path = if self.base_path.is_empty() {
             path_and_query.to_owned()
         } else {
@@ -217,16 +335,35 @@ impl PinnedConnection {
 
         let status = resp.status();
         let headers = resp.headers().clone();
-        let collected = tokio::time::timeout_at(deadline, resp.into_body().collect())
-            .await
-            .map_err(|_| TransportError::Timeout(format!("reading body for {full_path}")))?
-            .map_err(|e| TransportError::Http(format!("read response body: {e}")))?;
+        let mut incoming = resp.into_body();
+        loop {
+            let frame = match tokio::time::timeout_at(deadline, incoming.frame()).await {
+                Err(_) => {
+                    self.retire().await;
+                    let msg = format!("reading body for {full_path}");
+                    return Ok((status, headers, BodyEnd::TimedOut(msg)));
+                }
+                Ok(None) => break,
+                Ok(Some(frame)) => {
+                    frame.map_err(|e| TransportError::Http(format!("read response body: {e}")))?
+                }
+            };
+            if let Some(data) = frame.data_ref() {
+                sink(data);
+            }
+        }
+        Ok((status, headers, BodyEnd::Complete))
+    }
 
-        Ok(HttpResponse {
-            status,
-            headers,
-            body: collected.to_bytes(),
-        })
+    /// Drop the connection under a read that was cut off, so its unread tail can never be
+    /// taken for the next answer. The sender stays, so the next request fails with
+    /// `Closed` before anything of it is sent, as after a close by the engine. The caller
+    /// holds the sender lock.
+    async fn retire(&self) {
+        if let Some(driver) = self.driver_task.lock().await.take() {
+            driver.abort();
+            let _ = driver.await;
+        }
     }
 
     /// Carry on over `fresh` in place of this connection, which is closed. The caller
@@ -623,6 +760,196 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, TransportError::Timeout(_)), "{err}");
+        conn.close().await;
+        server.abort();
+    }
+
+    /// D3. A body reaches the sink piece by piece while it arrives, never only once it is
+    /// whole: the server sends the rest only after the sink saw the first piece. A read
+    /// that collects the body first waits for the rest forever and times out.
+    #[tokio::test]
+    async fn request_each_chunk_hands_over_pieces_before_the_body_ends() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let first_seen = Arc::new(tokio::sync::Notify::new());
+        let seen = Arc::clone(&first_seen);
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    return;
+                }
+                req.extend_from_slice(&buf[..n]);
+            }
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello")
+                .await;
+            let _ = stream.flush().await;
+            if tokio::time::timeout(Duration::from_secs(3), seen.notified())
+                .await
+                .is_ok()
+            {
+                let _ = stream.write_all(b"world").await;
+                let _ = stream.flush().await;
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let conn = PinnedConnection::connect(&target).await.unwrap();
+        let mut pieces: Vec<Vec<u8>> = Vec::new();
+        let (status, _) = conn
+            .request_each_chunk(
+                Method::GET,
+                "/containers/x/logs",
+                None,
+                None,
+                &[],
+                Duration::from_secs(5),
+                &mut |chunk| {
+                    pieces.push(chunk.to_vec());
+                    first_seen.notify_one();
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert!(pieces.len() >= 2, "{pieces:?}");
+        assert_eq!(pieces.concat(), b"helloworld");
+        conn.close().await;
+        server.abort();
+    }
+
+    /// D3. A bounded read keeps only the first `limit` bytes (Go `io.LimitReader`), and
+    /// reads the rest to its end so the pinned connection serves the next request.
+    #[tokio::test]
+    async fn request_bounded_keeps_the_limit_and_the_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let io = TokioIo::new(stream);
+            let _ = hyper::server::conn::http1::Builder::new()
+                .serve_connection(
+                    io,
+                    service_fn(|req: hyper::Request<hyper::body::Incoming>| async move {
+                        let body = if req.uri().path() == "/big" {
+                            Bytes::from((0..300u32 << 10).map(|i| i as u8).collect::<Vec<u8>>())
+                        } else {
+                            Bytes::from_static(b"OK")
+                        };
+                        Ok::<_, hyper::Error>(
+                            hyper::Response::builder()
+                                .status(StatusCode::OK)
+                                .body(Full::new(body))
+                                .unwrap(),
+                        )
+                    }),
+                )
+                .await;
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let conn = PinnedConnection::connect(&target).await.unwrap();
+        let limit = 128 << 10;
+        let resp = conn
+            .request_bounded(Method::GET, "/big", Duration::from_secs(5), limit)
+            .await
+            .unwrap();
+        assert_eq!(resp.body.len(), limit);
+        let want: Vec<u8> = (0..limit as u32).map(|i| i as u8).collect();
+        assert_eq!(resp.body.as_ref(), want.as_slice());
+        let ping = conn
+            .request(
+                Method::GET,
+                "/_ping",
+                None,
+                None,
+                &[],
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ping.body.as_ref(), b"OK");
+        conn.close().await;
+        server.abort();
+    }
+
+    /// A timed-out tail after the bounded prefix closes the connection, so a
+    /// following request cannot consume that tail as its own response.
+    #[tokio::test]
+    async fn request_bounded_closes_before_a_late_tail_can_be_reused() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::clone(&requests);
+        let server = tokio::spawn(async move {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                let Ok(n) = stream.read(&mut buf).await else {
+                    return;
+                };
+                if n == 0 {
+                    return;
+                }
+                req.extend_from_slice(&buf[..n]);
+            }
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello")
+                .await;
+            let _ = stream.flush().await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let _ = stream.write_all(b"world").await;
+            let _ = stream.flush().await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let conn = PinnedConnection::connect(&target).await.unwrap();
+        let first = conn
+            .request_bounded(Method::GET, "/big", Duration::from_millis(100), 5)
+            .await
+            .unwrap();
+        assert_eq!(first.body.as_ref(), b"hello");
+        assert!(conn.driver_task.lock().await.is_none());
+        let second = conn
+            .request(
+                Method::GET,
+                "/next",
+                None,
+                None,
+                &[],
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(second, TransportError::Closed(_)), "{second:?}");
+        assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
         conn.close().await;
         server.abort();
     }

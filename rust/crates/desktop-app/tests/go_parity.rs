@@ -1267,6 +1267,10 @@ async fn engine_traits_async_fakes_and_cancellation() {
         ContainerError::Cancelled
     );
 
+    let left = ContainerError::VolumesLeft(vec!["volume-a: in use".to_owned()]);
+    assert!(matches!(left, ContainerError::VolumesLeft(_)));
+    assert!(left.to_string().contains("volume-a: in use"));
+
     // Keychain sync + NoLogonSession
     keychain.set_get_error(Some(KeychainError::NoLogonSession("1312".to_owned())));
     assert!(matches!(
@@ -1702,11 +1706,10 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
 }
 
 /// P2-4: After a successful Leave publish, delete the old pairing keychain slot
-/// (and empty new slot) and legacy key files (Go pairing.go:114-129). The shared legacy
-/// keychain accounts stay: no owner can be proven for them.
+/// (and empty new slot), the legacy key files and the shared legacy keychain accounts
+/// (Go pairing.go:114-129).
 #[tokio::test]
-async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files_but_keeps_shared_legacy_entries()
- {
+async fn p2_04_leave_deletes_old_keychain_slot_legacy_key_files_and_shared_legacy_entries() {
     use cashpilot_desktop_runtime::config::{DesktopConfig, PAIRING_FILE, Pairing};
     use cashpilot_desktop_runtime::keychain::{
         ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
@@ -1790,15 +1793,17 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files_but_keeps_sh
         keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT).is_err(),
         "empty new pairing slot must not hold a credential after Leave"
     );
-    // The legacy keychain accounts are shared by every data folder of the OS account
-    // and carry no owner or revision, so unlike Go they are kept.
+    // Go deletes the shared pre-revision accounts on every publication
+    // (pairing.go:118-123), so no other data folder can carry them over.
     assert!(
-        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL).is_ok(),
-        "a shared legacy enrolment entry this folder cannot prove is its own must stay"
+        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL).is_err(),
+        "the shared legacy enrolment entry must be deleted after Leave"
     );
     assert!(
-        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER).is_ok(),
-        "a shared legacy worker entry this folder cannot prove is its own must stay"
+        keychain
+            .get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER)
+            .is_err(),
+        "the shared legacy worker entry must be deleted after Leave"
     );
     for legacy_file in [
         ".upstream_enrolment_key",

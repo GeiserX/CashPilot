@@ -250,6 +250,7 @@ pub fn gave_up_notifications(
             .to_owned(),
             runtime: false,
             reminder: None,
+            dynamic: None,
         });
     }
     Ok(out)

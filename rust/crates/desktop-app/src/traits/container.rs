@@ -254,6 +254,8 @@ pub enum ContainerError {
     Cancelled,
     Timeout(String),
     Failed(String),
+    /// A removed copy left one or more of its own named volumes on disk.
+    VolumesLeft(Vec<String>),
 }
 
 impl fmt::Display for ContainerError {
@@ -267,6 +269,13 @@ impl fmt::Display for ContainerError {
             Self::Cancelled => f.write_str("container operation cancelled"),
             Self::Timeout(msg) => write!(f, "container operation timed out: {msg}"),
             Self::Failed(msg) => write!(f, "container operation failed: {msg}"),
+            Self::VolumesLeft(volumes) => {
+                write!(
+                    f,
+                    "copy removed, volumes left on disk: {}",
+                    volumes.join("; ")
+                )
+            }
         }
     }
 }

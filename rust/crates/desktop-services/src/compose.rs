@@ -9,9 +9,11 @@
 //! - Writes the catalog `runtime` when the entry declares one (Go `compose.go:347-349`).
 
 use crate::catalog_ops::{ServiceRecord, is_custom_slug};
+use crate::deploy_rules::SERIAL_DEVICE_KEY;
 use cashpilot_docker_engine::{
     CatalogEnvField, DEFAULT_PIDS_LIMIT, GpuGrant, LABEL_DEPLOYED_BY, LABEL_MANAGED, LABEL_SERVICE,
-    LABEL_VERSION, brings_own_init, image_for_arch, is_allowed_device, normalize_arch_family,
+    LABEL_VERSION, brings_own_init, image_for_arch, is_allowed_device, is_serial_device,
+    normalize_arch_family,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -249,6 +251,9 @@ where
                 devices.extend(paths.iter().map(|p| format!("{p}:{p}")));
             }
         }
+        if let Some(mapping) = serial_device_mapping(svc)? {
+            devices.push(mapping);
+        }
         if !devices.is_empty() {
             out.push_str("    devices:\n");
             for d in &devices {
@@ -306,6 +311,34 @@ where
         }
     }
     Ok(header + &out)
+}
+
+/// The USB receiver mapping of a `serial_devices` entry (onocoy), as the deploy maps it
+/// (Go `serialDeviceFor`, `compose.go:581-604`, called at `:366`): the `SERIAL_DEVICE`
+/// setting at the same path inside, read and write, defaulting to the entry's own
+/// default. The environment value alone grants no access, so a default that is not a
+/// USB serial receiver, or none at all, refuses the export: a file that maps no
+/// receiver deploys a node that cannot read one.
+fn serial_device_mapping(svc: &ServiceRecord) -> Result<Option<String>, String> {
+    if !svc.docker.serial_devices {
+        return Ok(None);
+    }
+    // Go keeps the last matching item's default (compose.go:589-593).
+    let def = svc
+        .docker
+        .env
+        .iter()
+        .rev()
+        .find(|item| item.key.trim() == SERIAL_DEVICE_KEY)
+        .map_or("", |item| item.default.trim());
+    if !is_serial_device(def) {
+        return Err(format!(
+            "{} reads a USB receiver, and its {SERIAL_DEVICE_KEY} has no default receiver to map, so it has no compose export. Deploy it from the dashboard",
+            svc.name
+        ));
+    }
+    let reference = format!("${{{SERIAL_DEVICE_KEY}:-{def}}}");
+    Ok(Some(format!("{reference}:{reference}:rw")))
 }
 
 /// What the header says about a service that keeps its wallet seed in a file: the phrase
@@ -641,5 +674,55 @@ mod tests {
         svc.docker.runtime = String::new();
         let yaml = generate_compose(&[svc], &ComposeOptions::default(), |_| Ok(vec![])).unwrap();
         assert!(!yaml.contains("runtime:"), "{yaml}");
+    }
+
+    /// Go `serialDeviceFor` (`compose.go:581-604`): onocoy maps the receiver its
+    /// `SERIAL_DEVICE` setting names, defaulting to the entry's own default, and a
+    /// default that is not a USB serial receiver (or none) refuses the export.
+    #[test]
+    fn serial_device_service_maps_receiver_or_refuses() {
+        let onocoy = |default: &str| ServiceRecord {
+            slug: "onocoy".to_owned(),
+            name: "Onocoy".to_owned(),
+            category: "depin".to_owned(),
+            status: "active".to_owned(),
+            description: String::new(),
+            short_description: String::new(),
+            custom: false,
+            docker: CatalogDockerSpec {
+                image: "onocoy/onocoy-reference-station:1.0".to_owned(),
+                serial_devices: true,
+                env: vec![CatalogEnvField {
+                    key: "SERIAL_DEVICE".to_owned(),
+                    required: true,
+                    default: default.to_owned(),
+                    ..Default::default()
+                }],
+                ..CatalogDockerSpec::default()
+            },
+            raw: json!({}),
+        };
+        let yaml = generate_compose(
+            &[onocoy(" /dev/ttyACM0 ")],
+            &ComposeOptions::default(),
+            |_| Ok(vec![]),
+        )
+        .unwrap();
+        assert!(
+            yaml.contains(
+                "    devices:\n      - \"${SERIAL_DEVICE:-/dev/ttyACM0}:${SERIAL_DEVICE:-/dev/ttyACM0}:rw\"\n"
+            ),
+            "{yaml}"
+        );
+
+        for bad in ["", "/dev/sda", "/dev/ttyUSB10"] {
+            let err = generate_compose(&[onocoy(bad)], &ComposeOptions::default(), |_| Ok(vec![]))
+                .unwrap_err();
+            assert_eq!(
+                err,
+                "Onocoy reads a USB receiver, and its SERIAL_DEVICE has no default receiver to map, so it has no compose export. Deploy it from the dashboard",
+                "default {bad:?}"
+            );
+        }
     }
 }

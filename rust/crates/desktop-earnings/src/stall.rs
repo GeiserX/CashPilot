@@ -207,6 +207,19 @@ pub struct ListedCopy {
     pub proxy_id: i64,
 }
 
+/// The data needed to render a stall message. It is kept with the alert so a
+/// later locale change can render the current translation.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StallMessageData {
+    pub service: String,
+    pub copy: i64,
+    pub container: String,
+    pub sent: f64,
+    pub peers: f64,
+    pub hours: i64,
+}
+
 /// Go `StallAlert`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,6 +231,10 @@ pub struct StallAlert {
     pub proxy_id: i64,
     pub since: i64,
     pub hours: i64,
+    /// Parameters for locale-aware notification rendering. This is absent on
+    /// deserialized alerts, which retain the stored compatibility message.
+    #[serde(skip)]
+    pub message_data: Option<StallMessageData>,
     pub message: String,
 }
 
@@ -268,19 +285,20 @@ pub struct StallAlerts {
 pub fn stall_notifications(locale: &str, alerts: &[StallAlert]) -> Vec<Notification> {
     alerts
         .iter()
-        .map(|al| Notification {
-            level: "warning".to_owned(),
-            title: i18n::t(
-                locale,
-                "go.app.notify.stall.title",
-                &[
-                    ("service", &al.service),
-                    ("copy", &copy_label(locale, al.copy)),
-                ],
-            ),
-            message: al.message.clone(),
-            runtime: false,
-            reminder: None,
+        .map(|al| {
+            if let Some(data) = &al.message_data {
+                Notification::stall(
+                    locale,
+                    &data.service,
+                    data.copy,
+                    &data.container,
+                    data.sent,
+                    data.peers,
+                    data.hours,
+                )
+            } else {
+                Notification::stall_with_message(locale, &al.service, al.copy, &al.message)
+            }
         })
         .collect()
 }
@@ -389,6 +407,14 @@ impl StallAlerts {
                     proxy_id: info.proxy_id,
                     since: s.since,
                     hours: s.hours,
+                    message_data: Some(StallMessageData {
+                        service: service.clone(),
+                        copy: copy_n,
+                        container: info.name.clone(),
+                        sent: s.sent,
+                        peers: s.peers,
+                        hours: s.hours,
+                    }),
                     message: message(locale, &service, &copy_label(locale, copy_n), &info.name, s),
                 },
             );

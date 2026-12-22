@@ -125,17 +125,19 @@ impl SettlingMarks {
     }
 
     /// Whether `name`'s replacement was left in its check period. A mark that cannot be
-    /// read counts as there: undoing an update is the safe side.
+    /// read counts as there: undoing an update is the safe side. A mark that is not empty
+    /// is of the LAN fence crate's recovery and names the containers it is about: whatever
+    /// holds the name now is not for this crate to remove.
     pub fn pending(&self, name: &str) -> bool {
         let Ok(st) = self.inner.lock() else {
             return true;
         };
         match &st.dir {
             None => st.mem.contains(name),
-            Some(dir) => !matches!(
-                std::fs::metadata(dir.join(name)),
-                Err(ref e) if e.kind() == std::io::ErrorKind::NotFound
-            ),
+            Some(dir) => match std::fs::metadata(dir.join(name)) {
+                Ok(mark) => mark.len() == 0,
+                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+            },
         }
     }
 }
@@ -191,7 +193,11 @@ pub async fn settle(
             settle_problem(session, id, signals, since_unix, is_final),
         )
         .await;
-        let (problem, seen) = look.unwrap_or_else(|_| (String::new(), false));
+        // A look cut off by its timer, or one whose request failed, may have closed the
+        // pinned connection. The next request, the next look's or the rollback's, then goes
+        // on over a new checked one (`EngineSession::request`), as Go's pooled client does
+        // (imageupdate.go:197-199, runtime.go:323).
+        let (problem, seen) = look.unwrap_or_default();
         if !problem.is_empty() {
             // Go go.runtime.update.failed.
             return Err(ContainerError::Failed(format!(
@@ -283,15 +289,17 @@ async fn failure_signal(
         "/containers/{}/logs?stdout=1&stderr=1&since={since_unix}",
         encode_seg(id)
     );
-    let resp = session
-        .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
+    // The log is judged piece by piece as it arrives, never held whole: only the line
+    // being read is kept, up to SETTLE_LINE_BYTES (Go reads `ContainerLogs` through
+    // `demuxLog` into `signalScan`, imageupdate.go:285-298).
+    let mut demux = LogDemux::default();
+    let status = session
+        .request_each_chunk(Method::GET, &path, DEFAULT_REQUEST_TIMEOUT, &mut |chunk| {
+            demux.feed(chunk, &mut scan);
+        })
         .await
         .ok()?;
-    if !resp.status.is_success() {
-        return None;
-    }
-    demux_into(&resp.body, &mut scan);
-    if scan.overlong {
+    if !status.is_success() || !demux.finish(&mut scan) || scan.overlong {
         return None;
     }
     scan.flush();
@@ -378,20 +386,60 @@ impl SignalScan {
     }
 }
 
-/// Copy a container log into `scan` without Docker's 8-byte frame headers; a log that is
-/// not framed is copied as it is (Go `demuxLog`, `imageupdate.go:356-378`).
-fn demux_into(raw: &[u8], scan: &mut SignalScan) {
-    let mut pos = 0usize;
-    while pos < raw.len() {
-        let rest = &raw[pos..];
-        if rest.len() < 8 || rest[0] > 2 || rest[1..4] != [0, 0, 0] {
-            scan.write(rest);
-            return;
+/// Copies a container log into a `SignalScan` without Docker's 8-byte frame headers, as
+/// the log arrives; a log that is not framed is copied as it is (Go `demuxLog`,
+/// `imageupdate.go:356-378`).
+#[derive(Default)]
+struct LogDemux {
+    /// Bytes of a frame header read so far.
+    header: Vec<u8>,
+    /// Bytes still to come in the current frame.
+    left: usize,
+    /// The log is not framed: everything goes through.
+    raw: bool,
+}
+
+impl LogDemux {
+    fn feed(&mut self, mut data: &[u8], scan: &mut SignalScan) {
+        while !data.is_empty() {
+            if self.raw {
+                scan.write(data);
+                return;
+            }
+            if self.left > 0 {
+                let take = self.left.min(data.len());
+                scan.write(&data[..take]);
+                self.left -= take;
+                data = &data[take..];
+                continue;
+            }
+            let take = (8 - self.header.len()).min(data.len());
+            self.header.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.header.len() < 8 {
+                return;
+            }
+            let h = std::mem::take(&mut self.header);
+            if h[0] > 2 || h[1..4] != [0, 0, 0] {
+                // Go peeks 8 bytes, finds no frame and copies the rest as it is.
+                self.raw = true;
+                scan.write(&h);
+                continue;
+            }
+            self.left = u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize;
         }
-        let size = u32::from_be_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
-        let end = (8 + size).min(rest.len());
-        scan.write(&rest[8..end]);
-        pos += 8 + size;
+    }
+
+    /// End of the log. False when it ends inside a frame: Go's `io.CopyN` then fails and
+    /// the log reads as not returned.
+    fn finish(&mut self, scan: &mut SignalScan) -> bool {
+        if self.left > 0 {
+            return false;
+        }
+        // Fewer than 8 bytes at the end: Go copies them as they are.
+        let rest = std::mem::take(&mut self.header);
+        scan.write(&rest);
+        true
     }
 }
 
@@ -441,13 +489,22 @@ mod tests {
         }
     }
 
+    fn demux_all(raw: &[u8], scan: &mut SignalScan) -> bool {
+        let mut demux = LogDemux::default();
+        demux.feed(raw, scan);
+        demux.finish(scan)
+    }
+
     #[test]
     fn signal_scan_matches_go_unless_and_case_rules() {
         // Go failureSignal compiles "(?i)"+pattern and an unless anywhere in the period
         // cancels the signal (imageupdate.go:268-299, 336-352).
         let signals = vec![sig("login failed", "invalid credentials", "retrying ok")];
         let mut scan = SignalScan::new(&signals);
-        demux_into(b"boot\nINVALID Credentials for user\n", &mut scan);
+        assert!(demux_all(
+            b"boot\nINVALID Credentials for user\n",
+            &mut scan
+        ));
         scan.flush();
         assert_eq!(scan.found(), "login failed");
 
@@ -458,9 +515,42 @@ mod tests {
             framed.extend_from_slice(&(line.len() as u32).to_be_bytes());
             framed.extend_from_slice(line);
         }
-        demux_into(&framed, &mut scan);
+        assert!(demux_all(&framed, &mut scan));
         scan.flush();
         assert_eq!(scan.found(), "", "a later unless line cancels the signal");
+    }
+
+    /// D3. The log is judged as it arrives, so a frame split across reads is judged the
+    /// same as a whole one, and a log that ends inside a frame reads as not returned, as
+    /// Go's `io.CopyN` fails in `demuxLog` (imageupdate.go:356-378, 292-294).
+    #[test]
+    fn log_demux_judges_split_frames_and_refuses_a_cut_frame() {
+        let signals = vec![sig("login failed", "invalid credentials", "")];
+        let mut framed = Vec::new();
+        for line in [&b"boot\n"[..], &b"invalid credentials\n"[..]] {
+            framed.extend_from_slice(&[2, 0, 0, 0]);
+            framed.extend_from_slice(&(line.len() as u32).to_be_bytes());
+            framed.extend_from_slice(line);
+        }
+        let mut scan = SignalScan::new(&signals);
+        let mut demux = LogDemux::default();
+        for b in &framed {
+            demux.feed(std::slice::from_ref(b), &mut scan);
+        }
+        assert!(demux.finish(&mut scan));
+        scan.flush();
+        assert_eq!(scan.found(), "login failed");
+
+        let mut scan = SignalScan::new(&signals);
+        assert!(!demux_all(&framed[..framed.len() - 3], &mut scan));
+
+        // Not framed, and shorter than one header: copied as it is.
+        let mut scan = SignalScan::new(&signals);
+        assert!(demux_all(b"invalid credentials", &mut scan));
+        scan.flush();
+        assert_eq!(scan.found(), "login failed");
+        let mut scan = SignalScan::new(&signals);
+        assert!(demux_all(b"oops", &mut scan));
     }
 
     #[test]

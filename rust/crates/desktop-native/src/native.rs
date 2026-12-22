@@ -1,0 +1,3839 @@
+//! Port of Go `internal/runtime/native.go` (R36): catalog services run as supervised
+//! native child processes, with no container runtime.
+//!
+//! Each service's SHA-256-pinned binary is downloaded over HTTPS, verified (fail-closed
+//! on a mismatch or a missing checksum), extracted under `<appDir>/native/<slug>/` and
+//! launched with an argv built by the same tokenize-then-substitute rule Docker uses.
+//! stdout and stderr go to a bounded rotating log; a supervisor task restarts a crashed
+//! process with bounded backoff. `<appDir>/native/state.json` records each process in
+//! Go's shape (`entries.{slug}.env ["K=V"]`, plaintext, CARRIED).
+
+use crate::firewall::{self, AdminStep, FirewallError, NativeFirewall};
+use crate::i18n::ts;
+use cashpilot_desktop_app::SlugLocker;
+use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
+use regex::Regex;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+
+/// Go: native.go:37.
+pub const NATIVE_RUNTIME_KIND: &str = "native";
+/// Go: native.go:45, one log generation.
+pub const NATIVE_LOG_CAP: u64 = 1 << 20;
+/// Go: native.go:50.
+pub const MAX_DOWNLOAD_BYTES: u64 = 512 << 20;
+/// Go: native.go:55.
+pub const MAX_EXTRACTED_BYTES: u64 = 1 << 30;
+/// Go: native.go:59.
+pub const DEFAULT_NATIVE_STOP_TIMEOUT: Duration = Duration::from_secs(15);
+/// Go runtime.go:1107, the most of one log file read back.
+pub const MAX_LOG_BYTES: u64 = 8 << 20;
+/// Go mounts.go:21.
+pub const DEFAULT_STOP_TIMEOUT: i64 = 30;
+/// Go fence_gated_start.go:373-381.
+pub const MAX_STOP_GRACE: Duration = Duration::from_secs(10 * 60);
+pub const HELD_CHANGE_BOUND: Duration = Duration::from_secs(2 * 60 + 10 * 60);
+/// Go deploy_target.go:16.
+pub const NO_CONTAINER: &str = "none";
+/// Names the checksum of the artifact whose files are installed (Go native.go:1096).
+const VERIFIED_MARK: &str = ".verified-sha256";
+/// Where an update waits, inside the service folder so that a rename publishes it.
+const STAGING_DIR: &str = ".cashpilot-staging";
+/// How many publishes that stopped halfway may keep their previous files.
+const MAX_KEPT: usize = 8;
+/// The registry field for the resource policy. Go has no such field and ignores it.
+const RESOURCES_FIELD: &str = "resources";
+
+/// Go `catalog.NativeBinary` (catalog.go:565-574).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NativeBinary {
+    pub os: String,
+    pub arch: String,
+    pub url: String,
+    pub sha256: String,
+    pub archive: String,
+    pub bin: String,
+    pub args: String,
+    pub firewall_block: Vec<String>,
+}
+
+/// Go `catalog.ResourceLimits`, the parts native processes read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResourceLimits {
+    pub mem_limit: String,
+    pub oom_score_adj: Option<i64>,
+}
+
+impl ResourceLimits {
+    /// Records the policy in a registry entry, and nothing when there is none.
+    fn store(&self, entry: &mut NativeRegistryEntry) {
+        entry.extra.remove(RESOURCES_FIELD);
+        let mut policy = serde_json::Map::new();
+        if !self.mem_limit.is_empty() {
+            policy.insert("memLimit".into(), self.mem_limit.clone().into());
+        }
+        if let Some(adj) = self.oom_score_adj {
+            policy.insert("oomScoreAdj".into(), adj.into());
+        }
+        if !policy.is_empty() {
+            entry.extra.insert(RESOURCES_FIELD.into(), policy.into());
+        }
+    }
+
+    /// The recorded policy. An entry from Go or an older build has none.
+    fn load(entry: &NativeRegistryEntry) -> Self {
+        let Some(policy) = entry.extra.get(RESOURCES_FIELD) else {
+            return Self::default();
+        };
+        Self {
+            mem_limit: policy["memLimit"].as_str().unwrap_or_default().to_owned(),
+            oom_score_adj: policy["oomScoreAdj"].as_i64(),
+        }
+    }
+}
+
+/// The parts of a catalog service the native runtime reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NativeService {
+    pub name: String,
+    pub binaries: Vec<NativeBinary>,
+    pub command: String,
+    /// `native.env` (key, default).
+    pub env: Vec<(String, String)>,
+    /// Keys of `docker.env` entries kept in a seed file (StripSeedVars).
+    pub seed_keys: Vec<String>,
+    pub resources: ResourceLimits,
+    pub stop_timeout: i64,
+}
+
+impl NativeService {
+    /// Reads the catalog document.
+    pub fn from_catalog(data: &serde_json::Value) -> Self {
+        let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
+        let native = &data["native"];
+        let docker = &data["docker"];
+        Self {
+            name: s(&data["name"]),
+            binaries: native["binaries"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|b| NativeBinary {
+                            os: s(&b["os"]),
+                            arch: s(&b["arch"]),
+                            url: s(&b["url"]),
+                            sha256: s(&b["sha256"]),
+                            archive: s(&b["archive"]),
+                            bin: s(&b["bin"]),
+                            args: s(&b["args"]),
+                            firewall_block: b["firewall_block"]
+                                .as_array()
+                                .map(|n| {
+                                    n.iter()
+                                        .filter_map(|x| x.as_str().map(str::to_owned))
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            command: s(&native["command"]),
+            env: native["env"]
+                .as_array()
+                .map(|a| a.iter().map(|e| (s(&e["key"]), s(&e["default"]))).collect())
+                .unwrap_or_default(),
+            seed_keys: docker["env"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter(|e| {
+                            e.get("seed_file").is_some_and(|f| !f.is_null())
+                                && !s(&e["key"]).is_empty()
+                        })
+                        .map(|e| s(&e["key"]))
+                        .take(1)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            resources: ResourceLimits {
+                mem_limit: s(&docker["resources"]["mem_limit"]),
+                oom_score_adj: docker["resources"]["oom_score_adj"].as_i64(),
+            },
+            stop_timeout: docker["stop_timeout"].as_i64().unwrap_or(0),
+        }
+    }
+
+    /// Go `NativeBinaryFor` (catalog.go:975-982).
+    pub fn native_binary_for(&self, goos: &str, goarch: &str) -> Option<&NativeBinary> {
+        self.binaries
+            .iter()
+            .find(|b| b.os == goos && b.arch == goarch)
+    }
+}
+
+/// Go `StopTimeoutSeconds` (mounts.go:23-28).
+pub fn stop_timeout_seconds(svc: &NativeService) -> i64 {
+    if svc.stop_timeout > 0 {
+        svc.stop_timeout
+    } else {
+        DEFAULT_STOP_TIMEOUT
+    }
+}
+
+static SUBSTITUTE_VAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}").unwrap());
+
+/// Go `substitute` (runtime.go:2132-2140): one pass, each placeholder once.
+pub fn substitute(value: &str, env: &BTreeMap<String, String>) -> String {
+    SUBSTITUTE_VAR
+        .replace_all(value, |c: &regex::Captures<'_>| {
+            env.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_owned())
+        })
+        .into_owned()
+}
+
+/// Go `tokenizeCommand` (runtime.go:2259-2300).
+pub fn tokenize_command(s: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let (mut started, mut in_single, mut in_double) = (false, false, false);
+    for r in s.chars() {
+        if in_single {
+            if r == '\'' {
+                in_single = false
+            } else {
+                cur.push(r)
+            }
+        } else if in_double {
+            if r == '"' {
+                in_double = false
+            } else {
+                cur.push(r)
+            }
+        } else if r == '\'' {
+            in_single = true;
+            started = true;
+        } else if r == '"' {
+            in_double = true;
+            started = true;
+        } else if matches!(r, ' ' | '\t' | '\n' | '\r') {
+            if started {
+                tokens.push(std::mem::take(&mut cur));
+                started = false;
+            }
+        } else {
+            cur.push(r);
+            started = true;
+        }
+    }
+    if started {
+        tokens.push(cur);
+    }
+    tokens
+}
+
+/// Go `buildCommandArgs` (runtime.go:2236-2246).
+pub fn build_command_args(template: &str, env: &BTreeMap<String, String>) -> Vec<String> {
+    tokenize_command(template)
+        .iter()
+        .map(|t| substitute(t, env))
+        .collect()
+}
+
+/// Go `envSlice` (runtime.go:2302-2308). Go walks the map in random order; this
+/// walks it sorted, so state.json is stable.
+pub fn env_slice(env: &BTreeMap<String, String>) -> Vec<String> {
+    env.iter().map(|(k, v)| format!("{k}={v}")).collect()
+}
+
+/// Go `DeviceHostname` (runtime.go:1629-1634).
+pub use cashpilot_desktop_app::device_hostname;
+
+/// Go `buildNativeEnv` (native.go:994-1012).
+pub fn build_native_env(
+    svc: &NativeService,
+    overrides: &BTreeMap<String, String>,
+    hostname: &str,
+) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    for (key, default) in &svc.env {
+        if !default.is_empty() {
+            env.insert(key.clone(), default.clone());
+        }
+    }
+    // A wallet seed never reaches a process's environment either (seedfile.go).
+    for (key, value) in overrides {
+        if svc.seed_keys.first() == Some(key) {
+            continue;
+        }
+        env.insert(key.clone(), value.clone());
+    }
+    // Go ranges the map and substitutes against the map as it changes, in random
+    // order; sorted order is one of Go's orders.
+    let keys: Vec<String> = env.keys().cloned().collect();
+    for key in keys {
+        let value = env[&key].replace("{hostname}", hostname);
+        let value = substitute(&value, &env);
+        env.insert(key, value);
+    }
+    env
+}
+
+/// Go `parseMemoryBytes` (runtime.go:2058-2098).
+pub fn parse_memory_bytes(s: &str) -> Result<i64, String> {
+    let raw = s.trim().to_lowercase();
+    if raw.is_empty() {
+        return Err("empty memory value".into());
+    }
+    let mut raw = raw.strip_suffix('b').unwrap_or(&raw).to_owned();
+    if raw.is_empty() {
+        return Err(format!("{s:?} has no numeric value"));
+    }
+    let multiplier: i64 = match raw.as_bytes()[raw.len() - 1] {
+        b'k' => 1 << 10,
+        b'm' => 1 << 20,
+        b'g' => 1 << 30,
+        b't' => 1 << 40,
+        _ => 1,
+    };
+    if multiplier != 1 {
+        raw.pop();
+    }
+    let value: f64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("{s:?} is not a valid size: invalid syntax"))?;
+    if value <= 0.0 || value.is_nan() {
+        return Err(format!("{s:?} must be a positive size"));
+    }
+    let bytes = value * multiplier as f64;
+    if bytes > i64::MAX as f64 {
+        return Err(format!("{s:?} overflows a 64-bit byte count"));
+    }
+    Ok(bytes as i64)
+}
+
+/// A native-runtime error, with Go's text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NativeError {
+    Text(String),
+    Firewall(FirewallError),
+    /// Go `*DeployTargetChanged`.
+    DeployTargetChanged {
+        actual: String,
+    },
+    /// Go `ErrNoDeployTarget` wrapped with the service's line.
+    NoDeployTarget(String),
+    /// Go `errStopRequested`.
+    StopRequested,
+}
+
+impl fmt::Display for NativeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text(t) => f.write_str(t),
+            Self::Firewall(e) => e.fmt(f),
+            Self::DeployTargetChanged { .. } => f.write_str(
+                "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement.",
+            ),
+            Self::NoDeployTarget(line) => write!(f, "{line}: this runtime cannot name the container a deploy would replace"),
+            Self::StopRequested => f.write_str("native process stop requested"),
+        }
+    }
+}
+
+impl std::error::Error for NativeError {}
+
+impl From<FirewallError> for NativeError {
+    fn from(e: FirewallError) -> Self {
+        Self::Firewall(e)
+    }
+}
+
+fn io_text(e: &io::Error) -> NativeError {
+    NativeError::Text(e.to_string())
+}
+
+/// Go `ContainerInfo` as the native runtime fills it: ContainerID is the pid, Image
+/// the source URL.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NativeInfo {
+    pub slug: String,
+    pub container_id: String,
+    pub name: String,
+    pub image: String,
+    pub status: String,
+    pub cpu_percent: f64,
+    pub memory_mb: f64,
+    pub cpu_known: bool,
+    pub memory_known: bool,
+}
+
+/// What a native deploy needs (Go `DeploySpec`, the fields Deploy reads).
+#[derive(Debug, Clone, Default)]
+pub struct NativeDeploySpec {
+    pub slug: String,
+    pub service: NativeService,
+    pub env: BTreeMap<String, String>,
+    pub expected_container: Option<String>,
+    pub admin_approval: Option<AdminStep>,
+}
+
+/// Downloads one artifact (the HTTP part of Go `download`). Answers the status and up
+/// to `max + 1` body bytes; the HTTPS and checksum rules stay in [`NativeProvider`].
+pub trait Downloader: Send + Sync {
+    fn get<'a>(
+        &'a self,
+        url: &'a str,
+        max: u64,
+    ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>>;
+}
+
+/// No downloader wired: every download fails closed.
+pub struct NoDownloader;
+
+impl Downloader for NoDownloader {
+    fn get<'a>(
+        &'a self,
+        _url: &'a str,
+        _max: u64,
+    ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+        Box::pin(async { Err("no downloader is wired in this build".to_owned()) })
+    }
+}
+
+type StatFn = Arc<dyn Fn(i32) -> (f64, f64, bool) + Send + Sync>;
+type IdentityFn = Arc<dyn Fn(i32) -> Option<(String, i64)> + Send + Sync>;
+type SignalFn = Arc<dyn Fn(u32, bool) -> Result<(), String> + Send + Sync>;
+type EventFn = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
+
+/// Go `procIdentity` (native.go:249-252).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ProcIdentity {
+    pid: i32,
+    created: i64,
+}
+
+fn identity_of(e: Option<&NativeRegistryEntry>) -> ProcIdentity {
+    e.map_or_else(ProcIdentity::default, |e| ProcIdentity {
+        pid: e.pid,
+        created: e.create_time,
+    })
+}
+
+struct ManagedInner {
+    pid: Option<u32>,
+    child: Option<tokio::process::Child>,
+    stopping: bool,
+    recorded: ProcIdentity,
+}
+
+/// Go `managedProcess` (native.go:225-245).
+struct Managed {
+    slug: String,
+    bin_path: String,
+    args: Vec<String>,
+    env: Vec<String>,
+    res: ResourceLimits,
+    log: Arc<RotatingLog>,
+    inner: Mutex<ManagedInner>,
+    stop: CancellationToken,
+    done: CancellationToken,
+}
+
+impl Managed {
+    fn is_stopping(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+    fn pid(&self) -> Option<u32> {
+        self.inner.lock().unwrap().pid
+    }
+    /// Go `beginStop`: marks stopping and answers the running pid.
+    fn begin_stop(&self) -> Option<u32> {
+        let mut g = self.inner.lock().unwrap();
+        g.stopping = true;
+        g.pid
+    }
+}
+
+/// Go `NativeProcessProvider` (native.go:86-160).
+pub struct NativeProvider {
+    base_dir: PathBuf,
+    state_path: PathBuf,
+    goos: String,
+    goarch: String,
+    hostname: String,
+    pub backoff_min: Duration,
+    pub backoff_max: Duration,
+    pub max_restarts: u32,
+    pub stop_timeout: Duration,
+    pub log_cap: u64,
+    pub max_download: u64,
+    pub max_extract: u64,
+    stat_fn: StatFn,
+    identity_fn: IdentityFn,
+    signal_fn: SignalFn,
+    on_event: Mutex<Option<EventFn>>,
+    firewall: Arc<dyn NativeFirewall>,
+    downloader: Arc<dyn Downloader>,
+    slugs: Mutex<SlugLocker>,
+    procs: Mutex<HashMap<String, Arc<Managed>>>,
+    reg_mu: Mutex<()>,
+}
+
+/// Go `GOOS` / `GOARCH` of this build.
+pub fn go_os_arch() -> (&'static str, &'static str) {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    (os, arch)
+}
+
+/// The production pid identity (Go `gopsutilIdentity`, native.go:1041-1055).
+pub fn os_identity(pid: i32) -> Option<(String, i64)> {
+    match cashpilot_desktop_runtime::process_probe::probe_pid(pid) {
+        cashpilot_desktop_runtime::process_probe::LiveProcessProbe::Alive(id) => {
+            Some((id.exe_path, id.create_time_ms))
+        }
+        _ => None,
+    }
+}
+
+/// The production sample (Go `gopsutilStats`, native.go:1015-1036): ok is liveness,
+/// and a CPU or memory reading that fails is 0, as in Go. This build reads resident
+/// memory from /proc on Linux only and no CPU percentage.
+pub fn os_stats(pid: i32) -> (f64, f64, bool) {
+    if !cashpilot_desktop_runtime::process_probe::is_pid_alive(pid) {
+        return (0.0, 0.0, false);
+    }
+    (0.0, linux_rss_mb(pid), true)
+}
+
+fn linux_rss_mb(pid: i32) -> f64 {
+    let Ok(statm) = std::fs::read_to_string(format!("/proc/{pid}/statm")) else {
+        return 0.0;
+    };
+    let pages: f64 = statm
+        .split_whitespace()
+        .nth(1)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    pages * 4096.0 / 1024.0 / 1024.0
+}
+
+/// Go `sendSIGTERM` / `Process.Kill` by pid.
+pub fn os_signal(pid: u32, kill: bool) -> Result<(), String> {
+    cashpilot_desktop_runtime::process_probe::signal_pid(pid, kill)
+}
+
+impl NativeProvider {
+    /// Go `NewNativeProcessProvider` (native.go:164-192).
+    pub fn new(
+        app_dir: &Path,
+        firewall: Arc<dyn NativeFirewall>,
+        downloader: Arc<dyn Downloader>,
+    ) -> Self {
+        let base = app_dir.join("native");
+        let (os, arch) = go_os_arch();
+        Self {
+            state_path: base.join("state.json"),
+            base_dir: base,
+            goos: os.into(),
+            goarch: arch.into(),
+            hostname: device_hostname(),
+            backoff_min: Duration::from_secs(1),
+            backoff_max: Duration::from_secs(60),
+            max_restarts: 0,
+            stop_timeout: DEFAULT_NATIVE_STOP_TIMEOUT,
+            log_cap: NATIVE_LOG_CAP,
+            max_download: MAX_DOWNLOAD_BYTES,
+            max_extract: MAX_EXTRACTED_BYTES,
+            stat_fn: Arc::new(os_stats),
+            identity_fn: Arc::new(os_identity),
+            signal_fn: Arc::new(os_signal),
+            on_event: Mutex::new(None),
+            firewall,
+            downloader,
+            slugs: Mutex::new(SlugLocker::default()),
+            procs: Mutex::new(HashMap::new()),
+            reg_mu: Mutex::new(()),
+        }
+    }
+
+    pub fn set_platform(&mut self, goos: &str, goarch: &str) {
+        self.goos = goos.into();
+        self.goarch = goarch.into();
+    }
+    pub fn set_hostname(&mut self, h: &str) {
+        self.hostname = h.into();
+    }
+    pub fn set_stat_fn(&mut self, f: impl Fn(i32) -> (f64, f64, bool) + Send + Sync + 'static) {
+        self.stat_fn = Arc::new(f);
+    }
+    pub fn set_identity_fn(
+        &mut self,
+        f: impl Fn(i32) -> Option<(String, i64)> + Send + Sync + 'static,
+    ) {
+        self.identity_fn = Arc::new(f);
+    }
+    pub fn set_signal_fn(
+        &mut self,
+        f: impl Fn(u32, bool) -> Result<(), String> + Send + Sync + 'static,
+    ) {
+        self.signal_fn = Arc::new(f);
+    }
+    pub fn base_dir(&self) -> &Path {
+        &self.base_dir
+    }
+    pub fn state_path(&self) -> &Path {
+        &self.state_path
+    }
+
+    /// Go `SetEventRecorder` (native.go:198-200).
+    pub fn set_event_recorder(&self, f: impl Fn(&str, &str, &str) + Send + Sync + 'static) {
+        *self.on_event.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    /// Go `SetSlugLocks` (native.go:836-838).
+    pub fn set_slug_locks(&self, l: SlugLocker) {
+        *self.slugs.lock().unwrap() = l;
+    }
+
+    fn emit(&self, slug: &str, event: &str, detail: &str) {
+        let f = self.on_event.lock().unwrap().clone();
+        if let Some(f) = f {
+            f(slug, event, detail);
+        }
+    }
+
+    /// Go `Status` message (native.go:310-317).
+    pub fn status_message(&self) -> String {
+        ts("go.runtime.native.ready", &[])
+    }
+
+    /// Go `AdminStep` (firewall_consent.go:64-80): S07's answer for a native service.
+    pub fn admin_step(&self, svc: &NativeService, slug: &str) -> Result<AdminStep, NativeError> {
+        let Some(bin) = svc.native_binary_for(&self.goos, &self.goarch) else {
+            return Ok(AdminStep::default());
+        };
+        if bin.bin.is_empty() || !is_local(&bin.bin) {
+            return Err(NativeError::Text(format!(
+                "refusing native binary path {:?}: it must stay within the service directory",
+                bin.bin
+            )));
+        }
+        let program = self
+            .base_dir
+            .join(slug)
+            .join(from_slash(&bin.bin))
+            .to_string_lossy()
+            .into_owned();
+        let reg = self.read_registry()?;
+        let prev = reg.entries.get(slug);
+        let old = firewall::obsolete_firewall_program(
+            prev.map(|e| (e.firewall_block.as_slice(), e.bin_path.as_str())),
+            &program,
+            &bin.firewall_block,
+        );
+        Ok(firewall::firewall_admin_step(
+            self.firewall.as_ref(),
+            slug,
+            &program,
+            &bin.firewall_block,
+            &old,
+        )?)
+    }
+
+    /// Go `hasProgram` (deploy_target.go:77-89).
+    fn has_program(&self, slug: &str) -> Result<bool, NativeError> {
+        if self.procs.lock().unwrap().contains_key(slug) {
+            return Ok(true);
+        }
+        let reg = self.read_registry().map_err(|e| {
+            NativeError::Text(format!(
+                "{}: {e}",
+                ts("go.runtime.target.registryUnread", &[])
+            ))
+        })?;
+        Ok(reg.entries.contains_key(slug))
+    }
+
+    /// Go `Deploy` (native.go:323-404). An update waits in a staging folder until the
+    /// approval is checked and the old process has stopped.
+    pub async fn deploy(
+        self: &Arc<Self>,
+        held: &cashpilot_desktop_app::HeldSlug,
+        spec: &NativeDeploySpec,
+        progress: Option<&(dyn Fn(String) + Send + Sync)>,
+    ) -> Result<NativeInfo, NativeError> {
+        held.verify(&spec.slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        let svc = &spec.service;
+        let Some(bin) = svc.native_binary_for(&self.goos, &self.goarch).cloned() else {
+            return Err(NativeError::Text(ts(
+                "go.runtime.native.noBinary",
+                &[
+                    ("name", &svc.name),
+                    ("os", &self.goos),
+                    ("arch", &self.goarch),
+                ],
+            )));
+        };
+        if let Some(expected) = &spec.expected_container {
+            if self.has_program(&spec.slug)? {
+                return Err(NativeError::NoDeployTarget(ts(
+                    "go.runtime.native.noContainer",
+                    &[("name", &svc.name)],
+                )));
+            }
+            if expected != NO_CONTAINER {
+                return Err(NativeError::DeployTargetChanged {
+                    actual: NO_CONTAINER.into(),
+                });
+            }
+        }
+        let slug_dir = self.base_dir.join(&spec.slug);
+        let (bin_path, update) = self.ensure_binary(&slug_dir, &bin, progress).await?;
+        let env = build_native_env(svc, &spec.env, &self.hostname);
+        // The binary's own args go first (native.go:354-356).
+        let mut args = build_command_args(&bin.args, &env);
+        args.extend(build_command_args(&svc.command, &env));
+
+        // Check the approval before stopping a running instance (native.go:358-372).
+        let reg = self.read_registry()?;
+        let prev = reg.entries.get(&spec.slug);
+        let old = firewall::obsolete_firewall_program(
+            prev.map(|e| (e.firewall_block.as_slice(), e.bin_path.as_str())),
+            &bin_path,
+            &bin.firewall_block,
+        );
+        let step = firewall::firewall_admin_step(
+            self.firewall.as_ref(),
+            &spec.slug,
+            &bin_path,
+            &bin.firewall_block,
+            &old,
+        )?;
+        let may_elevate = step.approved_by(spec.admin_approval.as_ref());
+        if step.needed && !may_elevate {
+            return Err(FirewallError::AdminApprovalNeeded {
+                slug: spec.slug.clone(),
+                name: svc.name.clone(),
+            }
+            .into());
+        }
+
+        let was_running = self
+            .procs
+            .lock()
+            .unwrap()
+            .get(&spec.slug)
+            .is_some_and(|mp| !mp.done.is_cancelled())
+            || self.entry_is_ours(prev);
+        self.stop_internal(&spec.slug, false, self.grace_for(stop_timeout_seconds(svc)))
+            .await?;
+        if let Some(update) = update
+            && let Err(failed) = update.publish()
+        {
+            let mut text = failed.error.to_string();
+            if !failed.restored {
+                let kept = slug_dir.join(STAGING_DIR).join("old");
+                text.push_str(&format!("; previous files are kept in {kept:?}"));
+            }
+            // The previous files are back, so the process stopped for them runs again.
+            if failed.restored
+                && was_running
+                && let Err(e) = self.start(held, &spec.slug).await
+            {
+                text.push_str(&format!("; the previous version did not start again: {e}"));
+            }
+            return Err(NativeError::Text(text));
+        }
+        if !old.is_empty() {
+            self.firewall
+                .remove(
+                    &spec.slug,
+                    &old,
+                    may_elevate && !step.remove_rule_name.is_empty(),
+                )
+                .map_err(|e| NativeError::Firewall(firewall::name_admin_approval(e, &svc.name)))?;
+        }
+        if let Some(p) = progress {
+            p(ts("go.runtime.native.starting", &[]));
+        }
+        let desc = RegistryDesc {
+            url: bin.url.clone(),
+            sha256: bin.sha256.clone(),
+            archive: bin.archive.clone(),
+            firewall_block: bin.firewall_block.clone(),
+        };
+        let mp = self
+            .launch_process(
+                &spec.slug,
+                &bin_path,
+                args,
+                env_slice(&env),
+                svc.resources.clone(),
+                may_elevate && !step.rule_name.is_empty(),
+                desc,
+            )
+            .await
+            .map_err(|e| match e {
+                NativeError::Firewall(f) => {
+                    NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
+                }
+                other => other,
+            })?;
+        Ok(NativeInfo {
+            slug: spec.slug.clone(),
+            container_id: mp.pid().unwrap_or(0).to_string(),
+            name: container_name(&spec.slug),
+            image: bin.url,
+            status: "running".into(),
+            ..Default::default()
+        })
+    }
+
+    /// Go `Start` (native.go:408-437). Go starts it without its resource limits; here
+    /// they come back from the registry.
+    pub async fn start(
+        self: &Arc<Self>,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        let mp = self.procs.lock().unwrap().get(slug).cloned();
+        if let Some(mp) = mp
+            && self.proc_alive(&mp)
+        {
+            return Ok(());
+        }
+        let reg = self.read_registry()?;
+        let Some(e) = reg.entries.get(slug) else {
+            return Err(NativeError::Text(ts(
+                "go.runtime.native.notDeployed",
+                &[("slug", &format!("{slug:?}"))],
+            )));
+        };
+        if e.bin_path.is_empty() || !file_exists(Path::new(&e.bin_path)) {
+            return Err(NativeError::Text(ts(
+                "go.runtime.native.binaryMissing",
+                &[("slug", &format!("{slug:?}"))],
+            )));
+        }
+        if self.entry_is_ours(Some(e)) {
+            return Ok(());
+        }
+        self.check_installed(slug, e)?;
+        let desc = RegistryDesc {
+            url: e.url.clone(),
+            sha256: e.sha256.clone(),
+            archive: e.archive.clone(),
+            firewall_block: e.firewall_block.clone(),
+        };
+        self.launch_process(
+            slug,
+            &e.bin_path.clone(),
+            e.args.clone(),
+            e.env.clone(),
+            ResourceLimits::load(e),
+            false,
+            desc,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// The installed files must be the ones this entry was recorded for: a deploy can
+    /// stop between its publish and its new entry, and the old arguments and firewall
+    /// policy do not fit the new files. Every deploy with a checksum, Go's too, leaves
+    /// the mark; an entry without one cannot be compared and passes. Go does not check.
+    fn check_installed(&self, slug: &str, e: &NativeRegistryEntry) -> Result<(), NativeError> {
+        let recorded = e.sha256.trim();
+        if recorded.is_empty() {
+            return Ok(());
+        }
+        let mark = self.base_dir.join(slug).join(VERIFIED_MARK);
+        if std::fs::read_to_string(mark).is_ok_and(|m| m.trim().eq_ignore_ascii_case(recorded)) {
+            return Ok(());
+        }
+        Err(NativeError::Text(format!(
+            "the installed files of {slug:?} are not the ones it was deployed with; deploy it again"
+        )))
+    }
+
+    /// Go `Stop` (native.go:442-464).
+    pub async fn stop(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        stop_timeout_seconds: i64,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        if self
+            .stop_managed(slug, self.grace_for(stop_timeout_seconds))
+            .await
+        {
+            return self.mutate_registry(|reg| mark_stopped(reg, slug));
+        }
+        let reg = self.read_registry()?;
+        let Some(e) = reg.entries.get(slug) else {
+            return Err(NativeError::Text(ts(
+                "go.runtime.native.notRunning",
+                &[("slug", &format!("{slug:?}"))],
+            )));
+        };
+        if e.pid > 0 && self.entry_is_ours(Some(e)) {
+            self.signal_pid(e.pid, false).await;
+        }
+        self.mutate_registry(|reg| mark_stopped(reg, slug))
+    }
+
+    /// Go `Restart` (native.go:467-475). A process that `start` would refuse to bring
+    /// back is not stopped.
+    pub async fn restart(
+        self: &Arc<Self>,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        stop_timeout_seconds: i64,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        if let Ok(reg) = self.read_registry()
+            && let Some(e) = reg.entries.get(slug)
+        {
+            self.check_installed(slug, e)?;
+        }
+        self.stop(held, slug, stop_timeout_seconds).await?;
+        self.start(held, slug).await
+    }
+
+    /// Go `Remove` (native.go:489-512).
+    pub async fn remove(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        stop_timeout_seconds: i64,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        let reg = self.read_registry()?;
+        let e = reg.entries.get(slug).cloned();
+        self.stop_internal(slug, true, self.grace_for(stop_timeout_seconds))
+            .await?;
+        match std::fs::remove_dir_all(self.base_dir.join(slug)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(io_text(&e)),
+        }
+        // A rule that could not be deleted keeps the entry, so the next Remove tries again.
+        if let Some(e) = &e
+            && !e.firewall_block.is_empty()
+        {
+            self.firewall.remove(slug, &e.bin_path, true)?;
+        }
+        self.mutate_registry(|reg| {
+            reg.entries.remove(slug);
+        })
+    }
+
+    /// Go `Logs` (native.go:517-519).
+    pub fn logs(&self, slug: &str, lines: usize) -> String {
+        read_log_tail(&self.base_dir.join(slug).join("log"), lines)
+    }
+
+    /// Go `List` (native.go:537-588), sorted by slug.
+    pub fn list(&self) -> Result<Vec<NativeInfo>, NativeError> {
+        let reg = self.read_registry()?;
+        let mut out = Vec::with_capacity(reg.entries.len());
+        for (slug, e) in &reg.entries {
+            let _ = slug;
+            let alive = self.entry_is_ours(Some(e));
+            let mut info = NativeInfo {
+                slug: e.slug.clone(),
+                container_id: e.pid.to_string(),
+                name: container_name(&e.slug),
+                image: e.url.clone(),
+                status: if alive { "running" } else { "stopped" }.into(),
+                ..Default::default()
+            };
+            if alive {
+                let (cpu, mem, ok) = (self.stat_fn)(e.pid);
+                info.cpu_percent = cpu;
+                info.memory_mb = mem;
+                info.cpu_known = ok;
+                info.memory_known = ok;
+            }
+            out.push(info);
+        }
+        Ok(out)
+    }
+
+    /// Go `launchProcess` (native.go:602-648).
+    #[allow(clippy::too_many_arguments)]
+    async fn launch_process(
+        self: &Arc<Self>,
+        slug: &str,
+        bin_path: &str,
+        args: Vec<String>,
+        env: Vec<String>,
+        res: ResourceLimits,
+        may_elevate: bool,
+        desc: RegistryDesc,
+    ) -> Result<Arc<Managed>, NativeError> {
+        // Fail closed: a binary that declares firewall_block never runs without its rule.
+        if !desc.firewall_block.is_empty() {
+            self.firewall
+                .ensure(slug, bin_path, &desc.firewall_block, may_elevate)?;
+        }
+        let mp = Arc::new(Managed {
+            slug: slug.to_owned(),
+            bin_path: bin_path.to_owned(),
+            args,
+            env,
+            res,
+            log: Arc::new(RotatingLog::new(
+                self.base_dir.join(slug).join("log"),
+                self.log_cap,
+            )),
+            inner: Mutex::new(ManagedInner {
+                pid: None,
+                child: None,
+                stopping: false,
+                recorded: ProcIdentity::default(),
+            }),
+            stop: CancellationToken::new(),
+            done: CancellationToken::new(),
+        });
+        if let Err(e) = self.start_once(&mp) {
+            mp.log.close();
+            return Err(e);
+        }
+        self.procs
+            .lock()
+            .unwrap()
+            .insert(slug.to_owned(), Arc::clone(&mp));
+        if let Err(e) = self.persist_running(&mp, &desc) {
+            // A child the registry does not name would outlive the app untracked.
+            {
+                let mut procs = self.procs.lock().unwrap();
+                if procs.get(slug).is_some_and(|m| Arc::ptr_eq(m, &mp)) {
+                    procs.remove(slug);
+                }
+            }
+            mp.stop.cancel();
+            let child = {
+                let mut g = mp.inner.lock().unwrap();
+                g.stopping = true;
+                g.child.take()
+            };
+            if let Some(mut c) = child {
+                let _ = c.start_kill();
+                let _ = c.wait().await;
+            }
+            mp.log.close();
+            return Err(e);
+        }
+        let me = Arc::clone(self);
+        let sup = Arc::clone(&mp);
+        tokio::spawn(async move { me.supervise(sup).await });
+        Ok(mp)
+    }
+
+    /// Go `startOnce` (native.go:652-673): execs the process, refusing after a Stop.
+    fn start_once(&self, mp: &Managed) -> Result<(), NativeError> {
+        let mut g = mp.inner.lock().unwrap();
+        if g.stopping {
+            return Err(NativeError::StopRequested);
+        }
+        let mut cmd = tokio::process::Command::new(&mp.bin_path);
+        cmd.args(&mp.args)
+            .envs(mp.env.iter().filter_map(|kv| kv.split_once('=')))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(false);
+        let mut child = cmd.spawn().map_err(|e| {
+            NativeError::Text(format!("fork/exec {}: {}", mp.bin_path, errno_text(&e)))
+        })?;
+        let pid = child.id();
+        if let Some(out) = child.stdout.take() {
+            tokio::spawn(pump(out, Arc::clone(&mp.log)));
+        }
+        if let Some(err) = child.stderr.take() {
+            tokio::spawn(pump(err, Arc::clone(&mp.log)));
+        }
+        if let Some(pid) = pid {
+            apply_native_resource_limits(pid, &mp.res);
+        }
+        g.pid = pid;
+        g.child = Some(child);
+        Ok(())
+    }
+
+    /// Go `supervise` (native.go:680-744).
+    async fn supervise(self: Arc<Self>, mp: Arc<Managed>) {
+        let mut backoff = self.backoff_min;
+        let mut restarts: u32 = 0;
+        let mut last_err: Option<NativeError> = None;
+        loop {
+            let child = mp.inner.lock().unwrap().child.take();
+            let run_start = Instant::now();
+            let had = child.is_some();
+            let mut wait_detail = String::new();
+            if let Some(mut c) = child {
+                wait_detail = match c.wait().await {
+                    Ok(st) => exit_detail(&st),
+                    Err(e) => format!("exited: {e}"),
+                };
+                mp.inner.lock().unwrap().pid = None;
+            }
+            if mp.is_stopping() {
+                mp.done.cancel();
+                return;
+            }
+            if had {
+                self.emit(&mp.slug, "process_error", &wait_detail);
+            }
+            restarts += 1;
+            if self.max_restarts > 0 && restarts > self.max_restarts {
+                let mut detail = format!("gave up after {} restarts", self.max_restarts);
+                if let Some(e) = &last_err {
+                    detail.push_str(&format!(": {e}"));
+                }
+                self.emit(&mp.slug, "restart_error", &detail);
+                mp.done.cancel();
+                return;
+            }
+            if had && run_start.elapsed() >= self.backoff_max {
+                backoff = self.backoff_min;
+            }
+            tokio::select! {
+                _ = mp.stop.cancelled() => { mp.done.cancel(); return; }
+                _ = tokio::time::sleep(backoff) => {}
+            }
+            backoff = (backoff * 2).min(self.backoff_max);
+            match self.respawn(&mp).await {
+                Err(e) => {
+                    if mp.is_stopping() {
+                        mp.done.cancel();
+                        return;
+                    }
+                    last_err = Some(e);
+                    continue;
+                }
+                Ok(false) => {
+                    self.retire(&mp);
+                    mp.done.cancel();
+                    return;
+                }
+                Ok(true) => self.emit(&mp.slug, "restarted", "native supervisor respawn"),
+            }
+        }
+    }
+
+    /// Go `respawn` (native.go:753-771): under the service's lock, waiting at most
+    /// [`HELD_CHANGE_BOUND`] and no longer than this process's own stop.
+    async fn respawn(&self, mp: &Arc<Managed>) -> Result<bool, NativeError> {
+        let locker = self.slugs.lock().unwrap().clone();
+        let deadline = Instant::now() + HELD_CHANGE_BOUND;
+        let (held, _guard) = loop {
+            match locker.try_lock(mp.slug.clone()) {
+                Ok(pair) => break pair,
+                Err(e) => {
+                    if Instant::now() >= deadline {
+                        return Err(NativeError::Text(e.to_string()));
+                    }
+                    tokio::select! {
+                        _ = mp.stop.cancelled() => return Err(NativeError::Text("context canceled".into())),
+                        _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                    }
+                }
+            }
+        };
+        self.respawn_held(&held, mp)
+    }
+
+    /// Go `respawnHeld` (native.go:779-820).
+    fn respawn_held(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        mp: &Arc<Managed>,
+    ) -> Result<bool, NativeError> {
+        held.verify(&mp.slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        let current = self
+            .procs
+            .lock()
+            .unwrap()
+            .get(&mp.slug)
+            .is_some_and(|m| Arc::ptr_eq(m, mp));
+        if !current {
+            return Ok(false);
+        }
+        let reg = self.read_registry()?;
+        let e = reg.entries.get(&mp.slug);
+        let recorded = mp.inner.lock().unwrap().recorded;
+        if e.is_none_or(|e| e.desired == "stopped") || identity_of(e) != recorded {
+            return Ok(false);
+        }
+        let e = e.expect("checked above");
+        if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).2 {
+            return Ok(false);
+        }
+        self.start_once(mp)?;
+        if let Err(err) = self.update_pid(mp) {
+            let child = mp.inner.lock().unwrap().child.take();
+            if let Some(mut c) = child {
+                let _ = c.start_kill();
+                tokio::spawn(async move {
+                    let _ = c.wait().await;
+                });
+            }
+            return Err(err);
+        }
+        Ok(true)
+    }
+
+    /// Go `retire` (native.go:825-832).
+    fn retire(&self, mp: &Arc<Managed>) {
+        let mut procs = self.procs.lock().unwrap();
+        if procs.get(&mp.slug).is_some_and(|m| Arc::ptr_eq(m, mp)) {
+            procs.remove(&mp.slug);
+        }
+        drop(procs);
+        mp.log.close();
+    }
+
+    /// Go `graceFor` (native.go:843-848).
+    pub fn grace_for(&self, seconds: i64) -> Duration {
+        if seconds > 0 {
+            Duration::from_secs(seconds as u64)
+        } else {
+            self.stop_timeout
+        }
+    }
+
+    /// Go `stopManaged` (native.go:853-868).
+    async fn stop_managed(&self, slug: &str, grace: Duration) -> bool {
+        let Some(mp) = self.procs.lock().unwrap().remove(slug) else {
+            return false;
+        };
+        mp.stop.cancel();
+        let pid = mp.begin_stop();
+        self.graceful_kill(pid, grace, &mp.done).await;
+        mp.done.cancelled().await;
+        mp.log.close();
+        true
+    }
+
+    /// Go `gracefulKill` (native.go:976-989).
+    async fn graceful_kill(&self, pid: Option<u32>, timeout: Duration, done: &CancellationToken) {
+        let Some(pid) = pid else {
+            return;
+        };
+        if (self.signal_fn)(pid, false).is_err() {
+            let _ = (self.signal_fn)(pid, true);
+            return;
+        }
+        tokio::select! {
+            _ = done.cancelled() => {}
+            _ = tokio::time::sleep(timeout) => { let _ = (self.signal_fn)(pid, true); }
+        }
+    }
+
+    /// Go `stopInternal` (native.go:874-888).
+    async fn stop_internal(
+        &self,
+        slug: &str,
+        force: bool,
+        grace: Duration,
+    ) -> Result<(), NativeError> {
+        if self.stop_managed(slug, grace).await {
+            return Ok(());
+        }
+        let reg = self.read_registry()?;
+        if let Some(e) = reg.entries.get(slug)
+            && e.pid > 0
+            && self.entry_is_ours(Some(e))
+        {
+            if force {
+                let _ = (self.signal_fn)(e.pid as u32, true);
+            } else {
+                self.signal_pid(e.pid, false).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Go `procAlive` (native.go:891-898).
+    fn proc_alive(&self, mp: &Managed) -> bool {
+        mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).2)
+    }
+
+    /// Go `entryIsOurs` (native.go:908-918).
+    fn entry_is_ours(&self, e: Option<&NativeRegistryEntry>) -> bool {
+        let Some(e) = e else {
+            return false;
+        };
+        if e.pid <= 0 {
+            return false;
+        }
+        if e.exe_path.is_empty() && e.create_time == 0 {
+            return (self.stat_fn)(e.pid).2;
+        }
+        (self.identity_fn)(e.pid).is_some_and(|(exe, ct)| exe == e.exe_path && ct == e.create_time)
+    }
+
+    /// Go `processIdentity` (native.go:924-933).
+    fn process_identity(&self, pid: i32) -> (String, i64) {
+        if pid <= 0 {
+            return (String::new(), 0);
+        }
+        (self.identity_fn)(pid).unwrap_or_default()
+    }
+
+    /// Go `signalPID` (native.go:941-964), never forced (force goes straight to kill).
+    async fn signal_pid(&self, pid: i32, force: bool) {
+        let pid_u = pid as u32;
+        if force {
+            let _ = (self.signal_fn)(pid_u, true);
+            return;
+        }
+        if (self.signal_fn)(pid_u, false).is_err() {
+            let _ = (self.signal_fn)(pid_u, true);
+            return;
+        }
+        let deadline = Instant::now() + self.stop_timeout;
+        while Instant::now() < deadline {
+            if !(self.stat_fn)(pid).2 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = (self.signal_fn)(pid_u, true);
+    }
+
+    /// Go `ensureBinary` (native.go:1071-1121): the executable's path, and the update to
+    /// publish there when the installed files are not the pinned artifact's.
+    async fn ensure_binary(
+        &self,
+        slug_dir: &Path,
+        bin: &NativeBinary,
+        progress: Option<&(dyn Fn(String) + Send + Sync)>,
+    ) -> Result<(String, Option<StagedUpdate>), NativeError> {
+        create_dir_all_mode(slug_dir).map_err(|e| io_text(&e))?;
+        if bin.bin.is_empty() || !is_local(&bin.bin) {
+            return Err(NativeError::Text(format!(
+                "refusing native binary path {:?}: it must stay within the service directory",
+                bin.bin
+            )));
+        }
+        let target = slug_dir.join(from_slash(&bin.bin));
+        if target != slug_dir && !target.starts_with(slug_dir) {
+            return Err(NativeError::Text(format!(
+                "refusing native binary path {:?}: it escapes the service directory",
+                bin.bin
+            )));
+        }
+        let staging = slug_dir.join(STAGING_DIR);
+        let marker = slug_dir.join(VERIFIED_MARK);
+        if is_hex_sha256(&bin.sha256)
+            && file_exists(&target)
+            && let Ok(recorded) = std::fs::read_to_string(&marker)
+            && recorded.trim().eq_ignore_ascii_case(bin.sha256.trim())
+        {
+            // The mark is the last step of a publish, so nothing here is still needed.
+            let _ = remove_tree(&staging);
+            return Ok((target.to_string_lossy().into_owned(), None));
+        }
+        clear_staging(&staging).map_err(|e| io_text(&e))?;
+        if let Some(p) = progress {
+            p(format!("Downloading {}", bin.url));
+        }
+        let data = self.download(&bin.url, &bin.sha256).await?;
+        if let Some(p) = progress {
+            p("Verified SHA-256; extracting".into());
+        }
+        let update = StagedUpdate::extract(slug_dir, bin, &data, self.max_extract)?;
+        Ok((target.to_string_lossy().into_owned(), Some(update)))
+    }
+
+    /// Go `download` (native.go:1126-1158).
+    async fn download(&self, url: &str, expected: &str) -> Result<Vec<u8>, NativeError> {
+        if !is_https(url) {
+            return Err(NativeError::Text(format!(
+                "refusing non-HTTPS native binary URL {url:?}"
+            )));
+        }
+        if !is_hex_sha256(expected) {
+            return Err(NativeError::Text(format!(
+                "native binary {url:?} has no valid SHA-256 checksum (got {expected:?}); refusing to download an unverified binary"
+            )));
+        }
+        let (status, data) = self
+            .downloader
+            .get(url, self.max_download)
+            .await
+            .map_err(NativeError::Text)?;
+        if status != 200 {
+            return Err(NativeError::Text(format!(
+                "downloading {url:?}: HTTP {status}"
+            )));
+        }
+        if data.len() as u64 > self.max_download {
+            return Err(NativeError::Text(format!(
+                "native binary {url:?} exceeds the {}-byte download cap",
+                self.max_download
+            )));
+        }
+        let got = hex::encode(Sha256::digest(&data));
+        if !got.eq_ignore_ascii_case(expected.trim()) {
+            return Err(NativeError::Text(format!(
+                "native binary {url:?} failed SHA-256 verification: got {got}, want {expected}"
+            )));
+        }
+        Ok(data)
+    }
+
+    /// Go `readRegistry` (native.go:1492-1519).
+    pub fn read_registry(&self) -> Result<NativeRegistry, NativeError> {
+        let _g = self.reg_mu.lock().unwrap();
+        self.load_registry_locked()
+    }
+
+    fn load_registry_locked(&self) -> Result<NativeRegistry, NativeError> {
+        let raw = match std::fs::read(&self.state_path) {
+            Ok(r) => r,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(NativeRegistry::default()),
+            Err(e) => return Err(self.registry_unreadable(&e.to_string())),
+        };
+        if raw.trim_ascii() == b"null" {
+            return Err(self.registry_unreadable("the file holds null"));
+        }
+        serde_json::from_slice(&raw).map_err(|e| self.registry_unreadable(&e.to_string()))
+    }
+
+    /// Go `registryUnreadable` (native.go:1523-1525).
+    fn registry_unreadable(&self, err: &str) -> NativeError {
+        NativeError::Text(ts(
+            "go.runtime.native.registryUnreadable",
+            &[("path", &self.state_path.to_string_lossy()), ("error", err)],
+        ))
+    }
+
+    /// Go `mutateRegistry` (native.go:1529-1550): read-modify-write, temp file and
+    /// rename, 0600 in a 0700 folder, two-space indent.
+    pub fn mutate_registry(&self, f: impl FnOnce(&mut NativeRegistry)) -> Result<(), NativeError> {
+        let _g = self.reg_mu.lock().unwrap();
+        let mut reg = self.load_registry_locked()?;
+        f(&mut reg);
+        create_dir_all_mode(&self.base_dir).map_err(|e| io_text(&e))?;
+        let raw = serde_json::to_vec_pretty(&reg).map_err(|e| NativeError::Text(e.to_string()))?;
+        let tmp = PathBuf::from(format!("{}.tmp", self.state_path.to_string_lossy()));
+        write_mode(&tmp, &raw, 0o600).map_err(|e| io_text(&e))?;
+        std::fs::rename(&tmp, &self.state_path).map_err(|e| io_text(&e))
+    }
+
+    /// Go `persistRunning` (native.go:1552-1580).
+    fn persist_running(&self, mp: &Managed, desc: &RegistryDesc) -> Result<(), NativeError> {
+        let pid = mp.pid().map_or(0, |p| p as i32);
+        let (exe_path, create_time) = self.process_identity(pid);
+        self.mutate_registry(|reg| {
+            let mut entry = NativeRegistryEntry {
+                slug: mp.slug.clone(),
+                pid,
+                bin_path: mp.bin_path.clone(),
+                args: mp.args.clone(),
+                env: mp.env.clone(),
+                url: desc.url.clone(),
+                sha256: desc.sha256.clone(),
+                archive: desc.archive.clone(),
+                firewall_block: desc.firewall_block.clone(),
+                exe_path: exe_path.clone(),
+                create_time,
+                started_at: rfc3339_now(),
+                desired: "running".into(),
+                ..Default::default()
+            };
+            mp.res.store(&mut entry);
+            reg.entries.insert(mp.slug.clone(), entry);
+        })?;
+        mp.inner.lock().unwrap().recorded = ProcIdentity {
+            pid,
+            created: create_time,
+        };
+        Ok(())
+    }
+
+    /// Go `updatePID` (native.go:1586-1605).
+    fn update_pid(&self, mp: &Managed) -> Result<(), NativeError> {
+        let pid = mp.pid().map_or(0, |p| p as i32);
+        let (exe_path, create_time) = self.process_identity(pid);
+        self.mutate_registry(|reg| {
+            if let Some(e) = reg.entries.get_mut(&mp.slug) {
+                e.pid = pid;
+                e.exe_path = exe_path.clone();
+                e.create_time = create_time;
+                e.started_at = rfc3339_now();
+                e.desired = "running".into();
+            }
+        })?;
+        mp.inner.lock().unwrap().recorded = ProcIdentity {
+            pid,
+            created: create_time,
+        };
+        Ok(())
+    }
+}
+
+/// Go `registryDesc` (native.go:592-597).
+#[derive(Debug, Clone, Default)]
+struct RegistryDesc {
+    url: String,
+    sha256: String,
+    archive: String,
+    firewall_block: Vec<String>,
+}
+
+/// Go `markStopped` (native.go:1482-1487).
+fn mark_stopped(reg: &mut NativeRegistry, slug: &str) {
+    if let Some(e) = reg.entries.get_mut(slug) {
+        e.pid = 0;
+        e.desired = "stopped".into();
+    }
+}
+
+/// Go `containerName`.
+pub fn container_name(slug: &str) -> String {
+    format!("cashpilot-{slug}")
+}
+
+fn rfc3339_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs()) as i64;
+    rfc3339_utc(secs)
+}
+
+/// `time.Time.UTC().Format(time.RFC3339)` for whole seconds.
+pub fn rfc3339_utc(secs: i64) -> String {
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Go `exitDetail` (native.go:212-221) with `ProcessState.String()`.
+pub fn exit_detail(st: &std::process::ExitStatus) -> String {
+    if st.success() {
+        return "exited cleanly (status 0)".into();
+    }
+    if let Some(code) = st.code() {
+        return format!("exited: exit status {code}");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = st.signal() {
+            return format!("exited: signal: {}", go_signal_name(sig));
+        }
+    }
+    "exited: exit status -1".into()
+}
+
+/// Go `syscall.Signal.String()` for the signals a stopped earner gets.
+#[cfg(unix)]
+fn go_signal_name(sig: i32) -> String {
+    match sig {
+        1 => "hangup".into(),
+        2 => "interrupt".into(),
+        3 => "quit".into(),
+        6 => "aborted".into(),
+        9 => "killed".into(),
+        11 => "segmentation fault".into(),
+        13 => "broken pipe".into(),
+        15 => "terminated".into(),
+        other => format!("signal {other}"),
+    }
+}
+
+fn errno_text(e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::NotFound => "no such file or directory".into(),
+        io::ErrorKind::PermissionDenied => "permission denied".into(),
+        _ => e.to_string(),
+    }
+}
+
+async fn pump(mut src: impl tokio::io::AsyncRead + Unpin, log: Arc<RotatingLog>) {
+    use tokio::io::AsyncReadExt;
+    let mut buf = vec![0u8; 8192];
+    loop {
+        match src.read(&mut buf).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => {
+                if log.write(&buf[..n]).is_err() {
+                    // Go's exec copies into the writer; a closed log drops the rest.
+                }
+            }
+        }
+    }
+}
+
+/// Go `applyNativeResourceLimits` (resource_limits_linux.go). Best effort; macOS has
+/// none, and Windows' job object is not applied in this build.
+pub fn apply_native_resource_limits(pid: u32, res: &ResourceLimits) {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(adj) = res.oom_score_adj {
+            let _ = std::fs::write(
+                format!("/proc/{pid}/oom_score_adj"),
+                adj.clamp(-1000, 1000).to_string(),
+            );
+        }
+        if let Ok(max) = parse_memory_bytes(&res.mem_limit)
+            && max > 0
+        {
+            let _ = apply_cgroup_memory_max(pid, max);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (pid, res);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn apply_cgroup_memory_max(pid: u32, max: i64) -> io::Result<()> {
+    let data = std::fs::read_to_string(format!("/proc/{pid}/cgroup"))?;
+    let rel = parse_cgroup_v2_path(&data)
+        .ok_or_else(|| io::Error::other("no cgroup v2 (unified) hierarchy for process"))?;
+    cgroup_memory_max_at(
+        &Path::new("/sys/fs/cgroup").join(rel.trim_start_matches('/')),
+        pid,
+        max,
+    )
+}
+
+/// Go `cgroupMemoryMaxAt` (resource_limits_linux.go).
+pub fn cgroup_memory_max_at(parent: &Path, pid: u32, max: i64) -> io::Result<()> {
+    let _ = std::fs::write(parent.join("cgroup.subtree_control"), b"+memory");
+    let child = parent.join(format!("cashpilot-{pid}"));
+    match std::fs::create_dir(&child) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    std::fs::write(child.join("memory.max"), max.to_string())?;
+    std::fs::write(child.join("cgroup.procs"), pid.to_string())
+}
+
+/// Go `parseCgroupV2Path` (resource_limits_linux.go).
+pub fn parse_cgroup_v2_path(content: &str) -> Option<String> {
+    content
+        .split('\n')
+        .find_map(|l| l.strip_prefix("0::").map(|r| r.trim().to_owned()))
+}
+
+fn file_exists(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| !m.is_dir())
+}
+
+fn is_https(url: &str) -> bool {
+    url.trim().to_lowercase().starts_with("https://")
+}
+
+/// Go `isHexSHA256` (native.go:1183-1190).
+pub fn is_hex_sha256(s: &str) -> bool {
+    let s = s.trim();
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Go `filepath.IsLocal` for a catalog path (slash or OS separators).
+pub fn is_local(p: &str) -> bool {
+    let p = from_slash(p);
+    let s = p.to_string_lossy();
+    if s.is_empty() || p.is_absolute() || s.starts_with('/') || s.starts_with('\\') {
+        return false;
+    }
+    if cfg!(windows) && (s.contains(':') || is_reserved_windows_name(&s)) {
+        return false;
+    }
+    let mut depth: i64 = 0;
+    for part in s.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => depth += 1,
+        }
+    }
+    true
+}
+
+fn is_reserved_windows_name(s: &str) -> bool {
+    s.split(['/', '\\']).any(|part| {
+        let base = part
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (base.len() == 4
+                && (base.starts_with("COM") || base.starts_with("LPT"))
+                && base.as_bytes()[3].is_ascii_digit())
+    })
+}
+
+fn from_slash(p: &str) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(p.replace('/', "\\"))
+    } else {
+        PathBuf::from(p)
+    }
+}
+
+/// Go `os.MkdirAll(p, 0o700)`: new folders get 0700, existing ones keep their mode.
+fn create_dir_all_mode(p: &Path) -> io::Result<()> {
+    build_dir(p, true)
+}
+
+/// One new folder with 0700; it fails when the name is taken.
+fn create_dir_mode(p: &Path) -> io::Result<()> {
+    build_dir(p, false)
+}
+
+fn build_dir(p: &Path, recursive: bool) -> io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(recursive);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    b.create(p)
+}
+
+fn set_mode(p: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (p, mode);
+        Ok(())
+    }
+}
+
+fn write_mode(p: &Path, data: &[u8], mode: u32) -> io::Result<()> {
+    std::fs::write(p, data)?;
+    set_mode(p, mode)
+}
+
+/// A verified artifact extracted beside the installed files. Dropping it clears the
+/// staging folder, except previous files that are not back in their place.
+struct StagedUpdate {
+    slug_dir: PathBuf,
+    staging: PathBuf,
+    /// Where this publish keeps the previous files: `old/<n>`, its own.
+    old: PathBuf,
+    /// Folders of the artifact, relative, parents first.
+    dirs: Vec<PathBuf>,
+    /// Files of the artifact, relative, the executable last.
+    files: Vec<PathBuf>,
+    sha256: String,
+    published: bool,
+}
+
+/// What a publish changed so far, so that it can be taken back.
+#[derive(Default)]
+struct Published {
+    /// (installed path, where its previous file waits), the mark first.
+    moved: Vec<(PathBuf, PathBuf)>,
+    dirs: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+}
+
+#[derive(Debug)]
+struct PublishFailed {
+    error: NativeError,
+    /// The previous files and their mark are back.
+    restored: bool,
+}
+
+impl StagedUpdate {
+    fn extract(
+        slug_dir: &Path,
+        bin: &NativeBinary,
+        data: &[u8],
+        max_extract: u64,
+    ) -> Result<Self, NativeError> {
+        let staging = slug_dir.join(STAGING_DIR);
+        let old = new_kept_dir(&staging)?;
+        let mut update = Self {
+            slug_dir: slug_dir.to_owned(),
+            staging,
+            old,
+            dirs: Vec::new(),
+            files: Vec::new(),
+            sha256: bin.sha256.trim().to_lowercase(),
+            published: false,
+        };
+        let new = update.new_dir();
+        create_dir_mode(&new).map_err(|e| io_text(&e))?;
+        let target = new.join(from_slash(&bin.bin));
+        extract_artifact(&bin.archive, data, &new, &target, max_extract)?;
+        let missing = || {
+            NativeError::Text(format!(
+                "native binary {:?} not found after extracting {}",
+                bin.bin, bin.url
+            ))
+        };
+        if !file_exists(&target) {
+            return Err(missing());
+        }
+        set_mode(&target, 0o700).map_err(|e| io_text(&e))?;
+        update.list(Path::new("")).map_err(|e| io_text(&e))?;
+        // The catalog may spell the path another way than the folder does ("a/../earner",
+        // or another case on macOS and Windows).
+        let real = |p: &Path| std::fs::canonicalize(p).map_err(|e| io_text(&e));
+        let (root, main) = (real(&new)?, real(&target)?);
+        let at = update
+            .files
+            .iter()
+            .position(|f| root.join(f) == main)
+            .ok_or_else(missing)?;
+        let main = update.files.remove(at);
+        update.files.push(main);
+        update.check_targets()?;
+        Ok(update)
+    }
+
+    fn new_dir(&self) -> PathBuf {
+        self.staging.join("new")
+    }
+
+    /// Lists the staged tree and flushes its files, so that the mark never outlives
+    /// their bytes in a power cut.
+    fn list(&mut self, rel: &Path) -> io::Result<()> {
+        for entry in std::fs::read_dir(self.new_dir().join(rel))? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if rel.as_os_str().is_empty() {
+                // An artifact does not vouch for itself: the mark is written here.
+                if name.eq_ignore_ascii_case(VERIFIED_MARK) {
+                    continue;
+                }
+                if name.eq_ignore_ascii_case(STAGING_DIR) {
+                    return Err(io::Error::other(format!(
+                        "the archive holds the reserved name {STAGING_DIR:?}"
+                    )));
+                }
+            }
+            let rel = rel.join(&name);
+            if entry.file_type()?.is_dir() {
+                self.dirs.push(rel.clone());
+                self.list(&rel)?;
+            } else {
+                // Windows flushes only a handle that may write.
+                let f = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(cfg!(windows))
+                    .open(entry.path())?;
+                // Some filesystems cannot flush; the files are still whole.
+                let _ = f.sync_all();
+                self.files.push(rel);
+            }
+        }
+        Ok(())
+    }
+
+    /// Finds a folder in the way of a file, or the reverse, while the old process still
+    /// runs. A folder is never replaced: it can hold the earner's own files. A link to a
+    /// folder (on Windows a junction too) is refused, because the files behind it are
+    /// not the service's. `dirs` names every folder above a file, so no parent is missed.
+    fn check_targets(&self) -> Result<(), NativeError> {
+        for rel in &self.dirs {
+            let target = self.slug_dir.join(rel);
+            // A broken link has the name too, though it leads nowhere.
+            if std::fs::symlink_metadata(&target).is_ok() && !is_real_dir(&target) {
+                return Err(in_the_way("folder", &target));
+            }
+        }
+        for rel in &self.files {
+            let target = self.slug_dir.join(rel);
+            if std::fs::symlink_metadata(&target).is_ok_and(|m| m.is_dir()) {
+                return Err(in_the_way("file", &target));
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the update in place of the installed files. On an error the previous files
+    /// and their mark are put back.
+    fn publish(mut self) -> Result<(), PublishFailed> {
+        let mut done = Published::default();
+        match self.swap(&mut done) {
+            Ok(()) => {
+                self.published = true;
+                Ok(())
+            }
+            Err(error) => Err(PublishFailed {
+                error,
+                restored: self.undo(&done),
+            }),
+        }
+    }
+
+    /// The mark goes first and comes back last, so it never stands beside a mix of old
+    /// and new files. The executable goes next and comes back just before the mark, so
+    /// `start` cannot run a mix that a crash left.
+    fn swap(&self, done: &mut Published) -> Result<(), NativeError> {
+        // The old process ran until now, and may have put something in the way.
+        self.check_targets()?;
+        let retry = Retries::new();
+        let mark = self.slug_dir.join(VERIFIED_MARK);
+        let installed = self.files.iter().rev().map(|rel| self.slug_dir.join(rel));
+        for (i, target) in std::iter::once(mark.clone()).chain(installed).enumerate() {
+            match std::fs::symlink_metadata(&target) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(io_text(&e)),
+                Ok(m) if m.is_dir() => return Err(in_the_way("file", &target)),
+                Ok(_) => {}
+            }
+            let backup = self.old.join(i.to_string());
+            retry
+                .run(|| std::fs::rename(&target, &backup))
+                .map_err(|e| io_text(&e))?;
+            done.moved.push((target, backup));
+        }
+        for rel in &self.dirs {
+            let target = self.slug_dir.join(rel);
+            match create_dir_mode(&target) {
+                Ok(()) => done.dirs.push(target),
+                Err(_) if is_real_dir(&target) => {}
+                Err(e) => return Err(io_text(&e)),
+            }
+        }
+        for rel in &self.files {
+            let target = self.slug_dir.join(rel);
+            let staged = self.new_dir().join(rel);
+            retry
+                .run(|| std::fs::rename(&staged, &target))
+                .map_err(|e| io_text(&e))?;
+            done.files.push(target);
+        }
+        let staged_mark = self.staging.join("mark");
+        write_mode(&staged_mark, self.sha256.as_bytes(), 0o600).map_err(|e| io_text(&e))?;
+        retry
+            .run(|| std::fs::rename(&staged_mark, &mark))
+            .map_err(|e| io_text(&e))
+    }
+
+    /// Answers whether everything is back. The mark returns only when every file did.
+    fn undo(&self, done: &Published) -> bool {
+        let retry = Retries::new();
+        let mut restored = true;
+        for target in &done.files {
+            restored &= retry.run(|| std::fs::remove_file(target)).is_ok();
+        }
+        for dir in done.dirs.iter().rev() {
+            let _ = std::fs::remove_dir(dir);
+        }
+        let mark = self.slug_dir.join(VERIFIED_MARK);
+        for (target, backup) in done.moved.iter().rev() {
+            if *target == mark && !restored {
+                continue;
+            }
+            restored &= retry.run(|| std::fs::rename(backup, target)).is_ok();
+        }
+        restored
+    }
+}
+
+impl Drop for StagedUpdate {
+    fn drop(&mut self) {
+        // What stays is cleared by the next deploy.
+        let _ = if self.published {
+            remove_tree(&self.staging)
+        } else {
+            clear_staging(&self.staging)
+        };
+    }
+}
+
+/// Retries a file step that Windows refuses for a moment, while a process ends or a
+/// scanner reads a new file. One step waits at most 175 ms. All steps of a publish
+/// share one second, and so do all steps of its undo, so the thread waits 2 s at most.
+struct Retries {
+    left: std::cell::Cell<u32>,
+    refused: fn(&io::Error) -> bool,
+}
+
+impl Retries {
+    const PAUSE: Duration = Duration::from_millis(25);
+    const PER_STEP: u32 = 7;
+    const SHARED: u32 = 40;
+
+    fn new() -> Self {
+        Self {
+            left: std::cell::Cell::new(Self::SHARED),
+            // Access denied, sharing violation, lock violation.
+            refused: |e| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)),
+        }
+    }
+
+    fn run(&self, mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+        let mut waits = 0;
+        loop {
+            match step() {
+                Err(e) if waits < Self::PER_STEP && self.left.get() > 0 && (self.refused)(&e) => {
+                    waits += 1;
+                    self.left.set(self.left.get() - 1);
+                    std::thread::sleep(Self::PAUSE);
+                }
+                done => return done,
+            }
+        }
+    }
+}
+
+/// A new `old/<n>` in the staging folder. Folders kept by earlier publishes stay as
+/// they are; at [`MAX_KEPT`] the update is refused, because each may hold an only copy.
+fn new_kept_dir(staging: &Path) -> Result<PathBuf, NativeError> {
+    let old = staging.join("old");
+    for dir in [staging, &old] {
+        match create_dir_mode(dir) {
+            Err(e) if !is_real_dir(dir) => return Err(io_text(&e)),
+            _ => {}
+        }
+    }
+    for n in 0..MAX_KEPT {
+        let dir = old.join(n.to_string());
+        match create_dir_mode(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io_text(&e)),
+        }
+    }
+    Err(NativeError::Text(format!(
+        "{MAX_KEPT} updates stopped halfway and their previous files are still in {old:?}; move that folder away to update again"
+    )))
+}
+
+/// Clears what an unfinished deploy left, but not the previous files it moved away:
+/// they may be the only copies until a later publish succeeds.
+fn clear_staging(staging: &Path) -> io::Result<()> {
+    if !is_real_dir(staging) {
+        return remove_tree(staging);
+    }
+    let old = staging.join("old");
+    for entry in std::fs::read_dir(staging)? {
+        let path = entry?.path();
+        if path != old || !is_real_dir(&old) {
+            remove_tree(&path)?;
+        }
+    }
+    // `remove_dir` takes only empty folders.
+    if let Ok(kept) = std::fs::read_dir(&old) {
+        for dir in kept.flatten() {
+            let _ = std::fs::remove_dir(dir.path());
+        }
+    }
+    let _ = std::fs::remove_dir(&old);
+    let _ = std::fs::remove_dir(staging);
+    Ok(())
+}
+
+/// A folder itself, not a link to one. A Windows junction reads as a link here.
+fn is_real_dir(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+fn in_the_way(want: &str, target: &Path) -> NativeError {
+    NativeError::Text(format!(
+        "cannot install the {want} {target:?}: something else has that name"
+    ))
+}
+
+/// Removes a folder and what it holds. A link is removed, never followed.
+fn remove_tree(p: &Path) -> io::Result<()> {
+    let is_dir = match std::fs::symlink_metadata(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(m) => m.is_dir(),
+    };
+    if is_dir {
+        std::fs::remove_dir_all(p)
+    } else {
+        // On Windows a link to a folder is removed as a folder.
+        std::fs::remove_file(p).or_else(|e| std::fs::remove_dir(p).map_err(|_| e))
+    }
+}
+
+/// Go `extractArtifact` (native.go:1196-1210).
+pub fn extract_artifact(
+    archive: &str,
+    data: &[u8],
+    dest: &Path,
+    target: &Path,
+    max_extract: u64,
+) -> Result<(), NativeError> {
+    match archive.trim().to_lowercase().as_str() {
+        "" | "none" | "raw" | "binary" => {
+            // Go checks archives only. With the default caps the download limit is lower.
+            if data.len() as u64 > max_extract {
+                return Err(over_cap(max_extract));
+            }
+            if let Some(parent) = target.parent() {
+                create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
+            }
+            write_mode(target, data, 0o700).map_err(|e| io_text(&e))
+        }
+        "tar.gz" | "tgz" | "targz" => extract_tar_gz(data, dest, max_extract),
+        "zip" => extract_zip(data, dest, max_extract),
+        _ => Err(NativeError::Text(format!(
+            "unsupported native archive format {archive:?}"
+        ))),
+    }
+}
+
+fn over_cap(max_extract: u64) -> NativeError {
+    NativeError::Text(format!(
+        "archive exceeds the {max_extract}-byte extraction cap"
+    ))
+}
+
+/// Go `extractTarGz` (native.go:1212-1250): gzip (every member, as Go's reader reads
+/// a multistream) into a tar reader, each file copied to disk as it is read.
+fn extract_tar_gz(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), NativeError> {
+    extract_tar_stream(flate2::read::MultiGzDecoder::new(data), dest, max_extract)
+}
+
+/// The loop of Go `extractTarGz` over a tar stream. Nothing is held whole: a header
+/// block and one copy buffer at a time, and no file reads past the shared cap, so
+/// memory stays flat whatever the archive expands to. Bytes that are only skipped
+/// count too: they are decompressed all the same. Go does not count those.
+fn extract_tar_stream(r: impl Read, dest: &Path, max_extract: u64) -> Result<(), NativeError> {
+    let mut remaining = max_extract as i64;
+    let mut tr = crate::tar::StreamReader::new(r);
+    loop {
+        let next = tr.next_within(&mut remaining);
+        if remaining < 0 {
+            return Err(over_cap(max_extract));
+        }
+        let Some(hdr) = next.map_err(NativeError::Text)? else {
+            break;
+        };
+        let Some(target) = sanitize_extract_path(dest, &hdr.name) else {
+            continue;
+        };
+        match hdr.typeflag {
+            crate::tar::TYPE_DIR => create_dir_all_mode(&target).map_err(|e| io_text(&e))?,
+            crate::tar::TYPE_REG => {
+                let mode = if hdr.mode & 0o111 != 0 { 0o700 } else { 0o600 };
+                write_extracted_file(&target, &mut tr, mode, &mut remaining, max_extract)?;
+            }
+            // Symlinks, hard links and devices are skipped (no link escapes).
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Go `extractZip` (native.go:1252-1287), on a reader of the zip central directory.
+fn extract_zip(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), NativeError> {
+    let mut remaining = max_extract as i64;
+    for f in crate::zip::entries(data).map_err(NativeError::Text)? {
+        let Some(target) = sanitize_extract_path(dest, &f.name) else {
+            continue;
+        };
+        if f.is_dir {
+            create_dir_all_mode(&target).map_err(|e| io_text(&e))?;
+            continue;
+        }
+        if f.is_symlink {
+            continue;
+        }
+        let mut body = crate::zip::open(data, &f).map_err(NativeError::Text)?;
+        let mode = if f.mode & 0o111 != 0 { 0o700 } else { 0o600 };
+        write_extracted_file(&target, &mut body, mode, &mut remaining, max_extract)?;
+    }
+    Ok(())
+}
+
+/// Go `writeExtractedFile` (native.go:1291-1312): the entry is copied from `src`
+/// through a limit of the budget left plus one byte, so a file past the cap is
+/// refused after one byte too many, never read whole.
+fn write_extracted_file(
+    target: &Path,
+    src: &mut dyn Read,
+    mode: u32,
+    remaining: &mut i64,
+    max_extract: u64,
+) -> Result<(), NativeError> {
+    if *remaining <= 0 {
+        return Err(over_cap(max_extract));
+    }
+    if let Some(parent) = target.parent() {
+        create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(mode);
+    }
+    let mut f = opts.open(target).map_err(|e| io_text(&e))?;
+    let limit = u64::try_from(*remaining).unwrap_or(0).saturating_add(1);
+    let n = io::copy(&mut src.take(limit), &mut f).map_err(|e| NativeError::Text(e.to_string()))?;
+    *remaining -= i64::try_from(n).unwrap_or(i64::MAX);
+    drop(f);
+    set_mode(target, mode).map_err(|e| io_text(&e))?;
+    if *remaining < 0 {
+        return Err(over_cap(max_extract));
+    }
+    Ok(())
+}
+
+/// Go `sanitizeExtractPath` (native.go:1317-1328).
+pub fn sanitize_extract_path(dest: &Path, name: &str) -> Option<PathBuf> {
+    // Go filepath.FromSlash: only Windows reads a backslash as a separator.
+    let name = if cfg!(windows) {
+        name.replace('\\', "/")
+    } else {
+        name.to_owned()
+    };
+    let cleaned = crate::seedfile::path_clean(&format!("/{name}"));
+    let clean = cleaned.trim_start_matches('/');
+    if clean.is_empty() || clean == "." {
+        return None;
+    }
+    let target = dest.join(from_slash(clean));
+    (target == dest || target.starts_with(dest)).then_some(target)
+}
+
+/// Go `rotatingLogWriter` (native.go:1338-1397).
+pub struct RotatingLog {
+    path: PathBuf,
+    cap: u64,
+    state: Mutex<LogState>,
+}
+
+struct LogState {
+    f: Option<std::fs::File>,
+    size: u64,
+    closed: bool,
+}
+
+impl RotatingLog {
+    pub fn new(path: PathBuf, cap: u64) -> Self {
+        Self {
+            path,
+            cap,
+            state: Mutex::new(LogState {
+                f: None,
+                size: 0,
+                closed: false,
+            }),
+        }
+    }
+
+    pub fn write(&self, p: &[u8]) -> io::Result<usize> {
+        let mut st = self.state.lock().unwrap();
+        if st.closed {
+            return Err(io::Error::other("file already closed"));
+        }
+        if st.f.is_none() {
+            if let Some(parent) = self.path.parent() {
+                create_dir_all_mode(parent)?;
+            }
+            let f = open_append(&self.path)?;
+            st.size = f.metadata().map(|m| m.len()).unwrap_or(0);
+            st.f = Some(f);
+        }
+        if self.cap > 0 && st.size + p.len() as u64 > self.cap {
+            st.f = None;
+            let _ = std::fs::rename(&self.path, format!("{}.1", self.path.to_string_lossy()));
+            st.f = Some(open_truncate(&self.path)?);
+            st.size = 0;
+        }
+        let n = st.f.as_mut().expect("opened above").write(p)?;
+        st.size += n as u64;
+        Ok(n)
+    }
+
+    pub fn close(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.closed = true;
+        st.f = None;
+    }
+}
+
+fn open_append(p: &Path) -> io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(p)
+}
+
+fn open_truncate(p: &Path) -> io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(p)
+}
+
+/// Go `readLogTail` (native.go:1402-1415).
+pub fn read_log_tail(base: &Path, lines: usize) -> String {
+    let lines = if lines == 0 { 200 } else { lines };
+    let mut buf = Vec::new();
+    for p in [
+        PathBuf::from(format!("{}.1", base.to_string_lossy())),
+        base.to_path_buf(),
+    ] {
+        if let Ok(raw) = read_file_tail(&p, MAX_LOG_BYTES) {
+            buf.extend(raw);
+        }
+    }
+    last_lines(&String::from_utf8_lossy(&buf), lines)
+}
+
+fn read_file_tail(p: &Path, max: u64) -> io::Result<Vec<u8>> {
+    use std::io::Seek;
+    let mut f = std::fs::File::open(p)?;
+    let size = f.metadata()?.len();
+    if size > max {
+        f.seek(io::SeekFrom::Start(size - max))?;
+    }
+    let mut out = Vec::new();
+    f.read_to_end(&mut out)?;
+    Ok(out)
+}
+
+/// Go `lastLines` (native.go:1435-1445).
+pub fn last_lines(s: &str, n: usize) -> String {
+    if s.is_empty() || n == 0 {
+        return String::new();
+    }
+    let parts: Vec<&str> = s.trim_end_matches('\n').split('\n').collect();
+    if parts.len() <= n {
+        return parts.join("\n");
+    }
+    parts[parts.len() - n..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(unix)]
+    use crate::firewall::fake::FakeFirewallHost;
+    use crate::firewall::{HostFirewall, NoWindowsFirewall};
+    use cashpilot_desktop_app::HeldSlug;
+
+    struct MapDownloader(Mutex<BTreeMap<String, Vec<u8>>>, Mutex<Vec<String>>);
+
+    impl Downloader for MapDownloader {
+        fn get<'a>(
+            &'a self,
+            url: &'a str,
+            _max: u64,
+        ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+            self.1.lock().unwrap().push(url.to_owned());
+            let got = self.0.lock().unwrap().get(url).cloned();
+            Box::pin(async move { Ok(got.map_or((404, Vec::new()), |b| (200, b))) })
+        }
+    }
+
+    /// A test earner. On macOS `/bin/sh` is a shim that re-execs the selected shell, so
+    /// the earner's exe path would change after its identity is recorded and the entry
+    /// would read as not ours; `/bin/bash` runs as itself.
+    fn script(body: &str) -> Vec<u8> {
+        let shell = if cfg!(target_os = "macos") {
+            "/bin/bash"
+        } else {
+            "/bin/sh"
+        };
+        format!("#!{shell}\n{body}\n").into_bytes()
+    }
+
+    fn provider(
+        dir: &Path,
+        files: &[(&str, Vec<u8>)],
+    ) -> (Arc<NativeProvider>, Arc<MapDownloader>) {
+        let dl = Arc::new(MapDownloader(
+            Mutex::new(
+                files
+                    .iter()
+                    .map(|(u, b)| ((*u).to_owned(), b.clone()))
+                    .collect(),
+            ),
+            Mutex::new(Vec::new()),
+        ));
+        let mut p = NativeProvider::new(dir, Arc::new(HostFirewall(NoWindowsFirewall)), dl.clone());
+        let (os, arch) = go_os_arch();
+        p.set_platform(os, arch);
+        p.set_hostname("box");
+        p.backoff_min = Duration::from_millis(20);
+        p.backoff_max = Duration::from_millis(40);
+        p.stop_timeout = Duration::from_secs(2);
+        (Arc::new(p), dl)
+    }
+
+    fn svc(url: &str, sha: &str, command: &str) -> NativeService {
+        let (os, arch) = go_os_arch();
+        NativeService {
+            name: "Demo".into(),
+            binaries: vec![NativeBinary {
+                os: os.into(),
+                arch: arch.into(),
+                url: url.into(),
+                sha256: sha.into(),
+                archive: "none".into(),
+                bin: "earner".into(),
+                args: "--global".into(),
+                firewall_block: vec![],
+            }],
+            command: command.into(),
+            env: vec![
+                ("NAME".into(), "{hostname}-${ID}".into()),
+                ("EMPTY".into(), String::new()),
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn tokenize_and_substitute_are_gos() {
+        assert_eq!(
+            tokenize_command(r#"run -x 'a b' foo"c d" "" "#),
+            ["run", "-x", "a b", "fooc d", ""]
+        );
+        let env: BTreeMap<String, String> = [("PW".to_owned(), "a b;$(x)".to_owned())].into();
+        assert_eq!(
+            build_command_args("-p ${PW} ${NOPE}", &env),
+            ["-p", "a b;$(x)", "${NOPE}"]
+        );
+        assert!(build_command_args("   ", &env).is_empty());
+        let svc = NativeService {
+            env: vec![("NAME".into(), "{hostname}-${ID}".into())],
+            seed_keys: vec!["SEED".into()],
+            ..Default::default()
+        };
+        let over: BTreeMap<String, String> = [
+            ("ID".to_owned(), "7".to_owned()),
+            ("SEED".to_owned(), "x".to_owned()),
+        ]
+        .into();
+        assert_eq!(
+            env_slice(&build_native_env(&svc, &over, "box")),
+            ["ID=7", "NAME=box-7"]
+        );
+        assert_eq!(parse_memory_bytes("768mb").unwrap(), 768 << 20);
+        assert_eq!(parse_memory_bytes("1.5g").unwrap(), 3 << 29);
+        assert!(parse_memory_bytes("0").is_err());
+        assert_eq!(
+            parse_cgroup_v2_path("1:name=x:/a\n0::/user.slice/x\n").unwrap(),
+            "/user.slice/x"
+        );
+    }
+
+    #[test]
+    fn paths_stay_in_the_service_dir() {
+        assert!(is_local("bin/earner"));
+        assert!(!is_local("../earner"));
+        assert!(!is_local("/abs"));
+        assert!(!is_local(""));
+        let d = Path::new("/base");
+        assert_eq!(
+            sanitize_extract_path(d, "../../etc/passwd").unwrap(),
+            Path::new("/base/etc/passwd")
+        );
+        assert!(sanitize_extract_path(d, "./").is_none());
+        assert_eq!(last_lines("a\nb\nc\n", 2), "b\nc");
+        assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_766_188_800), "2025-12-20T00:00:00Z");
+    }
+
+    // Go native.go:1126-1158: HTTPS only, a real checksum, a matching digest.
+    #[tokio::test]
+    async fn download_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script("exit 0");
+        let sha = hex::encode(Sha256::digest(&body));
+        let (p, dl) = provider(dir.path(), &[("https://x/earner", body.clone())]);
+        assert_eq!(
+            p.download("http://x/earner", &sha)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "refusing non-HTTPS native binary URL \"http://x/earner\""
+        );
+        assert_eq!(
+            p.download("https://x/earner", "TODO-verify")
+                .await
+                .unwrap_err()
+                .to_string(),
+            "native binary \"https://x/earner\" has no valid SHA-256 checksum (got \"TODO-verify\"); refusing to download an unverified binary"
+        );
+        assert!(
+            dl.1.lock().unwrap().is_empty(),
+            "no request before the checks"
+        );
+        let wrong = "0".repeat(64);
+        assert_eq!(
+            p.download("https://x/earner", &wrong)
+                .await
+                .unwrap_err()
+                .to_string(),
+            format!(
+                "native binary \"https://x/earner\" failed SHA-256 verification: got {sha}, want {wrong}"
+            )
+        );
+        assert_eq!(
+            p.download("https://x/missing", &sha)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "downloading \"https://x/missing\": HTTP 404"
+        );
+        assert_eq!(
+            p.download("https://x/earner", &sha.to_uppercase())
+                .await
+                .unwrap(),
+            body
+        );
+    }
+
+    #[test]
+    fn registry_errors_are_gos() {
+        let dir = tempfile::tempdir().unwrap();
+        let (p, _) = provider(dir.path(), &[]);
+        assert!(p.read_registry().unwrap().entries.is_empty());
+        std::fs::create_dir_all(p.base_dir()).unwrap();
+        std::fs::write(p.state_path(), "null").unwrap();
+        let Err(err) = p.read_registry() else {
+            panic!("a null registry is refused");
+        };
+        let err = err.to_string();
+        assert!(err.contains("(the file holds null)"), "{err}");
+        assert!(
+            p.mutate_registry(|_| {}).is_err(),
+            "a registry it cannot read is never written over"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn deploy_writes_gos_state_and_the_supervisor_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        // The earner prints its argv and env, then exits 3: a crash every time.
+        let body = script("echo \"args=$*\"; echo \"name=$NAME\"; exit 3");
+        let sha = hex::encode(Sha256::digest(&body));
+        let (p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let events = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let ev = events.clone();
+        p.set_event_recorder(move |_, e, d| ev.lock().unwrap().push((e.to_owned(), d.to_owned())));
+        let held = HeldSlug::mint_for_test("demo");
+        let spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: svc("https://x/earner", &sha, "run --id ${ID}"),
+            env: [("ID".to_owned(), "42".to_owned())].into(),
+            ..Default::default()
+        };
+        let progress = Mutex::new(Vec::new());
+        let push = |l: String| progress.lock().unwrap().push(l);
+        let info = p.deploy(&held, &spec, Some(&push)).await.unwrap();
+        assert_eq!(info.status, "running");
+        assert_eq!(info.name, "cashpilot-demo");
+        assert_eq!(
+            *progress.lock().unwrap(),
+            [
+                "Downloading https://x/earner",
+                "Verified SHA-256; extracting",
+                "Starting native process"
+            ]
+        );
+        // state.json in Go's shape: plaintext env records.
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        let e = &raw["entries"]["demo"];
+        assert_eq!(e["env"], serde_json::json!(["ID=42", "NAME=box-42"]));
+        assert_eq!(
+            e["args"],
+            serde_json::json!(["--global", "run", "--id", "42"])
+        );
+        assert_eq!(e["desired"], "running");
+        assert_eq!(e["url"], "https://x/earner");
+        assert_eq!(e["archive"], "none");
+        let bin = Path::new(e["binPath"].as_str().unwrap());
+        assert_eq!(bin, p.base_dir().join("demo").join("earner"));
+        assert_eq!(
+            std::fs::read_to_string(p.base_dir().join("demo/.verified-sha256")).unwrap(),
+            sha
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(p.state_path())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(p.base_dir())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
+        // The supervisor records each crash and each respawn.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let got = events.lock().unwrap().clone();
+            if got.iter().filter(|(e, _)| e == "restarted").count() >= 2 {
+                assert_eq!(
+                    got[0],
+                    (
+                        "process_error".to_owned(),
+                        "exited: exit status 3".to_owned()
+                    )
+                );
+                assert_eq!(
+                    got[1],
+                    (
+                        "restarted".to_owned(),
+                        "native supervisor respawn".to_owned()
+                    )
+                );
+                break;
+            }
+            assert!(Instant::now() < deadline, "no restarts: {got:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let log = p.logs("demo", 2);
+        assert!(
+            log.contains("args=--global run --id 42") || log.contains("name=box-42"),
+            "{log}"
+        );
+        p.stop(&held, "demo", 1).await.unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        assert_eq!(raw["entries"]["demo"]["desired"], "stopped");
+        assert_eq!(raw["entries"]["demo"]["pid"], 0);
+        assert_eq!(p.list().unwrap()[0].status, "stopped");
+        p.remove(&held, "demo", 1).await.unwrap();
+        assert!(!p.base_dir().join("demo").exists());
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        assert_eq!(raw, serde_json::json!({"entries": {}}));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_long_running_earner_stops_on_sigterm() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(&format!("trap 'exit 0' TERM; {WAIT}"));
+        let sha = hex::encode(Sha256::digest(&body));
+        let (p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let held = HeldSlug::mint_for_test("demo");
+        let spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: svc("https://x/earner", &sha, ""),
+            ..Default::default()
+        };
+        p.deploy(&held, &spec, None).await.unwrap();
+        assert_eq!(p.list().unwrap()[0].status, "running");
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert_eq!(p.list().unwrap()[0].status, "stopped");
+        // Start brings it back from the registry; a second Start is a no-op.
+        p.start(&held, "demo").await.unwrap();
+        p.start(&held, "demo").await.unwrap();
+        assert_eq!(p.list().unwrap()[0].status, "running");
+        p.remove(&held, "demo", 1).await.unwrap();
+        let wrong = HeldSlug::mint_for_test("other");
+        assert!(p.start(&wrong, "demo").await.is_err());
+    }
+
+    // S07/S08: a binary with firewall_block needs the admin step, the deploy refuses
+    // without the card's approval, and goes ahead with it.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_firewall_block_needs_the_approved_admin_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(&format!("trap 'exit 0' TERM; {WAIT}"));
+        let sha = hex::encode(Sha256::digest(&body));
+        let dl = Arc::new(MapDownloader(
+            Mutex::new([("https://x/earner".to_owned(), body)].into()),
+            Mutex::new(Vec::new()),
+        ));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let mut p = NativeProvider::new(dir.path(), fw.clone(), dl);
+        let (os, arch) = go_os_arch();
+        p.set_platform(os, arch);
+        let p = Arc::new(p);
+        let mut service = svc("https://x/earner", &sha, "");
+        service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        let step = p.admin_step(&service, "demo").unwrap();
+        let program = p
+            .base_dir()
+            .join("demo")
+            .join("earner")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            serde_json::to_value(&step).unwrap(),
+            serde_json::json!({"needed": true, "kind": "firewall-rule", "ruleName": firewall::firewall_rule_name("demo", &program), "program": program, "networks": ["10.0.0.0/8"]})
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        let mut spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: service.clone(),
+            ..Default::default()
+        };
+        let err = p.deploy(&held, &spec, None).await.unwrap_err();
+        assert_eq!(
+            err,
+            NativeError::Firewall(FirewallError::AdminApprovalNeeded {
+                slug: "demo".into(),
+                name: "Demo".into()
+            })
+        );
+        assert!(
+            fw.0.scripts.lock().unwrap().is_empty(),
+            "no prompt without the approval"
+        );
+        spec.admin_approval = Some(step.clone());
+        p.deploy(&held, &spec, None).await.unwrap();
+        assert_eq!(
+            *fw.0.scripts.lock().unwrap(),
+            [firewall::firewall_create_script(
+                &firewall::firewall_rule_name("demo", &program),
+                &program,
+                &["10.0.0.0/8".to_owned()]
+            )]
+        );
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        assert_eq!(
+            raw["entries"]["demo"]["firewallBlock"],
+            serde_json::json!(["10.0.0.0/8"])
+        );
+        assert_eq!(
+            serde_json::to_value(p.admin_step(&service, "demo").unwrap()).unwrap(),
+            serde_json::json!({"needed": false})
+        );
+        p.remove(&held, "demo", 1).await.unwrap();
+        assert_eq!(
+            fw.0.scripts.lock().unwrap().len(),
+            2,
+            "Remove deletes the rule"
+        );
+        assert!(fw.0.scripts.lock().unwrap()[1].contains("Remove-NetFirewallRule"));
+    }
+
+    /// Waits about a minute at most, so that a failed test leaves no process behind.
+    #[cfg(unix)]
+    const WAIT: &str = "i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done";
+
+    /// Waits for TERM. `on_term` runs first, with `$d` as the service folder.
+    #[cfg(unix)]
+    fn earner(version: &str, on_term: &str) -> Vec<u8> {
+        script(&format!(
+            "# {version}\nd=\"${{0%/*}}\"\ntrap '{on_term} exit 0' TERM\n: > \"$d/ready\"\n{WAIT}"
+        ))
+    }
+
+    #[cfg(unix)]
+    fn sha_of(b: &[u8]) -> String {
+        hex::encode(Sha256::digest(b))
+    }
+
+    #[cfg(unix)]
+    fn deploy_spec(url: &str, artifact: &[u8], archive: &str) -> NativeDeploySpec {
+        let mut service = svc(url, &sha_of(artifact), "");
+        service.binaries[0].archive = archive.into();
+        NativeDeploySpec {
+            slug: "demo".into(),
+            service,
+            ..Default::default()
+        }
+    }
+
+    /// Deploys and waits until the earner's TERM trap is set.
+    #[cfg(unix)]
+    async fn deploy_ready(p: &Arc<NativeProvider>, held: &HeldSlug, spec: &NativeDeploySpec) {
+        let ready = p.base_dir().join("demo/ready");
+        let _ = std::fs::remove_file(&ready);
+        p.deploy(held, spec, None).await.unwrap();
+        wait_for(&ready).await;
+    }
+
+    #[cfg(unix)]
+    async fn wait_for(path: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !path.exists() {
+            assert!(Instant::now() < deadline, "{path:?} never appeared");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[cfg(unix)]
+    fn recorded_pid(p: &NativeProvider) -> i32 {
+        p.read_registry().unwrap().entries["demo"].pid
+    }
+
+    /// The names in the service folder that belong to an update.
+    #[cfg(unix)]
+    fn staging_left(p: &NativeProvider) -> bool {
+        std::fs::symlink_metadata(p.base_dir().join("demo/.cashpilot-staging")).is_ok()
+    }
+
+    // An update waits until the old process has stopped: its executable is still the old
+    // one when it gets TERM. The earner's own files stay.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_update_waits_for_the_old_process_to_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "cat \"$0\" > \"$d/seen\";");
+        let v2 = earner("v2", "");
+        let (p, _) = provider(
+            dir.path(),
+            &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let demo = p.base_dir().join("demo");
+        std::fs::write(demo.join("wallet.dat"), "mine").unwrap();
+        deploy_ready(&p, &held, &deploy_spec("https://x/2", &v2, "none")).await;
+        let seen = std::fs::read(demo.join("seen")).unwrap();
+        let installed = std::fs::read(demo.join("earner")).unwrap();
+        let mark = std::fs::read_to_string(demo.join(".verified-sha256")).unwrap();
+        let mine = std::fs::read(demo.join("wallet.dat")).unwrap();
+        let left = staging_left(&p);
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(seen == v1, "the running executable was written over");
+        assert!(installed == v2);
+        assert_eq!(mark, sha_of(&v2));
+        assert_eq!(mine, b"mine");
+        assert!(!left);
+    }
+
+    // A failed extraction changes nothing: the old process runs on, and its artifact is
+    // still a true cache hit.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_extraction_leaves_the_installed_version() {
+        use crate::zip::build::{Entry, zip};
+        let one = |body: &[u8]| {
+            zip(&[Entry {
+                name: "earner",
+                data: body,
+                unix_mode: 0o100_755,
+                deflate: false,
+            }])
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let good = one(&v1);
+        // One byte of the stored body changes, so its CRC no longer matches.
+        let mut bad = one(&earner("v2", ""));
+        let at = bad.windows(4).position(|w| w == b"# v2").unwrap();
+        bad[at + 3] = b'9';
+        let (p, dl) = provider(
+            dir.path(),
+            &[("https://x/1", good.clone()), ("https://x/2", bad.clone())],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        let spec = deploy_spec("https://x/1", &good, "zip");
+        deploy_ready(&p, &held, &spec).await;
+        let pid = recorded_pid(&p);
+        let failed = p
+            .deploy(&held, &deploy_spec("https://x/2", &bad, "zip"), None)
+            .await;
+        let alive = os_stats(pid).2;
+        let demo = p.base_dir().join("demo");
+        let installed = std::fs::read(demo.join("earner")).unwrap();
+        let left = staging_left(&p);
+        let same_pid = recorded_pid(&p) == pid;
+        deploy_ready(&p, &held, &spec).await;
+        let fetched = dl.1.lock().unwrap().len();
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(failed.is_err());
+        assert!(installed == v1, "the installed file was damaged");
+        assert!(alive && same_pid, "the old process was touched");
+        assert!(!left);
+        assert_eq!(fetched, 2, "v1 is still installed, so it is not fetched");
+    }
+
+    // Nothing installed changes until the admin step is approved.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_update_without_its_approval_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let dl = Arc::new(MapDownloader(
+            Mutex::new(
+                [
+                    ("https://x/1".to_owned(), v1.clone()),
+                    ("https://x/2".to_owned(), v2.clone()),
+                ]
+                .into(),
+            ),
+            Mutex::new(Vec::new()),
+        ));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let mut p = NativeProvider::new(dir.path(), fw, dl);
+        p.stop_timeout = Duration::from_secs(2);
+        let p = Arc::new(p);
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let pid = recorded_pid(&p);
+        let mut spec = deploy_spec("https://x/2", &v2, "none");
+        spec.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        let err = p.deploy(&held, &spec, None).await.unwrap_err();
+        let demo = p.base_dir().join("demo");
+        let installed = std::fs::read(demo.join("earner")).unwrap();
+        let mark = std::fs::read_to_string(demo.join(".verified-sha256")).unwrap();
+        let alive = os_stats(pid).2;
+        let left = staging_left(&p);
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(matches!(
+            err,
+            NativeError::Firewall(FirewallError::AdminApprovalNeeded { .. })
+        ));
+        assert!(installed == v1, "installed before the approval");
+        assert_eq!(mark, sha_of(&v1));
+        assert!(alive && !left);
+    }
+
+    // The old earner puts a folder in the way as it stops, so publishing fails after the
+    // stop: its files and their mark come back, and it runs again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_publish_puts_the_previous_version_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "mkdir \"$d/lib\"; : > \"$d/lib/mine\";");
+        let v2 = targz(&[("earner", &earner("v2", ""), 0o755), ("lib", b"x", 0o644)]);
+        let (p, dl) = provider(
+            dir.path(),
+            &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        let spec = deploy_spec("https://x/1", &v1, "none");
+        deploy_ready(&p, &held, &spec).await;
+        let pid = recorded_pid(&p);
+        let demo = p.base_dir().join("demo");
+        let failed = p
+            .deploy(&held, &deploy_spec("https://x/2", &v2, "tar.gz"), None)
+            .await;
+        let installed = std::fs::read(demo.join("earner")).unwrap();
+        let mark = std::fs::read_to_string(demo.join(".verified-sha256")).unwrap();
+        let now = recorded_pid(&p);
+        let alive = os_stats(now).2;
+        let left = staging_left(&p);
+        let own = demo.join("lib/mine").exists();
+        p.stop(&held, "demo", 5).await.unwrap();
+        let err = failed.expect_err("a folder is never replaced").to_string();
+        assert!(err.contains("something else has that name"), "{err}");
+        assert!(installed == v1);
+        assert_eq!(mark, sha_of(&v1));
+        assert!(alive && now != pid, "the previous version runs again");
+        assert!(own && !left);
+        assert_eq!(dl.1.lock().unwrap().len(), 2);
+    }
+
+    /// A service folder with v1 installed and v2 staged: `a`, `earner` and `new/z`.
+    #[cfg(unix)]
+    fn staged(slug_dir: &Path) -> StagedUpdate {
+        std::fs::create_dir_all(slug_dir).unwrap();
+        for (name, body) in [("a", "a1"), ("earner", "v1"), (".verified-sha256", "one")] {
+            std::fs::write(slug_dir.join(name), body).unwrap();
+        }
+        let data = targz(&[
+            ("a", b"a2", 0o644),
+            ("earner", b"v2", 0o755),
+            ("new/z", b"z2", 0o644),
+        ]);
+        let mut bin = svc("https://x/2", &sha_of(&data), "").binaries.remove(0);
+        bin.archive = "tar.gz".into();
+        StagedUpdate::extract(slug_dir, &bin, &data, 1 << 20).unwrap()
+    }
+
+    // An error halfway through the new files takes back those already in place.
+    #[cfg(unix)]
+    #[test]
+    fn a_publish_that_fails_halfway_is_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = dir.path().join("demo");
+        let update = staged(&demo);
+        // The executable is published last; without it every other file is in place.
+        std::fs::remove_file(update.new_dir().join("earner")).unwrap();
+        let failed = update.publish().expect_err("a staged file is gone");
+        assert!(failed.restored, "{}", failed.error);
+        let mut names: Vec<_> = std::fs::read_dir(&demo)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, [".verified-sha256", "a", "earner"]);
+        let read = |n: &str| std::fs::read_to_string(demo.join(n)).unwrap();
+        assert_eq!(
+            (read("a"), read("earner"), read(".verified-sha256")),
+            ("a1".into(), "v1".into(), "one".into())
+        );
+    }
+
+    // The app dies in the middle of publishing: no mark vouches for the mix, `start` has
+    // no executable to run, and the next deploy fetches again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_crash_while_publishing_is_never_a_cache_hit() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let (p, dl) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let held = HeldSlug::mint_for_test("demo");
+        let spec = deploy_spec("https://x/1", &v1, "none");
+        deploy_ready(&p, &held, &spec).await;
+        p.stop(&held, "demo", 5).await.unwrap();
+        let demo = p.base_dir().join("demo");
+        let update = staged(&demo);
+        std::fs::write(demo.join(".verified-sha256"), sha_of(&v1)).unwrap();
+        // Stops where a dead app would: before the executable, with nothing undone.
+        std::fs::remove_file(update.new_dir().join("earner")).unwrap();
+        update.swap(&mut Published::default()).unwrap_err();
+        std::mem::forget(update);
+        assert_eq!(std::fs::read(demo.join("a")).unwrap(), b"a2");
+        assert!(!demo.join(".verified-sha256").exists());
+        let err = p.start(&held, "demo").await.unwrap_err();
+        assert!(!demo.join("earner").exists(), "{err}");
+        deploy_ready(&p, &held, &spec).await;
+        let installed = std::fs::read(demo.join("earner")).unwrap();
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(installed == v1);
+        assert_eq!(dl.1.lock().unwrap().len(), 2, "fetched again");
+        assert!(!staging_left(&p));
+    }
+
+    /// The previous files still kept in the staging folder, sorted.
+    #[cfg(unix)]
+    fn kept(demo: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for dir in std::fs::read_dir(demo.join(".cashpilot-staging/old"))
+            .into_iter()
+            .flatten()
+        {
+            for f in std::fs::read_dir(dir.unwrap().path()).unwrap() {
+                found.push(std::fs::read_to_string(f.unwrap().path()).unwrap());
+            }
+        }
+        found.sort();
+        found
+    }
+
+    // Previous files that are not back in place may be the only copies. A deploy that
+    // fails at any step leaves them; one that works clears them.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn kept_files_stay_until_a_publish_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let v3 = earner("v3", "");
+        let broken = targz(&[("other", b"x", 0o644)]);
+        let blocked = targz(&[("earner", b"v4", 0o755), ("lib", b"x", 0o644)]);
+        let dl = Arc::new(MapDownloader(
+            Mutex::new(
+                [
+                    ("https://x/3".to_owned(), v3.clone()),
+                    ("https://x/broken".to_owned(), broken.clone()),
+                    ("https://x/blocked".to_owned(), blocked.clone()),
+                ]
+                .into(),
+            ),
+            Mutex::new(Vec::new()),
+        ));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let p = Arc::new(NativeProvider::new(dir.path(), fw, dl));
+        let held = HeldSlug::mint_for_test("demo");
+        let demo = p.base_dir().join("demo");
+
+        // The undo cannot put `a` back, because a folder took its name.
+        let update = staged(&demo);
+        let mut done = Published::default();
+        update.swap(&mut done).unwrap();
+        std::fs::remove_file(demo.join("a")).unwrap();
+        std::fs::create_dir(demo.join("a")).unwrap();
+        assert!(!update.undo(&done));
+        drop(update);
+        let only = vec!["a1".to_owned(), "one".to_owned()];
+        assert_eq!(kept(&demo), only, "the failed undo keeps its copies");
+
+        let good = deploy_spec("https://x/3", &v3, "none");
+        let mut unapproved = good.clone();
+        unapproved.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        std::fs::create_dir(demo.join("lib")).unwrap();
+        for (step, spec) in [
+            ("download", deploy_spec("https://x/404", &v3, "none")),
+            ("checksum", deploy_spec("https://x/3", b"else", "none")),
+            (
+                "extraction",
+                deploy_spec("https://x/broken", &broken, "zip"),
+            ),
+            (
+                "executable",
+                deploy_spec("https://x/broken", &broken, "tgz"),
+            ),
+            ("name", deploy_spec("https://x/blocked", &blocked, "tgz")),
+            ("approval", unapproved),
+        ] {
+            assert!(p.deploy(&held, &spec, None).await.is_err(), "{step}");
+            assert_eq!(kept(&demo), only, "lost at the {step} step");
+        }
+
+        // A publish that fails and is undone leaves them too, and adds none.
+        let bin = &deploy_spec("https://x/3", &v3, "none").service.binaries[0];
+        let update = StagedUpdate::extract(&demo, bin, &v3, 1 << 20).unwrap();
+        std::fs::remove_file(update.new_dir().join("earner")).unwrap();
+        assert!(update.publish().unwrap_err().restored);
+        assert_eq!(kept(&demo), only);
+
+        deploy_ready(&p, &held, &good).await;
+        let left = staging_left(&p);
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(!left, "a publish that works clears them");
+    }
+
+    // Each publish that dies keeps its own copies, up to a limit; then an update is
+    // refused before anything installed changes.
+    #[cfg(unix)]
+    #[test]
+    fn kept_files_do_not_pile_up_without_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = dir.path().join("demo");
+        for n in 1..=MAX_KEPT {
+            let update = staged(&demo);
+            update.swap(&mut Published::default()).unwrap();
+            std::mem::forget(update);
+            clear_staging(&demo.join(STAGING_DIR)).unwrap();
+            // `new/z` is first installed by round one, so that round keeps one less.
+            assert_eq!(kept(&demo).len(), 4 * n - 1, "each keeps its own");
+        }
+        let bin = svc("https://x/1", &"a".repeat(64), "").binaries.remove(0);
+        let err = StagedUpdate::extract(&demo, &bin, b"v3", 1 << 20)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("move that folder away"), "{err}");
+        assert_eq!(kept(&demo).len(), 4 * MAX_KEPT - 1);
+        assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v2");
+    }
+
+    // A broken link where a folder must go is refused while the old process runs.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_broken_link_in_the_way_is_refused_before_the_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let v2 = targz(&[("earner", &earner("v2", ""), 0o755), ("sub/f", b"x", 0o644)]);
+        let (p, _) = provider(
+            dir.path(),
+            &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let pid = recorded_pid(&p);
+        let sub = p.base_dir().join("demo/sub");
+        std::os::unix::fs::symlink(dir.path().join("nowhere"), &sub).unwrap();
+        let failed = p
+            .deploy(&held, &deploy_spec("https://x/2", &v2, "tgz"), None)
+            .await;
+        let same = recorded_pid(&p) == pid && os_stats(pid).2;
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(same, "the old process was stopped for nothing");
+        let err = failed.unwrap_err().to_string();
+        assert!(err.contains("something else has that name"), "{err}");
+    }
+
+    // A folder of the artifact that is a link in the service folder, at the top, below a
+    // real folder or above a raw executable: refused while the old process runs, and
+    // the file behind it stays. A link made as the old process stops is refused too, and
+    // the previous version runs again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_update_never_writes_through_a_linked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        for name in ["f", "earner"] {
+            std::fs::write(outside.join(name), "mine").unwrap();
+        }
+        let late = format!("ln -s \"{}\" \"$d/late\";", outside.display());
+        let v1 = earner("v1", &late);
+        let v2 = earner("v2", "");
+        let top = targz(&[("earner", &v2, 0o755), ("sub/f", b"x", 0o644)]);
+        let nested = targz(&[("earner", &v2, 0o755), ("lib/in/f", b"x", 0o644)]);
+        let stopping = targz(&[("earner", &v2, 0o755), ("late/f", b"x", 0o644)]);
+        let (p, _) = provider(
+            dir.path(),
+            &[
+                ("https://x/1", v1.clone()),
+                ("https://x/top", top.clone()),
+                ("https://x/nested", nested.clone()),
+                ("https://x/raw", v2.clone()),
+                ("https://x/late", stopping.clone()),
+            ],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let pid = recorded_pid(&p);
+        let demo = p.base_dir().join("demo");
+        std::fs::create_dir(demo.join("lib")).unwrap();
+        for link in ["sub", "lib/in"] {
+            std::os::unix::fs::symlink(&outside, demo.join(link)).unwrap();
+        }
+        let mut raw = deploy_spec("https://x/raw", &v2, "none");
+        raw.service.binaries[0].bin = "sub/earner".into();
+        let mut early = Vec::new();
+        for spec in [
+            deploy_spec("https://x/top", &top, "tgz"),
+            deploy_spec("https://x/nested", &nested, "tgz"),
+            raw,
+        ] {
+            let failed = p.deploy(&held, &spec, None).await.map(|_| ());
+            early.push((failed, recorded_pid(&p) == pid && os_stats(pid).2));
+        }
+        let spec = deploy_spec("https://x/late", &stopping, "tgz");
+        let last = p.deploy(&held, &spec, None).await.map(|_| ());
+        let now = recorded_pid(&p);
+        let again = now != pid && os_stats(now).2;
+        let installed = std::fs::read(demo.join("earner")).unwrap();
+        let _ = std::fs::remove_file(demo.join("late"));
+        p.stop(&held, "demo", 5).await.unwrap();
+        for name in ["f", "earner"] {
+            let kept = std::fs::read(outside.join(name)).unwrap();
+            assert_eq!(kept, b"mine", "outside/{name} was replaced");
+        }
+        for (failed, same) in early {
+            let err = failed.unwrap_err().to_string();
+            assert!(err.contains("something else has that name"), "{err}");
+            assert!(same, "the old process was stopped for nothing");
+        }
+        let err = last.unwrap_err().to_string();
+        assert!(err.contains("something else has that name"), "{err}");
+        assert!(again && installed == v1, "the previous version runs again");
+    }
+
+    // A junction needs no rights to make, unlike a Windows symlink.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_not_a_real_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("real"), dir.path().join("link"));
+        std::fs::create_dir(&real).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&link, &real])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        assert!(link.is_dir() && is_real_dir(&real));
+        assert!(!is_real_dir(&link));
+    }
+
+    // An update whose files are in place but whose firewall rule fails leaves the old
+    // entry. Start and Restart refuse to run the new files under it; the same deploy,
+    // now a cache hit, brings the service back.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn start_refuses_files_its_entry_does_not_describe() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let dl = Arc::new(MapDownloader(
+            Mutex::new(
+                [
+                    ("https://x/1".to_owned(), v1.clone()),
+                    ("https://x/2".to_owned(), v2.clone()),
+                ]
+                .into(),
+            ),
+            Mutex::new(Vec::new()),
+        ));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let mut p = NativeProvider::new(dir.path(), fw.clone(), dl.clone());
+        p.stop_timeout = Duration::from_secs(2);
+        let p = Arc::new(p);
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let mut spec = deploy_spec("https://x/2", &v2, "none");
+        spec.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        spec.admin_approval = Some(p.admin_step(&spec.service, "demo").unwrap());
+        *fw.0.elevate_error.lock().unwrap() = Some(crate::firewall::ElevatedError {
+            exit_code: None,
+            message: "refused".into(),
+        });
+        let failed = p.deploy(&held, &spec, None).await.map(|_| ());
+        let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
+        let entry = p.read_registry().unwrap().entries["demo"].clone();
+        let started = p.start(&held, "demo").await;
+        let restarted = p.restart(&held, "demo", 5).await;
+        let running = p.procs.lock().unwrap().contains_key("demo");
+        if running {
+            p.stop(&held, "demo", 5).await.unwrap();
+        }
+        *fw.0.elevate_error.lock().unwrap() = None;
+        deploy_ready(&p, &held, &spec).await;
+        let again = p.restart(&held, "demo", 5).await;
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(failed.is_err());
+        assert!(installed == v2, "the case needs the new files in place");
+        assert_eq!(entry.sha256, sha_of(&v1));
+        assert!(entry.firewall_block.is_empty());
+        for got in [started, restarted] {
+            let err = got.expect_err("ran under the old policy").to_string();
+            assert!(err.contains("deploy it again"), "{err}");
+        }
+        assert!(!running);
+        again.unwrap();
+        assert_eq!(dl.1.lock().unwrap().len(), 2, "the retry is a cache hit");
+    }
+
+    // The entries that may start: Go's (its catalog's spelling of the checksum, and no
+    // field of this build) and one with no checksum, mark or not. A running process is
+    // left alone, though a restart could not bring it back.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn start_compares_only_a_recorded_checksum() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let sha = sha_of(&v1);
+        let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let mark = p.base_dir().join("demo").join(VERIFIED_MARK);
+        std::fs::remove_file(&mark).unwrap();
+        let pid = recorded_pid(&p);
+        let noop = p.start(&held, "demo").await;
+        let refused = p.restart(&held, "demo", 5).await;
+        let kept = recorded_pid(&p) == pid && os_stats(pid).2;
+        p.stop(&held, "demo", 5).await.unwrap();
+        let mut got = Vec::new();
+        for (recorded, marked) in [
+            (format!(" {} ", sha.to_uppercase()), Some(sha.clone())),
+            (sha.clone(), Some(format!("{sha}\n"))),
+            (String::new(), None),
+            (String::new(), Some("b".repeat(64))),
+            (sha.clone(), None),
+            (sha.clone(), Some("b".repeat(64))),
+        ] {
+            let _ = std::fs::remove_file(&mark);
+            if let Some(m) = marked {
+                std::fs::write(&mark, m).unwrap();
+            }
+            p.mutate_registry(|r| {
+                let e = r.entries.get_mut("demo").unwrap();
+                e.sha256 = recorded;
+                e.extra.clear();
+            })
+            .unwrap();
+            let started = p.start(&held, "demo").await.is_ok();
+            if started {
+                p.stop(&held, "demo", 5).await.unwrap();
+            }
+            got.push(started);
+        }
+        noop.unwrap();
+        assert!(refused.is_err() && kept, "stopped with no way back");
+        assert_eq!(got, [true, true, true, true, false, false]);
+    }
+
+    // One step waits 7 times at most, and all steps share 40 waits.
+    #[test]
+    fn a_refused_step_is_retried_within_bounds() {
+        let retry = Retries {
+            refused: |e| e.kind() == io::ErrorKind::PermissionDenied,
+            ..Retries::new()
+        };
+        let calls = std::cell::Cell::new(0);
+        let step = |fails: u32, kind: io::ErrorKind| {
+            calls.set(0);
+            let out = retry.run(|| {
+                calls.set(calls.get() + 1);
+                if calls.get() <= fails {
+                    return Err(kind.into());
+                }
+                Ok(())
+            });
+            (out.is_ok(), calls.get())
+        };
+        let refused = io::ErrorKind::PermissionDenied;
+        assert_eq!(step(3, refused), (true, 4));
+        assert_eq!(
+            step(9, io::ErrorKind::NotFound),
+            (false, 1),
+            "not transient"
+        );
+        assert_eq!(step(99, refused), (false, 8));
+        retry.left.set(2);
+        assert_eq!(step(99, refused), (false, 3), "the shared budget is spent");
+    }
+
+    // What a dead deploy left is cleared on the next one, a cache hit too, and a link in
+    // its place or inside it is removed without touching what it points at.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn leftover_staging_is_cleared_without_following_links() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("keep"), "x").unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let (p, _) = provider(
+            dir.path(),
+            &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        let demo = p.base_dir().join("demo");
+        let staging = demo.join(".cashpilot-staging");
+        std::fs::create_dir_all(&demo).unwrap();
+        symlink(&outside, &staging).unwrap();
+        let first = deploy_spec("https://x/1", &v1, "none");
+        deploy_ready(&p, &held, &first).await;
+        let after_link = staging_left(&p);
+        let _ = std::fs::remove_file(&staging);
+        let mut left = Vec::new();
+        for spec in [first, deploy_spec("https://x/2", &v2, "none")] {
+            std::fs::create_dir_all(staging.join("new")).unwrap();
+            std::fs::write(staging.join("new/stale"), "old").unwrap();
+            symlink(&outside, staging.join("new/link")).unwrap();
+            deploy_ready(&p, &held, &spec).await;
+            left.push(staging_left(&p));
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(outside.join("keep").exists());
+        assert!(!after_link, "the link is still there");
+        assert_eq!(
+            left,
+            [false, false],
+            "after a cache hit and after an update"
+        );
+        assert!(!demo.join("stale").exists() && !demo.join("link").exists());
+    }
+
+    // The names this runtime keeps in the service folder never come from an artifact.
+    #[cfg(unix)]
+    #[test]
+    fn an_artifact_cannot_bring_its_own_mark_or_staging() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bin = svc("https://x/1", &"a".repeat(64), "").binaries.remove(0);
+        bin.archive = "tar.gz".into();
+        let extract = |slug: &str, bin: &NativeBinary, extra: &str| {
+            let demo = dir.path().join(slug);
+            std::fs::create_dir_all(&demo).unwrap();
+            let data = targz(&[("earner", b"v1", 0o755), (extra, b"x", 0o644)]);
+            StagedUpdate::extract(&demo, bin, &data, 1 << 20)
+        };
+        let update = extract("mark", &bin, ".Verified-SHA256").unwrap();
+        assert_eq!(update.files, [Path::new("earner")]);
+        assert!(extract("staging", &bin, ".cashpilot-staging/x").is_err());
+        assert!(!dir.path().join("staging/.cashpilot-staging").exists());
+        // An artifact without the executable never passes on the strength of an old one.
+        std::fs::create_dir_all(dir.path().join("none")).unwrap();
+        std::fs::write(dir.path().join("none/other"), "old").unwrap();
+        bin.bin = "other".into();
+        let err = extract("none", &bin, "z").err().unwrap().to_string();
+        assert!(err.contains("not found after extracting"), "{err}");
+    }
+
+    // Start and Restart run the earner under the limits it was deployed with.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_restart_keeps_the_resource_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let held = HeldSlug::mint_for_test("demo");
+        let limits = ResourceLimits {
+            mem_limit: "768m".into(),
+            oom_score_adj: Some(500),
+        };
+        let mut spec = deploy_spec("https://x/1", &v1, "none");
+        spec.service.resources = limits.clone();
+        let applied = || p.procs.lock().unwrap()["demo"].res.clone();
+        deploy_ready(&p, &held, &spec).await;
+        let deployed = applied();
+        let mut restarted = Vec::new();
+        for _ in 0..2 {
+            p.restart(&held, "demo", 5).await.unwrap();
+            restarted.push(applied());
+        }
+        p.stop(&held, "demo", 5).await.unwrap();
+        // The file as Go or an older build writes it: the same entry without the field.
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        let stored = raw["entries"]["demo"]
+            .as_object_mut()
+            .unwrap()
+            .remove("resources");
+        std::fs::write(p.state_path(), raw.to_string()).unwrap();
+        p.start(&held, "demo").await.unwrap();
+        let older = applied();
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert_eq!(deployed, limits);
+        assert_eq!(restarted, [limits.clone(), limits], "a restart lost them");
+        assert_eq!(
+            stored,
+            Some(serde_json::json!({"memLimit": "768m", "oomScoreAdj": 500}))
+        );
+        assert_eq!(older, ResourceLimits::default());
+        let mut entry = NativeRegistryEntry::default();
+        deployed.store(&mut entry);
+        ResourceLimits::default().store(&mut entry);
+        assert!(entry.extra.is_empty(), "no policy leaves no field");
+    }
+
+    #[tokio::test]
+    async fn a_checked_deploy_only_creates() {
+        let dir = tempfile::tempdir().unwrap();
+        let (p, _) = provider(dir.path(), &[]);
+        p.mutate_registry(|r| {
+            r.entries.insert(
+                "demo".into(),
+                NativeRegistryEntry {
+                    slug: "demo".into(),
+                    ..Default::default()
+                },
+            );
+        })
+        .unwrap();
+        let held = HeldSlug::mint_for_test("demo");
+        let spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: svc("https://x/e", &"a".repeat(64), ""),
+            expected_container: Some("abc".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            p.deploy(&held, &spec, None).await.unwrap_err().to_string(),
+            "Demo runs as a program on this computer, not in a container: this runtime cannot name the container a deploy would replace"
+        );
+        let other = NativeService {
+            name: "X".into(),
+            ..Default::default()
+        };
+        let spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: other,
+            ..Default::default()
+        };
+        let (os, arch) = go_os_arch();
+        assert_eq!(
+            p.deploy(&held, &spec, None).await.unwrap_err().to_string(),
+            format!("X has no native binary for {os}/{arch}")
+        );
+    }
+
+    fn targz(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+        let mut w = crate::tar::Writer::new();
+        w.dir("bin/", 0o755, 0);
+        for (name, data, mode) in files {
+            w.file(name, data, *mode, 0, 0);
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&w.finish()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    const CAP_TEXT: &str = "archive exceeds the 1048576-byte extraction cap";
+
+    // Go extractTarGz, extractZip and writeExtractedFile (native.go:1212-1312): files
+    // land in the service folder at 0700 or 0600, and an archive that expands past
+    // the cap is refused after one byte too many, with that much on disk.
+    #[test]
+    fn archives_extract_within_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let cap = 1u64 << 20;
+        let dest = dir.path().join("svc");
+        let ok = targz(&[
+            ("bin/earner", b"#!/bin/sh\n", 0o755),
+            ("README", b"hi", 0o644),
+        ]);
+        extract_artifact("tar.gz", &ok, &dest, &dest.join("bin/earner"), cap).unwrap();
+        assert_eq!(
+            std::fs::read(dest.join("bin/earner")).unwrap(),
+            b"#!/bin/sh\n"
+        );
+        assert_eq!(std::fs::read(dest.join("README")).unwrap(), b"hi");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &str| {
+                std::fs::metadata(dest.join(p))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777
+            };
+            assert_eq!((mode("bin/earner"), mode("README")), (0o700, 0o600));
+        }
+
+        // A bomb: 4 MiB of zeros, a few KiB compressed, against a 1 MiB cap.
+        let zeros = vec![0u8; 4 << 20];
+        let bomb = targz(&[("bin/earner", &zeros, 0o755)]);
+        assert!(bomb.len() < 64 << 10, "{}", bomb.len());
+        let bomb_dest = dir.path().join("bomb");
+        assert_eq!(
+            extract_artifact("tar.gz", &bomb, &bomb_dest, &bomb_dest.join("x"), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        assert_eq!(
+            std::fs::metadata(bomb_dest.join("bin/earner"))
+                .unwrap()
+                .len(),
+            cap + 1
+        );
+
+        use crate::zip::build::{Entry, zip};
+        let zbomb = zip(&[Entry {
+            name: "bin/earner",
+            data: &zeros,
+            unix_mode: 0o100_755,
+            deflate: true,
+        }]);
+        assert!(zbomb.len() < 64 << 10, "{}", zbomb.len());
+        let zip_dest = dir.path().join("zbomb");
+        assert_eq!(
+            extract_artifact("zip", &zbomb, &zip_dest, &zip_dest.join("x"), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        assert_eq!(
+            std::fs::metadata(zip_dest.join("bin/earner"))
+                .unwrap()
+                .len(),
+            cap + 1
+        );
+        // Two files that fit alone share one budget.
+        let half = vec![7u8; (cap / 2 + 1) as usize];
+        let two = zip(&[
+            Entry {
+                name: "a",
+                data: &half,
+                unix_mode: 0o100_644,
+                deflate: false,
+            },
+            Entry {
+                name: "b",
+                data: &half,
+                unix_mode: 0o100_644,
+                deflate: true,
+            },
+        ]);
+        let two_dest = dir.path().join("two");
+        assert_eq!(
+            extract_artifact("zip", &two, &two_dest, &two_dest.join("x"), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        let small = zip(&[Entry {
+            name: "bin/earner",
+            data: b"ok",
+            unix_mode: 0o100_755,
+            deflate: true,
+        }]);
+        let small_dest = dir.path().join("small");
+        extract_artifact("zip", &small, &small_dest, &small_dest.join("x"), cap).unwrap();
+        assert_eq!(std::fs::read(small_dest.join("bin/earner")).unwrap(), b"ok");
+    }
+
+    // A raw file obeys the cap an archive does, and is refused before it is written.
+    #[test]
+    fn a_raw_artifact_obeys_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let cap = 1u64 << 20;
+        let mut data = vec![7u8; cap as usize];
+        for (kind, name) in [("", "a"), ("none", "b"), ("RAW", "c"), ("binary", "d")] {
+            let target = dir.path().join(name).join("earner");
+            extract_artifact(kind, &data, dir.path(), &target, cap).unwrap();
+            assert_eq!(std::fs::metadata(&target).unwrap().len(), cap);
+        }
+        data.push(7);
+        let target = dir.path().join("over/earner");
+        let err = extract_artifact("none", &data, dir.path(), &target, cap).unwrap_err();
+        assert_eq!(err.to_string(), CAP_TEXT);
+        assert!(!dir.path().join("over").exists());
+    }
+
+    // What extraction only skips is decompressed too, so it counts: an entry with no
+    // name to install, a type that is not installed, and the records between entries.
+    // Nothing past the cap is read.
+    #[test]
+    fn skipped_tar_bytes_count_against_the_cap() {
+        let cap = 1u64 << 20;
+        let entry = |name: &str, typeflag: u8, size: usize| {
+            let mut w = crate::tar::Writer::new();
+            w.file(name, &vec![0u8; size], 0o755, 0, 0);
+            let mut out = w.finish();
+            out.truncate(out.len() - 1024);
+            out[156] = typeflag;
+            crate::tar::seal(&mut out[..512]);
+            out
+        };
+        let (big, half) = (cap as usize + 1, cap as usize / 2 + 1);
+        for (what, skipped) in [
+            ("no name", entry(".", b'0', big)),
+            ("another type", entry("odd", b'7', big)),
+            (
+                "names",
+                [entry("l", b'L', half), entry("l", b'L', half)].concat(),
+            ),
+            (
+                "link names",
+                [entry("k", b'K', half), entry("k", b'K', half)].concat(),
+            ),
+            (
+                "a skip and a file",
+                [entry(".", b'0', half), entry("a", b'0', half)].concat(),
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let last = entry("last", b'0', 2);
+            let all = [skipped, last.clone(), vec![0; 1024]].concat();
+            let mut src = all.as_slice();
+            let err = extract_tar_stream(&mut src, dir.path(), cap).expect_err(what);
+            assert_eq!(err.to_string(), CAP_TEXT, "{what}");
+            assert!(src.len() >= last.len() + 1024, "{what}: read on");
+            assert!(!dir.path().join("last").exists(), "{what}");
+        }
+        // Within the cap a skipped entry changes nothing.
+        let dir = tempfile::tempdir().unwrap();
+        let fits = [
+            entry(".", b'0', cap as usize - 2),
+            entry("last", b'0', 2),
+            vec![0; 1024],
+        ]
+        .concat();
+        extract_tar_stream(fits.as_slice(), dir.path(), cap).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("last")).unwrap(), [0, 0]);
+    }
+
+    /// A tar stream of one entry that claims 1 GiB, made up as it is read and
+    /// counting what the extraction pulls from it.
+    struct Endless {
+        header: Vec<u8>,
+        sent: u64,
+    }
+
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let at = usize::try_from(self.sent).unwrap();
+            let n = if at < self.header.len() {
+                let n = buf.len().min(self.header.len() - at);
+                buf[..n].copy_from_slice(&self.header[at..at + n]);
+                n
+            } else {
+                buf.fill(0);
+                buf.len()
+            };
+            self.sent += n as u64;
+            Ok(n)
+        }
+    }
+
+    // Go streams the gzip reader into tar.Reader and copies each file through a limit
+    // of the budget left plus one: nothing past the cap is read, so memory stays one
+    // copy buffer however far the archive would expand.
+    #[test]
+    fn a_huge_entry_is_read_only_up_to_the_cap() {
+        let mut w = crate::tar::Writer::new();
+        w.file("bin/earner", b"", 0o755, 0, 0);
+        let mut header = w.finish()[..512].to_vec();
+        header[124..136].copy_from_slice(b"10000000000\0");
+        crate::tar::seal(&mut header);
+        let mut src = Endless { header, sent: 0 };
+        let dir = tempfile::tempdir().unwrap();
+        let cap = 1u64 << 20;
+        assert_eq!(
+            extract_tar_stream(&mut src, dir.path(), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        assert_eq!(src.sent, 512 + cap + 1, "nothing past the cap is read");
+    }
+
+    #[test]
+    fn the_log_rotates_at_its_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log");
+        let log = RotatingLog::new(path.clone(), 10);
+        log.write(b"0123456\n").unwrap();
+        log.write(b"abcdef\n").unwrap();
+        assert_eq!(
+            std::fs::read(format!("{}.1", path.display())).unwrap(),
+            b"0123456\n"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"abcdef\n");
+        assert_eq!(read_log_tail(&path, 0), "0123456\nabcdef");
+        log.close();
+        assert!(log.write(b"x").is_err());
+    }
+}

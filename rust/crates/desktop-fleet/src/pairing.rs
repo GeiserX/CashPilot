@@ -16,7 +16,9 @@
 //!
 //! Two rules go beyond Go, to fail closed:
 //! - The OS keychain entries are shared by every data folder of one OS account. So this
-//!   store never replaces or deletes a shared keychain entry. A credential it publishes
+//!   store never replaces or deletes a shared pairing entry. (Go's two pre-revision
+//!   accounts are the exception: every publication deletes them, as Go does, once the new
+//!   `pairing.json` reads back.) A credential it publishes
 //!   goes to this folder's own fallback file, tagged with this folder's owner ID
 //!   (`<client ID>@<folder path>`, the desktop app's format), and cleanup removes only
 //!   this folder's files.
@@ -41,12 +43,13 @@ use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
-    PairingCredential, StagedKeychainEntry, UNTAGGED_CREDENTIAL_ORIGIN,
-    decide_interrupted_publication, legacy_1x_carry_over_present, pairing_json, staged_by_go,
+    PairingCredential, PendingCarryOver, StagedKeychainEntry, UNTAGGED_CREDENTIAL_ORIGIN,
+    decide_interrupted_publication, interrupted_carry_over, pairing_json, staged_by_go,
     staged_keychain_entry,
 };
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
+    ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
+    FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
 };
 use std::fmt;
 use std::fs;
@@ -341,6 +344,10 @@ impl<'a> PairingStore<'a> {
     }
 
     fn write_pairing_atomic(&self, p: &Pairing) -> Result<(), PairingStoreError> {
+        #[cfg(test)]
+        if let Some(before) = tests::BEFORE_PAIRING.take() {
+            before(&self.app_dir);
+        }
         if let Ok(g) = self.fail_pairing_writes.lock()
             && let Some(ref msg) = *g
         {
@@ -434,8 +441,10 @@ impl<'a> PairingStore<'a> {
             cred,
             None,
         )?;
+        // No account lock, no change to a shared entry: the publication stands, and
+        // the next one retries the cleanup.
         if let Ok(account) = self.lock_account() {
-            self.retire_owned_shared(&previous, &account);
+            self.retire_shared(&previous, &next, &account);
         }
         Ok(next)
     }
@@ -476,10 +485,20 @@ impl<'a> PairingStore<'a> {
             cred,
             prompt_lock,
         )?;
+        // A lock error or a cancelled wait changes no shared entry, as in the sync path.
         if let Ok(account) = self.lock_account_async(cancel).await {
-            self.retire_owned_shared(&previous, &account);
+            self.retire_shared(&previous, &next, &account);
         }
         Ok(next)
+    }
+
+    /// The shared keychain cleanup after a publication, all of it under `account`.
+    /// Without the account lock nothing shared is changed ([`Keychain::account_lock_path`]):
+    /// the caller then skips this, which Go's best-effort deletion allows, and the next
+    /// publication retries it.
+    fn retire_shared(&self, previous: &Pairing, next: &Pairing, account: &AccountLock) {
+        self.retire_owned_shared(previous, account);
+        self.retire_legacy_shared(next, account);
     }
 
     /// After a publication, remove the replaced revision's shared keychain entry when it
@@ -504,6 +523,24 @@ impl<'a> PairingStore<'a> {
             .and_then(|secret| serde_json::from_str::<StoredCredential>(secret.expose()).ok())
             .is_some_and(|c| c.revision == previous.revision && c.owner == owner);
         if ours {
+            let _ = self.keychain.delete(KEYRING_SERVICE, account);
+        }
+    }
+
+    /// Go `pairing.go:118-123`: after every publication, delete the two pre-revision
+    /// keychain accounts (`upstream-enrolment-key`, `upstream-worker-key`). They are
+    /// shared by every data folder of the OS account, so leaving them would let a folder
+    /// with no `pairing.json` take another folder's 1.x credential for a carry-over.
+    /// Only once `pairing.json` was written (fsync, then rename) and reads back as
+    /// `next`: a publication that did not land never loses them. A failed deletion is
+    /// ignored, as in Go: the marker in `config.json` already records this revision, so
+    /// it cannot repeat a carry-over. The caller holds both folder locks and `_account`
+    /// (Go takes no account lock; without it the deletion is skipped, never unlocked).
+    fn retire_legacy_shared(&self, next: &Pairing, _account: &AccountLock) {
+        if !matches!(self.read_pairing(), Ok(Some(ref on_disk)) if on_disk == next) {
+            return;
+        }
+        for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
             let _ = self.keychain.delete(KEYRING_SERVICE, account);
         }
     }
@@ -533,19 +570,42 @@ impl<'a> PairingStore<'a> {
                     || current.remove_firewall
                     || !current.firewall_program.is_empty(),
             };
+            let staged = !next.server_url.is_empty() || !cred.enrolment.is_empty();
+            let mut carry_over = None;
             if previous_revision.is_empty() {
                 // A config.json that cannot be read stops the publication at the
                 // marker below; check it first, so it also leaves the legacy prompt
                 // record as it is.
-                load_or_default_config(&self.config_path())?;
+                let cfg = load_or_default_config(&self.config_path())?;
                 let retired = self.retire_firewall_prompt(prompt_lock)?;
                 next.remove_firewall = next.remove_firewall || retired;
+                if staged {
+                    carry_over = PendingCarryOver::preserve(&self.app_dir, &cfg, &next.revision)
+                        .map_err(PairingStoreError::Io)?;
+                }
             }
+            // Both a marker write and its rollback can fail after rename.
+            // Re-read the marker before deciding which credential must survive.
+            let reconcile = |err| {
+                if carry_over.is_some()
+                    && let Err(restore) =
+                        load_or_default_config(&self.config_path()).and_then(|cfg| {
+                            PendingCarryOver::recover(&self.app_dir, &cfg, "")
+                                .map_err(PairingStoreError::Io)
+                        })
+                {
+                    return Err(PairingStoreError::Io(format!("{err}; {restore}")));
+                }
+                Err(err)
+            };
             cred.revision = next.revision.clone();
-            if !next.server_url.is_empty() || !cred.enrolment.is_empty() {
-                self.save_credential(&next, &cred)?;
+            if staged && let Err(err) = self.save_credential(&next, &cred) {
+                return reconcile(err);
             }
-            let prev_marker = self.mark_config(locks, &next)?;
+            let prev_marker = match self.mark_config(locks, &next) {
+                Ok(marker) => marker,
+                Err(err) => return reconcile(err),
+            };
             if self
                 .stop_after_marker
                 .load(std::sync::atomic::Ordering::SeqCst)
@@ -554,19 +614,18 @@ impl<'a> PairingStore<'a> {
             }
             if let Err(err) = self.write_pairing_atomic(&next) {
                 self.rollback_config_marker(locks, prev_marker);
-                return Err(err);
+                return reconcile(err);
             }
-            let staged = !next.server_url.is_empty() || !cred.enrolment.is_empty();
             self.finish_publication(&current, &next, staged, previous_revision.is_empty());
+            PendingCarryOver::committed(&self.app_dir, &next.revision);
             Ok((next, current))
         })()
     }
 
     /// The cleanup after `pairing.json` holds `next`. Go `pairing.go:114-127`: the
-    /// previous slot is cleared every time (an empty pairing's slot too), then the
-    /// pre-revision credentials are retired. Only this folder's own files: the shared
-    /// keychain entries, the legacy accounts included, carry no proof of which folder
-    /// wrote them, so they stay.
+    /// previous slot is cleared every time (an empty pairing's slot too), then this
+    /// folder's pre-revision files are retired. The shared pre-revision keychain
+    /// accounts go in [`Self::retire_legacy_shared`], under the account lock.
     fn finish_publication(&self, current: &Pairing, next: &Pairing, staged: bool, first: bool) {
         let _ = self.clear_credential(current);
         if !staged {
@@ -916,6 +975,10 @@ impl<'a> PairingStore<'a> {
     ///   pairing.json, no marker, no server and the mode Go infers for that. While a
     ///   1.x credential file is still here the publication was the 1.x carry-over, so
     ///   only its marker goes and the 1.x server stays for the carry-over to run again.
+    /// - When Go staged the credential, there is no pairing.json and no 1.x key is left
+    ///   (another folder's publication deletes the shared ones), nothing changes, as in
+    ///   Go: [`PublicationRepair::Unchecked`] until the user joins or leaves
+    ///   (`cashpilot_desktop_runtime::config::interrupted_carry_over`).
     ///
     /// `firewall_needed` is whether this computer uses the server-commands firewall
     /// rule, as a Leave passes it (Go `mode.go:356`). Nothing changes when the marker,
@@ -933,6 +996,8 @@ impl<'a> PairingStore<'a> {
         let cfg = load_or_default_config(&self.config_path())?;
         let on_disk = self.read_pairing()?;
         let current = on_disk.clone().unwrap_or_default();
+        let carry_over = PendingCarryOver::recover(&self.app_dir, &cfg, &current.revision)
+            .inspect_err(|err| eprintln!("Pairing recovery deferred: {err}"));
         if cfg.pairing_revision.is_empty() || cfg.pairing_revision == current.revision {
             return Ok(PublicationRepair::Nothing);
         }
@@ -942,24 +1007,35 @@ impl<'a> PairingStore<'a> {
             on_disk.as_ref(),
             firewall_needed,
             |next| {
-                let Some(go_staged) = self.staged_untagged(next)? else {
-                    return Ok(None);
-                };
-                legacy_1x_carry_over_present(
+                interrupted_carry_over(
                     &self.app_dir,
                     &cashpilot_desktop_app::KeychainBackendAdapter(self.keychain),
                     &cfg.upstream_url,
-                    go_staged,
+                    self.staged_untagged(next)?,
                 )
-                .map(Some)
                 .map_err(PairingStoreError::Io)
             },
-            |next| self.staged_join_proven(&cfg, next),
+            |next| {
+                let proof = self.staged_join_proven(&cfg, next);
+                if carry_over.is_err() && !matches!(proof, Ok(Some(true))) {
+                    return Ok(None);
+                }
+                proof
+            },
         )?;
+        let carry_over = carry_over.ok().flatten();
         let mut next = match decision {
             InterruptedPublication::Complete(next) => next,
-            InterruptedPublication::RollBack(back) => {
+            InterruptedPublication::RollBack(mut back) => {
+                if let Some(previous) = &carry_over {
+                    previous.restore_config(&mut back);
+                }
                 save_config(&self.config_path(), &back)?;
+                if let Some(previous) = carry_over {
+                    previous
+                        .restore(&self.app_dir)
+                        .map_err(PairingStoreError::Io)?;
+                }
                 return Ok(PublicationRepair::RolledBack);
             }
             InterruptedPublication::Unchecked => return Ok(PublicationRepair::Unchecked),
@@ -970,8 +1046,9 @@ impl<'a> PairingStore<'a> {
         self.write_pairing_atomic(&next)?;
         self.finish_publication(&current, &next, !next.server_url.is_empty(), first);
         if let Ok(account) = self.lock_account() {
-            self.retire_owned_shared(&current, &account);
+            self.retire_shared(&current, &next, &account);
         }
+        PendingCarryOver::committed(&self.app_dir, &next.revision);
         Ok(PublicationRepair::Completed(next))
     }
 
@@ -1047,9 +1124,11 @@ pub enum PublicationRepair {
     Completed(Pairing),
     /// Nothing proved the join; `config.json` is back where the publication started.
     RolledBack,
-    /// Nothing changed: the staged slot cannot be checked now, so the publication stays
-    /// pending and inactive until a later start
-    /// (`cashpilot_desktop_runtime::config::staged_keychain_entry`).
+    /// Nothing changed, and the publication stays pending and inactive. Either the staged
+    /// slot cannot be checked until a later start
+    /// (`cashpilot_desktop_runtime::config::staged_keychain_entry`), or Go staged it and
+    /// its 1.x key is gone, so it waits for the user to join or leave
+    /// (`cashpilot_desktop_runtime::config::interrupted_carry_over`).
     Unchecked,
 }
 
@@ -1201,5 +1280,256 @@ fn tag_folder_left(tag: &str, owner: &str) -> bool {
         Ok(None) => true,
         Ok(Some(found)) => found.id != tag_id,
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seed_carry_over(store: &PairingStore<'_>) -> (DesktopConfig, Vec<u8>) {
+        let old = DesktopConfig {
+            pairing_revision: "rev-old".to_owned(),
+            upstream_url: "https://old.example.test".to_owned(),
+            mode: MODE_FOLLOWER.to_owned(),
+            ..DesktopConfig::default()
+        };
+        save_config(&store.config_path(), &old).unwrap();
+        let file = store.app_dir().join(FALLBACK_PAIRING_ALT);
+        let previous = serde_json::to_vec(&PairingCredential {
+            revision: old.pairing_revision.clone(),
+            worker: String::new(),
+            enrolment: "previous".to_owned(),
+        })
+        .unwrap();
+        write_private_atomic(&file, &previous).unwrap();
+        (old, previous)
+    }
+
+    fn replacement() -> PairingCredential {
+        PairingCredential {
+            revision: String::new(),
+            worker: String::new(),
+            enrolment: "next".to_owned(),
+        }
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_fleet_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let kc = cashpilot_desktop_app::FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        let (old, previous) = seed_carry_over(&store);
+        let file = dir.path().join(FALLBACK_PAIRING_ALT);
+        store.set_fail_pairing_writes(Some("injected".to_owned()));
+        assert!(
+            store
+                .publish_pairing("", "https://new.example.test", false, replacement())
+                .is_err()
+        );
+        assert!(!dir.path().join(".pairing-carry-over.json").exists());
+        assert!(matches!(
+            store.repair_interrupted_publication(false).unwrap(),
+            PublicationRepair::Unchecked
+        ));
+        assert!(fs::read(&file).unwrap() == previous);
+        let cfg = load_or_default_config(&store.config_path()).unwrap();
+        assert_eq!(cfg.upstream_url, old.upstream_url);
+        assert_eq!(cfg.mode, old.mode);
+    }
+
+    #[test]
+    fn earlier_version_fallback_replacement_fleet_marker_crash() {
+        for owner in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let kc = cashpilot_desktop_app::FakeKeychain::new(true);
+            if owner {
+                cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(
+                    dir.path(),
+                    Some("pc"),
+                )
+                .unwrap();
+            }
+            let store = PairingStore::new(dir.path(), &kc);
+            let (old, previous) = seed_carry_over(&store);
+            store.set_stop_after_marker(true);
+            assert!(
+                store
+                    .publish_pairing("", "https://new.example.test", false, replacement())
+                    .is_err()
+            );
+            let repair = PairingStore::new(dir.path(), &kc)
+                .repair_interrupted_publication(false)
+                .unwrap();
+            let cfg = load_or_default_config(&store.config_path()).unwrap();
+            assert_eq!(cfg.mode, old.mode);
+            if owner {
+                assert!(matches!(repair, PublicationRepair::Completed(_)));
+                assert!(!dir.path().join(CARRY_FILE).exists());
+                assert!(matches!(
+                    store.repair_interrupted_publication(false).unwrap(),
+                    PublicationRepair::Nothing
+                ));
+                assert_eq!(cfg.upstream_url, "https://new.example.test");
+                assert!(
+                    store
+                        .read_pairing_credential(false)
+                        .is_ok_and(|(_, c)| c.enrolment == "next")
+                );
+            } else {
+                assert!(matches!(repair, PublicationRepair::RolledBack));
+                assert_eq!(cfg.upstream_url, old.upstream_url);
+                assert_eq!(cfg.pairing_revision, old.pairing_revision);
+                assert!(fs::read(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap() == previous);
+                assert!(matches!(
+                    store.repair_interrupted_publication(false).unwrap(),
+                    PublicationRepair::Unchecked
+                ));
+            }
+            assert!(!dir.path().join(".pairing-carry-over.json").exists());
+        }
+    }
+
+    const CARRY_FILE: &str = ".pairing-carry-over.json";
+    thread_local! {
+        pub(super) static BEFORE_PAIRING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[test]
+    fn carry_retry_fleet_leave_after_interrupted_join() {
+        let dir = tempfile::tempdir().unwrap();
+        let kc = cashpilot_desktop_app::FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        seed_carry_over(&store);
+        store.set_stop_after_marker(true);
+        assert!(
+            store
+                .publish_pairing("", "https://new.example.test", false, replacement())
+                .is_err()
+        );
+        store.set_stop_after_marker(false);
+        let left = store
+            .publish_pairing(
+                "",
+                "",
+                false,
+                PairingCredential {
+                    revision: String::new(),
+                    worker: String::new(),
+                    enrolment: String::new(),
+                },
+            )
+            .unwrap();
+        assert!(!dir.path().join(CARRY_FILE).exists());
+        for _ in 0..2 {
+            assert!(matches!(
+                store.repair_interrupted_publication(false).unwrap(),
+                PublicationRepair::Nothing
+            ));
+            assert_eq!(store.read_pairing().unwrap().unwrap(), left);
+            assert_eq!(
+                load_or_default_config(&store.config_path()).unwrap().mode,
+                MODE_LEAD
+            );
+        }
+    }
+
+    #[test]
+    fn carry_retry_fleet_join_after_marker_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let kc = cashpilot_desktop_app::FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        let (mut cfg, _) = seed_carry_over(&store);
+        PendingCarryOver::preserve(dir.path(), &cfg, "attempt")
+            .unwrap()
+            .unwrap();
+        cfg.pairing_revision.clear();
+        save_config(&store.config_path(), &cfg).unwrap();
+        let next = store
+            .publish_pairing("", "https://next.example.test", false, replacement())
+            .unwrap();
+        for _ in 0..2 {
+            assert!(matches!(
+                store.repair_interrupted_publication(false).unwrap(),
+                PublicationRepair::Nothing
+            ));
+            assert_eq!(store.read_pairing().unwrap().unwrap(), next);
+            assert!(!dir.path().join(CARRY_FILE).exists());
+        }
+    }
+
+    fn block_cleanup(dir: &Path) {
+        fs::rename(dir.join(CARRY_FILE), dir.join("held")).unwrap();
+        fs::create_dir(dir.join(CARRY_FILE)).unwrap();
+    }
+
+    #[test]
+    fn carry_retry_fleet_committed_cleanup() {
+        for during_repair in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path();
+            cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir, Some("pc"))
+                .unwrap();
+            let kc = cashpilot_desktop_app::FakeKeychain::new(true);
+            let store = PairingStore::new(dir, &kc);
+            seed_carry_over(&store);
+            store.set_stop_after_marker(during_repair);
+            BEFORE_PAIRING.set(Some(block_cleanup));
+            let outcome =
+                store.publish_pairing("", "https://next.example.test", false, replacement());
+            if during_repair {
+                assert!(outcome.is_err());
+                assert!(matches!(
+                    store.repair_interrupted_publication(false).unwrap(),
+                    PublicationRepair::Completed(_)
+                ));
+            } else {
+                assert!(outcome.is_ok());
+            }
+            assert!(matches!(
+                store.repair_interrupted_publication(false).unwrap(),
+                PublicationRepair::Nothing
+            ));
+            fs::remove_dir(dir.join(CARRY_FILE)).unwrap();
+            fs::rename(dir.join("held"), dir.join(CARRY_FILE)).unwrap();
+            for _ in 0..2 {
+                assert!(matches!(
+                    store.repair_interrupted_publication(false).unwrap(),
+                    PublicationRepair::Nothing
+                ));
+                assert!(!dir.join(CARRY_FILE).exists());
+                assert!(
+                    store
+                        .read_pairing_credential(false)
+                        .is_ok_and(|(_, c)| c.enrolment == "next")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn carry_retry_fleet_reports_both_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let kc = cashpilot_desktop_app::FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        let (_, old) = seed_carry_over(&store);
+        store.set_fail_pairing_writes(Some("pairing write injected".to_owned()));
+        BEFORE_PAIRING.set(Some(|dir| {
+            fs::remove_file(dir.join(FALLBACK_PAIRING_ALT)).unwrap();
+            fs::create_dir(dir.join(FALLBACK_PAIRING_ALT)).unwrap();
+        }));
+        let err = store
+            .publish_pairing("", "https://new.example.test", false, replacement())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("pairing write injected") && err.contains(CARRY_FILE));
+        fs::remove_dir(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap();
+        for _ in 0..2 {
+            assert!(matches!(
+                store.repair_interrupted_publication(false).unwrap(),
+                PublicationRepair::Unchecked
+            ));
+            assert!(fs::read(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap() == old);
+        }
     }
 }

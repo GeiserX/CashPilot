@@ -43,6 +43,8 @@ pub const LABEL_FENCE_GATED: &str = "cashpilot.fence-gated";
 pub const LABEL_PROXY: &str = "cashpilot.proxy";
 pub const LABEL_ROLE: &str = "cashpilot.role";
 pub const ROLE_TUNNEL: &str = "tunnel";
+pub const LABEL_GATE: &str = "cashpilot.gate";
+pub const LABEL_GATE_OF: &str = "cashpilot.gate-of";
 
 /// Exact `cashpilot.runtime` value Go Desktop writes (`internal/runtime/desktop_containers.go:21`).
 pub const DESKTOP_RUNTIME_LABEL: &str = "existing-docker";
@@ -1301,6 +1303,7 @@ pub(crate) fn reason_of(err: &ContainerError) -> String {
         | ContainerError::NotHeld(msg)
         | ContainerError::Timeout(msg)
         | ContainerError::Failed(msg) => msg.clone(),
+        ContainerError::VolumesLeft(volumes) => volumes.join("; "),
         other => other.to_string(),
     }
 }
@@ -1311,6 +1314,7 @@ fn refused(err: ContainerError, restored: &str) -> ContainerError {
         ContainerError::Conflict(_) => ContainerError::Conflict(text),
         ContainerError::NotFound(_) => ContainerError::NotFound(text),
         ContainerError::Timeout(_) => ContainerError::Timeout(text),
+        ContainerError::VolumesLeft(_) => ContainerError::VolumesLeft(vec![text]),
         _ => ContainerError::Failed(text),
     }
 }
@@ -2467,6 +2471,41 @@ pub async fn managed_copy_mounted_volumes(
     Ok((name, mounted))
 }
 
+/// Inspect a copy's set-aside name when rollback left that copy there and the
+/// real name is absent (Go `onlySetAside`, copies.go:259-271).
+async fn only_set_aside_mounted_volumes(
+    session: &EngineSession,
+    name: &str,
+    slug: &str,
+    copy_index: u32,
+) -> Result<Option<BTreeSet<String>>, ContainerError> {
+    match inspect_raw(session, name).await {
+        Ok(_) => return Ok(None),
+        Err(ContainerError::NotFound(_)) => {}
+        Err(err) => return Err(err),
+    }
+    let aside = format!("{name}{SET_ASIDE_SUFFIX}");
+    let raw = match inspect_raw(session, &aside).await {
+        Ok(raw) => raw,
+        Err(ContainerError::NotFound(_)) => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let labels = &raw.config.labels;
+    if set_aside_base(&aside, labels).as_deref() != Some(name)
+        || labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug)
+        || instance_of(labels) != copy_index
+    {
+        return Ok(None);
+    }
+    Ok(Some(
+        raw.mounts
+            .into_iter()
+            .filter(|m| m.kind == "volume" && !m.name.is_empty())
+            .map(|m| m.name)
+            .collect(),
+    ))
+}
+
 pub async fn plan_container_removal(
     session: &EngineSession,
     slug: &str,
@@ -2626,16 +2665,10 @@ pub async fn remove_container_with_plan(
     Ok(())
 }
 
-/// Start of the message of a copy that was removed while one or more of its own volumes
-/// stayed on disk (Go `*VolumesLeftError`, copies.go:312-327). The copy is gone, so the
-/// caller tells it apart from a copy that did not go: a retry would find no copy to take
-/// the volumes with. Test it with [`is_volumes_left`].
-pub const VOLUMES_LEFT_PREFIX: &str = "copy removed, volumes left on disk: ";
-
 /// Report whether `err` says only that a removed copy's own volumes stayed on disk (Go
 /// `errors.As(err, &*runtime.VolumesLeftError)`, services/manager.go:703, :1061).
 pub fn is_volumes_left(err: &ContainerError) -> bool {
-    matches!(err, ContainerError::Failed(msg) if msg.starts_with(VOLUMES_LEFT_PREFIX))
+    matches!(err, ContainerError::VolumesLeft(_))
 }
 
 /// Remove copy `copy_index` of `slug` and the requested volumes it really mounts (Go
@@ -2649,11 +2682,35 @@ pub async fn remove_copy(
     volumes: &[String],
     cancel: &CancellationToken,
 ) -> Result<(), ContainerError> {
-    let (name, mounted) = cancellable(
+    let name = container_name(slug, copy_index);
+    let mounted = match cancellable(
         cancel,
         managed_copy_mounted_volumes(session, slug, copy_index),
     )
-    .await?;
+    .await
+    {
+        Ok((_, mounted)) => mounted,
+        Err(ContainerError::NotFound(_)) => {
+            let Some(mounted) = cancellable(
+                cancel,
+                only_set_aside_mounted_volumes(session, &name, slug, copy_index),
+            )
+            .await?
+            else {
+                return Err(ContainerError::NotFound(name));
+            };
+            // The set-aside container is the only copy left, so remove it first
+            // and then try its own volumes (Go copies.go:262-271).
+            cancellable(cancel, remove_set_aside(session, &name, false)).await?;
+            let own: Vec<String> = volumes
+                .iter()
+                .filter(|v| !v.is_empty() && mounted.contains(*v))
+                .cloned()
+                .collect();
+            return remove_copy_volumes(session, &own, cancel).await;
+        }
+        Err(err) => return Err(err),
+    };
     // Only requested volumes this copy actually mounts (M8, Go ownCopyVolumes, copies.go:333-347).
     let own: Vec<String> = volumes
         .iter()
@@ -2690,17 +2747,13 @@ pub async fn remove_copy_volumes(
     for volume in own {
         match cancellable(cancel, remove_volume(session, volume)).await {
             Ok(()) => {}
-            Err(ContainerError::Cancelled) => return Err(ContainerError::Cancelled),
             Err(err) => left.push(format!("could not delete volume {volume}: {err}")),
         }
     }
     if left.is_empty() {
         Ok(())
     } else {
-        Err(ContainerError::Failed(format!(
-            "{VOLUMES_LEFT_PREFIX}{}",
-            left.join("; ")
-        )))
+        Err(ContainerError::VolumesLeft(left))
     }
 }
 
@@ -2856,6 +2909,68 @@ pub async fn connect_network(
     check_status(&resp, &format!("connect {container_id} to {network}"))
 }
 
+/// Remove a proxy gate network after inspecting its name and gate label. Missing
+/// networks and unrelated networks are harmless, matching Go `removeNetwork`.
+pub async fn remove_network(
+    session: &EngineSession,
+    network: &str,
+    tag: &str,
+) -> Result<(), ContainerError> {
+    #[derive(Deserialize)]
+    struct NetworkInspect {
+        #[serde(default, rename = "Id")]
+        id: String,
+        #[serde(default, rename = "Name")]
+        name: String,
+        #[serde(default, rename = "Labels")]
+        labels: BTreeMap<String, String>,
+    }
+    let inspect_path = format!("/networks/{}", encode_seg(network));
+    let inspected = session
+        .request(
+            Method::GET,
+            &inspect_path,
+            None,
+            None,
+            DEFAULT_REQUEST_TIMEOUT,
+        )
+        .await
+        .map_err(map_transport_err)?;
+    if inspected.status == StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    check_status(&inspected, &format!("inspect network {network}"))?;
+    let got: NetworkInspect = serde_json::from_slice(&inspected.body)
+        .map_err(|e| ContainerError::Failed(format!("invalid network inspect JSON: {e}")))?;
+    if got.name != network || got.labels.get(LABEL_GATE_OF).map(String::as_str) != Some(tag) {
+        return Ok(());
+    }
+    let id = if got.id.is_empty() { network } else { &got.id };
+    let path = format!("/networks/{}", encode_seg(id));
+    let resp = session
+        .request(Method::DELETE, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
+        .await
+        .map_err(map_transport_err)?;
+    if resp.status == StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    check_status(&resp, &format!("remove network {network}"))
+}
+
+/// Remove a gate container only when its ownership label matches the tunnel tag
+/// (Go `dropGate`, proxied.go:1231-1241).
+async fn remove_gate(session: &EngineSession, tag: &str) {
+    let name = format!("cashpilot-tunnel-gate-{tag}");
+    let Ok(gate) = inspect_raw(session, &name).await else {
+        return;
+    };
+    if gate.config.labels.get(LABEL_GATE_OF).map(String::as_str) != Some(tag) {
+        return;
+    }
+    let _ = stop_container_by_name(session, &gate.id, 2).await;
+    let _ = remove_container_by_name(session, &gate.id, true, true).await;
+}
+
 pub async fn list_copy_indices(
     session: &EngineSession,
     slug: &str,
@@ -2898,20 +3013,45 @@ pub async fn remove_all_proxied_for_slug(
     check_status(&resp, &format!("list proxied {slug}"))?;
     let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
         .map_err(|e| ContainerError::Failed(format!("invalid proxied list JSON: {e}")))?;
+    let mut mine: Vec<ApiContainerSummary> = items
+        .into_iter()
+        .filter(|item| {
+            is_desktop_container(&item.labels)
+                && is_proxied(&item.labels)
+                && item.labels.get(LABEL_SERVICE).map(String::as_str) == Some(slug)
+        })
+        .collect();
+    // Earners go before their tunnel sidecars, so no tunnel is removed under a
+    // running earner (Go proxied.go:1603-1605).
+    mine.sort_by_key(|item| item.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL));
+
     let mut removed = Vec::new();
-    for item in items {
-        if !is_desktop_container(&item.labels) || !is_proxied(&item.labels) {
-            continue;
-        }
-        if item.labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug) {
-            continue;
-        }
+    for item in mine {
+        // Go stops first and deliberately ignores a stop error, then removes
+        // the container under the caller's cancellation context.
+        let _ = cancellable(cancel, stop_container_by_name(session, &item.id, 10)).await;
         cancellable(
             cancel,
             remove_container_by_name(session, &item.id, true, false),
         )
-        .await?;
+        .await
+        .map_err(|err| match err {
+            ContainerError::Cancelled => err,
+            // Its earner went before it, so nothing that earns was left stopped.
+            err if item.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL) => err,
+            err => refused(
+                err,
+                &format!("{} may be stopped now", summary_name(&item.names)),
+            ),
+        })?;
         removed.push(item.id);
+        if let Some(tag) = item.labels.get(LABEL_GATE).filter(|tag| !tag.is_empty()) {
+            // Gate cleanup is best effort, as Go's dropGate uses its detached
+            // cleanup context after the tunnel has been removed.
+            let gate = format!("cashpilot-tunnel-gate-{tag}");
+            remove_gate(session, tag).await;
+            let _ = remove_network(session, &gate, tag).await;
+        }
     }
     Ok(removed)
 }

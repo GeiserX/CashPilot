@@ -382,6 +382,8 @@ pub struct HttpClient {
     tls: Arc<ClientConfig>,
     root_count: usize,
     retry_backoff: Duration,
+    /// Stop reading a response body after this many bytes (`None`: read it all).
+    max_body: Option<usize>,
 }
 
 impl Default for HttpClient {
@@ -421,6 +423,14 @@ impl HttpClient {
         self.retry_backoff
     }
 
+    /// Read at most `max` bytes of each response body while it streams, then drop the
+    /// connection (Go `io.LimitReader`): the body is cut to `max` bytes, so a caller that
+    /// asks for its limit plus one sees an oversized answer without buffering all of it.
+    pub fn with_max_body(mut self, max: usize) -> Self {
+        self.max_body = Some(max);
+        self
+    }
+
     /// Number of trusted root CA certificates loaded into the TLS store.
     pub fn root_cert_count(&self) -> usize {
         self.root_count
@@ -441,6 +451,7 @@ impl HttpClient {
             tls: Arc::new(config),
             root_count,
             retry_backoff,
+            max_body: None,
         }
     }
 
@@ -689,12 +700,7 @@ impl HttpClient {
                 .map_err(|e| HttpError::Protocol(e.to_string()))?;
             let status = res.status().as_u16();
             let hdrs = res.headers().clone();
-            let bytes = res
-                .into_body()
-                .collect()
-                .await
-                .map_err(|e| HttpError::Protocol(e.to_string()))?
-                .to_bytes();
+            let bytes = read_body(res.into_body(), self.max_body).await?;
             (status, hdrs, bytes)
         } else {
             let io = TokioIo::new(stream);
@@ -710,12 +716,7 @@ impl HttpClient {
                 .map_err(|e| HttpError::Protocol(e.to_string()))?;
             let status = res.status().as_u16();
             let hdrs = res.headers().clone();
-            let bytes = res
-                .into_body()
-                .collect()
-                .await
-                .map_err(|e| HttpError::Protocol(e.to_string()))?
-                .to_bytes();
+            let bytes = read_body(res.into_body(), self.max_body).await?;
             (status, hdrs, bytes)
         };
 
@@ -749,4 +750,30 @@ impl HttpClient {
             final_path: url.path().to_owned(),
         })
     }
+}
+
+/// Read a response body, stopping once `max` bytes are in hand when a cap is set.
+async fn read_body(
+    mut body: hyper::body::Incoming,
+    max: Option<usize>,
+) -> Result<Bytes, HttpError> {
+    let Some(max) = max else {
+        return Ok(body
+            .collect()
+            .await
+            .map_err(|e| HttpError::Protocol(e.to_string()))?
+            .to_bytes());
+    };
+    let mut out = Vec::new();
+    while out.len() < max {
+        let Some(frame) = body.frame().await else {
+            break;
+        };
+        let frame = frame.map_err(|e| HttpError::Protocol(e.to_string()))?;
+        if let Ok(data) = frame.into_data() {
+            let take = data.len().min(max - out.len());
+            out.extend_from_slice(&data[..take]);
+        }
+    }
+    Ok(Bytes::from(out))
 }
