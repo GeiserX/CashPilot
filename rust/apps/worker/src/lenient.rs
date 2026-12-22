@@ -827,11 +827,7 @@ fn convert_shaped(
     }
 }
 
-fn convert_port_pair(
-    pair: &[PyJson],
-    path: &mut Vec<Value>,
-    issues: &mut Vec<Value>,
-) -> Value {
+fn convert_port_pair(pair: &[PyJson], path: &mut Vec<Value>, issues: &mut Vec<Value>) -> Value {
     if pair.len() != 2 {
         issues.push(issue(
             path,
