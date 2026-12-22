@@ -1,0 +1,481 @@
+//! Image-update check period: watch a replacement for `settle_seconds` and say why it
+//! failed, the marks that let recovery undo an update the app never finished judging,
+//! and the removal of the old build after a pass.
+//!
+//! Ports Go `internal/runtime/imageupdate.go:32-56, 186-401` (`settle`, `settleProblem`,
+//! `failureSignal`, `signalScan`, `removeOldImage`) and `internal/runtime/settling.go`
+//! (`settlingMarks`).
+
+use crate::api::{ApiInspectResponse, DeployContext, encode_seg, inspect_raw, map_transport_err};
+use crate::session::EngineSession;
+use crate::transport::DEFAULT_REQUEST_TIMEOUT;
+use cashpilot_desktop_app::ContainerError;
+use http::{Method, StatusCode};
+use regex::bytes::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Internal label hint carrying the catalog's log failure signals for the check period.
+/// Stripped before the container is created, like every `cashpilot.internal.*` hint.
+pub const LABEL_HEALTH_SIGNALS_HINT: &str = "cashpilot.internal.health_signals";
+
+/// Prefix of the error an update deploy returns when its new container failed the check
+/// period and the old one was put back (Go `ImageUpdateUndone`, `imageupdate.go:170-175`).
+/// `ContainerError` has no variant for it, so the caller matches this prefix.
+pub const IMAGE_UPDATE_UNDONE_PREFIX: &str = "image update undone: ";
+
+/// Report whether `err` is an update whose new build failed its check and was undone. Go
+/// reads it by type (`errors.As(err, &undone)`, app_image_updates.go:291-293): only the
+/// `Failed` the engine builds for it, with the prefix at its start, is one.
+pub fn is_image_update_undone(err: &ContainerError) -> bool {
+    matches!(err, ContainerError::Failed(msg) if msg.starts_with(IMAGE_UPDATE_UNDONE_PREFIX))
+}
+
+/// One catalog failure signal judged in the check period (Go `catalog.HealthSignal`,
+/// filtered to those `failureSignal` keeps: not idle, no window, a pattern).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettleSignal {
+    pub means: String,
+    pub pattern: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unless: String,
+}
+
+/// Timing of a check period (Go `settlePoll`, `settleGrace`, `settleLookTimeout`).
+#[derive(Debug, Clone, Copy)]
+pub struct SettleTiming {
+    pub poll: Duration,
+    pub grace: Duration,
+    pub look_timeout: Duration,
+}
+
+impl Default for SettleTiming {
+    fn default() -> Self {
+        Self {
+            poll: Duration::from_secs(5),
+            grace: Duration::from_secs(30),
+            look_timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Longest log line the check keeps (Go `settleLineBytes`, 1 MiB).
+const SETTLE_LINE_BYTES: usize = 1 << 20;
+
+/// Marks of replacements still in their check period (Go `settlingMarks`). With a
+/// folder they survive a restart; without one they live in memory only.
+#[derive(Debug, Default)]
+pub struct SettlingMarks {
+    inner: Mutex<SettlingState>,
+}
+
+#[derive(Debug, Default)]
+struct SettlingState {
+    dir: Option<PathBuf>,
+    mem: BTreeSet<String>,
+}
+
+impl SettlingMarks {
+    /// Keep the marks in `dir` (Go `SetSettlingDir`; Go wires `<data>/image_update_settling`).
+    pub fn set_dir(&self, dir: PathBuf) {
+        if let Ok(mut st) = self.inner.lock() {
+            st.dir = Some(dir);
+        }
+    }
+
+    /// Record that `name`'s replacement is in its check period.
+    pub fn mark(&self, name: &str) -> Result<(), String> {
+        let mut st = self
+            .inner
+            .lock()
+            .map_err(|_| "settling marks poisoned".to_owned())?;
+        match st.dir.clone() {
+            None => {
+                st.mem.insert(name.to_owned());
+                Ok(())
+            }
+            Some(dir) => {
+                create_private_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+                write_empty_private(&dir.join(name))
+                    .map_err(|e| format!("write settling mark for {name}: {e}"))
+            }
+        }
+    }
+
+    /// Take `name`'s mark away. No mark is not an error.
+    pub fn clear(&self, name: &str) -> Result<(), String> {
+        let mut st = self
+            .inner
+            .lock()
+            .map_err(|_| "settling marks poisoned".to_owned())?;
+        match st.dir.clone() {
+            None => {
+                st.mem.remove(name);
+                Ok(())
+            }
+            Some(dir) => match std::fs::remove_file(dir.join(name)) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!("remove settling mark for {name}: {e}")),
+            },
+        }
+    }
+
+    /// Whether `name`'s replacement was left in its check period. A mark that cannot be
+    /// read counts as there: undoing an update is the safe side.
+    pub fn pending(&self, name: &str) -> bool {
+        let Ok(st) = self.inner.lock() else {
+            return true;
+        };
+        match &st.dir {
+            None => st.mem.contains(name),
+            Some(dir) => !matches!(
+                std::fs::metadata(dir.join(name)),
+                Err(ref e) if e.kind() == std::io::ErrorKind::NotFound
+            ),
+        }
+    }
+}
+
+fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+fn write_empty_private(path: &std::path::Path) -> std::io::Result<()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path).map(drop)
+}
+
+/// Watch container `id` for `seconds`, polled as `ctx.timing` says. `Ok` when it passed;
+/// `Failed` says why it failed, `Cancelled` when `ctx.cancel` came first (Go `settle`,
+/// `imageupdate.go:188-220`). `since_unix` is when it was started, less a second; the log
+/// is read from then on.
+///
+/// A cancel is taken between looks, never during one, so the undo runs on a connection
+/// with no request left in flight. Go cuts the look instead (imageupdate.go:196, :214-216);
+/// either way a cancel that comes before the final look passed undoes the update.
+pub async fn settle(
+    session: &EngineSession,
+    id: &str,
+    name: &str,
+    signals: &[SettleSignal],
+    seconds: u32,
+    since_unix: i64,
+    ctx: DeployContext<'_>,
+) -> Result<(), ContainerError> {
+    let (timing, cancel) = (ctx.timing, ctx.cancel);
+    let deadline = Instant::now() + Duration::from_secs(u64::from(seconds));
+    loop {
+        let started = Instant::now();
+        // The log is judged once, on a look after the period: an unless line written late
+        // in the period still cancels a failure line before it.
+        let is_final = started >= deadline;
+        let look = tokio::time::timeout(
+            timing.look_timeout,
+            settle_problem(session, id, signals, since_unix, is_final),
+        )
+        .await;
+        let (problem, seen) = look.unwrap_or_else(|_| (String::new(), false));
+        if !problem.is_empty() {
+            // Go go.runtime.update.failed.
+            return Err(ContainerError::Failed(format!(
+                "The new {name} {problem} within its {seconds} s check, so it was undone"
+            )));
+        }
+        if cancel.is_cancelled() {
+            return Err(ContainerError::Cancelled);
+        }
+        if is_final && seen {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if now >= deadline + timing.grace {
+            // Go go.runtime.update.unreadable.
+            return Err(ContainerError::Failed(format!(
+                "Docker did not describe the new {name} at the end of its {seconds} s check, so it was undone"
+            )));
+        }
+        let wait = if now < deadline {
+            timing.poll.min(deadline - now)
+        } else {
+            timing.poll
+        };
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ContainerError::Cancelled),
+            () = tokio::time::sleep(wait) => {}
+        }
+    }
+}
+
+/// What is wrong with the new container now, or `""`; `seen` is false when Docker did not
+/// describe it or did not return its log (Go `settleProblem`, `imageupdate.go:226-260`).
+async fn settle_problem(
+    session: &EngineSession,
+    id: &str,
+    signals: &[SettleSignal],
+    since_unix: i64,
+    logs: bool,
+) -> (String, bool) {
+    let got: ApiInspectResponse = match inspect_raw(session, id).await {
+        Ok(got) => got,
+        Err(ContainerError::NotFound(_)) => return ("is gone".to_owned(), true),
+        Err(_) => return (String::new(), false),
+    };
+    let st = &got.state;
+    if !st.running || st.restarting {
+        return (format!("stopped ({})", st.status), true);
+    }
+    if got.restart_count > 0 {
+        return (
+            format!(
+                "crashed and was restarted by Docker ({}x)",
+                got.restart_count
+            ),
+            true,
+        );
+    }
+    if st.health.as_ref().is_some_and(|h| h.status == "unhealthy") {
+        return (
+            "is reported unhealthy by its image's own health check".to_owned(),
+            true,
+        );
+    }
+    if !logs {
+        return (String::new(), true);
+    }
+    match failure_signal(session, id, signals, since_unix).await {
+        None => (String::new(), false),
+        Some(means) if !means.is_empty() => (format!("logged a known failure ({means})"), true),
+        Some(_) => (String::new(), true),
+    }
+}
+
+/// Meaning of the first catalog failure signal in the log since `since_unix`, `""` for
+/// none, `None` when the log could not be read (Go `failureSignal`, `imageupdate.go:268-299`).
+async fn failure_signal(
+    session: &EngineSession,
+    id: &str,
+    signals: &[SettleSignal],
+    since_unix: i64,
+) -> Option<String> {
+    let mut scan = SignalScan::new(signals);
+    if scan.signals.is_empty() {
+        return Some(String::new());
+    }
+    let path = format!(
+        "/containers/{}/logs?stdout=1&stderr=1&since={since_unix}",
+        encode_seg(id)
+    );
+    let resp = session
+        .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
+        .await
+        .ok()?;
+    if !resp.status.is_success() {
+        return None;
+    }
+    demux_into(&resp.body, &mut scan);
+    if scan.overlong {
+        return None;
+    }
+    scan.flush();
+    Some(scan.found())
+}
+
+struct ScannedSignal {
+    means: String,
+    pattern: Regex,
+    unless: Option<Regex>,
+    hit: bool,
+    unless_hit: bool,
+}
+
+/// Judges a log line by line (Go `signalScan`, `imageupdate.go:308-352`).
+struct SignalScan {
+    signals: Vec<ScannedSignal>,
+    line: Vec<u8>,
+    overlong: bool,
+}
+
+impl SignalScan {
+    fn new(signals: &[SettleSignal]) -> Self {
+        let mut out = Vec::new();
+        for s in signals {
+            if s.pattern.is_empty() {
+                continue;
+            }
+            let Ok(pattern) = Regex::new(&format!("(?i){}", s.pattern)) else {
+                continue;
+            };
+            let unless = if s.unless.is_empty() {
+                None
+            } else {
+                Regex::new(&format!("(?i){}", s.unless)).ok()
+            };
+            out.push(ScannedSignal {
+                means: s.means.clone(),
+                pattern,
+                unless,
+                hit: false,
+                unless_hit: false,
+            });
+        }
+        Self {
+            signals: out,
+            line: Vec::new(),
+            overlong: false,
+        }
+    }
+
+    fn write(&mut self, data: &[u8]) {
+        for &b in data {
+            if b == b'\n' {
+                self.flush();
+                continue;
+            }
+            if self.line.len() >= SETTLE_LINE_BYTES {
+                self.overlong = true;
+                continue;
+            }
+            self.line.push(b);
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.line.is_empty() {
+            return;
+        }
+        for sig in &mut self.signals {
+            sig.hit = sig.hit || sig.pattern.is_match(&self.line);
+            sig.unless_hit =
+                sig.unless_hit || sig.unless.as_ref().is_some_and(|u| u.is_match(&self.line));
+        }
+        self.line.clear();
+    }
+
+    fn found(&self) -> String {
+        self.signals
+            .iter()
+            .find(|s| s.hit && !s.unless_hit)
+            .map(|s| s.means.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// Copy a container log into `scan` without Docker's 8-byte frame headers; a log that is
+/// not framed is copied as it is (Go `demuxLog`, `imageupdate.go:356-378`).
+fn demux_into(raw: &[u8], scan: &mut SignalScan) {
+    let mut pos = 0usize;
+    while pos < raw.len() {
+        let rest = &raw[pos..];
+        if rest.len() < 8 || rest[0] > 2 || rest[1..4] != [0, 0, 0] {
+            scan.write(rest);
+            return;
+        }
+        let size = u32::from_be_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
+        let end = (8 + size).min(rest.len());
+        scan.write(&rest[8..end]);
+        pos += 8 + size;
+    }
+}
+
+/// Delete the image the replaced container ran, never by force. Returns why it stays, `""`
+/// when it went or was already gone (Go `removeOldImage`, `imageupdate.go:382-394`).
+pub async fn remove_old_image(session: &EngineSession, image_id: &str) -> String {
+    let path = format!("/images/{}", encode_seg(image_id));
+    let resp = match session
+        .request(Method::DELETE, &path, None, None, Duration::from_secs(120))
+        .await
+    {
+        Ok(resp) => resp,
+        Err(err) => return map_transport_err(err).to_string(),
+    };
+    match resp.status {
+        s if s.is_success() || s == StatusCode::NOT_FOUND => String::new(),
+        StatusCode::CONFLICT => "another container still uses it".to_owned(), // go.runtime.update.imageInUse
+        s => format!("Docker refused to delete it ({s})"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R5-m2: only the engine's own `Failed` with the prefix at its start is an undone
+    /// update (Go `errors.As`, app_image_updates.go:291-293); another variant, or the
+    /// prefix inside a message, is not.
+    #[test]
+    fn undone_update_is_read_by_variant_and_leading_prefix() {
+        assert!(is_image_update_undone(&ContainerError::Failed(format!(
+            "{IMAGE_UPDATE_UNDONE_PREFIX}it stopped"
+        ))));
+        assert!(!is_image_update_undone(&ContainerError::Conflict(format!(
+            "{IMAGE_UPDATE_UNDONE_PREFIX}it stopped"
+        ))));
+        assert!(!is_image_update_undone(&ContainerError::Failed(format!(
+            "pull failed: {IMAGE_UPDATE_UNDONE_PREFIX}it stopped"
+        ))));
+    }
+
+    fn sig(means: &str, pattern: &str, unless: &str) -> SettleSignal {
+        SettleSignal {
+            means: means.to_owned(),
+            pattern: pattern.to_owned(),
+            unless: unless.to_owned(),
+        }
+    }
+
+    #[test]
+    fn signal_scan_matches_go_unless_and_case_rules() {
+        // Go failureSignal compiles "(?i)"+pattern and an unless anywhere in the period
+        // cancels the signal (imageupdate.go:268-299, 336-352).
+        let signals = vec![sig("login failed", "invalid credentials", "retrying ok")];
+        let mut scan = SignalScan::new(&signals);
+        demux_into(b"boot\nINVALID Credentials for user\n", &mut scan);
+        scan.flush();
+        assert_eq!(scan.found(), "login failed");
+
+        let mut scan = SignalScan::new(&signals);
+        let mut framed = Vec::new();
+        for line in [&b"invalid credentials\n"[..], &b"Retrying OK\n"[..]] {
+            framed.extend_from_slice(&[1, 0, 0, 0]);
+            framed.extend_from_slice(&(line.len() as u32).to_be_bytes());
+            framed.extend_from_slice(line);
+        }
+        demux_into(&framed, &mut scan);
+        scan.flush();
+        assert_eq!(scan.found(), "", "a later unless line cancels the signal");
+    }
+
+    #[test]
+    fn settling_marks_persist_in_their_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marks = SettlingMarks::default();
+        marks.set_dir(tmp.path().join("image_update_settling"));
+        assert!(!marks.pending("cashpilot-honeygain"));
+        marks.mark("cashpilot-honeygain").unwrap();
+        // A second set of marks on the same folder (an app restart) still sees it.
+        let after_restart = SettlingMarks::default();
+        after_restart.set_dir(tmp.path().join("image_update_settling"));
+        assert!(after_restart.pending("cashpilot-honeygain"));
+        after_restart.clear("cashpilot-honeygain").unwrap();
+        assert!(!marks.pending("cashpilot-honeygain"));
+        after_restart.clear("cashpilot-honeygain").unwrap();
+    }
+}

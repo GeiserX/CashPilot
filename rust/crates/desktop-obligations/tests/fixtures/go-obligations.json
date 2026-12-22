@@ -1,0 +1,5845 @@
+{
+ "decide": [
+  {
+   "test": "TestDecideDoneKeepsTheOtherOpenWindowDone",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "pool",
+      "action": "claim",
+      "title": "Do pool",
+      "loss": "The balance expires.",
+      "when": {
+       "every": "month",
+       "on": 1,
+       "dueDays": 30
+      },
+      "warnDays": [
+       30,
+       7
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "pool",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do pool",
+      "loss": "The balance expires.",
+      "occurrence": "2026-12-01",
+      "stage": "d30",
+      "due": "2026-12-31",
+      "daysLeft": 30,
+      "censored": false,
+      "closes": "",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": true
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "2026-11-01",
+    "DoneAt": "2026-11-20",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "pool",
+   "action": "done",
+   "occurrence": "2026-12-01",
+   "days": 0,
+   "today": "2026-12-01",
+   "err": "",
+   "change": {
+    "DoneFor": "2026-11-01,2026-12-01",
+    "DoneAt": "2026-12-01",
+    "SnoozedUntil": null,
+    "Muted": null
+   }
+  },
+  {
+   "test": "TestDecideRefusals",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "claim",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "when": {
+       "date": "2027-01-22"
+      },
+      "warnDays": [
+       60,
+       30,
+       7,
+       1
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "claim",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "occurrence": "2027-01-22",
+      "stage": "d0",
+      "due": "2027-01-21",
+      "daysLeft": 0,
+      "censored": false,
+      "closes": "2027-01-22",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": false
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "",
+    "DoneAt": "",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "nope",
+   "action": "done",
+   "occurrence": "",
+   "days": 0,
+   "today": "2027-01-21",
+   "err": "no such reminder",
+   "change": null
+  },
+  {
+   "test": "TestDecideRefusals",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "claim",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "when": {
+       "date": "2027-01-22"
+      },
+      "warnDays": [
+       60,
+       30,
+       7,
+       1
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "claim",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "occurrence": "2027-01-22",
+      "stage": "d0",
+      "due": "2027-01-21",
+      "daysLeft": 0,
+      "censored": false,
+      "closes": "2027-01-22",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": false
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "",
+    "DoneAt": "",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "claim",
+   "action": "explode",
+   "occurrence": "",
+   "days": 0,
+   "today": "2027-01-21",
+   "err": "the action must be done, snooze, mute or unmute",
+   "change": null
+  },
+  {
+   "test": "TestDecideRefusals",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "claim",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "when": {
+       "date": "2027-01-22"
+      },
+      "warnDays": [
+       60,
+       30,
+       7,
+       1
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "claim",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "occurrence": "2027-01-22",
+      "stage": "d0",
+      "due": "2027-01-21",
+      "daysLeft": 0,
+      "censored": false,
+      "closes": "2027-01-22",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": false
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "",
+    "DoneAt": "",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "claim",
+   "action": "done",
+   "occurrence": "2020-01-01",
+   "days": 0,
+   "today": "2027-01-21",
+   "err": "this reminder is not due now",
+   "change": null
+  },
+  {
+   "test": "TestDecideRefusals",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "claim",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "when": {
+       "date": "2027-01-22"
+      },
+      "warnDays": [
+       60,
+       30,
+       7,
+       1
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "claim",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "occurrence": "2027-01-22",
+      "stage": "d0",
+      "due": "2027-01-21",
+      "daysLeft": 0,
+      "censored": false,
+      "closes": "2027-01-22",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": false
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "",
+    "DoneAt": "",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "claim",
+   "action": "snooze",
+   "occurrence": "",
+   "days": 3,
+   "today": "2027-01-21",
+   "err": "a snooze is a day or a week",
+   "change": null
+  },
+  {
+   "test": "TestDecideRefusals",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "claim",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "when": {
+       "date": "2027-01-22"
+      },
+      "warnDays": [
+       60,
+       30,
+       7,
+       1
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "claim",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "occurrence": "2027-01-22",
+      "stage": "d0",
+      "due": "2027-01-21",
+      "daysLeft": 0,
+      "censored": false,
+      "closes": "2027-01-22",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": false
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "",
+    "DoneAt": "",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "claim",
+   "action": "snooze",
+   "occurrence": "",
+   "days": 1,
+   "today": "2027-01-21",
+   "err": "too close to its deadline to snooze",
+   "change": null
+  },
+  {
+   "test": "TestDecideRefusals",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "claim",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "when": {
+       "date": "2027-01-22"
+      },
+      "warnDays": [
+       60,
+       30,
+       7,
+       1
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "claim",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "occurrence": "2027-01-22",
+      "stage": "d0",
+      "due": "2027-01-21",
+      "daysLeft": 0,
+      "censored": false,
+      "closes": "2027-01-22",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": false
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "",
+    "DoneAt": "",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "*",
+   "action": "mute",
+   "occurrence": "",
+   "days": 0,
+   "today": "2027-01-21",
+   "err": "",
+   "change": {
+    "DoneFor": null,
+    "DoneAt": null,
+    "SnoozedUntil": null,
+    "Muted": true
+   }
+  },
+  {
+   "test": "TestDecideRefusals",
+   "service": {
+    "slug": "acme",
+    "name": "Acme",
+    "status": "active",
+    "custom": false,
+    "website": "https://acme.example",
+    "signupUrl": "",
+    "cashoutMethod": "redirect",
+    "cashoutDashboardUrl": "https://app.acme.example/pay",
+    "cashoutNotes": "",
+    "obligations": [
+     {
+      "id": "claim",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "when": {
+       "date": "2027-01-22"
+      },
+      "warnDays": [
+       60,
+       30,
+       7,
+       1
+      ],
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24"
+     }
+    ]
+   },
+   "eval": {
+    "test": "",
+    "services": null,
+    "facts": null,
+    "state": null,
+    "today": "",
+    "items": [
+     {
+      "slug": "acme",
+      "name": "Acme",
+      "rule": "claim",
+      "kind": "rule",
+      "action": "claim",
+      "title": "Do claim",
+      "loss": "The balance expires.",
+      "occurrence": "2027-01-22",
+      "stage": "d60",
+      "due": "2027-01-21",
+      "daysLeft": 58,
+      "censored": false,
+      "closes": "2027-01-22",
+      "how": "",
+      "url": "https://app.acme.example/pay",
+      "source": "https://acme.example/terms",
+      "checked": "2026-11-24",
+      "canDone": true,
+      "canSnooze": true
+     }
+    ],
+    "muted": [],
+    "anchors": null
+   },
+   "row": {
+    "Slug": "",
+    "Rule": "",
+    "AnchorAt": "",
+    "AnchorCensored": false,
+    "DoneFor": "",
+    "DoneAt": "",
+    "SnoozedUntil": "",
+    "Muted": false
+   },
+   "rule": "claim",
+   "action": "snooze",
+   "occurrence": "",
+   "days": 7,
+   "today": "2026-11-24",
+   "err": "",
+   "change": {
+    "DoneFor": null,
+    "DoneAt": null,
+    "SnoozedUntil": "2026-12-01",
+    "Muted": null
+   }
+  }
+ ],
+ "evaluate": [
+  {
+   "test": "TestDateUpcomingInsideItsFirstWarning",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d60",
+     "due": "2027-01-21",
+     "daysLeft": 58,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDateHiddenBeforeItsFirstWarning",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-01",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDateWarningsCountToTheDayBefore",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-22",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d60",
+     "due": "2027-01-21",
+     "daysLeft": 60,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDateWarningsCountToTheDayBefore",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-21",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDateSafeDayIsDueToday",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2027-01-21",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d0",
+     "due": "2027-01-21",
+     "daysLeft": 0,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDateItselfIsTheLastDayNotOverdue",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2027-01-22",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "closing",
+     "due": "2027-01-21",
+     "daysLeft": -1,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestOnlyAFixedDateHasAClosingDate",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-12-10",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2026-12-01",
+     "stage": "d30",
+     "due": "2026-12-31",
+     "daysLeft": 21,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDatePastIsDroppedTheDayAfter",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2027-01-23",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestMonthlyWindowOpensOnItsDay",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-12-01",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2026-11-01",
+     "stage": "d0",
+     "due": "2026-12-01",
+     "daysLeft": 0,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    },
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2026-12-01",
+     "stage": "d30",
+     "due": "2026-12-31",
+     "daysLeft": 30,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestMonthlyWindowStaysOnItsFirstStageBetweenWarnings",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-12-10",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2026-12-01",
+     "stage": "d30",
+     "due": "2026-12-31",
+     "daysLeft": 21,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestMonthlyWindowSevenDaysBeforeItCloses",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-12-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2026-12-01",
+     "stage": "d7",
+     "due": "2026-12-31",
+     "daysLeft": 7,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestMonthlyWindowFebruaryStaysOpenIntoMarch",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2027-03-01",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2027-02-01",
+     "stage": "d7",
+     "due": "2027-03-03",
+     "daysLeft": 2,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    },
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2027-03-01",
+     "stage": "d30",
+     "due": "2027-03-31",
+     "daysLeft": 30,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestClockLastActivityStartsAtTheLastIncrease",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-05-08",
+       "balance": 1
+      },
+      {
+       "day": "2026-07-27",
+       "balance": 2
+      },
+      {
+       "day": "2026-11-19",
+       "balance": 2
+      }
+     ],
+     "balance": 2,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "keep",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do keep",
+     "loss": "The balance expires.",
+     "occurrence": "2026-07-27",
+     "stage": "d90",
+     "due": "2027-01-23",
+     "daysLeft": 60,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "keep",
+     "At": "2026-07-27",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestClockLastActivityMovesOnAPayout",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-05-08",
+       "balance": 1
+      },
+      {
+       "day": "2026-06-07",
+       "balance": 2
+      },
+      {
+       "day": "2026-11-19",
+       "balance": 2
+      }
+     ],
+     "balance": 2,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": [
+      "2026-06-27"
+     ],
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "keep",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do keep",
+     "loss": "The balance expires.",
+     "occurrence": "2026-06-27",
+     "stage": "d30",
+     "due": "2026-12-24",
+     "daysLeft": 30,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "keep",
+     "At": "2026-06-27",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestClockStopsAtZeroBalance",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-19",
+       "balance": 0
+      }
+     ],
+     "balance": 0,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestClockWithNoReadingIsUnknownNotDue",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestClockOverMinimumStartsAtTheFirstReadingOverIt",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "write-off",
+       "action": "withdraw",
+       "title": "Do write-off",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "over_minimum",
+        "days": 730
+       },
+       "warnDays": [
+        180,
+        60,
+        30
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2024-12-24",
+       "balance": 10
+      },
+      {
+       "day": "2025-04-03",
+       "balance": 21
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 40
+      }
+     ],
+     "balance": 40,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": 20,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "write-off",
+     "kind": "rule",
+     "action": "withdraw",
+     "title": "Do write-off",
+     "loss": "The balance expires.",
+     "occurrence": "2025-04-03",
+     "stage": "d180",
+     "due": "2027-04-03",
+     "daysLeft": 130,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "write-off",
+     "At": "2025-04-03",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestClockOverMinimumStopsUnderTheMinimum",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "write-off",
+       "action": "withdraw",
+       "title": "Do write-off",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "over_minimum",
+        "days": 30
+       },
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-08-16",
+       "balance": 25
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 19
+      }
+     ],
+     "balance": 19,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": 20,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestClockOverMinimumWithAnUnknownMinimumGivesNothing",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "write-off",
+       "action": "withdraw",
+       "title": "Do write-off",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "over_minimum",
+        "days": 30
+       },
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-08-16",
+       "balance": 25
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 25
+      }
+     ],
+     "balance": 25,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestClockLastPayoutWithNoPayoutIsCensored",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "forfeit",
+     "kind": "rule",
+     "action": "withdraw",
+     "title": "Do forfeit",
+     "loss": "The balance expires.",
+     "occurrence": "2026-01-28",
+     "stage": "d90",
+     "due": "2027-01-28",
+     "daysLeft": 65,
+     "censored": true,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "At": "2026-01-28",
+     "Censored": true
+    }
+   ]
+  },
+  {
+   "test": "TestClockLastPayoutStartsAtThePayout",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-08",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": [
+      "2026-01-18",
+      "2026-02-07"
+     ],
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "forfeit",
+     "kind": "rule",
+     "action": "withdraw",
+     "title": "Do forfeit",
+     "loss": "The balance expires.",
+     "occurrence": "2026-02-07",
+     "stage": "d90",
+     "due": "2027-02-07",
+     "daysLeft": 75,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "At": "2026-02-07",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestClockLastIncreaseIgnoresAPartialRedemption",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "earn",
+       "action": "keep-active",
+       "title": "Do earn",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_increase",
+        "days": 365
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2025-12-01",
+       "balance": 10
+      },
+      {
+       "day": "2026-01-10",
+       "balance": 13
+      },
+      {
+       "day": "2026-06-01",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": [
+      "2026-06-01"
+     ],
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2027-01-10",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "earn",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do earn",
+     "loss": "The balance expires.",
+     "occurrence": "2026-01-10",
+     "stage": "d0",
+     "due": "2027-01-10",
+     "daysLeft": 0,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "earn",
+     "At": "2026-01-10",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestClockLastIncreaseWithNoIncreaseIsCensored",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "earn",
+       "action": "keep-active",
+       "title": "Do earn",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_increase",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 5
+      },
+      {
+       "day": "2026-08-16",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": [
+      "2026-08-16"
+     ],
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "earn",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do earn",
+     "loss": "The balance expires.",
+     "occurrence": "2026-01-28",
+     "stage": "d90",
+     "due": "2027-01-28",
+     "daysLeft": 65,
+     "censored": true,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "earn",
+     "At": "2026-01-28",
+     "Censored": true
+    }
+   ]
+  },
+  {
+   "test": "TestClockOverdueStaysAndCannotBeSnoozed",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-05-08",
+       "balance": 1
+      },
+      {
+       "day": "2026-05-18",
+       "balance": 2
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 2
+      }
+     ],
+     "balance": 2,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "keep",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do keep",
+     "loss": "The balance expires.",
+     "occurrence": "2026-05-18",
+     "stage": "overdue",
+     "due": "2026-11-14",
+     "daysLeft": -10,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "keep",
+     "At": "2026-05-18",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestRealCatalogSaladWarnsOnItsEarningClock",
+   "services": [
+    {
+     "slug": "salad",
+     "name": "Salad",
+     "status": "active",
+     "custom": false,
+     "website": "https://salad.io",
+     "signupUrl": "https://salad.io",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.salad.io/earn/summary",
+     "cashoutNotes": "PayPal or gift cards via Salad storefront.",
+     "obligations": [
+      {
+       "id": "earn-within-12-months",
+       "action": "keep-active",
+       "title": "Earn some Salad Reward Points, or spend your balance",
+       "loss": "If an account earns no Reward Points for 12 months in a row, its unredeemed balance may expire.",
+       "how": "Run the Salad app until it earns, or spend the whole balance in the Salad Storefront. Spending only part of it does not reset the 12 months.",
+       "when": {
+        "since": "last_increase",
+        "days": 365
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://salad.com/terms/chefs/",
+       "checked": "2026-12-05"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "salad": {
+     "readings": [
+      {
+       "day": "2025-12-01",
+       "balance": 10
+      },
+      {
+       "day": "2026-01-10",
+       "balance": 13
+      },
+      {
+       "day": "2026-06-01",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": [
+      "2026-06-01"
+     ],
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-12-01",
+   "items": [
+    {
+     "slug": "salad",
+     "name": "Salad",
+     "rule": "earn-within-12-months",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Earn some Salad Reward Points, or spend your balance",
+     "loss": "If an account earns no Reward Points for 12 months in a row, its unredeemed balance may expire.",
+     "occurrence": "2026-01-10",
+     "stage": "d90",
+     "due": "2027-01-10",
+     "daysLeft": 40,
+     "censored": false,
+     "closes": "",
+     "how": "Run the Salad app until it earns, or spend the whole balance in the Salad Storefront. Spending only part of it does not reset the 12 months.",
+     "url": "https://app.salad.io/earn/summary",
+     "source": "https://salad.com/terms/chefs/",
+     "checked": "2026-12-05",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "salad",
+     "Rule": "earn-within-12-months",
+     "At": "2026-01-10",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestAMalformedRuleIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "no-form",
+       "action": "claim",
+       "title": "Do no-form",
+       "loss": "The balance expires.",
+       "when": {},
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      },
+      {
+       "id": "two-forms",
+       "action": "claim",
+       "title": "Do two-forms",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2026-12-01",
+        "since": "last_payout",
+        "days": 30
+       },
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      },
+      {
+       "id": "day-29",
+       "action": "claim",
+       "title": "Do day-29",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 29,
+        "dueDays": 30
+       },
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      },
+      {
+       "id": "bad-clock",
+       "action": "claim",
+       "title": "Do bad-clock",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_login",
+        "days": 30
+       },
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARuleWithABadLinkOrWarnDaysIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "fake-site",
+       "action": "claim",
+       "title": "Do fake-site",
+       "loss": "The balance expires.",
+       "url": "https://acme-claim.example.net/claim",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARuleWithABadLinkOrWarnDaysIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "plain-http",
+       "action": "claim",
+       "title": "Do plain-http",
+       "loss": "The balance expires.",
+       "url": "http://app.acme.example/claim",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARuleWithABadLinkOrWarnDaysIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "look-alike",
+       "action": "claim",
+       "title": "Do look-alike",
+       "loss": "The balance expires.",
+       "url": "https://acme.example.evil.io/claim",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARuleWithABadLinkOrWarnDaysIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "ascending",
+       "action": "claim",
+       "title": "Do ascending",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        7,
+        60
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARuleWithABadLinkOrWarnDaysIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "repeated",
+       "action": "claim",
+       "title": "Do repeated",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        60
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARuleWithABadLinkOrWarnDaysIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "negative",
+       "action": "claim",
+       "title": "Do negative",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        -1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARuleWithABadLinkOrWarnDaysIsSkipped",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "https://acme-ref.example/?ref=1",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "own-site",
+       "action": "claim",
+       "title": "Do own-site",
+       "loss": "The balance expires.",
+       "url": "https://claims.acme.example/now",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      },
+      {
+       "id": "signup",
+       "action": "claim",
+       "title": "Do signup",
+       "loss": "The balance expires.",
+       "url": "https://join.acme-ref.example/x",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "own-site",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do own-site",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d60",
+     "due": "2027-01-21",
+     "daysLeft": 58,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://claims.acme.example/now",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    },
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "signup",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do signup",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d60",
+     "due": "2027-01-21",
+     "daysLeft": 58,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://join.acme-ref.example/x",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestAFirstSeenStartIsReturnedForStoring",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "write-off",
+       "action": "withdraw",
+       "title": "Do write-off",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "over_minimum",
+        "days": 730
+       },
+       "warnDays": [
+        180,
+        60,
+        30
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 10
+      },
+      {
+       "day": "2026-05-08",
+       "balance": 21
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 30
+      }
+     ],
+     "balance": 30,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": 20,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "write-off",
+     "At": "2026-05-08",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestTheStoredStartSurvivesAPurgedHistory",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "write-off",
+       "action": "withdraw",
+       "title": "Do write-off",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "over_minimum",
+        "days": 730
+       },
+       "warnDays": [
+        180,
+        60,
+        30
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2025-10-21",
+       "balance": 25
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 30
+      }
+     ],
+     "balance": 30,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": 20,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "write-off",
+     "AnchorAt": "2025-04-03",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "write-off",
+     "kind": "rule",
+     "action": "withdraw",
+     "title": "Do write-off",
+     "loss": "The balance expires.",
+     "occurrence": "2025-04-03",
+     "stage": "d180",
+     "due": "2027-04-03",
+     "daysLeft": 130,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestARealEventMovesAStoredActivityClockForward",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        180
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-08-16",
+       "balance": 1
+      },
+      {
+       "day": "2026-10-05",
+       "balance": 2
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 2
+      }
+     ],
+     "balance": 2,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "keep",
+     "AnchorAt": "2026-08-16",
+     "AnchorCensored": true,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "keep",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do keep",
+     "loss": "The balance expires.",
+     "occurrence": "2026-10-05",
+     "stage": "d180",
+     "due": "2027-04-03",
+     "daysLeft": 130,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "keep",
+     "At": "2026-10-05",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestALaterStoredRealStartWinsOverAnOlderLiveOne",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        180
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-08-16",
+       "balance": 1
+      },
+      {
+       "day": "2026-10-05",
+       "balance": 2
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 2
+      }
+     ],
+     "balance": 2,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "keep",
+     "AnchorAt": "2026-11-04",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "keep",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do keep",
+     "loss": "The balance expires.",
+     "occurrence": "2026-11-04",
+     "stage": "d180",
+     "due": "2027-05-03",
+     "daysLeft": 160,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestAPayoutThatEmptiesTheBalanceClearsTheStoredStart",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "write-off",
+       "action": "withdraw",
+       "title": "Do write-off",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "over_minimum",
+        "days": 730
+       },
+       "warnDays": [
+        180,
+        60,
+        30
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 25
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 0
+      }
+     ],
+     "balance": 0,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": 20,
+     "payouts": [
+      "2026-11-23"
+     ],
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "write-off",
+     "AnchorAt": "2026-01-28",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "write-off",
+     "At": "",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestDoneHidesOnlyItsOccurrence",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "pool",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "2027-02-01",
+     "DoneAt": "2027-02-02",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2027-03-01",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2027-03-01",
+     "stage": "d30",
+     "due": "2027-03-31",
+     "daysLeft": 30,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDoneOnTwoOpenWindowsHidesBoth",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "pool",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "2026-11-01,2026-12-01",
+     "DoneAt": "2026-12-01",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-12-01",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDoneOnADatedRuleDoesNotComeBack",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "claim",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "2027-01-22",
+     "DoneAt": "2026-11-24",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2027-01-21",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDoneResetsTheClockOnceThePayoutLands",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": [
+      "2026-11-23"
+     ],
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "AnchorAt": "2026-01-28",
+     "AnchorCensored": true,
+     "DoneFor": "2026-01-28",
+     "DoneAt": "2026-11-22",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "At": "2026-11-23",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestDoneResetsTheClockOnceThePayoutLands",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": [
+      "2026-11-23"
+     ],
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "AnchorAt": "2026-11-23",
+     "AnchorCensored": false,
+     "DoneFor": "2026-01-28",
+     "DoneAt": "2026-11-22",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2027-08-26",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "forfeit",
+     "kind": "rule",
+     "action": "withdraw",
+     "title": "Do forfeit",
+     "loss": "The balance expires.",
+     "occurrence": "2026-11-23",
+     "stage": "d90",
+     "due": "2027-11-23",
+     "daysLeft": 89,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestAClockStillRunning14DaysAfterDoneComesBackAsRecheck",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "2026-01-28",
+     "DoneAt": "2026-11-11",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "At": "2026-01-28",
+     "Censored": true
+    }
+   ]
+  },
+  {
+   "test": "TestAClockStillRunning14DaysAfterDoneComesBackAsRecheck",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 1
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 3
+      }
+     ],
+     "balance": 3,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "2026-01-28",
+     "DoneAt": "2026-11-10",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "forfeit",
+     "kind": "rule",
+     "action": "withdraw",
+     "title": "Do forfeit",
+     "loss": "The balance expires.",
+     "occurrence": "2026-01-28",
+     "stage": "recheck",
+     "due": "2027-01-28",
+     "daysLeft": 65,
+     "censored": true,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "At": "2026-01-28",
+     "Censored": true
+    }
+   ]
+  },
+  {
+   "test": "TestSnoozeHidesUntilItsDate",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "claim",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "2026-12-01",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestSnoozeHidesUntilItsDate",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "claim",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "2026-12-01",
+     "Muted": false
+    }
+   ],
+   "today": "2026-12-01",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d60",
+     "due": "2027-01-21",
+     "daysLeft": 51,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestSnoozeNeverRunsPastTheLastWarning",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "claim",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "2027-12-31",
+     "Muted": false
+    }
+   ],
+   "today": "2027-01-19",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestSnoozeNeverRunsPastTheLastWarning",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "claim",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "2027-12-31",
+     "Muted": false
+    }
+   ],
+   "today": "2027-01-20",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d1",
+     "due": "2027-01-21",
+     "daysLeft": 1,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestMuteOneRule",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      },
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "claim",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": true
+    }
+   ],
+   "today": "2027-01-01",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-01",
+     "stage": "d30",
+     "due": "2027-01-31",
+     "daysLeft": 30,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [
+    {
+     "slug": "acme",
+     "rule": "claim",
+     "name": "Acme",
+     "title": "Do claim"
+    }
+   ],
+   "anchors": null
+  },
+  {
+   "test": "TestMuteTheWholeService",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      },
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "*",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": true
+    }
+   ],
+   "today": "2027-01-01",
+   "items": [],
+   "muted": [
+    {
+     "slug": "acme",
+     "rule": "*",
+     "name": "Acme",
+     "title": "go.obligations.muted.all"
+    }
+   ],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutReadyAtTheMinimum",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "cash-out",
+     "kind": "cash-out",
+     "action": "withdraw",
+     "title": "go.obligations.cashOut.title",
+     "loss": "go.obligations.cashOut.loss",
+     "occurrence": "2026-11-24",
+     "stage": "ready",
+     "due": "",
+     "daysLeft": null,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "",
+     "checked": "",
+     "canDone": true,
+     "canSnooze": true,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "At": "2026-11-24",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestCashOutStillReadyAfter30Days",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "AnchorAt": "2026-10-25",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "cash-out",
+     "kind": "cash-out",
+     "action": "withdraw",
+     "title": "go.obligations.cashOut.title",
+     "loss": "go.obligations.cashOut.loss",
+     "occurrence": "2026-10-25",
+     "stage": "still-ready",
+     "due": "",
+     "daysLeft": null,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "",
+     "checked": "",
+     "canDone": true,
+     "canSnooze": true,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutFloorHoldsBackATinyMinimum",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 0.06,
+     "currency": "USD",
+     "balanceUsd": 0.06,
+     "minimum": 0.05,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutFloorHoldsBackATinyMinimum",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 5,
+     "currency": "USD",
+     "balanceUsd": 5,
+     "minimum": 0.05,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "cash-out",
+     "kind": "cash-out",
+     "action": "withdraw",
+     "title": "go.obligations.cashOut.title",
+     "loss": "go.obligations.cashOut.loss",
+     "occurrence": "2026-11-24",
+     "stage": "ready",
+     "due": "",
+     "daysLeft": null,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "",
+     "checked": "",
+     "canDone": true,
+     "canSnooze": true,
+     "balance": 5,
+     "currency": "USD",
+     "balanceUsd": 5
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "At": "2026-11-24",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestCashOutGivesNothingWhenUnknownAutomaticOrUncollected",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": null,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutGivesNothingWhenUnknownAutomaticOrUncollected",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": null,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutGivesNothingWhenUnknownAutomaticOrUncollected",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutGivesNothingWhenUnknownAutomaticOrUncollected",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "auto",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutGivesNothingWhenUnknownAutomaticOrUncollected",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "dead",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutHiddenWhenAWithdrawRuleShows",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-01-28",
+       "balance": 25
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 25
+      }
+     ],
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "forfeit",
+     "kind": "rule",
+     "action": "withdraw",
+     "title": "Do forfeit",
+     "loss": "The balance expires.",
+     "occurrence": "2026-01-28",
+     "stage": "d90",
+     "due": "2027-01-28",
+     "daysLeft": 65,
+     "censored": true,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "At": "2026-01-28",
+     "Censored": true
+    },
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "At": "2026-11-24",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestCashOutHiddenWhenAWithdrawRuleShows",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "forfeit",
+       "action": "withdraw",
+       "title": "Do forfeit",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_payout",
+        "days": 365
+       },
+       "warnDays": [
+        90
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": [
+      {
+       "day": "2026-11-14",
+       "balance": 25
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 25
+      }
+     ],
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "cash-out",
+     "kind": "cash-out",
+     "action": "withdraw",
+     "title": "go.obligations.cashOut.title",
+     "loss": "go.obligations.cashOut.loss",
+     "occurrence": "2026-11-24",
+     "stage": "ready",
+     "due": "",
+     "daysLeft": null,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "",
+     "checked": "",
+     "canDone": true,
+     "canSnooze": true,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "forfeit",
+     "At": "2026-11-14",
+     "Censored": true
+    },
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "At": "2026-11-24",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestCashOutRequestedThenStillThereAfter14Days",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "AnchorAt": "2026-11-04",
+     "AnchorCensored": false,
+     "DoneFor": "2026-11-04",
+     "DoneAt": "2026-11-10",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "cash-out",
+     "kind": "cash-out",
+     "action": "withdraw",
+     "title": "go.obligations.cashOut.title",
+     "loss": "go.obligations.cashOut.loss",
+     "occurrence": "2026-11-04",
+     "stage": "recheck",
+     "due": "",
+     "daysLeft": null,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "",
+     "checked": "",
+     "canDone": true,
+     "canSnooze": true,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 25
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestCashOutNotReadyClearsItsStart",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": 1,
+     "currency": "USD",
+     "balanceUsd": 1,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "AnchorAt": "2026-11-21",
+     "AnchorCensored": false,
+     "DoneFor": "",
+     "DoneAt": "",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "acme",
+     "Rule": "cash-out",
+     "At": "",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestLargestCashOutFirst",
+   "services": [
+    {
+     "slug": "small",
+     "name": "Small",
+     "status": "active",
+     "custom": false,
+     "website": "https://small.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.small.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    },
+    {
+     "slug": "big",
+     "name": "Big",
+     "status": "active",
+     "custom": false,
+     "website": "https://big.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.big.example/pay",
+     "cashoutNotes": "",
+     "obligations": []
+    }
+   ],
+   "facts": {
+    "big": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 60,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    },
+    "small": {
+     "readings": null,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 6,
+     "minimum": 20,
+     "payouts": null,
+     "collected": true
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "big",
+     "name": "Big",
+     "rule": "cash-out",
+     "kind": "cash-out",
+     "action": "withdraw",
+     "title": "go.obligations.cashOut.title",
+     "loss": "go.obligations.cashOut.loss",
+     "occurrence": "2026-11-24",
+     "stage": "ready",
+     "due": "",
+     "daysLeft": null,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.big.example/pay",
+     "source": "",
+     "checked": "",
+     "canDone": true,
+     "canSnooze": true,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 60
+    },
+    {
+     "slug": "small",
+     "name": "Small",
+     "rule": "cash-out",
+     "kind": "cash-out",
+     "action": "withdraw",
+     "title": "go.obligations.cashOut.title",
+     "loss": "go.obligations.cashOut.loss",
+     "occurrence": "2026-11-24",
+     "stage": "ready",
+     "due": "",
+     "daysLeft": null,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.small.example/pay",
+     "source": "",
+     "checked": "",
+     "canDone": true,
+     "canSnooze": true,
+     "balance": 25,
+     "currency": "USD",
+     "balanceUsd": 6
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "small",
+     "Rule": "cash-out",
+     "At": "2026-11-24",
+     "Censored": false
+    },
+    {
+     "Slug": "big",
+     "Rule": "cash-out",
+     "At": "2026-11-24",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestOnlyServicesInUseGetReminders",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {},
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestOnlyServicesInUseGetReminders",
+   "services": [
+    {
+     "slug": "custom-acme",
+     "name": "Custom-acme",
+     "status": "active",
+     "custom": true,
+     "website": "https://custom-acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.custom-acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "custom-acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestOverdueComesFirst",
+   "services": [
+    {
+     "slug": "aaa",
+     "name": "Aaa",
+     "status": "active",
+     "custom": false,
+     "website": "https://aaa.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.aaa.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "soon",
+       "action": "claim",
+       "title": "Do soon",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2026-11-27"
+       },
+       "warnDays": [
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    },
+    {
+     "slug": "zzz",
+     "name": "Zzz",
+     "status": "active",
+     "custom": false,
+     "website": "https://zzz.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.zzz.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "keep",
+       "action": "keep-active",
+       "title": "Do keep",
+       "loss": "The balance expires.",
+       "when": {
+        "since": "last_activity",
+        "days": 180
+       },
+       "warnDays": [
+        90,
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "aaa": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    },
+    "zzz": {
+     "readings": [
+      {
+       "day": "2026-05-08",
+       "balance": 1
+      },
+      {
+       "day": "2026-05-18",
+       "balance": 2
+      },
+      {
+       "day": "2026-11-23",
+       "balance": 2
+      }
+     ],
+     "balance": 2,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "zzz",
+     "name": "Zzz",
+     "rule": "keep",
+     "kind": "rule",
+     "action": "keep-active",
+     "title": "Do keep",
+     "loss": "The balance expires.",
+     "occurrence": "2026-05-18",
+     "stage": "overdue",
+     "due": "2026-11-14",
+     "daysLeft": -10,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.zzz.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    },
+    {
+     "slug": "aaa",
+     "name": "Aaa",
+     "rule": "soon",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do soon",
+     "loss": "The balance expires.",
+     "occurrence": "2026-11-27",
+     "stage": "d7",
+     "due": "2026-11-26",
+     "daysLeft": 2,
+     "censored": false,
+     "closes": "2026-11-27",
+     "how": "",
+     "url": "https://app.aaa.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": [
+    {
+     "Slug": "zzz",
+     "Rule": "keep",
+     "At": "2026-05-18",
+     "Censored": false
+    }
+   ]
+  },
+  {
+   "test": "TestDecideDoneKeepsTheOtherOpenWindowDone",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "pool",
+       "action": "claim",
+       "title": "Do pool",
+       "loss": "The balance expires.",
+       "when": {
+        "every": "month",
+        "on": 1,
+        "dueDays": 30
+       },
+       "warnDays": [
+        30,
+        7
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": [
+    {
+     "Slug": "acme",
+     "Rule": "pool",
+     "AnchorAt": "",
+     "AnchorCensored": false,
+     "DoneFor": "2026-11-01",
+     "DoneAt": "2026-11-20",
+     "SnoozedUntil": "",
+     "Muted": false
+    }
+   ],
+   "today": "2026-12-01",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "pool",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do pool",
+     "loss": "The balance expires.",
+     "occurrence": "2026-12-01",
+     "stage": "d30",
+     "due": "2026-12-31",
+     "daysLeft": 30,
+     "censored": false,
+     "closes": "",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDecideRefusals",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2027-01-21",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d0",
+     "due": "2027-01-21",
+     "daysLeft": 0,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": false
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  },
+  {
+   "test": "TestDecideRefusals",
+   "services": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "status": "active",
+     "custom": false,
+     "website": "https://acme.example",
+     "signupUrl": "",
+     "cashoutMethod": "redirect",
+     "cashoutDashboardUrl": "https://app.acme.example/pay",
+     "cashoutNotes": "",
+     "obligations": [
+      {
+       "id": "claim",
+       "action": "claim",
+       "title": "Do claim",
+       "loss": "The balance expires.",
+       "when": {
+        "date": "2027-01-22"
+       },
+       "warnDays": [
+        60,
+        30,
+        7,
+        1
+       ],
+       "source": "https://acme.example/terms",
+       "checked": "2026-11-24"
+      }
+     ]
+    }
+   ],
+   "facts": {
+    "acme": {
+     "readings": null,
+     "balance": null,
+     "currency": "",
+     "balanceUsd": null,
+     "minimum": null,
+     "payouts": null,
+     "collected": false
+    }
+   },
+   "state": null,
+   "today": "2026-11-24",
+   "items": [
+    {
+     "slug": "acme",
+     "name": "Acme",
+     "rule": "claim",
+     "kind": "rule",
+     "action": "claim",
+     "title": "Do claim",
+     "loss": "The balance expires.",
+     "occurrence": "2027-01-22",
+     "stage": "d60",
+     "due": "2027-01-21",
+     "daysLeft": 58,
+     "censored": false,
+     "closes": "2027-01-22",
+     "how": "",
+     "url": "https://app.acme.example/pay",
+     "source": "https://acme.example/terms",
+     "checked": "2026-11-24",
+     "canDone": true,
+     "canSnooze": true
+    }
+   ],
+   "muted": [],
+   "anchors": null
+  }
+ ]
+}

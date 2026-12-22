@@ -1,0 +1,670 @@
+//! Checked single-connection Docker engine session (R35).
+//!
+//! Mirrors Go `internal/enginesession/session.go`:
+//! - Dials the resolved target once (refusing proxied TCP targets).
+//! - Negotiates the API version via `/_ping`.
+//! - Reads `/info` twice on the same connection to confirm a stable daemon ID
+//!   (Podman compat returns a random ID on each read, which is treated as no ID).
+//! - Handles 401/403/404 `/info` refusal by dialing at most one replacement connection
+//!   and verifying `/_ping` without carrying any ID across connections.
+//! - Supports `open_pinned` which fails with `SessionError::EngineChanged` if the
+//!   daemon identity does not match `want`.
+
+use crate::host::{EndpointTarget, ResolveEnv, check_not_proxied};
+use crate::transport::{HttpResponse, PinnedConnection, TransportError};
+use bytes::Bytes;
+use http::{Method, StatusCode};
+use serde::Deserialize;
+use std::fmt;
+use std::time::Duration;
+
+const PING_TIMEOUT: Duration = Duration::from_secs(5);
+const INFO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Device and inode identity of a Unix socket file (mirrors Go `engineid.SocketID`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SocketId {
+    pub dev: u64,
+    pub ino: u64,
+}
+
+impl SocketId {
+    pub fn is_valid(self) -> bool {
+        self.ino != 0
+    }
+}
+
+#[cfg(unix)]
+fn socket_id_for(target: &EndpointTarget) -> Option<SocketId> {
+    use std::os::unix::fs::MetadataExt;
+    let EndpointTarget::Unix { path } = target else {
+        return None;
+    };
+    let meta = std::fs::metadata(path).ok()?;
+    Some(SocketId {
+        dev: meta.dev(),
+        ino: meta.ino(),
+    })
+}
+
+#[cfg(not(unix))]
+fn socket_id_for(_target: &EndpointTarget) -> Option<SocketId> {
+    None
+}
+
+/// Verified identity of a Docker engine session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EngineRef {
+    pub addr: String,
+    pub daemon_id: String,
+    pub api_version: String,
+    pub socket_id: Option<SocketId>,
+}
+
+impl EngineRef {
+    /// Whether this ref carries enough identity to verify a pinned session against.
+    pub fn is_verifiable(&self) -> bool {
+        !self.daemon_id.is_empty()
+            || (self.addr.starts_with("unix://") && self.socket_id.is_some_and(SocketId::is_valid))
+    }
+
+    /// Whether `self` names the same engine as `want`.
+    pub fn same_as(&self, want: &EngineRef) -> bool {
+        if self.addr != want.addr {
+            return false;
+        }
+        if !want.daemon_id.is_empty() {
+            return self.daemon_id == want.daemon_id;
+        }
+        self.addr.starts_with("unix://")
+            && self.socket_id.is_some_and(SocketId::is_valid)
+            && self.socket_id == want.socket_id
+    }
+}
+
+/// Errors returned when opening or verifying a checked engine session.
+#[derive(Debug)]
+pub enum SessionError {
+    Transport(TransportError),
+    EngineChanged(String),
+    PingFailed(String),
+    InfoFailed(String),
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Transport(e) => write!(f, "{e}"),
+            Self::EngineChanged(msg) => write!(f, "engine changed: {msg}"),
+            Self::PingFailed(msg) => write!(f, "engine ping failed: {msg}"),
+            Self::InfoFailed(msg) => write!(f, "engine info failed: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+impl From<TransportError> for SessionError {
+    fn from(err: TransportError) -> Self {
+        Self::Transport(err)
+    }
+}
+
+/// A verified single-connection Docker engine session.
+pub struct EngineSession {
+    conn: PinnedConnection,
+    engine_ref: EngineRef,
+    session_id: String,
+    /// Where and how the session was opened, kept for `redial`.
+    target: EndpointTarget,
+    env: ResolveEnv,
+    /// Whether `request` may go on over a new checked connection when the engine closed
+    /// this one. A bound removal session never does ([`EngineSession::without_reconnect`]).
+    reconnects: bool,
+}
+
+impl fmt::Debug for EngineSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EngineSession")
+            .field("session_id", &self.session_id)
+            .field("engine_ref", &self.engine_ref)
+            .finish()
+    }
+}
+
+impl EngineSession {
+    /// Open a checked single-connection session against `target`.
+    pub async fn open(
+        target: &EndpointTarget,
+        api_version_override: &str,
+        env: &ResolveEnv,
+    ) -> Result<Self, SessionError> {
+        check_not_proxied(target, env).map_err(TransportError::Host)?;
+        let mut conn = PinnedConnection::connect(target).await?;
+
+        // 1. Ping and negotiate API version.
+        let ping_resp = conn
+            .request(Method::GET, "/_ping", None, None, &[], PING_TIMEOUT)
+            .await?;
+        if !ping_resp.status.is_success() {
+            conn.close().await;
+            return Err(SessionError::PingFailed(format!(
+                "/_ping returned {}",
+                ping_resp.status
+            )));
+        }
+        let negotiated = if !api_version_override.trim().is_empty() {
+            api_version_override.trim().to_owned()
+        } else {
+            ping_resp
+                .headers
+                .get("api-version")
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .unwrap_or("")
+                .to_owned()
+        };
+
+        // 2. Read /info twice on the same connection to confirm stable daemon ID.
+        let info_path = versioned_path(&negotiated, "/info");
+        let mut ids = [String::new(), String::new()];
+        let mut info_refused = false;
+        for slot in &mut ids {
+            let resp = conn
+                .request(Method::GET, &info_path, None, None, &[], INFO_TIMEOUT)
+                .await?;
+            if matches!(
+                resp.status,
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+            ) {
+                info_refused = true;
+                break;
+            }
+            if !resp.status.is_success() {
+                conn.close().await;
+                return Err(SessionError::InfoFailed(format!(
+                    "/info returned {}",
+                    resp.status
+                )));
+            }
+            #[derive(Deserialize)]
+            struct InfoId {
+                #[serde(default, rename = "ID")]
+                id: String,
+            }
+            let parsed: InfoId = serde_json::from_slice(&resp.body)
+                .map_err(|e| SessionError::InfoFailed(format!("invalid /info JSON: {e}")))?;
+            *slot = parsed.id;
+        }
+
+        let daemon_id = if info_refused {
+            // Engine refused /info (e.g. socket-proxy). Verify ping still works;
+            // allow at most one replacement connection if the proxy closed after 403/404.
+            let ping2 = conn
+                .request(Method::GET, "/_ping", None, None, &[], PING_TIMEOUT)
+                .await;
+            // The SDK's Ping fails on a non-2xx answer too (Go enginesession/session.go:257).
+            if let Ok(resp) = &ping2
+                && !resp.status.is_success()
+            {
+                conn.close().await;
+                return Err(SessionError::PingFailed(format!(
+                    "/_ping after /info was refused returned {}",
+                    resp.status
+                )));
+            }
+            if ping2.is_err() {
+                conn.close().await;
+                conn = PinnedConnection::connect(target).await?;
+                let reping = conn
+                    .request(Method::GET, "/_ping", None, None, &[], PING_TIMEOUT)
+                    .await?;
+                if !reping.status.is_success() {
+                    conn.close().await;
+                    return Err(SessionError::PingFailed(format!(
+                        "replacement /_ping returned {}",
+                        reping.status
+                    )));
+                }
+            }
+            String::new()
+        } else if !ids[0].is_empty() && ids[0] == ids[1] {
+            ids[0].clone()
+        } else {
+            // Podman compat gives a random ID on each read; treat as empty.
+            String::new()
+        };
+
+        let addr = target.display_uri();
+        let socket_id = socket_id_for(target);
+        let session_id = if daemon_id.is_empty() {
+            format!("session:{addr}")
+        } else {
+            format!("session:{addr}:{daemon_id}")
+        };
+        Ok(Self {
+            conn,
+            engine_ref: EngineRef {
+                addr,
+                daemon_id,
+                api_version: negotiated,
+                socket_id,
+            },
+            session_id,
+            target: target.clone(),
+            env: env.clone(),
+            reconnects: true,
+        })
+    }
+
+    /// Open a session pinned to `want`, failing with `EngineChanged` if the daemon differs.
+    pub async fn open_pinned(
+        target: &EndpointTarget,
+        api_version_override: &str,
+        want: &EngineRef,
+        env: &ResolveEnv,
+    ) -> Result<Self, SessionError> {
+        if !want.is_verifiable() {
+            return Err(SessionError::EngineChanged(format!(
+                "{}: engine ref is not verifiable",
+                want.addr
+            )));
+        }
+        let target_addr = target.display_uri();
+        if target_addr != want.addr {
+            return Err(SessionError::EngineChanged(format!(
+                "{target_addr} != {}",
+                want.addr
+            )));
+        }
+        let session = Self::open(target, api_version_override, env).await?;
+        if !session.engine_ref.same_as(want) {
+            let got = session.engine_ref.daemon_id.clone();
+            session.close().await;
+            return Err(SessionError::EngineChanged(format!(
+                "{target_addr} reported daemon {got:?}, expected {:?}",
+                want.daemon_id
+            )));
+        }
+        Ok(session)
+    }
+
+    /// Keep every request of this session on the one connection it was checked on: a
+    /// closed connection fails the request and is never replaced. A bound removal needs
+    /// exactly one connection (Go `runtime.Bound`, bound.go:10-17; the session's client
+    /// fails a redial with `ErrLost`, enginesession/session.go:42-45).
+    pub fn without_reconnect(mut self) -> Self {
+        self.reconnects = false;
+        self
+    }
+
+    pub fn engine_ref(&self) -> &EngineRef {
+        &self.engine_ref
+    }
+
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    /// Send an API request on this session's single connection with the negotiated API version prefix.
+    pub async fn request(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Bytes>,
+        content_type: Option<&str>,
+        timeout: Duration,
+    ) -> Result<HttpResponse, TransportError> {
+        let path = versioned_path(&self.engine_ref.api_version, path_and_query);
+        match self
+            .conn
+            .request(
+                method.clone(),
+                &path,
+                body.clone(),
+                content_type,
+                &[],
+                timeout,
+            )
+            .await
+        {
+            // The engine closed the connection after its last answer (`Connection: close`,
+            // or a request before this one was cut off), so nothing of this request was
+            // sent. Go's pooled client goes on over a new connection (runtime.go:1486);
+            // this goes on over one checked as `redial` checks it, and a second close is
+            // returned as is. A session that does not reconnect fails here.
+            Err(TransportError::Closed(msg)) if self.reconnects => {
+                if let Err(err) = self.redial().await {
+                    return Err(TransportError::Closed(format!(
+                        "{msg}; no checked connection could replace it: {err}"
+                    )));
+                }
+                self.conn
+                    .request(method, &path, body, content_type, &[], timeout)
+                    .await
+            }
+            other => other,
+        }
+    }
+
+    /// Go on over a new connection to the same engine, checked as `open_pinned` checks
+    /// it. `request` calls it when the engine closed the pinned connection, which a
+    /// request cut off mid-flight also does; Go talks through a pooled client
+    /// (runtime.go:1486), so its next request rides a new connection, and this is the
+    /// pinned equivalent. An engine that cannot be checked (no stable daemon ID, no socket
+    /// identity) is never reopened: `open_pinned` refuses it, since another engine at the
+    /// same address could not be told apart from it.
+    pub async fn redial(&self) -> Result<(), SessionError> {
+        let fresh = Self::open_pinned(
+            &self.target,
+            &self.engine_ref.api_version,
+            &self.engine_ref,
+            &self.env,
+        )
+        .await?;
+        self.conn.replace_with(fresh.conn).await;
+        Ok(())
+    }
+
+    pub async fn close(&self) {
+        self.conn.close().await;
+    }
+}
+
+pub(crate) fn versioned_path(api_version: &str, path: &str) -> String {
+    if api_version.is_empty() || path == "/_ping" {
+        return path.to_owned();
+    }
+    let ver = api_version.strip_prefix('v').unwrap_or(api_version);
+    if path.starts_with('/') {
+        format!("/v{ver}{path}")
+    } else {
+        format!("/v{ver}/{path}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_body_util::Full;
+    use hyper::service::service_fn;
+    use hyper_util::rt::TokioIo;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn session_reads_info_twice_and_pins_daemon_id() {
+        let info_calls = Arc::new(AtomicUsize::new(0));
+        let info_calls_srv = Arc::clone(&info_calls);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let calls = Arc::clone(&info_calls_srv);
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            io,
+                            service_fn(move |req| {
+                                let calls = Arc::clone(&calls);
+                                async move {
+                                    let path = req.uri().path();
+                                    let resp = if path == "/_ping" {
+                                        hyper::Response::builder()
+                                            .status(StatusCode::OK)
+                                            .header("API-Version", "1.45")
+                                            .body(Full::new(Bytes::from_static(b"OK")))
+                                            .unwrap()
+                                    } else if path.ends_with("/info") {
+                                        calls.fetch_add(1, Ordering::SeqCst);
+                                        hyper::Response::builder()
+                                            .status(StatusCode::OK)
+                                            .body(Full::new(Bytes::from_static(
+                                                br#"{"ID":"ENGINE-AAA"}"#,
+                                            )))
+                                            .unwrap()
+                                    } else {
+                                        hyper::Response::builder()
+                                            .status(StatusCode::NOT_FOUND)
+                                            .body(Full::new(Bytes::new()))
+                                            .unwrap()
+                                    };
+                                    Ok::<_, hyper::Error>(resp)
+                                }
+                            }),
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let env = ResolveEnv::default();
+        let sess = EngineSession::open(&target, "", &env).await.unwrap();
+        assert_eq!(info_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(sess.engine_ref().daemon_id, "ENGINE-AAA");
+        assert_eq!(sess.engine_ref().api_version, "1.45");
+
+        let pinned = EngineSession::open_pinned(&target, "", sess.engine_ref(), &env)
+            .await
+            .unwrap();
+        assert_eq!(pinned.engine_ref().daemon_id, "ENGINE-AAA");
+
+        let wrong_want = EngineRef {
+            addr: target.display_uri(),
+            daemon_id: "ENGINE-BBB".to_owned(),
+            api_version: "1.45".to_owned(),
+            socket_id: None,
+        };
+        let err = EngineSession::open_pinned(&target, "", &wrong_want, &env)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, SessionError::EngineChanged(_)));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn session_ignores_unstable_podman_ids_and_handles_info_403() {
+        let counter = Arc::new(AtomicUsize::new(0));
+        let counter_srv = Arc::clone(&counter);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let c = Arc::clone(&counter_srv);
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            io,
+                            service_fn(move |req| {
+                                let c = Arc::clone(&c);
+                                async move {
+                                    let resp = if req.uri().path() == "/_ping" {
+                                        hyper::Response::builder()
+                                            .status(StatusCode::OK)
+                                            .body(Full::new(Bytes::from_static(b"OK")))
+                                            .unwrap()
+                                    } else {
+                                        let n = c.fetch_add(1, Ordering::SeqCst);
+                                        let body = format!(r#"{{"ID":"RANDOM-{n}"}}"#);
+                                        hyper::Response::builder()
+                                            .status(StatusCode::OK)
+                                            .body(Full::new(Bytes::from(body)))
+                                            .unwrap()
+                                    };
+                                    Ok::<_, hyper::Error>(resp)
+                                }
+                            }),
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let sess = EngineSession::open(&target, "", &ResolveEnv::default())
+            .await
+            .unwrap();
+        assert!(
+            sess.engine_ref().daemon_id.is_empty(),
+            "unstable Podman-style IDs must produce empty daemon_id"
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn session_handles_info_403_refusal_cleanly() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            io,
+                            service_fn(move |req| async move {
+                                let resp = if req.uri().path() == "/_ping" {
+                                    hyper::Response::builder()
+                                        .status(StatusCode::OK)
+                                        .header("API-Version", "1.45")
+                                        .body(Full::new(Bytes::from_static(b"OK")))
+                                        .unwrap()
+                                } else {
+                                    hyper::Response::builder()
+                                        .status(StatusCode::FORBIDDEN)
+                                        .body(Full::new(Bytes::from_static(
+                                            br#"{"message":"forbidden"}"#,
+                                        )))
+                                        .unwrap()
+                                };
+                                Ok::<_, hyper::Error>(resp)
+                            }),
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let sess = EngineSession::open(&target, "", &ResolveEnv::default())
+            .await
+            .unwrap();
+        assert!(sess.engine_ref().daemon_id.is_empty());
+        assert!(!sess.engine_ref().is_verifiable());
+        server.abort();
+    }
+
+    /// Go's ping after a refused /info goes through the SDK's Ping, which fails on a
+    /// non-2xx answer (enginesession/session.go:255-259): a 500 opens no session.
+    #[tokio::test]
+    async fn session_fails_when_the_ping_after_a_refused_info_is_an_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let pings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let server_pings = pings.clone();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let pings = server_pings.clone();
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            io,
+                            service_fn(move |req| {
+                                let pings = pings.clone();
+                                async move {
+                                    let resp = if req.uri().path() == "/_ping" {
+                                        let n =
+                                            pings.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                        let status = if n == 0 {
+                                            StatusCode::OK
+                                        } else {
+                                            StatusCode::INTERNAL_SERVER_ERROR
+                                        };
+                                        hyper::Response::builder()
+                                            .status(status)
+                                            .header("API-Version", "1.45")
+                                            .body(Full::new(Bytes::from_static(b"OK")))
+                                            .unwrap()
+                                    } else {
+                                        hyper::Response::builder()
+                                            .status(StatusCode::FORBIDDEN)
+                                            .body(Full::new(Bytes::from_static(
+                                                br#"{"message":"forbidden"}"#,
+                                            )))
+                                            .unwrap()
+                                    };
+                                    Ok::<_, hyper::Error>(resp)
+                                }
+                            }),
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let Err(err) = EngineSession::open(&target, "", &ResolveEnv::default()).await else {
+            panic!("a 500 ping must not open a session");
+        };
+        assert!(matches!(err, SessionError::PingFailed(_)), "{err}");
+        server.abort();
+    }
+
+    #[test]
+    fn unix_socket_pin_rejects_swapped_inode() {
+        let ref_a = EngineRef {
+            addr: "unix:///tmp/podman.sock".to_owned(),
+            daemon_id: String::new(),
+            api_version: "1.45".to_owned(),
+            socket_id: Some(SocketId { dev: 1, ino: 100 }),
+        };
+        let ref_b = EngineRef {
+            socket_id: Some(SocketId { dev: 1, ino: 200 }),
+            ..ref_a.clone()
+        };
+        assert!(ref_a.is_verifiable());
+        assert!(ref_a.same_as(&ref_a));
+        assert!(!ref_a.same_as(&ref_b));
+    }
+}

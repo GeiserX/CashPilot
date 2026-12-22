@@ -2349,6 +2349,7 @@ fn p2_17_path_escape_encodes_comma_slash_semicolon_and_question() {
             running_device_ids: &BTreeMap::new(),
             pending_device_links: &[],
             reminders: &[],
+            stalls: &[],
         });
     let msg = &notices[0].message;
     assert!(

@@ -1,0 +1,3591 @@
+//! Real Docker Engine client (`cashpilot-docker-engine`), implementing B19b rows
+//! R35 (Unix socket, Windows npipe, TCP/TLS, SSH), R41 (container drift detection),
+//! and R42 (host GPU detection for miners).
+
+#![deny(unsafe_code)]
+
+pub mod api;
+pub mod drift;
+pub mod gpu;
+pub mod host;
+pub mod session;
+pub mod settle;
+pub mod transport;
+pub mod wallet;
+
+pub use api::{
+    DEFAULT_PIDS_LIMIT, DESKTOP_RUNTIME_LABEL, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
+    LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_INSTANCE,
+    LABEL_MANAGED, LABEL_MEM_LIMIT_HINT, LABEL_MEM_RESERVATION_HINT, LABEL_OOM_SCORE_ADJ_HINT,
+    LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME, LABEL_RUNTIME_HINT, LABEL_SERVICE, LABEL_VERSION,
+    PIDS_LIMIT_ENV, ROLE_TUNNEL, SET_ASIDE_SUFFIX, boots_init_system, brings_own_init,
+    check_desktop_owned, check_pull_stream_errors, container_name, demux_docker_logs,
+    effective_pids_limit, is_desktop_container, is_other_cashpilot_container, is_proxied,
+    normalize_instance, other_owner, parse_memory_bytes,
+};
+pub use api::{
+    DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, VOLUMES_LEFT_PREFIX,
+    is_volumes_left, only_on_fence, recover_set_aside, remove_set_aside,
+};
+pub use drift::{
+    CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, ContainerShape,
+    DEFAULT_STOP_TIMEOUT_SECS, LABEL_DEPLOYED_BY, OWN_IMAGE_PREFIX, image_for_arch, loose_mounts,
+    normalize_arch_family, shape_drift, shape_fingerprint,
+};
+pub use gpu::{
+    DaemonFacts, GPU_ENV_PREFIX, GPU_VENDORS, GpuGrant, GpuResources, GpuVendorInfo, HostGpus,
+    KFD_DEVICE, NVIDIA_VISIBLE_DEVICES, NVIDIA_VISIBLE_VOID, apply_nvidia_void_stamp,
+    build_gpu_resources, host_gpu_devices, host_gpu_devices_on, is_allowed_device,
+    is_allowed_render_node, is_serial_device, local_daemon_host, read_host_gpus,
+    read_host_gpus_from, same_kernel, stamp_gpu_env, with_gpu_hint,
+};
+pub use host::{
+    DEFAULT_PODMAN_SOCKET, DEFAULT_UNIX_SOCKET, DEFAULT_WINDOWS_NPIPE, EndpointTarget, HostError,
+    ResolveEnv, ResolvedEndpoint, TlsPaths, check_not_proxied, fallback_candidates,
+    normalize_npipe, parse_host_uri, podman_candidates, resolve_endpoint, resolve_endpoint_with,
+    ssh_command_args,
+};
+pub use session::{EngineRef, EngineSession, SessionError, SocketId};
+pub use settle::{
+    IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT, SettleSignal, SettleTiming,
+    SettlingMarks, is_image_update_undone,
+};
+pub use transport::{DIAL_TIMEOUT, HttpResponse, PinnedConnection, TransportError};
+pub use wallet::{
+    ENV_WALLET_PHRASE, ENV_WALLET_STORED, LABEL_SEED_FILE_HINT, LABEL_WALLET_HELPER,
+    LABEL_WALLET_MODE_HINT, SIA_WORDS, SeedFileHint, WALLET_GENERATE, WALLET_IMPORT, WALLET_KEEP,
+    check_wallet_request, normalize_phrase, phrase_problem,
+};
+
+use cashpilot_desktop_app::{
+    BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
+    ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, HeldSlug, RemovalPlan,
+    RemoveOptions, RuntimeStatus,
+};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
+
+/// Production Docker Engine implementation of [`ContainerRuntime`].
+#[derive(Debug, Clone)]
+pub struct DockerEngine {
+    endpoint: ResolvedEndpoint,
+    env: ResolveEnv,
+    settling: Arc<SettlingMarks>,
+    timing: SettleTiming,
+}
+
+impl DockerEngine {
+    /// Resolve the Docker endpoint from the current process environment.
+    pub fn from_env() -> Result<Self, HostError> {
+        let env = ResolveEnv::from_process();
+        let endpoint = resolve_endpoint_with(&env)?;
+        Ok(Self::with_endpoint(endpoint, env))
+    }
+
+    /// Construct a `DockerEngine` pointing at an explicit [`ResolvedEndpoint`].
+    pub fn with_endpoint(endpoint: ResolvedEndpoint, env: ResolveEnv) -> Self {
+        Self {
+            endpoint,
+            env,
+            settling: Arc::new(SettlingMarks::default()),
+            timing: SettleTiming::default(),
+        }
+    }
+
+    /// Keep image-update check-period marks in `dir`, so an update the app did not see
+    /// through is undone at the next deploy (Go `settlingMarks`, `settling.go`, kept in
+    /// `<data>/image_update_settling` by `app.go:304`). Without a folder the marks live in
+    /// memory only.
+    pub fn set_settling_dir(&self, dir: std::path::PathBuf) {
+        self.settling.set_dir(dir);
+    }
+
+    /// Change how a check period polls (tests).
+    pub fn with_settle_timing(mut self, timing: SettleTiming) -> Self {
+        self.timing = timing;
+        self
+    }
+
+    /// Return the resolved endpoint metadata.
+    pub fn endpoint(&self) -> &ResolvedEndpoint {
+        &self.endpoint
+    }
+
+    /// Open a checked single-connection [`EngineSession`].
+    pub async fn open_engine_session(&self) -> Result<EngineSession, ContainerError> {
+        EngineSession::open(&self.endpoint.target, &self.endpoint.api_version, &self.env)
+            .await
+            .map_err(api::map_session_err)
+    }
+
+    /// Inspect all Desktop-managed containers into [`ContainerShape`] values (R41).
+    pub async fn container_shapes(
+        &self,
+        cancel: CancellationToken,
+    ) -> Result<Vec<ContainerShape>, ContainerError> {
+        check_cancel(&cancel)?;
+        let session = self.open_engine_session().await?;
+        let res = api::container_shapes(&session).await;
+        session.close().await;
+        res
+    }
+
+    /// Read daemon facts (hostname, kernel, architecture) for preflight and R42 GPU detection.
+    pub async fn daemon_facts(
+        &self,
+        cancel: CancellationToken,
+    ) -> Result<DaemonFacts, ContainerError> {
+        check_cancel(&cancel)?;
+        let session = self.open_engine_session().await?;
+        let facts = api::get_daemon_facts(&session, &self.endpoint.target.display_uri()).await;
+        session.close().await;
+        Ok(facts)
+    }
+}
+
+fn check_cancel(cancel: &CancellationToken) -> Result<(), ContainerError> {
+    if cancel.is_cancelled() {
+        Err(ContainerError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+/// Checked single-connection removal session implementing [`BoundContainerSession`].
+pub struct DockerBoundSession {
+    session: Arc<EngineSession>,
+}
+
+impl BoundContainerSession for DockerBoundSession {
+    fn session_id(&self) -> &str {
+        self.session.session_id()
+    }
+
+    fn remove<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        plan: &'a RemovalPlan,
+        instance: u32,
+        opts: RemoveOptions,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(&plan.slug)?;
+            api::remove_container_with_plan(&self.session, plan, instance, opts, &cancel).await
+        })
+    }
+
+    fn copies<'a>(
+        &'a self,
+        slug: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<u32>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            api::list_copy_indices(&self.session, slug).await
+        })
+    }
+
+    fn remove_copy<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        copy_index: u32,
+        stop_timeout_secs: u32,
+        volumes: &'a [String],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            api::remove_copy(
+                &self.session,
+                slug,
+                copy_index,
+                stop_timeout_secs,
+                volumes,
+                &cancel,
+            )
+            .await
+        })
+    }
+
+    fn remove_all_proxied<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            api::remove_all_proxied_for_slug(&self.session, slug, &cancel).await
+        })
+    }
+}
+
+impl ContainerRuntime for DockerEngine {
+    fn container_shapes(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerShape>, ContainerError>> {
+        Box::pin(DockerEngine::container_shapes(self, cancel))
+    }
+
+    fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return RuntimeStatus {
+                    available: false,
+                    kind: "docker".to_owned(),
+                    reason: "cancelled".to_owned(),
+                    message: "Status check cancelled".to_owned(),
+                    context: self.endpoint.context.clone(),
+                    ..RuntimeStatus::default()
+                };
+            }
+            match self.open_engine_session().await {
+                Ok(session) => {
+                    let version = api::get_version(&session)
+                        .await
+                        .map(|v| v.version)
+                        .unwrap_or_default();
+                    let mut tools = BTreeMap::new();
+                    tools.insert("daemon.host".to_owned(), self.endpoint.target.display_uri());
+                    if let Ok(info) = api::get_info(&session).await {
+                        if !info.architecture.is_empty() {
+                            tools.insert("daemon.arch".to_owned(), info.architecture);
+                        }
+                        if !info.os_type.is_empty() {
+                            tools.insert(
+                                "daemon.os_type".to_owned(),
+                                info.os_type.to_ascii_lowercase(),
+                            );
+                        }
+                        if !info.kernel_version.is_empty() {
+                            tools.insert("daemon.kernel".to_owned(), info.kernel_version);
+                        }
+                        if !info.name.is_empty() {
+                            tools.insert("daemon.hostname".to_owned(), info.name);
+                        }
+                        if !info.runtimes.is_empty() {
+                            let rt_list: Vec<&str> =
+                                info.runtimes.keys().map(String::as_str).collect();
+                            tools.insert("daemon.runtimes".to_owned(), rt_list.join(","));
+                        }
+                    }
+                    session.close().await;
+                    RuntimeStatus {
+                        available: true,
+                        native_available: false,
+                        kind: "docker".to_owned(),
+                        reason: "ready".to_owned(),
+                        message: "Docker Engine is ready".to_owned(),
+                        version,
+                        context: self.endpoint.context.clone(),
+                        tools,
+                        ..RuntimeStatus::default()
+                    }
+                }
+                Err(err) => RuntimeStatus {
+                    available: false,
+                    native_available: false,
+                    kind: "docker".to_owned(),
+                    reason: "unreachable".to_owned(),
+                    message: err.to_string(),
+                    context: self.endpoint.context.clone(),
+                    ..RuntimeStatus::default()
+                },
+            }
+        })
+    }
+
+    fn list(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::list_managed_containers(&session).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn deploy<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        spec: &'a DeploySpec,
+        progress: &'a (dyn Fn(&str) + Send + Sync),
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(&spec.slug)?;
+            let session = self.open_engine_session().await?;
+            let ctx = DeployContext {
+                settling: &self.settling,
+                timing: &self.timing,
+                cancel: &cancel,
+            };
+            let res = api::deploy_container(&session, spec, progress, ctx).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn inspect<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ContainerDetails, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::inspect_container(&session, slug, instance).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn stats(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerStats>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::fetch_container_stats(&session).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn pull<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            // Go ImagePull takes the caller's ctx (runtime.go:1530-1531).
+            let res = tokio::select! {
+                biased;
+                () = cancel.cancelled() => Err(ContainerError::Cancelled),
+                res = api::pull_image(&session, image) => res,
+            };
+            session.close().await;
+            res
+        })
+    }
+
+    fn local_digest<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::local_image_digest(&session, image).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn remote_digest<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::remote_image_digest(&session, image).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn events(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerEvent>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::poll_recent_events(&session).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn create_network<'a>(
+        &'a self,
+        name: &'a str,
+        labels: &'a BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::create_network(&session, name, labels).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn connect_network<'a>(
+        &'a self,
+        network: &'a str,
+        container_id: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::connect_network(&session, network, container_id).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn start<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            let session = self.open_engine_session().await?;
+            // Go passes ctx into each engine call of Start (runtime.go:839-853): a cancel
+            // while the session opens or the start runs sends no further request.
+            let res = api::cancellable(
+                &cancel,
+                api::start_managed_container(&session, slug, instance),
+            )
+            .await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn stop<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        timeout_secs: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            let session = self.open_engine_session().await?;
+            // Go passes ctx into each engine call of Stop (runtime.go:794-830).
+            let res = api::cancellable(
+                &cancel,
+                api::stop_managed_container(&session, slug, instance, timeout_secs),
+            )
+            .await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn restart<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        timeout_secs: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            let session = self.open_engine_session().await?;
+            // Go passes ctx into each engine call of Restart (runtime.go:943-957).
+            let res = api::cancellable(
+                &cancel,
+                api::restart_managed_container(&session, slug, instance, timeout_secs),
+            )
+            .await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn remove<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        plan: &'a RemovalPlan,
+        instance: u32,
+        opts: RemoveOptions,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(&plan.slug)?;
+            let session = self.open_engine_session().await?;
+            let res =
+                api::remove_container_with_plan(&session, plan, instance, opts, &cancel).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn plan_removal<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        critical: Option<&'a BTreeMap<String, String>>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::plan_container_removal(&session, slug, instance, critical).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn logs<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        lines: usize,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::fetch_container_logs(&session, slug, instance, lines).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn open_session(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Box<dyn BoundContainerSession>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let bound: Box<dyn BoundContainerSession> = Box::new(DockerBoundSession {
+                session: Arc::new(session.without_reconnect()),
+            });
+            Ok(bound)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bytes::Bytes;
+    use cashpilot_desktop_app::SlugLocker;
+    use http::{Method, StatusCode};
+    use http_body_util::{BodyExt, Full};
+    use hyper::service::service_fn;
+    use hyper_util::rt::TokioIo;
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+    use tokio::net::TcpListener;
+
+    #[derive(Default)]
+    struct MockDaemonState {
+        containers: BTreeMap<String, Value>,
+        volumes_deleted: Vec<String>,
+        networks: Vec<String>,
+        next_id: u64,
+        pull_error: Option<String>,
+        fail_create: bool,
+        /// A create makes the container but answers 500, as when the reply is lost.
+        create_lost_reply: bool,
+        /// The next answer to a request whose `METHOD path` contains this says
+        /// `Connection: close`, so the daemon closes the connection after it (once).
+        close_once: Option<String>,
+        /// A request whose `METHOD path` contains this is carried out, then its answer is
+        /// held this long: Docker did it, the reply is late.
+        hold_after: Option<(String, std::time::Duration)>,
+        /// `/info` gives a new ID on each read, so the engine cannot be checked by its ID.
+        unstable_id: bool,
+        /// Every new connection is closed at once, before it is read.
+        refuse_connections: bool,
+        /// The next container delete whose path contains this is refused, and the
+        /// container stays (once).
+        refuse_delete_once: Option<String>,
+        /// ID of the image a pull leaves under any tag (default `sha256:img1`).
+        image_id: Option<String>,
+        /// A container started from this image ID exits at once.
+        exits_image: Option<String>,
+        /// Log text of containers made from this image ID.
+        image_logs: BTreeMap<String, String>,
+        images_deleted: Vec<String>,
+        /// `/info` without `Runtimes`, or with these.
+        runtimes: Option<Vec<String>>,
+        /// Files in the one data volume, by path in the container.
+        files: BTreeMap<String, Vec<u8>>,
+        /// Archive writes refused.
+        fail_archive_put: bool,
+        /// Creating a container of exactly this name fails.
+        fail_create_named: Option<String>,
+        /// The build Docker records at create time, when another pull moved the tag.
+        create_image_id: Option<String>,
+        /// The daemon's message for a refused create, or start.
+        create_error: Option<String>,
+        start_error: Option<String>,
+        /// A pull is held this long before its answer.
+        pull_hold: Option<std::time::Duration>,
+        pulls_started: usize,
+        /// Named volumes every container mounts besides `vol-data`.
+        extra_mounts: Vec<String>,
+        /// Volume deletes the daemon refuses.
+        refuse_volumes: Vec<String>,
+        /// A request whose `METHOD path` contains this is held this long before its answer.
+        hold: Option<(String, std::time::Duration)>,
+        /// Every request as `METHOD path`, in arrival order.
+        requests: Vec<String>,
+        /// The next stop happens, then its connection is dropped without an answer (once).
+        stop_cut_once: bool,
+        /// After the next stop, every container is inspected without its State (once).
+        stop_hides_state_once: bool,
+        /// The next rename happens, then its connection is dropped without an answer (once).
+        rename_cut_once: bool,
+        /// The next create happens, then its connection is dropped without an answer (once).
+        create_cut_once: bool,
+        /// The next start happens, then its connection is dropped without an answer (once).
+        start_cut_once: bool,
+        /// The next create puts this container under the name instead of the one asked for
+        /// and answers 500 (once): something else took the name while the answer was lost.
+        create_makes: Option<Value>,
+    }
+
+    fn mock_image_id(g: &MockDaemonState) -> String {
+        g.image_id
+            .clone()
+            .unwrap_or_else(|| "sha256:img1".to_owned())
+    }
+
+    async fn start_mock_daemon() -> (
+        DockerEngine,
+        Arc<Mutex<MockDaemonState>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let state = Arc::new(Mutex::new(MockDaemonState::default()));
+        let state_srv = Arc::clone(&state);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                if state_srv.lock().unwrap().refuse_connections {
+                    drop(stream);
+                    continue;
+                }
+                let st = Arc::clone(&state_srv);
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            io,
+                            service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                                let st = Arc::clone(&st);
+                                async move {
+                                    let method = req.method().clone();
+                                    let path = req.uri().path().to_owned();
+                                    let query = req.uri().query().unwrap_or("").to_owned();
+                                    let body_bytes =
+                                        req.into_body().collect().await.unwrap().to_bytes();
+                                    let line = format!("{method} {path}");
+                                    let held = {
+                                        let mut g = st.lock().unwrap();
+                                        g.requests.push(line.clone());
+                                        g.hold
+                                            .clone()
+                                            .filter(|(pat, _)| line.contains(pat.as_str()))
+                                    };
+                                    if let Some((_, hold)) = held {
+                                        tokio::time::sleep(hold).await;
+                                    }
+                                    if path.ends_with("/images/create") {
+                                        let hold = {
+                                            let mut g = st.lock().unwrap();
+                                            g.pulls_started += 1;
+                                            g.pull_hold
+                                        };
+                                        if let Some(hold) = hold {
+                                            tokio::time::sleep(hold).await;
+                                        }
+                                    }
+
+                                    let mut resp =
+                                        handle_mock(&st, method, &path, &query, &body_bytes);
+                                    let held_after = st
+                                        .lock()
+                                        .unwrap()
+                                        .hold_after
+                                        .clone()
+                                        .filter(|(pat, _)| line.contains(pat.as_str()));
+                                    if let Some((_, hold)) = held_after {
+                                        tokio::time::sleep(hold).await;
+                                    }
+                                    let cut = {
+                                        let mut g = st.lock().unwrap();
+                                        if g.close_once.as_deref().is_some_and(|p| line.contains(p))
+                                        {
+                                            g.close_once = None;
+                                            resp.headers_mut().insert(
+                                                hyper::header::CONNECTION,
+                                                hyper::header::HeaderValue::from_static("close"),
+                                            );
+                                        }
+                                        if path.ends_with("/stop")
+                                            && std::mem::take(&mut g.stop_hides_state_once)
+                                        {
+                                            for c in g.containers.values_mut() {
+                                                c["NoState"] = json!(true);
+                                            }
+                                        }
+                                        (path.ends_with("/stop")
+                                            && std::mem::take(&mut g.stop_cut_once))
+                                            || (path.ends_with("/rename")
+                                                && std::mem::take(&mut g.rename_cut_once))
+                                            || (path.ends_with("/containers/create")
+                                                && std::mem::take(&mut g.create_cut_once))
+                                            || (path.ends_with("/start")
+                                                && std::mem::take(&mut g.start_cut_once))
+                                    };
+                                    if cut {
+                                        return Err(std::io::Error::other("cut off"));
+                                    }
+                                    Ok::<_, std::io::Error>(resp)
+                                }
+                            }),
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let endpoint = ResolvedEndpoint {
+            target: EndpointTarget::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: addr.port(),
+                base_path: String::new(),
+                tls: None,
+            },
+            context: "test-ctx".to_owned(),
+            api_version: "1.45".to_owned(),
+            named: true,
+            given: format!("tcp://127.0.0.1:{}", addr.port()),
+        };
+        (
+            DockerEngine::with_endpoint(endpoint, ResolveEnv::default()),
+            state,
+            handle,
+        )
+    }
+
+    fn json_resp(status: StatusCode, val: Value) -> hyper::Response<Full<Bytes>> {
+        hyper::Response::builder()
+            .status(status)
+            .header("Content-Type", "application/json")
+            .body(Full::new(Bytes::from(serde_json::to_vec(&val).unwrap())))
+            .unwrap()
+    }
+
+    fn handle_mock(
+        st: &Arc<Mutex<MockDaemonState>>,
+        method: Method,
+        path: &str,
+        query: &str,
+        body: &[u8],
+    ) -> hyper::Response<Full<Bytes>> {
+        let stripped = path.strip_prefix("/v1.45").unwrap_or(path);
+        match (method, stripped) {
+            (Method::GET, "/_ping") => hyper::Response::builder()
+                .status(StatusCode::OK)
+                .header("API-Version", "1.45")
+                .body(Full::new(Bytes::from_static(b"OK")))
+                .unwrap(),
+            (Method::GET, "/info") => {
+                let g = st.lock().unwrap();
+                let id = if g.unstable_id {
+                    format!("MOCK-{}", g.requests.len())
+                } else {
+                    "MOCK-DAEMON-1".to_owned()
+                };
+                drop(g);
+                let mut info = json!({
+                    "ID": id,
+                    "Name": "mock-host",
+                    "Architecture": "x86_64",
+                    "OSType": "linux"
+                });
+                if let Some(rts) = &st.lock().unwrap().runtimes {
+                    let map: serde_json::Map<String, Value> =
+                        rts.iter().map(|r| (r.clone(), json!({}))).collect();
+                    info["Runtimes"] = Value::Object(map);
+                }
+                json_resp(StatusCode::OK, info)
+            }
+            (Method::GET, "/version") => json_resp(
+                StatusCode::OK,
+                json!({"Version": "27.3.1", "ApiVersion": "1.45"}),
+            ),
+            (Method::POST, "/images/create") => {
+                if let Some(err) = st.lock().unwrap().pull_error.clone() {
+                    json_resp(StatusCode::OK, json!({"error": err}))
+                } else {
+                    json_resp(StatusCode::OK, json!({"status": "ok"}))
+                }
+            }
+            (Method::GET, p) if p.starts_with("/images/") && p.ends_with("/json") => json_resp(
+                StatusCode::OK,
+                json!({
+                    "Id": mock_image_id(&st.lock().unwrap()),
+                    "RepoDigests": ["repo@sha256:localdigest"],
+                    "Config": {"Entrypoint": ["/app/run"], "Cmd": []}
+                }),
+            ),
+            (Method::DELETE, p) if p.starts_with("/images/") => {
+                let img = p.trim_start_matches("/images/").replace("%3A", ":");
+                st.lock().unwrap().images_deleted.push(img);
+                json_resp(StatusCode::OK, json!([]))
+            }
+            (Method::GET, p) if p.starts_with("/distribution/") && p.ends_with("/json") => {
+                json_resp(
+                    StatusCode::OK,
+                    json!({"Descriptor": {"digest": "sha256:remotedigest"}}),
+                )
+            }
+            (Method::POST, "/containers/create") => {
+                let mut g = st.lock().unwrap();
+                let named = query.strip_prefix("name=").unwrap_or("");
+                if let Some(holder) = g.create_makes.take() {
+                    g.containers.insert(named.to_owned(), holder);
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected lost create reply"}),
+                    );
+                }
+                if let Some(message) = g.create_error.clone() {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({ "message": message }),
+                    );
+                }
+                if g.fail_create || g.fail_create_named.as_deref() == Some(named) {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected create failure"}),
+                    );
+                }
+                g.next_id += 1;
+                let id = format!("cid-{:04}", g.next_id);
+                let name = query.strip_prefix("name=").unwrap_or("unnamed").to_owned();
+                let mut payload: Value = serde_json::from_slice(body).unwrap_or(json!({}));
+                payload["Id"] = json!(id.clone());
+                payload["Name"] = json!(format!("/{name}"));
+                payload["Status"] = json!("created");
+                payload["ImageId"] = json!(
+                    g.create_image_id
+                        .clone()
+                        .unwrap_or_else(|| mock_image_id(&g))
+                );
+                g.containers.insert(name, payload);
+                if g.create_lost_reply {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected lost create reply"}),
+                    );
+                }
+                json_resp(StatusCode::CREATED, json!({"Id": id}))
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/rename") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/rename");
+                let new_name = query.strip_prefix("name=").unwrap_or("renamed").to_owned();
+                let mut g = st.lock().unwrap();
+                let key = g
+                    .containers
+                    .iter()
+                    .find(|(n, c)| n.as_str() == target || c["Id"] == target)
+                    .map(|(n, _)| n.clone());
+                if let Some(old_key) = key {
+                    // Docker refuses a name another container holds.
+                    if old_key != new_name && g.containers.contains_key(&new_name) {
+                        return json_resp(
+                            StatusCode::CONFLICT,
+                            json!({"message": "name is already in use"}),
+                        );
+                    }
+                    let mut val = g.containers.remove(&old_key).unwrap();
+                    val["Name"] = json!(format!("/{new_name}"));
+                    g.containers.insert(new_name, val);
+                    hyper::Response::builder()
+                        .status(StatusCode::NO_CONTENT)
+                        .body(Full::new(Bytes::new()))
+                        .unwrap()
+                } else {
+                    json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+                }
+            }
+            (Method::GET, "/containers/json") => {
+                let g = st.lock().unwrap();
+                let items: Vec<Value> = g
+                    .containers
+                    .iter()
+                    .map(|(name, c)| {
+                        json!({
+                            "Id": c["Id"],
+                            "Names": [format!("/{name}")],
+                            "Image": c["Image"],
+                            "State": c["Status"],
+                            "Labels": c["Labels"],
+                        })
+                    })
+                    .collect();
+                json_resp(StatusCode::OK, Value::Array(items))
+            }
+            (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/json") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/json");
+                let g = st.lock().unwrap();
+                let found = g
+                    .containers
+                    .get(target)
+                    .or_else(|| g.containers.values().find(|c| c["Id"] == target));
+                if let Some(c) = found {
+                    let mut mounts = vec![json!(
+                        {"Type": "volume", "Name": "vol-data", "Destination": "/data", "RW": true}
+                    )];
+                    for v in &g.extra_mounts {
+                        mounts.push(json!(
+                            {"Type": "volume", "Name": v, "Destination": format!("/{v}"), "RW": true}
+                        ));
+                    }
+                    let mut inspect = json!({
+                        "Id": c["Id"],
+                        "Name": c["Name"],
+                        "Image": c["ImageId"].as_str().unwrap_or("sha256:img1"),
+                        "State": {
+                            "Status": c["Status"],
+                            "Running": c["Status"] == "running",
+                            "RestartCount": c["RestartCount"].as_i64().unwrap_or(0)
+                        },
+                        "Config": {
+                            "Image": c["Image"],
+                            "Env": c["Env"],
+                            "Labels": c["Labels"]
+                        },
+                        "HostConfig": c["HostConfig"],
+                        "NetworkSettings": {"Networks": {"bridge": {}}},
+                        "Mounts": mounts
+                    });
+                    // A container marked `NoState` is inspected without its State.
+                    if c["NoState"] == json!(true) {
+                        inspect.as_object_mut().unwrap().remove("State");
+                    }
+                    json_resp(StatusCode::OK, inspect)
+                } else {
+                    json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+                }
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/start") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/start");
+                let mut g = st.lock().unwrap();
+                if let Some(message) = g.start_error.clone() {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({ "message": message }),
+                    );
+                }
+                let exits = g.exits_image.clone();
+                for (name, c) in g.containers.iter_mut() {
+                    if name == target || c["Id"] == target {
+                        let gone = exits.is_some() && c["ImageId"].as_str() == exits.as_deref();
+                        c["Status"] = json!(if gone { "exited" } else { "running" });
+                        return hyper::Response::builder()
+                            .status(StatusCode::NO_CONTENT)
+                            .body(Full::new(Bytes::new()))
+                            .unwrap();
+                    }
+                }
+                json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/stop") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/stop");
+                let mut g = st.lock().unwrap();
+                for (name, c) in g.containers.iter_mut() {
+                    if name == target || c["Id"] == target {
+                        c["Status"] = json!("exited");
+                        return hyper::Response::builder()
+                            .status(StatusCode::NO_CONTENT)
+                            .body(Full::new(Bytes::new()))
+                            .unwrap();
+                    }
+                }
+                json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+            }
+            (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/archive") => {
+                let path = query
+                    .strip_prefix("path=")
+                    .unwrap_or("")
+                    .replace("%2F", "/");
+                let g = st.lock().unwrap();
+                match g.files.get(&path) {
+                    Some(content) => {
+                        let name = path.rsplit('/').next().unwrap_or("");
+                        hyper::Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Full::new(Bytes::from(wallet::secret_file_tar(
+                                name, content,
+                            ))))
+                            .unwrap()
+                    }
+                    None => json_resp(StatusCode::NOT_FOUND, json!({"message": "no such file"})),
+                }
+            }
+            (Method::PUT, p) if p.starts_with("/containers/") && p.ends_with("/archive") => {
+                let folder = query
+                    .strip_prefix("path=")
+                    .unwrap_or("")
+                    .replace("%2F", "/");
+                let mut g = st.lock().unwrap();
+                if g.fail_archive_put {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected archive failure"}),
+                    );
+                }
+                // One file per archive: its header names it.
+                let name_end = body[..100].iter().position(|&b| b == 0).unwrap_or(100);
+                let name = String::from_utf8_lossy(&body[..name_end]).to_string();
+                let content = wallet::first_regular_file(body)
+                    .unwrap()
+                    .unwrap_or_default();
+                g.files.insert(format!("{folder}/{name}"), content);
+                json_resp(StatusCode::OK, json!({}))
+            }
+            (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/logs") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/logs");
+                let g = st.lock().unwrap();
+                let text = g
+                    .containers
+                    .iter()
+                    .find(|(n, c)| n.as_str() == target || c["Id"] == target)
+                    .and_then(|(_, c)| c["ImageId"].as_str())
+                    .and_then(|img| g.image_logs.get(img).cloned())
+                    .unwrap_or_else(|| "started!\n".to_owned());
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&[1, 0, 0, 0]);
+                frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
+                frame.extend_from_slice(text.as_bytes());
+                hyper::Response::builder()
+                    .status(StatusCode::OK)
+                    .body(Full::new(Bytes::from(frame)))
+                    .unwrap()
+            }
+            (Method::DELETE, p) if p.starts_with("/containers/") => {
+                let target = p.trim_start_matches("/containers/");
+                let mut g = st.lock().unwrap();
+                if g.refuse_delete_once
+                    .as_deref()
+                    .is_some_and(|pat| p.contains(pat))
+                {
+                    g.refuse_delete_once = None;
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected removal failure"}),
+                    );
+                }
+                g.containers
+                    .retain(|name, c| name != target && c["Id"] != target);
+                hyper::Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Full::new(Bytes::new()))
+                    .unwrap()
+            }
+            (Method::DELETE, p) if p.starts_with("/volumes/") => {
+                let vol = p.trim_start_matches("/volumes/").to_owned();
+                let mut g = st.lock().unwrap();
+                if g.refuse_volumes.contains(&vol) {
+                    return json_resp(StatusCode::CONFLICT, json!({"message": "volume is in use"}));
+                }
+                g.volumes_deleted.push(vol);
+                hyper::Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Full::new(Bytes::new()))
+                    .unwrap()
+            }
+            (Method::POST, "/networks/create") => {
+                let val: Value = serde_json::from_slice(body).unwrap_or(json!({}));
+                if let Some(n) = val["Name"].as_str() {
+                    st.lock().unwrap().networks.push(n.to_owned());
+                }
+                json_resp(StatusCode::CREATED, json!({"Id": "net-1"}))
+            }
+            _ => json_resp(StatusCode::NOT_FOUND, json!({"message": "unhandled"})),
+        }
+    }
+
+    #[tokio::test]
+    async fn full_lifecycle_and_critical_volume_guard_against_mock_daemon() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let cancel = CancellationToken::new();
+
+        let status = engine.status(cancel.clone()).await;
+        assert!(status.available);
+        assert_eq!(status.version, "27.3.1");
+
+        let locker = SlugLocker::new();
+        let (held, _guard) = locker.try_lock("pawns").unwrap();
+
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        spec.instance = 1;
+
+        let info = engine
+            .deploy(&held, &spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        assert_eq!(info.status, "running");
+        assert_eq!(info.name, "cashpilot-pawns");
+
+        // Verify NVIDIA_VISIBLE_DEVICES=void was stamped on non-GPU container
+        let details = engine.inspect("pawns", 1, cancel.clone()).await.unwrap();
+        assert!(
+            details
+                .env_keys
+                .contains(&NVIDIA_VISIBLE_DEVICES.to_owned())
+        );
+
+        // Logs demux
+        let logs = engine.logs("pawns", 1, 50, cancel.clone()).await.unwrap();
+        assert_eq!(logs, "started!\n");
+
+        // Digests
+        assert_eq!(
+            engine
+                .local_digest("iproyal/pawns-cli:latest", cancel.clone())
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("sha256:localdigest")
+        );
+        assert_eq!(
+            engine
+                .remote_digest("iproyal/pawns-cli:latest", cancel.clone())
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("sha256:remotedigest")
+        );
+
+        // Plan removal with critical volume: refusing delete_data without allow_critical
+        let mut critical = BTreeMap::new();
+        critical.insert("/data".to_owned(), "Node identity".to_owned());
+        let plan = engine
+            .plan_removal("pawns", 1, Some(&critical), cancel.clone())
+            .await
+            .unwrap();
+        assert!(plan.has_critical());
+
+        let mut refuse_opts = RemoveOptions::default();
+        refuse_opts.delete_data = true;
+        refuse_opts.allow_critical = false;
+        let err = engine
+            .remove(&held, &plan, 1, refuse_opts, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ContainerError::Conflict(_)));
+
+        // Bound session removal with allow_critical=true deletes container and volume
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        assert!(session.session_id().contains("MOCK-DAEMON-1"));
+        let mut allow_opts = RemoveOptions::default();
+        allow_opts.delete_data = true;
+        allow_opts.allow_critical = true;
+        session
+            .remove(&held, &plan, 1, allow_opts, cancel.clone())
+            .await
+            .unwrap();
+        assert_eq!(state.lock().unwrap().volumes_deleted, vec!["vol-data"]);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn go_labels_pull_error_owner_rollback_hardening_and_copy_volume_guard() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let cancel = CancellationToken::new();
+        let locker = SlugLocker::new();
+
+        // C3: Pre-seed a Go Desktop container (runtime=existing-docker) and a Go proxied copy (cashpilot.proxy=7)
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-pawns".to_owned(),
+                json!({
+                    "Id": "go-primary-1",
+                    "Name": "/cashpilot-pawns",
+                    "Image": "iproyal/pawns-cli:latest",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true",
+                        "cashpilot.runtime": "existing-docker",
+                        "cashpilot.service": "pawns",
+                        "cashpilot.version": "1"
+                    },
+                    "HostConfig": { "CapDrop": ["ALL"] }
+                }),
+            );
+            g.containers.insert(
+                "cashpilot-pawns-p7".to_owned(),
+                json!({
+                    "Id": "go-proxied-7",
+                    "Name": "/cashpilot-pawns-p7",
+                    "Image": "iproyal/pawns-cli:latest",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true",
+                        "cashpilot.runtime": "existing-docker",
+                        "cashpilot.service": "pawns",
+                        "cashpilot.proxy": "7"
+                    },
+                    "HostConfig": {}
+                }),
+            );
+            // Worker container with same name for another slug must be refused by M5 owner check
+            g.containers.insert(
+                "cashpilot-honeygain".to_owned(),
+                json!({
+                    "Id": "worker-hg-1",
+                    "Name": "/cashpilot-honeygain",
+                    "Image": "honeygain/honeygain:latest",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true",
+                        "cashpilot.service": "honeygain",
+                        "cashpilot.deployed-by": "worker"
+                    },
+                    "HostConfig": {}
+                }),
+            );
+        }
+
+        // C3: list() sees Go primary, excludes Go proxied copy and worker container
+        let listed = engine.list(cancel.clone()).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].container_id, "go-primary-1");
+
+        // C3: container_shapes() sees Go primary for drift
+        let shapes = engine.container_shapes(cancel.clone()).await.unwrap();
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].slug, "pawns");
+
+        // C3: remove_all_proxied removes the Go proxied copy (cashpilot.proxy=7)
+        let (held_pawns, _g1) = locker.try_lock("pawns").unwrap();
+        let sess = engine.open_session(cancel.clone()).await.unwrap();
+        let removed_proxied = sess
+            .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
+            .await
+            .unwrap();
+        assert_eq!(removed_proxied, vec!["go-proxied-7"]);
+
+        // M5: Deploying over a worker-owned container is refused with Conflict
+        let (held_hg, _g2) = locker.try_lock("honeygain").unwrap();
+        let mut hg_spec = DeploySpec::default();
+        hg_spec.slug = "honeygain".to_owned();
+        hg_spec.image = "honeygain/honeygain:latest".to_owned();
+        let err = engine
+            .deploy(&held_hg, &hg_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ContainerError::Conflict(_)));
+
+        // M6: Disallowed device /dev/sda is refused
+        let mut bad_dev = DeploySpec::default();
+        bad_dev.slug = "pawns".to_owned();
+        bad_dev.image = "iproyal/pawns-cli:latest".to_owned();
+        bad_dev.devices = vec!["/dev/sda:/dev/sda".to_owned()];
+        assert!(
+            engine
+                .deploy(&held_pawns, &bad_dev, &|_| {}, cancel.clone())
+                .await
+                .is_err()
+        );
+
+        // M4: Pull stream error fails deploy
+        state.lock().unwrap().pull_error = Some("toomanyrequests".to_owned());
+        let mut pawns_spec = DeploySpec::default();
+        pawns_spec.slug = "pawns".to_owned();
+        pawns_spec.image = "iproyal/pawns-cli:latest".to_owned();
+        let pull_err = engine
+            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(pull_err.to_string().contains("toomanyrequests"));
+        state.lock().unwrap().pull_error = None;
+
+        // M5: Failed create rolls back set-aside Go primary container and restarts it
+        state.lock().unwrap().fail_create = true;
+        let create_err = engine
+            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(create_err.to_string().contains("injected create failure"));
+        let restored = engine.inspect("pawns", 1, cancel.clone()).await.unwrap();
+        assert_eq!(restored.container_id, "go-primary-1");
+        assert_eq!(restored.status, "running");
+        state.lock().unwrap().fail_create = false;
+
+        // M7 & M6: NVIDIA GPU defaults to Count=1, PidsLimit=512, Init=true, Memory parsed
+        pawns_spec.gpus = vec!["nvidia".to_owned()];
+        pawns_spec
+            .labels
+            .insert(LABEL_MEM_LIMIT_HINT.to_owned(), "512m".to_owned());
+        engine
+            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        {
+            let g = state.lock().unwrap();
+            let c = g.containers.get("cashpilot-pawns").unwrap();
+            assert_eq!(c["HostConfig"]["PidsLimit"], json!(512));
+            assert_eq!(c["HostConfig"]["Init"], json!(true));
+            assert_eq!(c["HostConfig"]["Memory"], json!(512 * 1024 * 1024));
+            assert_eq!(c["HostConfig"]["DeviceRequests"][0]["Count"], json!(1));
+            assert_eq!(c["Labels"]["cashpilot.runtime"], json!("existing-docker"));
+            assert_eq!(c["Labels"]["cashpilot.version"], json!("1"));
+        }
+
+        // M8: remove_copy refuses to delete a volume not mounted by copy 2
+        let mut copy2_spec = DeploySpec::default();
+        copy2_spec.slug = "pawns".to_owned();
+        copy2_spec.image = "iproyal/pawns-cli:latest".to_owned();
+        copy2_spec.instance = 2;
+        engine
+            .deploy(&held_pawns, &copy2_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        sess.remove_copy(
+            &held_pawns,
+            "pawns",
+            2,
+            10,
+            &["primary-secret-vol".to_owned()],
+            cancel.clone(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !state
+                .lock()
+                .unwrap()
+                .volumes_deleted
+                .contains(&"primary-secret-vol".to_owned()),
+            "remove_copy must never delete a volume not mounted by the copy"
+        );
+
+        handle.abort();
+    }
+
+    /// Deploy copy `instance` of pawns on the mock and return its session.
+    async fn deployed_pawns(
+        engine: &DockerEngine,
+        held: &HeldSlug,
+        instance: u32,
+    ) -> Box<dyn BoundContainerSession> {
+        let cancel = CancellationToken::new();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        spec.instance = instance;
+        engine
+            .deploy(held, &spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        engine.open_session(cancel).await.unwrap()
+    }
+
+    /// Cancel `cancel` once a request containing `pat` reached the mock.
+    async fn cancel_when_seen(
+        state: &Arc<Mutex<MockDaemonState>>,
+        pat: &str,
+        cancel: &CancellationToken,
+    ) {
+        for _ in 0..500 {
+            if state
+                .lock()
+                .unwrap()
+                .requests
+                .iter()
+                .any(|r| r.contains(pat))
+            {
+                cancel.cancel();
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("request {pat} never arrived");
+    }
+
+    fn requests_with(state: &Arc<Mutex<MockDaemonState>>, pat: &str) -> usize {
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.contains(pat))
+            .count()
+    }
+
+    /// Go removeCopyVolumes (copies.go:290-310): after the copy is gone every own volume
+    /// is tried, and the ones Docker refused come back as a volumes-left error that names
+    /// them, told apart from a copy that did not go.
+    #[tokio::test]
+    async fn remove_copy_tries_every_own_volume_and_reports_the_ones_left() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 2).await;
+        {
+            let mut g = state.lock().unwrap();
+            g.extra_mounts = vec!["copy2-a".to_owned(), "copy2-b".to_owned()];
+            g.refuse_volumes = vec!["copy2-a".to_owned()];
+        }
+        let err = sess
+            .remove_copy(
+                &held,
+                "pawns",
+                2,
+                10,
+                &["copy2-a".to_owned(), "copy2-b".to_owned()],
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert!(is_volumes_left(&err), "not a volumes-left error: {err}");
+        let msg = err.to_string();
+        assert!(msg.contains("could not delete volume copy2-a"), "{msg}");
+        assert!(!msg.contains("copy2-b"), "{msg}");
+        let g = state.lock().unwrap();
+        assert_eq!(
+            g.volumes_deleted,
+            vec!["copy2-b"],
+            "every own volume is tried"
+        );
+        assert!(
+            !g.containers.contains_key("cashpilot-pawns-2"),
+            "the copy went"
+        );
+        drop(g);
+        // A copy that did not go is not a volumes-left error.
+        assert!(!is_volumes_left(&ContainerError::Failed("boom".to_owned())));
+        handle.abort();
+    }
+
+    /// Go passes ctx into every engine call of RemoveCopy (copies.go:254-288): a cancel
+    /// during the stop ends the removal before the copy is removed.
+    #[tokio::test]
+    async fn cancel_during_copy_stop_ends_the_copy_removal() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 2).await;
+        state.lock().unwrap().hold = Some(("/stop".to_owned(), std::time::Duration::from_secs(30)));
+        let cancel = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let (res, ()) = tokio::join!(
+            sess.remove_copy(&held, "pawns", 2, 10, &[], cancel.clone()),
+            cancel_when_seen(&state, "/stop", &cancel),
+        );
+        assert_eq!(res, Err(ContainerError::Cancelled));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(
+            requests_with(&state, "DELETE /"),
+            0,
+            "nothing removed after the cancel"
+        );
+        assert!(
+            state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("cashpilot-pawns-2")
+        );
+        handle.abort();
+    }
+
+    /// Go Remove stops and deletes the container it was given by ID (runtime.go:1026-1029,
+    /// :1057, :1074): a name that moves to another container mid-removal is not followed.
+    #[tokio::test]
+    async fn remove_deletes_the_verified_container_by_id_not_whoever_holds_the_name() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 1).await;
+        let plan = engine
+            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .await
+            .unwrap();
+        let verified = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(plan.container_id, verified);
+        state.lock().unwrap().hold =
+            Some(("/stop".to_owned(), std::time::Duration::from_millis(300)));
+        let mut opts = RemoveOptions::default();
+        opts.stop_timeout_secs = Some(10);
+        // Once the stop is in flight, another client renames the verified container and
+        // gives the name to a different one.
+        let swap = async {
+            for _ in 0..500 {
+                if requests_with(&state, "/stop") > 0 {
+                    let mut g = state.lock().unwrap();
+                    let mut moved = g.containers.remove("cashpilot-pawns").unwrap();
+                    moved["Name"] = json!("/cashpilot-pawns-elsewhere");
+                    g.containers
+                        .insert("cashpilot-pawns-elsewhere".to_owned(), moved);
+                    let mut other = desktop_container(
+                        "impostor-1",
+                        "cashpilot-pawns",
+                        "sha256:img1",
+                        "running",
+                    );
+                    other["Labels"]["cashpilot.service"] = json!("pawns");
+                    g.containers.insert("cashpilot-pawns".to_owned(), other);
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("the stop never arrived");
+        };
+        let (res, ()) = tokio::join!(
+            sess.remove(&held, &plan, 1, opts, CancellationToken::new()),
+            swap,
+        );
+        res.unwrap();
+        let g = state.lock().unwrap();
+        assert_eq!(
+            g.containers.get("cashpilot-pawns").map(|c| c["Id"].clone()),
+            Some(json!("impostor-1")),
+            "the container that took the name stays"
+        );
+        assert_eq!(
+            g.containers.get("cashpilot-pawns").unwrap()["Status"],
+            json!("running")
+        );
+        assert!(g.containers.values().all(|c| c["Id"] != json!(verified)));
+        drop(g);
+        assert_eq!(
+            requests_with(&state, &format!("DELETE /v1.45/containers/{verified}")),
+            1
+        );
+        handle.abort();
+    }
+
+    /// Go Remove (runtime.go:1019-1089) passes ctx into every engine call: a cancel during
+    /// the stop ends the removal before the container is removed.
+    #[tokio::test]
+    async fn cancel_during_remove_stop_ends_the_removal() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 1).await;
+        let plan = engine
+            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .await
+            .unwrap();
+        state.lock().unwrap().hold = Some(("/stop".to_owned(), std::time::Duration::from_secs(30)));
+        let mut opts = RemoveOptions::default();
+        opts.stop_timeout_secs = Some(10);
+        let cancel = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let (res, ()) = tokio::join!(
+            sess.remove(&held, &plan, 1, opts, cancel.clone()),
+            cancel_when_seen(&state, "/stop", &cancel),
+        );
+        assert_eq!(res, Err(ContainerError::Cancelled));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the cancel aborts the step in flight"
+        );
+        assert_eq!(
+            requests_with(&state, "DELETE /"),
+            0,
+            "nothing removed after the cancel"
+        );
+        assert!(
+            state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("cashpilot-pawns")
+        );
+        handle.abort();
+    }
+
+    /// Go removeAllProxied (proxied.go:1593-1617) passes ctx into every removal: a cancel
+    /// while one proxied copy is being removed leaves the next one alone.
+    #[tokio::test]
+    async fn cancel_during_proxied_removal_leaves_the_rest() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            for n in [7, 8] {
+                g.containers.insert(
+                    format!("cashpilot-pawns-p{n}"),
+                    json!({
+                        "Id": format!("proxied-{n}"),
+                        "Name": format!("/cashpilot-pawns-p{n}"),
+                        "Image": "iproyal/pawns-cli:latest",
+                        "Status": "running",
+                        "Env": [],
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.runtime": "existing-docker",
+                            "cashpilot.service": "pawns",
+                            "cashpilot.proxy": n.to_string()
+                        },
+                        "HostConfig": {}
+                    }),
+                );
+            }
+            g.hold = Some(("DELETE /".to_owned(), std::time::Duration::from_secs(30)));
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = engine.open_session(CancellationToken::new()).await.unwrap();
+        let cancel = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let (res, ()) = tokio::join!(
+            sess.remove_all_proxied(&held, "pawns", cancel.clone()),
+            cancel_when_seen(&state, "DELETE /", &cancel),
+        );
+        assert_eq!(res, Err(ContainerError::Cancelled));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the cancel aborts the step in flight"
+        );
+        assert_eq!(
+            requests_with(&state, "DELETE /"),
+            1,
+            "the next removal never starts"
+        );
+        handle.abort();
+    }
+
+    fn fast_timing() -> SettleTiming {
+        SettleTiming {
+            poll: std::time::Duration::from_millis(20),
+            grace: std::time::Duration::from_millis(200),
+            look_timeout: std::time::Duration::from_secs(2),
+        }
+    }
+
+    fn desktop_container(id: &str, name: &str, image_id: &str, status: &str) -> Value {
+        json!({
+            "Id": id,
+            "Name": format!("/{name}"),
+            "Image": "ghcr.io/sia/hostd:2",
+            "ImageId": image_id,
+            "Status": status,
+            "Env": [],
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                "cashpilot.service": "sia-hostd",
+                "cashpilot.version": "1"
+            },
+            "HostConfig": {"NetworkMode": "bridge"}
+        })
+    }
+
+    fn update_spec() -> DeploySpec {
+        let mut spec = DeploySpec::default();
+        spec.slug = "sia-hostd".to_owned();
+        spec.image = "ghcr.io/sia/hostd:2".to_owned();
+        spec.settle_seconds = 1;
+        spec
+    }
+
+    /// Go runtime.go:689-737 and imageupdate.go:176-260: a replacement that exits inside its
+    /// check period is undone, the old container runs again under its name, and the old
+    /// image stays. Reverting the settle call makes the deploy succeed and this fails.
+    #[tokio::test]
+    async fn image_update_that_exits_in_its_check_is_rolled_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.exits_image = Some("sha256:new".to_owned());
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        assert!(err.to_string().contains("stopped (exited)"), "{err}");
+        assert!(err.to_string().contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        let back = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_eq!(back["Id"], json!("old-1"));
+        assert_eq!(back["Status"], json!("running"));
+        assert!(!g.containers.contains_key("cashpilot-sia-hostd-replaced"));
+        assert_eq!(g.containers.len(), 1, "the new container is gone");
+        assert!(g.images_deleted.is_empty());
+        drop(g);
+        assert!(!engine.settling.pending("cashpilot-sia-hostd"));
+        handle.abort();
+    }
+
+    /// A cancel that arrives while the pull is in flight aborts it, and the running node is
+    /// not touched: Go pulls with the deploy's ctx (runtime.go:423, 1530-1531).
+    #[tokio::test]
+    async fn cancel_during_the_pull_leaves_the_running_container_alone() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        state.lock().unwrap().pull_hold = Some(std::time::Duration::from_secs(30));
+        let cancel = CancellationToken::new();
+        // Cancel once the daemon holds the pull in flight.
+        let canceller = {
+            let cancel = cancel.clone();
+            let state = Arc::clone(&state);
+            tokio::spawn(async move {
+                while state.lock().unwrap().pulls_started == 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                cancel.cancel();
+            })
+        };
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            engine.deploy(&held, &update_spec(), &|_| {}, cancel.clone()),
+        )
+        .await
+        .expect("a cancel must abort the held pull")
+        .unwrap_err();
+        canceller.await.unwrap();
+        assert!(matches!(err, ContainerError::Cancelled), "{err}");
+        let g = state.lock().unwrap();
+        assert_eq!(g.pulls_started, 1);
+        assert_eq!(g.containers.len(), 1);
+        let still = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_eq!(still["Id"], json!("old-1"));
+        assert_eq!(still["Status"], json!("running"));
+        drop(g);
+        handle.abort();
+    }
+
+    /// R5-m1. The real rollback's error reads its reason once: Go's `ImageUpdateUndone`
+    /// wraps the check's own error (imageupdate.go:171-176) and `rollBack` adds what was
+    /// put back (runtime.go:629-646). `update_service` records the text after the prefix
+    /// as the history detail, so no "container operation failed" lead may reach it.
+    #[tokio::test]
+    async fn image_update_undone_detail_reads_its_reason_once() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.exits_image = Some("sha256:new".to_owned());
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        let ContainerError::Failed(msg) = &err else {
+            panic!("{err:?}");
+        };
+        let detail = msg.strip_prefix(IMAGE_UPDATE_UNDONE_PREFIX).unwrap();
+        assert_eq!(
+            detail,
+            "The new cashpilot-sia-hostd stopped (exited) within its 1 s check, so it was undone. The previous container was put back and is running again."
+        );
+        assert!(!detail.contains("container operation"), "{detail}");
+        assert_eq!(
+            err.to_string()
+                .matches("container operation failed")
+                .count(),
+            1,
+            "{err}"
+        );
+        handle.abort();
+    }
+
+    /// Go imageupdate.go:262-330: a known failure line in the new container's log undoes
+    /// the update, unless its `unless` line follows.
+    #[tokio::test]
+    async fn image_update_with_a_failure_line_is_rolled_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.image_logs.insert(
+                "sha256:new".to_owned(),
+                "boot\nFATAL: wallet seed rejected\n".to_owned(),
+            );
+        }
+        let mut spec = update_spec();
+        spec.labels.insert(
+            LABEL_HEALTH_SIGNALS_HINT.to_owned(),
+            json!([{"means": "a rejected seed", "pattern": "seed rejected", "unless": ""}])
+                .to_string(),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        assert!(err.to_string().contains("a rejected seed"), "{err}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Id"],
+            json!("old-1")
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:719-743: an update that passes its check removes the old container
+    /// and its image, and takes the mark away.
+    #[tokio::test]
+    async fn image_update_that_passes_removes_old_container_and_image() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        assert_ne!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert!(!g.containers.contains_key("cashpilot-sia-hostd-replaced"));
+        assert_eq!(g.images_deleted, vec!["sha256:old".to_owned()]);
+        drop(g);
+        assert!(!engine.settling.pending("cashpilot-sia-hostd"));
+        handle.abort();
+    }
+
+    /// R4-1. Go checks the build by image ID (imageupdate.go:120-134 `LatestID` and
+    /// `RunningID`, app_image_updates.go:281 `ExpectImage: newImage`, runtime.go:438 and
+    /// 689). Desktop's check only sees what `pull` returns, which on a registry pull is the
+    /// manifest digest in `RepoDigests`, not the image ID. The engine must accept that
+    /// digest as the same build, or every live update aborts as "moved to another build".
+    #[tokio::test]
+    async fn image_update_accepts_the_digest_the_check_pulled() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        // What `update_service` does: the check's pull gives the build it expects.
+        let checked = engine
+            .pull("ghcr.io/sia/hostd:2", CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(checked, "sha256:localdigest");
+        assert_ne!(
+            checked, "sha256:new",
+            "a registry digest is not the image ID"
+        );
+        let mut spec = update_spec();
+        spec.expect_image = Some(checked);
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        assert_ne!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(g.images_deleted, vec!["sha256:old".to_owned()]);
+        drop(g);
+        handle.abort();
+    }
+
+    /// Go runtime.go:689: the created container holds another build than the one the
+    /// check pulled, so it is undone and the old container runs again.
+    #[tokio::test]
+    async fn image_update_undoes_a_container_made_from_another_build() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.create_image_id = Some("sha256:newer".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:localdigest".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("while the update created"),
+            "{err}"
+        );
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(
+            g.containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        assert_eq!(g.containers.len(), 1);
+        drop(g);
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn create_with_a_lost_reply_removes_the_new_container_and_puts_the_old_one_back() {
+        // Go runtime.go:656-671: Docker made the replacement, but its reply never came.
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let old_id = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        state.lock().unwrap().create_lost_reply = true;
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("injected lost create reply"), "{err}");
+        {
+            let g = state.lock().unwrap();
+            let back = &g.containers["cashpilot-pawns"];
+            assert_eq!(back["Id"].as_str(), Some(old_id.as_str()));
+            assert_eq!(back["Status"], json!("running"));
+            assert!(!g.containers.contains_key("cashpilot-pawns-replaced"));
+            assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        }
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// A create that failed with a whole answer that closes the connection (a 500 with
+    /// `Connection: close`) leaves the pinned connection finished all the same. The
+    /// session goes on over a new checked connection, as for a cut-off create, so the
+    /// replacement Docker made goes and the old container runs again under its name.
+    #[tokio::test]
+    async fn failed_create_that_closes_the_connection_still_puts_the_old_one_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let old_id = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        {
+            let mut g = state.lock().unwrap();
+            g.create_lost_reply = true;
+            g.close_once = Some("/containers/create".to_owned());
+        }
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("injected lost create reply"), "{err}");
+        {
+            let g = state.lock().unwrap();
+            assert!(
+                g.close_once.is_none(),
+                "the create answer closed the connection"
+            );
+            let back = &g.containers["cashpilot-pawns"];
+            assert_eq!(back["Id"].as_str(), Some(old_id.as_str()), "{err}");
+            assert_eq!(back["Status"], json!("running"));
+            assert!(!g.containers.contains_key("cashpilot-pawns-replaced"));
+            assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        }
+        // One create per deploy: the failed one is never sent again.
+        assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 2);
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// A mock with `old-1` running as `cashpilot-sia-hostd`, a pull that leaves
+    /// `sha256:new`, a fast check period and a settling folder.
+    async fn update_mock() -> (
+        DockerEngine,
+        Arc<Mutex<MockDaemonState>>,
+        tokio::task::JoinHandle<()>,
+        tempfile::TempDir,
+    ) {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        (engine, state, handle, dir)
+    }
+
+    /// The names the mock holds, and the ID and status of `cashpilot-sia-hostd`.
+    fn holder_of_name(
+        state: &Arc<Mutex<MockDaemonState>>,
+    ) -> (Vec<String>, Option<(Value, Value)>) {
+        let g = state.lock().unwrap();
+        (
+            g.containers.keys().cloned().collect(),
+            g.containers
+                .get("cashpilot-sia-hostd")
+                .map(|c| (c["Id"].clone(), c["Status"].clone())),
+        )
+    }
+
+    fn deleted_old(state: &Arc<Mutex<MockDaemonState>>) -> bool {
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|r| r.starts_with("DELETE") && r.contains("old-1"))
+    }
+
+    /// A deploy cancelled while Docker stops or renames the old container, whose answer
+    /// then closes the connection. Go puts the old container back on a new pooled
+    /// connection (runtime.go:603-620, setaside.go:267-296); the session goes on over a new
+    /// checked one, so the old container runs again under its name and nothing is made.
+    #[tokio::test]
+    async fn cancel_with_a_closing_answer_to_the_stop_or_rename_puts_the_old_container_back() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for step in ["/stop", "/rename"] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                g.close_once = Some(step.to_owned());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                cancel_when_seen(&state, step, &cancel),
+            );
+            let closed = state.lock().unwrap().close_once.is_none();
+            got.push((
+                step,
+                format!("{:?}", res.map(|_| ())),
+                closed,
+                requests_with(&state, "/containers/create"),
+                holder_of_name(&state),
+                deleted_old(&state),
+            ));
+            want.push((
+                step,
+                format!("{:?}", Err::<(), _>(ContainerError::Cancelled)),
+                true,
+                0,
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running"))),
+                ),
+                false,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// An update (`expect_image` set, as the updater sets it) cancelled while Docker makes
+    /// the replacement, whose answer then closes the connection. Go never looks at the
+    /// made container on a cancelled ctx and rolls back on a new pooled connection
+    /// (runtime.go:652-692, :626-646): the replacement goes, the old container runs again
+    /// under its name, and the replacement is never started.
+    #[tokio::test]
+    async fn cancel_during_a_checked_create_with_a_closing_answer_puts_the_old_container_back() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "/containers/create".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.close_once = Some("/containers/create".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "/containers/create", &cancel),
+        );
+        assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled));
+        assert!(
+            state.lock().unwrap().close_once.is_none(),
+            "the create answer closed the connection"
+        );
+        assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 1);
+        assert_eq!(
+            requests_with(&state, "DELETE /v1.45/containers/cid-0001"),
+            1
+        );
+        assert_eq!(requests_with(&state, "cid-0001/start"), 0);
+        assert_eq!(
+            requests_with(&state, "GET /v1.45/containers/cid-0001/json"),
+            0,
+            "the made container was looked at after the cancel"
+        );
+        assert_eq!(
+            holder_of_name(&state),
+            (
+                vec!["cashpilot-sia-hostd".to_owned()],
+                Some((json!("old-1"), json!("running")))
+            )
+        );
+        assert!(!deleted_old(&state));
+        handle.abort();
+    }
+
+    /// An update cancelled while it looks at the made container for the checked build.
+    /// Go makes that look on the deploy's ctx and rolls back before any start
+    /// (runtime.go:684-687): the replacement is never started, the old container runs
+    /// again under its name, and nothing old is deleted.
+    #[tokio::test]
+    async fn cancel_during_the_image_check_never_starts_the_replacement() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        state.lock().unwrap().hold = Some((
+            "GET /v1.45/containers/cid-0001/json".to_owned(),
+            std::time::Duration::from_millis(300),
+        ));
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "GET /v1.45/containers/cid-0001/json", &cancel),
+        );
+        let images_deleted = state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("DELETE") && r.contains("/images/"))
+            .count();
+        assert_eq!(
+            (
+                res.map(|_| ()),
+                requests_with(&state, "POST /v1.45/containers/cid-0001/start"),
+                holder_of_name(&state),
+                deleted_old(&state),
+                images_deleted,
+            ),
+            (
+                Err(ContainerError::Cancelled),
+                0,
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false,
+                0,
+            )
+        );
+        handle.abort();
+    }
+
+    /// A deploy cancelled while Docker stops or renames the old container, whose answer
+    /// closes the connection, on an engine that takes no new connection from the cancel on.
+    /// The put-back cannot run, so the deploy says what became of the old container: it
+    /// is kept, stopped. A bare `Cancelled` would read as if the old one ran again.
+    #[tokio::test]
+    async fn cancelled_deploy_whose_put_back_fails_says_the_old_container_is_kept_stopped() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for step in ["/stop", "/rename"] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                g.close_once = Some(step.to_owned());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                async {
+                    cancel_when_seen(&state, step, &cancel).await;
+                    state.lock().unwrap().refuse_connections = true;
+                },
+            );
+            let closed = state.lock().unwrap().close_once.is_none();
+            let outcome = match res.map(|_| ()) {
+                Err(ContainerError::Failed(msg)) if msg.contains("kept, stopped") => {
+                    "Failed: kept, stopped".to_owned()
+                }
+                other => format!("{other:?}"),
+            };
+            got.push((step, closed, outcome, deleted_old(&state)));
+            want.push((step, true, "Failed: kept, stopped".to_owned(), false));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// Answers that close the connection, with no cancel, do not fail a deploy: Go's
+    /// pooled client goes on over a new connection (runtime.go:1486), and the session goes
+    /// on over a new checked one. The update goes through and the old container goes.
+    #[tokio::test]
+    async fn closing_answers_without_a_cancel_do_not_fail_the_deploy() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        state.lock().unwrap().close_once = Some("/containers/create".to_owned());
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let res = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await;
+        assert!(res.is_ok(), "{:?}", res.err().map(|e| e.to_string()));
+        assert!(
+            state.lock().unwrap().close_once.is_none(),
+            "the create answer closed the connection"
+        );
+        let (names, holder) = holder_of_name(&state);
+        assert_eq!(names, vec!["cashpilot-sia-hostd".to_owned()]);
+        let (id, status) = holder.unwrap();
+        assert_ne!(id, json!("old-1"));
+        assert_eq!(status, json!("running"));
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/old-1"), 1);
+        handle.abort();
+    }
+
+    /// The same closing answers on an engine whose ID cannot be checked. Another engine at
+    /// the same address could not be told apart from it, so the session never reconnects:
+    /// the deploy fails and says so, and neither it nor the next recovery deletes the old
+    /// container, which keeps its name once recovery has run.
+    #[tokio::test]
+    async fn closing_answers_on_an_unchecked_engine_fail_closed_and_keep_the_old_container() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for (step, cancelled) in [
+            ("/stop", true),
+            ("/rename", true),
+            ("/containers/create", true),
+            ("/containers/create", false),
+        ] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.unstable_id = true;
+                g.close_once = Some(step.to_owned());
+                if cancelled {
+                    g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                }
+            }
+            let mut spec = update_spec();
+            spec.settle_seconds = 0;
+            spec.expect_image = Some("sha256:new".to_owned());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let res = if cancelled {
+                let (res, ()) = tokio::join!(
+                    engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                    cancel_when_seen(&state, step, &cancel),
+                );
+                res
+            } else {
+                engine.deploy(&held, &spec, &|_| {}, cancel).await
+            };
+            let closed = state.lock().unwrap().close_once.is_none();
+            let s = engine.open_engine_session().await.unwrap();
+            let recovered = recover_set_aside(
+                &s,
+                "cashpilot-sia-hostd",
+                engine.settling.pending("cashpilot-sia-hostd"),
+            )
+            .await
+            .is_ok();
+            s.close().await;
+            let (_, holder) = holder_of_name(&state);
+            got.push((
+                step,
+                cancelled,
+                matches!(res, Err(ContainerError::Failed(_))),
+                closed,
+                recovered,
+                holder.map(|(id, _)| id),
+                deleted_old(&state),
+            ));
+            want.push((
+                step,
+                cancelled,
+                true,
+                true,
+                true,
+                Some(json!("old-1")),
+                false,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// D16. A stop Docker carried out but whose answer never came must not cost the
+    /// deploy its engine connection. Go inspects after a failed stop, and puts the old
+    /// container back, over its pooled client, so on a new connection (runtime.go:585-610,
+    /// :323, setaside.go:267-296); a node that did stop is replaced. Without the redial
+    /// both looks run on the cut-off pinned connection and the old container stays stopped.
+    #[tokio::test]
+    async fn cut_off_stop_still_checks_the_old_container_on_a_new_connection() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.stop_cut_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off stop");
+        assert!(res.is_ok(), "{:?}", res.err().map(|e| e.to_string()));
+        let g = state.lock().unwrap();
+        assert!(!g.stop_cut_once, "the stop was cut off");
+        let new = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_ne!(new["Id"], json!("old-1"), "the replacement went ahead");
+        assert_eq!(new["Status"], json!("running"));
+        drop(g);
+        handle.abort();
+    }
+
+    /// Go runtime.go:603-611: a deploy cancelled while the old container stops does not
+    /// replace it. The old one keeps its name and runs again; nothing is renamed or created.
+    #[tokio::test]
+    async fn cancel_during_deploy_stop_puts_the_old_container_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.hold = Some(("/stop".to_owned(), std::time::Duration::from_millis(300)));
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "/stop", &cancel),
+        );
+        assert_eq!(
+            res.map(|_| ()),
+            Err(ContainerError::Cancelled),
+            "a cancelled deploy says so"
+        );
+        assert_eq!(requests_with(&state, "/rename"), 0, "nothing set aside");
+        assert_eq!(
+            requests_with(&state, "/containers/create"),
+            0,
+            "no replacement made"
+        );
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        let old = &g.containers["cashpilot-sia-hostd"];
+        assert_eq!(old["Id"], json!("old-1"));
+        assert_eq!(old["Status"], json!("running"), "the old one runs again");
+        drop(g);
+        handle.abort();
+    }
+
+    /// Go creates and starts on the deploy's ctx (runtime.go:652, :723): a cancel during
+    /// the set-aside rename makes no replacement, and one during the create removes the
+    /// new container before any start, and one during the start or the check period removes
+    /// it after. Each way the old one runs again under its name and nothing old is deleted
+    /// (rollBack, runtime.go:626-646; settle returns on the cancel, imageupdate.go:215-216,
+    /// and the deploy rolls back, runtime.go:731-732).
+    #[tokio::test]
+    async fn cancel_during_rename_or_create_puts_the_old_container_back() {
+        // (case, request held and for how long, request the cancel waits for, creates sent,
+        // replacement starts sent). In the check period the cancel comes once the start is
+        // answered and is taken after the start or after the first look. That hold is short
+        // enough for every look to pass, so without the cancel the update would pass and
+        // delete the old container.
+        for (step, hold, hold_ms, cancel_on, creates, starts) in [
+            ("/rename", "/rename", 300, "/rename", 0, 0),
+            (
+                "/containers/create",
+                "/containers/create",
+                300,
+                "/containers/create",
+                1,
+                0,
+            ),
+            (
+                "cid-0001/start",
+                "cid-0001/start",
+                300,
+                "cid-0001/start",
+                1,
+                1,
+            ),
+            ("check period", "cid-0001/json", 100, "cid-0001/start", 1, 1),
+        ] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let engine = engine.with_settle_timing(fast_timing());
+            let dir = tempfile::tempdir().unwrap();
+            engine.set_settling_dir(dir.path().to_path_buf());
+            {
+                let mut g = state.lock().unwrap();
+                g.containers.insert(
+                    "cashpilot-sia-hostd".to_owned(),
+                    desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+                );
+                g.image_id = Some("sha256:new".to_owned());
+                g.hold = Some((hold.to_owned(), std::time::Duration::from_millis(hold_ms)));
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                cancel_when_seen(&state, cancel_on, &cancel),
+            );
+            assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled), "{step}");
+            assert_eq!(
+                requests_with(&state, "/containers/create"),
+                creates,
+                "{step}: creates"
+            );
+            let g = state.lock().unwrap();
+            assert_eq!(
+                g.requests
+                    .iter()
+                    .filter(|r| r.contains("/start") && !r.contains("old-1"))
+                    .count(),
+                starts,
+                "{step}: replacement starts: {:?}",
+                g.requests
+            );
+            assert!(
+                !g.requests
+                    .iter()
+                    .any(|r| r.starts_with("DELETE")
+                        && (r.contains("old-1") || r.contains("/images/"))),
+                "{step}: the old container or image was deleted: {:?}",
+                g.requests
+            );
+            assert_eq!(g.containers.len(), 1, "{step}: {:?}", g.containers.keys());
+            let old = &g.containers["cashpilot-sia-hostd"];
+            assert_eq!(old["Id"], json!("old-1"), "{step}");
+            assert_eq!(
+                old["Status"],
+                json!("running"),
+                "{step}: the old one runs again"
+            );
+            drop(g);
+            handle.abort();
+        }
+    }
+
+    /// A cancel while Docker starts the replacement of an ordinary deploy, or while it
+    /// answers a check-period look, on an engine whose ID cannot be checked and that takes
+    /// no new connection from the cancel on. Docker carries the step out and answers late.
+    /// The deploy waits for that answer, then undoes the replacement on the same live
+    /// connection, which a cut-off request would have lost (Go
+    /// rolls back, runtime.go:723-725, :731-732, :626-646): the old container runs again under
+    /// its name, and a later recovery finds nothing to do and never deletes it.
+    #[tokio::test]
+    async fn cancel_during_a_held_start_or_look_puts_the_old_container_back_on_an_unchecked_engine()
+    {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for (step, settle_seconds, held_req) in [
+            ("start", 0, "cid-0001/start"),
+            ("check period", 1, "cid-0001/json"),
+        ] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.unstable_id = true;
+                g.hold_after = Some((held_req.to_owned(), std::time::Duration::from_millis(300)));
+            }
+            let mut spec = update_spec();
+            spec.settle_seconds = settle_seconds;
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                async {
+                    cancel_when_seen(&state, held_req, &cancel).await;
+                    state.lock().unwrap().refuse_connections = true;
+                },
+            );
+            let after_deploy = (holder_of_name(&state), deleted_old(&state));
+            state.lock().unwrap().refuse_connections = false;
+            let pending = engine.settling.pending("cashpilot-sia-hostd");
+            let s = engine.open_engine_session().await.unwrap();
+            let note = recover_set_aside(&s, "cashpilot-sia-hostd", pending).await;
+            s.close().await;
+            got.push((
+                step,
+                format!("{:?}", res.map(|_| ())),
+                after_deploy,
+                format!("{note:?}"),
+                (holder_of_name(&state), deleted_old(&state)),
+            ));
+            let back = (
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running"))),
+                ),
+                false,
+            );
+            want.push((
+                step,
+                format!("{:?}", Err::<(), _>(ContainerError::Cancelled)),
+                back.clone(),
+                format!("{:?}", Ok::<_, ContainerError>(String::new())),
+                back,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// A cancelled ordinary deploy whose undo cannot remove the replacement says so, and
+    /// leaves the old container set aside with a mark. The next recovery then undoes the
+    /// replacement and puts the old container back running; it never takes the replacement
+    /// for a finished deploy and deletes the old one (Go keeps the mark of an undo that did
+    /// not finish, runtime.go:707-718, and recovery reads it, setaside.go:156-178). Its note
+    /// does not speak of a check period, which this deploy never had.
+    #[tokio::test]
+    async fn cancelled_deploy_whose_undo_fails_is_undone_by_recovery_not_deleted() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "cid-0001/start".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "cid-0001/start", &cancel),
+        );
+        match res {
+            Err(ContainerError::Failed(msg)) => {
+                assert!(msg.contains("cashpilot-sia-hostd-replaced"), "{msg}")
+            }
+            other => panic!("the failed undo is not shown: {other:?}"),
+        }
+        assert!(
+            state.lock().unwrap().refuse_delete_once.is_none(),
+            "the removal was refused"
+        );
+        let s = engine.open_engine_session().await.unwrap();
+        let note = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        assert_eq!(
+            (
+                note.map(|n| n.contains("Undid") && !n.contains("check")),
+                holder_of_name(&state),
+                deleted_old(&state)
+            ),
+            (
+                Ok(true),
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false
+            )
+        );
+        handle.abort();
+    }
+
+    /// A plain deploy whose start Docker carried out while its answer was lost, with a
+    /// cancel pending and the replacement's removal refused. The old container stays set
+    /// aside next to a running replacement, so the mark, written before the start, stays,
+    /// and the next recovery undoes the replacement instead of deleting the old container
+    /// (Go keeps the mark of an update it could not undo, runtime.go:707-718).
+    #[tokio::test]
+    async fn uncertain_start_whose_undo_fails_is_undone_by_recovery_not_deleted() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.start_cut_once = true;
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "cid-0001/start", &cancel),
+        );
+        match res {
+            Err(ContainerError::Failed(msg)) => {
+                assert!(msg.contains("cashpilot-sia-hostd-replaced"), "{msg}")
+            }
+            other => panic!("the failed undo is not shown: {other:?}"),
+        }
+        {
+            let g = state.lock().unwrap();
+            assert!(!g.start_cut_once, "the start was not cut off");
+            assert!(
+                g.refuse_delete_once.is_none(),
+                "the removal was not refused"
+            );
+        }
+        let s = engine.open_engine_session().await.unwrap();
+        let note = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        assert_eq!(
+            (
+                note.map(|n| n.contains("Undid")),
+                holder_of_name(&state),
+                deleted_old(&state)
+            ),
+            (
+                Ok(true),
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false
+            )
+        );
+        handle.abort();
+    }
+
+    /// The marks folder cannot be written during a plain deploy whose start is cancelled
+    /// and whose replacement Docker then refuses to remove. The mark goes down before the
+    /// start, so a mark that cannot be written fails the deploy before anything starts.
+    /// Once the folder works again, recovery never deletes the old container.
+    #[tokio::test]
+    async fn mark_that_cannot_be_written_fails_the_deploy_before_the_start() {
+        let (engine, state, handle, dir) = update_mock().await;
+        let blocked = dir.path().join("not-a-folder");
+        std::fs::write(&blocked, b"").unwrap();
+        engine.set_settling_dir(blocked);
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "cid-0001/start".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let deploy = engine.deploy(&held, &spec, &|_| {}, cancel.clone());
+        let watch = async {
+            for _ in 0..100 {
+                if requests_with(&state, "cid-0001/start") > 0 {
+                    cancel.cancel();
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(deploy, watch);
+        let failed_on_mark =
+            matches!(&res, Err(ContainerError::Failed(msg)) if msg.contains("not-a-folder"));
+        engine.set_settling_dir(dir.path().to_path_buf());
+        let s = engine.open_engine_session().await.unwrap();
+        let _ = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        let (_, holder) = holder_of_name(&state);
+        assert_eq!(
+            (
+                failed_on_mark,
+                requests_with(&state, "cid-0001/start"),
+                holder.map(|(id, _)| id),
+                deleted_old(&state)
+            ),
+            (true, 0, Some(json!("old-1")), false),
+            "{res:?}"
+        );
+        handle.abort();
+    }
+
+    /// A bound removal whose connection the engine closes after the ownership look. Go's
+    /// bound removal rides exactly one connection (runtime.Bound, bound.go:10-17; the
+    /// session's client fails a redial, enginesession/session.go:42-45): another engine at
+    /// the same address must never get the stop or the delete. Checked by its ID or not,
+    /// the session never reconnects, so the removal fails and nothing is stopped or deleted.
+    #[tokio::test]
+    async fn bound_removal_never_reconnects_after_the_engine_closes_the_connection() {
+        let mut got = Vec::new();
+        for unstable in [false, true] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("pawns").unwrap();
+            let cancel = CancellationToken::new();
+            drop(deployed_pawns(&engine, &held, 1).await);
+            let plan = engine
+                .plan_removal("pawns", 1, None, cancel.clone())
+                .await
+                .unwrap();
+            state.lock().unwrap().unstable_id = unstable;
+            let session = engine.open_session(cancel.clone()).await.unwrap();
+            {
+                let mut g = state.lock().unwrap();
+                g.requests.clear();
+                g.close_once = Some("GET /v1.45/containers/".to_owned());
+            }
+            let mut opts = RemoveOptions::default();
+            opts.stop_timeout_secs = Some(10);
+            let res = session.remove(&held, &plan, 1, opts, cancel).await;
+            let g = state.lock().unwrap();
+            got.push((
+                unstable,
+                res.is_err(),
+                g.close_once.is_none(),
+                g.requests
+                    .iter()
+                    .filter(|r| {
+                        r.contains("/_ping") || r.contains("/stop") || r.starts_with("DELETE")
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                g.containers.len(),
+            ));
+            drop(g);
+            handle.abort();
+        }
+        assert_eq!(
+            got,
+            vec![
+                (false, true, true, Vec::<String>::new(), 1),
+                (true, true, true, Vec::<String>::new(), 1)
+            ]
+        );
+    }
+
+    /// Go Start, Stop and Restart pass ctx into each engine call (runtime.go:794-857,
+    /// :943-957): a cancel while the session opens sends no start, stop or restart.
+    #[tokio::test]
+    async fn cancel_during_session_open_sends_no_start_stop_or_restart() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let _sess = deployed_pawns(&engine, &held, 1).await;
+        for op in ["/start", "/stop", "/restart"] {
+            {
+                let mut g = state.lock().unwrap();
+                g.requests.clear();
+                g.hold = Some(("/_ping".to_owned(), std::time::Duration::from_millis(300)));
+            }
+            let cancel = CancellationToken::new();
+            let call = async {
+                match op {
+                    "/start" => engine.start(&held, "pawns", 1, cancel.clone()).await,
+                    "/stop" => engine.stop(&held, "pawns", 1, 10, cancel.clone()).await,
+                    _ => engine.restart(&held, "pawns", 1, 10, cancel.clone()).await,
+                }
+            };
+            let (res, ()) = tokio::join!(call, cancel_when_seen(&state, "/_ping", &cancel));
+            assert_eq!(res, Err(ContainerError::Cancelled), "{op}");
+            assert_eq!(requests_with(&state, op), 0, "{op} sent after the cancel");
+        }
+        handle.abort();
+    }
+
+    /// A failed stop whose look comes back without a State is not taken as stopped: Go
+    /// refuses the replacement when the State is missing (runtime.go:602), and the old
+    /// container keeps its name.
+    #[tokio::test]
+    async fn failed_stop_with_no_state_in_the_look_is_not_replaced() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.stop_cut_once = true;
+            g.stop_hides_state_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off stop");
+        let err = res
+            .expect_err("a look with no State proves nothing")
+            .to_string();
+        assert!(err.contains("was not replaced"), "{err}");
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(
+            g.requests
+                .iter()
+                .filter(|r| r.contains("/containers/create"))
+                .count(),
+            0,
+            "no replacement was created"
+        );
+        drop(g);
+        handle.abort();
+    }
+
+    /// D16. A rename Docker carried out but whose answer never came: Go puts the old
+    /// container back over its pooled client, so on a new connection (runtime.go:615-620,
+    /// :323, setaside.go:267-296), and it runs again under its own name. Without the
+    /// redial the put-back runs on the cut-off pinned connection and the old container
+    /// stays set aside, stopped.
+    #[tokio::test]
+    async fn cut_off_rename_puts_the_old_container_back_on_a_new_connection() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.rename_cut_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off rename")
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        assert!(!g.rename_cut_once, "the rename was cut off");
+        let back = &g.containers["cashpilot-sia-hostd"];
+        assert_eq!(back["Id"], json!("old-1"), "{:?}", g.containers.keys());
+        assert_eq!(back["Status"], json!("running"));
+        assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        drop(g);
+        handle.abort();
+    }
+
+    /// Docker made the replacement, then the create's connection dropped without an
+    /// answer. Go looks at the name over its pooled client, so on a new connection
+    /// (runtime.go:652-674, :323): the replacement goes and the old container runs again.
+    /// The create is never sent twice. Without the redial the look fails, the replacement
+    /// keeps the name and the old container stays set aside, stopped.
+    #[tokio::test]
+    async fn cut_off_create_removes_the_replacement_on_a_new_connection() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.create_cut_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off create")
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        assert!(!g.create_cut_once, "the create was cut off");
+        let back = &g.containers["cashpilot-sia-hostd"];
+        assert_eq!(back["Id"], json!("old-1"), "{:?}", g.containers.keys());
+        assert_eq!(back["Status"], json!("running"));
+        assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        drop(g);
+        assert_eq!(
+            requests_with(&state, "POST /v1.45/containers/create"),
+            1,
+            "the create is never sent again"
+        );
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// Go runtime.go:660-668: after a failed create, only positive evidence makes the
+    /// holder of the name the replacement Docker made: a State that says it does not run,
+    /// an ID that is not the old one, the Desktop's own labels and this copy's service and
+    /// instance. A holder another program made, or one inspected without a State, is
+    /// left alone.
+    #[tokio::test]
+    async fn failed_create_leaves_a_holder_it_cannot_prove_alone() {
+        let mut foreign =
+            desktop_container("other-1", "cashpilot-sia-hostd", "sha256:new", "created");
+        foreign["Labels"]["cashpilot.runtime"] = json!("worker");
+        let mut stateless =
+            desktop_container("other-2", "cashpilot-sia-hostd", "sha256:new", "created");
+        stateless["NoState"] = json!(true);
+        for (case, holder) in [("not the Desktop's", foreign), ("no State", stateless)] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let engine = engine.with_settle_timing(fast_timing());
+            let dir = tempfile::tempdir().unwrap();
+            engine.set_settling_dir(dir.path().to_path_buf());
+            {
+                let mut g = state.lock().unwrap();
+                g.containers.insert(
+                    "cashpilot-sia-hostd".to_owned(),
+                    desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+                );
+                g.image_id = Some("sha256:new".to_owned());
+                g.create_makes = Some(holder.clone());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let err = engine
+                .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("injected lost create reply"), "{case}: {err}");
+            let g = state.lock().unwrap();
+            assert_eq!(
+                g.containers["cashpilot-sia-hostd"]["Id"], holder["Id"],
+                "{case}: the holder keeps the name"
+            );
+            assert!(
+                g.containers.contains_key("cashpilot-sia-hostd-replaced"),
+                "{case}: the old container stays set aside"
+            );
+            drop(g);
+            assert_eq!(
+                requests_with(&state, "DELETE /"),
+                0,
+                "{case}: the holder was removed"
+            );
+            handle.abort();
+        }
+    }
+
+    /// Go `withGPUHint` at create (runtime.go:673) and start (runtime.go:724), with
+    /// Docker's own messages (Go gpu_test.go:447-466) and Go's English hint texts.
+    #[tokio::test]
+    async fn gpu_errors_at_create_and_start_carry_go_hints() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        macro_rules! deploy_err {
+            () => {
+                engine
+                    .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+                    .await
+                    .unwrap_err()
+                    .to_string()
+            };
+        }
+
+        let nvidia = r#"could not select device driver "nvidia" with capabilities: [[gpu]]"#;
+        state.lock().unwrap().create_error = Some(nvidia.to_owned());
+        let hint = if cfg!(target_os = "macos") {
+            "Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilotClub worker."
+        } else {
+            "This computer's Docker cannot pass NVIDIA GPUs into containers: the NVIDIA Container Toolkit is missing, or Docker was not restarted after it was installed. Install it (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), run `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` (on Windows, update the NVIDIA driver and Docker Desktop with the WSL 2 backend), then deploy again."
+        };
+        let err = deploy_err!();
+        assert!(err.contains(&format!("{nvidia}. {hint}")), "{err}");
+        state.lock().unwrap().create_error = None;
+
+        let kfd = r#"error gathering device information while adding custom device "/dev/kfd": no such file or directory"#;
+        state.lock().unwrap().start_error = Some(kfd.to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains(&format!(
+                "{kfd}. /dev/kfd is missing on this computer: the ROCm driver (amdgpu with KFD) is not loaded"
+            )),
+            "{err}"
+        );
+
+        let node = r#"error gathering device information while adding custom device "/dev/dri/renderD128": no such file or directory"#;
+        state.lock().unwrap().start_error = Some(node.to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains(&format!(
+                "{node}. That render node is gone since CashPilotClub read it: a driver update or a reboot can number them again. Deploy again"
+            )),
+            "{err}"
+        );
+
+        // Any other start error is left as it is.
+        state.lock().unwrap().start_error = Some("port is already allocated".to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains("port is already allocated") && !err.contains("CashPilotClub"),
+            "{err}"
+        );
+        assert!(
+            !state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("cashpilot-pawns")
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:435-437: the tag moved after the check, so nothing changes.
+    #[tokio::test]
+    async fn image_update_refuses_a_tag_that_moved() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:newer".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("moved to another build"), "{err}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:529-533: an update replaces only a copy that runs.
+    #[tokio::test]
+    async fn image_update_refuses_a_stopped_container() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().containers.insert(
+            "cashpilot-sia-hostd".to_owned(),
+            desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "exited"),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("is not running"), "{err}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Id"],
+            json!("old-1")
+        );
+        handle.abort();
+    }
+
+    /// Go setaside.go:121-196 with an unchecked update (settling.go): the replacement goes,
+    /// the old container comes back and runs. Without the mark, a started replacement is
+    /// kept and the leftover goes.
+    #[tokio::test]
+    async fn recovery_undoes_an_update_cut_off_in_its_check() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let seed = |state: &Arc<Mutex<MockDaemonState>>| {
+            let mut g = state.lock().unwrap();
+            g.containers.clear();
+            g.containers.insert(
+                "cashpilot-sia-hostd-replaced".to_owned(),
+                desktop_container(
+                    "old-1",
+                    "cashpilot-sia-hostd-replaced",
+                    "sha256:old",
+                    "exited",
+                ),
+            );
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("new-1", "cashpilot-sia-hostd", "sha256:new", "running"),
+            );
+        };
+        let session = engine.open_engine_session().await.unwrap();
+
+        seed(&state);
+        let note = recover_set_aside(&session, "cashpilot-sia-hostd", true)
+            .await
+            .unwrap();
+        assert!(note.contains("Undid the update"), "{note}");
+        {
+            let g = state.lock().unwrap();
+            assert_eq!(g.containers.len(), 1);
+            assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+            assert_eq!(
+                g.containers["cashpilot-sia-hostd"]["Status"],
+                json!("running")
+            );
+        }
+
+        seed(&state);
+        let note = recover_set_aside(&session, "cashpilot-sia-hostd", false)
+            .await
+            .unwrap();
+        assert!(note.contains("Removed"), "{note}");
+        {
+            let g = state.lock().unwrap();
+            assert_eq!(g.containers.len(), 1);
+            assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("new-1"));
+        }
+        session.close().await;
+        handle.abort();
+    }
+
+    /// Go List and copiesWith drop a set-aside copy while its own copy exists
+    /// (runtime.go:1257, copies.go:130, setaside.go:249-262); left alone it is the service.
+    #[tokio::test]
+    async fn listing_hides_a_set_aside_copy_while_its_own_copy_exists() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.clear();
+            g.containers.insert(
+                "cashpilot-sia-hostd-replaced".to_owned(),
+                desktop_container(
+                    "old-1",
+                    "cashpilot-sia-hostd-replaced",
+                    "sha256:old",
+                    "exited",
+                ),
+            );
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("new-1", "cashpilot-sia-hostd", "sha256:new", "running"),
+            );
+        }
+        let session = engine.open_engine_session().await.unwrap();
+        let listed = api::list_managed_containers(&session).await.unwrap();
+        let ids: Vec<&str> = listed.iter().map(|c| c.container_id.as_str()).collect();
+        assert_eq!(ids, vec!["new-1"]);
+
+        state
+            .lock()
+            .unwrap()
+            .containers
+            .remove("cashpilot-sia-hostd");
+        let listed = api::list_managed_containers(&session).await.unwrap();
+        let ids: Vec<&str> = listed.iter().map(|c| c.container_id.as_str()).collect();
+        assert_eq!(ids, vec!["old-1"]);
+        session.close().await;
+        handle.abort();
+    }
+
+    /// Go checkRuntime (runtime.go:1787-1804): a daemon that does not list its runtimes is
+    /// refused before the running container is touched.
+    #[tokio::test]
+    async fn runtime_hint_with_unknown_runtimes_is_refused() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().containers.insert(
+            "cashpilot-sia-hostd".to_owned(),
+            desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+        );
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.labels
+            .insert(LABEL_RUNTIME_HINT.to_owned(), "sysbox-runc".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("did not say which runtimes it has"),
+            "{err}"
+        );
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        handle.abort();
+    }
+
+    /// Go isolate (lanfence.go:1283-1289): a fenced container resolves through public DNS,
+    /// and its inspect reports the network mode for onlyOnFence.
+    #[tokio::test]
+    async fn fenced_deploy_sets_public_dns_and_reports_network_mode() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.network = Some(FENCE_NETWORK.to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["HostConfig"]["Dns"],
+            json!(["1.1.1.1", "9.9.9.9"])
+        );
+        let details = engine
+            .inspect("sia-hostd", 1, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            details
+                .labels
+                .get(LABEL_NETWORK_MODE_HINT)
+                .map(String::as_str),
+            Some(FENCE_NETWORK)
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:1061-1070: removing a service takes its set-aside leftover too.
+    #[tokio::test]
+    async fn remove_takes_the_set_aside_leftover() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("new-1", "cashpilot-sia-hostd", "sha256:new", "running"),
+            );
+            g.containers.insert(
+                "cashpilot-sia-hostd-replaced".to_owned(),
+                desktop_container(
+                    "old-1",
+                    "cashpilot-sia-hostd-replaced",
+                    "sha256:old",
+                    "exited",
+                ),
+            );
+        }
+        let cancel = CancellationToken::new();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let plan = engine
+            .plan_removal("sia-hostd", 1, None, cancel.clone())
+            .await
+            .unwrap();
+        engine
+            .remove(&held, &plan, 1, RemoveOptions::default(), cancel)
+            .await
+            .unwrap();
+        assert!(state.lock().unwrap().containers.is_empty());
+        handle.abort();
+    }
+
+    /// The BIP39 all-zero test phrase, built at run time so no fixture is shaped like a
+    /// real recovery phrase.
+    fn phrase() -> String {
+        let mut words = vec!["abandon"; 11];
+        words.push("about");
+        words.join(" ")
+    }
+
+    /// A stand-in credential value, built at run time.
+    fn sample(tag: &str) -> String {
+        ["sample", tag, "value"].join("-")
+    }
+
+    fn sia_wallet_spec(mode: &str) -> DeploySpec {
+        let mut spec = DeploySpec::default();
+        spec.slug = "sia-hostd".to_owned();
+        spec.image = "ghcr.io/siafoundation/hostd:2".to_owned();
+        spec.mounts = vec![cashpilot_desktop_app::MountSpec {
+            source: "sia-data".to_owned(),
+            target: "/data".to_owned(),
+            read_only: false,
+            kind: "volume".to_owned(),
+        }];
+        spec.env
+            .insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
+        spec.labels.insert(
+            LABEL_SEED_FILE_HINT.to_owned(),
+            json!({"env_key": "HOSTD_WALLET_SEED", "path": "/data/hostd.yml", "key": "recoveryPhrase", "words": 12})
+                .to_string(),
+        );
+        spec.labels
+            .insert(LABEL_WALLET_MODE_HINT.to_owned(), mode.to_owned());
+        spec
+    }
+
+    /// M13 (Go prepareWallet, seedfile.go:220-360): a node that ran with its seed in the
+    /// env has it moved into the data volume's file, and the new container gets no seed
+    /// variable and no reserved key.
+    #[tokio::test]
+    async fn wallet_seed_moves_from_env_into_the_volume_file() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut old =
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running");
+            old["Env"] = json!([
+                format!("HOSTD_WALLET_SEED={}", phrase()),
+                format!("HOSTD_API_PASSWORD={}", sample("hostd"))
+            ]);
+            state
+                .lock()
+                .unwrap()
+                .containers
+                .insert("cashpilot-sia-hostd".to_owned(), old);
+        }
+        let mut spec = sia_wallet_spec("keep");
+        spec.env.insert("HOSTD_WALLET_SEED".to_owned(), phrase());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
+        assert_eq!(file.trim(), format!("recoveryPhrase: {}", phrase()));
+        let new = &g.containers["cashpilot-sia-hostd"];
+        let env = new["Env"].to_string();
+        assert!(!env.contains("HOSTD_WALLET_SEED"), "{env}");
+        assert!(!env.contains("CASHPILOT_INTERNAL"), "{env}");
+        assert!(!env.contains("abandon"), "{env}");
+        assert!(
+            !g.containers.contains_key("cashpilot-sia-hostd-wallet"),
+            "the helper is removed"
+        );
+        drop(g);
+        handle.abort();
+    }
+
+    /// M13 (Go seedfile.go:300-320): keep with no wallet anywhere refuses before the
+    /// running container is touched.
+    #[tokio::test]
+    async fn wallet_keep_without_any_wallet_refuses_untouched() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().containers.insert(
+            "cashpilot-sia-hostd".to_owned(),
+            desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(
+                &held,
+                &sia_wallet_spec("keep"),
+                &|_| {},
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("has no wallet yet"), "{err}");
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(
+            g.containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        assert!(g.files.is_empty());
+        drop(g);
+        handle.abort();
+    }
+
+    /// M13 (Go undoWallet, runtime.go:776-790): a pasted wallet written for a deploy that
+    /// then fails is taken back out of the file.
+    #[tokio::test]
+    async fn wallet_import_is_undone_when_the_deploy_fails() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let mut spec = sia_wallet_spec("import");
+        spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
+        state.lock().unwrap().fail_create_named = Some("cashpilot-sia-hostd".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("injected create failure"), "{err}");
+        let g = state.lock().unwrap();
+        let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
+        assert!(
+            !file.contains("abandon"),
+            "the pasted wallet was taken back: {file}"
+        );
+        drop(g);
+        handle.abort();
+    }
+}

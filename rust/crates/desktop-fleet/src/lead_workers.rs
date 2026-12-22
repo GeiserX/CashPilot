@@ -256,6 +256,19 @@ pub trait LeadDeployHost: Send + Sync {
     fn stored_credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String>;
     fn save_credentials(&self, slug: &str, values: &BTreeMap<String, String>)
     -> Result<(), String>;
+    /// Go `saveWorkerCredentials` (`app_credentials.go:192-218`) after the blank filter:
+    /// merge `typed` over the stored values and save. A host with an explicit-save
+    /// counter does this under its credentials lock and counts the save, so a local
+    /// deploy already running keeps it (Go `saveLocalDeployCredentials` :161).
+    fn save_worker_credentials(
+        &self,
+        slug: &str,
+        typed: BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        let mut merged = self.stored_credentials(slug)?;
+        merged.extend(typed);
+        self.save_credentials(slug, &merged)
+    }
     fn local_hostname(&self) -> String;
     fn hostname_prefix(&self) -> String;
 }
@@ -263,9 +276,6 @@ pub trait LeadDeployHost: Send + Sync {
 /// Production [`LeadDeployHost`] over B19a's [`cashpilot_desktop_app::DesktopApp`]
 /// (K06 credential decryption) and `config.json` under `app_dir`.
 ///
-/// Seam: Go also holds `credentialsMu` and the per-slug `deployCredentialsLock`
-/// (`app_credentials.go:202-204`) across the merge; those live inside B19a's App and
-/// are not reachable from here.
 pub struct DesktopAppDeployHost<'a> {
     pub app: &'a cashpilot_desktop_app::DesktopApp,
     pub app_dir: PathBuf,
@@ -284,6 +294,24 @@ impl LeadDeployHost for DesktopAppDeployHost<'_> {
         self.app
             .save_credentials(slug, values)
             .map_err(|e| e.to_string())
+    }
+
+    /// Go `saveWorkerCredentials` (`app_credentials.go:202-215`): under `credentialsMu`
+    /// (B19a's explicit-save lock), read, merge, save, then `lock.explicitSaves++`. The
+    /// caller clears the removal mark (Go :216 and :466-478).
+    fn save_worker_credentials(
+        &self,
+        slug: &str,
+        typed: BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        let mut saves = self.app.lock_explicit_credential_saves()?;
+        let mut merged = self.app.get_credentials(slug).map_err(|e| e.to_string())?;
+        merged.extend(typed);
+        self.app
+            .save_credentials(slug, &merged)
+            .map_err(|e| e.to_string())?;
+        *saves.entry(slug.to_owned()).or_insert(0) += 1;
+        Ok(())
     }
 
     fn local_hostname(&self) -> String {
@@ -312,9 +340,7 @@ pub fn save_worker_credentials(
     if typed.is_empty() {
         return Ok(());
     }
-    let mut merged = host.stored_credentials(slug)?;
-    merged.extend(typed);
-    host.save_credentials(slug, &merged)
+    host.save_worker_credentials(slug, typed)
 }
 
 /// Validate a worker base URL before sending any worker key to it:
