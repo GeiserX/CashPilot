@@ -517,16 +517,17 @@ async fn checks(State(ctx): State<Ctx>) -> Answer {
     Ok(Json(ctx.status(&config).map_err(failed)?))
 }
 async fn refresh(State(ctx): State<Ctx>) -> Answer {
-    let url = &ctx.settings.asn_url;
+    let url = ctx.settings.asn_url.clone();
     if url.is_empty() {
         return Err(error(
             StatusCode::CONFLICT,
             "The download is disabled (CASHPILOT_ACTIVITY_ASN_URL is empty).",
         ));
     }
-    let _guard = ctx
+    let guard = ctx
         .download
-        .try_lock()
+        .clone()
+        .try_lock_owned()
         .map_err(|_| error(StatusCode::CONFLICT, "A download is already running."))?;
     let problem = || {
         error(
@@ -534,13 +535,20 @@ async fn refresh(State(ctx): State<Ctx>) -> Answer {
             "The network table could not be downloaded.",
         )
     };
-    let bytes = ctx.client.download(url).await.map_err(|_| problem())?;
-    let path = ctx.dir.join("ipgeo.sqlite");
-    tokio::task::spawn_blocking(move || build_asn(&path, &bytes))
-        .await
-        .map_err(|_| problem())?
-        .map_err(|_| problem())?;
-    Ok(Json(ctx.asn_status()))
+    let job = tokio::spawn(async move {
+        let _guard = guard;
+        let bytes = ctx.client.download(&url).await.map_err(|_| ())?;
+        let path = ctx.dir.join("ipgeo.sqlite");
+        tokio::task::spawn_blocking(move || build_asn(&path, &bytes))
+            .await
+            .map_err(|_| ())?
+            .map_err(|_| ())?;
+        Ok::<Value, ()>(ctx.asn_status())
+    });
+    match job.await {
+        Ok(Ok(status)) => Ok(Json(status)),
+        _ => Err(problem()),
+    }
 }
 fn can_query_nodes(slug: &str, declared: bool, config: &BTreeMap<String, String>) -> bool {
     declared

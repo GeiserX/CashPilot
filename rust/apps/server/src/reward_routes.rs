@@ -603,97 +603,109 @@ async fn handle(
     }
     let provider = matches!(op, Op::Claim | Op::Check);
     let guard = if provider {
-        ctx.lock.try_lock().ok()
+        ctx.lock.clone().try_lock_owned().ok()
     } else {
-        Some(ctx.lock.lock().await)
+        Some(ctx.lock.clone().lock_owned().await)
     };
-    let store = &ctx.store;
-    let Ok(settings) = store.config_snapshot() else {
-        return failed(op);
-    };
-    let now = ctx.fixed.unwrap_or_else(Utc::now);
-    let Ok((mut scene, accounts)) =
-        store.with_connection(|db| snapshot(db, &settings, op, now, &ctx.rates))
-    else {
-        return failed(op);
-    };
-    scene.busy = guard.is_none();
-    if let Err(e) = scene.prepare() {
-        return e.into_response();
-    }
-    let mut memory = scene.seed.clone();
-    let (mut result, mut intents) =
-        engine::evaluate(&scene, &mut memory, &caller, op, slug, rule, &body);
-    if !intents.operations.is_empty() {
-        // The policy has already checked ownership, consent, pause, hold, cooldown,
-        // and the reward window. Reuse the same login snapshot for both calls.
-        let Some(obs) = scene.observations.get_mut(slug) else {
+    let slug = slug.to_owned();
+    let rule = rule.to_owned();
+    // Run the provider call and all state/log/audit writes in a detached task
+    // holding the owned lock so a client disconnect mid-call cannot drop writes.
+    let job = tokio::spawn(async move {
+        let _guard_ref = &guard;
+        let store = &ctx.store;
+        let Ok(settings) = store.config_snapshot() else {
             return failed(op);
         };
-        let check = matches!(op, Op::Check);
-        let Ok(out) = ctx.client.reward(slug, &settings.values, check).await else {
-            return failed(op);
-        };
-        let value = json!({"result":out.result.as_str(),"amount":out.amount,"currency":out.currency,"retry_after":out.retry_after,"detail":out.detail});
-        if check {
-            obs.status = Some(value)
-        } else {
-            obs.claim = Some(value)
-        }
-        memory = scene.seed.clone();
-        (result, intents) = engine::evaluate(&scene, &mut memory, &caller, op, slug, rule, &body);
-    }
-    // A browser open is independent of the adapter lock (claims.py:450).
-    // During a live call append only this event, never replay a stale snapshot
-    // of the provider's consent, cooldown or status.
-    if guard.is_none()
-        && matches!(op, Op::Claim)
-        && result.as_ref().is_ok_and(|v| v["manual"] == "open")
-    {
-        let Some(entry) = memory
-            .claim_log
-            .get(scene.seed.claim_log.len()..)
-            .and_then(|rows| rows.last())
-            .filter(|row| row.slug == slug && row.result == "opened" && row.trigger == "manual")
+        let now = ctx.fixed.unwrap_or_else(Utc::now);
+        let Ok((mut scene, accounts)) =
+            store.with_connection(|db| snapshot(db, &settings, op, now, &ctx.rates))
         else {
             return failed(op);
         };
-        if store
-            .with_connection(|db| insert_log(db, entry, &accounts))
-            .is_err()
+        scene.busy = guard.is_none();
+        if let Err(e) = scene.prepare() {
+            return e.into_response();
+        }
+        let mut memory = scene.seed.clone();
+        let (mut result, mut intents) =
+            engine::evaluate(&scene, &mut memory, &caller, op, &slug, &rule, &body);
+        if !intents.operations.is_empty() {
+            // The policy has already checked ownership, consent, pause, hold, cooldown,
+            // and the reward window. Reuse the same login snapshot for both calls.
+            let Some(obs) = scene.observations.get_mut(&slug) else {
+                return failed(op);
+            };
+            let check = matches!(op, Op::Check);
+            let Ok(out) = ctx.client.reward(&slug, &settings.values, check).await else {
+                return failed(op);
+            };
+            let value = json!({"result":out.result.as_str(),"amount":out.amount,"currency":out.currency,"retry_after":out.retry_after,"detail":out.detail});
+            if check {
+                obs.status = Some(value)
+            } else {
+                obs.claim = Some(value)
+            }
+            memory = scene.seed.clone();
+            (result, intents) =
+                engine::evaluate(&scene, &mut memory, &caller, op, &slug, &rule, &body);
+        }
+        // A browser open is independent of the adapter lock (claims.py:450).
+        // During a live call append only this event, never replay a stale snapshot
+        // of the provider's consent, cooldown or status.
+        if guard.is_none()
+            && matches!(op, Op::Claim)
+            && result.as_ref().is_ok_and(|v| v["manual"] == "open")
         {
-            return failed(op);
-        }
-    } else if guard.is_some() {
-        let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
-            let tx = db.transaction()?;
-            persist(&tx, &scene, &memory, &accounts)?;
-            tx.commit()
-        });
-        if write.is_err() {
-            return failed(op);
-        }
-        for audit in intents.audits {
-            let actor = audit["actor"].as_i64().map(|_| &user);
-            if add_audit_event(
-                store,
-                s(&audit["action"]),
-                s(&audit["subject"]),
-                s(&audit["result"]),
-                actor,
-                None,
-                s(&audit["detail"]),
-            )
-            .is_err()
+            let Some(entry) = memory
+                .claim_log
+                .get(scene.seed.claim_log.len()..)
+                .and_then(|rows| rows.last())
+                .filter(|row| {
+                    row.slug == slug && row.result == "opened" && row.trigger == "manual"
+                })
+            else {
+                return failed(op);
+            };
+            if store
+                .with_connection(|db| insert_log(db, entry, &accounts))
+                .is_err()
             {
                 return failed(op);
             }
+        } else if guard.is_some() {
+            let write = store.with_connection_mut(|db| -> rusqlite::Result<_> {
+                let tx = db.transaction()?;
+                persist(&tx, &scene, &memory, &accounts)?;
+                tx.commit()
+            });
+            if write.is_err() {
+                return failed(op);
+            }
+            for audit in intents.audits {
+                let actor = audit["actor"].as_i64().map(|_| &user);
+                if add_audit_event(
+                    store,
+                    s(&audit["action"]),
+                    s(&audit["subject"]),
+                    s(&audit["result"]),
+                    actor,
+                    None,
+                    s(&audit["detail"]),
+                )
+                .is_err()
+                {
+                    return failed(op);
+                }
+            }
         }
-    }
-    match result {
-        Ok(v) => Json(v).into_response(),
-        Err(e) => e.into_response(),
-    }
+        drop(guard);
+        match result {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => e.into_response(),
+        }
+    });
+    job.await.unwrap_or_else(|_| failed(op))
 }
 pub fn routes(
     store: Arc<ServerStore>,

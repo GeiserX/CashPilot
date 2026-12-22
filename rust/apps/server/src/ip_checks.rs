@@ -179,7 +179,7 @@ pub struct Checks {
     pub store: Arc<ServerStore>,
     pub client: Arc<dyn Client>,
     pub fixed: Option<DateTime<Utc>>,
-    pub download: tokio::sync::Mutex<()>,
+    pub download: Arc<tokio::sync::Mutex<()>>,
     queue: Mutex<Pending>,
     serial: tokio::sync::Mutex<BTreeMap<String, tokio::time::Instant>>,
 }

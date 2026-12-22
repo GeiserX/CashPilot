@@ -1455,3 +1455,87 @@ async fn major1_all_live_outbound_clients_build_and_connect() {
 
     server.abort();
 }
+
+
+#[tokio::test]
+async fn major2_claim_disconnect_still_records_log_and_audit() {
+    use tokio::io::AsyncWriteExt;
+
+    let env = setup();
+    assert_eq!(
+        send_json(
+            &env.app,
+            Method::POST,
+            "/api/claims/mysterium/resume",
+            Some(env.owner_cookie.as_str()),
+            None,
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let count_log = |store: &ServerStore| -> i64 {
+        store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT COUNT(*) FROM claim_log WHERE slug=?1",
+                    ["mysterium"],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+    };
+    let count_audit = |store: &ServerStore| -> i64 {
+        store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT COUNT(*) FROM audit_events WHERE action=?1 AND target=?2",
+                    ["reward_claim", "mysterium"],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+    };
+    let log_before = count_log(&env.store);
+    let audit_before = count_audit(&env.store);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = env.app.clone();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    env.fake.block.store(true, Ordering::SeqCst);
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "POST /api/claims/mysterium/claim HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{addr}\r\nCookie: {}\r\nContent-Length: 0\r\n\r\n",
+        env.owner_cookie
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    stream.flush().await.unwrap();
+
+    // Wait until the provider call is in flight, then drop the client socket.
+    tokio::time::timeout(std::time::Duration::from_secs(5), env.fake.started.notified())
+        .await
+        .expect("provider call should start");
+    drop(stream);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    // Release the provider response and give the server task time to commit.
+    env.fake.release.notify_one();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        if count_audit(&env.store) > audit_before || tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+
+    assert_eq!(env.fake.calls.load(Ordering::SeqCst), 1, "exactly one provider call");
+    assert_eq!(count_log(&env.store) - log_before, 1, "claim_log row must survive client disconnect");
+    assert_eq!(count_audit(&env.store) - audit_before, 1, "audit_events row must survive client disconnect");
+
+    server.abort();
+}
