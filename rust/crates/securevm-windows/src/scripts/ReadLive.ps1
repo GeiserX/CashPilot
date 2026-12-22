@@ -73,7 +73,8 @@ try {
 if ($idx -ne 0) {
   try {
     $na = @(Find-ManagementAdapter $mo[0])[0]
-    $b = @(Get-NetAdapterBinding -Name $na.Name -IncludeHidden -AllBindings)
+    $name = [System.Management.Automation.WildcardPattern]::Escape($na.Name)
+    $b = @(Get-NetAdapterBinding -Name $name -IncludeHidden -AllBindings | Where-Object { $_.Name -eq $na.Name })
     $bm = @{}
     foreach ($x in $b) { $bm[([string]$x.ComponentID).ToLower()] = [bool]$x.Enabled }
     $o.bindings = $bm

@@ -1,10 +1,11 @@
 //! Elevated setup (`--vm-setup`) and removal (`--vm-remove`) engines
 //! (`internal/winvm/build.go` and `internal/winvm/remove.go`).
 
-use crate::artifacts::{check_journaled_file, protect_prefs, remove_journaled, write_prefs};
+use crate::artifacts::{check_journaled_file, protect_prefs, protect_private};
 use crate::artifacts::{
     cleanup_artifacts, finish_artifact_removal, lock_mutation, unknown_data, write_journaled_atomic,
 };
+use crate::artifacts::{remove_journaled, write_prefs};
 use crate::guard::GuardEngine;
 use crate::host::{Builder, KnownIds, adopt, block_firewall_id, matches_recorded_nat, owned_by};
 use crate::host::{GuestScript, dash};
@@ -12,8 +13,8 @@ use crate::names::{Names, product_names};
 use crate::proof::{PROOF_FILE, StepResult, mark_proven, write_proof};
 use crate::types::{
     Dynamic, GIB, HostNet, LabOverrides, LiveNat, MAX_PLAN_BYTES, PLAN_FILE, PREFS_FILE, Plan,
-    PlanOptions, Prefix, Prefs, Status, WIN_PATH_RE, decode_strict_json, egress_samples,
-    gcs_baseline, host_denies, load_plan, new_plan, null_as_empty, pick_subnet, read_capped,
+    PlanOptions, Prefix, Prefs, Status, decode_strict_json, egress_samples, gcs_baseline,
+    host_denies, is_win_path, load_plan, new_plan, null_as_empty, pick_subnet, read_capped,
     static_deny, tunnel_prefixes,
 };
 use cashpilot_securevm_core::goflag::go_quote;
@@ -89,7 +90,7 @@ pub struct SetupParams {
 }
 
 /// answer.go:51-60 `checkPassword`: 16..=128 printable ASCII excluding spaces (`0x21..=0x7e`).
-fn check_password(account: &str, pw: &str) -> Result<(), String> {
+pub(crate) fn check_password(account: &str, pw: &str) -> Result<(), String> {
     if !(16..=128).contains(&pw.len()) {
         return Err(format!(
             "the {account} password must have 16 to 128 characters"
@@ -125,9 +126,7 @@ pub fn parse_setup_params(b: &[u8]) -> Result<SetupParams, String> {
         return Err("setup params: the two guest accounts need different passwords".into());
     }
     if !sp.iso.is_empty()
-        && (!WIN_PATH_RE.is_match(&sp.iso)
-            || sp.iso.contains("..")
-            || !sp.iso.to_ascii_lowercase().ends_with(".iso"))
+        && (!is_win_path(&sp.iso) || !sp.iso.to_ascii_lowercase().ends_with(".iso"))
     {
         return Err(format!(
             "setup params: {} is not an absolute path to an .iso",
@@ -647,6 +646,7 @@ pub fn build_vm_for<H: Builder>(
                 let xml = render_answer_xml(&plan, sp, &st);
                 d.hv.write_answer_iso(ctx, &answer_iso.display().to_string(), xml.as_bytes())
                     .map_err(BuildError::Failed)?;
+                protect_private(&answer_iso).map_err(BuildError::Failed)?;
                 check_journaled_file(&d.dir, &answer_iso).map_err(BuildError::Failed)?;
             }
             let created =

@@ -1146,7 +1146,8 @@ pub(crate) mod tests {
             };
             let own = [PUBLIC.parse().unwrap()];
             let net = net(&p);
-            run_with(deps, &self.ctx, &mut p, "pw", &net, &own, &mut self.steps)
+            let pw = "p".repeat(20);
+            run_with(deps, &self.ctx, &mut p, &pw, &net, &own, &mut self.steps)
         }
         fn step(&self, id: &str) -> &StepResult {
             self.steps.iter().find(|s| s.id == id).unwrap()

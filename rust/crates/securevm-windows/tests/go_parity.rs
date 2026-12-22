@@ -200,6 +200,8 @@ struct FakeHvState {
     disk_left: Vec<String>,
     removed_rows: Vec<PortAcl>,
     add_calls: usize,
+    #[cfg(unix)]
+    answer_mode: u32,
     fail_connect: Option<String>,
     fail_starts: Vec<String>,
     fail_disconnect: Option<String>,
@@ -294,6 +296,8 @@ impl FakeHv {
             disk_left: vec![],
             removed_rows: vec![],
             add_calls: 0,
+            #[cfg(unix)]
+            answer_mode: 0,
             fail_connect: None,
             fail_starts: vec![],
             fail_disconnect: None,
@@ -464,6 +468,11 @@ impl Builder for FakeHv {
         answer: &str,
     ) -> Result<VmCreated, String> {
         let mut s = self.0.lock().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            s.answer_mode = std::fs::metadata(answer).unwrap().permissions().mode() & 0o777;
+        }
         let mut p = plan.clone();
         p.vm_id = TEST_VM_ID.into();
         p.adapter_id = TEST_ADAPTER_ID.into();
@@ -545,6 +554,11 @@ impl Builder for FakeHv {
         );
         let root = std::path::Path::new(path).parent().unwrap();
         std::fs::write(path, b"ISO").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
         record_artifact(root, "answer.iso")?;
         self.0.lock().unwrap().answer_isos_written += 1;
         Ok(())
@@ -1161,6 +1175,17 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
     let sp = parse_setup_params(json_null.as_bytes()).unwrap();
     assert!(sp.extra_exits.is_empty());
 
+    // Windows accepts a curly quote in a folder name. It refuses these.
+    let iso = |to: &str| parse_setup_params(json_null.replace("Win11", to).as_bytes());
+    assert_eq!(
+        iso("O\u{2019}Brien").unwrap().iso,
+        "C:\\ISO\\O\u{2019}Brien.iso"
+    );
+    assert!(iso(&"a".repeat(229)).is_ok());
+    for bad in ["a\\u0007", "a\\u007f", "a\\u0085", &"a".repeat(230)] {
+        assert!(iso(bad).is_err(), "{bad}");
+    }
+
     // 15-char password or password with space must be rejected (`answer.go:51-60`).
     let bad_short = json_null.replace(&pw_a, "Short1234567890");
     assert!(parse_setup_params(bad_short.as_bytes()).is_err());
@@ -1531,6 +1556,9 @@ fn r17_vm_setup_params_and_exit_codes() {
     assert_eq!(rc, VM_EXIT_OK, "stderr: {}", String::from_utf8_lossy(&err));
     assert!(dir.path().join(PLAN_FILE).exists());
     assert!(hv.0.lock().unwrap().answer_isos_written >= 1);
+    // The answer ISO was private before the VM got it.
+    #[cfg(unix)]
+    assert_eq!(hv.0.lock().unwrap().answer_mode, 0o600);
     assert!(hv.0.lock().unwrap().boot_keys_called >= 1);
     assert!(hv.0.lock().unwrap().events.starts_with(&[
         "boot keys",

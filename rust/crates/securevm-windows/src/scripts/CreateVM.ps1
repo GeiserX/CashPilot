@@ -1,7 +1,25 @@
+if (-not ('CpdHeld' -as [type])) { Add-Type -TypeDefinition @'
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text; using Microsoft.Win32.SafeHandles;
+public static class CpdHeld {
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  private static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder path, uint size, uint flags);
+  public static string FinalPath(SafeFileHandle file) {
+    var path = new StringBuilder(32768);
+    uint size = GetFinalPathNameByHandle(file, path, (uint)path.Capacity, 0);
+    if (size == 0 || size >= path.Capacity) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
+    return path.ToString();
+  } }
+'@ }
 if (@(Get-VM | Where-Object { $_.Name -eq $in.vm }).Count -gt 0) { throw 'A VM with this name exists.' }
 $dataLease = Open-CPDDirectory $in.dataDir $false 'cashpilot-data'
 $folderLease = $null
+$iso = $null
 try {
+# The VM gets the path of the file that is held open here, wherever the given path led.
+$iso = [IO.File]::Open($in.iso, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+$isoPath = [CpdHeld]::FinalPath($iso.SafeFileHandle)
+if ($isoPath -notmatch '^\\\\\?\\[A-Za-z]:\\.+\.iso$') { throw 'The Windows ISO must be an .iso file on a local drive.' }
+$isoPath = $isoPath.Substring(4)
 $folder = Join-Path $in.dataDir ('vm-' + [guid]::NewGuid().ToString('N'))
 $folderLease = Open-CPDDirectory $folder $true $in.owner
 $disk = Join-Path $folder ($in.vm + '.vhdx')
@@ -25,7 +43,7 @@ try {
   Set-VMFirmware -VM (Get-OwnedVM $id $in.owner) -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows
   Set-VMKeyProtector -VM (Get-OwnedVM $id $in.owner) -NewLocalKeyProtector
   Enable-VMTPM -VM (Get-OwnedVM $id $in.owner)
-  $boot = Add-VMDvdDrive -VM (Get-OwnedVM ($vm.Id.ToString()) $in.owner) -Path $in.iso -Passthru
+  $boot = Add-VMDvdDrive -VM (Get-OwnedVM ($vm.Id.ToString()) $in.owner) -Path $isoPath -Passthru
   $answer = Add-VMDvdDrive -VM (Get-OwnedVM ($vm.Id.ToString()) $in.owner) -Path $in.answer -Passthru
   $dvds = @(foreach ($d in @($boot, $answer)) {
     if (-not $d.Id -or -not $d.Path) { throw 'The attached DVD did not return an identity.' }
@@ -46,6 +64,7 @@ try {
 }
 Write-Doc ([ordered]@{ vmId = $vm.Id.ToString(); adapterId = ($a[0].Id -split '\\')[-1]; disk = @{ path = $disk; id = $diskID; folderId = $folderLease.Id }; dvds = $dvds })
 } finally {
+  if ($iso) { $iso.Dispose() }
   if ($folderLease) { $folderLease.Dispose() }
   $dataLease.Dispose()
 }

@@ -19,7 +19,7 @@ use crate::passwords::SecureVmPasswords;
 use crate::proof::{PROOF_FILE, ProofDoc, read_proof_doc};
 use crate::types::{
     DEFAULT_GUEST_MEMORY, FENCE_HELD, FENCE_UNPROVEN, GIB, LOCK_FILE, MAX_PLAN_BYTES, NET_ABSENT,
-    PLAN_FILE, STATUS_FILE, WIN_PATH_RE, load_plan, read_capped, read_status,
+    PLAN_FILE, STATUS_FILE, is_win_path, load_plan, read_capped, read_status,
 };
 use cashpilot_desktop_app::i18n;
 use cashpilot_desktop_app::securevm::{
@@ -557,10 +557,7 @@ impl SecureVmEngine for WinVmEngine {
     fn set_media(&self, ctx: &Ctx, iso: &str, edition: &str, key: &str) -> Result<(), String> {
         let key = key.trim().to_ascii_uppercase();
         let iso = iso.trim();
-        if !WIN_PATH_RE.is_match(iso)
-            || iso.contains("..")
-            || !iso.to_ascii_lowercase().ends_with(".iso")
-        {
+        if !is_win_path(iso) || !iso.to_ascii_lowercase().ends_with(".iso") {
             return Err(i18n::t(&self.locale, "go.winvm.engine.badISO", &[]));
         }
         if !PRODUCT_KEY_RE.is_match(&key) {

@@ -470,8 +470,16 @@ static DISK_ID_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^[0-9a-f]{48}$").unwrap());
 static IDENTITY_DIGEST_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^[0-9a-f]{64}$").unwrap());
-pub static WIN_PATH_RE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r#"^[A-Za-z]:\\[^"'`$;&|<>*?\r\n]*$"#).unwrap());
+static WIN_PATH_RE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r#"^[A-Za-z]:\\[^"'`$;&|<>*?\p{Cc}]*$"#).unwrap());
+/// The longest path a role takes, in the UTF-16 units Windows counts.
+const MAX_WIN_PATH: usize = 240;
+
+/// An absolute path on a drive, with no control character and none that ends a
+/// quoted argument or starts an expression.
+pub fn is_win_path(p: &str) -> bool {
+    WIN_PATH_RE.is_match(p) && !p.contains("..") && p.encode_utf16().count() <= MAX_WIN_PATH
+}
 
 pub fn is_valid_owner(s: &str) -> bool {
     OWNER_RE.is_match(s)
@@ -485,12 +493,16 @@ pub fn is_valid_sid(s: &str) -> bool {
     SID_RE.is_match(s)
 }
 
+pub fn is_valid_digest(s: &str) -> bool {
+    IDENTITY_DIGEST_RE.is_match(s)
+}
+
 pub fn is_valid_nat_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 260 && !s.chars().any(|c| c.is_control())
 }
 
 pub fn check_win_path(label: &str, p: &str) -> Result<(), String> {
-    if !WIN_PATH_RE.is_match(p) || p.contains("..") {
+    if !is_win_path(p) {
         return Err(format!(
             "{label} {} is not a valid Windows path",
             go_quote(p)
@@ -958,7 +970,7 @@ impl Plan {
         {
             return Err("plan: invalid firewall identity".into());
         }
-        if !self.guardian_id.is_empty() && !IDENTITY_DIGEST_RE.is_match(&self.guardian_id) {
+        if !self.guardian_id.is_empty() && !is_valid_digest(&self.guardian_id) {
             return Err("plan: invalid guardian fingerprint".into());
         }
         if let Some(disk) = &self.disk {

@@ -5,9 +5,11 @@
 #[cfg(not(windows))]
 use crate::cli::ERR_UNSUPPORTED;
 use crate::types::{
-    Neighbor, is_valid_guid, is_valid_nat_id, is_valid_owner, normalize_mac, port_acl_digest,
+    Neighbor, check_subnet, check_win_path, is_valid_digest, is_valid_guid, is_valid_nat_id,
+    is_valid_owner, is_valid_sid, normalize_mac, port_acl_digest,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use cashpilot_securevm_core::goflag::go_quote;
 use cashpilot_securevm_core::{Clock, SystemClock};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -775,6 +777,41 @@ fn drops(v: &Value, vm: &str, adapter: &str) -> Option<DropSample> {
         source: v["source"].as_str().unwrap_or("wmi").into(),
     })
 }
+/// The scripts change the host as administrator, so the driver checks every
+/// value again before it starts one.
+fn check(what: &str, value: &str, ok: bool) -> Result<(), String> {
+    if ok {
+        return Ok(());
+    }
+    Err(format!("{what} {} is not valid", go_quote(value)))
+}
+fn check_guid(what: &str, id: &str) -> Result<(), String> {
+    check(what, id, is_valid_guid(id))
+}
+fn check_owner(owner: &str) -> Result<(), String> {
+    check("owner", owner, is_valid_owner(owner))
+}
+fn check_index(i: i32) -> Result<(), String> {
+    check(
+        "interface index",
+        &i.to_string(),
+        (1..=1 << 24).contains(&i),
+    )
+}
+fn check_vm(vm: &str, owner: &str) -> Result<(), String> {
+    check_guid("VM ID", vm)?;
+    check_owner(owner)
+}
+fn check_adapter(vm: &str, owner: &str, adapter: &str) -> Result<(), String> {
+    check_vm(vm, owner)?;
+    check_guid("VM adapter ID", adapter)
+}
+fn check_switch(sw: &str, owner: &str, i: i32) -> Result<(), String> {
+    check_guid("switch ID", sw)?;
+    check_owner(owner)?;
+    check_index(i)
+}
+
 fn task(n: &Names, owner: &str) -> Result<Value, String> {
     n.validate()?;
     let pos = n.guard_task.rfind('\\').ok_or("invalid guard task")? + 1;
@@ -792,6 +829,9 @@ impl Reader for WinHost {
         vm_id: &str,
         switch_id: &str,
     ) -> Result<LiveState, String> {
+        n.validate()?;
+        check_guid("VM ID", vm_id)?;
+        check_guid("switch ID", switch_id)?;
         live_state(self.call(
             &short(ctx),
             script!(
@@ -804,6 +844,10 @@ impl Reader for WinHost {
         )?)
     }
     fn read_host_net(&self, ctx: &Ctx, samples: &[IpAddr]) -> Result<HostNet, String> {
+        for ip in samples {
+            let plain = !ip.is_unspecified() && !ip.is_multicast() && !ip.is_loopback();
+            check("egress sample", &ip.to_string(), ip.is_ipv4() && plain)?;
+        }
         let v: Value = self.call(
             &short(ctx),
             script!("ReadHostNet"),
@@ -845,6 +889,7 @@ impl Reader for WinHost {
         Err("no drop counter answered for this adapter".into())
     }
     fn usage(&self, ctx: &Ctx, vm: &str) -> Result<Usage, String> {
+        check_guid("VM ID", vm)?;
         self.call(&short(ctx), script!("Usage"), json!({"vm":vm}))
     }
     fn inventory(
@@ -854,6 +899,15 @@ impl Reader for WinHost {
         k: &KnownIds,
         sid: &str,
     ) -> Result<Inventory, String> {
+        for (what, id) in [("VM ID", &k.vm), ("switch ID", &k.switch)] {
+            check(what, id, id.is_empty() || is_valid_guid(id))?;
+        }
+        check(
+            "owner",
+            &k.owner,
+            k.owner.is_empty() || is_valid_owner(&k.owner),
+        )?;
+        check("account", sid, sid.is_empty() || is_valid_sid(sid))?;
         let mut arg = task(n, &k.owner)?;
         arg["vm"] = json!(n.vm);
         arg["switch"] = json!(n.switch);
@@ -885,6 +939,7 @@ fn confirm_rows(owner: &str, action: u8, ps: &[Prefix], rows: &[PortAcl]) -> Res
 }
 impl Guarder for WinHost {
     fn disconnect(&self, ctx: &Ctx, vm: &str, owner: &str, adapter: &str) -> Result<(), String> {
+        check_adapter(vm, owner, adapter)?;
         let v: Value = self.call(
             &short(ctx),
             script!("Disconnect"),
@@ -903,6 +958,8 @@ impl Guarder for WinHost {
         owner: &str,
         adapter: &str,
     ) -> Result<(), String> {
+        check_adapter(vm, owner, adapter)?;
+        check_guid("switch ID", sw)?;
         let v: Value = self.call(
             &short(ctx),
             script!("Connect"),
@@ -914,6 +971,7 @@ impl Guarder for WinHost {
         Ok(())
     }
     fn start(&self, ctx: &Ctx, vm: &str, owner: &str) -> Result<(), String> {
+        check_vm(vm, owner)?;
         let v: Value = self.call(
             &short(ctx),
             script!("Start"),
@@ -936,8 +994,12 @@ impl Guarder for WinHost {
             "Allow" if ps.len() == 1 && ps[0].is_single_ip() => 1,
             _ => return Err("invalid ACL request".into()),
         };
-        if !is_valid_owner(&p.owner) {
-            return Err("invalid ACL owner".into());
+        check_adapter(&p.vm_id, &p.owner, &p.adapter_id)?;
+        for (i, q) in ps.iter().enumerate() {
+            // A rule over all of IPv6 is the one IPv6 Deny there is.
+            let known = q.is_v4() || (q.bits() == 0 && q.addr().is_unspecified());
+            let ok = code == 1 || (known && q.masked() == *q);
+            check("prefix", &q.to_string(), ok && !ps[..i].contains(q))?;
         }
         let mut rows = Vec::new();
         for batch in ps.chunks(32) {
@@ -959,10 +1021,10 @@ impl Guarder for WinHost {
         Ok(rows)
     }
     fn remove_port_acls(&self, ctx: &Ctx, p: &Plan, rows: &[PortAcl]) -> Result<(), String> {
-        if !is_valid_owner(&p.owner)
-            || rows
-                .iter()
-                .any(|a| !a.valid() || !a.name.starts_with(&p.owner))
+        check_adapter(&p.vm_id, &p.owner, &p.adapter_id)?;
+        if rows
+            .iter()
+            .any(|a| !a.valid() || !a.name.starts_with(&p.owner))
         {
             return Err("unverified ACL".into());
         }
@@ -1017,6 +1079,13 @@ impl Builder for WinHost {
         sw: &str,
         mgmt: &str,
     ) -> Result<SwitchCreated, String> {
+        n.validate()?;
+        check_subnet(sub)?;
+        check_owner(owner)?;
+        if !sw.is_empty() {
+            check_guid("switch ID", sw)?;
+            normalize_mac(mac)?;
+        }
         let result: SwitchCreated = self.call(
             ctx,
             script!("buildPrelude", "EnsureSwitch"),
@@ -1038,6 +1107,8 @@ impl Builder for WinHost {
         Ok(result)
     }
     fn ensure_nat(&self, ctx: &Ctx, n: &Names, sub: Prefix, id: &str) -> Result<String, String> {
+        n.validate()?;
+        check_subnet(sub)?;
         let v = self.call(
             ctx,
             script!("buildPrelude", "natOwnershipPrelude", "EnsureNAT"),
@@ -1050,6 +1121,11 @@ impl Builder for WinHost {
         Ok(actual)
     }
     fn create_vm(&self, ctx: &Ctx, p: &Plan, iso: &str, answer: &str) -> Result<VmCreated, String> {
+        p.names.validate()?;
+        check_owner(&p.owner)?;
+        check_win_path("ISO", iso)?;
+        check_win_path("answer ISO", answer)?;
+        normalize_mac(&p.guest_mac)?;
         let arg = json!({
             "vm": p.names.vm, "owner": p.owner, "dataDir": p.names.data_dir,
             "memory": p.memory_bytes, "diskBytes": 128 * crate::types::GIB,
@@ -1083,6 +1159,10 @@ impl Builder for WinHost {
         owner: &str,
         want: &BTreeMap<String, bool>,
     ) -> Result<(), String> {
+        check_vm(vm, owner)?;
+        for id in want.keys() {
+            check_guid("integration service", id)?;
+        }
         self.ok(
             ctx,
             script!("buildPrelude", "SetIntegration"),
@@ -1095,6 +1175,11 @@ impl Builder for WinHost {
         p: &Plan,
         idx: i32,
     ) -> Result<BTreeMap<String, bool>, String> {
+        check_switch(&p.switch_id, &p.owner, idx)?;
+        let known = crate::types::bindings_off();
+        for c in &p.bindings_off {
+            check("network component", c, known.contains(c))?;
+        }
         let mut arg = management(p, idx);
         arg["off"] = json!(p.bindings_off);
         arg["expected"] = json!(p.management_bindings);
@@ -1108,14 +1193,18 @@ impl Builder for WinHost {
         Ok(b)
     }
     fn ensure_firewall(&self, ctx: &Ctx, p: &Plan, idx: i32) -> Result<String, String> {
-        field(
+        p.names.validate()?;
+        check_switch(&p.switch_id, &p.owner, idx)?;
+        let id: String = field(
             &self.call(
                 ctx,
                 script!("buildPrelude", "firewallIdentityPS", "EnsureFirewall"),
                 firewall(p, idx),
             )?,
             "identity",
-        )
+        )?;
+        check("firewall identity", &id, is_valid_digest(&id))?;
+        Ok(id)
     }
     fn set_host_neighbor(
         &self,
@@ -1127,6 +1216,10 @@ impl Builder for WinHost {
         ip: IpAddr,
         mac: &str,
     ) -> Result<(), String> {
+        check_switch(sw, owner, idx)?;
+        let private = matches!(ip, IpAddr::V4(v4) if v4.is_private());
+        check("guest address", &ip.to_string(), private)?;
+        let mac = &normalize_mac(mac)?;
         self.ok(
             ctx,
             script!("buildPrelude", "SetHostNeighbor"),
@@ -1141,12 +1234,15 @@ impl Builder for WinHost {
         )
     }
     fn ensure_guardian(&self, ctx: &Ctx) -> Result<String, String> {
-        field(
+        let id: String = field(
             &self.call(ctx, script!("buildPrelude", "EnsureGuardian"), json!({}))?,
             "id",
-        )
+        )?;
+        check("guardian", &id, id.is_empty() || is_valid_digest(&id))?;
+        Ok(id)
     }
     fn add_hyperv_admin(&self, ctx: &Ctx, sid: &str) -> Result<bool, String> {
+        check("account", sid, is_valid_sid(sid))?;
         field(
             &self.call(
                 ctx,
@@ -1157,6 +1253,10 @@ impl Builder for WinHost {
         )
     }
     fn write_answer_iso(&self, ctx: &Ctx, path: &str, xml: &[u8]) -> Result<(), String> {
+        check_win_path("answer ISO", path)?;
+        if xml.is_empty() || xml.len() > 40 << 10 {
+            return Err(format!("the answer file is {} bytes", xml.len()));
+        }
         self.ok(
             ctx,
             script!("buildPrelude", "directory", "files", "WriteAnswerISO"),
@@ -1164,6 +1264,7 @@ impl Builder for WinHost {
         )
     }
     fn boot_keys(&self, ctx: &Ctx, vm: &str, owner: &str) -> Result<(), String> {
+        check_vm(vm, owner)?;
         self.ok(
             ctx,
             script!("buildPrelude", "BootKeys"),
@@ -1177,6 +1278,7 @@ impl Builder for WinHost {
         owner: &str,
         dvds: &[OwnedDvd],
     ) -> Result<(), String> {
+        check_vm(vm, owner)?;
         let v: Value = self.call(
             ctx,
             script!("buildPrelude", "EjectDVDs"),
@@ -1194,6 +1296,9 @@ impl Builder for WinHost {
         exe: &str,
         owner: &str,
     ) -> Result<(), String> {
+        check_owner(owner)?;
+        check_win_path("guard exe", exe)?;
+        check_win_path("data folder", &n.data_dir)?;
         let mut arg = task(n, owner)?;
         arg["exe"] = json!(exe);
         arg["dir"] = json!(n.data_dir);
@@ -1201,6 +1306,7 @@ impl Builder for WinHost {
         self.ok(ctx, script!("buildPrelude", "RegisterGuardTask"), arg)
     }
     fn start_guard_task(&self, ctx: &Ctx, n: &Names, owner: &str) -> Result<(), String> {
+        check_owner(owner)?;
         self.ok(
             ctx,
             script!("buildPrelude", "StartGuardTask"),
@@ -1215,6 +1321,12 @@ impl Builder for WinHost {
         script: GuestScript,
         arg: Value,
     ) -> Result<Value, String> {
+        check_vm(&p.vm_id, &p.owner)?;
+        crate::build::check_password("cpadmin", password)?;
+        let arg = arg.to_string();
+        if arg.len() > 32 << 10 {
+            return Err(format!("the guest argument is {} bytes", arg.len()));
+        }
         let v: Value = self.invoke(
             ctx,
             script!("buildPrelude", "Guest"),
@@ -1223,7 +1335,7 @@ impl Builder for WinHost {
                 "owner": p.owner,
                 "user": "cpadmin",
                 "password": password,
-                "arg": arg.to_string()
+                "arg": arg
             }),
             Some(script),
         )?;
@@ -1245,6 +1357,7 @@ impl Builder for WinHost {
         crate::runner::run(self, ctx, p, password, h, own, steps)
     }
     fn unregister_guard_task(&self, ctx: &Ctx, n: &Names, owner: &str) -> Result<(), String> {
+        check_owner(owner)?;
         self.ok(
             ctx,
             script!("buildPrelude", "UnregisterGuardTask"),
@@ -1252,6 +1365,11 @@ impl Builder for WinHost {
         )
     }
     fn remove_vm(&self, ctx: &Ctx, vm: &str, p: &Plan) -> Result<Vec<String>, String> {
+        check("VM ID", vm, vm.is_empty() || is_valid_guid(vm))?;
+        check_owner(&p.owner)?;
+        if let Some(disk) = &p.disk {
+            disk.validate()?;
+        }
         let v = self.call(
             ctx,
             script!(
@@ -1272,6 +1390,8 @@ impl Builder for WinHost {
         field(&v, "left")
     }
     fn remove_switch(&self, ctx: &Ctx, p: &Plan) -> Result<String, String> {
+        check_guid("switch ID", &p.switch_id)?;
+        check_owner(&p.owner)?;
         let IpAddr::V4(net) = p.subnet.masked().addr() else {
             return Err("non-IPv4 subnet".into());
         };
@@ -1286,6 +1406,9 @@ impl Builder for WinHost {
         field(&v, "kept")
     }
     fn remove_nat(&self, ctx: &Ctx, n: &Names, sub: Prefix, id: &str) -> Result<String, String> {
+        n.validate()?;
+        check_subnet(sub)?;
+        check("NAT ID", id, is_valid_nat_id(id))?;
         field(
             &self.call(
                 ctx,
@@ -1296,6 +1419,8 @@ impl Builder for WinHost {
         )
     }
     fn remove_firewall(&self, ctx: &Ctx, p: &Plan) -> Result<String, String> {
+        p.names.validate()?;
+        check_owner(&p.owner)?;
         let mut arg = firewall(p, 0);
         arg["alias"] = json!(format!("vEthernet ({})", p.names.switch));
         field(
@@ -1308,6 +1433,7 @@ impl Builder for WinHost {
         )
     }
     fn remove_guardian(&self, ctx: &Ctx, id: &str) -> Result<(), String> {
+        check("guardian", id, is_valid_digest(id))?;
         self.ok(
             ctx,
             script!("buildPrelude", "RemoveGuardian"),
@@ -1315,6 +1441,7 @@ impl Builder for WinHost {
         )
     }
     fn clear_proof(&self, ctx: &Ctx, n: &Names, _owner: &str) -> Result<ProofCleanup, String> {
+        n.validate()?;
         self.call(
             ctx,
             script!("buildPrelude", "ClearProof"),
@@ -1382,6 +1509,310 @@ mod tests {
             .in_drops,
             3
         );
+    }
+    /// One bad value stops a call before any script runs. The same call with
+    /// good values reaches the script.
+    #[test]
+    fn a_bad_argument_never_reaches_a_script() {
+        use std::sync::{Arc, Mutex};
+        let ran = Arc::new(Mutex::new(0));
+        let count = ran.clone();
+        let mut h = WinHost::new("");
+        h.fake = Some(FakeShell(Arc::new(move |_, _, _, _| {
+            *count.lock().unwrap() += 1;
+            Err("ran".into())
+        })));
+        let mut good = crate::runner::tests::plan();
+        good.disk = Some(OwnedDisk {
+            path: r"C:\ProgramData\CashPilot\vm-1\CashPilot-VM.vhdx".into(),
+            id: "1".repeat(48),
+            folder_id: String::new(),
+        });
+        let ctx = &Ctx::background();
+        let (iso, pw) = (r"C:\ISO\Win11.iso", "p".repeat(20));
+        let exe = good.names.guard_exe();
+        let sid = "S-1-5-21-1-2-3-1001";
+        let digest = "b".repeat(64);
+        let gone = |r: Result<(), String>| r.unwrap_err();
+        type Call<'a> = Box<dyn Fn(&Plan, &str) -> String + 'a>;
+        // Each call takes a plan and one more value. The third entry is a good
+        // value, and the rest are bad ones.
+        let calls: Vec<(&str, Call, &str, Vec<String>)> = vec![
+            (
+                "read_live",
+                Box::new(|p, v| gone(h.read_live(ctx, &p.names, v, &p.switch_id).map(drop))),
+                &good.vm_id,
+                vec!["".into(), "vm' ; x".into()],
+            ),
+            (
+                "read_host_net",
+                Box::new(|_, v| gone(h.read_host_net(ctx, &[v.parse().unwrap()]).map(drop))),
+                "1.1.1.1",
+                vec!["127.0.0.1".into(), "224.0.0.1".into(), "::1".into()],
+            ),
+            (
+                "usage",
+                Box::new(|_, v| gone(h.usage(ctx, v).map(drop))),
+                &good.vm_id,
+                vec!["vm".into()],
+            ),
+            (
+                "inventory",
+                Box::new(|p, v| {
+                    let known = KnownIds::default();
+                    gone(h.inventory(ctx, &p.names, &known, v).map(drop))
+                }),
+                sid,
+                vec!["Everyone".into()],
+            ),
+            (
+                "disconnect",
+                Box::new(|p, v| gone(h.disconnect(ctx, &p.vm_id, &p.owner, v))),
+                &good.adapter_id,
+                vec!["".into()],
+            ),
+            (
+                "connect",
+                Box::new(|p, v| gone(h.connect(ctx, &p.vm_id, v, &p.owner, &p.adapter_id))),
+                &good.switch_id,
+                vec!["".into()],
+            ),
+            (
+                "start",
+                Box::new(|p, v| gone(h.start(ctx, &p.vm_id, v))),
+                &good.owner,
+                vec!["".into(), "A".repeat(32)],
+            ),
+            (
+                "add_port_acls",
+                Box::new(|p, v| {
+                    let q = Prefix::must(v);
+                    gone(h.add_port_acls(ctx, p, "Deny", &[q]).map(drop))
+                }),
+                "203.0.113.0/24",
+                vec!["203.0.113.1/24".into(), "fe80::/10".into()],
+            ),
+            (
+                "ensure_switch",
+                Box::new(|p, v| {
+                    let r =
+                        h.ensure_switch(ctx, &p.names, p.subnet, &p.owner, &p.host_vnic_mac, v, "");
+                    gone(r.map(drop))
+                }),
+                "",
+                vec!["switch".into()],
+            ),
+            (
+                "ensure_nat",
+                Box::new(|p, v| {
+                    let sub = Prefix::must(v);
+                    gone(h.ensure_nat(ctx, &p.names, sub, "").map(drop))
+                }),
+                "172.31.250.0/29",
+                vec!["172.31.250.0/24".into(), "8.8.8.0/29".into()],
+            ),
+            (
+                "create_vm",
+                Box::new(|p, v| gone(h.create_vm(ctx, p, v, iso).map(drop))),
+                iso,
+                vec![
+                    r"\\host\share\a.iso".into(),
+                    "C:\\a\u{7}.iso".into(),
+                    format!(r"C:\{}.iso", "a".repeat(240)),
+                ],
+            ),
+            (
+                "set_integration",
+                Box::new(|p, v| {
+                    let want = BTreeMap::from([(v.to_owned(), true)]);
+                    gone(h.set_integration(ctx, &p.vm_id, &p.owner, &want))
+                }),
+                &good.vm_id,
+                vec!["Heartbeat".into()],
+            ),
+            (
+                "set_bindings",
+                Box::new(|p, v| {
+                    let mut p = p.clone();
+                    p.bindings_off = vec![v.into()];
+                    gone(h.set_bindings(ctx, &p, 7).map(drop))
+                }),
+                "ms_tcpip6",
+                vec!["ms_tcpip".into()],
+            ),
+            (
+                "ensure_firewall",
+                Box::new(|p, v| gone(h.ensure_firewall(ctx, p, v.parse().unwrap()).map(drop))),
+                "7",
+                vec!["0".into(), "-1".into(), "16777217".into()],
+            ),
+            (
+                "set_host_neighbor",
+                Box::new(|p, v| {
+                    let ip = v.parse().unwrap();
+                    let (sw, owner) = (&p.switch_id, &p.owner);
+                    gone(h.set_host_neighbor(ctx, 7, sw, owner, "m", ip, &p.guest_mac))
+                }),
+                "172.31.250.2",
+                vec!["8.8.8.8".into(), "fd00::1".into()],
+            ),
+            (
+                "add_hyperv_admin",
+                Box::new(|_, v| gone(h.add_hyperv_admin(ctx, v).map(drop))),
+                sid,
+                vec!["".into(), "Everyone".into()],
+            ),
+            (
+                "write_answer_iso",
+                Box::new(|_, v| gone(h.write_answer_iso(ctx, iso, v.as_bytes()))),
+                "<unattend/>",
+                vec!["".into(), "x".repeat((40 << 10) + 1)],
+            ),
+            (
+                "boot_keys",
+                Box::new(|p, v| gone(h.boot_keys(ctx, v, &p.owner))),
+                &good.vm_id,
+                vec!["".into()],
+            ),
+            (
+                "eject_dvds",
+                Box::new(|p, v| gone(h.eject_dvds(ctx, v, &p.owner, &[]))),
+                &good.vm_id,
+                vec!["".into()],
+            ),
+            (
+                "register_guard_task",
+                Box::new(|p, v| gone(h.register_guard_task(ctx, &p.names, v, &p.owner))),
+                &exe,
+                vec!["guard.exe".into(), r"C:\..\guard.exe".into()],
+            ),
+            (
+                "start_guard_task",
+                Box::new(|p, v| gone(h.start_guard_task(ctx, &p.names, v))),
+                &good.owner,
+                vec!["".into()],
+            ),
+            (
+                "unregister_guard_task",
+                Box::new(|p, v| gone(h.unregister_guard_task(ctx, &p.names, v))),
+                &good.owner,
+                vec!["".into()],
+            ),
+            (
+                "guest",
+                Box::new(|p, v| {
+                    let arg = json!({});
+                    gone(h.guest(ctx, p, v, GuestScript::Ping, arg).map(drop))
+                }),
+                &pw,
+                vec![
+                    "short".into(),
+                    format!("{} {}", "p".repeat(10), "p".repeat(10)),
+                ],
+            ),
+            (
+                "guest argument",
+                Box::new(|p, v| {
+                    let arg = json!(v);
+                    gone(h.guest(ctx, p, &pw, GuestScript::Ping, arg).map(drop))
+                }),
+                "x",
+                vec!["x".repeat(32 << 10)],
+            ),
+            (
+                "remove_vm",
+                Box::new(|p, v| {
+                    let mut p = p.clone();
+                    p.disk.as_mut().unwrap().path = v.into();
+                    gone(h.remove_vm(ctx, &p.vm_id, &p).map(drop))
+                }),
+                r"C:\a\b.vhdx",
+                vec![r"C:\a\b.txt".into()],
+            ),
+            (
+                "remove_switch",
+                Box::new(|p, v| {
+                    let mut p = p.clone();
+                    p.switch_id = v.into();
+                    gone(h.remove_switch(ctx, &p).map(drop))
+                }),
+                &good.switch_id,
+                vec!["".into()],
+            ),
+            (
+                "remove_nat",
+                Box::new(|p, v| gone(h.remove_nat(ctx, &p.names, p.subnet, v).map(drop))),
+                "nat;0",
+                vec!["".into(), "a\nb".into()],
+            ),
+            (
+                "remove_firewall",
+                Box::new(|p, v| {
+                    let mut p = p.clone();
+                    p.owner = v.into();
+                    gone(h.remove_firewall(ctx, &p).map(drop))
+                }),
+                &good.owner,
+                vec!["".into()],
+            ),
+            (
+                "remove_guardian",
+                Box::new(|_, v| gone(h.remove_guardian(ctx, v))),
+                &digest,
+                vec!["".into(), "B".repeat(64)],
+            ),
+            (
+                "clear_proof",
+                Box::new(|p, v| {
+                    let mut n = p.names.clone();
+                    n.vm = v.into();
+                    gone(h.clear_proof(ctx, &n, "").map(drop))
+                }),
+                &good.names.vm,
+                vec!["other".into()],
+            ),
+        ];
+        let mut reached = vec![];
+        for (name, call, ok, bad) in &calls {
+            assert_eq!(call(&good, ok), "ran", "{name}");
+            assert!(std::mem::take(&mut *ran.lock().unwrap()) > 0, "{name}");
+            for v in bad {
+                call(&good, v);
+                if std::mem::take(&mut *ran.lock().unwrap()) > 0 {
+                    reached.push(format!("{name} {v:.20}"));
+                }
+            }
+        }
+        assert!(reached.is_empty(), "{reached:#?}");
+    }
+    /// The scripts that hold the ISO and compare the adapter name are the
+    /// pinned ones.
+    #[test]
+    fn changed_scripts_match_their_pins() {
+        use sha2::{Digest, Sha256};
+        let pins = include_str!("../tests/fixtures/script-pins.txt");
+        let create = script!(
+            "buildPrelude",
+            "diskIdentityPrelude",
+            "directory",
+            "CreateVM"
+        );
+        let live = script!(
+            "portACLPrelude",
+            "firewallIdentityPS",
+            "netTransPS",
+            "ReadLive"
+        );
+        for (name, body) in [("CreateVM", create), ("ReadLive", live)] {
+            let hash = Sha256::digest(body.replace("\r\n", "\n"));
+            let line = format!("{hash:x}  host {name}");
+            assert!(pins.lines().any(|l| l == line), "{line}");
+        }
+        assert!(!create.contains("-Path $in.iso"));
+        let at = |s: &str| create.find(s).unwrap_or_else(|| panic!("no {s}"));
+        assert!(at("[IO.FileShare]::Read)") < at("FinalPath($iso.SafeFileHandle)"));
+        assert!(at("-Path $isoPath -Passthru") < at("$iso.Dispose()"));
+        assert!(live.contains("Get-NetAdapterBinding -Name $name"));
     }
     #[cfg(unix)]
     #[test]

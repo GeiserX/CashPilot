@@ -325,6 +325,11 @@ pub(crate) fn protect_prefs(dir: &Path, user: &str) -> Result<(), String> {
     protect(&path, 0o666, Some(user))
 }
 
+/// Leaves a file that a script wrote to SYSTEM and Administrators only.
+pub(crate) fn protect_private(path: &Path) -> Result<(), String> {
+    protect(path, 0o600, None)
+}
+
 fn write_journaled(
     dir: &Path,
     rel: &str,
