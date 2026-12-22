@@ -1,10 +1,10 @@
 # Every base is pinned by tag and digest, so two builds of one release use the
 # same bytes. Dependabot's docker ecosystem bumps both parts together; uv is a
 # FROM stage, not a bare COPY --from, so Dependabot can see it.
-FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # -- Build stage --
-FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS builder
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS builder
 
 WORKDIR /build
 
@@ -21,7 +21,7 @@ RUN uv sync --frozen --no-dev --no-install-project \
        find .venv -type d -name "test" -exec rm -rf {} + 2>/dev/null; true
 
 # -- Runtime stage --
-FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 
 # The release tag this image was built from, so the app can report what it is.
 # Both apps used to hardcode "0.1.0" while releases were tag-driven and past

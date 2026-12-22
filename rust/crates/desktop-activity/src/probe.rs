@@ -21,7 +21,7 @@ pub const PROCNET_SCRIPT: &str = include_str!("../../../../app/procnet.py");
 /// (`internal/activity/docker.go:29`), aligned to the repo-wide pin that
 /// `tests/test_image_pins.py` keeps consistent across the Dockerfiles.
 pub const HELPER_IMAGE: &str =
-    "python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd";
+    "python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b";
 
 pub const WINDOW_SECONDS: i64 = 300;
 pub const PROBE_SNAPSHOTS: i32 = 5;
