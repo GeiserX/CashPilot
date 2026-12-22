@@ -202,7 +202,9 @@ async fn api_proxied_start(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    if let Some(parsed) = parsed_opt {
+    if let Some(parsed) = parsed_opt
+        && !matches!(parsed, cashpilot_worker_api::lenient_json::PyJson::Null)
+    {
         let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_START_SHAPE) {
             Ok(v) => v,
             Err(err) => return err.into_response(),

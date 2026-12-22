@@ -832,7 +832,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         Method::POST,
         "/api/proxied/honeygain/7/start-checked",
         tok,
-        Some(r#"{"expected_containers":{"earner":"cid-1"},"group_approval":"bad"}"#),
+        Some(r#"{"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"expected_containers":{"earner":"cid-1"},"group_approval":"bad"}"#),
     )
     .await;
     assert_eq!(st, StatusCode::CONFLICT);
@@ -852,7 +852,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         "/api/proxied/honeygain/7/start-checked",
         tok,
         Some(&format!(
-            r#"{{"expected_containers":{{"earner":"cid-1"}},"group_approval":"{mac}"}}"#
+            r#"{{"proxy":{{"kind":"socks5","host":"1.2.3.4","port":1080}},"expected_containers":{{"earner":"cid-1"}},"group_approval":"{mac}"}}"#
         )),
     )
     .await;
@@ -3905,4 +3905,52 @@ async fn proxied_deploy_checks_in_3x_order_before_proxy() {
         detail.contains("UDP") || detail.contains("Tailscale") || detail.contains("WireGuard"),
         "expected UDP refusal before proxy check, got: {body}"
     );
+}
+
+#[tokio::test]
+async fn wrong_types_in_consumed_fields_return_422_like_3x() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Proxied start: kind: 5, missing kind, {}, [], expected_containers: 5 -> all 422.
+    for (payload, expected_type) in [
+        (r#"{"proxy":{"kind":5}}"#, "string_type"),
+        (r#"{"proxy":{}}"#, "missing"),
+        (r#"{}"#, "missing"),
+        (r#"[]"#, "model_attributes_type"),
+        (
+            r#"{"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"expected_containers":5}"#,
+            "dict_type",
+        ),
+    ] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/proxied/honeygain/7/start",
+            TOK,
+            Some(payload),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{payload}: {body}");
+        assert_eq!(body["detail"][0]["type"], expected_type, "{payload}: {body}");
+    }
+
+    // 2. Deploy: env: 5 -> 422 dict_type, expect_image: "zzz" -> 422 string_pattern_mismatch.
+    for (payload, expected_type) in [
+        (r#"{"image":"honeygain/honeygain:latest","env":5}"#, "dict_type"),
+        (
+            r#"{"image":"honeygain/honeygain:latest","expect_image":"zzz"}"#,
+            "string_pattern_mismatch",
+        ),
+    ] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/deploy",
+            TOK,
+            Some(payload),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{payload}: {body}");
+        assert_eq!(body["detail"][0]["type"], expected_type, "{payload}: {body}");
+    }
 }
