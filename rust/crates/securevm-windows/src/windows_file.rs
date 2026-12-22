@@ -117,6 +117,36 @@ pub fn protect(path: &Path, sddl: &str) -> io::Result<()> {
         ))
     }
 }
+/// Windows can make the user the owner of what an administrator's process
+/// creates. This makes it Administrators, for this process and all it starts.
+pub fn own_as_administrators() -> io::Result<()> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    let mut sid = [0u32; SECURITY_MAX_SID_SIZE as usize / 4];
+    let mut len = size_of_val(&sid) as u32;
+    let mut token = null_mut();
+    unsafe {
+        let ptr = sid.as_mut_ptr().cast();
+        checked(CreateWellKnownSid(
+            WinBuiltinAdministratorsSid,
+            null_mut(),
+            ptr,
+            &mut len,
+        ))?;
+        checked(OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_DEFAULT,
+            &mut token,
+        ))?;
+        let token = OwnedHandle::from_raw_handle(token);
+        let owner = TOKEN_OWNER { Owner: ptr };
+        checked(SetTokenInformation(
+            token.as_raw_handle(),
+            TokenOwner,
+            (&raw const owner).cast(),
+            size_of_val(&owner) as u32,
+        ))
+    }
+}
 /// SYSTEM or Administrators own the object. With `setup`, they are also the only
 /// ones with access, and a folder takes no entries from its parent. A file there
 /// inherits its entries from that folder.

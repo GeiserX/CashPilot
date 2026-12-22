@@ -817,6 +817,12 @@ fn b1_timeouts_and_echo_respect_cancellation() {
     assert!(default_echo(&ctx).is_empty());
 }
 
+/// A temporary folder whose new files have the owner that the roles require.
+fn test_dir() -> tempfile::TempDir {
+    cashpilot_securevm_windows::own_as_administrators().unwrap();
+    tempfile::tempdir().unwrap()
+}
+
 /// Makes `dir` a folder as the bootstrap leaves it: with the record of its
 /// identity, and on Windows for SYSTEM and Administrators only.
 fn private_folder(dir: &std::path::Path, prefix: &str) -> std::io::Result<()> {
@@ -860,7 +866,7 @@ fn guard_copy(dir: &std::path::Path) {
 
 #[test]
 fn b2_directory_identity_symlink_journal_and_mutation_lock() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     // Unprovisioned directory must be rejected.
     assert!(check_created_directory(dir.path()).is_err());
 
@@ -899,7 +905,7 @@ fn b2_directory_identity_symlink_journal_and_mutation_lock() {
     let ctx = Ctx::background();
     let lock1 = lock_mutation(&ctx, dir.path()).unwrap();
     let short_ctx = Ctx::background().with_timeout(Duration::from_millis(60));
-    let other = tempfile::tempdir().unwrap();
+    let other = test_dir();
     assert!(
         std::thread::spawn(move || lock_mutation(&short_ctx, other.path()).is_err())
             .join()
@@ -929,7 +935,7 @@ fn b3_empty_id_never_owns_and_block_in_firewall_id() {
     );
 
     // Interrupted plan with empty switch_id and empty guard_task_id must leave both untouched!
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let mut p = sample_plan();
     p.vm_id.clear();
     p.adapter_id.clear();
@@ -962,7 +968,7 @@ fn b3_empty_id_never_owns_and_block_in_firewall_id() {
 
 #[test]
 fn b4_remove_preserves_unjournaled_plan_and_writes_remove_log() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     // Write desired.json WITHOUT journaling it -> remove_vm must NOT delete it!
     std::fs::write(dir.path().join(PLAN_FILE), p.marshal().unwrap()).unwrap();
@@ -1004,7 +1010,7 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
     assert!(!verdict(&bad_steps).0);
     assert!(verdict(&all_mandatory_green_steps()).0);
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     provision_directory(dir.path()).unwrap();
     let guard_dir = guard_folder(dir.path());
     let params_path = guard_dir.join(".setup-params.0123456789abcdef0123456789abcdef.json");
@@ -1070,7 +1076,7 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
     assert!(dir.path().join(SETUP_LOG_FILE).exists());
 
     // StartGuardTask failure must disconnect VM and return error!
-    let dir2 = tempfile::tempdir().unwrap();
+    let dir2 = test_dir();
     provision_directory(dir2.path()).unwrap();
     let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
     hv.0.lock().unwrap().inventory = Ok(Inventory {
@@ -1100,7 +1106,7 @@ fn b5_incomplete_or_wrong_kind_proof_exits_3_and_writes_failed_proof() {
             .events
             .ends_with(&["task", "disconnect"])
     );
-    let dir3 = tempfile::tempdir().unwrap();
+    let dir3 = test_dir();
     let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
     hv.0.lock().unwrap().inventory = Ok(Inventory {
         host_build: p.host_build.clone(),
@@ -1141,7 +1147,7 @@ fn a_repair_turns_the_old_proof_red_and_needs_the_new_one_on_disk() {
     };
     let p = sample_plan();
     for green in [true, false] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_dir();
         let file = dir.path().join(PROOF_FILE);
         save_plan_file(dir.path(), &p).unwrap();
         let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
@@ -1184,7 +1190,7 @@ fn a_periodic_pass_that_cannot_list_the_vms_takes_ours_off_the_network() {
     let ctx = Ctx::background();
     let now = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
     for proving in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_dir();
         let p = sample_plan();
         save_plan_file(dir.path(), &p).unwrap();
         if proving {
@@ -1229,7 +1235,7 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
     assert!(parse_setup_params(bad_space.as_bytes()).is_err());
 
     for issue in ["free", "installed", "network", "metered"] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_dir();
         let hv = FakeHv::clean(&sample_plan(), "203.0.113.10".parse().unwrap());
         {
             let mut s = hv.0.lock().unwrap();
@@ -1257,7 +1263,7 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
         assert!(!dir.path().join(PLAN_FILE).exists());
     }
     // Repair preserves existing prefs.json (keepOff, uploadLimitMbps, prior approvedNetworks).
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     save_plan_file(dir.path(), &p).unwrap();
     let existing_prefs = Prefs {
@@ -1303,7 +1309,7 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
     assert_eq!(after_prefs.approved_networks.len(), 1);
 
     // Foreign NAT with our name stops build before changing anything.
-    let dir2 = tempfile::tempdir().unwrap();
+    let dir2 = test_dir();
     hv.0.lock().unwrap().inventory = Ok(Inventory {
         nats: vec![LiveNat {
             id: "foreign-nat".into(),
@@ -1324,7 +1330,7 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
 
 #[test]
 fn b7_connect_failure_runs_disconnect_and_keeps_connected_if_cleanup_fails() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     save_plan_file(dir.path(), &p).unwrap();
     let prefs = Prefs {
@@ -1375,7 +1381,7 @@ impl Clock for CountedClock {
 
 #[test]
 fn a_localized_start_error_is_cut_and_the_guard_goes_on() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     save_plan_file(dir.path(), &p).unwrap();
     let prefs = Prefs {
@@ -1418,7 +1424,7 @@ fn a_localized_start_error_is_cut_and_the_guard_goes_on() {
 
 #[test]
 fn b8_refresh_denies_retains_old_on_add_failure_and_checks_adapter() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     save_plan_file(dir.path(), &p).unwrap();
     let prefs = Prefs {
@@ -1461,7 +1467,7 @@ fn b8_refresh_denies_retains_old_on_add_failure_and_checks_adapter() {
 
 #[test]
 fn r16_vm_guard_boot_pass_cut_reprove_and_json_proof_lock() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     save_plan_file(dir.path(), &p).unwrap();
 
@@ -1527,7 +1533,7 @@ fn r16_vm_guard_boot_pass_cut_reprove_and_json_proof_lock() {
 
 #[test]
 fn r17_vm_setup_params_and_exit_codes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     provision_directory(dir.path()).unwrap();
     let guard_dir = guard_folder(dir.path());
     let params_path = guard_dir.join(".setup-params.0123456789abcdef0123456789abcdef.json");
@@ -1626,7 +1632,7 @@ fn r17_vm_setup_params_and_exit_codes() {
 
 #[test]
 fn r18_vm_remove_removes_owned_and_leaves_foreign() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let mut p = sample_plan();
     p.added_admin_sids = vec![TEST_USER_SID.into()];
     save_plan_file(dir.path(), &p).unwrap();
@@ -1672,7 +1678,7 @@ fn r18_vm_remove_removes_owned_and_leaves_foreign() {
 
 #[test]
 fn r19_vm_inspect_json_matches_go_shape_and_exit_codes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     let plan_path = dir.path().join(PLAN_FILE);
     save_plan_file(dir.path(), &p).unwrap();
@@ -1718,7 +1724,7 @@ fn r19_vm_inspect_json_matches_go_shape_and_exit_codes() {
 
 #[test]
 fn win_engine_set_media_status_and_multi_instance_seam() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let opened = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
     let opened_c = opened.clone();
 
@@ -1805,7 +1811,7 @@ fn win_engine_set_media_status_and_multi_instance_seam() {
 #[test]
 fn b2_go_journal_rejects_replaced_log_foreign_root_and_traversal() {
     use cashpilot_securevm_windows::{artifact_id, read_artifact_records, write_journaled_atomic};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = dir.path();
     let log = d.join(".cashpilot-files.jsonl");
     let root = artifact_id(d).unwrap();
@@ -1834,7 +1840,7 @@ fn b2_go_journal_rejects_replaced_log_foreign_root_and_traversal() {
 
 #[test]
 fn b4_disk_only_and_capture_leftovers_survive_retry() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let mut p = sample_plan();
     let disk = r"C:\ProgramData\CashPilot\vm-test\CashPilot-VM.vhdx";
     p.disk = Some(OwnedDisk {
@@ -1889,7 +1895,7 @@ fn b4_disk_only_and_capture_leftovers_survive_retry() {
 
 #[test]
 fn b7_go_nil_own_ip_map_preserves_cut_and_disconnect_identity() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let p = sample_plan();
     let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
     let state = serde_json::json!({"ownIps":{"seen":null,"filled":false},"drops":{"last":null,"total":5},
@@ -1909,7 +1915,7 @@ fn b8_guard_requires_matching_adapter_and_only_removes_recorded_rows() {
     let prefix = Prefix::new(old, 32).unwrap();
     let ctx = Ctx::background();
     for case in ["unread", "moved", "inbound"] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_dir();
         let p = sample_plan();
         save_plan_file(dir.path(), &p).unwrap();
         let hv = FakeHv::clean(&p, old);
@@ -1964,7 +1970,7 @@ fn b2_b6_adopt_go_product_plan_and_journal() {
     let p = load_plan(body).unwrap();
     assert_eq!(p.names, product_names());
     assert_eq!(p.marshal().unwrap(), body);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     provision_directory(dir.path()).unwrap();
     let plan = dir.path().join(PLAN_FILE);
     std::fs::write(&plan, body).unwrap();
@@ -2101,8 +2107,8 @@ fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
         ("an unreadable plan", Some("")),
     ];
     for (case, want) in cases {
-        let dir = tempfile::tempdir().unwrap();
-        let tmp = tempfile::tempdir().unwrap();
+        let dir = test_dir();
+        let tmp = test_dir();
         let d = dir.path();
         let p = undo_plan();
         // The folders of a real install, which stay without their files.
@@ -2226,7 +2232,7 @@ fn setup_does_not_end_well_when_its_proof_was_not_saved() {
         );
         (code, String::from_utf8(err).unwrap())
     };
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     provision_directory(dir.path()).unwrap();
     guard_folder(dir.path());
     guard_copy(dir.path());

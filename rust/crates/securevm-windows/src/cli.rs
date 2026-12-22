@@ -394,7 +394,7 @@ mod tests {
         };
         // Without the interrupt, the limit ends both waits and fails the test.
         let limit = Duration::from_secs(10);
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::artifacts::test_dir();
         let ctx = interrupt_ctx();
         let start = Instant::now();
         let sent = interrupt();
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn rotating_log_keeps_one_old_copy() {
-        let d = tempfile::tempdir().unwrap();
+        let d = crate::artifacts::test_dir();
         let l = RotatingLog {
             path: d.path().join(GUARD_LOG_FILE),
             max: 10,

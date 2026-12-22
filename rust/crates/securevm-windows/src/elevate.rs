@@ -365,11 +365,27 @@ const LAUNCHER_PS1: &str = concat!(
 
 /// elevated.go `Build`'s text. Windows PowerShell must not load the modules a
 /// parent PowerShell 7 leaves in `PSModulePath`.
-const STUB_PS1: &str = r"$ErrorActionPreference = 'Stop'
+const STUB_PS1: &str = r#"$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 $env:PSModulePath = $env:ProgramFiles + '\WindowsPowerShell\Modules;' + [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\Modules'
 @PRELUDE@
+# Every file made from here on belongs to Administrators, whatever the account's default is.
+Add-Type -Namespace Cpd -Name Token -MemberDefinition @'
+[DllImport("advapi32.dll", SetLastError=true)]
+static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+[DllImport("advapi32.dll", SetLastError=true)]
+static extern bool SetTokenInformation(IntPtr token, int kind, ref IntPtr owner, int size);
+public static void OwnNewFilesBy(byte[] owner) {
+  IntPtr token;
+  var sid = Marshal.AllocHGlobal(owner.Length);
+  Marshal.Copy(owner, 0, sid, owner.Length);
+  if (!OpenProcessToken(new IntPtr(-1), 0x80, out token) || !SetTokenInformation(token, 4, ref sid, IntPtr.Size)) {
+    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  }
+}
+'@
+[Cpd.Token]::OwnNewFilesBy([byte[]](1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 32, 2, 0, 0)) # S-1-5-32-544
 $bytes = [IO.File]::ReadAllBytes('@SCRIPT@')
 $sha = [Security.Cryptography.SHA256]::Create()
 try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') } finally { $sha.Dispose() }
@@ -393,7 +409,7 @@ try {
     } finally { [IO.File]::Delete($path) }
   } finally { $guard.Dispose() }
 } finally { $root.Dispose() }
-exit $LASTEXITCODE";
+exit $LASTEXITCODE"#;
 
 /// scripts/setup.ps1: copies the exe and the params into the admin-only guard
 /// folder, checks both, and runs the exe copy as `--vm-setup`.
@@ -537,7 +553,7 @@ mod tests {
     /// Runs `script` in Windows PowerShell with `args`, from a file.
     #[cfg(windows)]
     fn powershell(script: &str, args: &[&std::path::Path]) -> std::process::Output {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::artifacts::test_dir();
         let file = dir.path().join("test.ps1");
         std::fs::write(&file, script).unwrap();
         std::process::Command::new(powershell_dir().unwrap().join("powershell.exe"))
@@ -559,7 +575,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_powershell_can_read_every_elevated_script() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::artifacts::test_dir();
         let file = dir.path().join("sent.ps1");
         let mut remove = stub();
         remove.script_name = "remove.ps1".into();
@@ -593,16 +609,25 @@ mod tests {
     #[test]
     fn the_roles_accept_what_the_bootstrap_makes() {
         use crate::artifacts::*;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::artifacts::test_dir();
         let data = dir.path().join("data");
         let source = dir.path().join("source.exe");
         std::fs::write(&source, "exe").unwrap();
+        // The stub sets the scene, up to where it reads its own script.
+        let stub = stub().build().unwrap();
+        let own = stub.lines().find(|l| l.contains("::OwnNewFilesBy("));
         let script = format!(
-            "$ErrorActionPreference = 'Stop'\n\
-             trap {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}\n{}\n{}\n{}",
-            directory_ps(),
+            "{}\n{}\n{}\n{}\n{}",
+            stub.split("$bytes = ").next().unwrap(),
             include_str!("scripts/files.ps1"),
-            r"$data = $args[0]
+            // An account whose new files are its own.
+            r"$user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$sid = New-Object byte[] $user.BinaryLength
+$user.GetBinaryForm($sid, 0)
+[Cpd.Token]::OwnNewFilesBy($sid)
+[IO.File]::WriteAllText($args[1] + '.user', '')",
+            own.unwrap(),
+            r#"$data = $args[0]
 $guard = Join-Path $data 'guard'
 $root = Open-CPDDirectory $data $true 'cashpilot-data'
 $lease = Open-CPDDirectory $guard $true 'cashpilot-guard'
@@ -612,10 +637,15 @@ $moved = $true
 try { [IO.Directory]::Move($guard, $guard + '2') } catch { $moved = $false }
 if ($moved) { throw 'a held folder was renamed' }
 $lease.Dispose()
-$root.Dispose()"
+$root.Dispose()
+$ps = (Get-Process -Id $PID).Path
+& $ps -NoProfile -Command "New-Item -ItemType File '$data\child'"
+$started = "-NoProfile -Command New-Item -ItemType File '$data\started'"
+Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         );
         let out = powershell(&script, &[&data, &source]);
         assert!(out.status.success(), "{out:?}");
+        assert!(open_file(&dir.path().join("source.exe.user"), false).is_err());
         let guard = data.join("guard");
         check_created_directory(&data).unwrap();
         setup_access(&guard).unwrap();
@@ -629,6 +659,10 @@ $root.Dispose()"
         let exe = guard.join("CashPilot-guard.exe");
         setup_access(&exe).unwrap();
         check_journaled_file(&data, &exe).unwrap();
+        // So are the files of what the bootstrap starts, in both of its ways.
+        for made in ["child", "started"] {
+            open_file(&data.join(made), false).unwrap();
+        }
         // The roles go on with the same journal, and remove what it holds.
         write_journaled_atomic(&data, "status.json", b"{}", 0o644).unwrap();
         let (removed, errors) = cleanup_artifacts(&data, false);
@@ -663,12 +697,12 @@ $root.Dispose()"
         let mut s = stub();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "F288E1391C582D24FA84191C6F12FC217BE7C833B9C9537644E8C4D931FC91AA"
+            "72A984B331DA8B32DA4AD929920EBC0C69E2F1080E9C8C8F1B73C87EB7C65180"
         );
         s.script_name = "remove.ps1".into();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "BF0A5477F0CE19BEBB38D81BB517BAC82326043CA7576070581E1E681A834501"
+            "2A49667AC76161713339F662384476314B7D20DB733F3722F63D8DCDFFD0FD83"
         );
         for (elevated, want) in [
             (

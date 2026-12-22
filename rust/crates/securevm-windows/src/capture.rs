@@ -515,7 +515,8 @@ mod tests {
     use super::*;
     #[test]
     fn b1_capture_reads_raw_dns_and_rejects_truncated_blocks() {
-        let file = tempfile::NamedTempFile::new().unwrap();
+        let dir = crate::artifacts::test_dir();
+        let file = tempfile::NamedTempFile::new_in(&dir).unwrap();
         let mut bytes = Vec::new();
         for word in [
             0x0a0d0d0au32,

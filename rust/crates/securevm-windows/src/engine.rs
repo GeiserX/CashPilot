@@ -1005,8 +1005,8 @@ mod tests {
         change: impl FnOnce(&mut Roles),
         act: impl Fn(&Path, &SecureVmStub) -> Result<(), RoleError> + Send + Sync + 'static,
     ) -> Lab {
-        let dir = tempfile::tempdir().unwrap();
-        let tmp = tempfile::tempdir().unwrap();
+        let dir = crate::artifacts::test_dir();
+        let tmp = crate::artifacts::test_dir();
         let exe = dir.path().join("CashPilot.exe");
         std::fs::write(&exe, b"exe").unwrap();
         let data = dir.path().to_path_buf();

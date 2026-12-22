@@ -1288,7 +1288,7 @@ pub(crate) mod tests {
             set(&mut pc, &ctx);
             Self {
                 pc: Arc::new(Mutex::new(pc)),
-                dir: tempfile::tempdir().unwrap(),
+                dir: crate::artifacts::test_dir(),
                 ctx,
                 steps: vec![],
             }

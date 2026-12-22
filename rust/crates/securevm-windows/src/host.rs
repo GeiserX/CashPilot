@@ -1941,7 +1941,7 @@ mod tests {
     #[test]
     fn a_stopped_call_ends_its_whole_process_tree() {
         for hangs in [false, true] {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = crate::artifacts::test_dir();
             let file = dir.path().join("pid");
             let mut cmd;
             if cfg!(windows) {
@@ -2004,7 +2004,7 @@ mod tests {
     #[test]
     fn a_remove_without_a_plan_leaves_no_script_of_its_own() {
         use std::sync::Arc;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::artifacts::test_dir();
         let root = dir.path().to_path_buf();
         let put = |root: &std::path::Path, name: &str| {
             crate::artifacts::write_journaled_atomic(root, name, b"x", 0o600).unwrap()
@@ -2049,7 +2049,7 @@ mod tests {
     #[test]
     fn every_powershell_call_is_bounded() {
         use std::sync::{Arc, Mutex};
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::artifacts::test_dir();
         let p = crate::runner::tests::plan();
         crate::build::save_plan_file(dir.path(), &p).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));

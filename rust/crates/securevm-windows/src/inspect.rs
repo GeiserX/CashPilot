@@ -1,6 +1,7 @@
 //! Command-line entry points for `--vm-setup` (R17), `--vm-remove` (R18),
 //! and `--vm-inspect` (R19), ported from Go `vm_setup.go` and `vm_inspect.go`.
 
+use crate::artifacts::own_as_administrators;
 use crate::artifacts::{check_created_directory, check_journaled_file, check_journaled_id};
 use crate::artifacts::{handle_id, open_file, open_log, remove_journaled, setup_access};
 use crate::build::{
@@ -199,6 +200,10 @@ pub fn vm_setup_main(
     if !on_windows {
         let _ = writeln!(err_out, "vm-setup: {ERR_UNSUPPORTED}");
         return VM_EXIT_USAGE;
+    }
+    if let Err(e) = own_as_administrators() {
+        let _ = writeln!(err_out, "vm-setup: {e}");
+        return VM_EXIT_FAILED;
     }
     let ctx = interrupt_ctx();
     if !params.is_empty() {
@@ -411,7 +416,7 @@ fn check_saved_proof(
 #[test]
 fn the_mark_of_an_unfinished_repair_is_never_its_result() {
     use crate::proof::{StepResult, all_mandatory_green_steps, write_proof};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::artifacts::test_dir();
     let path = dir.path().join(PROOF_FILE);
     let at = |s| GoTime::parse(s).unwrap();
     let (old, new) = (at("2026-12-20T10:00:00Z"), at("2026-12-21T10:00:00Z"));

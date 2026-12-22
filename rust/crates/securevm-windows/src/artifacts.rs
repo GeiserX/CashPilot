@@ -126,6 +126,20 @@ pub(crate) fn setup_access(path: &Path) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     Ok(())
 }
+/// Lets the files that this process and its scripts create pass
+/// [`setup_access`], whoever the account's own settings would make the owner.
+pub fn own_as_administrators() -> Result<(), String> {
+    #[cfg(windows)]
+    win::own_as_administrators()
+        .map_err(|e| format!("could not set the owner of new files: {e}"))?;
+    Ok(())
+}
+/// A temporary folder whose new files have the owner that the roles require.
+#[cfg(test)]
+pub(crate) fn test_dir() -> tempfile::TempDir {
+    own_as_administrators().unwrap();
+    tempfile::tempdir().unwrap()
+}
 /// Who may use a file of this mode. SYSTEM and Administrators always may. Every
 /// user may read a 0644 file. Only `user` may also read and write a 0666 one.
 #[cfg(any(windows, test))]
@@ -767,7 +781,7 @@ fn unlisted_folders_are_reported() {
             &format!("{} (left on disk)", root.join("stray").display())
         ]
     );
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let (locked, gone) = (dir.path().join("locked"), dir.path().join("gone"));
     std::fs::create_dir(&locked).unwrap();
     std::fs::create_dir(&gone).unwrap();
@@ -807,7 +821,7 @@ fn unlisted_folders_are_reported() {
 }
 #[test]
 fn a_replaced_file_is_left_without_blocking_removal() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let rel = "trace.etl";
     let path = dir.path().join(rel);
     std::fs::write(&path, "ours").unwrap();
@@ -839,7 +853,7 @@ fn removal_leaves_the_running_program_to_its_starter() {
     }
     let name = format!(".remove-exe.{}.exe", "0".repeat(32));
     for separator in ['\\', '/'] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_dir();
         let guard = dir.path().join("guard");
         std::fs::create_dir(&guard).unwrap();
         let copy = guard.join(&name);
@@ -889,7 +903,7 @@ fn only_the_setup_user_may_change_the_preferences() {
 #[cfg(unix)]
 #[test]
 fn a_link_or_folder_is_not_opened() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let at = |name: &str| dir.path().join(name);
     std::fs::write(at("ours"), "ours").unwrap();
     std::os::unix::fs::symlink(at("ours"), at("link")).unwrap();
@@ -904,7 +918,7 @@ fn a_link_or_folder_is_not_opened() {
 #[test]
 fn a_journaled_file_is_checked_by_its_handle() {
     use std::io::{Read, Seek};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let at = |name: &str| dir.path().join(name);
     std::fs::write(at("ours"), "ours").unwrap();
     std::fs::write(at("other"), "other").unwrap();
@@ -925,7 +939,7 @@ fn a_journaled_file_is_checked_by_its_handle() {
 }
 #[test]
 fn the_mutation_lock_creates_no_folder() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let missing = dir.path().join("missing");
     drop(lock_mutation(&Ctx::background(), &missing).unwrap());
     assert!(!missing.exists());
