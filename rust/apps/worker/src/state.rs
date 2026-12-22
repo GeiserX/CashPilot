@@ -162,6 +162,14 @@ pub struct WorkerState {
     pub cleanup_drain_timeout: Duration,
     /// Optional fixed Unix epoch nanoseconds for deterministic time-boundary tests.
     pub clock_override_ns: Option<i128>,
+    /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
+    image_pulls: Mutex<HashMap<String, SharedImagePull>>,
+}
+
+struct SharedImagePull {
+    started_at: Instant,
+    done: tokio::sync::watch::Receiver<Option<Result<(), DockerError>>>,
+    abort: tokio::task::AbortHandle,
 }
 
 struct CleanupTaskEntry {
@@ -275,6 +283,61 @@ impl WorkerState {
             cleanup_tasks: Mutex::new(HashMap::new()),
             cleanup_drain_timeout: Duration::from_secs(120),
             clock_override_ns: None,
+            image_pulls: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Run or join a background image pull for `image_ref` (`orchestrator.py:1280-1296`).
+    /// The pull continues past a caller's deadline or disconnect, the next check within one hour
+    /// joins it rather than pulling twice, and worker shutdown cancels it cleanly.
+    pub async fn pull_image_shared(
+        self: &Arc<Self>,
+        image_ref: &str,
+        deadline: Duration,
+    ) -> Result<(), DockerError> {
+        const PULL_JOIN_WINDOW: Duration = Duration::from_secs(3600);
+        if self.is_shutting_down() {
+            return Err(DockerError::Connect("worker is shutting down".into()));
+        }
+        let mut done_rx = {
+            let mut pulls = self.image_pulls.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = pulls.get(image_ref)
+                && existing.done.borrow().is_none()
+                && existing.started_at.elapsed() < PULL_JOIN_WINDOW
+            {
+                existing.done.clone()
+            } else {
+                let (tx, rx) = tokio::sync::watch::channel(None);
+                let state_bg = self.clone();
+                let image_bg = image_ref.to_owned();
+                let mut shutdown_rx = self.shutdown_rx();
+                let handle = tokio::spawn(async move {
+                    let res = tokio::select! {
+                        biased;
+                        _ = shutdown_rx.wait_for(|stop| *stop) => {
+                            Err(DockerError::Connect("worker is shutting down".into()))
+                        }
+                        res = state_bg.docker.pull_image_stream(&image_bg) => res,
+                    };
+                    let _ = tx.send(Some(res));
+                });
+                pulls.insert(
+                    image_ref.to_owned(),
+                    SharedImagePull {
+                        started_at: Instant::now(),
+                        done: rx.clone(),
+                        abort: handle.abort_handle(),
+                    },
+                );
+                rx
+            }
+        };
+        match tokio::time::timeout(deadline, done_rx.wait_for(|v| v.is_some())).await {
+            Ok(Ok(guard)) => guard
+                .clone()
+                .unwrap_or(Err(DockerError::Protocol("missing pull result".into()))),
+            Ok(Err(_)) => Err(DockerError::Protocol("image pull task ended".into())),
+            Err(_) => Err(DockerError::Timeout),
         }
     }
 
@@ -328,6 +391,12 @@ impl WorkerState {
     /// `bound`. Logs an error naming every unfinished container if the bound is hit and returns
     /// those container names.
     pub async fn drain_cleanup_tasks(&self, bound: Duration) -> Vec<String> {
+        {
+            let mut pulls = self.image_pulls.lock().unwrap_or_else(|e| e.into_inner());
+            for (_, entry) in pulls.drain() {
+                entry.abort.abort();
+            }
+        }
         let deadline = tokio::time::Instant::now() + bound;
         loop {
             let pending: Vec<tokio::sync::watch::Receiver<bool>> = {

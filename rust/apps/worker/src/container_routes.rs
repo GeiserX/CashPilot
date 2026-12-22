@@ -338,8 +338,7 @@ async fn api_image_check(
     }
 
     match state
-        .docker
-        .pull_image_with_deadline(&image_ref, state.image_check_timeout)
+        .pull_image_shared(&image_ref, state.image_check_timeout)
         .await
     {
         Ok(()) => {}

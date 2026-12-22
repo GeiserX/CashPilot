@@ -149,7 +149,7 @@ impl DockerEndpoint {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum DockerError {
     InvalidEndpoint(String),
     Connect(String),
@@ -1081,12 +1081,9 @@ impl DockerClient {
     }
 
     /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming newline-delimited
-    /// JSON progress lines without buffering the whole response, under an overall `deadline`.
-    pub async fn pull_image_with_deadline(
-        &self,
-        image_ref: &str,
-        deadline: Duration,
-    ) -> Result<(), DockerError> {
+    /// JSON progress lines without buffering the whole response, with no internal deadline
+    /// (callers bound their own wait or share the pull across checks).
+    pub async fn pull_image_stream(&self, image_ref: &str) -> Result<(), DockerError> {
         const MAX_PULL_LINE_BYTES: usize = 1024 * 1024;
         let query = {
             let (from_image, tag) = split_image_ref(image_ref);
@@ -1106,14 +1103,9 @@ impl DockerClient {
             ser.finish()
         };
         let path = format!("/images/create?{query}");
-        let end = Instant::now() + deadline;
-        let (status, mut body) = timeout_at(end, self.open_stream(Method::POST, &path))
-            .await
-            .map_err(|_| DockerError::Timeout)??;
+        let (status, mut body) = self.open_stream(Method::POST, &path).await?;
         if !(200..=299).contains(&status) {
-            let bytes = timeout_at(end, Self::read_limited_body(body, self.max_response_bytes))
-                .await
-                .map_err(|_| DockerError::Timeout)??;
+            let bytes = Self::read_limited_body(body, self.max_response_bytes).await?;
             Self::check_status(
                 DockerResponse {
                     status,
@@ -1148,13 +1140,7 @@ impl DockerClient {
             Ok(())
         };
         let mut pending: Vec<u8> = Vec::new();
-        loop {
-            let frame = timeout_at(end, body.frame())
-                .await
-                .map_err(|_| DockerError::Timeout)?;
-            let Some(frame) = frame else {
-                break;
-            };
+        while let Some(frame) = body.frame().await {
             let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
             let Some(chunk) = frame.data_ref() else {
                 continue;
@@ -1177,6 +1163,18 @@ impl DockerClient {
             check_line(&pending)?;
         }
         Ok(())
+    }
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming newline-delimited
+    /// JSON progress lines without buffering the whole response, under an overall `deadline`.
+    pub async fn pull_image_with_deadline(
+        &self,
+        image_ref: &str,
+        deadline: Duration,
+    ) -> Result<(), DockerError> {
+        tokio::time::timeout(deadline, self.pull_image_stream(image_ref))
+            .await
+            .unwrap_or(Err(DockerError::Timeout))
     }
 
     /// Create an exec instance inside a running container (`POST /containers/{id}/exec`).

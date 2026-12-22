@@ -4013,3 +4013,226 @@ async fn restore_returns_400_for_invalid_json_or_bad_fields() {
         "expected 3.x malformed deploy spec 400 text, got: {body}"
     );
 }
+
+#[tokio::test]
+async fn image_check_pull_continues_in_background_and_joins_across_checks_and_stops_on_shutdown() {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let pull_count = Arc::new(AtomicUsize::new(0));
+    let pull_count_bg = pull_count.clone();
+    let (pull_started_tx, mut pull_started_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (release_tx, release_rx) = tokio::sync::watch::channel(0usize);
+    let release_rx_bg = release_rx.clone();
+
+    std::thread::spawn(move || {
+        let list_body = json!([{
+            "Id": "cid-hg-join",
+            "Names": ["/cashpilot-honeygain"],
+            "Image": "sha256:old-id",
+            "ImageID": "sha256:old-id",
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.service": "honeygain",
+                "cashpilot.instance": "1"
+            }
+        }])
+        .to_string();
+        let inspect_container = json!({
+            "Id": "cid-hg-join",
+            "Name": "/cashpilot-honeygain",
+            "Image": "sha256:old-id",
+            "Config": {
+                "Image": "honeygain/honeygain:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "honeygain",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true}
+        })
+        .to_string();
+        let inspect_image = json!({
+            "Id": "sha256:new-id",
+            "RepoDigests": ["honeygain/honeygain@sha256:newdigest"]
+        })
+        .to_string();
+
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else {
+                break;
+            };
+            let pull_count = pull_count_bg.clone();
+            let pull_started_tx = pull_started_tx.clone();
+            let release_rx = release_rx_bg.clone();
+            let list_body = list_body.clone();
+            let inspect_container = inspect_container.clone();
+            let inspect_image = inspect_image.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                if method == "GET" && path.starts_with("/containers/json") {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list_body}",
+                        list_body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                if method == "GET" && path == "/containers/cid-hg-join/json" {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect_container}",
+                        inspect_container.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                if method == "POST" && path.starts_with("/images/create") {
+                    let seq = pull_count.fetch_add(1, Ordering::SeqCst) + 1;
+                    let _ = pull_started_tx.send(());
+                    let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n");
+                    let line1 = b"{\"status\":\"Pulling\"}\n";
+                    let _ = sock.write_all(format!("{:x}\r\n", line1.len()).as_bytes());
+                    let _ = sock.write_all(line1);
+                    let _ = sock.write_all(b"\r\n");
+                    let _ = sock.flush();
+                    // Hold stream until release_rx >= seq (or up to 5s).
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    while *release_rx.borrow() < seq && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(15));
+                    }
+                    let line2 = b"{\"status\":\"Downloaded\"}\n";
+                    let _ = sock.write_all(format!("{:x}\r\n", line2.len()).as_bytes());
+                    let _ = sock.write_all(line2);
+                    let _ = sock.write_all(b"\r\n0\r\n\r\n");
+                    let _ = sock.flush();
+                    return;
+                }
+                if method == "GET" && path.starts_with("/images/") && path.ends_with("/json") {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect_image}",
+                        inspect_image.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+            });
+        }
+    });
+
+    let docker = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(5));
+    let mut ws = WorkerState::new(default_auth(), docker);
+    ws.image_check_timeout = std::time::Duration::from_millis(120);
+    let state = Arc::new(ws);
+    let app = build_worker_router_with_state(state.clone());
+
+    // 1. First check hits deadline (502), but the pull continues in the background.
+    let (st1, body1) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st1, StatusCode::BAD_GATEWAY, "{body1}");
+    assert_eq!(pull_count.load(Ordering::SeqCst), 1);
+
+    // 2. Second check joins the same in-flight pull rather than starting a second pull.
+    let app2 = app.clone();
+    let check2 = tokio::spawn(async move {
+        send(
+            &app2,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    let _ = release_tx.send(1);
+    let (st2, body2) = check2.await.unwrap();
+    assert_eq!(st2, StatusCode::OK, "{body2}");
+    assert_eq!(
+        pull_count.load(Ordering::SeqCst),
+        1,
+        "second check must join the in-flight pull instead of pulling twice"
+    );
+
+    // 3. Caller disconnects mid-pull, next check joins it and succeeds with only 1 new pull (total 2).
+    let _ = pull_started_rx.try_recv();
+    let req3 = Request::builder()
+        .method(Method::POST)
+        .uri("/api/containers/honeygain/image-check")
+        .header(header::AUTHORIZATION, format!("Bearer {}", TOK.unwrap()))
+        .body(Body::empty())
+        .unwrap();
+    let mut fut3 = Box::pin(app.clone().oneshot(req3));
+    tokio::select! {
+        _ = &mut fut3 => panic!("check3 finished unexpectedly before pull started"),
+        _ = pull_started_rx.recv() => {}
+        _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => panic!("timed out waiting for pull 2"),
+    }
+    drop(fut3);
+    let app4 = app.clone();
+    let check4 = tokio::spawn(async move {
+        send(
+            &app4,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    let _ = release_tx.send(2);
+    let (st4, body4) = check4.await.unwrap();
+    assert_eq!(st4, StatusCode::OK, "{body4}");
+    assert_eq!(
+        pull_count.load(Ordering::SeqCst),
+        2,
+        "check after caller disconnect must join the background pull"
+    );
+
+    // 4. Shutdown stops an in-flight pull cleanly.
+    let _ = pull_started_rx.try_recv();
+    let app5 = app.clone();
+    let check5 = tokio::spawn(async move {
+        send(
+            &app5,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(2), pull_started_rx.recv())
+        .await
+        .expect("pull 3 started");
+    state.request_shutdown();
+    let _ = state.drain_cleanup_tasks(std::time::Duration::from_secs(2)).await;
+    let (st5, _body5) = tokio::time::timeout(std::time::Duration::from_secs(2), check5)
+        .await
+        .expect("check5 ended on shutdown")
+        .unwrap();
+    assert_ne!(st5, StatusCode::OK);
+}
