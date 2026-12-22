@@ -1,9 +1,16 @@
 $s = @(Get-EtwTraceSession -Name 'PktMon' -ErrorAction SilentlyContinue)
-if ($s.Count -ne 1 -or [string]$s[0].LocalFilePath -ne $in.etl -or [CpdDisk]::Identify($in.etl) -cne $in.etlId) { throw 'The running pktmon capture is not the one this proof started.' }
+# The path has the random name of this proof's own folder. Without a file ID, which could not be read then, it alone tells.
+if ($s.Count -ne 1 -or [string]$s[0].LocalFilePath -ne $in.etl -or ($in.etlId -and [CpdDisk]::Identify($in.etl) -cne $in.etlId)) { throw 'The running pktmon capture is not the one this proof started.' }
 $pm = Join-Path $env:SystemRoot 'System32\PktMon.exe'
-$stats = Get-NICPackets
+# A reading that fails neither keeps the capture running nor hides that it stopped. It fails the proof.
+$problem = ''
+$stats = @{}
+$components = @()
+$filtered = $true
+try { $stats = Get-NICPackets } catch { $problem = 'reading the NIC counters: ' + $_.Exception.Message }
 & $pm stop | Out-Null
 if ($LASTEXITCODE -ne 0) { throw ('pktmon stop failed: ' + $LASTEXITCODE) }
+try {
 # Windows PowerShell 5.1 can return no matches for the ETL when the
 # hashtable includes ProviderName. Check the publisher GUID on the results.
 $pktmonProvider = [guid]'4d4f80d9-c8bd-4d73-bb5b-19c90402c5ac'
@@ -26,8 +33,6 @@ $components = @(foreach ($event in @($metadata | Where-Object { $_.Id -eq 20 }))
   $name = ''; if ($p.Count -gt 3) { $name = [string]$p[3].Value }
   @{ id = $id; type = [int]$p[1].Value; driver = [string]$p[2].Value; name = $name; ifIndex = [int]$indices[$id] }
 })
-Write-Doc ([ordered]@{
-  components = $components
-  filtered = [bool]($metadata | Where-Object { $_.Id -eq 100 -or $_.Id -eq 110 } | Select-Object -First 1)
-  stats = $stats
-})
+$filtered = [bool]($metadata | Where-Object { $_.Id -eq 100 -or $_.Id -eq 110 } | Select-Object -First 1)
+} catch { $problem = 'reading the capture: ' + $_.Exception.Message }
+Write-Doc ([ordered]@{ components = $components; filtered = $filtered; stats = $stats; problem = $problem })

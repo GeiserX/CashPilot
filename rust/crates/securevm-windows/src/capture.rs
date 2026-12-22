@@ -2,7 +2,7 @@
 use crate::artifacts::{artifact_id, check_journaled_file, record_artifact, remove_journaled};
 use crate::host::{HOLE_TIMEOUT, Reader, WinHost, script, whole};
 use crate::proof::Evidence;
-use crate::types::{IfClass, Plan, classify};
+use crate::types::{IfClass, Plan, Prefix, classify};
 use cashpilot_securevm_core::Ctx;
 use serde_json::{Value, json};
 use std::{
@@ -109,6 +109,8 @@ pub struct Capture {
     stats: Value,
     nics: BTreeMap<i32, Nic>,
     classes: BTreeMap<i32, &'static str>,
+    subnet: Prefix,
+    gateway: IpAddr,
 }
 impl Capture {
     pub fn start(h: &WinHost, ctx: &Ctx, p: &Plan) -> Result<Self, String> {
@@ -159,6 +161,8 @@ impl Capture {
             stats: Value::Null,
             nics,
             classes,
+            subnet: p.subnet,
+            gateway: p.gateway,
         };
         // An interrupt waits for this script, so it never leaves a session behind.
         let started = whole(ctx).and_then(|ctx| {
@@ -178,12 +182,12 @@ impl Capture {
                 Ok(capture)
             }
             started => {
-                // The script can fail after pktmon started. Stop only that session.
-                if capture.id.is_empty()
-                    || capture
-                        .halt(h, &ctx.without_cancel().with_timeout(HOLE_TIMEOUT))
-                        .is_ok()
-                {
+                // The script can fail after pktmon started, and so can reading the
+                // trace's file ID. Stop only that session, and ask twice.
+                let halt = || capture.halt(h, &ctx.without_cancel().with_timeout(HOLE_TIMEOUT));
+                let stopped = halt().or_else(|_| halt());
+                // A trace without an ID is in no journal, so this leaves it alone.
+                if stopped.is_ok() || capture.id.is_empty() {
                     capture.clean();
                 }
                 started?;
@@ -199,8 +203,8 @@ impl Capture {
         format!("{}/c{id}.pcapng", self.rel)
     }
     /// Stops this proof's own session and takes over the finalized trace.
-    /// The script checks the running session's path and file ID, and fails
-    /// unless pktmon stopped it. pktmon then leaves the trace at the same path
+    /// The script checks the running session's path, and its file ID when that is
+    /// known, and fails unless pktmon stopped it. pktmon then leaves the trace at the same path
     /// under a new file ID, so only a successful stop makes that ID ours.
     fn halt(&self, h: &WinHost, ctx: &Ctx) -> Result<Value, String> {
         let meta = h.call(
@@ -243,11 +247,12 @@ impl Capture {
         h: &WinHost,
         ctx: &Ctx,
         filters: &[(IpAddr, u16)],
+        dns_name: &str,
         e: &mut Evidence,
     ) -> Result<(), String> {
         // While the session may still run, its trace stays.
         let meta = self.halt(h, ctx)?;
-        let result = self.export(h, ctx, &meta, filters, e);
+        let result = self.export(h, ctx, &meta, filters, dns_name, e);
         self.clean();
         result
     }
@@ -257,8 +262,12 @@ impl Capture {
         ctx: &Ctx,
         meta: &Value,
         filters: &[(IpAddr, u16)],
+        dns_name: &str,
         e: &mut Evidence,
     ) -> Result<(), String> {
+        if let Some(e) = meta["problem"].as_str().filter(|e| !e.is_empty()) {
+            return Err(e.into());
+        }
         if meta["filtered"] != false {
             return Err("pktmon filters active or unread".into());
         }
@@ -331,11 +340,18 @@ impl Capture {
             } else {
                 self.classes.get(&n.index).copied().unwrap_or("")
             };
-            let result = scan(&path, |src, dst, proto, port| {
+            let result = scan(&path, |src, dst, proto, port, payload| {
                 if !filters.iter().any(|&(ip, p)| {
                     ip == dst
                         && (p == 0 || (p == port && proto == if p == 53 { "UDP" } else { "TCP" }))
                 }) {
+                    return;
+                }
+                // A probe's TCP port is random, so the target and the port name it. Port 53
+                // is shared with this PC's own queries, and behind the NAT they have the same
+                // source. There the name in the query tells.
+                let from_guest = self.subnet.contains(src) && src != self.gateway;
+                if (proto, port) == ("UDP", 53) && !from_guest && !may_ask_for(payload, dns_name) {
                     return;
                 }
                 match class {
@@ -388,8 +404,27 @@ impl Capture {
     }
 }
 
+/// Whether the DNS query `q` asks for `name`, or is cut off before it says so. A
+/// query that shows another name is somebody else's.
+fn may_ask_for(q: &[u8], name: &str) -> bool {
+    let mut want = Vec::new();
+    for label in name.split('.') {
+        want.push(label.len() as u8);
+        want.extend(label.bytes());
+    }
+    want.push(0);
+    let question = q.get(12..).unwrap_or_default();
+    question
+        .iter()
+        .zip(&want)
+        .all(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
 // Scan bounded blocks, including section-specific byte order and link tables.
-fn scan(path: &Path, mut keep: impl FnMut(IpAddr, IpAddr, &str, u16)) -> Result<bool, String> {
+fn scan(
+    path: &Path,
+    mut keep: impl FnMut(IpAddr, IpAddr, &str, u16, &[u8]),
+) -> Result<bool, String> {
     #[cfg(windows)]
     let f = crate::artifacts::win::open(path, windows_sys::Win32::Foundation::GENERIC_READ)
         .and_then(|f| {
@@ -470,13 +505,15 @@ fn scan(path: &Path, mut keep: impl FnMut(IpAddr, IpAddr, &str, u16)) -> Result<
             _ => continue,
         };
         saw |= !data.is_empty();
-        if let Some((src, dst, proto, port)) = frame(link, data) {
-            keep(src, dst, proto, port)
+        if let Some((src, dst, proto, port, payload)) = frame(link, data) {
+            keep(src, dst, proto, port, payload)
         }
     }
     Err("capture block limit".into())
 }
-fn frame(link: u16, mut b: &[u8]) -> Option<(IpAddr, IpAddr, &'static str, u16)> {
+/// Source, destination, protocol, port, and for UDP what the packet carries.
+type Packet<'a> = (IpAddr, IpAddr, &'static str, u16, &'a [u8]);
+fn frame(link: u16, mut b: &[u8]) -> Option<Packet<'_>> {
     if link == 1 {
         b = b.get(12..)?;
         while matches!(b.get(..2)?, [0x81, 0] | [0x88, 0xa8]) {
@@ -507,12 +544,43 @@ fn frame(link: u16, mut b: &[u8]) -> Option<(IpAddr, IpAddr, &'static str, u16)>
         .get(offset + 2..offset + 4)
         .map(|s| u16::from_be_bytes([s[0], s[1]]))
         .unwrap_or_default();
-    Some((src, dst, proto, port))
+    let payload = b.get(offset + 8..).filter(|_| proto == "UDP");
+    Some((src, dst, proto, port, payload.unwrap_or_default()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_query_that_shows_another_name_is_somebody_elses() {
+        let query = |name: &str| {
+            let mut q = vec![0; 12];
+            for label in name.split('.') {
+                q.push(label.len() as u8);
+                q.extend(label.bytes());
+            }
+            q.extend([0, 0, 1, 0, 1]);
+            q
+        };
+        let name = "cpd-0123456789abcdef.example.com";
+        let ours = query(name);
+        // Cut anywhere, it can still be ours.
+        for len in 0..=ours.len() {
+            assert!(may_ask_for(&ours[..len], name), "{len}");
+        }
+        assert!(may_ask_for(&query(&name.to_uppercase()), name));
+        let long = [&*"a".repeat(60), "tailscale.com"].join(".");
+        for other in [
+            "example.com",
+            "login.tailscale.com",
+            "cpd-0123456789abcdee.example.com",
+            "cpd-0123456789abcdef.example.com.lan",
+            &long,
+        ] {
+            assert!(!may_ask_for(&query(other), name), "{other}");
+        }
+        assert!(!may_ask_for(&query(&long)[..30], name));
+    }
     #[test]
     fn b1_capture_reads_raw_dns_and_rejects_truncated_blocks() {
         let dir = crate::artifacts::test_dir();
@@ -549,7 +617,7 @@ mod tests {
         std::fs::write(file.path(), &bytes).unwrap();
         let mut observed = vec![];
         assert!(
-            scan(file.path(), |_, dst, proto, port| observed.push((
+            scan(file.path(), |_, dst, proto, port, _| observed.push((
                 dst.to_string(),
                 proto.to_owned(),
                 port
@@ -559,6 +627,6 @@ mod tests {
         assert_eq!(observed, [("192.0.2.1".into(), "UDP".into(), 53)]);
         bytes.pop();
         std::fs::write(file.path(), bytes).unwrap();
-        assert!(scan(file.path(), |_, _, _, _| {}).is_err());
+        assert!(scan(file.path(), |_, _, _, _, _| {}).is_err());
     }
 }

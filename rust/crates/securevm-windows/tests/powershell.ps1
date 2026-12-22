@@ -232,6 +232,36 @@ $key0 = [pscustomobject]@{Element='other'}
 Test-Throws 'foreign key removed' { . ([scriptblock]::Create($undo)) }
 if (!$key0) { throw 'foreign key not kept' }
 'Canary and registration undo checks passed'
+# A capture that stopped is reported as stopped, whatever could not be read around it.
+$stop = (Get-Content "$dir/PktmonStop.ps1" -Raw).Replace('& $pm stop | Out-Null','Stop-FakeCapture').Replace('[CpdDisk]::Identify($in.etl)','(Get-FakeID)')
+if ($stop -notmatch 'Stop-FakeCapture' -or $stop -notmatch 'Get-FakeID') { throw 'PktmonStop has another shape' }
+function Stop-FakeCapture { $script:stops++; $global:LASTEXITCODE = $script:stopCode }
+function Get-FakeID { 'id' }
+function Get-EtwTraceSession { @{LocalFilePath=$script:running} }
+function Get-NICPackets { if ($script:noCounters) { throw 'no counters' }; @{} }
+function Get-WinEvent { throw 'no events' }
+$running = 'C:\proof\capture.etl'
+$stopCode = 0
+foreach ($noCounters in $false,$true) {
+    foreach ($known in 'id','') {
+        $stops = 0
+        $doc = $null
+        $in = @{etl=$running;etlId=$known}
+        . ([scriptblock]::Create($stop))
+        if ($stops -ne 1 -or $doc.problem -notmatch 'no events' -or !$doc.filtered) { throw 'a stopped capture was not reported' }
+    }
+}
+$stops = 0
+$in = @{etl=$running;etlId='other'}
+Test-Throws 'a replaced trace was accepted' { . ([scriptblock]::Create($stop)) }
+$in = @{etl='C:\other\capture.etl';etlId=''}
+Test-Throws 'a foreign capture was stopped' { . ([scriptblock]::Create($stop)) }
+if ($stops -ne 0) { throw 'a foreign capture was stopped' }
+$stopCode = 1
+$in = @{etl=$running;etlId='id'}
+Test-Throws 'a failed stop was hidden' { . ([scriptblock]::Create($stop)) }
+$global:LASTEXITCODE = 0
+'Capture stop checks passed'
 
 # Whatever fails after an object was made, its record holds the identity. And an object
 # without a record is taken back by the call that made it.

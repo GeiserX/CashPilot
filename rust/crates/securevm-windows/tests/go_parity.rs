@@ -33,7 +33,7 @@ use cashpilot_securevm_windows::inspect::{
 use cashpilot_securevm_windows::names::{Names, instance_names, product_names};
 use cashpilot_securevm_windows::passwords::SecureVmPasswords;
 use cashpilot_securevm_windows::proof::{
-    PROOF_FILE, StepResult, all_mandatory_green_steps, read_proof_doc, verdict,
+    PROOF_FILE, StepResult, all_mandatory_green_steps, read_proof_doc, verdict, write_proof,
 };
 use cashpilot_securevm_windows::types::{
     Acl, CurrentNetwork, DropSample, DropTracker, Dynamic, Egress, EsPolicy, FENCE_CUT, FENCE_HELD,
@@ -1308,11 +1308,35 @@ fn a_repair_turns_the_old_proof_red_and_needs_the_new_one_on_disk() {
         let before: serde_json::Value = serde_json::from_slice(&s.proof_before).unwrap();
         assert_eq!(before["green"], false);
         assert_eq!(before["reason"], "Repair has not finished");
+        // The plan that the guard reads does not say "proven" either.
+        let raw = std::fs::read(dir.path().join(PLAN_FILE)).unwrap();
+        assert!(load_plan(&raw).unwrap().proved_at.is_zero());
         // The guard routine still ran, and its task started.
         let after = s.events.iter().rposition(|e| *e == "proof").unwrap();
         assert!(s.events[after..].contains(&"disconnect"));
         assert!(s.events[after..].contains(&"task"));
     }
+}
+
+#[test]
+fn a_proof_whose_plan_cannot_be_saved_turns_red() {
+    let sp = SetupParams {
+        version: SETUP_PARAMS_VERSION,
+        admin_password: synthetic_pw("admin"),
+        earner_password: synthetic_pw("earner"),
+        user_sid: TEST_USER_SID.into(),
+        ..SetupParams::default()
+    };
+    let p = sample_plan();
+    let dir = test_dir();
+    save_plan_file(dir.path(), &p).unwrap();
+    let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
+    // During the proof the plan's path is taken over.
+    hv.0.lock().unwrap().proof_file = Some(dir.path().join(PLAN_FILE));
+    let deps = BuildDeps::new(&hv, dir.path(), product_names().guard_exe());
+    build_vm(&Ctx::background(), &deps, &sp).unwrap_err();
+    let doc = read_proof_doc(&dir.path().join(PROOF_FILE)).unwrap();
+    assert!(!doc.green && doc.reason.contains(PLAN_FILE), "{doc:?}");
 }
 
 #[test]
@@ -1349,6 +1373,46 @@ fn a_repair_calls_the_old_proof_red_before_it_changes_the_pc() {
     // Only the guard ran, as after every repair that failed.
     assert_eq!(hv.0.lock().unwrap().events, ["disconnect", "task"]);
     assert!(read_proof_doc(&file).unwrap().green);
+}
+
+/// Saves the green proof that `p` names.
+fn save_proof(dir: &std::path::Path, p: &Plan) {
+    write_proof(dir, p.proved_at, &all_mandatory_green_steps(), None).unwrap();
+}
+
+#[test]
+fn a_plan_without_its_own_green_proof_is_not_proven() {
+    let ctx = Ctx::background();
+    let p = sample_plan();
+    let own_ip: IpAddr = "203.0.113.10".parse().unwrap();
+    for case in ["its own", "none", "red", "another run's", "cut"] {
+        let dir = test_dir();
+        let d = dir.path();
+        save_plan_file(d, &p).unwrap();
+        save_proof(d, &p);
+        let at = GoTime::parse("2026-12-20T10:00:01Z").unwrap();
+        let steps = all_mandatory_green_steps();
+        match case {
+            "none" => std::fs::remove_file(d.join(PROOF_FILE)).unwrap(),
+            "red" => write_proof(d, p.proved_at, &steps, Some("not saved")).unwrap(),
+            "another run's" => write_proof(d, at, &steps, None).unwrap(),
+            "cut" => std::fs::write(d.join(PROOF_FILE), "{").unwrap(),
+            _ => {}
+        }
+        let network = serde_json::json!({"approvedNetworks": [{
+            "gatewayMac": "AA-BB-CC-DD-EE-01",
+            "profileId": "{11111111-1111-1111-1111-111111111111}"}]});
+        std::fs::write(d.join(PREFS_FILE), network.to_string()).unwrap();
+        let hv = FakeHv::clean(&p, own_ip);
+        let mut guard = GuardEngine::new(&hv, d);
+        guard.echo = Some(Box::new(move |_| vec![own_ip]));
+        let st = guard.boot_status(&ctx);
+        let held = case == "its own";
+        assert_eq!(st.fence == FENCE_HELD, held, "{case}: {st:?}");
+        assert_eq!(st.network == NET_CONNECTED, held, "{case}: {st:?}");
+        assert_eq!(st.proved_at.is_zero(), !held, "{case}");
+        assert_eq!(hv.0.lock().unwrap().connects, usize::from(held), "{case}");
+    }
 }
 
 #[test]
@@ -1550,6 +1614,7 @@ fn a_localized_start_error_is_cut_and_the_guard_goes_on() {
     let dir = test_dir();
     let p = sample_plan();
     save_plan_file(dir.path(), &p).unwrap();
+    save_proof(dir.path(), &p);
     let prefs = Prefs {
         approved_networks: vec![NetworkId {
             gateway_mac: "AA-BB-CC-DD-EE-01".into(),
@@ -1636,6 +1701,7 @@ fn r16_vm_guard_boot_pass_cut_reprove_and_json_proof_lock() {
     let dir = test_dir();
     let p = sample_plan();
     save_plan_file(dir.path(), &p).unwrap();
+    save_proof(dir.path(), &p);
 
     let prefs = Prefs {
         keep_off: false,

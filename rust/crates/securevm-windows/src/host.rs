@@ -1916,7 +1916,17 @@ mod tests {
             "netTransPS",
             "ReadLive"
         );
-        for (name, body) in [("CreateVM", create), ("ReadLive", live)] {
+        let stop = script!(
+            "buildPrelude",
+            "diskIdentityPrelude",
+            "nicPacketsPrelude",
+            "PktmonStop"
+        );
+        for (name, body) in [
+            ("CreateVM", create),
+            ("ReadLive", live),
+            ("Prober.PktmonStop", stop),
+        ] {
             let hash = Sha256::digest(body.replace("\r\n", "\n"));
             let line = format!("{hash:x}  host {name}");
             assert!(pins.lines().any(|l| l == line), "{line}");

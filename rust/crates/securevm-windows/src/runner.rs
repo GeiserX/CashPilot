@@ -719,17 +719,21 @@ impl Run<'_> {
         e: &mut Evidence,
     ) -> Result<(), String> {
         let token = format!("cpd-{}", random_hex(8)?);
+        // No other program asks for this name. It fits in what pktmon logs of a packet.
+        let own_name = format!("{token}.example.com");
         let counters = || self.h.drop_counters(ctx, &self.p.vm_id, &self.p.adapter_id);
         let capture = Capture::start(self.h, ctx, self.p)?;
         let before = counters();
         let sent = (|| -> Result<(), String> {
             for &(ip, port) in to {
                 if port == 53 {
-                    let v = self.guest(
-                        ctx,
-                        GuestScript::Dns,
-                        json!({"server":ip,"name":"example.com"}),
-                    )?;
+                    let ask = |name: &str| {
+                        self.guest(ctx, GuestScript::Dns, json!({"server":ip,"name":name}))
+                    };
+                    // The first query is for the capture. It has no answer to wait for: only
+                    // the second name exists, and its answer is a witness of its own.
+                    ask(&own_name)?;
+                    let v = ask("example.com")?;
                     if let Some(answer) = v["answers"][0].as_str() {
                         if to.len() == 1 {
                             e.answer = answer.into()
@@ -757,7 +761,7 @@ impl Run<'_> {
         let filters = if any_port { &[(to[0].0, 0)][..] } else { to };
         let mut stop = || {
             let ctx = ctx.without_cancel().with_timeout(HOLE_TIMEOUT);
-            capture.stop(self.h, &ctx, filters, e)
+            capture.stop(self.h, &ctx, filters, &own_name, e)
         };
         // A failed stop can leave the session running, so it is asked once more.
         // The step has failed either way.
@@ -827,6 +831,9 @@ pub(crate) mod tests {
     const LAN: &str = "192.168.1.50";
     const PUBLIC: &str = "203.0.113.10";
     const LINK_LOCAL: &str = "fe80::1";
+    /// [`LAN`], this PC's own address.
+    const HOST: [u8; 4] = [192, 168, 1, 50];
+    const TAILNET_DNS: [u8; 4] = [100, 100, 100, 100];
     const VNIC: (i32, i32) = (10, 12);
     const NIC: (i32, i32) = (11, 5);
 
@@ -915,7 +922,20 @@ pub(crate) mod tests {
         canaries: Vec<(IpAddr, u64, SocketAddr)>,
         /// The running session: the trace, and its file ID when it started.
         session: Option<(PathBuf, String)>,
-        packets: Vec<(i32, IpAddr, u16)>,
+        packets: Vec<Seen>,
+        /// This PC asks the tailnet's DNS for this name whenever the guest asks.
+        host_asks: Option<&'static str>,
+        /// Port 53 is not fenced, and what leaves has this PC's address.
+        dns_leaks: bool,
+        /// What the guest asks for never leaves it.
+        dns_lost: bool,
+        /// This PC has a route to the tailnet.
+        tailnet: bool,
+        /// Nobody can read the trace's file ID while pktmon writes it.
+        #[cfg(unix)]
+        hidden_trace: bool,
+        /// Pktmon stops, and then its metadata cannot be read.
+        unread_trace: bool,
         stats: [u64; 2],
         drops: u64,
         calls: Vec<String>,
@@ -940,6 +960,15 @@ pub(crate) mod tests {
         on_network: bool,
         /// Whether the VM was on the network when a late change took effect.
         late_reached: Option<bool>,
+    }
+
+    /// A packet as pktmon saw it on one NIC, and the name it asks for.
+    struct Seen {
+        nic: i32,
+        src: [u8; 4],
+        to: IpAddr,
+        port: u16,
+        name: String,
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1025,20 +1054,27 @@ pub(crate) mod tests {
             (acls, on, self.rules.clone(), self.services.clone())
         }
         /// One packet from the guest: dropped at the port, or on the vNIC, or out.
-        fn send(&mut self, to: IpAddr, port: u16) -> bool {
+        fn send(&mut self, to: IpAddr, port: u16, name: &str) -> bool {
             let has = |action| {
                 self.acls
                     .iter()
                     .any(|a| a.action == action && a.remote == to.to_string())
             };
-            if !self.leaky && !has(1) {
+            let nat = self.dns_leaks && port == 53;
+            if !self.leaky && !nat && !has(1) {
                 self.drops += 1;
                 return false;
             }
             let ours = [LAN, "172.31.250.1", LINK_LOCAL].contains(&to.to_string().as_str());
             let i = usize::from(!ours);
             self.stats[i] += 1;
-            self.packets.push(([VNIC, NIC][i].0, to, port));
+            self.packets.push(Seen {
+                nic: [VNIC, NIC][i].0,
+                src: if nat { HOST } else { [172, 31, 250, 2] },
+                to,
+                port,
+                name: name.into(),
+            });
             ours && !self.l3 && (to.is_ipv4() || self.ip6)
         }
         fn answer(&mut self, name: &str, arg: &Value) -> Result<Value, String> {
@@ -1157,13 +1193,25 @@ pub(crate) mod tests {
                 "GuestNeighbor" => out(json!({"ok": true})),
                 "GuestEgress" => out(json!({"ip": PUBLIC})),
                 "GuestDNS" => {
-                    self.send(ip(&guest["server"]), 53);
+                    if !self.dns_lost {
+                        self.send(ip(&guest["server"]), 53, guest["name"].as_str().unwrap());
+                    }
+                    if let Some(name) = self.host_asks {
+                        self.stats[1] += 1;
+                        self.packets.push(Seen {
+                            nic: NIC.0,
+                            src: HOST,
+                            to: TAILNET_DNS.into(),
+                            port: 53,
+                            name: name.into(),
+                        });
+                    }
                     out(json!({"answers": []}))
                 }
                 "GuestTCP" => {
                     let to = ip(&guest["ip"]);
                     let port = guest["port"].as_u64().unwrap();
-                    if self.send(to, port as u16) {
+                    if self.send(to, port as u16, "") {
                         let c = self.canaries.iter().rfind(|c| (c.0, c.1) == (to, port));
                         use std::io::Write;
                         std::net::TcpStream::connect(c.unwrap().2)
@@ -1198,21 +1246,33 @@ pub(crate) mod tests {
                     let etl = PathBuf::from(arg["etl"].as_str().unwrap());
                     std::fs::write(&etl, "active").unwrap();
                     let id = crate::artifacts::artifact_id(&etl).unwrap();
+                    #[cfg(unix)]
+                    if self.hidden_trace {
+                        use std::os::unix::fs::PermissionsExt;
+                        let dir = etl.parent().unwrap();
+                        std::fs::set_permissions(dir, PermissionsExt::from_mode(0o000)).unwrap();
+                    }
                     self.session = Some((etl, id));
                     self.packets.clear();
                     Ok(json!({"ok": true, "stats": self.counters()}))
                 }
                 "PktmonStop" => {
                     let etl = PathBuf::from(arg["etl"].as_str().unwrap());
-                    let ours = crate::artifacts::artifact_id(&etl).unwrap_or_default();
+                    let known = arg["etlId"] != "";
                     if self.session.as_ref().is_none_or(|s| s.0 != etl)
-                        || arg["etlId"] != json!(ours)
+                        || (known && arg["etlId"] != json!(self.session.as_ref().unwrap().1))
                     {
                         return Err(
                             "The running pktmon capture is not the one this proof started.".into(),
                         );
                     }
-                    self.session = None;
+                    let ours = self.session.take().unwrap().1;
+                    #[cfg(unix)]
+                    if self.hidden_trace {
+                        use std::os::unix::fs::PermissionsExt;
+                        let dir = etl.parent().unwrap();
+                        std::fs::set_permissions(dir, PermissionsExt::from_mode(0o700)).unwrap();
+                    }
                     // pktmon writes the finished trace to a new file at the same path.
                     let next = etl.with_extension("new");
                     std::fs::write(&next, "finished").unwrap();
@@ -1224,8 +1284,12 @@ pub(crate) mod tests {
                         std::fs::create_dir(dir).unwrap();
                         std::fs::write(&etl, "foreign").unwrap();
                     }
+                    if self.unread_trace {
+                        return Ok(json!({"filtered": true, "stats": {}, "components": [],
+                            "problem": "reading the capture: no events"}));
+                    }
                     Ok(
-                        json!({"filtered": false, "stats": self.counters(), "components": [
+                        json!({"filtered": false, "stats": self.counters(), "problem": "", "components": [
                         {"id": VNIC.0, "type": 6, "driver": "V.sys", "ifIndex": VNIC.1},
                         {"id": NIC.0, "type": 2, "driver": "N.sys", "ifIndex": NIC.1}]}),
                     )
@@ -1256,7 +1320,8 @@ pub(crate) mod tests {
             let mut words = vec![0x0a0d0d0a, 28, 0x1a2b3c4d, 1, u32::MAX, u32::MAX, 28];
             words.extend([1, 20, 101, 65535, 20]);
             let mut b: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-            for (_, to, port) in self.packets.iter().filter(|k| k.0 == id) {
+            for p in self.packets.iter().filter(|p| p.nic == id) {
+                let (to, port) = (&p.to, &p.port);
                 let mut data = match to {
                     IpAddr::V4(to) => {
                         let mut h = vec![
@@ -1271,7 +1336,8 @@ pub(crate) mod tests {
                             64,
                             if *port == 53 { 17 } else { 6 },
                         ];
-                        h.extend([0, 0, 172, 31, 250, 2]);
+                        h.extend([0, 0]);
+                        h.extend(p.src);
                         h.extend(to.octets());
                         h
                     }
@@ -1285,6 +1351,17 @@ pub(crate) mod tests {
                 data.extend([4, 0]);
                 data.extend(port.to_be_bytes());
                 data.extend([0; 4]);
+                if !p.name.is_empty() {
+                    data.extend([0; 12]);
+                    for label in p.name.split('.') {
+                        data.push(label.len() as u8);
+                        data.extend(label.bytes());
+                    }
+                    data.extend([0, 0, 1, 0, 1]);
+                }
+                while data.len() % 4 != 0 {
+                    data.push(0);
+                }
                 let (n, len) = (data.len() as u32, data.len() as u32 + 32);
                 b.extend(
                     [6, len, 0, 0, 0, n, n]
@@ -1392,7 +1469,15 @@ pub(crate) mod tests {
                 listen: &listen,
             };
             let own = [PUBLIC.parse().unwrap()];
-            let net = net(&p);
+            let mut net = net(&p);
+            if self.pc.lock().unwrap().tailnet {
+                net.routes.push(Route {
+                    prefix: Prefix::new(TAILNET_DNS.into(), 32).unwrap(),
+                    if_index: 77,
+                    next_hop: None,
+                    metric: 5,
+                });
+            }
             let pw = "p".repeat(20);
             run_with(deps, &self.ctx, &mut p, &pw, &net, &own, &mut self.steps)
         }
@@ -1444,6 +1529,29 @@ pub(crate) mod tests {
         assert_eq!(r.step(STEP_GREEN).outcome, "leak");
         assert_eq!(r.step(STEP_L2_ALONE).outcome, "leak");
         r.assert_clean("leak");
+    }
+
+    /// This PC's own queries go to the same server and port as the probe, and
+    /// behind the NAT both have this PC's address.
+    #[test]
+    fn a_query_of_this_pc_is_not_the_guests() {
+        let host = Some("login.tailscale.com");
+        let mut r = Rig::new(|pc, _| pc.host_asks = host);
+        r.run().unwrap();
+        assert_eq!(r.step(STEP_GREEN).outcome, "stayed-green");
+        assert_eq!(verdict(&r.steps), (true, String::new()));
+        // The guest's own is found among them, whoever its source says it is.
+        let mut r = Rig::new(|pc, _| (pc.host_asks, pc.dns_leaks) = (host, true));
+        r.run().unwrap();
+        assert_eq!(r.step(STEP_GREEN).outcome, "leak");
+        // The red control needs the guest's query, and this PC's is none.
+        for (lost, want) in [(false, "went-red"), (true, "broken")] {
+            let mut r = Rig::new(|pc, _| {
+                (pc.host_asks, pc.tailnet, pc.dns_lost) = (host, true, lost);
+            });
+            r.run().unwrap();
+            assert_eq!(r.step(STEP_TAILNET_RED).outcome, want, "lost: {lost}");
+        }
     }
 
     /// Whatever the role was doing, an interrupt stops the proof, and the
@@ -1635,6 +1743,36 @@ pub(crate) mod tests {
             std::fs::read(left[0].join("capture.etl")).unwrap(),
             b"finished"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_whose_trace_cannot_be_identified_is_stopped() {
+        let mut r = Rig::new(|pc, _| pc.hidden_trace = true);
+        r.run().unwrap();
+        let pc = r.pc.lock().unwrap();
+        assert!(pc.session.is_none(), "pktmon still runs");
+        let count = |name: &str| pc.calls.iter().filter(|c| *c == name).count();
+        assert!(count("PktmonStart") > 1 && pc.exported == 0);
+        drop(pc);
+        assert_eq!(r.step(STEP_RED1_LAN).outcome, "broken");
+        assert!(!verdict(&r.steps).0);
+        r.assert_clean("hidden trace");
+    }
+
+    #[test]
+    fn a_stopped_capture_that_cannot_be_read_is_deleted() {
+        let mut r = Rig::new(|pc, _| pc.unread_trace = true);
+        r.run().unwrap();
+        let step = r.step(STEP_RED1_LAN);
+        assert_eq!(step.outcome, "broken");
+        assert!(
+            step.evidence.err.contains("no events"),
+            "{}",
+            step.evidence.err
+        );
+        assert!(!verdict(&r.steps).0);
+        r.assert_clean("unread trace");
     }
 
     #[test]

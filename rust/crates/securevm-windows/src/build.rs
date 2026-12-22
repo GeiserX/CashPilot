@@ -795,13 +795,11 @@ pub fn build_vm_for<H: Builder>(
         let run =
             d.hv.run_proof(ctx, &mut plan, &sp.admin_password, &host, &own, &mut steps);
         let now = GoTime::at(d.clock.now());
-        let proof = match run {
+        let mut proof = match run {
             Err(e) => Err(BuildError::Failed(format!("proof: {e}"))),
-            Ok(()) => mark_proven(&mut plan, &steps, now)
-                .map_err(BuildError::ProofFailed)
-                .and_then(|_| save_plan_file(&d.dir, &plan).map_err(BuildError::Failed)),
+            Ok(()) => mark_proven(&mut plan, &steps, now).map_err(BuildError::ProofFailed),
         };
-        let reason = proof.as_ref().err().map(ToString::to_string);
+        let mut reason = proof.as_ref().err().map(ToString::to_string);
         // Setup cannot end well without its proof on disk. `restart` still holds
         // the plan here, so the guard routine runs on this way out too.
         if let Err(e) = write_proof(&d.dir, now, &steps, reason.as_deref()) {
@@ -811,6 +809,17 @@ pub fn build_vm_for<H: Builder>(
                 Err(BuildError::Failed(p)) => BuildError::Failed(format!("{p}\n{e}")),
                 Err(BuildError::ProofFailed(p)) => BuildError::ProofFailed(format!("{p}\n{e}")),
             });
+        }
+        // The plan says "proven" only once the proof that it names is on disk.
+        if proof.is_ok()
+            && let Err(e) = save_plan_file(&d.dir, &plan)
+        {
+            // The guard already refuses this proof, because the plan names another.
+            reason = Some(match write_proof(&d.dir, now, &steps, Some(&e)) {
+                Ok(()) => e,
+                Err(red) => format!("{e}\ncould not write proof.json: {red}"),
+            });
+            proof = Err(BuildError::Failed(reason.clone().unwrap_or_default()));
         }
         restart = None;
         let status = boot(ctx, d, &plan, reason.as_deref())?;

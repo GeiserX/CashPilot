@@ -12,6 +12,7 @@ use crate::diff::{
 };
 use crate::host::{Guarder, KnownIds, adopt};
 use crate::names::{Names, names_for_dir};
+use crate::proof::{PROOF_FILE, read_proof_doc};
 use crate::types::{
     Acl, Change, DropTracker, Dynamic, FENCE_CUT, FENCE_HELD, FENCE_REPROVE, FENCE_UNPROVEN,
     LOCK_FILE, LiveState, MAX_PLAN_BYTES, NET_ABSENT, NET_CONNECTED, NET_DISCONNECTED, NET_OFF,
@@ -334,7 +335,14 @@ impl<H: Guarder> GuardEngine<H> {
         };
 
         let p = match self.load_plan() {
-            Ok(p) => p,
+            Ok(mut p) => {
+                // Without the green proof of the same run nothing is proven.
+                let saved = read_proof_doc(&self.dir.join(PROOF_FILE));
+                if !saved.is_ok_and(|d| d.green && d.at == p.proved_at) {
+                    p.proved_at = GoTime::default();
+                }
+                p
+            }
             Err(e) => {
                 st.reason = format!(
                     "Could not read the VM's desired state, so the guard cannot check it: {e}"
