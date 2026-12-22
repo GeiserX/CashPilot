@@ -401,7 +401,7 @@ fn convert_shaped(
             {
                 Ok(Value::Number(n))
             } else {
-                Ok(Value::String(digits.clone()))
+                Err(nonfinite_error(shape, path))
             }
         }
         PyJson::Float(f) => {
@@ -481,5 +481,32 @@ fn convert_port_binding_elem(
         PyJson::Array(_) => convert_shaped(item, &JsonShape::PortBinding, path),
         _ if idx == 1 => convert_shaped(item, &JsonShape::Int, path),
         _ => convert_shaped(item, &JsonShape::String, path),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::response::IntoResponse;
+
+    #[tokio::test]
+    async fn huge_integer_in_string_field_returns_422_string_type() {
+        let huge = "9".repeat(400);
+        let raw = format!("{{\"passphrase\": {huge}}}");
+        let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
+        let err = pyjson_to_value_for_shape(&parsed, &BACKUP_SHAPE)
+            .expect_err("400-digit integer must not be accepted as a string passphrase");
+        let resp = err.into_response();
+        assert_eq!(resp.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
+        assert_eq!(body["detail"][0]["loc"], json!(["body", "passphrase"]), "{body}");
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(&huge),
+            "422 body must not echo passphrase value"
+        );
     }
 }
