@@ -1449,6 +1449,41 @@ fn apps_from_env<'a>(
     found
 }
 
+/// The fields of `app` that the files give different values, under one name or several.
+/// Taking either value could pair one account's email with another's password.
+fn conflicting_fields<'a>(files: &[FileSettings], app: &FoundApp<'a>) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    for (key, field) in &app.spec.fields {
+        let mut texts: BTreeSet<String> = BTreeSet::new();
+        let (mut env_text, mut env_unread) = (false, false);
+        for fs in files {
+            let conf = fs
+                .json
+                .as_ref()
+                .and_then(|data| data.get("apps")?.get(&app.name)?.as_object());
+            if let Some(text) = conf.and_then(|c| json_leaf(c.get(&field.json)))
+                && !is_placeholder(&text)
+            {
+                texts.insert(text);
+            }
+            for value in field.env.iter().filter_map(|alias| fs.env.get(alias)) {
+                if value.retype {
+                    env_unread = true;
+                } else if !is_placeholder(&value.text) {
+                    env_text = true;
+                    texts.insert(value.text.clone());
+                }
+            }
+        }
+        // A value that cannot be read beside one that can is not known to be the same.
+        // A JSON row is never mixed with env values, so only env values count here.
+        if texts.len() > 1 || (env_text && env_unread) {
+            out.push(key.as_str());
+        }
+    }
+    out
+}
+
 fn is_retired(status: &str) -> bool {
     matches!(status, "broken" | "dead" | "dropped" | "retired")
 }
@@ -1628,7 +1663,24 @@ where
         if svc.custom {
             continue;
         }
-        let row = build_row(app, &svc, extra.and_then(|e| e.get(slug)), locale);
+        let mut row = build_row(app, &svc, extra.and_then(|e| e.get(slug)), locale);
+        let differ = conflicting_fields(&read, app);
+        if !differ.is_empty() && !matches!(row.state.as_str(), ROW_UNUSABLE | ROW_NOT_DEPLOYABLE) {
+            let labels: Vec<&str> = row
+                .fields
+                .iter()
+                .filter(|f| differ.contains(&f.key.as_str()))
+                .map(|f| f.label.as_str())
+                .collect();
+            row.reason = format!(
+                "The files give more than one value for: {}. They could belong to different accounts. Keep the values of one account in the files and add them again.",
+                labels.join(", ")
+            );
+            row.state = ROW_UNUSABLE.to_owned();
+            row.selected = false;
+            row.fields.clear();
+            row.env.clear();
+        }
         rows_by_slug.insert(slug.clone(), row);
     }
     let mut rows: Vec<ImportRow> = rows_by_slug.into_values().collect();

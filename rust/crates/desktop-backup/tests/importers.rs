@@ -10,8 +10,8 @@ use cashpilot_desktop_backup::host::AppContext;
 use cashpilot_desktop_backup::importers::{
     FIELD_IMPORTED, FIELD_INVALID, FIELD_PLACEHOLDER, FIELD_RETYPE, ImportApplyRequest,
     ImportCatalogEnvVar, ImportCatalogService, ImportFile, ImportHost, ImportRequest, MAX_FILES,
-    MAX_JSON_DEPTH, MAX_TOTAL_BYTES, ROW_INVALID, ROW_MISSING_FIELDS, ROW_READY, apply_import,
-    catalog_service_from_catalog, preview_import, run_import,
+    MAX_JSON_DEPTH, MAX_TOTAL_BYTES, ROW_INVALID, ROW_MISSING_FIELDS, ROW_READY, ROW_UNUSABLE,
+    apply_import, catalog_service_from_catalog, preview_import, run_import,
 };
 use rusqlite::Connection;
 use std::cell::RefCell;
@@ -1089,4 +1089,126 @@ fn b08_finding10_rejects_duplicate_json_keys_overwritten_deep_subtree_and_redact
     assert!(!format!("{req:?}").contains(sentinel));
     assert!(!format!("{apply_req:?}").contains(sentinel));
     assert!(!format!("{row:?}").contains(sentinel));
+}
+
+fn files(contents: &[&str]) -> Vec<ImportFile> {
+    contents
+        .iter()
+        .enumerate()
+        .map(|(i, content)| ImportFile {
+            name: format!("f{i}.env"),
+            content: (*content).to_owned(),
+        })
+        .collect()
+}
+
+const ALICE: &str = "HONEYGAIN_EMAIL=alice@example.invalid\nHONEYGAIN_PASSWORD=alphaphrase\n";
+const ALICE_JSON: &str = r#"{"apps":{"honeygain":{"enabled":true,"email":"alice@example.invalid","password":"alphaphrase"}}}"#;
+
+/// Values of two accounts for one service refuse that service, in every order and from
+/// every kind of file, and typing one of them in does not get around it.
+#[test]
+fn b09_values_of_two_accounts_are_never_combined() {
+    let bob = "HONEYGAIN_EMAIL=bob@example.invalid\n";
+    let bob_json = r#"{"apps":{"honeygain":{"enabled":true,"email":"bob@example.invalid"}}}"#;
+    let cases: [(&str, Vec<&str>, &str); 8] = [
+        ("a second env file", vec![ALICE, bob], "Email"),
+        ("the other order", vec![bob, ALICE], "Email"),
+        ("json then env", vec![ALICE_JSON, bob], "Email"),
+        ("env then json", vec![ALICE, bob_json], "Email"),
+        ("two json files", vec![ALICE_JSON, bob_json], "Email"),
+        (
+            "two names in one file",
+            vec![
+                "HONEYGAIN_EMAIL=alice@example.invalid\nHONEYGAIN_PASSWORD=alphaphrase\nHONEYGAIN_PASSWD=betaphrase\n",
+            ],
+            "Account phrase",
+        ),
+        (
+            "two names in two files",
+            vec![ALICE, "HONEYGAIN_PASSWD=betaphrase\n"],
+            "Account phrase",
+        ),
+        (
+            "a value that cannot be read",
+            vec!["HONEYGAIN_PASSWORD=$OTHER\n", ALICE],
+            "Account phrase",
+        ),
+    ];
+    for (case, contents, label) in cases {
+        let app = FakeApp::new();
+        let host = FakeImportHost::sample();
+        let preview = preview_import(
+            &app,
+            &host,
+            &ImportRequest {
+                source: "money4band".to_owned(),
+                files: files(&contents),
+            },
+        )
+        .unwrap();
+        let row = &preview.rows[0];
+        assert_eq!(row.state, ROW_UNUSABLE, "{case}");
+        assert!(!row.selected && row.fields.is_empty(), "{case}");
+        assert!(row.reason.contains(label), "{case}: {}", row.reason);
+
+        let typed = BTreeMap::from([(
+            "HONEYGAIN_EMAIL".to_owned(),
+            "bob@example.invalid".to_owned(),
+        )]);
+        let (result, err) = apply_import(
+            &app,
+            &host,
+            &ImportApplyRequest {
+                source: "money4band".to_owned(),
+                files: files(&contents),
+                slugs: vec!["honeygain".to_owned()],
+                extra: BTreeMap::from([("honeygain".to_owned(), typed)]),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            result.saved.is_empty() && host.saved.borrow().is_empty(),
+            "{case}"
+        );
+        let shown = format!("{preview:?} {err}");
+        for value in ["alice", "bob", "alphaphrase", "betaphrase"] {
+            assert!(!shown.contains(value), "{case}: {shown}");
+        }
+    }
+}
+
+/// The same account twice, a template beside a filled file and an untouched service in
+/// the same files are all still imported.
+#[test]
+fn b09_the_same_account_in_two_files_is_still_imported() {
+    let template = "HONEYGAIN_EMAIL=<your-email>\nHONEYGAIN_PASSWD=\n";
+    let other = "EARNAPP_UUID=sdk-node-abc123\nHONEYGAIN_EMAIL=bob@example.invalid\n";
+    let host = FakeImportHost::sample();
+    let run = |contents: &[&str]| {
+        run_import(
+            &files(contents),
+            "money4band",
+            |s| host.get_service(s),
+            None,
+            "en",
+        )
+        .unwrap()
+        .rows
+    };
+    for contents in [
+        vec![ALICE, ALICE],
+        vec![ALICE, ALICE_JSON],
+        vec![ALICE, "HONEYGAIN_PASSWD=alphaphrase\n"],
+        vec![template, ALICE],
+    ] {
+        let rows = run(&contents);
+        assert_eq!(rows[0].state, ROW_READY, "{contents:?}");
+        assert_eq!(rows[0].env["HONEYGAIN_EMAIL"], "alice@example.invalid");
+        assert_eq!(rows[0].env["HONEYGAIN_PASSWORD"], "alphaphrase");
+    }
+    let rows = run(&[ALICE, other]);
+    let state = |slug: &str| &rows.iter().find(|r| r.slug == slug).unwrap().state;
+    assert_eq!(state("honeygain"), ROW_UNUSABLE);
+    assert_eq!(state("earnapp"), ROW_READY);
 }
