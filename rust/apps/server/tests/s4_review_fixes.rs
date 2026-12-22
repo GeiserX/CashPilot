@@ -3624,3 +3624,83 @@ async fn cr1_login_multipart_counts_unclosed_1001st_text_field_at_headers() {
         detail("Too many fields. Maximum number of fields is 1000.")
     );
 }
+
+#[tokio::test]
+async fn cr2_collect_redacts_provider_error_before_storing_and_serving() {
+    use axum::{Json, Router, routing::any};
+    use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+    use cashpilot_config::{Env, ServerSettings};
+    use cashpilot_server_jobs::{ServerJobs, jobs};
+
+    let e = env();
+    let tok_val = format!("{}_{}_{}", "tok", "secret", "999");
+    let bearer_val = format!("{}{}", "abcDEF", "123456");
+    let dev_id = format!("sdk-node-{}", "0123456789abcdef".repeat(2));
+    let raw_error = format!(
+        "HTTP 401 for https://api.example.test?token={tok_val}&x=1 bearer {bearer_val} {dev_id}"
+    );
+    // Exact output of 3.x app/notify.py:redact(raw_error).
+    let expected =
+        "HTTP 401 for https://api.example.test?token=<redacted>&x=1 bearer <redacted> ...cdef";
+
+    let raw_for_mock = raw_error.clone();
+    let mock_app = Router::new().fallback(any(move || {
+        let msg = raw_for_mock.clone();
+        async move { Json(json!({ "error": msg })) }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_app).await;
+    });
+    let base = format!("http://{addr}");
+
+    let oauth_val = format!("{}_{}", "oauth", "sample");
+    e.store
+        .set_config("earnapp_oauth_token", &oauth_val)
+        .unwrap();
+    exec(
+        &e.store,
+        "INSERT INTO deployments (slug, container_id, spec_encrypted, deployed_at, status)          VALUES ('earnapp', '', '', '2026-12-01 00:00:00', 'running')",
+    );
+
+    let settings = ServerSettings::read(&Env::from_pairs::<&str, &str>([]))
+        .into_result()
+        .unwrap();
+    let jobs = ServerJobs::new(
+        (*e.store).clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new().with_base("earnapp", &base),
+    );
+    let _ = jobs::collect::run_collect(&jobs, None).await;
+    server_handle.abort();
+
+    let stored = text(
+        &e.store,
+        "SELECT message FROM alerts WHERE kind = 'collector' AND subject = 'earnapp'",
+    )
+    .expect("collector alert row must be stored");
+    assert_eq!(
+        stored, expected,
+        "stored alert row must be redacted like 3.x"
+    );
+
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/collector-alerts",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let body = r.json();
+    let alert = body["alerts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["kind"] == "collector" && a["platform"] == "earnapp")
+        .expect("earnapp collector alert in /api/collector-alerts");
+    assert_eq!(alert["error"], json!(expected));
+}

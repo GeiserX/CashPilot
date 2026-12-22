@@ -2431,6 +2431,7 @@ dependencies = [
  "cashpilot-config",
  "cashpilot-earnings",
  "cashpilot-i18n",
+ "cashpilot-notifications",
  "cashpilot-pricing",
  "cashpilot-scheduler",
  "cashpilot-scheduler-runtime",
