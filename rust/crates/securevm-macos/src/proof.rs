@@ -489,16 +489,11 @@ impl<H: MacHost> Daemon<H> {
             router: None,
             r_iface: String::new(),
         };
-        if let Err(e) = std::fs::remove_file(self.state(VERDICT_FILE))
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            self.distrust = true;
-            self.logf(format!(
-                "proof: could not clear the old verdict: {}; the guard ignores it",
-                cashpilot_securevm_core::gojson::path_err("remove", &self.state(VERDICT_FILE), &e)
-            ));
-        }
-        let (green, why) = match self.prove_steps(ctx, &mut p) {
+        let steps = match self.revoke_verdict() {
+            Ok(()) => self.prove_steps(ctx, &mut p),
+            Err(why) => Err(why),
+        };
+        let (green, why) = match steps {
             Ok(g) => g,
             Err(why) => {
                 self.logf(format!("proof: not green: {why}"));
@@ -532,8 +527,11 @@ impl<H: MacHost> Daemon<H> {
                 softnet: p.inst.softnet.clone(),
                 green: true,
             };
-            match write_json(&self.state(VERDICT_FILE), &v, 0o644) {
-                Ok(()) => self.distrust = false,
+            // The mark goes last: a stop in between asks for one more proof.
+            match write_json(&self.state(VERDICT_FILE), &v, 0o644)
+                .and_then(|()| self.clear_revoked())
+            {
+                Ok(()) => {}
                 Err(e) => {
                     self.logf(format!(
                         "proof: green, but the verdict could not be saved: {e}"
@@ -544,10 +542,9 @@ impl<H: MacHost> Daemon<H> {
             }
         }
         if !pf.green
-            && let Err(e) = std::fs::remove_file(self.state(VERDICT_FILE))
-            && e.kind() != std::io::ErrorKind::NotFound
+            && let Err(e) = self.revoke_verdict()
         {
-            self.distrust = true;
+            self.logf(format!("proof: {e}"));
         }
         let _ = write_json(&self.state(PROOF_FILE), &pf, 0o644);
         self.pass(&ctx.without_cancel(), false);

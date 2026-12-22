@@ -34,6 +34,9 @@ pub const PF_TOKEN: &str = "pf-token";
 pub const SHARING_ORIG: &str = "internet-sharing.orig";
 /// proof.go:25
 pub const VERDICT_FILE: &str = "proven.json";
+/// Says that [`VERDICT_FILE`] is withdrawn: written when the verdict itself
+/// cannot be removed, and removed after the next green one is saved.
+pub const REVOKED_FILE: &str = "proven.revoked";
 
 /// names.go:106
 pub const SHARING_PLIST: &str =

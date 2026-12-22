@@ -131,7 +131,7 @@ impl<H: MacHost> Daemon<H> {
         }
         if st.fence == FENCE_UNPROVEN || st.fence == FENCE_REPROVE {
             let pr: Option<Proven> = read_json(&self.state(VERDICT_FILE)).ok();
-            if pr.is_none_or(|p| !p.green) || st.fence == FENCE_REPROVE {
+            if pr.is_none_or(|p| !p.green) || self.distrust || st.fence == FENCE_REPROVE {
                 self.prove(ctx);
             }
         }

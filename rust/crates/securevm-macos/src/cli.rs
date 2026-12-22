@@ -5,8 +5,10 @@ use crate::host::MacHost;
 use crate::install::InstallRequest;
 use crate::names::MacNames;
 use crate::remove::RemoveRequest;
-use cashpilot_securevm_core::goflag::FlagSet;
-use cashpilot_securevm_core::{Ctx, InstanceId, gojson, parse_instance_flag};
+use cashpilot_securevm_core::goflag::{FlagSet, Parsed};
+use cashpilot_securevm_core::{
+    Ctx, DEFAULT_ID, INSTANCE_FLAG, InstanceId, gojson, spells_instance_flag,
+};
 use std::io::Write;
 use std::net::IpAddr;
 
@@ -29,8 +31,35 @@ fn flag_set(role: &str, app_version: &str) -> FlagSet {
         .string("tart-home", "", "the owner's Tart folder")
         .string("tools", "", "the owner's tool cache")
         .string("deny", "", "extra addresses to block, comma separated")
-        .string("app-version", app_version, "the app's version");
+        .string("app-version", app_version, "the app's version")
+        .string(INSTANCE_FLAG, DEFAULT_ID, "the Secure VM to act on");
     fs
+}
+
+/// The instance a role acts on. `remove` deletes it, so it also refuses a
+/// command line that may mean another one: operands, a second instance flag,
+/// or one that was taken as another flag's value.
+fn instance_of(
+    role: &str,
+    args: &[String],
+    fs: &FlagSet,
+    p: &Parsed,
+) -> Result<InstanceId, String> {
+    let id = InstanceId::parse(p.get(fs, INSTANCE_FLAG)).map_err(|e| e.to_string())?;
+    if role != "remove" {
+        return Ok(id);
+    }
+    if let Some(x) = p.rest.first() {
+        return Err(format!(
+            "remove takes no argument {}, so it removed nothing",
+            gojson_quote(x)
+        ));
+    }
+    let written = args.iter().filter(|a| spells_instance_flag(a)).count();
+    if written != usize::from(p.values.contains_key(INSTANCE_FLAG)) {
+        return Err("it is not clear which --instance to remove, so remove removed nothing".into());
+    }
+    Ok(id)
 }
 
 /// cli.go:28 `Main` with its host, root check and context given: the test
@@ -52,18 +81,18 @@ pub fn main_with<H: MacHost>(
         let _ = writeln!(stderr, "the Secure VM's admin step must run as root");
         return 2;
     }
-    let (id, args) = match parse_instance_flag(args) {
-        Ok(x) => x,
-        Err(e) => {
-            let _ = writeln!(stderr, "{e}");
-            return 2;
-        }
-    };
     let fs = flag_set(role, app_version);
-    let p = match fs.parse(&args) {
+    let p = match fs.parse(args) {
         Ok(p) => p,
         Err(e) => {
             let _ = write!(stderr, "{}", e.output);
+            return 2;
+        }
+    };
+    let id = match instance_of(role, args, &fs, &p) {
+        Ok(id) => id,
+        Err(e) => {
+            let _ = writeln!(stderr, "{e}");
             return 2;
         }
     };
@@ -344,6 +373,76 @@ mod tests {
         );
     }
 
+    /// The instance `role` picks for `args`, or `None` when it refuses the
+    /// command line with exit code 2 before it touches a host.
+    fn picked(role: &str, args: &[&str]) -> Option<String> {
+        let d = tempfile::tempdir().unwrap();
+        let (mut o, mut e) = (Vec::new(), Vec::new());
+        let got = std::cell::RefCell::new(None);
+        let rc = main_with(
+            role,
+            &a(args),
+            "4.0.0",
+            0,
+            |id: &InstanceId| {
+                *got.borrow_mut() = Some(id.to_string());
+                let (n, h) = at(d.path())(id);
+                h.answer("/bin/launchctl print", Err((113, "gone")));
+                (n, h)
+            },
+            &Ctx::background(),
+            Box::new(|_| {}),
+            &mut o,
+            &mut e,
+        );
+        let got = got.into_inner();
+        assert_eq!(got.is_none(), rc == 2, "{role} {args:?}: {rc}");
+        got
+    }
+
+    #[test]
+    fn instance_flag_has_the_boundaries_of_the_other_flags() {
+        let some = |s: &str| Some(s.to_owned());
+        for role in ["install", "remove"] {
+            assert_eq!(picked(role, &[]), some("default"));
+            assert_eq!(picked(role, &["--owner", "alice"]), some("default"));
+            assert_eq!(picked(role, &["--instance=default"]), some("default"));
+            assert_eq!(picked(role, &["-instance", "second"]), some("second"));
+            assert_eq!(
+                picked(role, &["--owner", "alice", "--instance=second"]),
+                some("second")
+            );
+            assert_eq!(picked(role, &["--instance"]), None);
+            assert_eq!(picked(role, &["--instance="]), None);
+            assert_eq!(picked(role, &["--instance", "--owner", "alice"]), None);
+        }
+        // Another flag's value and an operand stay what they are.
+        assert_eq!(
+            picked("install", &["--app-version", "--instance=second"]),
+            some("default")
+        );
+        assert_eq!(
+            picked("install", &["ignored", "--instance=second"]),
+            some("default")
+        );
+    }
+
+    #[test]
+    fn remove_refuses_a_command_line_that_may_name_another_instance() {
+        for args in [
+            &["ignored", "--instance=second"][..],
+            &["second"],
+            &["--", "--instance", "second"],
+            &["--instance=second", "third"],
+            &["--instance=second", "--instance=third"],
+            &["--owner", "--instance=second"],
+            &["--app-version", "--instance", "--owner", "alice"],
+        ] {
+            assert_eq!(picked("remove", args), None, "{args:?}");
+        }
+        assert_eq!(picked("remove", &["--"]), Some("default".into()));
+    }
+
     /// `--macvm remove` of the default instance on a fake host whose
     /// process list answers `ps`.
     fn remove_default(d: &Path, args: &[&str], ps: &str) -> (i32, String) {
@@ -406,6 +505,93 @@ mod tests {
             ),
             "{out}"
         );
+    }
+
+    #[test]
+    fn remove_without_a_record_keeps_the_fence_of_a_vm_that_still_runs() {
+        let d = tempfile::tempdir().unwrap();
+        installed_default(d.path());
+        let root = d.path().join("SecureVM");
+        std::fs::write(root.join("state/install.json"), "not json").unwrap();
+        let tart = crate::names::tart_exe(&root.join("bin"));
+        let ps = format!("{} run CashPilot-VM --no-audio\n", tart.display());
+        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (mut o, mut e) = (Vec::new(), Vec::new());
+        let host = |id: &InstanceId| {
+            let (n, mut h) = at(d.path())(id);
+            h.answer("/bin/launchctl print", Err((113, "gone")));
+            h.answer("/bin/ps -axww -o args=", Ok(&ps));
+            let c = calls.clone();
+            h.on_run = Some(Box::new(move |l| c.borrow_mut().push(l.to_owned())));
+            (n, h)
+        };
+        let rc = main_with(
+            "remove",
+            &[],
+            "4.0.0",
+            0,
+            host,
+            &Ctx::background(),
+            Box::new(|_| {}),
+            &mut o,
+            &mut e,
+        );
+        assert_eq!(rc, 0);
+        let calls = calls.borrow();
+        let any = |s: &str| calls.iter().any(|c| c.contains(s));
+        assert!(any("/usr/bin/pkill -f "), "{calls:?}");
+        assert!(!any(" -F all"), "{calls:?}");
+        assert!(root.join("state/install.json").exists());
+        assert!(d.path().join("org.cashpilot.securevm.plist").exists());
+        let rep: crate::RemoveReport = serde_json::from_slice(&o).unwrap();
+        assert!(
+            rep.left.as_ref().is_some_and(|l| l[0]
+                == "CashPilot-VM did not stop, so CashPilotClub kept its fence: its Tart process still runs"),
+            "{rep:?}"
+        );
+    }
+
+    #[test]
+    fn the_saved_plist_is_handed_to_a_sibling_without_a_state_folder() {
+        let d = tempfile::tempdir().unwrap();
+        installed_default(d.path());
+        std::fs::create_dir(d.path().join("SecureVM-work")).unwrap();
+        let (_, out) = remove_default(d.path(), &[], "");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("SecureVM-work/state/internet-sharing.orig"))
+                .unwrap_or_default(),
+            "absent",
+            "{out}"
+        );
+        assert!(!d.path().join("SecureVM").exists(), "{out}");
+    }
+
+    #[test]
+    fn the_saved_plist_stays_when_it_cannot_be_handed_over() {
+        // A state path that is a file, and a folder where the copy goes.
+        for blocked in ["state", "state/internet-sharing.orig/x"] {
+            let d = tempfile::tempdir().unwrap();
+            installed_default(d.path());
+            let at = d.path().join("SecureVM-work").join(blocked);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, "").unwrap();
+            let orig = d.path().join("SecureVM/state/internet-sharing.orig");
+            let (_, out) = remove_default(d.path(), &[], "");
+            assert_eq!(
+                std::fs::read_to_string(&orig).unwrap_or_default(),
+                "absent",
+                "{out}"
+            );
+            let rep: crate::RemoveReport = serde_json::from_str(&out).unwrap();
+            assert!(
+                rep.left.is_some_and(|l| l[0].starts_with(&format!(
+                    "{} could not be handed to another Secure VM, so CashPilotClub kept it: ",
+                    orig.display()
+                ))),
+                "{out}"
+            );
+            assert!(!d.path().join("SecureVM/bin").exists());
+        }
     }
 
     #[test]

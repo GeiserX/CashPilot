@@ -120,6 +120,10 @@ pub trait MacHost: Runner + Clock {
     fn fchown(&self, f: &std::fs::File, uid: i64, gid: i64) -> std::io::Result<()>;
     /// `os.Lchown`.
     fn lchown(&self, path: &Path, uid: i64, gid: i64) -> std::io::Result<()>;
+    /// Removes one file.
+    fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+        std::fs::remove_file(path)
+    }
     /// sys_unix.go:36 `rootLock`.
     fn root_lock(&self, dir: &Path) -> Result<RootLock, String>;
     /// `os.Executable()` with links resolved.

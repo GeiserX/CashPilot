@@ -108,24 +108,63 @@ pub const WAIT_DELAY: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Exec;
 
+/// What [`read_pipe`] reads: a pipe that [`readable`] can wait on.
+#[cfg(unix)]
+trait PipeEnd: Read + std::os::fd::AsFd + Send + 'static {}
+#[cfg(unix)]
+impl<T: Read + std::os::fd::AsFd + Send + 'static> PipeEnd for T {}
+#[cfg(not(unix))]
+trait PipeEnd: Read + Send + 'static {}
+#[cfg(not(unix))]
+impl<T: Read + Send + 'static> PipeEnd for T {}
+
+/// How often a reader that waits for output looks at its stop flag.
+#[cfg(unix)]
+const STOP_POLL: rustix::event::Timespec = rustix::event::Timespec {
+    tv_sec: 0,
+    tv_nsec: 50_000_000,
+};
+
+/// Waits until a read of `r` cannot block; false when `stop` came first.
+#[cfg(unix)]
+fn readable(r: &impl PipeEnd, stop: &AtomicBool) -> bool {
+    use rustix::event::{PollFd, PollFlags, poll};
+    while !stop.load(Ordering::SeqCst) {
+        let mut fds = [PollFd::new(r, PollFlags::IN)];
+        match poll(&mut fds, Some(&STOP_POLL)) {
+            Ok(0) | Err(rustix::io::Errno::INTR) => {}
+            // Data, the end of the pipe or an error: the read says which.
+            _ => return true,
+        }
+    }
+    false
+}
+
+/// Without a wait on the pipe the read itself blocks, and only the end of the
+/// pipe ends it.
+#[cfg(not(unix))]
+fn readable(_: &impl PipeEnd, stop: &AtomicBool) -> bool {
+    !stop.load(Ordering::SeqCst)
+}
+
 /// One pipe, read on its own thread into a shared buffer, so a caller can
 /// take what arrived even when the pipe never closes.
 struct Pipe {
     buf: Arc<Mutex<Vec<u8>>>,
     done: mpsc::Receiver<()>,
+    stop: Arc<AtomicBool>,
+    reader: std::thread::JoinHandle<()>,
 }
 
-fn read_pipe(
-    mut r: impl Read + Send + 'static,
-    limit: Option<usize>,
-    over: Arc<AtomicBool>,
-) -> Pipe {
+fn read_pipe(mut r: impl PipeEnd, limit: Option<usize>, over: Arc<AtomicBool>) -> Pipe {
     let buf = Arc::new(Mutex::new(Vec::new()));
     let (tx, done) = mpsc::channel();
     let b2 = buf.clone();
-    std::thread::spawn(move || {
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop2 = stop.clone();
+    let reader = std::thread::spawn(move || {
         let mut chunk = [0u8; 4096];
-        loop {
+        while readable(&r, &stop2) {
             match r.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
@@ -138,9 +177,16 @@ fn read_pipe(
                 }
             }
         }
+        // Closed before the reader says it is done.
+        drop(r);
         let _ = tx.send(());
     });
-    Pipe { buf, done }
+    Pipe {
+        buf,
+        done,
+        stop,
+        reader,
+    }
 }
 
 impl Pipe {
@@ -153,7 +199,13 @@ impl Pipe {
         )
     }
 
-    fn take(&self) -> String {
+    /// Stops the reader, which closes the pipe, and gives what arrived. On
+    /// Unix it also waits for the reader's thread to end.
+    fn finish(self) -> String {
+        self.stop.store(true, Ordering::SeqCst);
+        if cfg!(unix) {
+            let _ = self.reader.join();
+        }
         String::from_utf8_lossy(&self.buf.lock().unwrap()).into_owned()
     }
 }
@@ -229,8 +281,8 @@ impl Exec {
         };
         let deadline = Instant::now() + WAIT_DELAY;
         let drained = out_p.wait(deadline) & err_p.wait(deadline);
-        let out = out_p.take();
-        let errb = err_p.take();
+        let out = out_p.finish();
+        let errb = err_p.finish();
         let status = match status {
             Some(s) => s,
             None => return Err(RunError::new(None, format!("{what}: wait failed: "))),
@@ -354,6 +406,37 @@ mod tests {
             e.message
         );
         assert_eq!(e.stdout, "hi\n");
+    }
+
+    /// A write to a pipe whose reader is gone fails, so the background child
+    /// itself reports whether the runner closed both pipes.
+    #[cfg(unix)]
+    #[test]
+    fn both_pipes_are_closed_when_the_wait_ends() {
+        let d = tempfile::tempdir().unwrap();
+        let args = [
+            "-c".to_owned(),
+            "( trap '' PIPE; while [ ! -e \"$1/go\" ]; do sleep 0.1; done; \
+              echo late && : >\"$1/stdout-open\"; \
+              echo late >&2 && : >\"$1/stderr-open\"; \
+              : >\"$1/end\" ) & echo hi"
+                .to_owned(),
+            "sh".to_owned(),
+            d.path().display().to_string(),
+        ];
+        let e = Exec
+            .run_input(&Ctx::background(), None, "/bin/sh", &args)
+            .unwrap_err();
+        assert_eq!(e.stdout, "hi\n");
+        std::fs::write(d.path().join("go"), "").unwrap();
+        let t = Instant::now();
+        while !d.path().join("end").exists() && t.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(d.path().join("end").exists());
+        for f in ["stdout-open", "stderr-open"] {
+            assert!(!d.path().join(f).exists(), "{f}");
+        }
     }
 
     #[cfg(unix)]

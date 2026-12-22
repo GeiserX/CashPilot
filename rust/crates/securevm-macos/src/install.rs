@@ -3,12 +3,12 @@
 use crate::daemon::{DErr, Daemon};
 use crate::host::MacHost;
 use crate::image::{
-    AGENT_PIN, Pin, SOFTNET_PIN, TART_PIN, copy_file, extract, file_hash_is, inject,
+    AGENT_PIN, Pin, SOFTNET_PIN, TART_PIN, copy_file, extract, file_hash_is, inject, private_dir,
     read_vm_config, set_perm,
 };
 use crate::names::{
     DAEMON_EXE, DENY_FILE, DESIRED_FILE, INSTALL_FILE, MacNames, SHARING_ORIG, SOFTNET_EXE,
-    TART_APP, VERDICT_FILE, tart_exe, valid_owner,
+    TART_APP, tart_exe, valid_owner,
 };
 use crate::pf::{format_deny, parse_deny};
 use crate::status::Install;
@@ -185,10 +185,9 @@ impl<H: MacHost> Daemon<H> {
                 .map_err(|e| path_err("chown", dir, &e))?;
             set_perm(dir, 0o755).map_err(|e| path_err("chmod", dir, &e))?;
         }
-        let stage = tempfile::Builder::new()
-            .prefix(".stage.")
-            .tempdir_in(&p.root)
-            .map_err(|e| path_err("mkdirtemp", &p.root, &e))?;
+        // The tools are checked here and copied from here, so no other user
+        // may reach them in between.
+        let stage = private_dir(".stage.", &p.root)?;
         let tools = Path::new(&req.tools);
         let tart = self.stage_archive(ctx, &tools.join("tart.tar.gz"), stage.path(), TART_PIN)?;
         let softnet = self.stage_archive(
@@ -360,7 +359,7 @@ impl<H: MacHost> Daemon<H> {
         }
         self.save_sharing_orig()?;
         write_atomic(&self.state(DENY_FILE), format_deny(&deny).as_bytes(), 0o644)?;
-        let _ = std::fs::remove_file(self.state(VERDICT_FILE));
+        self.revoke_verdict()?;
         let _ = std::fs::remove_file(self.state(DESIRED_FILE));
         write_json(&self.state(INSTALL_FILE), inst, 0o644)?;
         std::fs::write(&p.plist, daemon_plist(&self.n))

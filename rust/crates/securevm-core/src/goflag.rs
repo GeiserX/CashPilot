@@ -165,8 +165,8 @@ impl FlagSet {
                 return Err(self.fail(format!("bad flag syntax: {s}")));
             }
             i += 1;
-            let (name, value) = match name[1..].find('=') {
-                Some(j) => (&name[..j + 1], Some(name[j + 2..].to_owned())),
+            let (name, value) = match name.split_once('=') {
+                Some((n, v)) => (n, Some(v.to_owned())),
                 None => (name, None),
             };
             let Some(d) = self.defs.get(name) else {
@@ -252,6 +252,10 @@ mod tests {
             e.output,
             format!("flag provided but not defined: -nope\n{usage}")
         );
+        for (arg, name) in [("--é", "é"), ("-é=1", "é"), ("--日本=x=y", "日本")] {
+            let e = fs.parse(&a(&[arg])).unwrap_err();
+            assert_eq!(e.message, format!("flag provided but not defined: -{name}"));
+        }
         let e = fs.parse(&a(&["--owner"])).unwrap_err();
         assert_eq!(e.message, "flag needs an argument: -owner");
         let e = fs.parse(&a(&["---x"])).unwrap_err();

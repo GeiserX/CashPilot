@@ -5,7 +5,8 @@ use crate::daemon::Daemon;
 use crate::host::{MacHost, ProofNet, RootLock};
 use crate::image::{SOFTNET_PIN, TART_PIN};
 use crate::names::{
-    DENY_FILE, DESIRED_FILE, INSTALL_FILE, MacNames, SOFTNET_EXE, STATUS_FILE, VERDICT_FILE,
+    DENY_FILE, DESIRED_FILE, INSTALL_FILE, MacNames, REVOKED_FILE, SOFTNET_EXE, STATUS_FILE,
+    VERDICT_FILE,
 };
 use crate::pf::{FIXED_DENY, format_deny, normalize_rules, normalize_table, rules, softnet_block};
 use crate::status::*;
@@ -34,6 +35,7 @@ struct Model {
     softnet: String,
     cut_fails: bool,
     vm_runs: bool,
+    verdict_stuck: bool,
     calls: Vec<String>,
 }
 
@@ -164,6 +166,12 @@ impl MacHost for GuardHost {
     }
     fn lchown(&self, _: &Path, _: i64, _: i64) -> std::io::Result<()> {
         Ok(())
+    }
+    fn remove_file(&self, p: &Path) -> std::io::Result<()> {
+        if self.m.borrow().verdict_stuck && p.ends_with(VERDICT_FILE) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        std::fs::remove_file(p)
     }
     fn root_lock(&self, _: &Path) -> Result<RootLock, String> {
         Ok(RootLock::fake())
@@ -361,4 +369,96 @@ fn second_instance_reads_only_its_own_anchor() {
         "{calls:?}"
     );
     assert!(!calls.iter().any(|c| c.contains("com.apple/cashpilot-vm ") || c.ends_with("com.apple/cashpilot-vm")), "{calls:?}");
+}
+
+/// The guard launchd starts after `d` ends: the same files and the same
+/// running guest, nothing of the old process's memory.
+fn restarted(d: Daemon<GuardHost>) -> Daemon<GuardHost> {
+    d.h.m.borrow_mut().calls.clear();
+    Daemon::new(d.n, d.h, Box::new(|_| {}))
+}
+
+fn assert_kept_off(d: &mut Daemon<GuardHost>, boot: bool) {
+    let st = d.pass(&Ctx::background(), boot);
+    assert_eq!(
+        (st.network.as_str(), st.fence.as_str()),
+        (NET_DISCONNECTED, FENCE_UNPROVEN),
+        "{st:?}"
+    );
+    assert!(!d.h.m.borrow().member);
+    assert!(!did(d, "/sbin/ifconfig bridge100 addm vmenet0"));
+}
+
+fn set_mode(p: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn a_restarted_guard_keeps_a_withdrawn_verdict_withdrawn() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    let state = d.n.paths.state.clone();
+    d.h.m.borrow_mut().verdict_stuck = true;
+    let pf = d.prove(&Ctx::background());
+    assert!(!pf.green, "{pf:?}");
+    // The old green verdict is still there, and everything else matches.
+    let old: Proven = read_json(&state.join(VERDICT_FILE)).unwrap();
+    assert!(old.green);
+    assert_kept_off(&mut d, false);
+
+    let mut d = restarted(d);
+    assert_kept_off(&mut d, true);
+    assert_kept_off(&mut d, false);
+
+    // A new green verdict takes the mark away, for this guard and the next.
+    d.h.m.borrow_mut().verdict_stuck = false;
+    d.clear_revoked().unwrap();
+    assert!(!state.join(REVOKED_FILE).exists());
+    let mut d = restarted(d);
+    let st = d.pass(&Ctx::background(), true);
+    assert_eq!(st.network, NET_CONNECTED, "{st:?}");
+}
+
+#[test]
+fn a_proof_does_not_start_when_the_old_verdict_cannot_be_withdrawn() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    let state = d.n.paths.state.clone();
+    set_mode(&state, 0o500);
+    let pf = d.prove(&Ctx::background());
+    assert!(!pf.green);
+    assert!(
+        pf.why.starts_with("the old proof could not be withdrawn: "),
+        "{}",
+        pf.why
+    );
+    assert_kept_off(&mut d, false);
+
+    // The next guard cannot write either, so it does not trust the verdict.
+    let mut d = restarted(d);
+    assert_kept_off(&mut d, true);
+    // As soon as the folder can be written, the mark is saved.
+    set_mode(&state, 0o700);
+    assert_kept_off(&mut d, false);
+    assert!(state.join(REVOKED_FILE).exists());
+    let mut d = restarted(d);
+    assert_kept_off(&mut d, true);
+}
+
+#[test]
+fn a_start_proves_again_when_the_verdict_is_withdrawn() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    let state = d.n.paths.state.clone();
+    std::fs::write(state.join(REVOKED_FILE), "").unwrap();
+    std::fs::create_dir_all(t.path().join("vms").join(&d.n.vm)).unwrap();
+    std::fs::write(d.n.vm_dir(t.path()).join("config.json"), "{}").unwrap();
+    d.h.m.borrow_mut().vm_runs = true;
+    d.start(&Ctx::background());
+    assert!(
+        state.join(crate::names::PROOF_FILE).exists(),
+        "no proof ran: {:?}",
+        d.h.m.borrow().calls
+    );
 }

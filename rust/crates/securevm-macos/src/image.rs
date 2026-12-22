@@ -139,6 +139,20 @@ pub fn open_log(path: &Path, perm: u32) -> io::Result<fs::File> {
     Ok(f)
 }
 
+/// A new folder under `dir` that only its maker can enter, from the moment it
+/// exists. The default mode would leave it open to every user.
+pub(crate) fn private_dir(prefix: &str, dir: &Path) -> Result<tempfile::TempDir, String> {
+    let mut b = tempfile::Builder::new();
+    b.prefix(prefix);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        b.permissions(fs::Permissions::from_mode(0o700));
+    }
+    b.tempdir_in(dir)
+        .map_err(|e| path_err("mkdirtemp", dir, &e))
+}
+
 fn mkdir(p: &Path, perm: u32) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -219,6 +233,10 @@ pub fn file_hash_is(path: &Path, want: &str) -> Result<bool, String> {
 }
 
 /// image.go:142 `Extract`.
+///
+/// The files belong to the user that runs it, not to the user ids the archive
+/// names: one of them can be a user of this Mac, who could then change a tool
+/// before root installs it.
 pub fn extract<H: MacHost>(h: &H, ctx: &Ctx, archive: &Path, dir: &Path) -> Result<(), String> {
     match fs::remove_dir_all(dir) {
         Ok(()) => {}
@@ -228,9 +246,13 @@ pub fn extract<H: MacHost>(h: &H, ctx: &Ctx, archive: &Path, dir: &Path) -> Resu
     fs::create_dir_all(dir).map_err(|e| path_err("mkdir", dir, &e))?;
     let a = archive.display().to_string();
     let d = dir.display().to_string();
-    h.run(ctx, "/usr/bin/tar", &["-xzf", &a, "-C", &d])
-        .map(|_| ())
-        .map_err(|e| e.message)
+    h.run(
+        ctx,
+        "/usr/bin/tar",
+        &["--no-same-owner", "-xzf", &a, "-C", &d],
+    )
+    .map(|_| ())
+    .map_err(|e| e.message)
 }
 
 /// image.go:154 `Tools`.
@@ -303,6 +325,22 @@ static ATTACHED_WHOLE: LazyLock<regex::Regex> =
 /// image.go:296 `Inject`: the guest agent, its LaunchDaemon and the Setup
 /// Assistant marker, written into the stopped VM's disk.
 pub fn inject<H: MacHost>(h: &H, ctx: &Ctx, disk: &Path, agent: &Path) -> Result<(), String> {
+    inject_at(h, ctx, disk, agent, Path::new("/private/var/run"))
+}
+
+/// [`inject`] with the folder its mount point goes under.
+///
+/// The VM's owner controls every mode and owner on that disk, and a mounted
+/// volume's root folder covers the mode of the folder it is mounted on. So the
+/// volume goes one level below a folder only root can enter: no other user
+/// can reach a folder on it and swap it for a link while root writes there.
+fn inject_at<H: MacHost>(
+    h: &H,
+    ctx: &Ctx,
+    disk: &Path,
+    agent: &Path,
+    run_dir: &Path,
+) -> Result<(), String> {
     let d = disk.display().to_string();
     let out = h
         .run(
@@ -331,12 +369,11 @@ pub fn inject<H: MacHost>(h: &H, ctx: &Ctx, disk: &Path, agent: &Path) -> Result
             return Err(e);
         }
         let vol = data_volume(h, ctx, &slices)?;
-        let mnt = tempfile::Builder::new()
-            .prefix("cashpilot-vmdisk.")
-            .tempdir_in("/private/var/run")
-            .map_err(|e| path_err("mkdirtemp", Path::new("/private/var/run"), &e))?
-            .keep();
+        // Kept, so nothing ever deletes through a volume that did not unmount.
+        let guard = private_dir("cashpilot-vmdisk.", run_dir)?.keep();
+        let mnt = guard.join("data");
         let r = (|| {
+            mkdir(&mnt, 0o700).map_err(|e| path_err("mkdir", &mnt, &e))?;
             let m = mnt.display().to_string();
             h.run(
                 ctx,
@@ -366,6 +403,7 @@ pub fn inject<H: MacHost>(h: &H, ctx: &Ctx, disk: &Path, agent: &Path) -> Result
             r
         })();
         let _ = fs::remove_dir(&mnt);
+        let _ = fs::remove_dir(&guard);
         r
     })();
     let mut res = res;
@@ -514,6 +552,72 @@ mod tests {
         assert_eq!(
             ipsw_path(Path::new("/Users/u/.tart")),
             PathBuf::from("/Users/u/.tart/cache/IPSWs/UniversalMac_26.6.2_25G83_Restore.ipsw")
+        );
+    }
+
+    /// The volume's own root folder may be open to everyone, so only the
+    /// folder above the mount point keeps other users out.
+    #[test]
+    fn the_guest_volume_is_mounted_where_only_root_can_reach_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let run = d.path().canonicalize().unwrap();
+        let agent = run.join("agent");
+        fs::write(&agent, b"agent").unwrap();
+        let mounts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut h = crate::fake::FakeHost::new();
+        h.answer(
+            "/usr/bin/plutil",
+            Ok(r#"{"system-entities":[{"dev-entry":"/dev/disk9","content-hint":"GUID_partition_scheme"},{"dev-entry":"/dev/disk9s2","content-hint":"Apple_APFS"}],
+                "Containers":[{"PhysicalStores":[{"DeviceIdentifier":"disk9s2"}],"Volumes":[{"DeviceIdentifier":"disk10s5","Roles":["Data"]}]}]}"#),
+        );
+        let (seen, top) = (mounts.clone(), run.clone());
+        h.on_run = Some(Box::new(move |line| {
+            if let Some(m) =
+                line.strip_prefix("/sbin/mount_apfs -o nobrowse,nosuid,nodev /dev/disk10s5 ")
+            {
+                let m = PathBuf::from(m);
+                // What a mount does: the volume's mode replaces the folder's.
+                fs::set_permissions(&m, fs::Permissions::from_mode(0o777)).unwrap();
+                let closed = m
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|p| *p != top)
+                    .any(|p| fs::metadata(p).unwrap().permissions().mode() & 0o077 == 0);
+                seen.borrow_mut().push((m, closed));
+            }
+        }));
+        inject_at(&h, &Ctx::background(), &run.join("disk.img"), &agent, &run).unwrap();
+        let mounts = mounts.borrow();
+        assert_eq!(mounts.len(), 1);
+        assert!(mounts[0].1, "{} can be reached", mounts[0].0.display());
+        assert_eq!(
+            fs::read(mounts[0].0.join("usr/local/libexec/tart-guest-agent")).unwrap(),
+            b"agent"
+        );
+    }
+
+    #[test]
+    fn staged_tools_are_out_of_reach_and_never_get_the_archive_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let p = private_dir(".stage.", d.path()).unwrap();
+        assert_eq!(
+            fs::metadata(p.path()).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        let h = crate::fake::FakeHost::new();
+        extract(
+            &h,
+            &Ctx::background(),
+            Path::new("/a.tar.gz"),
+            &p.path().join("t"),
+        )
+        .unwrap();
+        assert!(
+            h.calls.borrow()[0].starts_with("/usr/bin/tar --no-same-owner -xzf /a.tar.gz -C "),
+            "{:?}",
+            h.calls.borrow()
         );
     }
 

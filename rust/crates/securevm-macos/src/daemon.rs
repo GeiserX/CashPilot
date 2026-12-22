@@ -4,13 +4,14 @@
 use crate::bridge::{Bridge, guest_port, is_vmnet_bridge, normalize_mac, parse_bridge};
 use crate::host::{MacHost, as_owner_args};
 use crate::names::{
-    DENY_FILE, DESIRED_FILE, INSTALL_FILE, MacNames, SOFTNET_EXE, STATUS_FILE, VERDICT_FILE,
-    tart_exe, valid_owner,
+    DENY_FILE, DESIRED_FILE, INSTALL_FILE, MacNames, REVOKED_FILE, SOFTNET_EXE, STATUS_FILE,
+    VERDICT_FILE, tart_exe, valid_owner,
 };
 use crate::pf::{
     blocked, format_deny, normalize_rules, normalize_table, parse_deny, softnet_block,
 };
 use crate::status::*;
+use cashpilot_securevm_core::gojson::path_err;
 use cashpilot_securevm_core::{
     Ctx, CtxError, GoTime, RunError, WallTime, output, read_json, write_atomic, write_json,
 };
@@ -102,7 +103,10 @@ pub struct Daemon<H: MacHost> {
     pub logf: Box<dyn Fn(&str)>,
     pub(crate) last_pass: Option<WallTime>,
     pub(crate) last_own_ip: Option<WallTime>,
+    /// The verdict on disk is withdrawn, whatever it says.
     pub(crate) distrust: bool,
+    /// This process has checked that it can write its state folder.
+    state_checked: bool,
     pub(crate) restart_pending: bool,
     pub(crate) restart_at: Option<WallTime>,
     pub(crate) start_err: Option<DErr>,
@@ -150,6 +154,7 @@ impl<H: MacHost> Daemon<H> {
             last_pass: None,
             last_own_ip: None,
             distrust: false,
+            state_checked: false,
             restart_pending: false,
             restart_at: None,
             start_err: None,
@@ -471,7 +476,7 @@ impl<H: MacHost> Daemon<H> {
             _ => String::new(),
         };
         let (mut ok, mut fence, mut why) = proof_valid(&pr, &inst, &build);
-        if ok && self.distrust {
+        if ok && self.verdict_revoked() {
             ok = false;
             fence = FENCE_UNPROVEN;
             why = "the last proof could not be cleared before a new one".into();
@@ -598,6 +603,86 @@ impl<H: MacHost> Daemon<H> {
             st.network = NET_CONNECTED.into();
             st.fence = FENCE_HELD.into();
         }
+    }
+
+    /// Withdraws the saved verdict before the fence is changed or proven
+    /// again, so that a guard launchd starts later does not trust it either:
+    /// it removes the file or, when that fails, marks it as withdrawn on
+    /// disk. An error means that neither was saved. The caller must then stop:
+    /// a proof that fails later would leave no trace for the next guard.
+    pub(crate) fn revoke_verdict(&mut self) -> Result<(), String> {
+        let path = self.state(VERDICT_FILE);
+        let Err(e) = self.h.remove_file(&path) else {
+            return Ok(());
+        };
+        if e.kind() == std::io::ErrorKind::NotFound {
+            return Ok(());
+        }
+        self.distrust = true;
+        let e = path_err("remove", &path, &e);
+        self.logf(format!(
+            "could not clear the old verdict: {e}; the guard ignores it"
+        ));
+        self.mark_revoked()
+            .map_err(|m| format!("the old proof could not be withdrawn: {e}; {m}"))
+    }
+
+    fn mark_revoked(&self) -> Result<(), String> {
+        write_atomic(&self.state(REVOKED_FILE), b"", 0o644)
+    }
+
+    /// Trusts the saved verdict again, once a new green one is on disk.
+    pub(crate) fn clear_revoked(&mut self) -> Result<(), String> {
+        let path = self.state(REVOKED_FILE);
+        match self.h.remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                self.distrust = true;
+                Err(path_err("remove", &path, &e))
+            }
+            _ => {
+                self.distrust = false;
+                Ok(())
+            }
+        }
+    }
+
+    /// Whether the green verdict on disk was withdrawn. A mark that cannot be
+    /// checked counts as one. A guard that cannot write its state folder when
+    /// it starts cannot know either, because the guard before it could not
+    /// leave a mark, so it needs a new proof too. While there is no mark, each
+    /// call tries to leave one.
+    fn verdict_revoked(&mut self) -> bool {
+        let mark = self.state(REVOKED_FILE);
+        match std::fs::symlink_metadata(&mark) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => {
+                self.distrust = true;
+                return true;
+            }
+        }
+        if !std::mem::replace(&mut self.state_checked, true)
+            && !self.distrust
+            && let Err(e) = self.check_state_writable()
+        {
+            self.distrust = true;
+            self.logf(format!(
+                "could not write the state folder: {e}; the guard ignores the old verdict"
+            ));
+        }
+        if self.distrust
+            && let Err(e) = self.mark_revoked()
+        {
+            self.logf(format!("could not mark the old verdict as withdrawn: {e}"));
+        }
+        self.distrust
+    }
+
+    fn check_state_writable(&self) -> Result<(), String> {
+        let probe = self.state(".writable");
+        write_atomic(&probe, b"ok\n", 0o600)?;
+        self.h
+            .remove_file(&probe)
+            .map_err(|e| path_err("remove", &probe, &e))
     }
 
     /// guard.go:558 `ownIPChanged`.

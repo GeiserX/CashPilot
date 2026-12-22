@@ -10,7 +10,7 @@ use crate::pf::{
 };
 use crate::status::{Desired, Install};
 use cashpilot_securevm_core::run::tail;
-use cashpilot_securevm_core::{Ctx, GoTime, write_atomic, write_json};
+use cashpilot_securevm_core::{Ctx, GoTime, write_atomic, write_atomic_with, write_json};
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::path::Path;
@@ -353,8 +353,13 @@ impl<H: MacHost> Daemon<H> {
             if let Some(m) = VNC_URL.find(&text) {
                 let u = m.as_str().trim_end_matches("...");
                 let path = self.n.vnc_endpoint();
-                if write_atomic(&path, format!("{u}\n").as_bytes(), 0o600).is_ok() {
-                    let _ = self.h.chown(&path, inst.owner_uid, -1);
+                // The owner can swap any name in this folder at any time, so
+                // the file changes owner through its descriptor, before the
+                // rename publishes it, and never by path.
+                if let Err(e) = write_atomic_with(&path, format!("{u}\n").as_bytes(), 0o600, |f| {
+                    self.h.fchown(f, inst.owner_uid, -1)
+                }) {
+                    self.logf(format!("start: could not hand over the VNC address: {e}"));
                 }
                 return;
             }
@@ -394,4 +399,58 @@ fn tart_exited(log_path: &Path) -> bool {
     let b = std::fs::read(log_path).unwrap_or_default();
     let s = String::from_utf8_lossy(&b);
     s.contains("Error") || s.contains("error:") || GUEST_LIMIT_TEXT.is_match(&s)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::fake::FakeHost;
+    use crate::names::MacNames;
+    use cashpilot_securevm_core::InstanceId;
+    use std::cell::RefCell;
+    use std::os::unix::fs::MetadataExt;
+    use std::rc::Rc;
+
+    #[test]
+    fn the_vnc_file_changes_owner_by_descriptor_before_it_is_published() {
+        let t = tempfile::tempdir().unwrap();
+        let n = MacNames::at(
+            &InstanceId::DEFAULT,
+            t.path().join("root"),
+            t.path().join("plist"),
+        );
+        std::fs::create_dir_all(&n.paths.owner).unwrap();
+        let (url, log) = (n.vnc_endpoint(), t.path().join("tart.log"));
+        std::fs::write(&log, "open vnc://:pw@127.0.0.1:5901...\n").unwrap();
+        // The owner's own link, where the address will go.
+        let victim = t.path().join("victim");
+        std::fs::write(&victim, "root's").unwrap();
+        std::os::unix::fs::symlink(&victim, &url).unwrap();
+
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let mut h = FakeHost::new();
+        let (s, u) = (seen.clone(), url.clone());
+        h.on_fchown = Some(Box::new(move |f, uid, gid| {
+            let published = std::fs::symlink_metadata(&u).is_ok_and(|m| m.is_file());
+            s.borrow_mut()
+                .push((f.metadata().unwrap().ino(), uid, gid, published));
+        }));
+        let d = Daemon::new(n, h, Box::new(|_| {}));
+        let inst = Install {
+            owner_uid: 501,
+            ..Install::default()
+        };
+        d.hand_over_vnc(&inst, &log);
+
+        assert!(d.h.chowned.borrow().is_empty(), "{:?}", d.h.chowned);
+        let m = std::fs::symlink_metadata(&url).unwrap();
+        assert!(m.is_file());
+        assert_eq!(m.mode() & 0o777, 0o600);
+        assert_eq!(*seen.borrow(), [(m.ino(), 501, -1, false)]);
+        assert_eq!(
+            std::fs::read_to_string(&url).unwrap(),
+            "vnc://:pw@127.0.0.1:5901\n"
+        );
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "root's");
+    }
 }

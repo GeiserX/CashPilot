@@ -36,6 +36,9 @@ impl ProofNet for FakeNet {
     }
 }
 
+type OnRun = Box<dyn Fn(&str)>;
+type OnFchown = Box<dyn Fn(&std::fs::File, i64, i64)>;
+
 /// Answers: the first entry whose prefix starts the command line wins.
 pub struct FakeHost {
     pub clock: FakeClock,
@@ -45,6 +48,12 @@ pub struct FakeHost {
     pub exe: PathBuf,
     pub uid: (String, String),
     pub started: RefCell<Vec<Vec<String>>>,
+    /// Sees each command line as it runs.
+    pub on_run: Option<OnRun>,
+    /// Sees each file given a new owner by its open descriptor.
+    pub on_fchown: Option<OnFchown>,
+    /// Every path given a new owner by name.
+    pub chowned: RefCell<Vec<PathBuf>>,
     net: FakeNet,
 }
 
@@ -60,6 +69,9 @@ impl FakeHost {
             exe: PathBuf::from("/Applications/CashPilot.app/Contents/MacOS/cashpilot"),
             uid: ("501".into(), "/Users/alice".into()),
             started: RefCell::default(),
+            on_run: None,
+            on_fchown: None,
+            chowned: RefCell::default(),
             net: FakeNet,
         }
     }
@@ -88,6 +100,9 @@ impl Runner for FakeHost {
             .collect::<Vec<_>>()
             .join(" ");
         self.calls.borrow_mut().push(line.clone());
+        if let Some(f) = &self.on_run {
+            f(&line);
+        }
         for (p, r) in self.answers.borrow().iter() {
             if line.starts_with(p.as_str()) {
                 return r.clone();
@@ -127,13 +142,18 @@ impl MacHost for FakeHost {
             Err(format!("user: unknown user {name}"))
         }
     }
-    fn chown(&self, _: &Path, _: i64, _: i64) -> std::io::Result<()> {
+    fn chown(&self, p: &Path, _: i64, _: i64) -> std::io::Result<()> {
+        self.chowned.borrow_mut().push(p.into());
         Ok(())
     }
-    fn fchown(&self, _: &std::fs::File, _: i64, _: i64) -> std::io::Result<()> {
+    fn fchown(&self, f: &std::fs::File, uid: i64, gid: i64) -> std::io::Result<()> {
+        if let Some(see) = &self.on_fchown {
+            see(f, uid, gid);
+        }
         Ok(())
     }
-    fn lchown(&self, _: &Path, _: i64, _: i64) -> std::io::Result<()> {
+    fn lchown(&self, p: &Path, _: i64, _: i64) -> std::io::Result<()> {
+        self.chowned.borrow_mut().push(p.into());
         Ok(())
     }
     fn root_lock(&self, _: &Path) -> Result<RootLock, String> {

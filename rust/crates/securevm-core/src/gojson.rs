@@ -199,6 +199,18 @@ pub fn write_json<T: Serialize>(path: &Path, v: &T, perm: u32) -> Result<(), Str
 /// Go's `WriteAtomic`: a temporary file `.<name>.*` beside `path`, its mode,
 /// a sync, a rename, then a sync of the folder (not on Windows).
 pub fn write_atomic(path: &Path, b: &[u8], perm: u32) -> Result<(), String> {
+    write_atomic_with(path, b, perm, |_| Ok(()))
+}
+
+/// [`write_atomic`] that lets `prepare` change the open temporary file, its
+/// owner for one, before the rename publishes it. When `prepare` fails,
+/// `path` stays as it was.
+pub fn write_atomic_with(
+    path: &Path,
+    b: &[u8],
+    perm: u32,
+    prepare: impl FnOnce(&fs::File) -> io::Result<()>,
+) -> Result<(), String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let base = path
         .file_name()
@@ -212,6 +224,7 @@ pub fn write_atomic(path: &Path, b: &[u8], perm: u32) -> Result<(), String> {
     tmp.write_all(b)
         .map_err(|e| path_err("write", tmp.path(), &e))?;
     set_mode(tmp.as_file(), perm).map_err(|e| path_err("chmod", tmp.path(), &e))?;
+    prepare(tmp.as_file()).map_err(|e| path_err("prepare", tmp.path(), &e))?;
     tmp.as_file()
         .sync_all()
         .map_err(|e| path_err("sync", tmp.path(), &e))?;

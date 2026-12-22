@@ -2,10 +2,11 @@
 
 use crate::daemon::Daemon;
 use crate::host::MacHost;
-use crate::image::{ipsw_path, tools_at};
+use crate::image::{ipsw_path, set_perm, tools_at};
 use crate::install::remove_all;
 use crate::names::{DAEMON_EXE, PF_TOKEN, SHARING_ORIG, SOFTNET_EXE, tart_exe};
 use crate::status::Install;
+use cashpilot_securevm_core::gojson::path_err;
 use cashpilot_securevm_core::{Ctx, valid_slug, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -116,21 +117,24 @@ impl<H: MacHost> Daemon<H> {
                     push(&mut rep.removed, format!("the VM {}", self.n.vm));
                 }
             }
-            let pat = our_tart_run(&p.bin, &self.n.vm);
-            let _ = self.run(ctx, "/usr/bin/pkill", &["-f", &pat]);
-            if let Err(e) = self.wait_vm_gone(ctx) {
-                push(
-                    &mut rep.left,
-                    format!(
-                        "{} did not stop, so CashPilotClub kept its fence: {e}",
-                        self.n.vm
-                    ),
-                );
-                for l in self.leftovers(ctx, &req) {
-                    push(&mut rep.left, l);
-                }
-                return rep;
+        }
+        // Tart's process is found by its command line, which needs no install
+        // record. So a VM that outlived its guard or its record is stopped too,
+        // and until it is seen gone its fence and its folder stay.
+        let pat = our_tart_run(&p.bin, &self.n.vm);
+        let _ = self.run(ctx, "/usr/bin/pkill", &["-f", &pat]);
+        if let Err(e) = self.wait_vm_gone(ctx) {
+            push(
+                &mut rep.left,
+                format!(
+                    "{} did not stop, so CashPilotClub kept its fence: {e}",
+                    self.n.vm
+                ),
+            );
+            for l in self.leftovers(ctx, &req) {
+                push(&mut rep.left, l);
             }
+            return rep;
         }
         if self
             .run(ctx, "/sbin/pfctl", &["-a", &self.n.anchor, "-F", "all"])
@@ -185,14 +189,17 @@ impl<H: MacHost> Daemon<H> {
         // stay, and that instance inherits the original plist when it has none.
         let others = self.other_roots();
         if !others.is_empty() {
-            if let Ok(orig) = std::fs::read(&orig_path) {
-                for o in &others {
-                    let st = o.join("state");
-                    let dst = st.join(SHARING_ORIG);
-                    if st.is_dir() && std::fs::symlink_metadata(&dst).is_err() {
-                        let _ = write_atomic(&dst, &orig, 0o600);
-                    }
-                }
+            // This may be the only copy of the original, so it goes with the
+            // state folder only once every other instance has one.
+            if let Err(e) = hand_over_orig(&orig_path, &others) {
+                keep_state = true;
+                push(
+                    &mut rep.left,
+                    format!(
+                        "{} could not be handed to another Secure VM, so CashPilotClub kept it: {e}",
+                        orig_path.display()
+                    ),
+                );
             }
             push(&mut rep.kept, format!("{sp}: {SHARED_KEPT}"));
         } else {
@@ -427,6 +434,31 @@ pub fn our_tart_run(bin: &Path, vm: &str) -> String {
         "^{}( |$)",
         quote_meta(&format!("{} run {vm}", tart_exe(bin).display()))
     )
+}
+
+/// Gives every root in `others` that has no saved original of the sharing
+/// plist a copy of the one at `orig`. No file at `orig` is nothing to give.
+fn hand_over_orig(orig: &Path, others: &[PathBuf]) -> Result<(), String> {
+    let b = match std::fs::read(orig) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(path_err("open", orig, &e)),
+    };
+    for o in others {
+        let st = o.join("state");
+        let dst = st.join(SHARING_ORIG);
+        if std::fs::symlink_metadata(&dst).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        // An install that failed early leaves a root with no state folder.
+        match std::fs::create_dir(&st) {
+            Ok(()) => set_perm(&st, 0o755).map_err(|e| path_err("chmod", &st, &e))?,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(path_err("mkdir", &st, &e)),
+        }
+        write_atomic(&dst, &b, 0o600)?;
+    }
+    Ok(())
 }
 
 /// Why a shared resource stays when another instance is installed.
