@@ -6,6 +6,10 @@
 
 #![deny(unsafe_code)]
 
+// The hooks can make any private write fail, so no release build may hold them.
+#[cfg(all(feature = "fault-injection", not(test), not(debug_assertions)))]
+compile_error!("the feature `fault-injection` is for tests and cannot be in a release build");
+
 pub mod client_id;
 pub mod config;
 pub mod crypto;
