@@ -10,18 +10,14 @@
 
 use crate::client_id::ClientIdentity;
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
-use crate::crypto::{write_private_atomic, write_private_durable};
+use crate::crypto::write_private_atomic;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::LINUX_UNIT_NAME;
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-use crate::helper::classify_linux_systemctl_is_active;
-#[cfg(target_os = "macos")]
-use crate::helper::classify_macos_launchctl_print;
 #[cfg(target_os = "macos")]
 use crate::helper::{
-    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, classify_loaded_launch_agent,
-    launchctl_print_helper, loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder,
-    loaded_launch_agent, try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
+    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, launchctl_print_helper,
+    loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder, loaded_launch_agent,
+    try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
 };
 use crate::helper::{
     HELPER_DESCRIPTION, HELPER_RECORD_FILE, RegistrationBinding, RegistrationLock, helper_args,
@@ -35,12 +31,12 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    AccountsDbCoverage, AccountsDbIdentity, BACKUP_DIR_NAME, BACKUP_VERIFICATION_MARKER,
-    BackupState, MigrationParams, accounts_db_created_marker_path, accounts_db_identity,
+    AccountsDbCoverage, AccountsDbIdentity, BACKUP_VERIFICATION_MARKER, BackupState,
+    MigrationParams, accounts_db_created_marker_path, accounts_db_identity,
     check_db_compatible_no_copy, check_opened_accounts_db,
     check_verified_backup_covers_live_accounts_db, connection_holds_no_rows,
-    inspect_pre_300_backup_with_manifest, open_db_readonly_without_sidecars, run_migration_locked,
-    settle_accounts_db_created_marker,
+    inspect_pre_300_backup_with_manifest, inspect_pre_300_backup_with_marker,
+    open_db_readonly_without_sidecars, run_migration_locked, settle_accounts_db_created_marker,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -53,280 +49,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const TAKEOVER_LOCK_FILE: &str = ".takeover.lock";
 pub const TAKEOVER_STATE_REL: &str = "data/takeover.json";
-/// Relative path inside `<appDir>` for the append-only auditable takeover consent log (R5-1).
-pub const TAKEOVER_LOG_REL: &str = "data/takeover.log";
-/// Fixed confirmation token required for the user-confirmed R5-1 `backup_missing` recovery
-/// path ("Continue without a backup").
-pub const BACKUP_MISSING_CONSENT_TOKEN: &str = "continue-without-backup";
-
-/// Explicit user confirmation for the R5-1 `backup_missing` recovery path
-/// ("Continue without a backup").
-///
-/// Automatic launches leave this `None` on [`TakeoverContext`], preserving the fail-closed
-/// refusal where a helper signal alone never stops helpers. Only an explicit user choice
-/// that supplies [`BACKUP_MISSING_CONSENT_TOKEN`] and a non-empty `acknowledged_loss`
-/// statement naming what is lost is accepted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupMissingConsent {
-    pub token: String,
-    pub acknowledged_loss: String,
-}
-
-impl BackupMissingConsent {
-    pub fn new(acknowledged_loss: impl Into<String>) -> Self {
-        Self {
-            token: BACKUP_MISSING_CONSENT_TOKEN.to_owned(),
-            acknowledged_loss: acknowledged_loss.into(),
-        }
-    }
-
-    pub fn is_valid(&self) -> bool {
-        self.token == BACKUP_MISSING_CONSENT_TOKEN && !self.acknowledged_loss.trim().is_empty()
-    }
-}
-
-/// One auditable consent record written as a JSON line to `<appDir>/data/takeover.log` (R5-1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TakeoverConsentLogEntry {
-    pub event: String,
-    pub at: String,
-    pub at_ms: u64,
-    pub token: String,
-    pub acknowledged_loss: String,
-    pub role: String,
-    pub own_pid: u32,
-    pub own_exe: String,
-}
-
-/// Read all recorded consent entries from `<appDir>/data/takeover.log`.
-///
-/// Rejects symlinks, FIFOs, and other non-regular files, and fails closed if any line
-/// (including a torn trailing line) is not valid JSON.
-pub fn read_takeover_consent_log(app_dir: &Path) -> Result<Vec<TakeoverConsentLogEntry>, String> {
-    let path = app_dir.join(TAKEOVER_LOG_REL);
-    match fs::symlink_metadata(&path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("cannot stat {}: {e}", path.display())),
-        Ok(meta) => {
-            if !meta.file_type().is_file() {
-                return Err(format!(
-                    "{} is not a regular file; refusing to trust consent log",
-                    path.display()
-                ));
-            }
-        }
-    }
-    let raw = crate::crypto::read_regular_file_nonblocking(&path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    if !raw.is_empty() && !raw.ends_with('\n') {
-        return Err(format!(
-            "{} has a truncated trailing line (missing newline); refusing to trust consent log",
-            path.display()
-        ));
-    }
-    let mut out = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
-        if line.trim().is_empty() {
-            return Err(format!(
-                "{} contains an empty line at line {}; refusing to trust consent log",
-                path.display(),
-                idx + 1
-            ));
-        }
-        let entry: TakeoverConsentLogEntry = serde_json::from_str(line).map_err(|e| {
-            format!(
-                "cannot parse consent entry at line {} in {}: {e}",
-                idx + 1,
-                path.display()
-            )
-        })?;
-        out.push(entry);
-    }
-    Ok(out)
-}
-
-fn append_takeover_consent_log(
-    ctx: &TakeoverContext<'_>,
-    consent: &BackupMissingConsent,
-) -> Result<(), String> {
-    let path = ctx.app_dir.join(TAKEOVER_LOG_REL);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-    }
-    // Validate every existing entry (including torn tails and non-regular files) BEFORE
-    // publishing the new entry, so an untrustworthy log fails closed before stopping helpers.
-    let mut entries = read_takeover_consent_log(ctx.app_dir)?;
-    let role_str = match ctx.role {
-        CallerRole::Window => "window",
-        CallerRole::Daemon => "daemon",
-    };
-    let entry = TakeoverConsentLogEntry {
-        event: "backup_missing_continue_without_backup".to_owned(),
-        at: ctx.clock.now_rfc3339(),
-        at_ms: ctx.clock.now_ms(),
-        token: consent.token.clone(),
-        acknowledged_loss: consent.acknowledged_loss.trim().to_owned(),
-        role: role_str.to_owned(),
-        own_pid: ctx.own_pid,
-        own_exe: ctx.own_exe.to_owned(),
-    };
-    entries.push(entry.clone());
-
-    let mut payload = String::new();
-    for item in &entries {
-        let line = serde_json::to_string(item)
-            .map_err(|e| format!("cannot serialize consent entry: {e}"))?;
-        payload.push_str(&line);
-        payload.push('\n');
-    }
-    // Crash-safe private publication (exclusive temp file, 0o600 / private ACL, sync_all,
-    // atomic rename, and parent dir sync).
-    write_private_atomic(&path, payload.as_bytes())
-        .map_err(|e| format!("cannot publish {}: {e}", path.display()))?;
-    if let Some(parent) = path.parent() {
-        crate::client_id::sync_dir(parent).map_err(|e| {
-            format!(
-                "cannot sync {} after publishing consent log: {e}",
-                parent.display()
-            )
-        })?;
-    }
-    // Re-read and verify the persisted log ends with the exact entry we just published.
-    let verified = read_takeover_consent_log(ctx.app_dir)?;
-    if verified.last() != Some(&entry) {
-        return Err(format!(
-            "consent log verification failed after writing {}",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
-/// Persisted pre-fence launch authority state in `.takeover.run/fence-rollback.json` so
-/// rollback and retries after a partial fence never lose the original registration or
-/// active service state (D12).
-pub const FENCE_ROLLBACK_FILE: &str = "fence-rollback.json";
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FenceRollbackState {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prior_exe: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prior_content: Option<String>,
-    pub had_registration: bool,
-    pub prior_service_active: bool,
-    #[serde(default)]
-    pub prior_job_loaded: bool,
-    /// A fence/reload was published or left partially published. This obligation is
-    /// durable so an identical retry still rolls the original authority back if the
-    /// snapshot step fails.
-    #[serde(default)]
-    pub fence_pending: bool,
-}
-
-fn read_fence_rollback_state(app_dir: &Path) -> Result<Option<FenceRollbackState>, String> {
-    let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE);
-    match crate::crypto::read_regular_file_nonblocking(&path) {
-        Ok(raw) => {
-            let mut state: FenceRollbackState = serde_json::from_str(&raw)
-                .map_err(|e| format!("cannot parse {}: {e}", path.display()))?;
-            // Markers written before loaded-vs-running tracking was introduced only
-            // carried the running bit. A running job was necessarily loaded, so this
-            // migration preserves rollback authority across the format transition.
-            if state.prior_service_active {
-                state.prior_job_loaded = true;
-            }
-            Ok(Some(state))
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
-    }
-}
-
-/// The registration a failed snapshot gives back. What an earlier attempt saved counts only
-/// while the present registration still is that one, or is one this version wrote. Any other
-/// was put there since, so it is captured now, and so it is when the saved state is damaged.
-fn registration_to_give_back(ctx: &TakeoverContext<'_>) -> Result<FenceRollbackState, String> {
-    if let Ok(Some(saved)) = read_fence_rollback_state(ctx.app_dir)
-        && saved.had_registration
-    {
-        let known = read_recorded_3x_list(ctx.app_dir)?.known_exes;
-        if ctx.registrar.registration_content()? == saved.prior_content
-            || ctx
-                .registrar
-                .registered_exe()?
-                .is_some_and(|exe| matches_any_target(&exe, &known, ctx.os))
-        {
-            return Ok(saved);
-        }
-    }
-    ctx.registrar.capture_rollback_state()
-}
-
-fn write_fence_rollback_state(app_dir: &Path, state: &FenceRollbackState) -> Result<(), String> {
-    let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-    }
-    let bytes = serde_json::to_vec(state)
-        .map_err(|e| format!("cannot serialize {}: {e}", path.display()))?;
-    write_private_atomic(&path, &bytes)
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    if let Some(parent) = path.parent() {
-        crate::client_id::sync_dir(parent).map_err(|e| {
-            format!(
-                "cannot sync {} after writing rollback state: {e}",
-                parent.display()
-            )
-        })?;
-    }
-    Ok(())
-}
-
-/// What this version has done to the data in the folder. An unfinished
-/// [`TakeoverRecord`] carries it; `Done` says [`DataUse::Used`] by itself. With either, the
-/// folder no longer holds just what the old version left: its `pre-3.0.0` backup, that
-/// backup's marker and the saved registration are left alone, and control never goes back to
-/// the old helper.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum DataUse {
-    /// This version used the data. Step 7 needs a copy of it first.
-    Used,
-    /// Step 7 may have started. The copy it needs was made before.
-    Migrating,
-    /// The same, and that copy holds no Accounts database, because there was none.
-    MigratingWithoutDatabase,
-}
-
-/// The [`DataUse`] of the folder, `None` only when this version has provably not used it: no
-/// record says so, and there is no `data/.client_id`, which only this version writes. A
-/// record nobody can read says that it was used.
-pub(crate) fn data_use(app_dir: &Path) -> Result<Option<DataUse>, String> {
-    let recorded = match read_record_file(app_dir)? {
-        RecordFile::Absent => None,
-        RecordFile::Damaged(_) => Some(DataUse::Used),
-        RecordFile::Read(rec) if rec.state == TakeoverState::Done => Some(DataUse::Used),
-        RecordFile::Read(rec) => rec.data,
-    };
-    let client_id = app_dir.join("data").join(".client_id");
-    let not_there = fs::symlink_metadata(client_id).is_err_and(|e| e.kind() == ErrorKind::NotFound);
-    Ok(recorded.or((!not_there).then_some(DataUse::Used)))
-}
-
-/// Remove what only an unfinished takeover needs. Every old helper is stopped; a stale list
-/// would only widen a later Step 6.
-fn remove_run_state(app_dir: &Path) {
-    for name in [FENCED_FROM_FILE, FENCE_ROLLBACK_FILE] {
-        let _ = fs::remove_file(app_dir.join(TAKEOVER_RUN_DIR).join(name));
-    }
-}
-
 pub const TAKEOVER_RUN_DIR: &str = ".takeover.run";
 pub const PROCESSES_3X_FILE: &str = "3x-processes.json";
 /// Executables the old registration named before the Step 5c fence rewrote it. Step 6
@@ -414,9 +136,6 @@ pub struct TakeoverRecord {
     /// and were preserved verbatim (F4).
     #[serde(default, skip_serializing_if = "is_zero_usize")]
     pub undecryptable_rows: usize,
-    /// Set while a takeover of data this version has used is unfinished.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<DataUse>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -624,40 +343,6 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(())
     }
 
-    /// Capture the exact prior registration and active service state BEFORE fencing (D12).
-    ///
-    /// Must fail closed if a registration exists on disk but cannot be read, so takeover
-    /// never fences an authority it cannot restore.
-    fn capture_rollback_state(&self) -> Result<FenceRollbackState, String> {
-        let exe = self.registered_exe()?;
-        let had_registration = exe.is_some();
-        let prior_content = if had_registration {
-            self.registration_content()?
-        } else {
-            None
-        };
-        Ok(FenceRollbackState {
-            prior_exe: exe,
-            prior_content,
-            had_registration,
-            prior_service_active: had_registration,
-            prior_job_loaded: false,
-            fence_pending: false,
-        })
-    }
-
-    /// Roll back a Step 5c fence after a post-fence failure (such as Step 6b snapshot
-    /// failure) before migration has modified any data (D12).
-    ///
-    /// Restores the prior on-disk registration (`state.prior_content`, when
-    /// `state.had_registration` is true) and reloads/restarts the prior service ONLY when
-    /// `state.prior_service_active` was true, checking command results and service
-    /// identity. Returns `Ok(true)` when restored to the pre-fence state, `Ok(false)`
-    /// when there was nothing to restore, or `Err(msg)` on incomplete restoration.
-    fn rollback_fence(&self, _state: &FenceRollbackState) -> Result<bool, String> {
-        Ok(false)
-    }
-
     /// Rewrite the helper registration on disk without stopping/restarting the job.
     /// When `force_reload` is true (takeover not yet `done`), Linux still runs
     /// `systemctl --user daemon-reload` even if the unit file is byte-equal (Finding 10).
@@ -734,18 +419,14 @@ pub enum TakeoverFault {
     SnapshotCrashBeforeManifest,
     /// The snapshot Step 6b wrote is damaged on disk before it is verified.
     SnapshotDamagedAfterWrite,
-    /// The snapshot is damaged like that, and cannot be removed.
+    /// Cleanup of a rejected snapshot fails after the rejection marker is written.
     SnapshotCleanupFailure,
     /// Leave a complete, matching snapshot published while verification is in progress.
     SnapshotCrashAfterManifest,
     /// Fail before publishing a snapshot when its verification marker cannot be written.
     SnapshotMarkerWriteFailure,
-    /// A concurrent writer commits a row into the Accounts database at the fence/stop
-    /// boundary (between Step 5c and Step 6), proving Step 6b captures it under quiescence (D12).
-    CommitAtFenceBoundary,
-    /// Step 6b publishes `manifest.json` and then fails (like a post-manifest directory
-    /// sync failure), proving D12 durably invalidates the manifest before resuming writers.
-    SnapshotPostManifestFailure,
+    /// Fail to refresh the marker while discarding a failed snapshot.
+    SnapshotDiscardMarkerWriteFailure,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -802,9 +483,6 @@ pub struct TakeoverContext<'a> {
     pub poll_interval: Duration,
     /// Optional override for available disk bytes (for deterministic tests; `None` queries real OS).
     pub free_disk_bytes_override: Option<Result<u64, String>>,
-    /// Explicit user confirmation for the R5-1 `backup_missing` recovery path.
-    /// Always `None` on automatic launches so a helper signal alone never stops helpers.
-    pub backup_missing_consent: Option<BackupMissingConsent>,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: TakeoverFault,
 }
@@ -845,16 +523,9 @@ impl<'a> TakeoverContext<'a> {
             stop_timeout: DEFAULT_HELPER_STOP_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             free_disk_bytes_override: None,
-            backup_missing_consent: None,
             #[cfg(any(test, feature = "fault-injection"))]
             fault: TakeoverFault::None,
         }
-    }
-
-    /// Supply an explicit user confirmation to continue without a pre-3.0.0 backup (R5-1).
-    pub fn with_backup_missing_consent(mut self, consent: BackupMissingConsent) -> Self {
-        self.backup_missing_consent = Some(consent);
-        self
     }
 
     pub fn with_legacy_hostname(mut self, host: &'a str) -> Self {
@@ -890,99 +561,31 @@ pub fn read_takeover_record(app_dir: &Path) -> Option<TakeoverRecord> {
     read_takeover_record_strict(app_dir).ok().flatten()
 }
 
-/// Strictly read `<appDir>/data/takeover.json`: `Ok(None)` ONLY when the file does not
-/// exist, and `Err` when it cannot be read or understood.
+/// Strictly read `<appDir>/data/takeover.json`: returns `Ok(None)` ONLY when
+/// the file does not exist (`ErrorKind::NotFound`), and returns `Err` on I/O
+/// or JSON parse failures so a corrupt/unreadable completion record is never
+/// overwritten with `Pending`.
 pub fn read_takeover_record_strict(app_dir: &Path) -> Result<Option<TakeoverRecord>, String> {
-    match read_record_file(app_dir)? {
-        RecordFile::Absent => Ok(None),
-        RecordFile::Read(rec) => Ok(Some(*rec)),
-        RecordFile::Damaged(why) => Err(format!(
-            "failed to parse takeover state {}: {why}",
-            app_dir.join(TAKEOVER_STATE_REL).display()
-        )),
-    }
-}
-
-enum RecordFile {
-    Absent,
-    Read(Box<TakeoverRecord>),
-    /// The file was read, and is no record this version knows. Holds why.
-    Damaged(String),
-}
-
-fn read_record_file(app_dir: &Path) -> Result<RecordFile, String> {
     let path = app_dir.join(TAKEOVER_STATE_REL);
-    match refuse_link(&path) {
-        Err(e) if e.kind() == ErrorKind::InvalidInput => {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
             return Err(format!(
-                "failed to read takeover state: {e}; put the real file back, or an empty one, and open CashPilot again"
+                "failed to read takeover state {}: {e}",
+                path.display()
             ));
         }
-        _ => {}
-    }
-    let read = crate::crypto::read_regular_file_nonblocking(&path);
-    match read.map(|raw| serde_json::from_str(&raw)) {
-        Ok(Ok(rec)) => Ok(RecordFile::Read(Box::new(rec))),
-        Ok(Err(e)) => Ok(RecordFile::Damaged(e.to_string())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(RecordFile::Absent),
-        Err(e) if e.kind() == ErrorKind::InvalidData => Ok(RecordFile::Damaged(e.to_string())),
-        Err(e) => Err(format!(
-            "failed to read takeover state {}: {e}",
-            path.display()
-        )),
-    }
-}
-
-/// A link in place of a file this version writes: what it points to is not ours, and one
-/// that points nowhere does not mean that the file was never written.
-fn refuse_link(path: &Path) -> std::io::Result<()> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        return Err(std::io::Error::new(
-            ErrorKind::InvalidInput,
-            format!("{} is a link", path.display()),
-        ));
-    }
-    Ok(())
-}
-
-/// Refuse a `.takeover.run` that is no real folder, or that holds a link: files are written
-/// and removed below it.
-fn check_run_dir(app_dir: &Path) -> Result<(), String> {
-    let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
-    let check = || -> std::io::Result<()> {
-        refuse_link(&run_dir)?;
-        for entry in fs::read_dir(&run_dir)? {
-            match refuse_link(&entry?.path()) {
-                // Another process removed its staging file since the listing.
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                checked => checked?,
-            }
-        }
-        Ok(())
     };
-    match check() {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(format!(
-            "cannot use the folder {}: {e}; put the real file or folder back, or remove what is there instead of it, and open CashPilot again",
-            run_dir.display()
-        )),
-        _ => Ok(()),
-    }
-}
-
-/// Keep the bytes of a record nobody can read, for a diagnosis, before a new record
-/// replaces it.
-fn keep_damaged_record(ctx: &TakeoverContext<'_>) -> Result<(), String> {
-    let path = ctx.app_dir.join(TAKEOVER_STATE_REL);
-    let aside = path.with_file_name(format!("takeover.json.damaged-{}", ctx.clock.now_ms()));
-    fs::read(&path)
-        .and_then(|bytes| write_private_durable(&aside, &bytes))
-        .map_err(|e| format!("cannot keep {} aside: {e}", path.display()))
+    let rec: TakeoverRecord = serde_json::from_str(&raw)
+        .map_err(|e| format!("failed to parse takeover state {}: {e}", path.display()))?;
+    Ok(Some(rec))
 }
 
 fn write_takeover_record(app_dir: &Path, rec: &TakeoverRecord) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(rec)
         .map_err(|e| format!("failed to serialize takeover.json: {e}"))?;
-    write_private_durable(&app_dir.join(TAKEOVER_STATE_REL), &bytes)
+    write_private_atomic(&app_dir.join(TAKEOVER_STATE_REL), &bytes)
         .map_err(|e| format!("failed to write takeover.json: {e}"))
 }
 
@@ -1100,7 +703,6 @@ fn record_process_entry(
     lock_wait: Option<Duration>,
 ) -> Result<(), String> {
     let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
-    check_run_dir(app_dir)?;
     if create_app_dir {
         fs::create_dir_all(&run_dir)
             .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
@@ -1409,8 +1011,7 @@ fn capture_data_generation(app_dir: &Path, fresh_install: bool) -> DataGeneratio
 /// - a registered helper executable pointing at a different path than `own_exe` that is NOT
 ///   marked as a 3.0 executable (via `3x-processes.json`'s `known_exes` or a `3.x` `helper-version`
 ///   record);
-/// - a non-3.x `helper-version` record (or an unversioned record whose exe is not marked 3.0)
-///   whose process may still run;
+/// - a non-3.x `helper-version` record (or an unversioned record whose exe is not marked 3.0);
 /// - when legacy files are present, a live daemon at a different CashPilot executable path whose
 ///   `(pid, start_time_ms)` is NOT recorded in `3x-processes.json`.
 ///
@@ -1426,7 +1027,10 @@ fn check_fresh_install_2x_helper_or_daemon(
 
     let helper_rec = match read_helper_record_strict(ctx.app_dir) {
         Ok(rec) => rec,
-        Err(err) => return DoneGenerationCheck::Unknown(err),
+        Err(err) if err.starts_with("failed to read ") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::HelperOrDaemonChanged,
     };
 
     let helper_is_3x = helper_rec
@@ -1464,21 +1068,7 @@ fn check_fresh_install_2x_helper_or_daemon(
         Err(err) => return DoneGenerationCheck::Unknown(err),
     }
 
-    // The record outlives its helper. Once that process is gone, or its PID runs another
-    // program, and no registration starts it again, nothing of the old version is left.
-    let helper_is_gone = |rec: &crate::helper::HelperRecord| match ctx.processes.probe(rec.pid) {
-        ProcProbe::Gone => true,
-        ProcProbe::Alive(id) => {
-            ![&id.exe_path, &rec.exe]
-                .iter()
-                .any(|exe| exe.trim().is_empty())
-                && !same_path(&id.exe_path, &rec.exe, ctx.os)
-        }
-        ProcProbe::Unreadable { .. } => false,
-    };
-    if let Some(hrec) = &helper_rec
-        && !helper_is_gone(hrec)
-    {
+    if let Some(hrec) = &helper_rec {
         if !hrec.version.is_empty() && !hrec.version.starts_with("3.") {
             return DoneGenerationCheck::HelperOrDaemonChanged;
         }
@@ -1835,19 +1425,6 @@ fn restore_in_progress_refusal(app_dir: &Path) -> Option<TakeoverOutcome> {
         state: TakeoverState::Refused,
         reason: "restore_in_progress".to_owned(),
         detail: err.to_string(),
-        registration: RegistrationStatus::Unchanged,
-        migrated: false,
-        stopped_pids: Vec::new(),
-        undecryptable_rows: 0,
-    })
-}
-
-/// Before anything is written or removed below `.takeover.run`: see [`check_run_dir`].
-fn run_dir_refusal(app_dir: &Path) -> Option<TakeoverOutcome> {
-    Some(TakeoverOutcome {
-        state: TakeoverState::Refused,
-        reason: "unsafe_run_folder".to_owned(),
-        detail: check_run_dir(app_dir).err()?,
         registration: RegistrationStatus::Unchanged,
         migrated: false,
         stopped_pids: Vec::new(),
@@ -2520,7 +2097,6 @@ fn refuse_with(
         registration,
         generation: None,
         undecryptable_rows: 0,
-        data: data_use(ctx.app_dir)?,
     };
     write_takeover_record(ctx.app_dir, &rec)?;
     Ok(TakeoverOutcome {
@@ -2641,15 +2217,14 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if erase_marker_present(ctx.app_dir) {
         return Ok(erasing_refusal_outcome(ctx.app_dir));
     }
-    if let Some(out) =
-        restore_in_progress_refusal(ctx.app_dir).or_else(|| run_dir_refusal(ctx.app_dir))
-    {
+    if let Some(out) = restore_in_progress_refusal(ctx.app_dir) {
         return Ok(out);
     }
     // Step 1 (checked first per N2): if takeover is already `done`, a self-record
     // error is only a warning and must NEVER overwrite `takeover.json`.
-    // A record that cannot be read is an error. A damaged one is settled under the lock.
-    if let RecordFile::Read(rec) = read_record_file(ctx.app_dir)?
+    // Propagate I/O or JSON parse errors on an existing `takeover.json` so a
+    // corrupt/unreadable completion record is never replaced with `Pending`.
+    if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
         && done_fast_path_applies(ctx, &rec)
     {
@@ -2793,7 +2368,7 @@ fn wait_for_lock_holder(
     let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
 
     loop {
-        if let RecordFile::Read(rec) = read_record_file(ctx.app_dir)?
+        if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
             && record_is_fresh_for_waiter(&rec, wait_started_wall_ms, &wait_started_at)
         {
             match rec.state {
@@ -2893,23 +2468,6 @@ fn apply_fresh_install_env_settings(
     Ok(written.is_some())
 }
 
-fn write_pending(ctx: &TakeoverContext<'_>, data: Option<DataUse>) -> Result<(), String> {
-    write_takeover_record(
-        ctx.app_dir,
-        &TakeoverRecord {
-            state: TakeoverState::Pending,
-            reason: "in_progress".to_owned(),
-            detail: String::new(),
-            at: ctx.clock.now_rfc3339(),
-            at_ms: Some(ctx.clock.now_ms()),
-            registration: RegistrationStatus::Unchanged,
-            generation: None,
-            undecryptable_rows: 0,
-            data,
-        },
-    )
-}
-
 /// `deadline_mono_ms` is the window's takeover deadline on `ctx.clock`'s monotonic
 /// clock: the end of its `.takeover.lock` wait. A lock taken under `.takeover.lock` is
 /// waited for no longer than that.
@@ -2917,18 +2475,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     if erase_marker_present(ctx.app_dir) {
         return Ok(erasing_refusal_outcome(ctx.app_dir));
     }
-    if let Some(out) =
-        restore_in_progress_refusal(ctx.app_dir).or_else(|| run_dir_refusal(ctx.app_dir))
-    {
+    if let Some(out) = restore_in_progress_refusal(ctx.app_dir) {
         return Ok(out);
     }
     // Re-check state now that we hold the lock (in case the previous holder just finished).
     let mut helper_or_daemon_only_demotion = false;
-    let record = read_record_file(ctx.app_dir)?;
-    if matches!(record, RecordFile::Damaged(_)) {
-        keep_damaged_record(ctx)?;
-    }
-    if let RecordFile::Read(rec) = record
+    if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
         // Every Done this path returns is decided here, under `.takeover.lock`: the
@@ -2983,7 +2535,6 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             registration: RegistrationStatus::Unchanged,
             generation: Some(capture_data_generation(ctx.app_dir, true)),
             undecryptable_rows: 0,
-            data: None,
         };
         write_takeover_record(ctx.app_dir, &rec)?;
         // The new install is that fresh install: a carried-over setting `--check` plans
@@ -3008,47 +2559,51 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     // helper or daemon signal and no valid pre-3.0.0 backup exists, refuse BEFORE any
     // stop and WITHOUT overwriting the existing Done record so a transient or false-positive
     // signal can never leave the install permanently refused.
-    //
-    // Explicit user-confirmed recovery ("Continue without a backup"): only when the caller
-    // supplies a valid [`BackupMissingConsent`] naming what is lost do we record an
-    // auditable consent entry in `<appDir>/data/takeover.log` and allow demotion to stop
-    // helpers and proceed.
-    //
-    // Consent only passes this gate: like every takeover of data this version has used, this
-    // one keeps its own copy first.
-    if helper_or_daemon_only_demotion
-        && !matches!(
-            crate::upgrade::inspect_pre_300_backup_with_marker(ctx.app_dir).0,
-            BackupState::Complete
-        )
-    {
-        let refusal = match ctx.backup_missing_consent.as_ref() {
-            Some(consent) if ctx.role == CallerRole::Window && consent.is_valid() => {
-                append_takeover_consent_log(ctx, consent).err().map(|err| {
-                    (
-                        "consent_log_error",
-                        format!(
-                            "could not durably record backup-missing consent before stopping helpers: {err}"
-                        ),
-                    )
-                })
+    if helper_or_daemon_only_demotion {
+        match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
+            (BackupState::Complete, verified) => {
+                let covered = match &verified {
+                    Some(manifest) => {
+                        check_verified_backup_covers_live_accounts_db(ctx.app_dir, manifest)
+                    }
+                    None => Err("the verified pre-3.0.0 backup manifest is missing".to_owned()),
+                };
+                if let Err(msg) = covered {
+                    return Ok(TakeoverOutcome {
+                        state: TakeoverState::Refused,
+                        reason: "corrupt_backup".to_owned(),
+                        detail: msg,
+                        registration: RegistrationStatus::Unchanged,
+                        migrated: false,
+                        stopped_pids: Vec::new(),
+                        undecryptable_rows: 0,
+                    });
+                }
             }
-            _ => Some((
-                "backup_missing",
-                "complete backups/pre-3.0.0/ with manifest.json is required before takeover; turn off the background helper in the old CashPilot version, then open CashPilot again"
-                    .to_owned(),
-            )),
-        };
-        if let Some((reason, detail)) = refusal {
-            return Ok(TakeoverOutcome {
-                state: TakeoverState::Refused,
-                reason: reason.to_owned(),
-                detail,
-                registration: RegistrationStatus::Unchanged,
-                migrated: false,
-                stopped_pids: Vec::new(),
-                undecryptable_rows: 0,
-            });
+            (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
+                return Ok(TakeoverOutcome {
+                    state: TakeoverState::Refused,
+                    reason: "backup_missing".to_owned(),
+                    detail:
+                        "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                            .to_owned(),
+                    registration: RegistrationStatus::Unchanged,
+                    migrated: false,
+                    stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
+                });
+            }
+            (BackupState::CorruptManifest(msg), _) => {
+                return Ok(TakeoverOutcome {
+                    state: TakeoverState::Refused,
+                    reason: "corrupt_backup".to_owned(),
+                    detail: msg,
+                    registration: RegistrationStatus::Unchanged,
+                    migrated: false,
+                    stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
+                });
+            }
         }
     }
 
@@ -3065,10 +2620,20 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     };
 
     // Finding 6: Write `pending` IMMEDIATELY upon taking the lock so any concurrent
-    // waiter never mistakes a stale `refused` record from an earlier run as final. It says in
-    // the same write whether this version has used the data, so no kill can forget it.
-    let data = data_use(ctx.app_dir)?;
-    write_pending(ctx, data)?;
+    // waiter never mistakes a stale `refused` record from an earlier run as final.
+    write_takeover_record(
+        ctx.app_dir,
+        &TakeoverRecord {
+            state: TakeoverState::Pending,
+            reason: "in_progress".to_owned(),
+            detail: String::new(),
+            at: ctx.clock.now_rfc3339(),
+            at_ms: Some(ctx.clock.now_ms()),
+            registration: RegistrationStatus::Unchanged,
+            generation: None,
+            undecryptable_rows: 0,
+        },
+    )?;
 
     // Step 4b: `.migrate.lock` serialises this takeover with a pre-3.0.0 restore, which
     // takes the same lock before it reads or writes the folder
@@ -3111,51 +2676,39 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         Ok(seen) => seen,
         Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
     };
-    // The copy Step 6b still has to make, by its folder name. Data this version has used is
-    // copied under a name of its own, and the 2.x backup is not looked at. Once Step 7 has
-    // started, its copy exists: only a database that is neither that one nor the one Step 7
-    // created needs another. Otherwise a 2.x backup that is there decides, and coverage comes
-    // from the manifest the inspection verified, never a second read.
-    let mut copy_label = None;
-    let mut coverage = AccountsDbCoverage::InSnapshot;
-    if data.is_some() {
-        let started = match data {
-            Some(DataUse::MigratingWithoutDatabase) => {
-                crate::upgrade::coverage_of_created_accounts_db(ctx.app_dir)
+    // Coverage is decided from the manifest the inspection verified, never a second read.
+    // With no complete snapshot yet, Step 6b writes it once the old helper is stopped
+    // (c2); this step only checks there is room for it and for its restore check.
+    let mut write_snapshot = false;
+    let coverage = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
+        (BackupState::Complete, verified) => {
+            #[cfg(any(test, feature = "fault-injection"))]
+            if ctx.fault == TakeoverFault::BackupManifestSwappedAfterInspection {
+                fault_swap_manifest_to_list_accounts_db(ctx.app_dir)?;
             }
-            Some(DataUse::Migrating) => Some(AccountsDbCoverage::InSnapshot),
-            _ => None,
-        };
-        match started {
-            Some(own) => coverage = own,
-            None => copy_label = Some(own_copy_label(ctx)),
-        }
-    } else {
-        let checked = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
-            (BackupState::Complete, Some(manifest)) => {
-                #[cfg(any(test, feature = "fault-injection"))]
-                if ctx.fault == TakeoverFault::BackupManifestSwappedAfterInspection {
-                    fault_swap_manifest_to_list_accounts_db(ctx.app_dir)?;
+            let covered = match &verified {
+                Some(manifest) => {
+                    check_verified_backup_covers_live_accounts_db(ctx.app_dir, manifest)
                 }
-                check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest).map(Some)
-            }
-            (BackupState::CorruptManifest(msg), _) => Err(msg),
-            _ => Ok(None),
-        };
-        match checked {
-            Ok(Some(covered)) => coverage = covered,
-            Ok(None) => copy_label = Some(BACKUP_DIR_NAME.to_owned()),
-            Err(msg) => {
-                let msg = with_backup_way_out(ctx, msg);
-                return refuse(ctx, "corrupt_backup", msg, Vec::new());
+                None => Err("the verified pre-3.0.0 backup manifest is missing".to_owned()),
+            };
+            match covered {
+                Ok(coverage) => coverage,
+                Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
             }
         }
-    }
-    if copy_label.is_some()
-        && let Err(msg) = check_room_for_final_snapshot(ctx)
-    {
-        return refuse(ctx, "insufficient_disk_space", msg, Vec::new());
-    }
+        (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
+            if let Err(msg) = check_room_for_final_snapshot(ctx) {
+                return refuse(ctx, "insufficient_disk_space", msg, Vec::new());
+            }
+            write_snapshot = true;
+            // Decided again by Step 6b from the snapshot it writes.
+            AccountsDbCoverage::InSnapshot
+        }
+        (BackupState::CorruptManifest(msg), _) => {
+            return refuse(ctx, "corrupt_backup", msg, Vec::new());
+        }
+    };
 
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::AccountsDbAppearsAfterBackupCheck {
@@ -3261,56 +2814,6 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         return refuse(ctx, "old_helper_alive", err, Vec::new());
     }
     let before_fence = registration_snapshot(ctx);
-    // What a failed snapshot has to give back, known BEFORE Step 5c touches launch authority
-    // (D12). `None`: control never goes back, because this version has used the data, or the
-    // registration is another install's.
-    let mut rollback_state = None;
-    if data.is_none() && !serves_another_folder {
-        match registration_to_give_back(ctx) {
-            Ok(state) => rollback_state = Some(state),
-            Err(err) => {
-                return refuse(
-                    ctx,
-                    "registration_failed",
-                    format!("cannot capture prior helper launch authority before fencing: {err}"),
-                    Vec::new(),
-                );
-            }
-        }
-    }
-
-    // On macOS, a loaded job with NO plist on disk cannot be re-bootstrapped if Step 6b
-    // snapshot creation fails after unloading it; refuse BEFORE unloading when a snapshot
-    // is still required (D12).
-    if let Some(state) = &rollback_state
-        && copy_label.is_some()
-        && !registration_on_disk
-        && !state.had_registration
-        && state.prior_job_loaded
-    {
-        return refuse(
-            ctx,
-            "registration_failed",
-            "a background helper job is loaded with no registration file on disk, so its launch authority could not be restored if pre-3.0.0 backup creation fails; refusing before unloading it; log out of this account and in again, then open CashPilot again".to_owned(),
-            Vec::new(),
-        );
-    }
-
-    // Persist the rollback obligation before touching launch authority. A systemd
-    // daemon-reload can fail after the unit file was written, leaving an identical
-    // retry to report `Unchanged`; the marker must still force rollback later.
-    if let Some(state) = &mut rollback_state
-        && (registration_on_disk
-            || state.had_registration
-            || state.prior_service_active
-            || state.prior_job_loaded)
-    {
-        state.fence_pending = true;
-        if let Err(err) = write_fence_rollback_state(ctx.app_dir, state) {
-            return refuse(ctx, "registration_failed", err, Vec::new());
-        }
-    }
-
     let fenced = if serves_another_folder {
         if let Err(err) = ctx
             .registrar
@@ -3377,24 +2880,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         RegistrationStatus::Unchanged
     };
 
-    #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("fenced");
     // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes
     // started strictly before us. Never calls systemctl stop or schtasks /end.
-    #[cfg(any(test, feature = "fault-injection"))]
-    if ctx.fault == TakeoverFault::CommitAtFenceBoundary {
-        // Simulate a still-running old helper committing a row to the SQLite DB at the
-        // fence/stop boundary (just before Step 6 stops it). Because Step 6b takes the
-        // snapshot strictly AFTER writer quiescence, the snapshot MUST capture this commit.
-        let conn =
-            rusqlite::Connection::open(&accounts_db).map_err(|e| format!("fault open db: {e}"))?;
-        conn.execute(
-            "INSERT INTO runtime_events(slug, event, detail, created_at) \
-             VALUES ('d12', 'boundary_commit', 'committed-at-fence-boundary', '2026-12-20T19:00:00Z')",
-            [],
-        )
-        .map_err(|e| format!("fault insert row: {e}"))?;
-    }
     let stopped_pids = match step_stop_old_helpers(ctx) {
         Ok(pids) => pids,
         Err((reason, detail, pids)) => {
@@ -3402,63 +2889,27 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     };
     #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("helpers stopped");
-    #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::AccountsDbReplacedDuringStop {
         let aside = accounts_db.with_extension("db.replaced");
         fs::rename(&accounts_db, &aside).map_err(|e| format!("fault: {e}"))?;
         fs::copy(&aside, &accounts_db).map_err(|e| format!("fault: {e}"))?;
     }
 
-    // Step 6b (c2): copy the folder now that no old helper can write it, verify that the copy
-    // restores, and decide coverage from it, under the `.migrate.lock` Step 4b took. Strictly
-    // AFTER Step 5c + Step 6 (writer quiescence). When it fails nothing was migrated, so the
-    // old registration and service come back (D12) if this version never used the data.
-    if let Some(label) = &copy_label {
-        match write_and_check_copy(ctx, &migrate_lock, &accounts_db, label) {
-            Ok((seen, covered)) => {
+    // Step 6b (c2): write the final pre-3.0.0 snapshot now that no old helper can write the
+    // folder, verify it restores, and decide coverage from it, under the `.migrate.lock`
+    // Step 4b took.
+    if write_snapshot {
+        match write_and_check_final_snapshot(ctx, &migrate_lock, &accounts_db) {
+            Ok((seen, coverage)) => {
                 accounts_db_existed = seen.is_some();
-                coverage = covered;
-                admitted_empty = covered == AccountsDbCoverage::PendingAndEmpty;
+                admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
                 accounts_db_seen = seen;
             }
-            Err((reason, mut detail)) => {
-                let needs_rollback = unregistered_job_unloaded
-                    || rollback_state.as_ref().is_some_and(|s| s.fence_pending);
-                let mut final_status = published_status(ctx, &before_fence, fence_status);
-                if data.is_some() {
-                    detail.push_str(
-                        "; nothing was migrated; the old background helper stays off because this version has already used the data; solve this and open CashPilot again",
-                    );
-                } else if let Some(state) = rollback_state.as_ref().filter(|_| needs_rollback) {
-                    match ctx.registrar.rollback_fence(state) {
-                        Ok(true) => {
-                            #[cfg(any(test, feature = "fault-injection"))]
-                            let _ = crate::fault::reached("rolled back");
-                            remove_run_state(ctx.app_dir);
-                            if unregistered_job_unloaded {
-                                let _ = fs::remove_file(&intent_path);
-                            }
-                            final_status = RegistrationStatus::Unchanged;
-                        }
-                        Ok(false) => detail.push_str(
-                            "; prior helper launch authority could not be restored automatically",
-                        ),
-                        Err(rb_err) => detail.push_str(&format!(
-                            "; rollback of fenced helper registration failed: {rb_err}"
-                        )),
-                    }
-                }
-                return refuse_with(ctx, reason, detail, stopped_pids, final_status);
+            Err((reason, detail)) => {
+                return refuse_with(ctx, reason, detail, stopped_pids, fence_status);
             }
         }
     }
-    // A copy of its own that Step 7 does not get to use: the next launch makes a new one.
-    let drop_own_copy = || {
-        if let Some(label) = copy_label.as_deref().filter(|l| *l != BACKUP_DIR_NAME) {
-            let _ = fs::remove_dir_all(ctx.app_dir.join("backups").join(label));
-        }
-    };
 
     // Step 7a: a database Step 7 is about to create is marked pending as this takeover's
     // own; right after Step 7 the marker is bound to the file Step 7 created, or removed.
@@ -3476,7 +2927,6 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             Err(e) => Err(format!("cannot stat {}: {e}", accounts_db.display())),
         };
         if let Err(err) = marked {
-            drop_own_copy();
             return refuse_with(ctx, "corrupt_backup", err, stopped_pids, fence_status);
         }
     } else if let Some(checked) = &accounts_db_seen {
@@ -3490,26 +2940,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             Err(msg) => Err(msg),
         };
         if let Err(err) = same {
-            drop_own_copy();
             return refuse_with(ctx, "corrupt_backup", err, stopped_pids, fence_status);
         }
-    }
-
-    // The first write to the user's data is next: from here on no attempt may give control
-    // back to the old helper, also one that starts after a crash or a power loss.
-    let started = match coverage {
-        AccountsDbCoverage::InSnapshot => DataUse::Migrating,
-        _ => DataUse::MigratingWithoutDatabase,
-    };
-    if let Err(err) = write_pending(ctx, Some(started)) {
-        // The copy stays: the record may be in place although its write failed.
-        return refuse_with(ctx, "migration_failed", err, stopped_pids, fence_status);
-    }
-    // The snapshot is verified, and from here on its marker decides nothing.
-    if data.is_none() {
-        let backups = ctx.app_dir.join("backups");
-        let _ = fs::remove_file(backups.join(BACKUP_VERIFICATION_MARKER))
-            .and_then(|()| cashpilot_backup::sync_dir(&backups));
     }
 
     // Step 7: Migrate under lock (idempotent). Step 7a observed only the path: the file
@@ -3591,8 +3023,6 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         );
     }
 
-    #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("migrated");
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
     let before_rewrite = registration_snapshot(ctx);
     let (registration, installed) = match step_rewrite_registration(ctx, unregistered_job_unloaded)
@@ -3612,8 +3042,6 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             return refuse_with(ctx, "registration_failed", err, stopped_pids, status);
         }
     };
-    #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("registration rewritten");
     // A replacement owed is cleared only once this folder's registration is installed.
     // When another folder's registration holds the account's job, it stays owed: the
     // `Done` path installs it once that registration is gone.
@@ -3693,7 +3121,6 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         registration,
         generation: Some(capture_data_generation(ctx.app_dir, false)),
         undecryptable_rows,
-        data: None,
     };
     write_takeover_record(ctx.app_dir, &done_rec)?;
     // `Done` is durable: release the writer lock. Nothing was written to the database.
@@ -3701,9 +3128,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         let _ = conn.execute_batch("ROLLBACK");
         drop(conn);
     }
-    #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("done");
-    remove_run_state(ctx.app_dir);
+    // Every old helper is stopped; a stale list would only widen a later Step 6.
+    let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE));
 
     Ok(TakeoverOutcome {
         state: TakeoverState::Done,
@@ -5284,46 +4710,6 @@ pub fn parse_launchctl_print_job(out: &str) -> Result<LoadedJobBinding, String> 
     Ok(binding)
 }
 
-/// Verify that a loaded supervisor job still points at the registration on disk.
-pub fn verify_loaded_executable_matches_registration(
-    actual: &str,
-    expected: &str,
-) -> Result<(), String> {
-    if std::path::Path::new(actual).eq(std::path::Path::new(expected)) {
-        Ok(())
-    } else {
-        Err(format!(
-            "loaded launchd executable {actual} differs from disk registration {expected}"
-        ))
-    }
-}
-
-#[cfg(test)]
-mod loaded_executable_tests {
-    use super::verify_loaded_executable_matches_registration;
-
-    #[test]
-    fn matching_loaded_executable_is_accepted() {
-        assert!(
-            verify_loaded_executable_matches_registration(
-                "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop",
-                "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop",
-            )
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn mismatched_loaded_executable_is_refused() {
-        let error = verify_loaded_executable_matches_registration(
-            "/Applications/Other.app/Contents/MacOS/cashpilot-desktop",
-            "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop",
-        )
-        .unwrap_err();
-        assert!(error.contains("differs from disk registration"));
-    }
-}
-
 /// The data folder the loaded launchd job serves, from its own `launchctl print`
 /// output, the user domain's variables (`launchctl getenv`) and the account home.
 pub fn loaded_job_folder(
@@ -6504,377 +5890,6 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
-    fn capture_rollback_state(&self) -> Result<FenceRollbackState, String> {
-        let prior_exe = self.registered_exe()?;
-        let had_registration = prior_exe.is_some();
-        let prior_content = if had_registration {
-            let content = self.registration_content()?;
-            if content.is_none() {
-                return Err(
-                    "helper registration exists but its content could not be read before fencing"
-                        .to_owned(),
-                );
-            }
-            content
-        } else {
-            None
-        };
-        #[cfg(target_os = "macos")]
-        let (prior_job_loaded, prior_service_active) = {
-            let print = launchctl_print_helper(LAUNCHCTL_TIMEOUT);
-            match &print {
-                Ok((_, stdout, _)) => {
-                    let loaded = classify_macos_launchctl_print(print.clone())?;
-                    if loaded.is_some() {
-                        let actual = parse_launchctl_print_job(stdout)
-                            .ok()
-                            .and_then(|binding| binding.args.first().cloned())
-                            .ok_or_else(|| {
-                                "cannot reconstruct loaded launchd executable before fencing"
-                                    .to_owned()
-                            })?;
-                        if let Some(expected) = prior_exe.as_deref() {
-                            verify_loaded_executable_matches_registration(&actual, expected)?;
-                        }
-                    }
-                    (loaded.is_some(), loaded.unwrap_or(false))
-                }
-                Err(e) => {
-                    return Err(format!(
-                        "cannot determine launchd job state before fencing: {e}"
-                    ));
-                }
-            }
-        };
-        #[cfg(target_os = "windows")]
-        let (prior_job_loaded, prior_service_active) = {
-            if !had_registration {
-                (false, false)
-            } else {
-                let (task_path, task_name) = match WINDOWS_TASK_NAME.rfind('\\') {
-                    Some(i) => (
-                        format!("\\{}\\", WINDOWS_TASK_NAME[..i].trim_matches('\\')),
-                        &WINDOWS_TASK_NAME[i + 1..],
-                    ),
-                    None => ("\\".to_owned(), WINDOWS_TASK_NAME),
-                };
-                let mut cmd = std::process::Command::new("powershell");
-                cmd.args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    &format!(
-                        "(Get-ScheduledTask -TaskPath '{}' -TaskName '{}' -ErrorAction Stop).State.value__",
-                        task_path.replace('\'', "''"),
-                        task_name.replace('\'', "''")
-                    ),
-                ]);
-                match crate::helper::run_command_with_timeout(
-                    cmd,
-                    SUPERVISOR_COMMAND_TIMEOUT,
-                    "Get-ScheduledTask State",
-                ) {
-                    Ok(out) if out.status.success() => {
-                        let text = String::from_utf8_lossy(&out.stdout);
-                        let running = parse_windows_task_state(&text)
-                            .map(|state| state.is_running())
-                            .map_err(|e| {
-                                format!("cannot determine scheduled task state before fencing: {e}")
-                            })?;
-                        (true, running)
-                    }
-                    Ok(out) => {
-                        return Err(format!(
-                            "cannot determine scheduled task state before fencing: {}",
-                            String::from_utf8_lossy(&out.stderr).trim()
-                        ));
-                    }
-                    Err(e) => {
-                        return Err(format!(
-                            "cannot determine scheduled task state before fencing: {e}"
-                        ));
-                    }
-                }
-            }
-        };
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        let (prior_job_loaded, prior_service_active) = {
-            if !had_registration {
-                (false, false)
-            } else {
-                let mut cmd = std::process::Command::new("systemctl");
-                cmd.args(["--user", "is-active", LINUX_UNIT_NAME]);
-                match crate::helper::run_command_with_timeout(
-                    cmd,
-                    SUPERVISOR_COMMAND_TIMEOUT,
-                    "systemctl --user is-active",
-                ) {
-                    Ok(out) => {
-                        let state = classify_linux_systemctl_is_active(Ok((
-                            out.status.success(),
-                            String::from_utf8_lossy(&out.stdout).into_owned(),
-                            String::from_utf8_lossy(&out.stderr).into_owned(),
-                        )))?;
-                        (true, state)
-                    }
-                    Err(e) => {
-                        return Err(format!(
-                            "cannot determine systemd service state before fencing: {e}"
-                        ));
-                    }
-                }
-            }
-        };
-        Ok(FenceRollbackState {
-            prior_exe,
-            prior_content,
-            had_registration,
-            prior_service_active,
-            prior_job_loaded,
-            fence_pending: false,
-        })
-    }
-
-    fn rollback_fence(&self, state: &FenceRollbackState) -> Result<bool, String> {
-        if !state.had_registration {
-            return Ok(false);
-        }
-        let Some(raw) = state.prior_content.as_deref() else {
-            return Err("prior helper registration content was not captured".to_owned());
-        };
-        #[cfg(target_os = "macos")]
-        {
-            let home = std::env::var("HOME")
-                .map_err(|_| "HOME not set for LaunchAgent rollback".to_owned())?;
-            let plist = Path::new(&home)
-                .join("Library")
-                .join("LaunchAgents")
-                .join(format!("{DEFAULT_LABEL}.plist"));
-            write_private_atomic(&plist, raw.as_bytes()).map_err(|e| e.to_string())?;
-            if let Some(parent) = plist.parent() {
-                crate::client_id::sync_dir(parent).map_err(|e| e.to_string())?;
-            }
-            if state.prior_job_loaded {
-                bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
-                wait_for_restored_job(
-                    "LaunchAgent",
-                    state.prior_service_active,
-                    LAUNCHCTL_TIMEOUT,
-                    |left| {
-                        // One answer names both the program and the state.
-                        let print = launchctl_print_helper(left);
-                        if let Some(expected_exe) = state.prior_exe.as_deref() {
-                            let loaded = classify_loaded_launch_agent(print.clone(), expected_exe)?;
-                            if loaded != LoadedLaunchAgent::Ours {
-                                return Err(format!(
-                                    "LaunchAgent rollback did not restore expected executable {expected_exe} (state: {loaded:?})"
-                                ));
-                            }
-                        }
-                        let running =
-                            matches!(&print, Ok((_, out, _)) if launchctl_print_says_running(out));
-                        classify_macos_launchctl_print(print)?
-                            .map(|_| running)
-                            .ok_or_else(|| {
-                                "LaunchAgent rollback did not leave the prior job loaded".to_owned()
-                            })
-                    },
-                )?;
-            }
-            Ok(true)
-        }
-        #[cfg(target_os = "windows")]
-        {
-            use std::io::Write;
-            struct TempCleanup(PathBuf);
-            impl Drop for TempCleanup {
-                fn drop(&mut self) {
-                    let _ = fs::remove_file(&self.0);
-                }
-            }
-            let stage_dir = self.app_dir.join(TAKEOVER_RUN_DIR);
-            fs::create_dir_all(&stage_dir).map_err(|e| e.to_string())?;
-            let mut nonce = [0u8; 16];
-            getrandom::fill(&mut nonce)
-                .map_err(|e| format!("cannot generate rollback staging nonce: {e}"))?;
-            let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
-            let tmp = stage_dir.join(format!("task-rollback-{hex}.xml"));
-            // Create exclusively with the owner-only Windows DACL. Arm cleanup only
-            // after ownership of the path has been acquired, so a collision can never
-            // make rollback delete another process's file.
-            let mut file = crate::crypto::create_private_windows_file(&tmp).map_err(|e| {
-                format!("cannot create private staging file {}: {e}", tmp.display())
-            })?;
-            let _cleanup = TempCleanup(tmp.clone());
-            file.write_all(&utf16le_with_bom(raw))
-                .map_err(|e| format!("cannot write staging XML: {e}"))?;
-            file.sync_all()
-                .map_err(|e| format!("cannot sync staging XML: {e}"))?;
-            drop(file);
-
-            let mut create = std::process::Command::new("schtasks");
-            create.args([
-                "/create",
-                "/tn",
-                WINDOWS_TASK_NAME,
-                "/xml",
-                &tmp.to_string_lossy(),
-                "/f",
-            ]);
-            let out = crate::helper::run_command_with_timeout(
-                create,
-                SUPERVISOR_COMMAND_TIMEOUT,
-                "schtasks /create (rollback)",
-            )?;
-            if !out.status.success() {
-                return Err(format!(
-                    "schtasks /create rollback failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-            if let Some(expected_exe) = state.prior_exe.as_deref() {
-                let current_exe = query_windows_registered_exe()?;
-                if current_exe.as_deref() != Some(expected_exe) {
-                    return Err(format!(
-                        "Windows task rollback restored {current_exe:?}, expected {expected_exe:?}"
-                    ));
-                }
-            }
-            if state.prior_service_active {
-                let mut run = std::process::Command::new("schtasks");
-                run.args(["/run", "/tn", WINDOWS_TASK_NAME]);
-                let run_out = crate::helper::run_command_with_timeout(
-                    run,
-                    SUPERVISOR_COMMAND_TIMEOUT,
-                    "schtasks /run (rollback)",
-                )?;
-                if !run_out.status.success() {
-                    return Err(format!(
-                        "schtasks /run rollback failed: {}",
-                        String::from_utf8_lossy(&run_out.stderr).trim()
-                    ));
-                }
-                wait_for_restored_job(
-                    "Windows task",
-                    true,
-                    SUPERVISOR_COMMAND_TIMEOUT,
-                    query_windows_task_running,
-                )?;
-            }
-            Ok(true)
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            let home = std::env::var("HOME")
-                .map_err(|_| "HOME not set for systemd unit rollback".to_owned())?;
-            let unit = Path::new(&home)
-                .join(".config")
-                .join("systemd")
-                .join("user")
-                .join(LINUX_UNIT_NAME);
-            write_private_atomic(&unit, raw.as_bytes()).map_err(|e| e.to_string())?;
-            if let Some(parent) = unit.parent() {
-                crate::client_id::sync_dir(parent).map_err(|e| e.to_string())?;
-            }
-            let mut reload = std::process::Command::new("systemctl");
-            reload.args(["--user", "daemon-reload"]);
-            let reload_out = crate::helper::run_command_with_timeout(
-                reload,
-                SUPERVISOR_COMMAND_TIMEOUT,
-                "systemctl --user daemon-reload (rollback)",
-            )?;
-            if !reload_out.status.success() {
-                return Err(format!(
-                    "systemctl daemon-reload rollback failed: {}",
-                    String::from_utf8_lossy(&reload_out.stderr).trim()
-                ));
-            }
-            if let Some(expected_exe) = state.prior_exe.as_deref() {
-                let current_exe = linux_registered_exe_from_path(&unit)?;
-                if current_exe.as_deref() != Some(expected_exe) {
-                    return Err(format!(
-                        "systemd unit rollback restored {current_exe:?}, expected {expected_exe:?}"
-                    ));
-                }
-            }
-            if state.prior_service_active {
-                let mut start = std::process::Command::new("systemctl");
-                start.args(["--user", "start", LINUX_UNIT_NAME]);
-                let start_out = crate::helper::run_command_with_timeout(
-                    start,
-                    SUPERVISOR_COMMAND_TIMEOUT,
-                    "systemctl --user start (rollback)",
-                )?;
-                if !start_out.status.success() {
-                    return Err(format!(
-                        "systemctl --user start rollback failed: {}",
-                        String::from_utf8_lossy(&start_out.stderr).trim()
-                    ));
-                }
-                let mut check = std::process::Command::new("systemctl");
-                check.args(["--user", "is-active", LINUX_UNIT_NAME]);
-                let check_out = crate::helper::run_command_with_timeout(
-                    check,
-                    SUPERVISOR_COMMAND_TIMEOUT,
-                    "systemctl --user is-active (rollback verify)",
-                )?;
-                if !check_out.status.success() {
-                    return Err(format!(
-                        "systemctl --user is-active rollback verification failed: {}",
-                        String::from_utf8_lossy(&check_out.stderr).trim()
-                    ));
-                }
-                let active_state = String::from_utf8_lossy(&check_out.stdout);
-                if active_state.trim() != "active" {
-                    return Err(format!(
-                        "systemd service did not become active after rollback (state: {})",
-                        active_state.trim()
-                    ));
-                }
-                if let Some(expected_exe) = state.prior_exe.as_deref() {
-                    let mut show = std::process::Command::new("systemctl");
-                    show.args([
-                        "--user",
-                        "show",
-                        LINUX_UNIT_NAME,
-                        "-p",
-                        "MainPID",
-                        "--value",
-                    ]);
-                    let show_out = crate::helper::run_command_with_timeout(
-                        show,
-                        SUPERVISOR_COMMAND_TIMEOUT,
-                        "systemctl --user show MainPID (rollback verify)",
-                    )?;
-                    if !show_out.status.success() {
-                        return Err("systemctl could not report MainPID after rollback".to_owned());
-                    }
-                    let pid = String::from_utf8_lossy(&show_out.stdout)
-                        .trim()
-                        .parse::<u32>()
-                        .map_err(|_| "systemd MainPID was not numeric after rollback".to_owned())?;
-                    if pid == 0 {
-                        return Err("systemd reported no MainPID after rollback".to_owned());
-                    }
-                    let actual = fs::read_link(format!("/proc/{pid}/exe")).map_err(|e| {
-                        format!("cannot read restored systemd process executable: {e}")
-                    })?;
-                    let actual_canon = fs::canonicalize(&actual).unwrap_or(actual.clone());
-                    let expected_canon = fs::canonicalize(expected_exe)
-                        .unwrap_or_else(|_| PathBuf::from(expected_exe));
-                    if actual_canon != expected_canon {
-                        return Err(format!(
-                            "systemd rollback process executable {} differs from {}",
-                            actual.display(),
-                            expected_exe
-                        ));
-                    }
-                }
-            }
-            Ok(true)
-        }
-    }
-
     fn rewrite_in_place(
         &self,
         exec_path: &str,
@@ -6930,7 +5945,6 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
         #[cfg(target_os = "windows")]
         {
-            use std::io::Write;
             let _ = force_reload;
             let user_id = std::env::var("USERNAME").unwrap_or_default();
             let xml = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
@@ -6939,27 +5953,9 @@ impl HelperRegistrar for OsHelperRegistrar {
             {
                 return Ok(RewriteResult::Unchanged);
             }
-            struct TempCleanup(PathBuf);
-            impl Drop for TempCleanup {
-                fn drop(&mut self) {
-                    let _ = fs::remove_file(&self.0);
-                }
-            }
-            let stage_dir = self.app_dir.join(TAKEOVER_RUN_DIR);
-            fs::create_dir_all(&stage_dir).map_err(|e| e.to_string())?;
-            let mut nonce = [0u8; 16];
-            getrandom::fill(&mut nonce)
-                .map_err(|e| format!("cannot generate task staging nonce: {e}"))?;
-            let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
-            let tmp = stage_dir.join(format!("task-forward-{hex}.xml"));
-            let mut file = crate::crypto::create_private_windows_file(&tmp)
-                .map_err(|e| format!("cannot create private task staging file: {e}"))?;
-            let _cleanup = TempCleanup(tmp.clone());
-            file.write_all(&utf16le_with_bom(&xml))
-                .map_err(|e| format!("cannot write task staging XML: {e}"))?;
-            file.sync_all()
-                .map_err(|e| format!("cannot sync task staging XML: {e}"))?;
-            drop(file);
+            let tmp =
+                std::env::temp_dir().join(format!("cashpilot-task-{}.xml", std::process::id()));
+            fs::write(&tmp, utf16le_with_bom(&xml)).map_err(|e| e.to_string())?;
             // Redefine task WITHOUT `/end` so any running instance survives.
             let mut cmd = std::process::Command::new("schtasks");
             cmd.args(["/create", "/tn", WINDOWS_TASK_NAME, "/xml"])
@@ -7021,50 +6017,6 @@ impl HelperRegistrar for OsHelperRegistrar {
             )
         }
     }
-}
-
-/// After a rollback handed the old job back to the OS supervisor: wait until it reports
-/// it running, when it ran before. The supervisor registers a job before it starts it, so
-/// the first answers may still be about a job that is on its way. A job that was idle only
-/// has to be there: its definition decides whether the supervisor starts it. `probe` gets
-/// the time it may take, checks that the job is the right one, and says whether it runs;
-/// its error ends the wait.
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
-fn wait_for_restored_job(
-    what: &str,
-    ran_before: bool,
-    timeout: Duration,
-    mut probe: impl FnMut(Duration) -> Result<bool, String>,
-) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + timeout;
-    let left = || deadline.saturating_duration_since(std::time::Instant::now());
-    while !left().is_zero() {
-        let good = probe(left())? || !ran_before;
-        // An answer that took longer than the wait comes too late.
-        if left().is_zero() {
-            break;
-        }
-        if good {
-            return Ok(());
-        }
-        std::thread::sleep(DEFAULT_POLL_INTERVAL.min(left()));
-    }
-    Err(format!(
-        "{what} rollback restored the old job, but it was not seen {} within {} s",
-        if ran_before { "running" } else { "loaded" },
-        timeout.as_secs()
-    ))
-}
-
-/// Whether `launchctl print` says that the job itself runs. A job that is starting or
-/// stopping does not: it may never run. The first `state` is the job's own, later ones are
-/// about its endpoints.
-#[cfg(any(target_os = "macos", test))]
-fn launchctl_print_says_running(stdout: &str) -> bool {
-    stdout
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("state = "))
-        == Some("running")
 }
 
 /// The macOS fence: unload a loaded job that starts another executable (`unload`), then
@@ -7134,33 +6086,6 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
     } else {
         Ok(Some(text))
     }
-}
-
-#[cfg(target_os = "windows")]
-fn query_windows_task_running(timeout: Duration) -> Result<bool, String> {
-    let (task_path, task_name) = match WINDOWS_TASK_NAME.rfind('\\') {
-        Some(i) => (
-            format!("\\{}\\", WINDOWS_TASK_NAME[..i].trim_matches('\\')),
-            &WINDOWS_TASK_NAME[i + 1..],
-        ),
-        None => ("\\".to_owned(), WINDOWS_TASK_NAME),
-    };
-    let script = format!(
-        "(Get-ScheduledTask -TaskPath '{}' -TaskName '{}' -ErrorAction Stop).State.value__",
-        task_path.replace('\'', "''"),
-        task_name.replace('\'', "''")
-    );
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
-    let out =
-        crate::helper::run_command_with_timeout(cmd, timeout, "Get-ScheduledTask State (verify)")?;
-    if !out.status.success() {
-        return Err(format!(
-            "cannot verify scheduled task state: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    parse_windows_task_state(&String::from_utf8_lossy(&out.stdout)).map(|state| state.is_running())
 }
 
 /// Rewrite a systemd user unit file and track reload completion independently of
@@ -7522,8 +6447,8 @@ mod r17_record_deadline {
 
 /// One observation of the live Accounts database: `None` when it does not exist, its file
 /// identity when it does. Any other stat error refuses.
-/// Step 5's check when Step 6b makes a copy: the free space the copy and its restore check
-/// need, on top of what the migration needs.
+/// Step 5's check when no complete snapshot exists yet: the free space Step 6b needs for
+/// the snapshot and its restore check, on top of what the migration needs.
 fn check_room_for_final_snapshot(ctx: &TakeoverContext<'_>) -> Result<(), String> {
     let snapshot = crate::final_backup::required_snapshot_bytes(ctx.app_dir)?;
     let required = snapshot.saturating_add(required_takeover_disk_bytes(ctx.app_dir));
@@ -7532,232 +6457,280 @@ fn check_room_for_final_snapshot(ctx: &TakeoverContext<'_>) -> Result<(), String
         Some(Err(e)) => Err(e.clone()),
         None => available_disk_space(ctx.app_dir),
     }
-    .map_err(|e| {
-        format!("cannot verify free disk space for the backup of the current data: {e}")
-    })?;
+    .map_err(|e| format!("cannot verify free disk space for the pre-3.0.0 backup: {e}"))?;
     if available < required {
         return Err(format!(
-            "insufficient free disk space for the backup of the current data ({available} bytes available, {required} bytes required); free some space and open CashPilot again"
+            "insufficient free disk space for the pre-3.0.0 backup ({available} bytes available, {required} bytes required)"
         ));
     }
     Ok(())
 }
 
-/// A folder name in `backups/` for a copy of data this version has used. It never says
-/// `pre-3.0.0`, and never names a folder that is there.
-fn own_copy_label(ctx: &TakeoverContext<'_>) -> String {
-    let backups = ctx.app_dir.join("backups");
-    let mut at_ms = ctx.clock.now_ms();
-    while fs::symlink_metadata(backups.join(format!("before-takeover-{at_ms}"))).is_ok() {
-        at_ms += 1;
-    }
-    format!("before-takeover-{at_ms}")
-}
-
-/// Step 6b: under the `.migrate.lock` Step 4b took, copy the folder to `backups/<label>`
-/// with the shared module (payload first, manifest last), prove that the copy restores, and
-/// decide the Accounts database's coverage from the manifest just verified. Returns the
-/// database identity observed after the copy and the coverage, or the refusal reason and
-/// text. A failed copy is removed.
-///
-/// The `pre-3.0.0` snapshot is made only while this version has not used the data. Its
-/// marker is on disk for good before anything else changes, and stays until Step 7 is
-/// announced: whatever a stop leaves behind, the next launch replaces it, with all that the
-/// old version wrote since.
-fn write_and_check_copy(
+/// Step 6b: under the `.migrate.lock` Step 4b took, write the final snapshot with the
+/// shared module (payload first, manifest last), admit it with the same check Step 5 uses,
+/// prove it restores, and decide the Accounts database's coverage from the manifest just
+/// verified. Returns the database identity observed after the snapshot and the coverage.
+/// `Err` holds the refusal reason and text.
+fn write_and_check_final_snapshot(
     ctx: &TakeoverContext<'_>,
     lock: &cashpilot_backup::MigrateLock,
     accounts_db: &Path,
-    label: &str,
 ) -> Result<(Option<AccountsDbIdentity>, AccountsDbCoverage), (&'static str, String)> {
     use crate::final_backup::{SnapshotError, verify_snapshot_restores, write_final_snapshot};
-    let backups = ctx.app_dir.join("backups");
-    let folder = backups.join(label);
-    let mut version = None;
-    if label == BACKUP_DIR_NAME {
-        version = read_helper_record_strict(ctx.app_dir)
-            .ok()
-            .flatten()
-            .map(|rec| rec.version)
-            .filter(|v| !v.is_empty());
-        let marker = backups.join(BACKUP_VERIFICATION_MARKER);
-        #[cfg(any(test, feature = "fault-injection"))]
-        let fails = ctx.fault == TakeoverFault::SnapshotMarkerWriteFailure;
-        #[cfg(not(any(test, feature = "fault-injection")))]
-        let fails = false;
-        let marked = if fails {
-            Err(std::io::Error::other("injected failure"))
-        } else {
-            write_private_durable(&marker, b"snapshot verification pending\n")
-        };
-        marked
-            .and_then(|()| match fs::remove_dir_all(&folder) {
-                Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            })
-            .map_err(|e| {
-                (
-                    "backup_failed",
-                    format!(
-                        "cannot prepare the pre-3.0.0 backup {}: {e}",
-                        folder.display()
-                    ),
-                )
-            })?;
-    }
+    let version = read_helper_record_strict(ctx.app_dir)
+        .ok()
+        .flatten()
+        .map(|rec| rec.version)
+        .filter(|v| !v.is_empty());
     #[cfg(feature = "fault-injection")]
     let fault = match ctx.fault {
         TakeoverFault::SnapshotCrashBeforeManifest => {
             Some(cashpilot_backup::BackupFault::BeforeManifest)
         }
-        TakeoverFault::SnapshotCrashAfterManifest | TakeoverFault::SnapshotPostManifestFailure => {
-            Some(cashpilot_backup::BackupFault::AfterManifest)
-        }
         _ => None,
     };
-    let copied = write_final_snapshot(
+    let verification_marker = ctx
+        .app_dir
+        .join("backups")
+        .join(crate::upgrade::BACKUP_VERIFICATION_MARKER);
+    #[cfg(any(test, feature = "fault-injection"))]
+    let marker_write_failure = ctx.fault == TakeoverFault::SnapshotMarkerWriteFailure;
+    #[cfg(not(any(test, feature = "fault-injection")))]
+    let marker_write_failure = false;
+    if marker_write_failure {
+        return Err((
+            "backup_failed",
+            format!(
+                "cannot write the pre-3.0.0 verification marker {}: injected failure",
+                verification_marker.display()
+            ),
+        ));
+    }
+    if let Err(e) = write_private_atomic(&verification_marker, b"snapshot verification pending\n") {
+        return Err((
+            "backup_failed",
+            format!(
+                "cannot write the pre-3.0.0 verification marker {}: {e}",
+                verification_marker.display()
+            ),
+        ));
+    }
+    let written = write_final_snapshot(
         ctx.app_dir,
         lock,
-        label,
         version.as_deref(),
         #[cfg(feature = "fault-injection")]
         fault,
-    )
-    .and_then(|_| {
-        #[cfg(any(test, feature = "fault-injection"))]
-        let _ = crate::fault::reached("snapshot written");
-        #[cfg(any(test, feature = "fault-injection"))]
-        if matches!(
-            ctx.fault,
-            TakeoverFault::SnapshotDamagedAfterWrite | TakeoverFault::SnapshotCleanupFailure
-        ) {
-            fault_damage_snapshot_database(&folder).map_err(SnapshotError::Write)?;
-        }
-        let manifest =
-            verify_snapshot_restores(ctx.app_dir, label).map_err(SnapshotError::Verify)?;
-        let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
-            .map_err(SnapshotError::Verify)?;
-        let seen = observe_accounts_db(accounts_db).map_err(SnapshotError::Verify)?;
-        Ok((seen, coverage))
-    });
+    );
     #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("snapshot checked");
-    copied.map_err(|err| {
-        #[cfg(any(test, feature = "fault-injection"))]
-        let stays = matches!(
-            ctx.fault,
-            TakeoverFault::SnapshotCleanupFailure | TakeoverFault::SnapshotCrashAfterManifest
-        );
-        #[cfg(not(any(test, feature = "fault-injection")))]
-        let stays = false;
-        if !stays {
-            let _ = fs::remove_dir_all(&folder);
+    let cleanup_failure = ctx.fault == TakeoverFault::SnapshotCleanupFailure;
+    #[cfg(not(any(test, feature = "fault-injection")))]
+    let cleanup_failure = false;
+    #[cfg(any(test, feature = "fault-injection"))]
+    let discard_marker_write_failure =
+        ctx.fault == TakeoverFault::SnapshotDiscardMarkerWriteFailure;
+    #[cfg(not(any(test, feature = "fault-injection")))]
+    let discard_marker_write_failure = false;
+    match written {
+        Ok(_) => {}
+        Err(SnapshotError::Write(msg)) => {
+            return Err((
+                "backup_failed",
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    msg,
+                    cleanup_failure,
+                    discard_marker_write_failure,
+                ),
+            ));
         }
-        #[cfg(any(test, feature = "fault-injection"))]
-        let _ = crate::fault::reached("snapshot removed");
-        match err {
-            SnapshotError::Write(msg) => ("backup_failed", msg),
-            SnapshotError::Verify(msg) => ("corrupt_backup", msg),
+        Err(SnapshotError::Verify(msg)) => {
+            return Err((
+                "corrupt_backup",
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    msg,
+                    cleanup_failure,
+                    discard_marker_write_failure,
+                ),
+            ));
         }
-    })
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::SnapshotCrashAfterManifest {
+        return Err((
+            "backup_failed",
+            "fault: stopped after publishing the snapshot manifest".to_owned(),
+        ));
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if matches!(
+        ctx.fault,
+        TakeoverFault::SnapshotDamagedAfterWrite
+            | TakeoverFault::SnapshotCleanupFailure
+            | TakeoverFault::SnapshotDiscardMarkerWriteFailure
+    ) {
+        fault_damage_snapshot_database(ctx.app_dir).map_err(|e| ("backup_failed", e))?;
+    }
+    let manifest = match inspect_pre_300_backup_with_marker(ctx.app_dir) {
+        (BackupState::Complete, Some(manifest)) => manifest,
+        (BackupState::CorruptManifest(msg), _) => {
+            return Err((
+                "corrupt_backup",
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    msg,
+                    cleanup_failure,
+                    discard_marker_write_failure,
+                ),
+            ));
+        }
+        (state, _) => {
+            return Err((
+                "corrupt_backup",
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
+                    cleanup_failure,
+                    discard_marker_write_failure,
+                ),
+            ));
+        }
+    };
+    if let Err(err) = verify_snapshot_restores(ctx.app_dir, &manifest) {
+        return Err((
+            "corrupt_backup",
+            discard_failed_snapshot(
+                ctx.app_dir,
+                err,
+                cleanup_failure,
+                discard_marker_write_failure,
+            ),
+        ));
+    }
+    let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
+        .map_err(|e| ("corrupt_backup", e))?;
+    let seen = observe_accounts_db(accounts_db).map_err(|e| ("corrupt_backup", e))?;
+    if let Err(err) = clear_snapshot_verification_marker(ctx.app_dir) {
+        return Err(("backup_failed", err));
+    }
+    Ok((seen, coverage))
 }
 
-/// What the user can do about a backup that is there but cannot be used. Without the
-/// folder there is no backup, and the next launch writes one.
-fn with_backup_way_out(ctx: &TakeoverContext<'_>, detail: String) -> String {
-    format!(
-        "{detail}; to continue, move the folder {} somewhere else and open CashPilot again",
-        ctx.app_dir.join("backups").display()
-    )
-}
-
-#[cfg(test)]
-mod restored_job_tests {
-    use super::*;
-
-    fn wait(ran_before: bool, answers: &[Result<bool, &str>]) -> (Result<(), String>, usize) {
-        let mut asked = 0;
-        let result = wait_for_restored_job("job", ran_before, Duration::from_secs(1), |_| {
-            let answer = answers[asked.min(answers.len() - 1)];
-            asked += 1;
-            answer.map_err(str::to_owned)
-        });
-        (result, asked)
+/// Remove a snapshot that this handoff just wrote but could not admit. Leaving its
+/// manifest published would make the next launch treat a rejected snapshot as complete.
+fn discard_failed_snapshot(
+    app_dir: &Path,
+    detail: String,
+    force_cleanup_failure: bool,
+    force_marker_write_failure: bool,
+) -> String {
+    let backups_root = app_dir.join("backups");
+    let verification_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
+    let mut errors = Vec::new();
+    let marker_write = if force_marker_write_failure {
+        Err(std::io::Error::other(
+            "injected snapshot marker write failure",
+        ))
+    } else {
+        write_private_atomic(&verification_marker, detail.as_bytes())
+    };
+    if let Err(marker_err) = marker_write {
+        errors.push(format!(
+            "could not mark the failed pre-3.0.0 backup as rejected {}: {marker_err}",
+            verification_marker.display()
+        ));
     }
-
-    #[test]
-    fn a_job_that_takes_a_moment_to_start_is_a_good_rollback() {
-        assert_eq!(wait(true, &[Ok(false), Ok(false), Ok(true)]), (Ok(()), 3));
-        assert_eq!(wait(true, &[Ok(true)]), (Ok(()), 1));
+    let backup_dir = app_dir
+        .join("backups")
+        .join(crate::upgrade::BACKUP_DIR_NAME);
+    // Unpublish the manifest first. If directory cleanup is interrupted, the
+    // next launch still sees the rejection marker and cannot admit the snapshot.
+    let manifest = backup_dir.join(crate::upgrade::BACKUP_MANIFEST_FILE);
+    if let Err(err) = fs::remove_file(&manifest)
+        && err.kind() != ErrorKind::NotFound
+    {
+        errors.push(format!(
+            "could not remove manifest {}: {err}",
+            manifest.display()
+        ));
     }
-
-    #[test]
-    fn a_job_that_was_idle_only_has_to_be_there() {
-        assert_eq!(wait(false, &[Ok(false)]), (Ok(()), 1));
-        assert_eq!(wait(false, &[Ok(true)]), (Ok(()), 1));
+    let cleanup_result = if force_cleanup_failure {
+        Err(std::io::Error::other("injected snapshot cleanup failure"))
+    } else {
+        fs::remove_dir_all(&backup_dir)
+    };
+    if let Err(err) = cleanup_result {
+        errors.push(format!(
+            "could not remove failed pre-3.0.0 backup {}: {err}",
+            backup_dir.display()
+        ));
+    } else if let Err(err) = cashpilot_backup::sync_dir(&backups_root) {
+        errors.push(format!(
+            "could not sync the backups directory {} after cleanup: {err}",
+            backups_root.display()
+        ));
     }
-
-    #[test]
-    fn an_answer_after_the_deadline_is_too_late_and_none_is_asked_for() {
-        for ran_before in [true, false] {
-            let mut asked = 0;
-            let late =
-                wait_for_restored_job("job", ran_before, Duration::from_millis(40), |left| {
-                    asked += 1;
-                    assert!(
-                        left <= Duration::from_millis(40),
-                        "{left:?} is more than is left"
-                    );
-                    std::thread::sleep(Duration::from_millis(60));
-                    Ok(true)
-                });
-            assert!(late.is_err(), "a late yes counted");
-            assert_eq!(asked, 1);
+    if errors.is_empty() {
+        if let Err(err) = fs::remove_file(&verification_marker)
+            && err.kind() != ErrorKind::NotFound
+        {
+            errors.push(format!(
+                "could not remove the rejected snapshot marker {}: {err}",
+                verification_marker.display()
+            ));
         }
-        let none = wait_for_restored_job("job", true, Duration::ZERO, |_| {
-            panic!("asked with no time left")
-        });
-        assert!(none.is_err());
-    }
-
-    #[test]
-    fn only_a_job_that_runs_itself_is_running() {
-        let print = |state: &str| {
-            format!(
-                "gui/501/job = {{\n\tactive count = 1\n\tstate = {state}\n\n\tendpoints = {{\n\t\t\"x\" = {{\n\t\t\tstate = running\n\t\t}}\n\t}}\n}}\n"
-            )
-        };
-        assert!(launchctl_print_says_running(&print("running")));
-        for state in [
-            "spawning",
-            "spawn scheduled",
-            "activating",
-            "terminating",
-            "waiting",
-            "not running",
-        ] {
-            assert!(!launchctl_print_says_running(&print(state)), "{state}");
+        if errors.is_empty()
+            && let Err(err) = cashpilot_backup::sync_dir(&backups_root)
+        {
+            errors.push(format!(
+                "could not sync the backups directory {} after marker removal: {err}",
+                backups_root.display()
+            ));
         }
-        assert!(!launchctl_print_says_running(""));
     }
-
-    #[test]
-    fn a_job_that_never_starts_or_is_another_one_is_a_failed_rollback() {
-        let (result, asked) = wait(true, &[Ok(false)]);
-        assert!(result.unwrap_err().contains("was not seen running"));
-        assert!(asked > 1);
-        let (result, asked) = wait(true, &[Ok(false), Err("another program")]);
-        assert_eq!(
-            (result.unwrap_err().as_str(), asked),
-            ("another program", 2)
-        );
+    if errors.is_empty() {
+        detail
+    } else {
+        format!("{detail}; {}", errors.join("; "))
     }
 }
 
-/// Flip one byte of the copy's Accounts database, as disk damage would.
+fn clear_snapshot_verification_marker(app_dir: &Path) -> Result<(), String> {
+    let backups_root = app_dir.join("backups");
+    let marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
+    fs::remove_file(&marker).map_err(|e| {
+        format!(
+            "cannot clear the verified pre-3.0.0 marker {}: {e}",
+            marker.display()
+        )
+    })?;
+    if let Err(err) = cashpilot_backup::sync_dir(&backups_root) {
+        let restore = write_private_atomic(&marker, b"snapshot verification marker sync failed\n");
+        if restore.is_err() {
+            let manifest = backups_root
+                .join(crate::upgrade::BACKUP_DIR_NAME)
+                .join(crate::upgrade::BACKUP_MANIFEST_FILE);
+            let _ = fs::remove_file(&manifest);
+            let _ = fs::remove_dir_all(backups_root.join(crate::upgrade::BACKUP_DIR_NAME));
+            let _ = cashpilot_backup::sync_dir(&backups_root);
+        }
+        return Err(format!(
+            "cannot sync the backups directory {} after clearing the verified marker: {err}; marker restore: {restore:?}",
+            backups_root.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Flip one byte of the snapshot's copy of the Accounts database, as disk damage would.
 #[cfg(any(test, feature = "fault-injection"))]
-fn fault_damage_snapshot_database(folder: &Path) -> Result<(), String> {
-    let copy = folder.join("data").join(DATABASE_NAME);
+fn fault_damage_snapshot_database(app_dir: &Path) -> Result<(), String> {
+    let copy = app_dir
+        .join("backups")
+        .join(crate::upgrade::BACKUP_DIR_NAME)
+        .join("data")
+        .join(DATABASE_NAME);
     let mut bytes = fs::read(&copy).map_err(|e| format!("fault: {e}"))?;
     let last = bytes
         .len()

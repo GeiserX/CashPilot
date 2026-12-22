@@ -573,7 +573,7 @@ fn windows_long_path(path: &Path) -> std::io::Result<std::ffi::OsString> {
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-pub(crate) fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
+fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{FromRawHandle, RawHandle};
@@ -705,14 +705,6 @@ pub(crate) fn write_private_atomic_report_published(
     path: &Path,
     data: &[u8],
 ) -> Result<(), (bool, std::io::Error)> {
-    #[cfg(any(test, feature = "fault-injection"))]
-    let point = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    #[cfg(any(test, feature = "fault-injection"))]
-    crate::fault::reached(&format!("write {point}")).map_err(|e| (false, e))?;
-
     use std::sync::atomic::{AtomicU64, Ordering};
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -753,12 +745,8 @@ pub(crate) fn write_private_atomic_report_published(
             .map(fs::File::open)
             .transpose()
             .map_err(|e| (false, e))?;
-        #[cfg(any(test, feature = "fault-injection"))]
-        crate::fault::reached(&format!("rename {point}")).map_err(|e| (false, e))?;
         fs::rename(&tmp, path).map_err(|e| (false, e))?;
         guard.disarm();
-        #[cfg(any(test, feature = "fault-injection"))]
-        crate::fault::reached(&format!("renamed {point}")).map_err(|e| (true, e))?;
         if let Some(dir) = dir {
             dir.sync_all().map_err(|e| (true, e))?;
         }
@@ -774,8 +762,6 @@ pub(crate) fn write_private_atomic_report_published(
             f.write_all(data).map_err(|e| (false, e))?;
             f.sync_all().map_err(|e| (false, e))?;
         }
-        #[cfg(any(test, feature = "fault-injection"))]
-        crate::fault::reached(&format!("rename {point}")).map_err(|e| (false, e))?;
         let mut last_err = None;
         for attempt in 0..8 {
             match fs::rename(&tmp, path) {
@@ -796,8 +782,6 @@ pub(crate) fn write_private_atomic_report_published(
             return Err((false, err));
         }
         guard.disarm();
-        #[cfg(any(test, feature = "fault-injection"))]
-        crate::fault::reached(&format!("renamed {point}")).map_err(|e| (true, e))?;
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -818,77 +802,6 @@ pub(crate) fn write_private_atomic_report_published(
         guard.disarm();
     }
 
-    #[cfg(any(test, feature = "fault-injection"))]
-    crate::fault::reached(&format!("written {point}")).map_err(|e| (true, e))?;
-    Ok(())
-}
-
-/// [`write_private_atomic`] for a file that must still be there after a power loss, before
-/// the caller goes on. On Unix that is what `write_private_atomic` does (it syncs the file
-/// and its folder). Windows cannot sync a folder, so the finished file is moved into place
-/// with `MOVEFILE_WRITE_THROUGH`, which returns only once the move is on the disk.
-pub(crate) fn write_private_durable(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    #[cfg(not(windows))]
-    {
-        write_private_atomic(path, data)
-    }
-    #[cfg(windows)]
-    {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "file".to_owned());
-        let staged = path.with_file_name(format!(".{name}.durable"));
-        #[cfg(any(test, feature = "fault-injection"))]
-        crate::fault::reached(&format!("write {name}"))?;
-        write_private_atomic(&staged, data)?;
-        #[cfg(any(test, feature = "fault-injection"))]
-        crate::fault::reached(&format!("rename {name}"))?;
-        let mut guard = StagingFileGuard::new(staged.clone());
-        // A reader that has the old file open fails the move for a moment, as in
-        // `write_private_atomic`.
-        let mut attempt = 0;
-        while let Err(err) = move_file_write_through(&staged, path) {
-            attempt += 1;
-            if attempt == 8 {
-                return Err(err);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        guard.disarm();
-        #[cfg(any(test, feature = "fault-injection"))]
-        for point in ["renamed", "written"] {
-            crate::fault::reached(&format!("{point} {name}"))?;
-        }
-        Ok(())
-    }
-}
-
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn move_file_write_through(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-    };
-    let wide = |path: &Path| -> std::io::Result<Vec<u16>> {
-        Ok(windows_long_path(path)?
-            .encode_wide()
-            .chain(Some(0))
-            .collect())
-    };
-    let (from, to) = (wide(from)?, wide(to)?);
-    // SAFETY: both paths are NUL-terminated and outlive the call.
-    let ok = unsafe {
-        MoveFileExW(
-            from.as_ptr(),
-            to.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if ok == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
     Ok(())
 }
 

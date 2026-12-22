@@ -32,9 +32,8 @@ use std::time::Duration;
 
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
-/// Marker present from before the first byte of a snapshot until its restore verification
-/// passed. A snapshot beside it is never trusted. A marker without a snapshot folder says
-/// nothing: there is no backup.
+/// Marker present while a snapshot still lacks completed restore verification.
+/// Its presence makes the snapshot fail closed on retry.
 pub const BACKUP_VERIFICATION_MARKER: &str = "pre-3.0.0.unverified";
 
 /// Fault-injection hook compiled ONLY into test / `fault-injection` builds (Minor 4, M8).
@@ -79,9 +78,6 @@ pub enum BackupState {
     CorruptManifest(String),
     /// `backups/pre-3.0.0/` exists without `manifest.json` -> incomplete (c2's shared backup module redoes it).
     IncompleteNoManifest,
-    /// The takeover that wrote `backups/pre-3.0.0/` did not finish verifying it, or rejected
-    /// it -> never trusted; the takeover discards it and writes a new one.
-    Unverified(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,9 +213,10 @@ pub fn inspect_pre_300_backup_with_manifest(
     inspect_pre_300_backup_with_marker_policy(app_dir, true)
 }
 
-/// Inspect the snapshot itself, whatever its verification marker says. For a folder this
-/// version has used: Step 7 started only from a verified snapshot, so a marker that is still
-/// there, or came back, says nothing.
+/// Inspect a snapshot while its takeover-owned verification marker is present.
+/// This is only for the writer that is actively verifying the snapshot. Startup
+/// admission must use [`inspect_pre_300_backup_with_manifest`] so an unverified
+/// snapshot is never reused.
 pub fn inspect_pre_300_backup_with_marker(app_dir: &Path) -> (BackupState, Option<BackupManifest>) {
     inspect_pre_300_backup_with_marker_policy(app_dir, false)
 }
@@ -262,19 +259,15 @@ fn inspect_pre_300_backup_into(
         }
     }
 
-    // The marker is read before the snapshot, and decides after the folder check below: only
-    // a snapshot that is there can be untrusted.
-    let rejected_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
-    let mut unverified = false;
     if reject_marker {
+        let rejected_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
         match fs::symlink_metadata(&rejected_marker) {
-            Ok(meta) if !meta.is_file() => {
+            Ok(_) => {
                 return BackupState::CorruptManifest(format!(
-                    "pre-3.0.0 rejection marker {} is not a regular file",
+                    "pre-3.0.0 backup {} has no completed restore verification; refusing to trust it",
                     rejected_marker.display()
                 ));
             }
-            Ok(_) => unverified = true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
                 return BackupState::CorruptManifest(format!(
@@ -307,12 +300,6 @@ fn inspect_pre_300_backup_into(
                 backup_dir.display()
             ));
         }
-    }
-    if unverified {
-        return BackupState::Unverified(format!(
-            "pre-3.0.0 backup {} has no completed restore verification; refusing to trust it",
-            backup_dir.display()
-        ));
     }
 
     let manifest_path = backup_dir.join(BACKUP_MANIFEST_FILE);
@@ -923,45 +910,6 @@ pub enum AccountsDbCoverage {
     PendingAndEmpty,
 }
 
-/// What the created-database marker says about the live Accounts database: why it needs no
-/// copy, or a note for the refusal text.
-fn created_accounts_db_coverage(
-    app_dir: &Path,
-) -> Result<Result<AccountsDbCoverage, String>, String> {
-    let db_path = app_dir.join("data").join(DATABASE_NAME);
-    Ok(Err(match read_accounts_db_created_marker(app_dir)? {
-        AccountsDbCreatedMarker::Bound(created) => match accounts_db_identity(&db_path) {
-            Ok(live) if live == created => return Ok(Ok(AccountsDbCoverage::CreatedByTakeover)),
-            Ok(_) => format!(
-                "; it is not the file the takeover created ({} names another file)",
-                crate::takeover::ACCOUNTS_DB_CREATED_FILE
-            ),
-            Err(e) => format!("; cannot match it to the file the takeover created: {e}"),
-        },
-        AccountsDbCreatedMarker::Pending => match accounts_db_holds_no_rows(&db_path) {
-            Ok(true) => return Ok(Ok(AccountsDbCoverage::PendingAndEmpty)),
-            Ok(false) => {
-                "; a takeover stopped while creating it, but it holds rows, so it may hold 2.x data"
-                    .to_owned()
-            }
-            Err(e) => format!(
-                "; a takeover stopped while creating it, and it cannot be proven empty: {e}"
-            ),
-        },
-        AccountsDbCreatedMarker::Absent | AccountsDbCreatedMarker::Unrecognised => String::new(),
-    }))
-}
-
-/// The coverage of the live Accounts database when Step 7 started without one: `None` for a
-/// database that is not the one Step 7 created, which needs a copy.
-pub(crate) fn coverage_of_created_accounts_db(app_dir: &Path) -> Option<AccountsDbCoverage> {
-    match fs::symlink_metadata(app_dir.join("data").join(DATABASE_NAME)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(AccountsDbCoverage::NoDatabase),
-        Err(_) => None,
-        Ok(_) => created_accounts_db_coverage(app_dir).ok()?.ok(),
-    }
-}
-
 /// The coverage check of [`check_backup_covers_live_accounts_db`] against `manifest`,
 /// the manifest [`inspect_pre_300_backup_with_manifest`] verified. The manifest file is
 /// never read again.
@@ -985,9 +933,26 @@ pub fn check_verified_backup_covers_live_accounts_db(
     if manifest.files.contains_key(&db_rel) && manifest.sqlite_files.contains(&db_rel) {
         return Ok(AccountsDbCoverage::InSnapshot);
     }
-    let marker_note = match created_accounts_db_coverage(app_dir)? {
-        Ok(coverage) => return Ok(coverage),
-        Err(note) => note,
+    let marker_note = match read_accounts_db_created_marker(app_dir)? {
+        AccountsDbCreatedMarker::Bound(created) => match accounts_db_identity(&db_path) {
+            Ok(live) if live == created => return Ok(AccountsDbCoverage::CreatedByTakeover),
+            Ok(_) => format!(
+                "; it is not the file the takeover created ({} names another file)",
+                crate::takeover::ACCOUNTS_DB_CREATED_FILE
+            ),
+            Err(e) => format!("; cannot match it to the file the takeover created: {e}"),
+        },
+        AccountsDbCreatedMarker::Pending => match accounts_db_holds_no_rows(&db_path) {
+            Ok(true) => return Ok(AccountsDbCoverage::PendingAndEmpty),
+            Ok(false) => {
+                "; a takeover stopped while creating it, but it holds rows, so it may hold 2.x data"
+                    .to_owned()
+            }
+            Err(e) => format!(
+                "; a takeover stopped while creating it, and it cannot be proven empty: {e}"
+            ),
+        },
+        AccountsDbCreatedMarker::Absent | AccountsDbCreatedMarker::Unrecognised => String::new(),
     };
     let manifest_path = app_dir
         .join("backups")
@@ -1020,17 +985,11 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         .is_some();
     let is_legacy = has_legacy && !has_valid_client_id;
 
-    // As in the takeover, the 2.x backup of data this version has used decides nothing.
-    let used = !matches!(crate::takeover::data_use(ctx.app_dir), Ok(None));
-    let (backup_state, verified_manifest) = if used {
-        (BackupState::Complete, None)
-    } else {
-        inspect_pre_300_backup_with_manifest(ctx.app_dir)
-    };
+    let (backup_state, verified_manifest) = inspect_pre_300_backup_with_manifest(ctx.app_dir);
     let backup_needed = is_legacy
         && matches!(
             backup_state,
-            BackupState::Absent | BackupState::IncompleteNoManifest | BackupState::Unverified(_)
+            BackupState::Absent | BackupState::IncompleteNoManifest
         );
     match &backup_state {
         BackupState::CorruptManifest(msg) => {
@@ -1041,9 +1000,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 message: msg.clone(),
             });
         }
-        BackupState::IncompleteNoManifest | BackupState::Absent | BackupState::Unverified(_)
-            if is_legacy =>
-        {
+        BackupState::IncompleteNoManifest | BackupState::Absent if is_legacy => {
             // c2: the takeover writes the snapshot itself once the old helper is stopped
             // (Step 6b), so the check plans it and asks only for the room it needs.
             planned_steps.push(
@@ -1072,7 +1029,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 });
             }
         }
-        BackupState::Complete if is_legacy && !used => {
+        BackupState::Complete if is_legacy => {
             // Only a takeover still to come migrates the live database; once the install
             // is 3.0, the database is its own and the old snapshot need not hold it.
             let covered = match &verified_manifest {
@@ -1090,10 +1047,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 });
             }
         }
-        BackupState::IncompleteNoManifest
-        | BackupState::Absent
-        | BackupState::Unverified(_)
-        | BackupState::Complete => {}
+        BackupState::IncompleteNoManifest | BackupState::Absent | BackupState::Complete => {}
     }
 
     // 1b. Real free disk space check matching daemon takeover preflight.
@@ -1379,8 +1333,6 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
             .map_err(|e| format!("failed to sync the config.json folder: {e}"))?;
     }
     #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("config saved");
-    #[cfg(any(test, feature = "fault-injection"))]
     if params.fault == FaultPoint::AfterConfigWrite {
         return Err("fault injected after config.json rename".to_owned());
     }
@@ -1425,8 +1377,6 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
     })?;
     drop(store);
 
-    #[cfg(any(test, feature = "fault-injection"))]
-    let _ = crate::fault::reached("database migrated");
     #[cfg(any(test, feature = "fault-injection"))]
     if params.fault == FaultPoint::AfterDbCommit {
         return Err("fault injected after DB commit, before client_id persistence".to_owned());

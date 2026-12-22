@@ -192,12 +192,7 @@ pub fn read_helper_record_strict(app_dir: &Path) -> Result<Option<HelperRecord>,
         Err(e) => return Err(format!("failed to read {HELPER_RECORD_FILE}: {e}")),
     };
     let rec: HelperRecord = serde_json::from_str(&raw)
-        .map_err(|e| {
-            format!(
-                "failed to parse {HELPER_RECORD_FILE}: {e}; move the file {} somewhere else and open CashPilot again",
-                path.display()
-            )
-        })?;
+        .map_err(|e| format!("failed to parse {HELPER_RECORD_FILE}: {e}"))?;
     Ok(Some(rec))
 }
 

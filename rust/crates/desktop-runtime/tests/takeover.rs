@@ -2605,8 +2605,8 @@ fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
         let ctx = test_ctx(app, None, &env, &kc, &helper);
         // The folder is no longer its fresh install, so the fresh-install path never
         // writes its config. Since c2 (#1462) a demoted folder is taken over as a legacy
-        // one: it may finish `Done`, but only as a migration, after a copy kept config.json
-        // exactly as it was. The copy never says `pre-3.0.0`: this version was used here.
+        // one: it may finish `Done`, but only as a migration, after the final pre-3.0.0
+        // snapshot kept config.json exactly as it was.
         match run_takeover_ctx(&ctx) {
             Ok(out) if change == "desktop_db" => {
                 assert_eq!(out.state, TakeoverState::Refused, "{change}: {out:?}");
@@ -2620,13 +2620,14 @@ fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
             Ok(out) if out.state == TakeoverState::Done => {
                 assert!(out.migrated, "{change}: {out:?}");
                 assert_ne!(out.reason, "fresh_install", "{change}: {out:?}");
-                assert!(!app.join("backups/pre-3.0.0").exists(), "{change}");
-                let copies = own_copies(app);
-                assert_eq!(copies.len(), 1, "{change}: {copies:?}");
+                assert!(
+                    app.join("backups/pre-3.0.0/manifest.json").is_file(),
+                    "{change}: Done without the final snapshot"
+                );
                 assert_eq!(
-                    std::fs::read(copies[0].join("config.json")).unwrap(),
+                    std::fs::read(app.join("backups/pre-3.0.0/config.json")).unwrap(),
                     before,
-                    "{change}: the copy does not hold the config as it was"
+                    "{change}: the snapshot does not hold the config as it was"
                 );
             }
             Ok(out) => panic!("{change}: unexpected outcome {out:?}"),
@@ -3211,46 +3212,10 @@ fn r20c_assert_snapshot_refused(ctx: &UpgradeContext<'_>) {
     assert_eq!(out.reason, "corrupt_backup", "{out:?}");
 }
 
-/// Step 7 has started once, and a database it did not create is there now: no backup holds
-/// it. `--check` agrees with the takeover, which copies it first and then finishes.
-fn r20c_assert_copied_first(ctx: &UpgradeContext<'_>) {
-    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
-    let app = ctx.app_dir;
-    assert!(check_backup_covers_live_accounts_db(app).is_err());
-    let earnings = |app: &Path| -> i64 {
-        rusqlite::Connection::open(app.join("data").join(DATABASE_NAME))
-            .unwrap()
-            .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
-            .unwrap()
-    };
-    let rows = earnings(app);
-    let report = run_preflight(ctx);
-    assert_eq!(report.exit_code, 0, "{report:?}");
-    let out = run_takeover_ctx(ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    let copies = own_copies(app);
-    assert_eq!(copies.len(), 1, "{copies:?}");
-    assert!(copies[0].join("manifest.json").is_file());
-    let db = rusqlite::Connection::open(copies[0].join("data").join(DATABASE_NAME)).unwrap();
-    assert!(
-        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
-        "the copy was made after Step 7"
-    );
-    assert_eq!((earnings(&copies[0]), earnings(app)), (rows, rows));
-}
-
-/// The copies a takeover made under its own name.
-fn own_copies(app: &Path) -> Vec<PathBuf> {
-    fs::read_dir(app.join("backups"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.to_string_lossy().contains("before-takeover-"))
-        .collect()
-}
-
 /// Review re-check of round 20b, hole A: Step 7 fails before it creates the Accounts
 /// database (a locked keychain, a failed `config.json` write). No marker may stay behind,
-/// so a database 2.x creates afterwards is copied before the takeover migrates it.
+/// so a database 2.x creates afterwards still needs the snapshot, in `--check` and in the
+/// takeover.
 #[test]
 fn r20c_a_failure_before_the_database_leaves_no_marker() {
     use cashpilot_desktop_runtime::upgrade::FaultPoint;
@@ -3273,7 +3238,7 @@ fn r20c_a_failure_before_the_database_leaves_no_marker() {
 
         ctx.fault = FaultPoint::None;
         r20c_2x_creates_db(app, false);
-        r20c_assert_copied_first(&ctx);
+        r20c_assert_snapshot_refused(&ctx);
     }
 }
 
@@ -3504,8 +3469,8 @@ fn r20e_a_database_that_appears_right_before_step_7_opens_it_is_refused() {
         .unwrap();
     assert_eq!(rows, 1);
     drop(db);
-    // The 2.x database is not taken for the one Step 7 creates.
-    r20c_assert_copied_first(&ctx);
+    // The 2.x database is not exempt from the coverage check.
+    r20c_assert_snapshot_refused(&ctx);
 
     // Control: with no database appearing, the same folder migrates.
     let tmp = TempDir::new().unwrap();
@@ -3590,7 +3555,7 @@ fn r20f_a_created_database_replaced_before_the_check_is_refused() {
         .unwrap();
     assert_eq!(rows, 1);
     drop(db);
-    r20c_assert_copied_first(&ctx);
+    r20c_assert_snapshot_refused(&ctx);
 
     // Control: the created database, not replaced, migrates and binds the marker.
     let tmp = TempDir::new().unwrap();
@@ -3662,7 +3627,7 @@ fn r20g_a_stop_after_the_mark_leaves_a_database_a_rerun_accepts() {
 
 /// An install migrated before `securevm_placements.instance_id` existed is still that
 /// migrated install: the next launch takes the `Done` path. It must not run the takeover
-/// again.
+/// again, which a pre-3.0.0 backup damaged since then would turn into a refusal.
 #[test]
 fn a_migrated_install_awaiting_the_instance_column_stays_done() {
     let env = BTreeMap::new();
@@ -3690,7 +3655,7 @@ fn a_migrated_install_awaiting_the_instance_column_stays_done() {
     assert_eq!(fs::read(app.join("data/takeover.json")).unwrap(), record);
 
     // Control: a database that is not that install's still goes through the takeover,
-    // which refuses it.
+    // which refuses the damaged backup.
     let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
     db.execute_batch("ALTER TABLE securevm_placements DROP COLUMN container_id;")
         .unwrap();
@@ -3756,8 +3721,8 @@ fn r20h_b_coverage_uses_the_verified_manifest() {
 /// Review of round 20g, Major 3: a retry admits an empty Accounts database under a
 /// pending marker without backup coverage. A legacy helper then writes rows into that
 /// same file before Step 6 stops it. Step 7 must find the file still empty under the
-/// migration's writer lock, or refuse and leave the marker pending, so the next launch
-/// copies the now-populated database first.
+/// migration's writer lock, or refuse and leave the marker pending, so the coverage
+/// check keeps refusing the now-populated database.
 #[cfg(feature = "fault-injection")]
 #[test]
 fn r20h_c_an_admitted_empty_database_filled_later_is_refused() {
@@ -3793,7 +3758,7 @@ fn r20h_c_an_admitted_empty_database_filled_later_is_refused() {
     );
     drop(db);
     assert_eq!(fs::read(r20c_marker(app)).unwrap(), b"", "marker bound");
-    r20c_assert_copied_first(&ctx);
+    r20c_assert_snapshot_refused(&ctx);
 }
 
 /// Review of round 20g (takeover.rs 2889): Step 9 publishes `Done` only for the file

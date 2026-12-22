@@ -770,7 +770,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
             clock_t.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(60),
+            Duration::from_secs(5),
             Duration::from_millis(50),
             Duration::from_millis(10),
         );
@@ -805,7 +805,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         &holder_clock,
     )
     .with_timeouts(
-        Duration::from_secs(60),
+        Duration::from_secs(5),
         Duration::from_millis(50),
         Duration::from_millis(10),
     );
@@ -1092,10 +1092,9 @@ fn c2_a_corrupt_final_snapshot_refuses() {
     assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
 }
 
-/// A rejected snapshot that could not be removed is never trusted: the next launch replaces
-/// it with a new one, so the user is not left with a refusal for ever.
+/// A cleanup failure cannot leave a rejected complete snapshot trusted on the next launch.
 #[test]
-fn c2_rejected_snapshot_cleanup_failure_is_replaced_on_retry() {
+fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
     create_go_2x_fixture(tmp.path(), false, Some(&key));
@@ -1132,24 +1131,24 @@ fn c2_rejected_snapshot_cleanup_failure_is_replaced_on_retry() {
         marker.is_file(),
         "rejected snapshot marker must survive cleanup failure"
     );
-    let leftover = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    fs::write(leftover.join("from-the-rejected-one"), "x").unwrap();
-    assert!(matches!(
-        inspect_pre_300_backup(tmp.path()),
-        BackupState::Unverified(_)
-    ));
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "the manifest is unpublished before cleanup"
+    );
 
     let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
-    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
-    assert!(!leftover.join("from-the-rejected-one").exists());
-    assert!(!marker.exists());
+    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
+    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
+    assert!(second.detail.contains("no completed restore verification"));
 }
 
-/// A complete snapshot remains untrusted while its restore verification is in progress. The
-/// next launch replaces it.
+/// A complete snapshot remains untrusted while its restore verification is in progress.
 #[test]
-fn c2_snapshot_left_unverified_is_replaced_and_never_trusted() {
+fn c2_snapshot_manifest_survives_fault_but_retry_refuses_unverified_snapshot() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
     create_go_2x_fixture(tmp.path(), false, Some(&key));
@@ -1190,16 +1189,11 @@ fn c2_snapshot_left_unverified_is_replaced_and_never_trusted() {
             .is_file(),
         "the unverified marker must accompany the published manifest"
     );
-    assert!(matches!(
-        inspect_pre_300_backup(tmp.path()),
-        BackupState::Unverified(msg) if msg.contains("no completed restore verification")
-    ));
-    fs::write(backup_dir.join("from-the-unverified-one"), "x").unwrap();
 
     let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
-    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
-    assert!(!backup_dir.join("from-the-unverified-one").exists());
+    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
+    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
+    assert!(second.detail.contains("no completed restore verification"));
 }
 
 /// A marker write failure must stop before the snapshot writer can publish a manifest.
@@ -1241,6 +1235,54 @@ fn c2_snapshot_marker_write_failure_publishes_no_manifest() {
             .join(BACKUP_MANIFEST_FILE)
             .is_file(),
         "marker failure must happen before manifest publication"
+    );
+}
+
+/// A discard marker write failure still unpublishes the manifest and removes the payload.
+#[test]
+fn c2_discard_marker_write_failure_still_unpublishes_snapshot() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1500, exe, 15000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        1500,
+        Some(1),
+        exe,
+        15000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    let out =
+        takeover::run(&ctx.with_fault(TakeoverFault::SnapshotDiscardMarkerWriteFailure)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(out.detail.contains("could not mark the failed"));
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "discard must remove the manifest even when marker refresh fails"
+    );
+    assert!(
+        !tmp.path().join("backups").join(BACKUP_DIR_NAME).exists(),
+        "discard must remove the payload directory even when marker refresh fails"
     );
 }
 
@@ -1947,7 +1989,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             clock_w.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(60),
+            Duration::from_secs(5),
             Duration::from_millis(50),
             Duration::from_millis(5),
         );
@@ -1975,7 +2017,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             clock_d.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(60),
+            Duration::from_secs(5),
             Duration::from_millis(50),
             Duration::from_millis(5),
         );
@@ -2701,7 +2743,6 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         registration: RegistrationStatus::Unchanged,
         generation: None,
         undecryptable_rows: 0,
-        data: None,
     };
     fs::write(
         tmp.path().join(TAKEOVER_STATE_REL),
@@ -2776,7 +2817,6 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         registration: RegistrationStatus::Rewritten,
         generation: None,
         undecryptable_rows: 0,
-        data: None,
     };
     publish_record_atomically(&app_dir.join(TAKEOVER_STATE_REL), &fresh_done);
     let _ = lock_file.unlock();
@@ -8454,7 +8494,6 @@ fn r13_account_lock_timeout_publishes_no_pending_record() {
         registration: RegistrationStatus::Unchanged,
         generation: None,
         undecryptable_rows: 0,
-        data: None,
     };
     let bytes = serde_json::to_vec_pretty(&other).unwrap();
     fs::write(&state_path, &bytes).unwrap();

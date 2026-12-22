@@ -482,8 +482,6 @@ pub enum BackupOutcome {
 pub enum BackupFault {
     MidCopy,
     BeforeManifest,
-    /// The manifest is published, and the sync of its folders fails.
-    AfterManifest,
     RestoreMidCopy,
     /// Fires during SQLite sidecar removal after staging and `.restore-in-progress` write.
     SidecarRemoveFailed,
@@ -1746,10 +1744,6 @@ fn create_pre_upgrade_backup_inner(
         role: spec.role,
     };
     write_manifest(&backup_dir, &manifest)?;
-    #[cfg(feature = "fault-injection")]
-    if fault == Some(BackupFault::AfterManifest) {
-        return Err(PreUpgradeError::Interrupted);
-    }
     // Only once the fresh snapshot is published: a crash before this archives it once more.
     remove_sidecar_strict(&restored_stamp_path(&backups_root))?;
     sync_dir(&backups_root)?;

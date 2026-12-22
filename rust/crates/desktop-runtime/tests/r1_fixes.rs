@@ -1168,7 +1168,6 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
         stop_timeout: Duration::from_secs(5),
         poll_interval: Duration::from_millis(10),
         free_disk_bytes_override: Some(Ok(1024 * 1024 * 1024)),
-        backup_missing_consent: None,
         #[cfg(any(test, feature = "fault-injection"))]
         fault: Default::default(),
     };
@@ -3094,7 +3093,7 @@ fn r1_m12_unreadable_younger_candidate_not_exempt_by_age_alone() {
 }
 
 #[test]
-fn r1_m13_corrupt_takeover_json_is_kept_aside_and_never_read_as_absent() {
+fn r1_m13_corrupt_takeover_json_returns_error_without_overwriting() {
     use cashpilot_desktop_runtime::takeover::{
         self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
         StopSignal, TAKEOVER_STATE_REL, TakeoverContext,
@@ -3141,7 +3140,6 @@ fn r1_m13_corrupt_takeover_json_is_kept_aside_and_never_read_as_absent() {
     fs::create_dir_all(tmp.path().join("data")).unwrap();
     let corrupt_bytes = b"{corrupt takeover record";
     fs::write(tmp.path().join(TAKEOVER_STATE_REL), corrupt_bytes).unwrap();
-    fs::write(tmp.path().join("config.json"), "{}").unwrap();
 
     let env = BTreeMap::new();
     let kc = MemKeychain::default();
@@ -3160,16 +3158,16 @@ fn r1_m13_corrupt_takeover_json_is_kept_aside_and_never_read_as_absent() {
         &kc,
         &FixedClock,
     );
-    let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, takeover::TakeoverState::Done, "{out:?}");
-    assert_eq!(
-        fs::read(tmp.path().join("data/takeover.json.damaged-1700000000000")).unwrap(),
-        corrupt_bytes
+    let res = takeover::run(&ctx);
+    assert!(
+        res.is_err(),
+        "corrupt takeover.json must return Err instead of treating as absent: {res:?}"
     );
-    // Read as absent, the folder would be a 2.x one and get a pre-3.0.0 backup.
-    let copy = tmp.path().join("backups/before-takeover-1700000000000");
-    assert_eq!(fs::read(copy.join("config.json")).unwrap(), b"{}");
-    assert!(!tmp.path().join("backups/pre-3.0.0").exists());
+    assert_eq!(
+        fs::read(tmp.path().join(TAKEOVER_STATE_REL)).unwrap(),
+        corrupt_bytes,
+        "corrupt takeover.json must NOT be overwritten with Pending"
+    );
 }
 
 #[test]
