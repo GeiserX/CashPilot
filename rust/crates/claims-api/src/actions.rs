@@ -254,7 +254,7 @@ impl Desk<'_> {
         if matches!(op, Op::Claims) {
             return Ok(json!({"evaluated_at":iso(now),"items":self.items(now)}));
         }
-        if matches!(op, Op::Auto) && body["enabled"] == false {
+        if self.live && matches!(op, Op::Auto) && body["enabled"] == false {
             let enabled = self
                 .memory
                 .claim_state

@@ -164,6 +164,7 @@ struct Desk<'a> {
     memory: &'a mut Memory,
     user: &'a Caller,
     intents: Intents,
+    live: bool,
 }
 
 pub struct Failure(pub StatusCode, pub Value);
@@ -232,6 +233,7 @@ pub fn evaluate(
         memory,
         user,
         intents: Intents::default(),
+        live: true,
     };
     let result = match op {
         Op::Reminders => desk.reminders(),
@@ -312,6 +314,7 @@ async fn handle(
         memory,
         user: &caller,
         intents: Intents::default(),
+        live: false,
     };
     let slug = params.get("slug").map(String::as_str).unwrap_or_default();
     let result = match op {
