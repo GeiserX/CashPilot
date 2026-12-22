@@ -16,7 +16,9 @@
 //!
 //! Two rules go beyond Go, to fail closed:
 //! - The OS keychain entries are shared by every data folder of one OS account. So this
-//!   store never replaces or deletes a shared keychain entry. A credential it publishes
+//!   store never replaces or deletes a shared pairing entry. (Go's two pre-revision
+//!   accounts are the exception: every publication deletes them, as Go does, once the new
+//!   `pairing.json` reads back.) A credential it publishes
 //!   goes to this folder's own fallback file, tagged with this folder's owner ID
 //!   (`<client ID>@<folder path>`, the desktop app's format), and cleanup removes only
 //!   this folder's files.
@@ -46,7 +48,8 @@ use cashpilot_desktop_runtime::config::{
     staged_keychain_entry,
 };
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
+    ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
+    FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
 };
 use std::fmt;
 use std::fs;
@@ -434,8 +437,10 @@ impl<'a> PairingStore<'a> {
             cred,
             None,
         )?;
+        // No account lock, no change to a shared entry: the publication stands, and
+        // the next one retries the cleanup.
         if let Ok(account) = self.lock_account() {
-            self.retire_owned_shared(&previous, &account);
+            self.retire_shared(&previous, &next, &account);
         }
         Ok(next)
     }
@@ -476,10 +481,20 @@ impl<'a> PairingStore<'a> {
             cred,
             prompt_lock,
         )?;
+        // A lock error or a cancelled wait changes no shared entry, as in the sync path.
         if let Ok(account) = self.lock_account_async(cancel).await {
-            self.retire_owned_shared(&previous, &account);
+            self.retire_shared(&previous, &next, &account);
         }
         Ok(next)
+    }
+
+    /// The shared keychain cleanup after a publication, all of it under `account`.
+    /// Without the account lock nothing shared is changed ([`Keychain::account_lock_path`]):
+    /// the caller then skips this, which Go's best-effort deletion allows, and the next
+    /// publication retries it.
+    fn retire_shared(&self, previous: &Pairing, next: &Pairing, account: &AccountLock) {
+        self.retire_owned_shared(previous, account);
+        self.retire_legacy_shared(next, account);
     }
 
     /// After a publication, remove the replaced revision's shared keychain entry when it
@@ -504,6 +519,24 @@ impl<'a> PairingStore<'a> {
             .and_then(|secret| serde_json::from_str::<StoredCredential>(secret.expose()).ok())
             .is_some_and(|c| c.revision == previous.revision && c.owner == owner);
         if ours {
+            let _ = self.keychain.delete(KEYRING_SERVICE, account);
+        }
+    }
+
+    /// Go `pairing.go:118-123`: after every publication, delete the two pre-revision
+    /// keychain accounts (`upstream-enrolment-key`, `upstream-worker-key`). They are
+    /// shared by every data folder of the OS account, so leaving them would let a folder
+    /// with no `pairing.json` take another folder's 1.x credential for a carry-over.
+    /// Only once `pairing.json` was written (fsync, then rename) and reads back as
+    /// `next`: a publication that did not land never loses them. A failed deletion is
+    /// ignored, as in Go: the marker in `config.json` already records this revision, so
+    /// it cannot repeat a carry-over. The caller holds both folder locks and `_account`
+    /// (Go takes no account lock; without it the deletion is skipped, never unlocked).
+    fn retire_legacy_shared(&self, next: &Pairing, _account: &AccountLock) {
+        if !matches!(self.read_pairing(), Ok(Some(ref on_disk)) if on_disk == next) {
+            return;
+        }
+        for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
             let _ = self.keychain.delete(KEYRING_SERVICE, account);
         }
     }
@@ -563,10 +596,9 @@ impl<'a> PairingStore<'a> {
     }
 
     /// The cleanup after `pairing.json` holds `next`. Go `pairing.go:114-127`: the
-    /// previous slot is cleared every time (an empty pairing's slot too), then the
-    /// pre-revision credentials are retired. Only this folder's own files: the shared
-    /// keychain entries, the legacy accounts included, carry no proof of which folder
-    /// wrote them, so they stay.
+    /// previous slot is cleared every time (an empty pairing's slot too), then this
+    /// folder's pre-revision files are retired. The shared pre-revision keychain
+    /// accounts go in [`Self::retire_legacy_shared`], under the account lock.
     fn finish_publication(&self, current: &Pairing, next: &Pairing, staged: bool, first: bool) {
         let _ = self.clear_credential(current);
         if !staged {
@@ -970,7 +1002,7 @@ impl<'a> PairingStore<'a> {
         self.write_pairing_atomic(&next)?;
         self.finish_publication(&current, &next, !next.server_url.is_empty(), first);
         if let Ok(account) = self.lock_account() {
-            self.retire_owned_shared(&current, &account);
+            self.retire_shared(&current, &next, &account);
         }
         Ok(PublicationRepair::Completed(next))
     }

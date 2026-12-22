@@ -560,7 +560,8 @@ impl ServiceManager {
             "docker",
             &custom_image,
             instances,
-        )?;
+        )
+        .map_err(|e| with_volumes_left(e, &volumes_left))?;
         lifecycle::record_runtime_event(&self.app, slug, "deployed", &primary.image);
 
         // R3-2: save the submitted values once the service runs, without a typed seed, and
@@ -574,16 +575,19 @@ impl ServiceManager {
             if let Some(hook) = self.before_deploy_save.lock().unwrap().as_ref() {
                 hook();
             }
-            let saves = self.app.lock_explicit_credential_saves()?;
+            let saves = self
+                .app
+                .lock_explicit_credential_saves()
+                .map_err(|e| with_volumes_left(e, &volumes_left))?;
             if saves.get(slug).copied().unwrap_or(0) == start_saves {
                 let (to_save, keep_key) = deploy_rules::credentials_to_save(&svc, values);
                 self.app
                     .save_credentials_keeping(slug, &to_save, &keep_key)
                     .map_err(|e| {
                         // Go go.app.credentials.deployedNotSaved.
-                        format!(
+                        with_volumes_left(format!(
                             "The service deployed, but CashPilotClub could not save its settings: {e}"
-                        )
+                        ), &volumes_left)
                     })?;
             }
             drop(saves);
@@ -1904,6 +1908,17 @@ fn with_volumes_left(err: String, volumes_left: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn later_deploy_errors_keep_copy_volume_details() {
+        assert_eq!(
+            with_volumes_left(
+                "database write failed".to_owned(),
+                &["copy volume left".to_owned()]
+            ),
+            "database write failed\ncopy volume left"
+        );
+    }
 
     /// A stand-in credential value, built at run time so no fixture is shaped like a
     /// real key or password.
@@ -3546,10 +3561,9 @@ requirements:
                 self.inner
                     .remove_copy(held, slug, copy_index, stop_timeout_secs, volumes, cancel)
                     .await?;
-                Err(ContainerError::Failed(format!(
-                    "{}could not delete volume {slug}-copy{copy_index}: volume is in use",
-                    cashpilot_docker_engine::VOLUMES_LEFT_PREFIX
-                )))
+                Err(ContainerError::VolumesLeft(vec![format!(
+                    "could not delete volume {slug}-copy{copy_index}: volume is in use"
+                )]))
             })
         }
         fn remove_all_proxied<'a>(
@@ -3779,6 +3793,61 @@ requirements:
             left.iter().filter(|c| c.slug == "honeygain").count(),
             1,
             "only the primary stays: {left:?}"
+        );
+    }
+
+    /// D11, Go `withVolumesLeft` (app.go:1899): a deploy whose record cannot be written
+    /// after a copy's volume stayed on disk answers with both, so the volume is not lost
+    /// behind the later error.
+    #[tokio::test]
+    async fn a_failed_record_write_still_names_the_volumes_left() {
+        let wrapped = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
+        let h = setup_real_catalog_harness_with(Some(&|inner| {
+            let rt = Arc::new(UndoingRuntime {
+                inner,
+                undo: std::sync::atomic::AtomicBool::new(false),
+                deploys: std::sync::atomic::AtomicUsize::new(0),
+                leave_volumes: std::sync::atomic::AtomicBool::new(false),
+                fail_copies: std::sync::atomic::AtomicBool::new(false),
+            });
+            *wrapped.lock().unwrap() = Some(rt.clone());
+            rt
+        }));
+        let rt = wrapped.lock().unwrap().clone().unwrap();
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        let deploy = |n: u32| DeployOptions {
+            instances: Some(n),
+            ..DeployOptions::default()
+        };
+        h.mgr
+            .deploy_service("honeygain", &vals, deploy(2))
+            .await
+            .unwrap();
+        rt.leave_volumes
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        h.app
+            .with_store(|store| {
+                store
+                    .connection()
+                    .execute_batch(
+                        "CREATE TEMP TRIGGER no_record BEFORE INSERT ON deployments
+                         BEGIN SELECT RAISE(ABORT, 'record refused'); END;",
+                    )
+                    .unwrap()
+            })
+            .unwrap();
+
+        let err = h
+            .mgr
+            .deploy_service("honeygain", &vals, deploy(1))
+            .await
+            .unwrap_err();
+        assert!(err.contains("record refused"), "{err}");
+        assert!(
+            err.contains("could not delete volume honeygain-copy2"),
+            "{err}"
         );
     }
 

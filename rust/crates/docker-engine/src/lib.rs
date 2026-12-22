@@ -15,17 +15,17 @@ pub mod wallet;
 
 pub use api::{
     DEFAULT_PIDS_LIMIT, DESKTOP_RUNTIME_LABEL, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
-    LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_INSTANCE,
-    LABEL_MANAGED, LABEL_MEM_LIMIT_HINT, LABEL_MEM_RESERVATION_HINT, LABEL_OOM_SCORE_ADJ_HINT,
-    LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME, LABEL_RUNTIME_HINT, LABEL_SERVICE, LABEL_VERSION,
-    PIDS_LIMIT_ENV, ROLE_TUNNEL, SET_ASIDE_SUFFIX, boots_init_system, brings_own_init,
-    check_desktop_owned, check_pull_stream_errors, container_name, demux_docker_logs,
-    effective_pids_limit, is_desktop_container, is_other_cashpilot_container, is_proxied,
-    normalize_instance, other_owner, parse_memory_bytes,
+    LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_GATE, LABEL_GATE_OF,
+    LABEL_INSTANCE, LABEL_MANAGED, LABEL_MEM_LIMIT_HINT, LABEL_MEM_RESERVATION_HINT,
+    LABEL_OOM_SCORE_ADJ_HINT, LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME, LABEL_RUNTIME_HINT,
+    LABEL_SERVICE, LABEL_VERSION, PIDS_LIMIT_ENV, ROLE_TUNNEL, SET_ASIDE_SUFFIX, boots_init_system,
+    brings_own_init, check_desktop_owned, check_pull_stream_errors, container_name,
+    demux_docker_logs, effective_pids_limit, is_desktop_container, is_other_cashpilot_container,
+    is_proxied, normalize_instance, other_owner, parse_memory_bytes,
 };
 pub use api::{
-    DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, VOLUMES_LEFT_PREFIX,
-    is_volumes_left, only_on_fence, recover_set_aside, remove_set_aside,
+    DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, is_volumes_left,
+    only_on_fence, recover_set_aside, remove_set_aside,
 };
 pub use drift::{
     CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, ContainerShape,
@@ -535,7 +535,13 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
-            let session = self.open_engine_session().await?;
+            let session = EngineSession::open_cancellable(
+                &self.endpoint.target,
+                &self.endpoint.api_version,
+                &self.env,
+                &cancel,
+            )
+            .await?;
             let res =
                 api::remove_container_with_plan(&session, plan, instance, opts, &cancel).await;
             session.close().await;
@@ -608,6 +614,8 @@ mod tests {
         containers: BTreeMap<String, Value>,
         volumes_deleted: Vec<String>,
         networks: Vec<String>,
+        networks_deleted: Vec<String>,
+        network_labels: BTreeMap<String, BTreeMap<String, String>>,
         next_id: u64,
         pull_error: Option<String>,
         fail_create: bool,
@@ -670,6 +678,12 @@ mod tests {
         /// The next create puts this container under the name instead of the one asked for
         /// and answers 500 (once): something else took the name while the answer was lost.
         create_makes: Option<Value>,
+        /// The next log read is held this long before its answer (once).
+        logs_hold_once: Option<std::time::Duration>,
+        /// The next log read drops the connection without an answer (once).
+        logs_drop_once: bool,
+        /// Every archive read answers these bytes.
+        raw_archive: Option<Vec<u8>>,
     }
 
     fn mock_image_id(g: &MockDaemonState) -> String {
@@ -730,6 +744,21 @@ mod tests {
                                         };
                                         if let Some(hold) = hold {
                                             tokio::time::sleep(hold).await;
+                                        }
+                                    }
+                                    if path.ends_with("/logs") {
+                                        let (hold, drop_it) = {
+                                            let mut g = st.lock().unwrap();
+                                            let drop_it = std::mem::take(&mut g.logs_drop_once);
+                                            (g.logs_hold_once.take(), drop_it)
+                                        };
+                                        if let Some(hold) = hold {
+                                            tokio::time::sleep(hold).await;
+                                        }
+                                        if drop_it {
+                                            // A service error closes the connection
+                                            // with no answer, as a daemon reset would.
+                                            return Err(std::io::Error::other("dropped"));
                                         }
                                     }
 
@@ -1055,6 +1084,12 @@ mod tests {
                     .unwrap_or("")
                     .replace("%2F", "/");
                 let g = st.lock().unwrap();
+                if let Some(raw) = g.raw_archive.clone() {
+                    return hyper::Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Full::new(Bytes::from(raw)))
+                        .unwrap();
+                }
                 match g.files.get(&path) {
                     Some(content) => {
                         let name = path.rsplit('/').next().unwrap_or("");
@@ -1148,6 +1183,27 @@ mod tests {
                     st.lock().unwrap().networks.push(n.to_owned());
                 }
                 json_resp(StatusCode::CREATED, json!({"Id": "net-1"}))
+            }
+            (Method::GET, p) if p.starts_with("/networks/") => {
+                let name = p.trim_start_matches("/networks/");
+                let g = st.lock().unwrap();
+                let Some(labels) = g.network_labels.get(name) else {
+                    return json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}));
+                };
+                json_resp(
+                    StatusCode::OK,
+                    json!({"Id": format!("network-{name}"), "Name": name, "Labels": labels}),
+                )
+            }
+            (Method::DELETE, p) if p.starts_with("/networks/") => {
+                st.lock()
+                    .unwrap()
+                    .networks_deleted
+                    .push(p.trim_start_matches("/networks/").to_owned());
+                hyper::Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Full::new(Bytes::new()))
+                    .unwrap()
             }
             _ => json_resp(StatusCode::NOT_FOUND, json!({"message": "unhandled"})),
         }
@@ -1514,6 +1570,38 @@ mod tests {
         handle.abort();
     }
 
+    /// Go removeCopyWith handles a rollback that left only the set-aside copy:
+    /// remove that container and then clean its own mounted volumes.
+    #[tokio::test]
+    async fn remove_copy_removes_a_copy_left_only_set_aside() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 2).await;
+        {
+            let mut g = state.lock().unwrap();
+            g.extra_mounts = vec!["copy2-only".to_owned()];
+            let mut aside = g.containers.remove("cashpilot-pawns-2").unwrap();
+            aside["Name"] = json!("/cashpilot-pawns-2-replaced");
+            g.containers
+                .insert("cashpilot-pawns-2-replaced".to_owned(), aside);
+        }
+        sess.remove_copy(
+            &held,
+            "pawns",
+            2,
+            10,
+            &["copy2-only".to_owned()],
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        let g = state.lock().unwrap();
+        assert!(!g.containers.contains_key("cashpilot-pawns-2-replaced"));
+        assert_eq!(g.volumes_deleted, vec!["copy2-only"]);
+        handle.abort();
+    }
+
     /// Go passes ctx into every engine call of RemoveCopy (copies.go:254-288): a cancel
     /// during the stop ends the removal before the copy is removed.
     #[tokio::test]
@@ -1656,6 +1744,61 @@ mod tests {
         handle.abort();
     }
 
+    /// D11. A cancel while a removed copy's volume is deleted is reported as that volume
+    /// left on disk, as Go's cancelled `VolumeRemove` is (copies.go:297-305): the copy is
+    /// already gone, so a plain cancel would hide the volume.
+    #[tokio::test]
+    async fn cancel_during_a_copy_volume_delete_reports_the_volume_left() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        state.lock().unwrap().extra_mounts = vec!["copy2-only".to_owned()];
+        let sess = deployed_pawns(&engine, &held, 2).await;
+        state.lock().unwrap().hold = Some((
+            "DELETE /v1.45/volumes/".to_owned(),
+            std::time::Duration::from_secs(30),
+        ));
+        let cancel = CancellationToken::new();
+        let volumes = ["copy2-only".to_owned()];
+        let (res, ()) = tokio::join!(
+            sess.remove_copy(&held, "pawns", 2, 10, &volumes, cancel.clone()),
+            cancel_when_seen(&state, "DELETE /v1.45/volumes/", &cancel),
+        );
+        match res {
+            Err(ContainerError::VolumesLeft(left)) => {
+                assert_eq!(left.len(), 1, "{left:?}");
+                assert!(left[0].contains("copy2-only"), "{left:?}");
+            }
+            other => panic!("the volume left on disk is not reported: {other:?}"),
+        }
+        handle.abort();
+    }
+
+    /// Opening the unbound remove session itself honors cancellation instead of
+    /// waiting for the engine handshake to finish.
+    #[tokio::test]
+    async fn cancel_during_remove_session_open_returns_promptly() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().hold =
+            Some(("/_ping".to_owned(), std::time::Duration::from_secs(30)));
+        let locker = SlugLocker::new();
+        let (held, _guard) = locker.try_lock("pawns").unwrap();
+        let cancel = CancellationToken::new();
+        let plan = RemovalPlan {
+            slug: "pawns".to_owned(),
+            ..RemovalPlan::default()
+        };
+        let started = std::time::Instant::now();
+        let (res, ()) = tokio::join!(
+            engine.remove(&held, &plan, 1, RemoveOptions::default(), cancel.clone()),
+            cancel_when_seen(&state, "/_ping", &cancel),
+        );
+        assert_eq!(res, Err(ContainerError::Cancelled));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(requests_with(&state, "DELETE /"), 0);
+        handle.abort();
+    }
+
     /// Go removeAllProxied (proxied.go:1593-1617) passes ctx into every removal: a cancel
     /// while one proxied copy is being removed leaves the next one alone.
     #[tokio::test]
@@ -1702,6 +1845,171 @@ mod tests {
             requests_with(&state, "DELETE /"),
             1,
             "the next removal never starts"
+        );
+        handle.abort();
+    }
+
+    /// Go removeAllProxied stops each pair before removal, removes earners before
+    /// tunnels, and drops an isolated tunnel's gate network afterward.
+    #[tokio::test]
+    async fn remove_all_proxied_stops_orders_and_drops_gate() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "proxied-earner".to_owned(),
+                json!({
+                    "Id": "proxied-earner-id",
+                    "Name": "/proxied-earner",
+                    "Image": "earner",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true", "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                        "cashpilot.service": "pawns", "cashpilot.proxy": "7"
+                    }, "HostConfig": {}
+                }),
+            );
+            // Named so the daemon lists the tunnel before its earner.
+            g.containers.insert(
+                "a-proxied-tunnel".to_owned(),
+                json!({
+                    "Id": "proxied-tunnel-id",
+                    "Name": "/a-proxied-tunnel",
+                    "Image": "tunnel",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true", "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                        "cashpilot.service": "pawns", "cashpilot.proxy": "7", "cashpilot.role": ROLE_TUNNEL,
+                        "cashpilot.gate": "tag7"
+                    }, "HostConfig": {}
+                }),
+            );
+            g.containers.insert(
+                "cashpilot-tunnel-gate-tag7".to_owned(),
+                json!({
+                    "Id": "proxied-gate-id",
+                    "Name": "/cashpilot-tunnel-gate-tag7",
+                    "Image": "gate",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true", "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                        "cashpilot.gate-of": "tag7"
+                    }, "HostConfig": {}
+                }),
+            );
+            g.network_labels.insert(
+                "cashpilot-tunnel-gate-tag7".to_owned(),
+                BTreeMap::from([(LABEL_GATE_OF.to_owned(), "tag7".to_owned())]),
+            );
+        }
+        let locker = SlugLocker::new();
+        let (held, _guard) = locker.try_lock("pawns").unwrap();
+        let session = engine.open_session(CancellationToken::new()).await.unwrap();
+        let removed = session
+            .remove_all_proxied(&held, "pawns", CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(removed, vec!["proxied-earner-id", "proxied-tunnel-id"]);
+        let requests = state.lock().unwrap().requests.clone();
+        let lifecycle: Vec<String> = requests
+            .into_iter()
+            .filter(|r| {
+                r.contains("/stop")
+                    || r.contains("DELETE /v1.45/containers/")
+                    || r.contains("DELETE /v1.45/networks/")
+            })
+            .map(|r| r.replace("/v1.45", ""))
+            .collect();
+        assert_eq!(
+            lifecycle,
+            vec![
+                "POST /containers/proxied-earner-id/stop",
+                "DELETE /containers/proxied-earner-id",
+                "POST /containers/proxied-tunnel-id/stop",
+                "DELETE /containers/proxied-tunnel-id",
+                "POST /containers/proxied-gate-id/stop",
+                "DELETE /containers/proxied-gate-id",
+                "DELETE /networks/network-cashpilot-tunnel-gate-tag7",
+            ]
+        );
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn proxied_cleanup_leaves_unowned_or_absent_gates_alone() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "proxied-tunnel-mismatch".to_owned(),
+                json!({
+                    "Id": "proxied-tunnel-mismatch-id",
+                    "Name": "/proxied-tunnel-mismatch",
+                    "Image": "tunnel",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true", "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                        "cashpilot.service": "pawns", "cashpilot.proxy": "8",
+                        "cashpilot.role": ROLE_TUNNEL, "cashpilot.gate": "tag8"
+                    }, "HostConfig": {}
+                }),
+            );
+            g.containers.insert(
+                "cashpilot-tunnel-gate-tag8".to_owned(),
+                json!({
+                    "Id": "unowned-gate-id",
+                    "Name": "/cashpilot-tunnel-gate-tag8",
+                    "Image": "gate",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true", "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                        "cashpilot.gate-of": "other-tag"
+                    }, "HostConfig": {}
+                }),
+            );
+            g.network_labels.insert(
+                "cashpilot-tunnel-gate-tag8".to_owned(),
+                BTreeMap::from([(LABEL_GATE_OF.to_owned(), "other-tag".to_owned())]),
+            );
+            g.containers.insert(
+                "proxied-tunnel-absent".to_owned(),
+                json!({
+                    "Id": "proxied-tunnel-absent-id",
+                    "Name": "/proxied-tunnel-absent",
+                    "Image": "tunnel",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true", "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                        "cashpilot.service": "pawns", "cashpilot.proxy": "9",
+                        "cashpilot.role": ROLE_TUNNEL, "cashpilot.gate": "tag9"
+                    }, "HostConfig": {}
+                }),
+            );
+        }
+        let locker = SlugLocker::new();
+        let (held, _guard) = locker.try_lock("pawns").unwrap();
+        let session = engine.open_session(CancellationToken::new()).await.unwrap();
+        session
+            .remove_all_proxied(&held, "pawns", CancellationToken::new())
+            .await
+            .unwrap();
+        let requests = state.lock().unwrap().requests.clone();
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r.contains("/containers/unowned-gate-id"))
+        );
+        // The network is inspected to check its owner label, but never deleted.
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r.starts_with("DELETE ") && r.contains("/networks/"))
         );
         handle.abort();
     }
@@ -1908,6 +2216,147 @@ mod tests {
             state.lock().unwrap().containers["cashpilot-sia-hostd"]["Id"],
             json!("old-1")
         );
+        handle.abort();
+    }
+
+    /// D4. A look Docker does not answer in time must not cost the rollback its engine
+    /// connection. Go cancels only that look; its next request, here the rollback's, rides
+    /// a new connection (imageupdate.go:197-199, runtime.go:323). Without the redial the
+    /// rollback runs on the cut-off pinned connection and the old container stays set
+    /// aside, stopped.
+    #[tokio::test]
+    async fn timed_out_look_still_lets_the_rollback_put_the_old_container_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(SettleTiming {
+            poll: std::time::Duration::from_millis(20),
+            grace: std::time::Duration::from_millis(200),
+            look_timeout: std::time::Duration::from_millis(500),
+        });
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.logs_hold_once = Some(std::time::Duration::from_secs(60));
+        }
+        let mut spec = update_spec();
+        spec.labels.insert(
+            LABEL_HEALTH_SIGNALS_HINT.to_owned(),
+            json!([{"means": "a rejected seed", "pattern": "seed rejected", "unless": ""}])
+                .to_string(),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the rollback must not wait on the cut-off look")
+        .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        assert!(err.to_string().contains("did not describe"), "{err}");
+        assert!(err.to_string().contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        let back = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_eq!(back["Id"], json!("old-1"));
+        assert_eq!(back["Status"], json!("running"));
+        assert_eq!(g.containers.len(), 1, "the new container is gone");
+        drop(g);
+        handle.abort();
+    }
+
+    /// D4. A look whose request fails on the connection, here Docker dropping it while
+    /// the log is read, leaves the pinned connection closed. Go's pooled client takes a
+    /// new connection for the next request after any failed one (imageupdate.go:197-199,
+    /// runtime.go:323), so the next look still sees the failure line and the rollback
+    /// still puts the old container back. Without the redial every later request,
+    /// the rollback's included, fails on the closed connection.
+    #[tokio::test]
+    async fn dropped_connection_in_a_look_still_lets_the_rollback_put_the_old_container_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.image_logs.insert(
+                "sha256:new".to_owned(),
+                "boot\nFATAL: wallet seed rejected\n".to_owned(),
+            );
+            g.logs_drop_once = true;
+        }
+        let mut spec = update_spec();
+        spec.labels.insert(
+            LABEL_HEALTH_SIGNALS_HINT.to_owned(),
+            json!([{"means": "a rejected seed", "pattern": "seed rejected", "unless": ""}])
+                .to_string(),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must end")
+        .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        assert!(err.to_string().contains("a rejected seed"), "{err}");
+        assert!(err.to_string().contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        assert!(!g.logs_drop_once, "the log read was dropped once");
+        let back = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_eq!(back["Id"], json!("old-1"));
+        assert_eq!(back["Status"], json!("running"));
+        assert_eq!(g.containers.len(), 1, "the new container is gone");
+        drop(g);
+        handle.abort();
+    }
+
+    fn retyped(mut tar: Vec<u8>, typeflag: u8) -> Vec<u8> {
+        tar[156] = typeflag;
+        tar[148..156].copy_from_slice(b"        ");
+        let sum: u32 = tar[..512].iter().map(|&b| u32::from(b)).sum();
+        tar[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        tar
+    }
+
+    /// D3. The archive of a wallet file is cut at 128 KiB while it arrives, as Go reads it
+    /// through `io.LimitReader(res.Content, maxSeedFileBytes*2)` (seedfile.go:555-570):
+    /// a 200 KiB entry before the file leaves the archive ending early, a 200 KiB file is
+    /// refused by its size, and the pinned connection still works after either.
+    #[tokio::test]
+    async fn wallet_archive_is_cut_at_128_kib_while_it_arrives() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let session = engine.open_engine_session().await.unwrap();
+        let big = vec![b'a'; 200 << 10];
+
+        // A non-regular 200 KiB entry, then the file: Go's tar reader runs out of input
+        // while it skips the entry. Read whole, the file after it would be found.
+        let mut archive = retyped(wallet::secret_file_tar("blob", &big), b'7');
+        archive.truncate(512 + big.len());
+        archive.extend(wallet::secret_file_tar("seed.yml", b"phrase: x\n"));
+        state.lock().unwrap().raw_archive = Some(archive);
+        let got = wallet::read_container_file(&session, "cid", "/data/seed.yml").await;
+        assert_eq!(got, Err("the archive ends early".to_owned()));
+
+        // A 200 KiB file: refused by its header's size, as Go does before reading it.
+        state.lock().unwrap().raw_archive = Some(wallet::secret_file_tar("seed.yml", &big));
+        let got = wallet::read_container_file(&session, "cid", "/data/seed.yml").await;
+        assert_eq!(
+            got,
+            Err("the file is larger than a wallet file can be".to_owned())
+        );
+
+        // The rest of each answer was read and dropped: the connection still serves.
+        assert!(api::get_version(&session).await.is_ok());
+        session.close().await;
         handle.abort();
     }
 

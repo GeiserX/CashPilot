@@ -291,14 +291,17 @@ pub(crate) fn first_regular_file(raw: &[u8]) -> Result<Option<Vec<u8>>, String> 
         let size = parse_octal(&header[124..136]).ok_or("the archive is not a valid tar")?;
         let typeflag = header[156];
         let data_start = pos + 512;
+        let regular = typeflag == b'0' || typeflag == 0;
+        // Go judges the size from the header, before the data, which the 128 KiB cut may
+        // leave out (seedfile.go:567).
+        if regular && size > MAX_SEED_FILE_BYTES {
+            return Err("the file is larger than a wallet file can be".to_owned());
+        }
         let data_end = data_start
             .checked_add(size)
             .filter(|&e| e <= raw.len())
             .ok_or("the archive ends early")?;
-        if typeflag == b'0' || typeflag == 0 {
-            if size > MAX_SEED_FILE_BYTES {
-                return Err("the file is larger than a wallet file can be".to_owned());
-            }
+        if regular {
             return Ok(Some(raw[data_start..data_end].to_vec()));
         }
         pos = data_start + size.div_ceil(512) * 512;
@@ -370,7 +373,7 @@ async fn request(
 }
 
 /// Read the file at `path` in container `id`, `None` when there is none.
-async fn read_container_file(
+pub(crate) async fn read_container_file(
     session: &EngineSession,
     id: &str,
     path: &str,
@@ -380,9 +383,17 @@ async fn read_container_file(
         encode_seg(id),
         encode_seg(path)
     );
-    let resp = request(session, Method::GET, &url, None, None)
+    // Only the archive's first 128 KiB is kept while it arrives, as Go reads it through
+    // `io.LimitReader(res.Content, maxSeedFileBytes*2)` (seedfile.go:555).
+    let resp = session
+        .request_bounded(
+            Method::GET,
+            &url,
+            DEFAULT_REQUEST_TIMEOUT,
+            MAX_SEED_FILE_BYTES * 2,
+        )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| map_transport_err(e).to_string())?;
     if resp.status == StatusCode::NOT_FOUND {
         return Ok(None);
     }

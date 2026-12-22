@@ -62,6 +62,17 @@ pub const POINTS_CURRENCIES: &[&str] = &["GRASS"];
 /// One HTTP GET: the status and the body bytes, or a transport error.
 pub trait RateSource: Send + Sync {
     fn get(&self, url: String) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>>;
+
+    /// One HTTP GET whose body is cut to at most `cap` bytes (Go `io.LimitReader`).
+    /// The live source stops reading at `cap`; this default, for sources that already
+    /// hold the whole body in memory, only cuts it.
+    fn get_capped(&self, url: String, cap: usize) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
+        Box::pin(async move {
+            let (status, mut body) = self.get(url).await?;
+            body.truncate(cap);
+            Ok((status, body))
+        })
+    }
 }
 
 /// The live source: `collectors-live`'s HTTP client with Go's 15 s timeout.
@@ -82,6 +93,19 @@ impl RateSource for HttpRateSource {
         Box::pin(async move {
             let resp = self
                 .client
+                .get(&url, &[], None, true)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok((resp.status, resp.body.to_vec()))
+        })
+    }
+
+    fn get_capped(&self, url: String, cap: usize) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
+        Box::pin(async move {
+            let resp = self
+                .client
+                .clone()
+                .with_max_body(cap)
                 .get(&url, &[], None, true)
                 .await
                 .map_err(|e| e.to_string())?;

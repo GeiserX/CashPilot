@@ -1597,6 +1597,8 @@ impl DesktopApp {
     }
 
     /// Set the traffic stall entries for the notification bell (Go `stallNotifications`).
+    /// Dynamic stall entries retain their parameters and are localized again when
+    /// the bell is read.
     pub fn set_stall_notifications(&self, stalls: Vec<Notification>) -> Result<(), String> {
         let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
@@ -3207,11 +3209,16 @@ fn clear_own_slot(
 }
 
 /// P2-4: After a publication commits, delete the previous slot's credential, delete the
-/// new slot too when it must stay empty, and retire this folder's legacy files
+/// new slot too when it must stay empty, and retire the pre-revision credentials
 /// (Go pairing.go:114-130).
 ///
-/// Untagged legacy entries and the legacy keychain accounts carry no folder owner tag,
-/// so they are never deleted here (Go deletes them unconditionally).
+/// Untagged pairing slot entries carry no folder owner tag, so they are never deleted
+/// here. The two pre-revision keychain accounts are deleted on every publication, as Go
+/// does (pairing.go:118-123): they are shared by every data folder, and left in place
+/// they would let a folder with no pairing.json carry over another folder's 1.x key.
+/// They go only once pairing.json (written with fsync, then rename) reads back as
+/// `published_revision`, so a publication that did not land keeps them. A failed
+/// deletion is ignored, as in Go: config.json's marker already records the revision.
 #[allow(clippy::too_many_arguments)]
 fn retire_after_publication(
     account_lock: &AccountKeychainGuard,
@@ -3221,10 +3228,20 @@ fn retire_after_publication(
     new_alternate: bool,
     clear_new_slot: bool,
     owner: &str,
+    published_revision: &str,
 ) {
     clear_own_slot(account_lock, backend, app_dir, prev_alternate, owner);
     if clear_new_slot {
         clear_own_slot(account_lock, backend, app_dir, new_alternate, owner);
+    }
+    if matches!(read_pairing_file(app_dir), Ok(Some(ref p)) if !published_revision.is_empty() && p.revision == published_revision)
+    {
+        for account in [
+            cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_ENROL,
+            cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_WORKER,
+        ] {
+            let _ = backend.delete(KEYRING_SERVICE, account);
+        }
     }
     for legacy_file in [
         ".upstream_worker_key",
@@ -3731,6 +3748,7 @@ fn publish_pairing_locked_with_report(
         alternate,
         server_url.is_empty() && key.is_empty(),
         &owner,
+        &next_rev,
     );
     if !active_owned_retires.is_empty() {
         let (_, recovered_notice) = recover_owned_retirement_with_lock_report(
@@ -4882,6 +4900,7 @@ fn complete_interrupted_publication_locked(
         alternate,
         retire_new,
         &owner,
+        &cfg.pairing_revision,
     );
     if !active_owned_records.is_empty() {
         let (_, recovered_notice) = recover_owned_retirement_with_lock_report(
@@ -5475,6 +5494,79 @@ mod tests {
             saved.published_rev.as_deref(),
             Some(disk.pairing_revision.as_str())
         );
+    }
+
+    /// D8, Go `pairing.go:118-123`: a publication deletes the two shared pre-revision
+    /// keychain accounts, but only once pairing.json reads back as the new revision. A
+    /// failed pairing.json write, or a write that did not land, keeps them.
+    #[tokio::test]
+    async fn d8_publication_deletes_the_shared_legacy_accounts_only_once_pairing_json_lands() {
+        use cashpilot_desktop_runtime::keychain::{ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER};
+        let dir = tempfile::TempDir::new().unwrap();
+        let (_engines, kc, _upstream) = test_engines();
+        let pairing = seed_follower(dir.path(), &kc);
+        for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
+            kc.set(
+                KEYRING_SERVICE,
+                account,
+                &Secret::new(format!("leg-{account}")),
+            )
+            .unwrap();
+        }
+        let legacy_left = || {
+            [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER]
+                .iter()
+                .filter(|a| kc.get(KEYRING_SERVICE, a).is_ok())
+                .count()
+        };
+        let backend = KeychainBackendAdapter(kc.as_ref());
+        type WritePairing<'w> = &'w dyn Fn(&Path, &[u8]) -> Result<(), String>;
+        let publish = |write: WritePairing<'_>| {
+            let mut cfg = load_config(dir.path()).unwrap().0;
+            publish_pairing_locked_with(
+                dir.path(),
+                &backend,
+                &Ok(None),
+                false,
+                &mut cfg,
+                &pairing.revision,
+                "",
+                "",
+                "",
+                true,
+                write,
+            )
+        };
+
+        // A failed pairing.json write keeps them.
+        let err =
+            publish(&|_, _| Err("injected pairing.json write failure".to_owned())).unwrap_err();
+        assert!(err.contains("injected pairing.json write failure"), "{err}");
+        assert_eq!(
+            legacy_left(),
+            2,
+            "a failed publication keeps the shared accounts"
+        );
+
+        // A write that reports success but leaves the old pairing.json keeps them too.
+        publish(&|_, _| Ok(())).unwrap();
+        assert_eq!(
+            legacy_left(),
+            2,
+            "pairing.json does not read back as the new revision"
+        );
+
+        // Repair the marker that publication left, then publish for real.
+        let mut cfg = load_config(dir.path()).unwrap().0;
+        cfg.pairing_revision = pairing.revision.clone();
+        cfg.upstream_url = pairing.server_url.clone();
+        cfg.mode = "follower".to_owned();
+        save_config(dir.path(), &cfg).unwrap();
+        let rev = publish(&|path, bytes| write_file_atomic(path, bytes)).unwrap();
+        let on_disk: Pairing =
+            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap()).unwrap();
+        assert_eq!(on_disk.revision, rev);
+        assert_eq!(legacy_left(), 0, "Go deletes them on every publication");
     }
 
     /// When pairing.json and the config rollback both fail, the error names both, and the

@@ -472,6 +472,7 @@ impl ActivityService {
                 message: al.message,
                 runtime: false,
                 reminder: None,
+                dynamic: None,
             })
             .collect()
     }

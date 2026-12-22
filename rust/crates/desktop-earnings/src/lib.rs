@@ -141,7 +141,8 @@ impl EarningsApp {
     }
 
     /// The stall alerts that Go's usage sampler checks after each sample
-    /// (`usage_sampler.go:72`); a check here reaches the bell.
+    /// (`usage_sampler.go:72`); a check here reaches the bell. Their message
+    /// data is retained so the bell can render the active locale on read.
     pub fn stalls(&self) -> &stall::StallAlerts {
         &self.stalls
     }

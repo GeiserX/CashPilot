@@ -3,7 +3,7 @@
 //! declares no check.
 
 use cashpilot_desktop_earnings::stall::{
-    ListedCopy, MB, Spec, StallAlerts, UsageHour, last_whole_hour, stall_notifications,
+    ListedCopy, MB, Spec, StallAlert, StallAlerts, UsageHour, last_whole_hour, stall_notifications,
 };
 use std::collections::BTreeMap;
 
@@ -267,6 +267,12 @@ async fn a_stall_reaches_the_notification_bell_as_a_warning() {
     let got = serde_json::to_value(stall_notifications("en", &current)).unwrap();
     assert_eq!(got, want);
 
+    // The stored alert data is rendered again when the active locale changes,
+    // without another usage sample or stall check.
+    let spanish = stall_notifications("es", &current);
+    assert!(spanish[0].message.contains("ha enviado"));
+    assert!(spanish[0].message.contains("copia 2"));
+
     let stall_rows = |bell: Vec<cashpilot_desktop_app::Notification>| {
         bell.into_iter()
             .filter(|n| n.title.ends_with("almost no traffic"))
@@ -282,4 +288,19 @@ async fn a_stall_reaches_the_notification_bell_as_a_warning() {
     check(s, &listing("honeygain", 2, &[]), &rows, later);
     assert!(s.current().is_empty());
     assert!(stall_rows(h.desktop.notifications().await.unwrap()).is_empty());
+}
+
+#[test]
+fn a_deserialized_stall_alert_uses_its_stored_message() {
+    let alert = StallAlert {
+        service: "Honeygain".to_owned(),
+        copy: 2,
+        message: "stored alert text".to_owned(),
+        message_data: None,
+        ..StallAlert::default()
+    };
+    let notifications = stall_notifications("es", &[alert]);
+    assert_eq!(notifications[0].message, "stored alert text");
+    assert!(notifications[0].title.contains("Honeygain"));
+    assert!(notifications[0].title.contains("copia 2"));
 }

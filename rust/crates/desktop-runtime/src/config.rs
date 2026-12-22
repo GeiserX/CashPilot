@@ -368,9 +368,9 @@ pub fn pairing_json(p: &Pairing) -> Vec<u8> {
 /// `config.json` names, which a versioned worker key must match.
 ///
 /// The two keychain accounts count only when `shared_allowed` is set and this folder
-/// has no live `pairing.json`. They are shared by every folder of the OS account, and
-/// this build's publication leaves them in place (`desktop-fleet` `finish_publication`),
-/// where Go deletes them on every publication (`pairing.go:118-123`). Alone they are no
+/// has no live `pairing.json`. They are shared by every folder of the OS account. Every
+/// publication deletes them, as Go does (`pairing.go:118-123`), but one from another
+/// folder, or a 1.x save after a downgrade, can bring them back. Alone they are no
 /// evidence that this folder's interrupted publication was a carry-over, so a caller
 /// sets `shared_allowed` only when the publication itself staged a Go 2.x credential
 /// for the marker's revision ([`staged_by_go`]): Go stages its credential before it
@@ -1686,9 +1686,9 @@ mod pairing_shape {
             )
             .is_err()
         );
-        // Next to a live pairing.json the shared accounts are no evidence: this build
-        // leaves them after its own publications. The folder's files still are, and an
-        // unreadable pairing.json fails closed.
+        // Next to a live pairing.json the shared accounts are no evidence: they may be
+        // another folder's, or back after a downgrade. The folder's files still are, and
+        // an unreadable pairing.json fails closed.
         let live = |extra: &[(&str, &str)]| {
             let dir = files(extra);
             fs::write(

@@ -737,9 +737,10 @@ async fn m8_network_miner_probe_enforces_resolved_dns_ssrf_guard() {
 /// M-F, m-f: the firewall's removal revision goes through `PairingStore`, Go's one
 /// publication path (`worker_api_firewall.go:267,328` -> `PublishPairing("", "", true, {})`,
 /// `internal/config/pairing.go:72-133`). A failed pairing write puts back only
-/// `pairingRevision`, `upstreamUrl` and `mode`. A publication retires this folder's
-/// own pre-revision files. The shared keychain entries carry no proof of which data
-/// folder wrote them, so, unlike Go, it leaves them in place.
+/// `pairingRevision`, `upstreamUrl` and `mode`, and keeps the shared pre-revision
+/// accounts. A publication retires this folder's own pre-revision files and, as Go does
+/// (`pairing.go:118-123`), the shared pre-revision accounts. The untagged pairing slots
+/// carry no proof of which data folder wrote them, so they stay.
 #[tokio::test]
 async fn mf_firewall_removal_publish_goes_through_pairing_store() {
     use cashpilot_desktop_app::{Firewall, Keychain};
@@ -788,6 +789,13 @@ async fn mf_firewall_removal_publish_goes_through_pairing_store() {
     assert!(cfg.get("upstreamUrl").is_none());
     assert_eq!(cfg["hostnamePrefix"], "keep-me");
     assert!(store.read_pairing().unwrap().is_none());
+    for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
+        assert_eq!(
+            kc.get(KEYRING_SERVICE, account).unwrap().expose(),
+            "stale",
+            "{account} must survive a publication that did not land"
+        );
+    }
 
     // The publication itself.
     store.set_fail_pairing_writes(None);
@@ -803,16 +811,17 @@ async fn mf_firewall_removal_publish_goes_through_pairing_store() {
         serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
     assert_eq!(cfg["pairingRevision"], p.revision.as_str());
     assert_eq!(cfg["hostnamePrefix"], "keep-me");
-    for account in [
-        ACCOUNT_PAIRING,
-        ACCOUNT_PAIRING_ALT,
-        ACCOUNT_LEGACY_ENROL,
-        ACCOUNT_LEGACY_WORKER,
-    ] {
+    for account in [ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT] {
         assert_eq!(
             kc.get(KEYRING_SERVICE, account).unwrap().expose(),
             "stale",
             "{account} may be another data folder's and must be kept"
+        );
+    }
+    for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
+        assert!(
+            kc.get(KEYRING_SERVICE, account).is_err(),
+            "{account} is deleted on every publication, as Go does"
         );
     }
     assert!(!dir.path().join(".upstream_worker_key").exists());

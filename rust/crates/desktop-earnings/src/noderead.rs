@@ -203,9 +203,14 @@ pub async fn read_all(
 }
 
 async fn tequilapi_get(http: &dyn RateSource, url: String) -> Result<String, String> {
-    let (status, body) = tokio::time::timeout(Duration::from_secs(5), http.get(url))
-        .await
-        .map_err(|_| "TequilAPI request timed out".to_owned())??;
+    // Go `tequilapi.go:67`: read at most one byte past the limit while the body
+    // streams, so an oversized answer is refused without buffering all of it.
+    let (status, body) = tokio::time::timeout(
+        Duration::from_secs(5),
+        http.get_capped(url, MAX_TEQUILAPI_BODY + 1),
+    )
+    .await
+    .map_err(|_| "TequilAPI request timed out".to_owned())??;
     if !(200..=299).contains(&status) {
         return Err(format!("TequilAPI answered {status}"));
     }
