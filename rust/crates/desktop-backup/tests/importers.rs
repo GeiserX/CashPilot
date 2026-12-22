@@ -22,6 +22,9 @@ use std::time::Duration;
 
 struct FakeApp {
     ready_err: Option<String>,
+    /// The service whose credentials cannot be read from its second read on.
+    fail_second_read: Option<String>,
+    reads: RefCell<BTreeMap<String, u32>>,
     creds: RefCell<BTreeMap<String, BTreeMap<String, String>>>,
 }
 
@@ -29,6 +32,8 @@ impl FakeApp {
     fn new() -> Self {
         Self {
             ready_err: None,
+            fail_second_read: None,
+            reads: RefCell::new(BTreeMap::new()),
             creds: RefCell::new(BTreeMap::new()),
         }
     }
@@ -58,6 +63,12 @@ impl AppContext for FakeApp {
         Err("unused in importer tests".to_owned())
     }
     fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+        let mut reads = self.reads.borrow_mut();
+        let n = reads.entry(slug.to_owned()).or_insert(0);
+        *n += 1;
+        if *n > 1 && self.fail_second_read.as_deref() == Some(slug) {
+            return Err("database is locked".to_owned());
+        }
         Ok(self.creds.borrow().get(slug).cloned().unwrap_or_default())
     }
     fn emit_error(&self, _scope: &str, _err: &str) {}
@@ -632,6 +643,27 @@ fn b09_apply_import_validates_all_refuses_mixed_accounts_and_saves_cleanly() {
             source: "auto".to_owned(),
             files: vec![ImportFile {
                 name: "user-config.json".to_owned(),
+                content: json_cfg.clone(),
+            }],
+            slugs: vec!["honeygain".to_owned(), "iproyal".to_owned()],
+            extra: extra.clone(),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(partial_res.saved, vec!["honeygain"]);
+    assert!(msg.contains("honeygain"));
+
+    // 6. So does a second service whose stored values cannot be read again.
+    let mut unreadable = FakeApp::new();
+    unreadable.fail_second_read = Some("iproyal".to_owned());
+    let host = FakeImportHost::sample();
+    let (partial_res, msg) = apply_import(
+        &unreadable,
+        &host,
+        &ImportApplyRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
                 content: json_cfg,
             }],
             slugs: vec!["honeygain".to_owned(), "iproyal".to_owned()],
@@ -640,7 +672,11 @@ fn b09_apply_import_validates_all_refuses_mixed_accounts_and_saves_cleanly() {
     )
     .unwrap_err();
     assert_eq!(partial_res.saved, vec!["honeygain"]);
-    assert!(msg.contains("honeygain"));
+    assert!(
+        msg.contains("honeygain") && msg.contains("database is locked"),
+        "{msg}"
+    );
+    assert_eq!(*host.cleared_removed.borrow(), vec!["honeygain"]);
 }
 
 #[test]

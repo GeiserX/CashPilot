@@ -1829,14 +1829,18 @@ pub fn apply_import(
             let mut result = ImportResult::default();
             let mut clear_removed = Vec::new();
             for p in todo {
-                let current = app.credentials(&p.slug)?;
-                if current != p.expected_stored {
-                    return Err(format!(
-                        "credentials for {} changed concurrently during import; refusing to overwrite",
-                        p.slug
-                    ));
-                }
-                if let Err(err) = host.save_credentials(&p.slug, &p.values) {
+                // Each service is its own write, so whatever stops this one still has to
+                // say which ones are already saved.
+                let saved = app.credentials(&p.slug).and_then(|current| {
+                    if current != p.expected_stored {
+                        return Err(format!(
+                            "credentials for {} changed concurrently during import; refusing to overwrite",
+                            p.slug
+                        ));
+                    }
+                    host.save_credentials(&p.slug, &p.values)
+                });
+                if let Err(err) = saved {
                     let done = if result.saved.is_empty() {
                         i18n::t(&locale, "go.app.import.nothingSaved", &[])
                     } else {

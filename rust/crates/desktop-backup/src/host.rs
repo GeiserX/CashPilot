@@ -30,9 +30,9 @@ pub trait AppContext {
     fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String>;
     /// Go `a.emitError(scope, err)`: an `app:error` event for the window.
     fn emit_error(&self, scope: &str, err: &str);
-    /// Run a credential read or reservation while holding the shared explicit-save map.
-    /// The callback must release this guard before calling a host save method because
-    /// concrete save implementations may acquire the same lock.
+    /// Run `f` with the shared explicit-save map locked, so no other credential save lands
+    /// between its reads and its writes. `f` saves only through writes that do not take
+    /// this lock themselves (`ImportHost::save_credentials`).
     fn with_explicit_credential_saves_lock<R>(
         &self,
         f: impl FnOnce(&mut BTreeMap<String, u64>) -> Result<R, String>,
