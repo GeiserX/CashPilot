@@ -9,7 +9,7 @@ use cashpilot_desktop_runtime::keychain::{
 };
 use cashpilot_desktop_winsetup::*;
 use std::io::{self, Cursor, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -558,6 +558,22 @@ fn r23_get_runtime_guides_matches_go_per_os() {
     let linux_ids: Vec<&str> = linux.iter().map(|g| g.id.as_str()).collect();
     assert_eq!(linux_ids, vec!["docker-engine", "podman"]);
     assert_eq!(linux[0].commands.as_ref().unwrap().len(), 3);
+
+    // `podman system service` exists only in a Linux Podman, not in the remote
+    // client a macOS or Windows host has.
+    let podman = |guides: &[InstallGuide]| {
+        let guide = guides.iter().find(|g| g.id == "podman").unwrap();
+        guide.commands.clone().unwrap()
+    };
+    assert_eq!(podman(&win), ["podman machine init --now"]);
+    assert_eq!(podman(&mac), ["podman machine init --now"]);
+    assert_eq!(
+        podman(&linux),
+        [
+            "podman machine init --now",
+            "podman system service --time=0"
+        ]
+    );
 
     let json_val = serde_json::to_value(&win[0]).unwrap();
     assert_eq!(json_val["id"], "docker-desktop-windows");
@@ -1183,12 +1199,12 @@ fn r33_m6_config_journal_store_persists_across_restart() {
 }
 
 #[test]
-fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
+fn r33_setup_resume_decide_vectors_and_command_cap() {
     assert_eq!(
-        command(WIN_EXE).unwrap(),
+        command(WIN_EXE, None).unwrap(),
         format!("\"{WIN_EXE}\" --resume-setup")
     );
-    assert!(command(r"\\server\share\CashPilot Desktop.exe").is_ok());
+    assert!(command(r"\\server\share\CashPilot Desktop.exe", None).is_ok());
     for bad in [
         "CashPilot Desktop.exe",
         "/usr/bin/cashpilot",
@@ -1196,14 +1212,14 @@ fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
         "C:\\a\"b\\CashPilot.exe",
         "C:\\a\nb\\CashPilot.exe",
     ] {
-        assert!(command(bad).is_err(), "{bad:?} should be rejected");
+        assert!(command(bad, None).is_err(), "{bad:?} should be rejected");
     }
     let overhead = "\"\" --resume-setup".len();
     let fits = format!("C:\\{}", "a".repeat(MAX_COMMAND - overhead - 3));
-    assert_eq!(command(&fits).unwrap().len(), MAX_COMMAND);
-    assert!(command(&format!("{fits}a")).is_err());
+    assert_eq!(command(&fits, None).unwrap().len(), MAX_COMMAND);
+    assert!(command(&format!("{fits}a"), None).is_err());
     let wide = format!("C:\\{}\u{1F600}", "a".repeat(MAX_COMMAND - overhead - 4));
-    assert!(command(&wide).is_err());
+    assert!(command(&wide, None).is_err());
     assert!(VALUE_NAME.starts_with('!'));
     assert!(has_flag(&[WIN_EXE, "--resume-setup"]));
     assert!(has_flag(&["-resume-setup"]));
@@ -1346,6 +1362,8 @@ fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
             false,
             false,
         ),
+        // The flag asks for the checklist; without the group in the token the sign-out
+        // is still to come, so RunOnce stays armed.
         (
             Some(&j_signout),
             "2026-11-25T07:59:58.5Z",
@@ -1354,9 +1372,9 @@ fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
             true,
             true,
             RESTARTED_NO,
-            false,
-            false,
             true,
+            false,
+            false,
         ),
         (
             Some(&j_signout),
@@ -1406,6 +1424,130 @@ fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
         assert_eq!(v.signed_in, signed_in, "case {idx} signed_in");
         let json = serde_json::to_value(&v).unwrap();
         assert!(json.get("rearm").is_none());
+    }
+}
+
+/// A launch with `--resume-setup` asks for the checklist. It is no proof that the
+/// pending sign-out happened, whether it opened the app before the sign-out was asked
+/// for, came from a second launch, or was typed by hand.
+#[test]
+fn r33_a_resume_request_does_not_prove_the_sign_out() {
+    let facts = |token: Tri| {
+        let mut f = ready_windows_facts();
+        f.docker_users_token = token;
+        f
+    };
+    for token in [Tri::No, Tri::Unknown] {
+        // RunOnce opened the app for an earlier restart; then a sign-out is asked for.
+        let (svc, _, run_once, _) = make_service("windows", facts(token), runtime_status_running());
+        svc.set_resume_flag(true);
+        assert!(svc.setup_resume().from_run_once);
+        assert!(svc.begin_finish("a8", FINISH_SIGNOUT).unwrap());
+        let view = svc.setup_resume();
+        assert!(view.active);
+        assert!(!view.signed_in, "{token:?}: {view:?}");
+        assert!(
+            !view.from_run_once,
+            "the launch belongs to the earlier setup"
+        );
+        assert_eq!(run_once.state().armed, WIN_EXE, "RunOnce must stay armed");
+        assert_eq!(run_once.state().disarms, 0);
+
+        // A second launch asks for the checklist while the sign-out still waits.
+        svc.set_resume_flag(true);
+        let view = svc.setup_resume();
+        assert!(view.from_run_once);
+        assert!(!view.signed_in, "{token:?}: {view:?}");
+        assert_eq!(run_once.state().armed, WIN_EXE);
+    }
+
+    // The group in the session token is the proof, with or without the request.
+    for flag in [true, false] {
+        let (svc, _, run_once, _) =
+            make_service("windows", facts(Tri::Yes), runtime_status_running());
+        svc.begin_finish("a8", FINISH_SIGNOUT).unwrap();
+        svc.set_resume_flag(flag);
+        assert!(svc.setup_resume().signed_in);
+        assert_eq!(run_once.state().armed, "");
+    }
+}
+
+/// A journal that cannot be saved starts no new setup, so the request that opened the
+/// app still belongs to the one on disk.
+#[test]
+fn r33_a_failed_journal_save_keeps_the_resume_request() {
+    let (svc, _, _, journal) =
+        make_service("windows", ready_windows_facts(), runtime_status_running());
+    svc.set_resume_flag(true);
+    journal.set_write_error(Some("disk full".to_owned()));
+    assert!(svc.begin_finish("a8", FINISH_SIGNOUT).is_err());
+    assert!(svc.setup_resume().from_run_once);
+}
+
+/// The setup journal is in the data folder the app serves, so RunOnce reopens the app
+/// on that folder, and every path that arms RunOnce names it.
+#[test]
+fn r33_run_once_reopens_the_chosen_data_folder() {
+    let dir = PathBuf::from(r"C:\Custom Data");
+    assert_eq!(
+        command(WIN_EXE, Some(&dir)).unwrap(),
+        format!(r#""{WIN_EXE}" --resume-setup --data-dir "C:\Custom Data""#)
+    );
+    // A backslash before the closing quote would escape it.
+    assert_eq!(
+        command(WIN_EXE, Some(Path::new(r"D:\"))).unwrap(),
+        format!(r#""{WIN_EXE}" --resume-setup --data-dir "D:\\""#)
+    );
+    for bad in ["Custom", "", "C:\\a\"b", "C:\\a\nb"] {
+        assert!(command(WIN_EXE, Some(Path::new(bad))).is_err(), "{bad:?}");
+    }
+    // The limit is on the whole command.
+    let overhead = command(WIN_EXE, Some(Path::new(r"C:\x"))).unwrap().len() - 1;
+    let longest = format!(r"C:\{}", "x".repeat(MAX_COMMAND - overhead));
+    assert_eq!(
+        command(WIN_EXE, Some(Path::new(&longest))).unwrap().len(),
+        MAX_COMMAND
+    );
+    assert!(command(WIN_EXE, Some(Path::new(&format!("{longest}x")))).is_err());
+
+    let (svc, _, run_once, _) =
+        make_service("windows", ready_windows_facts(), runtime_status_running());
+    let svc = svc.with_data_dir(Some(dir.clone()));
+    let armed = || run_once.state().armed_data_dir;
+    svc.begin_finish("a8", FINISH_SIGNOUT).unwrap();
+    assert_eq!(armed(), Some(dir.clone()), "begin_finish");
+    run_once.disarm().unwrap();
+    svc.sign_out_now().unwrap();
+    assert_eq!(armed(), Some(dir.clone()), "sign_out_now");
+    run_once.disarm().unwrap();
+    assert!(!svc.setup_resume().signed_in);
+    assert_eq!(armed(), Some(dir), "setup_resume");
+
+    // The default folder adds nothing to the command.
+    let (svc, _, run_once, _) =
+        make_service("windows", ready_windows_facts(), runtime_status_running());
+    svc.begin_restart("a2").unwrap();
+    assert_eq!(run_once.state().armed, WIN_EXE);
+    assert_eq!(run_once.state().armed_data_dir, None);
+}
+
+/// Text that is not a boot time gives the fallback, wherever a multi-byte character
+/// falls, and never a panic.
+#[test]
+fn a_boot_time_with_non_ascii_text_is_unreadable() {
+    let good = "2026-01-01T00:00:00Z";
+    assert_eq!(normalize_boot_time(good), good);
+    let mut bad = vec!["2026-01-01T00:00:0\u{e9}Z".to_owned()];
+    for at in 0..good.len() {
+        for width in 1..=2 {
+            let end = (at + width).min(good.len());
+            bad.push(format!("{}\u{e9}{}", &good[..at], &good[end..]));
+        }
+    }
+    for text in bad {
+        assert_eq!(normalize_boot_time(&text), "", "{text:?}");
+        assert_eq!(restarted(&text, good), RESTARTED_UNKNOWN, "{text:?}");
+        assert_eq!(restarted(good, &text), RESTARTED_UNKNOWN, "{text:?}");
     }
 }
 

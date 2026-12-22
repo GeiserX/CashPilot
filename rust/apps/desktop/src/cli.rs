@@ -193,6 +193,17 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut scan = || -> Result<(), &'static str> {
         let mut i = 0;
         while i < raw.len() {
+            // Go's flag.Parse stops at the first bad flag or operand, so a password
+            // role read by then is final and is refused for its bad arguments. No
+            // later argument may clear it or select another role. Without that role
+            // the scan goes on, because a launcher may add arguments of its own.
+            if earner_password_role
+                && (operands || go_parse_err)
+                && vm_guard.is_none()
+                && unsupported_hit.is_none_or(|m| m == "disposable")
+            {
+                break;
+            }
             let arg = &raw[i];
             // Go's flag.Parse stops at the first `--`; a later `--` is an operand.
             if !positional && arg == "--" {
@@ -706,6 +717,134 @@ mod tests {
                 "{args:?}"
             );
         }
+    }
+
+    /// Go's parser stops at the first bad flag or operand. A password role read by then
+    /// is refused with the usage text: nothing after the stop may clear it or select
+    /// another role, least of all a cleanup that deletes data.
+    #[test]
+    fn a_password_role_is_final_once_the_parser_would_have_stopped() {
+        let cleanup = ["--uninstall-cleanup", "--delete-data"];
+        for prefix in [
+            vec![
+                "--vm-earner-password",
+                "--bogus",
+                "--vm-earner-password=false",
+            ],
+            vec!["-vm-earner-password", "-bogus=1", "-vm-earner-password=0"],
+            vec![
+                "--vm-earner-password",
+                "--data-dir=x",
+                "--vm-earner-password=false",
+            ],
+            vec![
+                "--vm-earner-password",
+                "--data-dir",
+                "x",
+                "--vm-earner-password=F",
+            ],
+            vec![
+                "--vm-earner-password",
+                "--check",
+                "--vm-earner-password=false",
+            ],
+            vec![
+                "--vm-earner-password",
+                "-psn_0_1",
+                "--vm-earner-password=false",
+            ],
+            vec![
+                "--vm-earner-password",
+                "--disposable",
+                "--vm-earner-password=false",
+            ],
+            // An operand stops the parser too.
+            vec![
+                "--vm-earner-password",
+                "extra",
+                "--vm-earner-password=false",
+            ],
+            vec!["--vm-earner-password", "-", "--vm-earner-password=false"],
+            // `--` ends the flags: what follows is an operand.
+            vec!["--vm-earner-password", "--", "--vm-earner-password=false"],
+            vec![
+                "--vm-earner-password",
+                "--bogus",
+                "--",
+                "--vm-earner-password=false",
+            ],
+            vec![
+                "--vm-earner-password",
+                "--bogus",
+                "--vm-earner-password=false",
+                "--",
+            ],
+            // The bad flag first: the role asked for later is still never dropped.
+            vec![
+                "--bogus",
+                "--vm-earner-password",
+                "--vm-earner-password=false",
+            ],
+            vec![
+                "extra",
+                "--vm-earner-password",
+                "--vm-earner-password=false",
+            ],
+            // Another role after the stop does not take over.
+            vec!["--vm-earner-password", "--bogus", "--vm-guard", "folder"],
+            vec![
+                "--vm-earner-password",
+                "--bogus",
+                "--vm-setup",
+                "params.json",
+            ],
+            vec!["--vm-earner-password", "--bogus", "--daemon=maybe"],
+            vec!["--vm-earner-password", "--bogus"],
+            vec!["--bogus", "--vm-earner-password"],
+        ] {
+            let args: Vec<&str> = prefix.iter().chain(&cleanup).copied().collect();
+            assert_eq!(
+                command(&args),
+                Ok(Command::VmEarnerPassword { bad_args: true }),
+                "{args:?}"
+            );
+        }
+        // Before any stop a later value wins, as in Go.
+        assert_eq!(
+            command([
+                "--vm-earner-password",
+                "--vm-earner-password=false",
+                "--daemon"
+            ]),
+            Ok(Command::Daemon { data_dir: None })
+        );
+        // Without the role, arguments a launcher adds stop nothing.
+        assert!(matches!(
+            command([
+                "-psn_0_1",
+                "--uninstall-cleanup",
+                "--bogus",
+                "--delete-data"
+            ]),
+            Ok(Command::UninstallCleanup {
+                delete_data: true,
+                ..
+            })
+        ));
+        assert_eq!(
+            command(["-psn_0_1", "extra", "--vm-guard", "folder"]),
+            Ok(Command::VmGuard {
+                dir: "folder".to_owned(),
+                once: None,
+            })
+        );
+        assert_eq!(
+            command(["-psn_0_1", "extra", "--resume-setup"]),
+            Ok(Command::Window(Launch {
+                resume_setup: true,
+                data_dir: None,
+            }))
+        );
     }
 
     #[test]

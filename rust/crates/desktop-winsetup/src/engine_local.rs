@@ -230,10 +230,14 @@ fn chunked_complete(body: &[u8]) -> bool {
             let rest = &body[pos..];
             return rest.starts_with(b"\r\n") || find_subslice(rest, b"\r\n\r\n").is_some();
         }
-        if body.len() < pos + size + 2 {
+        let Some(end) = pos.checked_add(size).and_then(|n| n.checked_add(2)) else {
+            // No body can hold a chunk this large: malformed framing.
+            return true;
+        };
+        if body.len() < end {
             return false;
         }
-        pos += size + 2;
+        pos = end;
     }
 }
 
@@ -393,10 +397,14 @@ fn open_pipe_with_retry<H>(
 
 /// Guard for `Read`/`Write` on a named-pipe connection: refuses I/O when the
 /// connection was abandoned (even for an empty buffer), then returns `Ok(None)`
-/// for a zero-length buffer or `Ok(Some(clamped_len))` for a non-empty one.
+/// for a zero-length buffer or `Ok(Some(clamped_len))` for a non-empty one. Once
+/// `now >= deadline` it starts no new operation: one that a cancellation let finish
+/// with some bytes must not be followed by another with its own grace period.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn prepare_pipe_io(
     abandoned: bool,
+    deadline: std::time::Instant,
+    now: std::time::Instant,
     buf_len: usize,
     max_chunk: usize,
 ) -> std::io::Result<Option<usize>> {
@@ -408,6 +416,12 @@ fn prepare_pipe_io(
     }
     if buf_len == 0 {
         return Ok(None);
+    }
+    if now >= deadline {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "named pipe deadline passed",
+        ));
     }
     Ok(Some(buf_len.min(max_chunk)))
 }
@@ -787,7 +801,13 @@ mod win_pipe {
 
     impl io::Read for PipeConn {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            let Some(len) = super::prepare_pipe_io(self.pipe.is_null(), buf.len(), MAX_CHUNK)?
+            let Some(len) = super::prepare_pipe_io(
+                self.pipe.is_null(),
+                self.deadline,
+                Instant::now(),
+                buf.len(),
+                MAX_CHUNK,
+            )?
             else {
                 return Ok(0);
             };
@@ -800,7 +820,13 @@ mod win_pipe {
 
     impl io::Write for PipeConn {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            let Some(len) = super::prepare_pipe_io(self.pipe.is_null(), buf.len(), MAX_CHUNK)?
+            let Some(len) = super::prepare_pipe_io(
+                self.pipe.is_null(),
+                self.deadline,
+                Instant::now(),
+                buf.len(),
+                MAX_CHUNK,
+            )?
             else {
                 return Ok(0);
             };
@@ -1228,10 +1254,11 @@ mod windows_pipe_tests {
 #[cfg(test)]
 mod pipe_helper_tests {
     use super::{
-        OpenAttempt, PIPE_BUSY_RETRY, PipeConnectError, open_pipe_with_retry, prepare_pipe_io,
+        OpenAttempt, PIPE_BUSY_RETRY, PipeConnectError, chunked_complete, http_ping_stream,
+        open_pipe_with_retry, prepare_pipe_io,
     };
     use std::cell::Cell;
-    use std::io::ErrorKind;
+    use std::io::{ErrorKind, Read, Write};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -1308,17 +1335,84 @@ mod pipe_helper_tests {
 
     #[test]
     fn prepare_pipe_io_refuses_abandoned_conn_even_for_empty_buffer() {
-        let err = prepare_pipe_io(true, 0, 65_536).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::TimedOut);
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(1);
+        let prepare = |abandoned, len| prepare_pipe_io(abandoned, deadline, now, len, 65_536);
+        assert_eq!(prepare(true, 0).unwrap_err().kind(), ErrorKind::TimedOut);
+        assert_eq!(prepare(true, 16).unwrap_err().kind(), ErrorKind::TimedOut);
 
-        let err = prepare_pipe_io(true, 16, 65_536).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::TimedOut);
+        assert_eq!(prepare(false, 0).unwrap(), None);
+        assert_eq!(prepare(false, 128).unwrap(), Some(128));
+        assert_eq!(prepare(false, 100_000).unwrap(), Some(65_536));
+    }
 
-        assert_eq!(prepare_pipe_io(false, 0, 65_536).unwrap(), None);
-        assert_eq!(prepare_pipe_io(false, 128, 65_536).unwrap(), Some(128));
-        assert_eq!(
-            prepare_pipe_io(false, 100_000, 65_536).unwrap(),
-            Some(65_536)
-        );
+    /// A connection whose first read ends after the deadline with part of the
+    /// response, as a read finishing during the cancellation grace does. It asks
+    /// `prepare_pipe_io` before each operation, as the pipe connection does.
+    struct LateReader {
+        clock: Instant,
+        deadline: Instant,
+        reads_started: usize,
+    }
+
+    impl Read for LateReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let Some(len) = prepare_pipe_io(false, self.deadline, self.clock, buf.len(), 65_536)?
+            else {
+                return Ok(0);
+            };
+            self.reads_started += 1;
+            self.clock = self.deadline + Duration::from_millis(1);
+            let part = b"HTTP/1.1 200 OK\r\n";
+            // One partial head, then the end of the stream.
+            let n = if self.reads_started == 1 {
+                part.len().min(len)
+            } else {
+                0
+            };
+            buf[..n].copy_from_slice(&part[..n]);
+            Ok(n)
+        }
+    }
+
+    impl Write for LateReader {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let len = prepare_pipe_io(false, self.deadline, self.clock, buf.len(), 65_536)?;
+            Ok(len.unwrap_or(0))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn no_pipe_operation_starts_after_the_deadline() {
+        let now = Instant::now();
+        let mut conn = LateReader {
+            clock: now,
+            deadline: now + Duration::from_millis(50),
+            reads_started: 0,
+        };
+        let err = http_ping_stream(&mut conn, "HEAD").unwrap_err();
+        assert_eq!(conn.reads_started, 1, "a read started past the deadline");
+        assert!(err.contains("deadline passed"), "{err}");
+
+        // The deadline itself is already too late; an empty buffer starts nothing.
+        let at = |len| prepare_pipe_io(false, now, now, len, 65_536);
+        assert_eq!(at(16).unwrap_err().kind(), ErrorKind::TimedOut);
+        assert_eq!(at(0).unwrap(), None);
+    }
+
+    #[test]
+    fn a_chunk_size_that_overflows_ends_the_body() {
+        // The first size makes `position + size + 2` wrap to zero on a 64-bit target.
+        for size in [usize::MAX - 19, usize::MAX - 1, usize::MAX] {
+            let body = format!("{size:x}\r\n");
+            assert!(chunked_complete(body.as_bytes()), "{body:?}");
+        }
+        // Controls: complete and incomplete bodies.
+        assert!(chunked_complete(b"2\r\nOK\r\n0\r\n\r\n"));
+        assert!(!chunked_complete(b"2\r\nOK"));
     }
 }

@@ -8,6 +8,7 @@
 use crate::time_util::parse_rfc3339_nano;
 pub use cashpilot_desktop_runtime::config::SetupJournal;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Command-line flag RunOnce passes: `--resume-setup`.
@@ -65,15 +66,36 @@ fn is_windows_abs(exe: &str) -> bool {
 }
 
 /// Build the RunOnce command line for `exe`: `"<exe>" --resume-setup`
-/// (Go `setupresume.Command`, `internal/setupresume/resume.go:56-68`).
-pub fn command(exe: &str) -> Result<String, String> {
+/// (Go `setupresume.Command`, `internal/setupresume/resume.go:56-68`), then
+/// `--data-dir "<data_dir>"` when the app serves a chosen folder: the setup journal is
+/// in that folder, so the app must reopen on it. The length limit covers the whole
+/// command. A folder that cannot be passed on exactly is refused, never left out.
+pub fn command(exe: &str, data_dir: Option<&Path>) -> Result<String, String> {
     if !is_windows_abs(exe) {
         return Err(format!("{exe:?} is not an absolute Windows path"));
     }
     if exe.chars().any(|c| matches!(c, '"' | '\r' | '\n' | '\0')) {
         return Err("the app's path holds a quote or a line break".to_owned());
     }
-    let cmd = format!("\"{exe}\" --{FLAG}");
+    let mut cmd = format!("\"{exe}\" --{FLAG}");
+    if let Some(dir) = data_dir {
+        let Some(text) = dir.to_str() else {
+            return Err(format!("the data folder {dir:?} is not valid Unicode"));
+        };
+        let drive_path = text.replace('/', "\\");
+        if !is_windows_abs(&drive_path) {
+            return Err(format!(
+                "the data folder {text:?} is not an absolute Windows path"
+            ));
+        }
+        if text.chars().any(|c| matches!(c, '"' | '\r' | '\n' | '\0')) {
+            return Err("the data folder's path holds a quote or a line break".to_owned());
+        }
+        // Backslashes before a closing quote are read as escapes, so they are doubled.
+        let trailing = text.len() - text.trim_end_matches('\\').len();
+        let escape = "\\".repeat(trailing);
+        cmd.push_str(&format!(" --data-dir \"{text}{escape}\""));
+    }
     let utf16_len = cmd.encode_utf16().count();
     if utf16_len > MAX_COMMAND {
         return Err(format!(
@@ -119,6 +141,10 @@ pub fn next(
 
 /// Decide on startup whether to land on the checklist and what the restart/sign-out did
 /// (Go `setupresume.Decide`, `internal/setupresume/resume.go:124-151`).
+///
+/// `flag` is a request to open the checklist, which any launch can carry. It does not
+/// prove that a pending sign-out happened: only a session token that carries the group
+/// (`token_has_group`) does. Until then RunOnce stays armed for the next sign-in.
 pub fn decide<F>(
     journal: Option<&SetupJournal>,
     boot_now: &str,
@@ -148,8 +174,7 @@ where
     };
     let restarted_val = restarted(&j.boot_time_before, boot_now);
     let exe_moved = !j.exe_path.is_empty() && exists.as_ref().is_some_and(|f| !f(&j.exe_path));
-    let signed_in =
-        finish == FINISH_SIGNOUT && restarted_val == RESTARTED_NO && (flag || token_has_group);
+    let signed_in = finish == FINISH_SIGNOUT && restarted_val == RESTARTED_NO && token_has_group;
     let rearm = restarted_val == RESTARTED_NO && !signed_in;
     SetupResumeView {
         active: true,
@@ -184,7 +209,9 @@ pub fn restarted(before: &str, now: &str) -> &'static str {
 /// Abstraction over Windows `HKCU\...\RunOnce` so tests run on every OS without
 /// mutating the real registry.
 pub trait RunOnceStore: Send + Sync {
-    fn arm(&self, exe: &str) -> Result<(), String>;
+    /// Reopen `exe` on the checklist at the next sign-in, on `data_dir` when the app
+    /// serves a chosen folder.
+    fn arm(&self, exe: &str, data_dir: Option<&Path>) -> Result<(), String>;
     fn disarm(&self) -> Result<(), String>;
 }
 
@@ -193,7 +220,7 @@ pub trait RunOnceStore: Send + Sync {
 pub struct NoopRunOnceStore;
 
 impl RunOnceStore for NoopRunOnceStore {
-    fn arm(&self, _exe: &str) -> Result<(), String> {
+    fn arm(&self, _exe: &str, _data_dir: Option<&Path>) -> Result<(), String> {
         Ok(())
     }
 
@@ -212,7 +239,7 @@ pub struct RegistryRunOnceStore;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 impl RunOnceStore for RegistryRunOnceStore {
-    fn arm(&self, exe: &str) -> Result<(), String> {
+    fn arm(&self, exe: &str, data_dir: Option<&Path>) -> Result<(), String> {
         use std::ffi::OsStr;
         use std::os::windows::ffi::OsStrExt;
         use std::ptr;
@@ -222,7 +249,7 @@ impl RunOnceStore for RegistryRunOnceStore {
             RegCreateKeyExW, RegSetValueExW,
         };
 
-        let cmd = command(exe)?;
+        let cmd = command(exe, data_dir)?;
         if let Err(err) = std::fs::metadata(exe) {
             return Err(format!("the app is not at {exe}: {err}"));
         }
@@ -335,6 +362,7 @@ pub struct FakeRunOnceStore {
 #[derive(Debug, Default, Clone)]
 pub struct FakeRunOnceState {
     pub armed: String,
+    pub armed_data_dir: Option<PathBuf>,
     pub arms: usize,
     pub disarms: usize,
     pub arm_error: Option<String>,
@@ -360,13 +388,14 @@ impl FakeRunOnceStore {
 }
 
 impl RunOnceStore for FakeRunOnceStore {
-    fn arm(&self, exe: &str) -> Result<(), String> {
+    fn arm(&self, exe: &str, data_dir: Option<&Path>) -> Result<(), String> {
         let mut st = self.inner.lock().unwrap();
         st.arms += 1;
         if let Some(err) = st.arm_error.clone() {
             return Err(err);
         }
         st.armed = exe.to_owned();
+        st.armed_data_dir = data_dir.map(Path::to_path_buf);
         Ok(())
     }
 
@@ -377,6 +406,7 @@ impl RunOnceStore for FakeRunOnceStore {
             return Err(err);
         }
         st.armed.clear();
+        st.armed_data_dir = None;
         Ok(())
     }
 }

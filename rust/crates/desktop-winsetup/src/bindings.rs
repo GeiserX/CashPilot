@@ -200,6 +200,8 @@ pub struct WinSetupService {
     locale: Mutex<String>,
     docker_host_env: Mutex<String>,
     current_exe: Mutex<String>,
+    /// The data folder chosen for this process, which a RunOnce start must reopen.
+    data_dir: Option<PathBuf>,
     host_cache: Arc<HostFactsCache>,
     engine_status: EngineStatusFn,
     runner: Arc<dyn SetupRunner>,
@@ -226,6 +228,7 @@ impl WinSetupService {
             locale: Mutex::new(locale.into()),
             docker_host_env: Mutex::new(String::new()),
             current_exe: Mutex::new(String::new()),
+            data_dir: None,
             host_cache,
             engine_status,
             runner,
@@ -276,6 +279,13 @@ impl WinSetupService {
 
     pub fn with_current_exe(self, exe: impl Into<String>) -> Self {
         *self.current_exe.lock().unwrap() = exe.into();
+        self
+    }
+
+    /// The data folder this process was told to use (`--data-dir` or its environment),
+    /// or `None` for the default one. RunOnce passes it on.
+    pub fn with_data_dir(mut self, data_dir: Option<PathBuf>) -> Self {
+        self.data_dir = data_dir;
         self
     }
 
@@ -549,9 +559,14 @@ impl WinSetupService {
         if finish == FINISH_SIGNOUT && j.finish != FINISH_SIGNOUT {
             return Err(i18n::t(&locale, "go.app.setup.noSignOut", &[]));
         }
-        let exe = self.current_exe.lock().unwrap().clone();
-        let _ = self.run_once.arm(&exe);
+        let _ = self.arm_run_once();
         Ok(())
+    }
+
+    /// Point RunOnce at this app, on the data folder it serves.
+    fn arm_run_once(&self) -> Result<(), String> {
+        let exe = self.current_exe.lock().unwrap().clone();
+        self.run_once.arm(&exe, self.data_dir.as_deref())
     }
 
     /// R29: `StartDockerDesktop` (Go `docker_guide.go:31-36`), using the user's
@@ -616,7 +631,9 @@ impl WinSetupService {
                 i18n::t(&locale, "go.app.setup.saveBeforeRestart", &[])
             ));
         }
-        if self.run_once.arm(&exe).is_err() {
+        // The launch that asked for the checklist belongs to the setup before this one.
+        self.resume_setup.store(false, Ordering::SeqCst);
+        if self.arm_run_once().is_err() {
             return Ok(false);
         }
         Ok(self.runner.firmware_restart_supported())
@@ -642,9 +659,8 @@ impl WinSetupService {
             Some(move |p: &str| exists_fn(p)),
         );
         if j.is_some() {
-            let exe = self.current_exe.lock().unwrap().clone();
             if view.rearm {
-                let _ = self.run_once.arm(&exe);
+                let _ = self.arm_run_once();
             } else {
                 let _ = self.run_once.disarm();
             }

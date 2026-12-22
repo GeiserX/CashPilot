@@ -8,10 +8,12 @@ pub(crate) struct UtcNanos(pub i128);
 
 /// Parse an RFC 3339 timestamp with optional fractional seconds (up to 9 digits)
 /// and either `Z`/`z` or `±HH:MM` offset into UTC nanoseconds since Unix epoch.
+/// `None` for any other text, non-ASCII text included.
 pub(crate) fn parse_rfc3339_nano(input: &str) -> Option<UtcNanos> {
     let s = input.trim();
     let bytes = s.as_bytes();
-    if bytes.len() < 20 {
+    // The fields are sliced by byte offset below, so every byte must be a character.
+    if bytes.len() < 20 || !s.is_ascii() {
         return None;
     }
     // YYYY-MM-DD[T|t]HH:MM:SS

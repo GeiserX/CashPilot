@@ -273,13 +273,21 @@ impl Reference {
         })
     }
 
+    /// Whether `sql` is exactly the text of a [`RUST_ADDITIONS`] table before its Rust
+    /// column was added. A migrated install has it until its next writable open adds
+    /// the column, so both checks accept it. Any other difference is still refused.
+    fn awaits_rust_columns(&self, key: &(String, String), sql: &str) -> bool {
+        self.go_text.get(key).is_some_and(|text| text == sql)
+    }
+
     pub(crate) fn validate(&self, db: &Connection) -> Result<()> {
         self.validate_columns(db, true)
     }
 
     /// `validate`, where `allow_missing_guarded` decides whether a guarded column the
     /// upgrade would add may be absent. Before migration it may; on a migrated install
-    /// every column was added, so a missing one means the file is not that install's.
+    /// every column was added, so a missing one means the file is not that install's. The
+    /// one exception, in both cases, is [`Self::awaits_rust_columns`].
     fn validate_columns(&self, db: &Connection, allow_missing_guarded: bool) -> Result<()> {
         for pragma in ["application_id", "user_version"] {
             let value: i64 = db.pragma_query_value(None, pragma, |row| row.get(0))?;
@@ -293,7 +301,7 @@ impl Reference {
             let Some(original) = self.objects.get(&key) else {
                 return Err(Error::Unsupported(name.clone()));
             };
-            if original == &sql || (allow_missing_guarded && self.go_text.get(&key) == Some(&sql)) {
+            if original == &sql || self.awaits_rust_columns(&key, &sql) {
                 continue;
             }
             let Some(expected) = self.evolving.get(name) else {
@@ -366,8 +374,8 @@ impl Reference {
                 return Err(Error::Unsupported(format!("missing {}", key.1)));
             }
         }
-        // The known shapes of a migrated install: every column present, none missing.
-        // A missing guarded column is accepted only before migration (`validate`).
+        // The known shapes of a migrated install: every column present, none missing but
+        // a Rust column the next open adds. A missing guarded column is accepted only before migration (`validate`).
         if self.validate_columns(db, false).is_ok() {
             return Ok(());
         }
@@ -382,7 +390,7 @@ impl Reference {
             let Some(original) = self.objects.get(&key) else {
                 return Err(Error::Unsupported(name.clone()));
             };
-            if original == &sql {
+            if original == &sql || self.awaits_rust_columns(&key, &sql) {
                 continue;
             }
             if kind != "table" {

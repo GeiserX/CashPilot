@@ -96,8 +96,10 @@ where
         }
     };
 
-    let out_rx = spawn_reader(child.stdout.take());
-    let err_rx = spawn_reader(child.stderr.take());
+    let mut readers = Readers {
+        stdout: Stream::Reading(spawn_reader(child.stdout.take())),
+        stderr: Stream::Reading(spawn_reader(child.stderr.take())),
+    };
 
     let mut timed_out = false;
     let status = loop {
@@ -115,7 +117,7 @@ where
                 job.terminate();
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = collect(&out_rx, &err_rx, Instant::now() + READER_GRACE);
+                readers.wait(Instant::now() + READER_GRACE);
                 return Err(BoundedExecError::Io(e.to_string()));
             }
         }
@@ -124,28 +126,26 @@ where
         job.terminate();
         let _ = child.kill();
         let _ = child.wait();
-        let _ = collect(&out_rx, &err_rx, Instant::now() + READER_GRACE);
+        readers.wait(Instant::now() + READER_GRACE);
         return Err(BoundedExecError::TimedOut);
     }
     let status = status.expect("child exited");
 
     // The child has exited. A process it started may still hold the pipes: wait for
     // the readers until the deadline, then end the tree and give them a short grace.
-    let collected = match collect(&out_rx, &err_rx, deadline) {
-        Some(output) => Some(output),
-        None => {
-            job.terminate();
-            collect(&out_rx, &err_rx, Instant::now() + READER_GRACE)
-        }
-    };
+    // A stream that has already ended is kept: its reader sends only once.
+    if !readers.wait(deadline) {
+        job.terminate();
+        readers.wait(Instant::now() + READER_GRACE);
+    }
     job.terminate();
-    match collected {
-        Some((stdout, stderr)) => Ok(Output {
+    match (readers.stdout, readers.stderr) {
+        (Stream::Ended(stdout), Stream::Ended(stderr)) => Ok(Output {
             status,
             stdout,
             stderr,
         }),
-        None => Err(BoundedExecError::TimedOut),
+        _ => Err(BoundedExecError::TimedOut),
     }
 }
 
@@ -163,20 +163,39 @@ fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec
     rx
 }
 
-/// Both readers' bytes, or `None` when either has not finished by `until`. A reader
-/// still blocked then is abandoned; it ends when the last pipe holder exits.
-fn collect(
-    out_rx: &mpsc::Receiver<Vec<u8>>,
-    err_rx: &mpsc::Receiver<Vec<u8>>,
-    until: Instant,
-) -> Option<(Vec<u8>, Vec<u8>)> {
-    let recv = |rx: &mpsc::Receiver<Vec<u8>>| {
-        rx.recv_timeout(until.saturating_duration_since(Instant::now()))
-            .ok()
-    };
-    let stdout = recv(out_rx)?;
-    let stderr = recv(err_rx)?;
-    Some((stdout, stderr))
+/// One output pipe: still being read, or all its bytes.
+enum Stream {
+    Reading(mpsc::Receiver<Vec<u8>>),
+    Ended(Vec<u8>),
+}
+
+impl Stream {
+    /// Wait until `until` for the end of the pipe, unless it already ended.
+    fn wait(&mut self, until: Instant) -> bool {
+        if let Self::Reading(rx) = self
+            && let Ok(bytes) = rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+        {
+            *self = Self::Ended(bytes);
+        }
+        matches!(self, Self::Ended(_))
+    }
+}
+
+/// The child's two output pipes.
+struct Readers {
+    stdout: Stream,
+    stderr: Stream,
+}
+
+impl Readers {
+    /// Whether both pipes ended by `until`. It may be called again with a later time;
+    /// a pipe that ended keeps its bytes. A reader still blocked when the caller gives
+    /// up is abandoned; it ends when the last pipe holder exits.
+    fn wait(&mut self, until: Instant) -> bool {
+        let stdout = self.stdout.wait(until);
+        let stderr = self.stderr.wait(until);
+        stdout && stderr
+    }
 }
 
 #[cfg(windows)]
@@ -440,5 +459,39 @@ mod tests {
         }
         #[cfg(not(windows))]
         assert_eq!(res.unwrap_err(), BoundedExecError::TimedOut);
+    }
+
+    /// The child exits and its stdout ends, but a process it started keeps stderr
+    /// open until the tree is ended. The stdout read before that is not lost.
+    #[cfg(unix)]
+    #[test]
+    fn output_read_before_the_tree_ends_is_kept() {
+        /// Ends the one process whose PID the child wrote to a file.
+        struct PidFileTree(std::path::PathBuf);
+        impl ProcessTree for PidFileTree {
+            fn terminate(&self) {
+                // Taken once, so a second call cannot signal a reused PID.
+                if let Ok(pid) = std::fs::read_to_string(&self.0) {
+                    let _ = std::fs::remove_file(&self.0);
+                    let _ = Command::new("kill").arg(pid.trim()).status();
+                }
+            }
+        }
+        let pid_file =
+            std::env::temp_dir().join(format!("cp-winsetup-stderr-holder-{}", std::process::id()));
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            r#"sleep 30 >/dev/null & echo "$!" > "$1"; echo out; echo err >&2"#,
+            "sh",
+        ])
+        .arg(&pid_file);
+        let tree = PidFileTree(pid_file.clone());
+        let res = run_command_bounded_with(&mut cmd, Duration::from_secs(2), |_: &Child| Ok(tree));
+        let out = res.expect("both streams ended once the tree was gone");
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"out\n");
+        assert_eq!(out.stderr, b"err\n");
+        assert!(!pid_file.exists(), "the tree was not ended");
     }
 }

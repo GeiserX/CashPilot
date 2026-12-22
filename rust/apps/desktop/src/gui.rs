@@ -592,8 +592,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             ));
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
             // M6: the setup journal lives in this folder's config.json, never in memory.
-            if let Ok(app_dir) =
-                cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
+            if let Ok((app_dir, chosen_dir)) =
+                cashpilot_desktop_runtime::paths::resolve_app_dir_and_override(
+                    cli_data_dir.as_deref(),
+                )
             {
                 // Called only from `win_setup`'s spawn_blocking threads and the host
                 // check, never from an async runtime worker, so blocking here is safe.
@@ -601,6 +603,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                     tauri::async_runtime::block_on(setup_runtime.status(Default::default()))
                 });
                 let setup = WinSetupService::for_app_dir(app_dir, desktop_locale(), engine_status)
+                    .with_data_dir(chosen_dir)
                     .with_resume_flag(resume_setup_flag);
                 app.manage(WinSetupState(Arc::new(setup)));
             }

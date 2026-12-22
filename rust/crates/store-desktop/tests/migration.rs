@@ -853,6 +853,92 @@ fn r11_migrated_check_needs_every_column_and_reads_sql_structurally() {
     }
 }
 
+/// A migrated install from before `securevm_placements.instance_id` existed lacks that
+/// column until its next writable open. Both checks accept exactly that text, and only
+/// that text; the other checks on the file stay as strict.
+#[test]
+fn a_migrated_install_may_still_await_the_placement_instance_column() {
+    const AWAITS: &str = "ALTER TABLE securevm_placements DROP COLUMN instance_id;";
+    // A column an old install got from ALTER TABLE is not where a new file has it.
+    const REORDERED: &str = "ALTER TABLE deployments DROP COLUMN custom_image;
+         ALTER TABLE deployments ADD COLUMN custom_image TEXT NOT NULL DEFAULT '';";
+    let check = |mutation: &str| -> (bool, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        (
+            Store::validate_accounts_readonly(&db).is_ok(),
+            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
+        )
+    };
+    assert_eq!(check(REORDERED), (true, true), "control: reordered column");
+    assert_eq!(check(AWAITS), (true, true));
+    assert_eq!(check(&format!("{AWAITS}{REORDERED}")), (true, true));
+    assert_eq!(
+        check(&format!(
+            "{AWAITS}ALTER TABLE credentials ADD COLUMN future_note TEXT;"
+        )),
+        (false, true),
+        "beside a plain appended column"
+    );
+    for (label, mutation) in [
+        (
+            "another column on the same table",
+            "ALTER TABLE securevm_placements ADD COLUMN other TEXT;",
+        ),
+        (
+            "the column with another default",
+            "ALTER TABLE securevm_placements ADD COLUMN instance_id TEXT NOT NULL DEFAULT 'x';",
+        ),
+        (
+            "a second missing column on the same table",
+            "ALTER TABLE securevm_placements DROP COLUMN container_id;",
+        ),
+        (
+            "the state check removed",
+            "DROP TABLE securevm_placements;
+             CREATE TABLE securevm_placements (
+                 slug TEXT PRIMARY KEY, state TEXT NOT NULL, install_id TEXT NOT NULL,
+                 sent_at INTEGER, container_id TEXT NOT NULL DEFAULT '',
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+             );",
+        ),
+        (
+            "a missing column on another table",
+            "ALTER TABLE securevm_sweeps DROP COLUMN late;",
+        ),
+        (
+            "a constrained column on another table",
+            "ALTER TABLE credentials ADD COLUMN c INTEGER CHECK (c > 0);",
+        ),
+        ("a missing table", "DROP TABLE credentials;"),
+    ] {
+        let (_, migrated) = check(&format!("{AWAITS}{mutation}"));
+        assert!(!migrated, "{label} must be refused");
+    }
+
+    // The next writable open adds the column.
+    let dir = tempfile::tempdir().unwrap();
+    drop(Store::open_with_accounts(dir.path()).unwrap());
+    let path = dir.path().join(DATABASE_NAME);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(AWAITS)
+        .unwrap();
+    drop(Store::open_with_accounts(dir.path()).unwrap());
+    let added: bool = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('securevm_placements')
+             WHERE name='instance_id' AND dflt_value='''default''')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(added);
+}
+
 /// CodeRabbit #1434 schema.rs:436: SQLite keeps the line break after a `--` comment
 /// in an appended column's text. The validator must still see a `CHECK` on the next
 /// line (created here through SQLite itself), while a comment before a plain `DEFAULT`

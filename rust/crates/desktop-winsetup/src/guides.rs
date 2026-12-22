@@ -150,10 +150,7 @@ pub fn install_guides_for_os(os_name: &str, locale: &str) -> Vec<InstallGuide> {
                 "linux".to_owned(),
             ],
             url: "https://podman.io/docs/installation".to_owned(),
-            commands: Some(vec![
-                "podman machine init --now".to_owned(),
-                "podman system service --time=0".to_owned(),
-            ]),
+            commands: Some(podman_commands(os_name)),
             notes: vec![
                 i18n::t(locale, "go.runtime.guide.podman.compatibility", &[]),
                 i18n::t(locale, "go.runtime.guide.podman.testing", &[]),
@@ -161,6 +158,16 @@ pub fn install_guides_for_os(os_name: &str, locale: &str) -> Vec<InstallGuide> {
         },
     ];
     guides.into_iter().filter(|g| g.supports(os_name)).collect()
+}
+
+/// `podman system service` runs only in a Linux Podman. On macOS and Windows the host
+/// has the remote client, which lacks it: the machine serves the API by itself.
+fn podman_commands(os_name: &str) -> Vec<String> {
+    let mut commands = vec!["podman machine init --now".to_owned()];
+    if os_name == "linux" {
+        commands.push("podman system service --time=0".to_owned());
+    }
+    commands
 }
 
 fn linux_commands(os_name: &str) -> Option<Vec<String>> {
