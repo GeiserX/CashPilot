@@ -164,7 +164,7 @@ impl Roles {
                 .to_str()
                 .and_then(|n| n.strip_prefix(&base)?.strip_prefix('-'))
                 .is_some_and(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()));
-            if ours && let Err(e) = ManuallyDrop::new(PrivateFolder(entry.path())).remove() {
+            if ours && let Err(e) = ManuallyDrop::new(PrivateFolder::at(entry.path())).remove() {
                 left.push(e);
             }
         }
@@ -502,7 +502,7 @@ impl WinVmEngine {
             .spawn(move || {
                 // After a panic nobody knows whether the step still runs. Then
                 // its files stay and the engine stays busy.
-                let folder = ManuallyDrop::new(folder);
+                let mut folder = ManuallyDrop::new(folder);
                 let ended = launcher.run(&stub, hold);
                 let cleaned = folder.remove();
                 let note = "the admin step ended after CashPilotClub stopped waiting for it, \
@@ -997,7 +997,18 @@ pub(crate) fn file_mark(path: &Path) -> Result<Option<FileMark>, String> {
 
 /// A folder in the user's temporary folder for one action. The params in it
 /// hold the product key and the guest passwords, so it goes when this does.
-struct PrivateFolder(PathBuf);
+///
+/// Windows makes the usual temporary folder, in the user's profile, for that user,
+/// SYSTEM and Administrators. It checks nothing about a folder that TEMP names
+/// instead: one made under `C:\` lets every account read what is new in it. So this
+/// folder has its own access list from the moment it exists. An administrator's
+/// account is on it because the admin prompt can be answered with another account.
+struct PrivateFolder {
+    path: PathBuf,
+    /// Keeps others from putting another folder in its place.
+    #[cfg(windows)]
+    lease: Option<File>,
+}
 
 impl PrivateFolder {
     /// [`Roles::hold`] finds it by its name when this app ends first.
@@ -1009,15 +1020,32 @@ impl PrivateFolder {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new().mode(0o700).create(&dir)
         };
-        #[cfg(not(unix))]
-        let made = std::fs::create_dir(&dir);
-        made.map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(Self(dir))
+        #[cfg(windows)]
+        let made = crate::elevate::token::user_sid().and_then(|user| {
+            use crate::artifacts::win::{private_dir, private_to};
+            let lease = private_dir(&dir, &user)?;
+            // Dropped on an error, the folder goes too.
+            let mut folder = Self::at(dir.clone());
+            let private = private_to(&lease, &user);
+            folder.lease = Some(lease);
+            private.map(|()| folder)
+        });
+        #[cfg(unix)]
+        let made = made.map(|()| Self::at(dir.clone()));
+        made.map_err(|e| format!("{}: {e}", dir.display()))
+    }
+
+    fn at(path: PathBuf) -> Self {
+        Self {
+            path,
+            #[cfg(windows)]
+            lease: None,
+        }
     }
 
     /// Writes a new file and returns its path.
     fn write(&self, name: &str, body: &[u8]) -> Result<String, String> {
-        let path = self.0.join(name);
+        let path = self.path.join(name);
         std::fs::File::create_new(&path)
             .and_then(|mut f| f.write_all(body))
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1028,17 +1056,19 @@ impl PrivateFolder {
 impl PrivateFolder {
     /// Deletes the folder and checks that it is gone. A scanner can hold a new
     /// file open for a moment.
-    fn remove(&self) -> Result<(), String> {
+    fn remove(&mut self) -> Result<(), String> {
+        #[cfg(windows)]
+        drop(self.lease.take());
         for attempt in 0.. {
-            let gone = std::fs::remove_dir_all(&self.0);
-            match std::fs::symlink_metadata(&self.0) {
+            let gone = std::fs::remove_dir_all(&self.path);
+            match std::fs::symlink_metadata(&self.path) {
                 Err(e) if e.kind() == ErrorKind::NotFound => break,
                 _ if attempt < 20 => std::thread::sleep(Duration::from_millis(100)),
                 _ => {
                     let why = gone.err().map(|e| format!(": {e}")).unwrap_or_default();
                     return Err(format!(
                         "delete {} by hand: it can hold the product key and the VM's passwords{why}",
-                        self.0.display()
+                        self.path.display()
                     ));
                 }
             }
@@ -1955,6 +1985,30 @@ mod tests {
         let new = newer.passwords(newer.roles.as_ref().unwrap()).unwrap();
         assert_ne!(new, old);
         assert_eq!(kc.kept(), new);
+    }
+
+    /// The parent gives every account full access, as a folder can that TEMP names.
+    #[cfg(windows)]
+    #[test]
+    fn the_private_folder_takes_no_access_from_its_parent() {
+        use crate::artifacts::win::{open, private_to, protect};
+        use windows_sys::Win32::Foundation::GENERIC_READ;
+        let parent = crate::artifacts::test_dir();
+        protect(parent.path(), "D:P(A;OICI;FA;;;WD)").unwrap();
+        let user = crate::elevate::token::user_sid().unwrap();
+        let check = |p: &Path| private_to(&open(p, GENERIC_READ).unwrap(), &user);
+        // An ordinary folder there is open to all, and the check sees it.
+        let plain = parent.path().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        assert!(check(&plain).is_err());
+        let mut folder = PrivateFolder::new(parent.path(), &InstanceId::DEFAULT).unwrap();
+        let file = folder.write("params.json", b"{}").unwrap();
+        check(&folder.path).unwrap();
+        check(Path::new(&file)).unwrap();
+        let moved = parent.path().join("moved");
+        assert!(std::fs::rename(&folder.path, &moved).is_err());
+        folder.remove().unwrap();
+        assert!(!folder.path.exists());
     }
 
     /// An admin step in two parts: it copies its params, then the role runs.

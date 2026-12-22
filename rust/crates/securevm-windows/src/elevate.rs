@@ -300,7 +300,7 @@ pub(crate) fn run_held(command: &mut Command, hold: File) -> Result<(), RoleErro
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-mod token {
+pub(crate) mod token {
     use std::io;
     use windows_sys::Win32::Foundation::{HANDLE, LocalFree};
     use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;

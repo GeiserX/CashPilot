@@ -85,14 +85,9 @@ impl Drop for Descriptor {
         }
     }
 }
-
-pub fn protect(path: &Path, sddl: &str) -> io::Result<()> {
+fn descriptor(sddl: &str) -> io::Result<Descriptor> {
     let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
-    // SetSecurityInfo also reads the descriptor that it changes.
-    let f = open(path, READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES)?;
     let mut sd = Descriptor(null_mut());
-    let (mut present, mut defaulted, mut acl) = (0, 0, null_mut());
-    // The DACL borrows the descriptor through SetSecurityInfo.
     unsafe {
         checked(ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl.as_ptr(),
@@ -100,6 +95,89 @@ pub fn protect(path: &Path, sddl: &str) -> io::Result<()> {
             &mut sd.0,
             null_mut(),
         ))?;
+    }
+    Ok(sd)
+}
+
+/// Makes the folder `path` for the account `user`, SYSTEM and Administrators
+/// alone, whatever its parent grants. It never exists with other access. Nobody
+/// can rename or replace it while the returned handle is open.
+pub fn private_dir(path: &Path, user: &str) -> io::Result<File> {
+    use std::os::windows::ffi::OsStrExt;
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let sd = descriptor(&format!(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{user})"
+    ))?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: 0,
+    };
+    unsafe {
+        checked(CreateDirectoryW(name.as_ptr(), &attributes))?;
+    }
+    // Only a handle that can read data keeps others from renaming.
+    open(path, GENERIC_READ)
+}
+
+/// Fails unless `user`, SYSTEM and Administrators are the only ones that own `f`
+/// or have access to it. A drive without access lists fails too.
+pub fn private_to(f: &File, user: &str) -> io::Result<()> {
+    let bad = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "other accounts have access to it",
+        )
+    };
+    // The owner of this descriptor is `user`. No account is looked up by name.
+    let wanted = descriptor(&format!("O:{user}"))?;
+    let mut sd = Descriptor(null_mut());
+    let (mut user, mut owner, mut acl) = (null_mut(), null_mut(), null_mut());
+    let mut defaulted = 0;
+    // All SID and ACE pointers below belong to the two descriptors.
+    unsafe {
+        checked(GetSecurityDescriptorOwner(
+            wanted.0,
+            &mut user,
+            &mut defaulted,
+        ))?;
+        status(GetSecurityInfo(
+            f.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut acl,
+            null_mut(),
+            &mut sd.0,
+        ))?;
+        let allowed = |sid| {
+            EqualSid(sid, user) != 0
+                || IsWellKnownSid(sid, WinLocalSystemSid) != 0
+                || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0
+        };
+        if owner.is_null() || !allowed(owner) || acl.is_null() {
+            return Err(bad());
+        }
+        for i in 0..(*acl).AceCount {
+            let mut ace = null_mut();
+            checked(GetAce(acl, i.into(), &mut ace))?;
+            let a = ace.cast::<ACCESS_ALLOWED_ACE>();
+            if (*a).Header.AceType != 0 || !allowed((&raw mut (*a).SidStart).cast()) {
+                return Err(bad());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn protect(path: &Path, sddl: &str) -> io::Result<()> {
+    // SetSecurityInfo also reads the descriptor that it changes.
+    let f = open(path, READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES)?;
+    let sd = descriptor(sddl)?;
+    let (mut present, mut defaulted, mut acl) = (0, 0, null_mut());
+    // The DACL borrows the descriptor through SetSecurityInfo.
+    unsafe {
         checked(GetSecurityDescriptorDacl(
             sd.0,
             &mut present,
