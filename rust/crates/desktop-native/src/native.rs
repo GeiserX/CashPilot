@@ -838,6 +838,7 @@ impl NativeProvider {
         if self.entry_is_ours(Some(e)) {
             return Ok(());
         }
+        self.check_installed(slug, e)?;
         let desc = RegistryDesc {
             url: e.url.clone(),
             sha256: e.sha256.clone(),
@@ -855,6 +856,24 @@ impl NativeProvider {
         )
         .await
         .map(|_| ())
+    }
+
+    /// The installed files must be the ones this entry was recorded for: a deploy can
+    /// stop between its publish and its new entry, and the old arguments and firewall
+    /// policy do not fit the new files. Every deploy with a checksum, Go's too, leaves
+    /// the mark; an entry without one cannot be compared and passes. Go does not check.
+    fn check_installed(&self, slug: &str, e: &NativeRegistryEntry) -> Result<(), NativeError> {
+        let recorded = e.sha256.trim();
+        if recorded.is_empty() {
+            return Ok(());
+        }
+        let mark = self.base_dir.join(slug).join(VERIFIED_MARK);
+        if std::fs::read_to_string(mark).is_ok_and(|m| m.trim().eq_ignore_ascii_case(recorded)) {
+            return Ok(());
+        }
+        Err(NativeError::Text(format!(
+            "the installed files of {slug:?} are not the ones it was deployed with; deploy it again"
+        )))
     }
 
     /// Go `Stop` (native.go:442-464).
@@ -885,7 +904,8 @@ impl NativeProvider {
         self.mutate_registry(|reg| mark_stopped(reg, slug))
     }
 
-    /// Go `Restart` (native.go:467-475).
+    /// Go `Restart` (native.go:467-475). A process that `start` would refuse to bring
+    /// back is not stopped.
     pub async fn restart(
         self: &Arc<Self>,
         held: &cashpilot_desktop_app::HeldSlug,
@@ -894,6 +914,11 @@ impl NativeProvider {
     ) -> Result<(), NativeError> {
         held.verify(slug)
             .map_err(|e| NativeError::Text(e.to_string()))?;
+        if let Ok(reg) = self.read_registry()
+            && let Some(e) = reg.entries.get(slug)
+        {
+            self.check_installed(slug, e)?;
+        }
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
     }
@@ -1864,12 +1889,14 @@ impl StagedUpdate {
     }
 
     /// Finds a folder in the way of a file, or the reverse, while the old process still
-    /// runs. A folder is never replaced: it can hold the earner's own files.
+    /// runs. A folder is never replaced: it can hold the earner's own files. A link to a
+    /// folder (on Windows a junction too) is refused, because the files behind it are
+    /// not the service's. `dirs` names every folder above a file, so no parent is missed.
     fn check_targets(&self) -> Result<(), NativeError> {
         for rel in &self.dirs {
             let target = self.slug_dir.join(rel);
             // A broken link has the name too, though it leads nowhere.
-            if std::fs::symlink_metadata(&target).is_ok() && !target.is_dir() {
+            if std::fs::symlink_metadata(&target).is_ok() && !is_real_dir(&target) {
                 return Err(in_the_way("folder", &target));
             }
         }
@@ -1902,6 +1929,8 @@ impl StagedUpdate {
     /// and new files. The executable goes next and comes back just before the mark, so
     /// `start` cannot run a mix that a crash left.
     fn swap(&self, done: &mut Published) -> Result<(), NativeError> {
+        // The old process ran until now, and may have put something in the way.
+        self.check_targets()?;
         let retry = Retries::new();
         let mark = self.slug_dir.join(VERIFIED_MARK);
         let installed = self.files.iter().rev().map(|rel| self.slug_dir.join(rel));
@@ -1922,7 +1951,7 @@ impl StagedUpdate {
             let target = self.slug_dir.join(rel);
             match create_dir_mode(&target) {
                 Ok(()) => done.dirs.push(target),
-                Err(_) if target.is_dir() => {}
+                Err(_) if is_real_dir(&target) => {}
                 Err(e) => return Err(io_text(&e)),
             }
         }
@@ -2056,7 +2085,7 @@ fn clear_staging(staging: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// A folder itself, not a link to one.
+/// A folder itself, not a link to one. A Windows junction reads as a link here.
 fn is_real_dir(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
@@ -2092,6 +2121,10 @@ pub fn extract_artifact(
 ) -> Result<(), NativeError> {
     match archive.trim().to_lowercase().as_str() {
         "" | "none" | "raw" | "binary" => {
+            // Go checks archives only. With the default caps the download limit is lower.
+            if data.len() as u64 > max_extract {
+                return Err(over_cap(max_extract));
+            }
             if let Some(parent) = target.parent() {
                 create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
             }
@@ -2105,6 +2138,12 @@ pub fn extract_artifact(
     }
 }
 
+fn over_cap(max_extract: u64) -> NativeError {
+    NativeError::Text(format!(
+        "archive exceeds the {max_extract}-byte extraction cap"
+    ))
+}
+
 /// Go `extractTarGz` (native.go:1212-1250): gzip (every member, as Go's reader reads
 /// a multistream) into a tar reader, each file copied to disk as it is read.
 fn extract_tar_gz(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), NativeError> {
@@ -2113,11 +2152,19 @@ fn extract_tar_gz(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), Nati
 
 /// The loop of Go `extractTarGz` over a tar stream. Nothing is held whole: a header
 /// block and one copy buffer at a time, and no file reads past the shared cap, so
-/// memory stays flat whatever the archive expands to.
+/// memory stays flat whatever the archive expands to. Bytes that are only skipped
+/// count too: they are decompressed all the same. Go does not count those.
 fn extract_tar_stream(r: impl Read, dest: &Path, max_extract: u64) -> Result<(), NativeError> {
     let mut remaining = max_extract as i64;
     let mut tr = crate::tar::StreamReader::new(r);
-    while let Some(hdr) = tr.next_entry().map_err(NativeError::Text)? {
+    loop {
+        let next = tr.next_within(&mut remaining);
+        if remaining < 0 {
+            return Err(over_cap(max_extract));
+        }
+        let Some(hdr) = next.map_err(NativeError::Text)? else {
+            break;
+        };
         let Some(target) = sanitize_extract_path(dest, &hdr.name) else {
             continue;
         };
@@ -2166,9 +2213,7 @@ fn write_extracted_file(
     max_extract: u64,
 ) -> Result<(), NativeError> {
     if *remaining <= 0 {
-        return Err(NativeError::Text(format!(
-            "archive exceeds the {max_extract}-byte extraction cap"
-        )));
+        return Err(over_cap(max_extract));
     }
     if let Some(parent) = target.parent() {
         create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
@@ -2187,9 +2232,7 @@ fn write_extracted_file(
     drop(f);
     set_mode(target, mode).map_err(|e| io_text(&e))?;
     if *remaining < 0 {
-        return Err(NativeError::Text(format!(
-            "archive exceeds the {max_extract}-byte extraction cap"
-        )));
+        return Err(over_cap(max_extract));
     }
     Ok(())
 }
@@ -3164,6 +3207,198 @@ mod tests {
         assert!(err.contains("something else has that name"), "{err}");
     }
 
+    // A folder of the artifact that is a link in the service folder, at the top, below a
+    // real folder or above a raw executable: refused while the old process runs, and
+    // the file behind it stays. A link made as the old process stops is refused too, and
+    // the previous version runs again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_update_never_writes_through_a_linked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        for name in ["f", "earner"] {
+            std::fs::write(outside.join(name), "mine").unwrap();
+        }
+        let late = format!("ln -s \"{}\" \"$d/late\";", outside.display());
+        let v1 = earner("v1", &late);
+        let v2 = earner("v2", "");
+        let top = targz(&[("earner", &v2, 0o755), ("sub/f", b"x", 0o644)]);
+        let nested = targz(&[("earner", &v2, 0o755), ("lib/in/f", b"x", 0o644)]);
+        let stopping = targz(&[("earner", &v2, 0o755), ("late/f", b"x", 0o644)]);
+        let (p, _) = provider(
+            dir.path(),
+            &[
+                ("https://x/1", v1.clone()),
+                ("https://x/top", top.clone()),
+                ("https://x/nested", nested.clone()),
+                ("https://x/raw", v2.clone()),
+                ("https://x/late", stopping.clone()),
+            ],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let pid = recorded_pid(&p);
+        let demo = p.base_dir().join("demo");
+        std::fs::create_dir(demo.join("lib")).unwrap();
+        for link in ["sub", "lib/in"] {
+            std::os::unix::fs::symlink(&outside, demo.join(link)).unwrap();
+        }
+        let mut raw = deploy_spec("https://x/raw", &v2, "none");
+        raw.service.binaries[0].bin = "sub/earner".into();
+        let mut early = Vec::new();
+        for spec in [
+            deploy_spec("https://x/top", &top, "tgz"),
+            deploy_spec("https://x/nested", &nested, "tgz"),
+            raw,
+        ] {
+            let failed = p.deploy(&held, &spec, None).await.map(|_| ());
+            early.push((failed, recorded_pid(&p) == pid && os_stats(pid).2));
+        }
+        let spec = deploy_spec("https://x/late", &stopping, "tgz");
+        let last = p.deploy(&held, &spec, None).await.map(|_| ());
+        let now = recorded_pid(&p);
+        let again = now != pid && os_stats(now).2;
+        let installed = std::fs::read(demo.join("earner")).unwrap();
+        let _ = std::fs::remove_file(demo.join("late"));
+        p.stop(&held, "demo", 5).await.unwrap();
+        for name in ["f", "earner"] {
+            let kept = std::fs::read(outside.join(name)).unwrap();
+            assert_eq!(kept, b"mine", "outside/{name} was replaced");
+        }
+        for (failed, same) in early {
+            let err = failed.unwrap_err().to_string();
+            assert!(err.contains("something else has that name"), "{err}");
+            assert!(same, "the old process was stopped for nothing");
+        }
+        let err = last.unwrap_err().to_string();
+        assert!(err.contains("something else has that name"), "{err}");
+        assert!(again && installed == v1, "the previous version runs again");
+    }
+
+    // A junction needs no rights to make, unlike a Windows symlink.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_not_a_real_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("real"), dir.path().join("link"));
+        std::fs::create_dir(&real).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&link, &real])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        assert!(link.is_dir() && is_real_dir(&real));
+        assert!(!is_real_dir(&link));
+    }
+
+    // An update whose files are in place but whose firewall rule fails leaves the old
+    // entry. Start and Restart refuse to run the new files under it; the same deploy,
+    // now a cache hit, brings the service back.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn start_refuses_files_its_entry_does_not_describe() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let dl = Arc::new(MapDownloader(
+            Mutex::new(
+                [
+                    ("https://x/1".to_owned(), v1.clone()),
+                    ("https://x/2".to_owned(), v2.clone()),
+                ]
+                .into(),
+            ),
+            Mutex::new(Vec::new()),
+        ));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let mut p = NativeProvider::new(dir.path(), fw.clone(), dl.clone());
+        p.stop_timeout = Duration::from_secs(2);
+        let p = Arc::new(p);
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let mut spec = deploy_spec("https://x/2", &v2, "none");
+        spec.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        spec.admin_approval = Some(p.admin_step(&spec.service, "demo").unwrap());
+        *fw.0.elevate_error.lock().unwrap() = Some(crate::firewall::ElevatedError {
+            exit_code: None,
+            message: "refused".into(),
+        });
+        let failed = p.deploy(&held, &spec, None).await.map(|_| ());
+        let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
+        let entry = p.read_registry().unwrap().entries["demo"].clone();
+        let started = p.start(&held, "demo").await;
+        let restarted = p.restart(&held, "demo", 5).await;
+        let running = p.procs.lock().unwrap().contains_key("demo");
+        if running {
+            p.stop(&held, "demo", 5).await.unwrap();
+        }
+        *fw.0.elevate_error.lock().unwrap() = None;
+        deploy_ready(&p, &held, &spec).await;
+        let again = p.restart(&held, "demo", 5).await;
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(failed.is_err());
+        assert!(installed == v2, "the case needs the new files in place");
+        assert_eq!(entry.sha256, sha_of(&v1));
+        assert!(entry.firewall_block.is_empty());
+        for got in [started, restarted] {
+            let err = got.expect_err("ran under the old policy").to_string();
+            assert!(err.contains("deploy it again"), "{err}");
+        }
+        assert!(!running);
+        again.unwrap();
+        assert_eq!(dl.1.lock().unwrap().len(), 2, "the retry is a cache hit");
+    }
+
+    // The entries that may start: Go's (its catalog's spelling of the checksum, and no
+    // field of this build) and one with no checksum, mark or not. A running process is
+    // left alone, though a restart could not bring it back.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn start_compares_only_a_recorded_checksum() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let sha = sha_of(&v1);
+        let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let mark = p.base_dir().join("demo").join(VERIFIED_MARK);
+        std::fs::remove_file(&mark).unwrap();
+        let pid = recorded_pid(&p);
+        let noop = p.start(&held, "demo").await;
+        let refused = p.restart(&held, "demo", 5).await;
+        let kept = recorded_pid(&p) == pid && os_stats(pid).2;
+        p.stop(&held, "demo", 5).await.unwrap();
+        let mut got = Vec::new();
+        for (recorded, marked) in [
+            (format!(" {} ", sha.to_uppercase()), Some(sha.clone())),
+            (sha.clone(), Some(format!("{sha}\n"))),
+            (String::new(), None),
+            (String::new(), Some("b".repeat(64))),
+            (sha.clone(), None),
+            (sha.clone(), Some("b".repeat(64))),
+        ] {
+            let _ = std::fs::remove_file(&mark);
+            if let Some(m) = marked {
+                std::fs::write(&mark, m).unwrap();
+            }
+            p.mutate_registry(|r| {
+                let e = r.entries.get_mut("demo").unwrap();
+                e.sha256 = recorded;
+                e.extra.clear();
+            })
+            .unwrap();
+            let started = p.start(&held, "demo").await.is_ok();
+            if started {
+                p.stop(&held, "demo", 5).await.unwrap();
+            }
+            got.push(started);
+        }
+        noop.unwrap();
+        assert!(refused.is_err() && kept, "stopped with no way back");
+        assert_eq!(got, [true, true, true, true, false, false]);
+    }
+
     // One step waits 7 times at most, and all steps share 40 waits.
     #[test]
     fn a_refused_step_is_retried_within_bounds() {
@@ -3467,6 +3702,77 @@ mod tests {
         let small_dest = dir.path().join("small");
         extract_artifact("zip", &small, &small_dest, &small_dest.join("x"), cap).unwrap();
         assert_eq!(std::fs::read(small_dest.join("bin/earner")).unwrap(), b"ok");
+    }
+
+    // A raw file obeys the cap an archive does, and is refused before it is written.
+    #[test]
+    fn a_raw_artifact_obeys_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let cap = 1u64 << 20;
+        let mut data = vec![7u8; cap as usize];
+        for (kind, name) in [("", "a"), ("none", "b"), ("RAW", "c"), ("binary", "d")] {
+            let target = dir.path().join(name).join("earner");
+            extract_artifact(kind, &data, dir.path(), &target, cap).unwrap();
+            assert_eq!(std::fs::metadata(&target).unwrap().len(), cap);
+        }
+        data.push(7);
+        let target = dir.path().join("over/earner");
+        let err = extract_artifact("none", &data, dir.path(), &target, cap).unwrap_err();
+        assert_eq!(err.to_string(), CAP_TEXT);
+        assert!(!dir.path().join("over").exists());
+    }
+
+    // What extraction only skips is decompressed too, so it counts: an entry with no
+    // name to install, a type that is not installed, and the records between entries.
+    // Nothing past the cap is read.
+    #[test]
+    fn skipped_tar_bytes_count_against_the_cap() {
+        let cap = 1u64 << 20;
+        let entry = |name: &str, typeflag: u8, size: usize| {
+            let mut w = crate::tar::Writer::new();
+            w.file(name, &vec![0u8; size], 0o755, 0, 0);
+            let mut out = w.finish();
+            out.truncate(out.len() - 1024);
+            out[156] = typeflag;
+            crate::tar::seal(&mut out[..512]);
+            out
+        };
+        let (big, half) = (cap as usize + 1, cap as usize / 2 + 1);
+        for (what, skipped) in [
+            ("no name", entry(".", b'0', big)),
+            ("another type", entry("odd", b'7', big)),
+            (
+                "names",
+                [entry("l", b'L', half), entry("l", b'L', half)].concat(),
+            ),
+            (
+                "link names",
+                [entry("k", b'K', half), entry("k", b'K', half)].concat(),
+            ),
+            (
+                "a skip and a file",
+                [entry(".", b'0', half), entry("a", b'0', half)].concat(),
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let last = entry("last", b'0', 2);
+            let all = [skipped, last.clone(), vec![0; 1024]].concat();
+            let mut src = all.as_slice();
+            let err = extract_tar_stream(&mut src, dir.path(), cap).expect_err(what);
+            assert_eq!(err.to_string(), CAP_TEXT, "{what}");
+            assert!(src.len() >= last.len() + 1024, "{what}: read on");
+            assert!(!dir.path().join("last").exists(), "{what}");
+        }
+        // Within the cap a skipped entry changes nothing.
+        let dir = tempfile::tempdir().unwrap();
+        let fits = [
+            entry(".", b'0', cap as usize - 2),
+            entry("last", b'0', 2),
+            vec![0; 1024],
+        ]
+        .concat();
+        extract_tar_stream(fits.as_slice(), dir.path(), cap).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("last")).unwrap(), [0, 0]);
     }
 
     /// A tar stream of one entry that claims 1 GiB, made up as it is read and

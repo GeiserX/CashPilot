@@ -294,11 +294,9 @@ fn parse_header(h: &[u8]) -> Result<Entry, String> {
     let size = size_of(parse_numeric(&h[124..136])?)?;
     let mut typeflag = h[156];
     let mut name = cstr(&h[..100]);
-    if &h[257..262] == b"ustar" {
-        let prefix = cstr(&h[345..500]);
-        if !prefix.is_empty() {
-            name = format!("{prefix}/{name}");
-        }
+    let prefix = prefix_of(h);
+    if !prefix.is_empty() {
+        name = format!("{prefix}/{name}");
     }
     if typeflag == 0 {
         typeflag = if name.ends_with('/') {
@@ -316,6 +314,29 @@ fn parse_header(h: &[u8]) -> Result<Entry, String> {
         size,
         data: Vec::new(),
     })
+}
+
+/// The path prefix in Go's `readHeader`, by the format Go's `getFormat` finds. A GNU
+/// header has its access and change times there instead; Go before 1.8 wrote a prefix
+/// into such headers, so one whose times do not parse is read as that, if ASCII.
+fn prefix_of(h: &[u8]) -> String {
+    match &h[257..265] {
+        [b'u', b's', b't', b'a', b'r', 0, ..] if &h[508..512] == b"tar\0" => cstr(&h[345..476]),
+        [b'u', b's', b't', b'a', b'r', 0, ..] => cstr(&h[345..500]),
+        b"ustar  \0" => {
+            let time = |f: &[u8]| f[0] == 0 || parse_numeric(f).is_ok();
+            if time(&h[345..357]) && time(&h[357..369]) {
+                return String::new();
+            }
+            let prefix = cstr(&h[345..500]);
+            if is_ascii(&prefix) {
+                prefix
+            } else {
+                String::new()
+            }
+        }
+        _ => String::new(),
+    }
 }
 
 fn cstr(field: &[u8]) -> String {
@@ -408,6 +429,15 @@ pub struct StreamReader<R: Read> {
     pad: u64,
 }
 
+/// Takes `n` bytes from the budget before they are read.
+fn charge(budget: &mut i64, n: u64) -> Result<(), String> {
+    *budget = budget.saturating_sub(i64::try_from(n).unwrap_or(i64::MAX));
+    if *budget < 0 {
+        return Err("the archive is larger than its reader allows".to_owned());
+    }
+    Ok(())
+}
+
 fn eof() -> String {
     ERR_UNEXPECTED_EOF.to_owned()
 }
@@ -442,10 +472,11 @@ impl<R: Read> StreamReader<R> {
     }
 
     /// A PAX or GNU long-name record's body, bounded as Go bounds it.
-    fn special(&mut self, size: u64, pad: u64) -> Result<Vec<u8>, String> {
+    fn special(&mut self, size: u64, pad: u64, budget: &mut i64) -> Result<Vec<u8>, String> {
         if size > MAX_SPECIAL {
             return Err(ERR_FIELD_TOO_LONG.to_owned());
         }
+        charge(budget, size)?;
         let mut body = Vec::with_capacity(size as usize);
         (&mut self.r)
             .take(size)
@@ -460,6 +491,15 @@ impl<R: Read> StreamReader<R> {
 
     /// The next header (Go `Next`); `Ok(None)` at the end (Go `io.EOF`).
     pub fn next_entry(&mut self) -> Result<Option<Entry>, String> {
+        let mut unlimited = i64::MAX;
+        self.next_within(&mut unlimited)
+    }
+
+    /// [`next_entry`](Self::next_entry), taking from `budget` the entry bytes left
+    /// unread and the records read on the way. It stops before it reads past the budget,
+    /// which is then negative.
+    pub fn next_within(&mut self, budget: &mut i64) -> Result<Option<Entry>, String> {
+        charge(budget, self.left)?;
         let rest = self.left + self.pad;
         (self.left, self.pad) = (0, 0);
         self.skip(rest)?;
@@ -486,19 +526,20 @@ impl<R: Read> StreamReader<R> {
             let pad = size.div_ceil(BLOCK as u64) * BLOCK as u64 - size;
             match entry.typeflag {
                 b'x' => {
-                    pax = Pax::parse(&self.special(entry.size, pad)?)?;
+                    pax = Pax::parse(&self.special(entry.size, pad, budget)?)?;
                     continue;
                 }
                 b'L' => {
-                    long_name = Some(cstr(&self.special(entry.size, pad)?));
+                    long_name = Some(cstr(&self.special(entry.size, pad, budget)?));
                     continue;
                 }
                 b'g' => {
-                    let body = self.special(entry.size, pad)?;
+                    let body = self.special(entry.size, pad, budget)?;
                     return Ok(Some(global(entry.name, &body)?));
                 }
                 b'K' => {
-                    self.skip(entry.size + pad)?;
+                    // Go reads it as it reads a long name, within the same bound.
+                    self.special(entry.size, pad, budget)?;
                     continue;
                 }
                 _ => {}
@@ -734,13 +775,15 @@ mod tests {
             "unexpected EOF"
         );
         // An oversized special record is refused before it is read.
-        let mut big = special("././@LongLink", b'L', b"");
-        octal(&mut big[124..136], MAX_SPECIAL + 1);
-        seal(&mut big[..BLOCK]);
-        assert_eq!(
-            StreamReader::new(big.as_slice()).next_entry().unwrap_err(),
-            "archive/tar: header field too long"
-        );
+        for typeflag in *b"LKxg" {
+            let mut big = special("././@LongLink", typeflag, b"");
+            octal(&mut big[124..136], MAX_SPECIAL + 1);
+            seal(&mut big[..BLOCK]);
+            assert_eq!(
+                StreamReader::new(big.as_slice()).next_entry().unwrap_err(),
+                "archive/tar: header field too long"
+            );
+        }
     }
 
     /// Both readers over `data`: each entry as (name, typeflag, size, mode, bytes), or
@@ -1012,6 +1055,71 @@ mod tests {
                 ERR_HEADER,
                 "{records:?}"
             );
+        }
+    }
+
+    // Go 1.26.12 `tar.Reader` on these headers, run once to pin the names. Only a USTAR
+    // header has a prefix at 345, and a STAR one a shorter one; a GNU header has times.
+    #[test]
+    fn only_the_right_format_has_a_prefix() {
+        let gnu: &[u8] = b"ustar  \0";
+        let ustar: &[u8] = b"ustar\x0000";
+        let time: &[u8] = b"14524770400\0";
+        let times = [time, time].concat();
+        let long = "p".repeat(155);
+        let star = [&[b'p'; 131][..], &times].concat();
+        for (what, magic, at345, trailer, want) in [
+            ("GNU", gnu, &b""[..], &b""[..], "short".to_owned()),
+            ("GNU access time", gnu, time, b"", "short".into()),
+            ("GNU both times", gnu, &times, b"", "short".into()),
+            (
+                "GNU binary time",
+                gnu,
+                &[0x80, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9, 9],
+                b"",
+                "short".into(),
+            ),
+            (
+                "GNU before Go 1.8",
+                gnu,
+                b"dir/sub",
+                b"",
+                "dir/sub/short".into(),
+            ),
+            ("GNU, no text", gnu, b"d\xc3\xa9", b"", "short".into()),
+            ("USTAR", ustar, b"dir", b"", "dir/short".into()),
+            (
+                "USTAR, digits",
+                ustar,
+                time,
+                b"",
+                "14524770400/short".into(),
+            ),
+            (
+                "USTAR, full",
+                ustar,
+                long.as_bytes(),
+                b"",
+                format!("{long}/short"),
+            ),
+            (
+                "STAR",
+                ustar,
+                &star,
+                b"tar\0",
+                format!("{}/short", "p".repeat(131)),
+            ),
+            ("GNU, no version", b"ustar 00", b"dir", b"", "short".into()),
+            ("V7", b"\0\0\0\0\0\0\0\0", b"dir", b"", "short".into()),
+        ] {
+            let data = edited("", |h| {
+                h[257..265].copy_from_slice(magic);
+                h[345..345 + at345.len()].copy_from_slice(at345);
+                h[508..508 + trailer.len()].copy_from_slice(trailer);
+            });
+            for got in walk(&data) {
+                assert_eq!(got.unwrap()[0].0, want, "{what}");
+            }
         }
     }
 }
