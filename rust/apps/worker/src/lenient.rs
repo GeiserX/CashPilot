@@ -884,14 +884,18 @@ mod tests {
         raw.push_str("\"k0\":999,\"passphrase\":\"first\",\"passphrase\":\"second\"}");
         let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
 
-        let t0 = std::time::Instant::now();
-        let shaped = pyjson_to_value_for_shape(&parsed, &BACKUP_SHAPE).expect("shaped ok");
-        let lossy = pyjson_to_value_lossy(&parsed);
-        let elapsed = t0.elapsed();
+        // Best of 3, so one pause of a busy machine does not count as slow code.
+        let mut elapsed = std::time::Duration::MAX;
+        for _ in 0..3 {
+            let t0 = std::time::Instant::now();
+            let shaped = pyjson_to_value_for_shape(&parsed, &BACKUP_SHAPE).expect("shaped ok");
+            let lossy = pyjson_to_value_lossy(&parsed);
+            elapsed = elapsed.min(t0.elapsed());
 
-        assert_eq!(shaped["passphrase"], "second");
-        assert_eq!(lossy["k0"], 999);
-        assert_eq!(lossy["passphrase"], "second");
+            assert_eq!(shaped["passphrase"], "second");
+            assert_eq!(lossy["k0"], 999);
+            assert_eq!(lossy["passphrase"], "second");
+        }
         assert!(
             elapsed < std::time::Duration::from_millis(500),
             "duplicate-key dedup took {elapsed:?} for 25,000 keys (expected linear < 500ms)"

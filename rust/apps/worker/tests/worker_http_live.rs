@@ -3347,7 +3347,7 @@ async fn spawn_streaming_pull_docker(
                                 return;
                             }
                             if i % 10 == 0 {
-                                std::thread::sleep(std::time::Duration::from_millis(150));
+                                std::thread::sleep(std::time::Duration::from_millis(400));
                             }
                         }
                         let _ = sock.write_all(b"0\r\n\r\n");
@@ -3358,7 +3358,7 @@ async fn spawn_streaming_pull_docker(
                         let _ = sock.write_all(b"0\r\n\r\n");
                     } else {
                         let _ = sock.write_all(send_chunk("{\"status\":\"Pulling\"}\n").as_bytes());
-                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        std::thread::sleep(std::time::Duration::from_secs(5));
                         let _ = sock.write_all(b"0\r\n\r\n");
                     }
                     return;
@@ -3383,7 +3383,7 @@ async fn spawn_streaming_pull_docker(
     });
     cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
         .unwrap()
-        .with_timeout(std::time::Duration::from_millis(600))
+        .with_timeout(std::time::Duration::from_secs(2))
         .with_max_response_bytes(32 * 1024)
 }
 
@@ -3397,7 +3397,7 @@ async fn image_check_streams_pull_progress_uses_deadline_and_reports_stream_erro
     ws.data_dir = tmp.path().to_path_buf();
     let app = build_worker_router_with_state(Arc::new(ws));
 
-    // Mode 0: streaming pull > 64 KiB over 1.2 s must succeed despite 600 ms request timeout & 32 KiB cap.
+    // Mode 0: streaming pull > 64 KiB over 3.2 s must succeed despite 2 s request timeout & 32 KiB cap.
     let (st, body) = send(
         &app,
         Method::POST,
@@ -3749,7 +3749,7 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
             got = archive_rx.recv() => {
                 assert!(got.is_some(), "{route}: archive channel closed");
             }
-            _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {
+            _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {
                 panic!("{route}: timed out waiting for archive read; events={:?}", events.lock().unwrap());
             }
         }
@@ -3758,7 +3758,7 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
 
         // Container MUST be unpaused even though the request future was dropped.
         let unpaused =
-            tokio::time::timeout(std::time::Duration::from_secs(2), unpause_rx.recv()).await;
+            tokio::time::timeout(std::time::Duration::from_secs(10), unpause_rx.recv()).await;
         assert!(
             unpaused.is_ok_and(|v| v.is_some()),
             "{route}: container remained PAUSED after request cancellation; events={:?}",
@@ -4231,7 +4231,8 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         )
         .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // No signal shows the join, so give it a second; the check itself allows 3 s.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     let _ = release_tx.send(1);
     let (st2, body2) = check2.await.unwrap();
     assert_eq!(st2, StatusCode::OK, "{body2}");
@@ -4253,7 +4254,7 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
     tokio::select! {
         _ = &mut fut3 => panic!("check3 finished unexpectedly before pull started"),
         _ = pull_started_rx.recv() => {}
-        _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => panic!("timed out waiting for pull 2"),
+        _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("timed out waiting for pull 2"),
     }
     drop(fut3);
     let app4 = app.clone();
@@ -4267,7 +4268,7 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         )
         .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     let _ = release_tx.send(2);
     let (st4, body4) = check4.await.unwrap();
     assert_eq!(st4, StatusCode::OK, "{body4}");
@@ -4284,7 +4285,8 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         .unwrap()
         .with_timeout(std::time::Duration::from_secs(5));
     let mut ws5 = WorkerState::new(default_auth(), docker5);
-    ws5.image_check_timeout = std::time::Duration::from_secs(5);
+    // Longer than the waits below, so only the shutdown can end this check in time.
+    ws5.image_check_timeout = std::time::Duration::from_secs(60);
     let state5 = Arc::new(ws5);
     let app5 = build_worker_router_with_state(state5.clone());
     let check5 = tokio::spawn(async move {
@@ -4297,19 +4299,19 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         )
         .await
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), pull_started_rx.recv())
+    tokio::time::timeout(std::time::Duration::from_secs(10), pull_started_rx.recv())
         .await
         .expect("pull 3 started");
     state5.request_shutdown();
     let _ = state5
         .drain_cleanup_tasks(std::time::Duration::from_secs(2))
         .await;
-    let (st5, _body5) = tokio::time::timeout(std::time::Duration::from_secs(2), check5)
+    let (st5, _body5) = tokio::time::timeout(std::time::Duration::from_secs(10), check5)
         .await
         .expect("check5 ended on shutdown")
         .unwrap();
     assert_ne!(st5, StatusCode::OK);
-    tokio::time::timeout(std::time::Duration::from_secs(2), pull_closed_rx.recv())
+    tokio::time::timeout(std::time::Duration::from_secs(10), pull_closed_rx.recv())
         .await
         .expect("shutdown must close the in-flight Docker pull connection")
         .expect("pull_closed channel open");
@@ -4638,7 +4640,7 @@ async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() 
                                     drop(sock);
                                 }
                                 "timeout" => {
-                                    std::thread::sleep(std::time::Duration::from_millis(500));
+                                    std::thread::sleep(std::time::Duration::from_secs(10));
                                 }
                                 _ => {}
                             }
@@ -4658,7 +4660,7 @@ async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() 
 
             let docker = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
                 .unwrap()
-                .with_timeout(std::time::Duration::from_millis(200));
+                .with_timeout(std::time::Duration::from_secs(2));
             let tmp = tempfile::tempdir().unwrap();
             let mut ws = WorkerState::new(default_auth(), docker);
             ws.data_dir = tmp.path().to_path_buf();

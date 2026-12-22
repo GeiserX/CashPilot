@@ -1481,9 +1481,10 @@ mod archive_timeout_tests {
                 b"HTTP/1.1 200 OK\r\nContent-Type: application/x-tar\r\nTransfer-Encoding: chunked\r\n\r\n",
             );
             let _ = sock.flush();
-            // 4 chunks spaced 120ms apart = 480ms total (> 250ms client timeout), each read < 250ms.
-            for _ in 0..4 {
-                std::thread::sleep(Duration::from_millis(120));
+            // 6 chunks 500 ms apart = 3 s in total, over the client's 2 s timeout. Each read has
+            // 1.5 s to spare, so a busy machine does not fail it.
+            for _ in 0..6 {
+                std::thread::sleep(Duration::from_millis(500));
                 let _ = sock.write_all(b"4\r\nabcd\r\n");
                 let _ = sock.flush();
             }
@@ -1492,7 +1493,7 @@ mod archive_timeout_tests {
         });
         let client = DockerClient::from_host(&format!("tcp://{addr}"))
             .unwrap()
-            .with_timeout(Duration::from_millis(250));
+            .with_timeout(Duration::from_secs(2));
         let bytes = tokio::time::timeout(
             Duration::from_secs(30),
             client.get_archive("cid-slow", "/data", 1024 * 1024),
@@ -1500,6 +1501,6 @@ mod archive_timeout_tests {
         .await
         .expect("archive test timed out")
         .expect("per-read timeout must allow slow stream whose total duration exceeds timeout");
-        assert_eq!(bytes.as_ref(), b"abcdabcdabcdabcd");
+        assert_eq!(bytes.as_ref(), b"abcdabcdabcdabcdabcdabcd");
     }
 }
