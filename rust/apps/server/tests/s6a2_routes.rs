@@ -2495,10 +2495,11 @@ async fn c4_confirm_failed_password_disconnect_still_audits() {
             r#"{"step_up_password":"wrong-password"}"#,
         )
         .await;
-        // Disconnect while password hashing is still in progress.
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        // Give the server time to read the request body and enter password hashing,
+        // then disconnect mid-hash (debug password verification takes >200 ms).
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
         drop(stream);
-        for _ in 0..80 {
+        for _ in 0..320 {
             if query_i64(&env.store, &sql) > before {
                 break;
             }
