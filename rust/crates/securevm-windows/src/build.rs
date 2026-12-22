@@ -800,6 +800,16 @@ fn boot<H: Builder>(
     Ok(status)
 }
 
+#[cfg(test)]
+pub(crate) fn boot_for_test<H: Builder>(
+    ctx: &Ctx,
+    hv: &H,
+    dir: &Path,
+    plan: &Plan,
+) -> Result<Status, BuildError> {
+    boot(ctx, &BuildDeps::new(hv, dir, ""), plan, None)
+}
+
 fn dynamic(h: &HostNet, p: &Plan, own: &[IpAddr]) -> Dynamic {
     Dynamic::from_vecs(
         host_denies(h, &p.switch_id),

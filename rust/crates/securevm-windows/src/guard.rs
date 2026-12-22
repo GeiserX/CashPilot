@@ -944,7 +944,8 @@ impl<H: Guarder> Guard for GuardEngine<H> {
 fn short_err(err: &str) -> String {
     let first = err.trim().lines().next().unwrap_or("");
     if first.len() > 200 {
-        format!("{}...", &first[..200])
+        // A localized error can have a multi-byte character across the limit.
+        format!("{}...", &first[..first.floor_char_boundary(200)])
     } else {
         first.to_owned()
     }

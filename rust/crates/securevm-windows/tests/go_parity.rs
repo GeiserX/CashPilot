@@ -3,7 +3,7 @@
 
 use cashpilot_desktop_app::securevm::{Placement, SecureVmEngine};
 use cashpilot_securevm_core::types::{FENCE_UNKNOWN, NET_UNKNOWN};
-use cashpilot_securevm_core::{Ctx, FakeClock, GoTime, InstanceId};
+use cashpilot_securevm_core::{Clock, Ctx, CtxError, FakeClock, GoTime, InstanceId};
 use cashpilot_securevm_windows::artifacts::{
     check_created_directory, check_journaled_file, lock_mutation, provision_directory,
     record_artifact,
@@ -199,6 +199,7 @@ struct FakeHvState {
     removed_rows: Vec<PortAcl>,
     add_calls: usize,
     fail_connect: Option<String>,
+    fail_starts: Vec<String>,
     fail_disconnect: Option<String>,
     fail_add_acls: Option<String>,
     fail_start_guard_task: Option<String>,
@@ -290,6 +291,7 @@ impl FakeHv {
             removed_rows: vec![],
             add_calls: 0,
             fail_connect: None,
+            fail_starts: vec![],
             fail_disconnect: None,
             fail_add_acls: None,
             fail_start_guard_task: None,
@@ -360,7 +362,14 @@ impl Guarder for FakeHv {
         Ok(())
     }
     fn start(&self, _: &Ctx, _: &str, _: &str) -> Result<(), String> {
-        self.0.lock().unwrap().starts += 1;
+        let mut s = self.0.lock().unwrap();
+        s.starts += 1;
+        if let Some(e) = s.fail_starts.pop() {
+            return Err(e);
+        }
+        if let Ok(ref mut l) = s.live {
+            l.vm_state = "Running".into();
+        }
         Ok(())
     }
     fn add_port_acls(
@@ -1184,6 +1193,64 @@ fn b7_connect_failure_runs_disconnect_and_keeps_connected_if_cleanup_fails() {
     // guard MUST assume connected (never report disconnected)!
     assert!(hv.0.lock().unwrap().disconnects >= 2);
     assert_eq!(st.network, NET_CONNECTED);
+}
+
+/// Ends the guard's loop after a number of waits.
+struct CountedClock(FakeClock, std::sync::atomic::AtomicUsize);
+impl Clock for CountedClock {
+    fn now(&self) -> chrono::DateTime<chrono::FixedOffset> {
+        self.0.now()
+    }
+    fn sleep(&self, ctx: &Ctx, d: Duration) -> Result<(), CtxError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.1.fetch_sub(1, SeqCst) == 1 {
+            ctx.cancel();
+        }
+        self.0.sleep(ctx, d)
+    }
+}
+
+#[test]
+fn a_localized_start_error_is_cut_and_the_guard_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = sample_plan();
+    save_plan_file(dir.path(), &p).unwrap();
+    let prefs = Prefs {
+        approved_networks: vec![NetworkId {
+            gateway_mac: "AA-BB-CC-DD-EE-01".into(),
+            profile_id: "{11111111-1111-1111-1111-111111111111}".into(),
+        }],
+        ..Prefs::default()
+    };
+    std::fs::write(
+        dir.path().join(PREFS_FILE),
+        serde_json::to_vec(&prefs).unwrap(),
+    )
+    .unwrap();
+    let own_ip: IpAddr = "203.0.113.10".parse().unwrap();
+    let hv = FakeHv::clean(&p, own_ip);
+    let head = "x".repeat(199);
+    {
+        let mut s = hv.0.lock().unwrap();
+        s.live.as_mut().unwrap().vm_state = "Off".into();
+        // Byte 200 is the second byte of the é.
+        s.fail_starts = vec![format!("{head}\u{e9} detail\nmore"); 2];
+    }
+    let now = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    let mut guard = GuardEngine::new(&hv, dir.path());
+    guard.clock = Box::new(CountedClock(FakeClock::at(now.fixed_offset()), 2.into()));
+    guard.echo = Some(Box::new(move |_| vec![own_ip]));
+
+    let st = guard.boot_status(&Ctx::background());
+    assert!(st.reason.contains(&format!("({head}...)")), "{}", st.reason);
+    // The loop's Boot fails the same way, and its next pass starts the VM.
+    guard.run_loop(&Ctx::background()).unwrap();
+    assert_eq!(hv.0.lock().unwrap().starts, 3);
+    let st = read_status(&dir.path().join(STATUS_FILE)).unwrap();
+    assert_eq!(
+        (st.network.as_str(), st.fence.as_str()),
+        (NET_CONNECTED, FENCE_HELD)
+    );
 }
 
 #[test]

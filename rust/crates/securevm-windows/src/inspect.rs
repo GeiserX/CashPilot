@@ -8,7 +8,7 @@ use crate::build::{
     remove_vm, setup_names_for,
 };
 use crate::cli::{
-    ERR_UNSUPPORTED, VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE,
+    ERR_UNSUPPORTED, VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE, interrupt_ctx,
 };
 use crate::diff::diff;
 use crate::host::{Builder, Reader, WinHost};
@@ -195,7 +195,7 @@ pub fn vm_setup_main(
         let _ = writeln!(err_out, "vm-setup: {ERR_UNSUPPORTED}");
         return VM_EXIT_USAGE;
     }
-    let ctx = Ctx::background();
+    let ctx = interrupt_ctx();
     if !params.is_empty() {
         let exe = match std::env::current_exe() {
             Ok(p) => p.display().to_string(),

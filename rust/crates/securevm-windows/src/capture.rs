@@ -1,6 +1,6 @@
 //! Match proof traffic only after reconciling pktmon's NIC inventory and ETL.
 use crate::artifacts::{artifact_id, check_journaled_file, record_artifact, remove_journaled};
-use crate::host::{Reader, WinHost, script};
+use crate::host::{HOLE_TIMEOUT, Reader, WinHost, script, whole};
 use crate::proof::Evidence;
 use crate::types::{IfClass, Plan, classify};
 use cashpilot_securevm_core::Ctx;
@@ -104,6 +104,7 @@ pub struct Capture {
     root: PathBuf,
     rel: String,
     etl: PathBuf,
+    dir_id: String,
     id: String,
     stats: Value,
     nics: BTreeMap<i32, Nic>,
@@ -149,34 +150,60 @@ impl Capture {
         let etl = root
             .join(Path::new(&rel).components().collect::<PathBuf>())
             .join("capture.etl");
-        let started: Value = h.call(
-            ctx,
-            script!("buildPrelude", "nicPacketsPrelude", "PktmonStart"),
-            json!({"etl":etl}),
-        )?;
-        if started["ok"] != true {
-            return Err("pktmon start not confirmed".into());
-        }
-        let id = artifact_id(&etl)?;
-        record_artifact(&root, &format!("{rel}/capture.etl"))?;
-        Ok(Self {
+        let mut capture = Self {
+            dir_id: artifact_id(&root.join(&rel))?,
             root,
             rel,
             etl,
-            id,
-            stats: started["stats"].clone(),
+            id: String::new(),
+            stats: Value::Null,
             nics,
             classes,
-        })
+        };
+        // An interrupt waits for this script, so it never leaves a session behind.
+        let started = whole(ctx).and_then(|ctx| {
+            h.call::<Value>(
+                &ctx,
+                script!("buildPrelude", "nicPacketsPrelude", "PktmonStart"),
+                json!({"etl":capture.etl}),
+            )
+        });
+        let noted = artifact_id(&capture.etl).and_then(|id| {
+            capture.id = id;
+            record_artifact(&capture.root, &capture.trace())
+        });
+        match started {
+            Ok(v) if v["ok"] == true && noted.is_ok() => {
+                capture.stats = v["stats"].clone();
+                Ok(capture)
+            }
+            started => {
+                // The script can fail after pktmon started. Stop only that session.
+                if capture.id.is_empty()
+                    || capture
+                        .halt(h, &ctx.without_cancel().with_timeout(HOLE_TIMEOUT))
+                        .is_ok()
+                {
+                    capture.clean();
+                }
+                started?;
+                noted?;
+                Err("pktmon start not confirmed".into())
+            }
+        }
     }
-    pub fn stop(
-        &self,
-        h: &WinHost,
-        ctx: &Ctx,
-        filters: &[(IpAddr, u16)],
-        e: &mut Evidence,
-    ) -> Result<(), String> {
-        let meta: Value = h.call(
+    fn trace(&self) -> String {
+        format!("{}/capture.etl", self.rel)
+    }
+    fn export_name(&self, id: i32) -> String {
+        format!("{}/c{id}.pcapng", self.rel)
+    }
+    /// Stops this proof's own session and takes over the finalized trace.
+    /// The script checks the running session's path and file ID, and fails
+    /// unless pktmon stopped it. pktmon then leaves the trace at the same path
+    /// under a new file ID, so only a successful stop makes that ID ours.
+    fn halt(&self, h: &WinHost, ctx: &Ctx) -> Result<Value, String> {
+        let meta = h.call(
             ctx,
             script!(
                 "buildPrelude",
@@ -186,14 +213,42 @@ impl Capture {
             ),
             json!({"etl":self.etl,"etlId":self.id}),
         )?;
-        let name = format!("{}/capture.etl", self.rel);
-        if artifact_id(&self.etl)? != self.id {
-            return Err("capture identity changed".into());
+        if let Err(e) = self.adopt() {
+            self.clean();
+            return Err(e);
         }
-        check_journaled_file(&self.root, &self.etl)?;
-        let result = self.export(h, ctx, &meta, filters, e);
-        let _ = remove_journaled(&self.root, &name);
+        Ok(meta)
+    }
+    fn adopt(&self) -> Result<(), String> {
+        let dir = self.root.join(&self.rel);
+        check_journaled_file(&self.root, &dir)?;
+        if artifact_id(&dir)? != self.dir_id {
+            return Err("capture folder changed".into());
+        }
+        if !std::fs::symlink_metadata(&self.etl).is_ok_and(|m| m.is_file()) {
+            return Err("pktmon left no finished trace".into());
+        }
+        record_artifact(&self.root, &self.trace())
+    }
+    /// Deletes what the journal records for this capture, and nothing else.
+    fn clean(&self) {
+        for id in self.nics.keys() {
+            let _ = remove_journaled(&self.root, &self.export_name(*id));
+        }
+        let _ = remove_journaled(&self.root, &self.trace());
         let _ = remove_journaled(&self.root, &self.rel);
+    }
+    pub fn stop(
+        &self,
+        h: &WinHost,
+        ctx: &Ctx,
+        filters: &[(IpAddr, u16)],
+        e: &mut Evidence,
+    ) -> Result<(), String> {
+        // While the session may still run, its trace stays.
+        let meta = self.halt(h, ctx)?;
+        let result = self.export(h, ctx, &meta, filters, e);
+        self.clean();
         result
     }
     fn export(
@@ -236,7 +291,13 @@ impl Capture {
             return Err("trace NIC missing".into());
         }
         let dir = self.etl.parent().ok_or("missing trace directory")?;
-        let v: Value = h.call(
+        let exports: Vec<_> = self.nics.keys().map(|id| self.export_name(*id)).collect();
+        let exists = |rel: &String| std::fs::symlink_metadata(self.root.join(rel)).is_ok();
+        if exports.iter().any(exists) {
+            return Err("an export already exists".into());
+        }
+        check_journaled_file(&self.root, &self.etl)?;
+        let exported_files = h.call::<Value>(
             ctx,
             script!("buildPrelude", "PktmonExport"),
             json!({
@@ -244,7 +305,12 @@ impl Capture {
                 "dir": dir,
                 "components": self.nics.keys().collect::<Vec<_>>()
             }),
-        )?;
+        );
+        // Record them even when the export failed part way, so they are deleted.
+        for rel in exports.iter().filter(|rel| exists(rel)) {
+            record_artifact(&self.root, rel)?;
+        }
+        let v = exported_files?;
         let mut exported = BTreeSet::new();
         let mut saw = BTreeSet::new();
         let ext = self
@@ -255,13 +321,10 @@ impl Capture {
         for f in v["files"].as_array().ok_or("missing exports")? {
             let id = int(&f["id"]);
             let n = self.nics.get(&id).ok_or("unexpected export")?;
-            let file = format!("c{id}.pcapng");
-            let path = dir.join(&file);
+            let path = dir.join(format!("c{id}.pcapng"));
             if f["path"] != json!(path) || !exported.insert(id) {
                 return Err("unexpected export path".into());
             }
-            let rel = format!("{}/{file}", self.rel);
-            record_artifact(&self.root, &rel)?;
             check_journaled_file(&self.root, &path)?;
             let class = if ext.is_some_and(|i| n.index == i || (n.index <= 0 && n.ext == i)) {
                 "switch"
@@ -294,7 +357,7 @@ impl Capture {
                     }
                 }
             });
-            remove_journaled(&self.root, &rel)?;
+            remove_journaled(&self.root, &self.export_name(id))?;
             if result? {
                 saw.insert(n.twin_of.unwrap_or(id));
             }

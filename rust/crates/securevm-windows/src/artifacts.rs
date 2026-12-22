@@ -467,6 +467,11 @@ pub fn cleanup_artifacts(dir: &Path, unverified_capture: bool) -> (Vec<String>, 
         if unverified_capture && (rel == "proof" || rel.starts_with("proof/")) {
             continue;
         }
+        // Another file took the recorded one's place. It is not ours to delete,
+        // and `unknown_data` lists it (remove.go:290).
+        if artifact_id(&path).is_ok_and(|id| !ids.contains(&id)) {
+            continue;
+        }
         match remove_recorded(dir, rel, ids) {
             Ok(true) => removed.push(rel.clone()),
             Ok(false) => {}
@@ -508,16 +513,46 @@ pub fn rotate_journaled_log(dir: &Path, rel: &str) -> Result<(), String> {
     std::fs::rename(dir.join(rel), dir.join(old)).map_err(|e| e.to_string())
 }
 
-/// remove.go:317 `unknownData`: lists unrecognized files left on disk in `dir`.
+type Listing = std::io::Result<Vec<std::io::Result<PathBuf>>>;
+
+/// remove.go:317 `unknownData`: lists unrecognized files left on disk in `dir`,
+/// and every folder it could not list to the end.
 pub fn unknown_data(dir: &Path) -> Vec<String> {
+    unknown_data_in(dir, &|d| {
+        Ok(std::fs::read_dir(d)?
+            .map(|entry| entry.map(|e| e.path()))
+            .collect())
+    })
+}
+
+fn unknown_data_in(dir: &Path, list: &dyn Fn(&Path) -> Listing) -> Vec<String> {
     let mut out = Vec::new();
     let exe = std::env::current_exe().ok();
-    fn walk(dir: &Path, exe: Option<&Path>, out: &mut Vec<String>) {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
+    fn walk(
+        dir: &Path,
+        exe: Option<&Path>,
+        list: &dyn Fn(&Path) -> Listing,
+        out: &mut Vec<String>,
+    ) {
+        let mut failed = |e: std::io::Error| {
+            // Only a folder that is gone has nothing left in it.
+            if e.kind() != std::io::ErrorKind::NotFound {
+                out.push(format!("could not list {}: {e}", dir.display()));
+            }
         };
-        for entry in rd.flatten() {
-            let p = entry.path();
+        let mut paths = Vec::new();
+        match list(dir) {
+            Err(e) => failed(e),
+            Ok(entries) => {
+                for entry in entries {
+                    match entry {
+                        Ok(p) => paths.push(p),
+                        Err(e) => failed(e),
+                    }
+                }
+            }
+        }
+        for p in paths {
             if let Some(name) = p.file_name().and_then(|n| n.to_str())
                 && matches!(name, DIR_MARKER_FILE | MUTATION_LOCK_FILE)
             {
@@ -527,13 +562,13 @@ pub fn unknown_data(dir: &Path) -> Vec<String> {
                 continue;
             }
             if p.is_dir() && !p.is_symlink() {
-                walk(&p, exe, out);
+                walk(&p, exe, list, out);
             } else {
                 out.push(format!("{} (left on disk)", p.display()));
             }
         }
     }
-    walk(dir, exe.as_deref(), &mut out);
+    walk(dir, exe.as_deref(), list, &mut out);
     out.sort();
     out
 }
@@ -578,6 +613,73 @@ pub fn lock_mutation(ctx: &Ctx, dir: &Path) -> Result<MutationLock, String> {
             }
         }
     }
+}
+#[test]
+fn unlisted_folders_are_reported() {
+    use std::io::{Error, ErrorKind};
+    let root = Path::new("root");
+    let left = unknown_data_in(root, &|d| {
+        if d == root {
+            return Ok(vec![
+                Ok(root.join("stray")),
+                Err(Error::other("entry unread")),
+            ]);
+        }
+        panic!("listed {}", d.display())
+    });
+    assert_eq!(
+        left,
+        [
+            "could not list root: entry unread",
+            &format!("{} (left on disk)", root.join("stray").display())
+        ]
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let (locked, gone) = (dir.path().join("locked"), dir.path().join("gone"));
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::create_dir(&gone).unwrap();
+    std::fs::write(dir.path().join("stray"), "").unwrap();
+    let left = unknown_data_in(dir.path(), &|d| {
+        if d == locked {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        if d == gone {
+            return Err(ErrorKind::NotFound.into());
+        }
+        Ok(vec![
+            Ok(locked.clone()),
+            Ok(gone.clone()),
+            Ok(dir.path().join("stray")),
+        ])
+    });
+    assert_eq!(
+        left,
+        [
+            format!("{} (left on disk)", dir.path().join("stray").display()),
+            format!(
+                "could not list {}: {}",
+                locked.display(),
+                Error::from(ErrorKind::PermissionDenied)
+            )
+        ]
+    );
+}
+#[test]
+fn a_replaced_file_is_left_without_blocking_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let rel = "trace.etl";
+    let path = dir.path().join(rel);
+    std::fs::write(&path, "ours").unwrap();
+    record_artifact(dir.path(), rel).unwrap();
+    std::fs::write(dir.path().join("new"), "other").unwrap();
+    std::fs::rename(dir.path().join("new"), &path).unwrap();
+    assert_eq!(cleanup_artifacts(dir.path(), false), (vec![], vec![]));
+    assert!(path.exists());
+    assert!(
+        unknown_data(dir.path())
+            .iter()
+            .any(|l| l.contains(rel) && l.ends_with("(left on disk)"))
+    );
 }
 #[test]
 fn b2_ntfs_file_id_order() {

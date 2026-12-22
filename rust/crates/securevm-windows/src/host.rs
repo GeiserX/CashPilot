@@ -16,6 +16,28 @@ macro_rules! script {
 }
 pub(crate) use script;
 
+/// The longest one PowerShell call may take. A role runs many of them, so
+/// this bounds a stuck provider without bounding the role.
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// The same for the short reads and changes a guard pass is made of. The guard
+/// must get past a stuck one soon, to take the VM off the network.
+pub(crate) const GUARD_CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long closing one of the proof's holes, or its capture, may take.
+pub(crate) const HOLE_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn short(ctx: &Ctx) -> Ctx {
+    ctx.with_timeout(GUARD_CALL_TIMEOUT)
+}
+
+/// For a script that must not be killed half way, because its change would
+/// then be unknown. An interrupt takes effect before it or after it.
+pub(crate) fn whole(ctx: &Ctx) -> Result<Ctx, String> {
+    match ctx.err() {
+        Some(e) => Err(e.to_string()),
+        None => Ok(ctx.without_cancel()),
+    }
+}
+
 use crate::names::Names;
 use crate::proof::StepResult;
 use crate::types::{
@@ -192,7 +214,7 @@ pub fn default_echo(ctx: &Ctx) -> Vec<IpAddr> {
         return Vec::new();
     }
     let mut ips: Vec<IpAddr> = WinHost::new("")
-        .call::<Vec<String>>(ctx, script!("Echo"), json!({}))
+        .call::<Vec<String>>(&short(ctx), script!("Echo"), json!({}))
         .unwrap_or_default()
         .into_iter()
         .filter_map(|s| s.parse().ok())
@@ -366,6 +388,22 @@ pub trait Builder: Guarder {
 #[derive(Clone, Debug, Default)]
 pub struct WinHost {
     pub dir: String,
+    #[cfg(test)]
+    pub(crate) fake: Option<FakeShell>,
+}
+
+#[cfg(test)]
+type FakeRun =
+    dyn Fn(&Ctx, &str, &Value, Option<GuestScript>) -> Result<Value, String> + Send + Sync;
+/// Answers a script in place of PowerShell, so tests run the real driver.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct FakeShell(pub std::sync::Arc<FakeRun>);
+#[cfg(test)]
+impl std::fmt::Debug for FakeShell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FakeShell")
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -441,6 +479,7 @@ impl Staged {
 fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, String> {
     use std::io::Read;
     use std::process::Stdio;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError};
     const LIMIT: usize = 1 << 20;
     const RAW_LIMIT: usize = LIMIT.div_ceil(3) * 4 + 64;
     if let Some(e) = ctx.err() {
@@ -455,13 +494,32 @@ fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, Str
     fn drain(
         mut input: impl Read + Send + 'static,
         max: usize,
-    ) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
+    ) -> Receiver<std::io::Result<Vec<u8>>> {
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut b = Vec::new();
-            input.by_ref().take((max + 1) as u64).read_to_end(&mut b)?;
-            std::io::copy(&mut input, &mut std::io::sink())?;
-            Ok(b)
-        })
+            let read = input
+                .by_ref()
+                .take((max + 1) as u64)
+                .read_to_end(&mut b)
+                .and_then(|_| std::io::copy(&mut input, &mut std::io::sink()));
+            let _ = tx.send(read.map(|_| b));
+        });
+        rx
+    }
+    // A process the script left behind can hold the pipe open after it exits.
+    fn drained(ctx: &Ctx, rx: &Receiver<std::io::Result<Vec<u8>>>) -> Result<Vec<u8>, String> {
+        loop {
+            match rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(read) => return read.map_err(|e| e.to_string()),
+                Err(RecvTimeoutError::Disconnected) => return Err("output reader".into()),
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some(e) = ctx.err() {
+                        return Err(format!("PowerShell output stayed open: {e}"));
+                    }
+                }
+            }
+        }
     }
     let stdout = drain(child.stdout.take().unwrap(), RAW_LIMIT);
     let stderr = drain(child.stderr.take().unwrap(), 4096);
@@ -480,14 +538,8 @@ fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, Str
             }
         }
     };
-    let out = stdout
-        .join()
-        .map_err(|_| "stdout reader")?
-        .map_err(|e| e.to_string())?;
-    let err = stderr
-        .join()
-        .map_err(|_| "stderr reader")?
-        .map_err(|e| e.to_string())?;
+    let out = drained(ctx, &stdout)?;
+    let err = drained(ctx, &stderr)?;
     if !status.success() {
         return Err(format!(
             "PowerShell {status}: {}",
@@ -508,7 +560,11 @@ fn execute(ctx: &Ctx, mut command: std::process::Command) -> Result<Vec<u8>, Str
 
 impl WinHost {
     pub fn new(dir: impl Into<String>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            #[cfg(test)]
+            fake: None,
+        }
     }
 
     pub(crate) fn call<T: serde::de::DeserializeOwned>(
@@ -519,8 +575,23 @@ impl WinHost {
     ) -> Result<T, String> {
         self.invoke(ctx, script, arg, None)
     }
+    pub(crate) fn invoke<T: serde::de::DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        script: &'static str,
+        arg: Value,
+        guest: Option<GuestScript>,
+    ) -> Result<T, String> {
+        let ctx = &ctx.with_timeout(CALL_TIMEOUT);
+        #[cfg(test)]
+        if let Some(f) = &self.fake {
+            let doc = f.0(ctx, script, &arg, guest)?;
+            return serde_json::from_value(doc).map_err(|e| e.to_string());
+        }
+        self.powershell(ctx, script, arg, guest)
+    }
     #[cfg(not(windows))]
-    pub(crate) fn invoke<T>(
+    fn powershell<T>(
         &self,
         _: &Ctx,
         _: &'static str,
@@ -530,7 +601,7 @@ impl WinHost {
         Err(ERR_UNSUPPORTED.into())
     }
     #[cfg(windows)]
-    pub(crate) fn invoke<T: serde::de::DeserializeOwned>(
+    fn powershell<T: serde::de::DeserializeOwned>(
         &self,
         ctx: &Ctx,
         script: &'static str,
@@ -724,7 +795,7 @@ impl Reader for WinHost {
         switch_id: &str,
     ) -> Result<LiveState, String> {
         live_state(self.call(
-            ctx,
+            &short(ctx),
             script!(
                 "portACLPrelude",
                 "firewallIdentityPS",
@@ -735,7 +806,11 @@ impl Reader for WinHost {
         )?)
     }
     fn read_host_net(&self, ctx: &Ctx, samples: &[IpAddr]) -> Result<HostNet, String> {
-        let v: Value = self.call(ctx, script!("ReadHostNet"), json!({"samples":samples}))?;
+        let v: Value = self.call(
+            &short(ctx),
+            script!("ReadHostNet"),
+            json!({"samples":samples}),
+        )?;
         let phys: Vec<i32> = field(&v, "physical")?;
         let mut h: HostNet = serde_json::from_value(v).map_err(|e| e.to_string())?;
         for i in &mut h.interfaces {
@@ -744,7 +819,7 @@ impl Reader for WinHost {
         Ok(h)
     }
     fn read_network(&self, ctx: &Ctx) -> Result<CurrentNetwork, String> {
-        self.call(ctx, script!("ReadNetwork"), json!({}))
+        self.call(&short(ctx), script!("ReadNetwork"), json!({}))
             .map(network)
     }
     fn drop_counters(&self, ctx: &Ctx, vm: &str, adapter: &str) -> Result<DropSample, String> {
@@ -763,7 +838,7 @@ impl Reader for WinHost {
             } else {
                 script!("DropCounters")
             };
-            if let Ok(v) = self.call(ctx, script, arg.clone())
+            if let Ok(v) = self.call(&short(ctx), script, arg.clone())
                 && let Some(sample) = drops(&v, vm, adapter)
             {
                 return Ok(sample);
@@ -772,7 +847,7 @@ impl Reader for WinHost {
         Err("no drop counter answered for this adapter".into())
     }
     fn usage(&self, ctx: &Ctx, vm: &str) -> Result<Usage, String> {
-        self.call(ctx, script!("Usage"), json!({"vm":vm}))
+        self.call(&short(ctx), script!("Usage"), json!({"vm":vm}))
     }
     fn inventory(
         &self,
@@ -788,7 +863,7 @@ impl Reader for WinHost {
         arg["switchId"] = json!(k.switch);
         arg["sid"] = json!(sid);
         arg["group"] = json!(n.firewall_group);
-        self.call(ctx, script!("buildPrelude", "Inventory"), arg)
+        self.call(&short(ctx), script!("buildPrelude", "Inventory"), arg)
     }
 }
 
@@ -813,7 +888,7 @@ fn confirm_rows(owner: &str, action: u8, ps: &[Prefix], rows: &[PortAcl]) -> Res
 impl Guarder for WinHost {
     fn disconnect(&self, ctx: &Ctx, vm: &str, owner: &str, adapter: &str) -> Result<(), String> {
         let v: Value = self.call(
-            ctx,
+            &short(ctx),
             script!("Disconnect"),
             json!({"vm":vm,"owner":owner,"adapter":adapter}),
         )?;
@@ -831,7 +906,7 @@ impl Guarder for WinHost {
         adapter: &str,
     ) -> Result<(), String> {
         let v: Value = self.call(
-            ctx,
+            &short(ctx),
             script!("Connect"),
             json!({"vm":vm,"owner":owner,"adapter":adapter,"switchId":sw}),
         )?;
@@ -841,7 +916,11 @@ impl Guarder for WinHost {
         Ok(())
     }
     fn start(&self, ctx: &Ctx, vm: &str, owner: &str) -> Result<(), String> {
-        let v: Value = self.call(ctx, script!("Start"), json!({"vm":vm,"owner":owner}))?;
+        let v: Value = self.call(
+            &short(ctx),
+            script!("Start"),
+            json!({"vm":vm,"owner":owner}),
+        )?;
         if v["state"] != "Running" {
             return Err("VM did not start".into());
         }
@@ -865,7 +944,7 @@ impl Guarder for WinHost {
         let mut rows = Vec::new();
         for batch in ps.chunks(32) {
             let doc = self.call(
-                ctx,
+                &short(ctx),
                 script!("portACLPrelude", "AddPortACLs"),
                 json!({
                     "vm": p.vm_id,
@@ -891,7 +970,7 @@ impl Guarder for WinHost {
         }
         for batch in rows.chunks(32) {
             self.ok(
-                ctx,
+                &short(ctx),
                 script!("portACLPrelude", "RemovePortACLs"),
                 json!({
                     "vm": p.vm_id,
@@ -1321,5 +1400,68 @@ mod tests {
             .contains("deadline")
         );
         assert!(now.elapsed() < Duration::from_secs(3));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn output_held_by_a_descendant_has_a_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid = dir.path().join("pid");
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 8 & echo $! > \"$PID_FILE\"; echo e30="])
+            .env("PID_FILE", &pid);
+        let now = std::time::Instant::now();
+        let result = execute(
+            &Ctx::background().with_timeout(Duration::from_millis(1500)),
+            cmd,
+        );
+        let took = now.elapsed();
+        let id = std::fs::read_to_string(&pid).unwrap();
+        let _ = std::process::Command::new("/bin/kill")
+            .arg(id.trim())
+            .stderr(std::process::Stdio::null())
+            .status();
+        assert!(took < Duration::from_secs(6), "waited {took:?}");
+        assert!(result.unwrap_err().contains("deadline"));
+    }
+    /// Every call of a guard pass, of the final boot and of a Remove has its
+    /// own limit, though their contexts have none.
+    #[test]
+    fn every_powershell_call_is_bounded() {
+        use std::sync::{Arc, Mutex};
+        let dir = tempfile::tempdir().unwrap();
+        let p = crate::runner::tests::plan();
+        crate::build::save_plan_file(dir.path(), &p).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let mut h = WinHost::new(dir.path().to_str().unwrap());
+        h.fake = Some(FakeShell(Arc::new(move |ctx, _, arg, _| {
+            log.lock().unwrap().push(ctx.remaining());
+            if arg["group"].is_string() && arg["sid"].is_string() {
+                return Ok(json!({
+                    "vms": [{"id": p.vm_id, "owner": p.owner}], "switches": [], "nats": [],
+                    "firewall": [], "task": null, "guardian": false, "hypervAdmin": true,
+                    "enhancedSession": false, "gcs": [], "hostBuild": "", "installedRam": 0,
+                    "freeRam": 0
+                }));
+            }
+            Err("stuck".into())
+        })));
+        let ctx = Ctx::background();
+        let limits = |max: Duration, least: usize| {
+            let calls = std::mem::take(&mut *seen.lock().unwrap());
+            assert!(calls.len() >= least, "{} calls", calls.len());
+            for left in calls {
+                assert!(left.is_some_and(|d| d <= max), "{left:?}");
+            }
+        };
+        crate::guard::GuardEngine::new(&h, dir.path()).pass_status(&ctx);
+        limits(GUARD_CALL_TIMEOUT, 6);
+        assert!(default_echo(&ctx).is_empty());
+        let plan = crate::runner::tests::plan();
+        assert!(crate::build::boot_for_test(&ctx, &h, dir.path(), &plan).is_err());
+        limits(CALL_TIMEOUT, 6);
+        let deps = crate::build::RemoveDeps::new(&h, dir.path());
+        assert!(crate::build::remove_vm(&ctx, &deps, &plan.names).1.is_err());
+        limits(CALL_TIMEOUT, 2);
     }
 }

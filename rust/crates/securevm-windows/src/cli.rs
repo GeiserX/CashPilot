@@ -6,6 +6,10 @@ use cashpilot_securevm_core::Ctx;
 use cashpilot_securevm_core::goflag::go_quote;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+#[cfg(any(windows, test))]
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 /// vm_setup.go exit codes.
 pub const VM_EXIT_OK: i32 = 0;
@@ -48,6 +52,56 @@ pub fn write_vm_earner_password(
         return Err("no Secure VM earner password is saved in this Windows account".into());
     }
     writeln!(out, "{earner}").map_err(|e| e.to_string())
+}
+
+/// The contexts an interrupt cancels.
+static INTERRUPTS: Mutex<Vec<Arc<AtomicBool>>> = Mutex::new(Vec::new());
+
+/// Go's `signal.NotifyContext(context.Background(), os.Interrupt)` for a role:
+/// Ctrl+C and Ctrl+Break cancel the context, and the role then cleans up.
+pub(crate) fn interrupt_ctx() -> Ctx {
+    let ctx = Ctx::background();
+    INTERRUPTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(ctx.cancel_flag());
+    #[cfg(windows)]
+    console::listen();
+    ctx
+}
+
+/// Handles one console control event. False leaves it to Windows.
+#[cfg(any(windows, test))]
+pub(crate) fn console_event(kind: u32) -> bool {
+    // CTRL_C_EVENT and CTRL_BREAK_EVENT: what Go calls os.Interrupt.
+    if kind > 1 {
+        return false;
+    }
+    for flag in &*INTERRUPTS.lock().unwrap_or_else(|e| e.into_inner()) {
+        flag.store(true, Ordering::SeqCst);
+    }
+    true
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod console {
+    type Handler = unsafe extern "system" fn(u32) -> i32;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<Handler>, add: i32) -> i32;
+    }
+    // Windows calls it on its own thread, so it may take the lock.
+    unsafe extern "system" fn on_event(kind: u32) -> i32 {
+        i32::from(super::console_event(kind))
+    }
+    pub(super) fn listen() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // The handler is a static function, valid for the whole process.
+        ONCE.call_once(|| unsafe {
+            SetConsoleCtrlHandler(Some(on_event), 1);
+        });
+    }
 }
 
 /// What one guard routine found (the fields `runVMGuard` logs).
@@ -203,7 +257,7 @@ pub fn run_vm_guard_main(dir: &str, once: &str, on_windows: bool, stderr: &mut d
             let _ = std::io::stderr().write_all(line.as_bytes());
         }
     }));
-    let ctx = Ctx::background();
+    let ctx = interrupt_ctx();
     run_vm_guard(&ctx, &mut engine, once, &logf)
 }
 
@@ -321,6 +375,57 @@ mod tests {
             String::from_utf8_lossy(&e),
             "vm-guard: \"C:\\\\Users\\\\me\" is not the Secure VM's data folder\n"
         );
+    }
+
+    /// An interrupt ends the guard's loop and a Remove stuck in a provider.
+    #[test]
+    fn an_interrupt_ends_the_roles() {
+        use crate::host::{FakeShell, WinHost};
+        use std::time::{Duration, Instant};
+        let interrupt = || {
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                assert!(!console_event(2), "closing the console is not an interrupt");
+                assert!(console_event(0));
+            })
+        };
+        // Without the interrupt, the limit ends both waits and fails the test.
+        let limit = Duration::from_secs(10);
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = interrupt_ctx();
+        let start = Instant::now();
+        let sent = interrupt();
+        let mut guard =
+            crate::guard::GuardEngine::new(WinHost::new(dir.path().to_str().unwrap()), dir.path());
+        let rc = run_vm_guard(&ctx.with_timeout(limit), &mut guard, "", &|_| {});
+        sent.join().unwrap();
+        assert_eq!(rc, 0);
+        assert!(ctx.err().is_some() && start.elapsed() < limit);
+
+        let ctx = interrupt_ctx();
+        assert!(ctx.err().is_none(), "a new role starts live");
+        let mut stuck = WinHost::new(dir.path().to_str().unwrap());
+        stuck.fake = Some(FakeShell(Arc::new(|ctx, _, _, _| {
+            loop {
+                if let Some(e) = ctx.err() {
+                    return Err(e.to_string());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })));
+        let start = Instant::now();
+        let sent = interrupt();
+        let mut out = Vec::new();
+        let rc = crate::inspect::run_vm_remove(
+            &ctx.with_timeout(limit),
+            r"C:\ProgramData\CashPilot",
+            |_| crate::build::RemoveDeps::new(stuck, dir.path()),
+            &mut out,
+        );
+        sent.join().unwrap();
+        assert_eq!(rc, VM_EXIT_FAILED);
+        assert!(String::from_utf8_lossy(&out).contains("canceled"));
+        assert!(start.elapsed() < limit);
     }
 
     #[test]
