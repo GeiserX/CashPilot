@@ -131,6 +131,8 @@ pub struct WorkerState {
     pub copy_removals: Mutex<HashMap<(String, i64), usize>>,
     pub isolation_check_busy: AtomicBool,
     pub gvisor_check_busy: AtomicBool,
+    /// Deadline for `POST /api/containers/{slug}/image-check` pulls (`orchestrator.check_image`, 900s).
+    pub image_check_timeout: std::time::Duration,
     pub step_up_nonces: NonceReplayStore,
     pub proxy_start_key: [u8; 32],
     /// This worker's own catalog (the bundled `services/`), which every guard reads.
@@ -210,6 +212,7 @@ impl WorkerState {
             copy_removals: Mutex::new(HashMap::new()),
             isolation_check_busy: AtomicBool::new(false),
             gvisor_check_busy: AtomicBool::new(false),
+            image_check_timeout: DockerClient::IMAGE_CHECK_PULL_TIMEOUT,
             step_up_nonces: NonceReplayStore::default(),
             proxy_start_key,
             catalog: bundled_catalog(),

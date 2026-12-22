@@ -3264,3 +3264,186 @@ async fn worker_proxy_types_refuse_https_and_openvpn_with_3x_validation_order() 
         "{body}"
     );
 }
+
+
+async fn spawn_streaming_pull_docker(
+    mode: Arc<std::sync::atomic::AtomicU8>,
+) -> cashpilot_worker_runtime::DockerClient {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let img_id = format!("sha256:{}", "2".repeat(64));
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let container_list = serde_json::to_string(&json!([{
+            "Id": "cid-stream-1",
+            "Names": ["/cashpilot-honeygain"],
+            "Image": "honeygain/honeygain:latest",
+            "ImageID": format!("sha256:{}", "1".repeat(64)),
+            "State": "running",
+            "Status": "Up 1 minute",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.service": "honeygain",
+                "cashpilot.instance": "1"
+            }
+        }]))
+        .unwrap();
+        let img_json = serde_json::to_string(&json!({
+            "Id": img_id,
+            "RepoDigests": [format!("honeygain/honeygain@{digest}")]
+        }))
+        .unwrap();
+        let container_inspect = serde_json::to_string(&json!({
+            "Id": "cid-stream-1",
+            "Name": "/cashpilot-honeygain",
+            "Image": format!("sha256:{}", "1".repeat(64)),
+            "Config": {
+                "Image": "honeygain/honeygain:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "honeygain",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true}
+        }))
+        .unwrap();
+
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else {
+                break;
+            };
+            let mode = mode.clone();
+            let container_list = container_list.clone();
+            let img_json = img_json.clone();
+            let container_inspect = container_inspect.clone();
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 8192];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                if method == "POST" && path.starts_with("/images/create") {
+                    let m = mode.load(std::sync::atomic::Ordering::SeqCst);
+                    let hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n";
+                    if sock.write_all(hdr.as_bytes()).is_err() {
+                        return;
+                    }
+                    let send_chunk = |line: &str| format!("{:x}\r\n{line}\r\n", line.len());
+                    if m == 0 {
+                        let pad = "p".repeat(1024);
+                        for i in 0..80 {
+                            let line = format!("{{\"status\":\"Downloading\",\"id\":\"{i}\",\"progress\":\"{pad}\"}}\n");
+                            if sock.write_all(send_chunk(&line).as_bytes()).is_err() {
+                                return;
+                            }
+                            if i % 10 == 0 {
+                                std::thread::sleep(std::time::Duration::from_millis(20));
+                            }
+                        }
+                        let _ = sock.write_all(b"0\r\n\r\n");
+                    } else if m == 1 {
+                        let _ = sock.write_all(send_chunk("{\"status\":\"Pulling\"}\n").as_bytes());
+                        let _ = sock.write_all(send_chunk("{\"error\":\"manifest unknown\"}\n").as_bytes());
+                        let _ = sock.write_all(b"0\r\n\r\n");
+                    } else {
+                        let _ = sock.write_all(send_chunk("{\"status\":\"Pulling\"}\n").as_bytes());
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        let _ = sock.write_all(b"0\r\n\r\n");
+                    }
+                    return;
+                }
+
+                let body = if path.starts_with("/containers/json") {
+                    container_list
+                } else if path.starts_with("/containers/") && path.ends_with("/json") {
+                    container_inspect
+                } else if path.starts_with("/images/") {
+                    img_json
+                } else {
+                    "{}".to_owned()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+            });
+        }
+    });
+    cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_millis(80))
+        .with_max_response_bytes(32 * 1024)
+}
+
+#[tokio::test]
+async fn image_check_streams_pull_progress_uses_deadline_and_reports_stream_errors() {
+    let mode = Arc::new(std::sync::atomic::AtomicU8::new(0));
+    let docker = spawn_streaming_pull_docker(mode.clone()).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    assert_eq!(ws.image_check_timeout, std::time::Duration::from_secs(900));
+    ws.data_dir = tmp.path().to_path_buf();
+    let app = build_worker_router_with_state(Arc::new(ws));
+
+    // Mode 0: streaming pull > 64 KiB over 160ms must succeed despite 80ms request timeout & 32 KiB cap.
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["floating"], true, "{body}");
+
+    // Mode 1: error inside pull stream -> 502 image_check_failed with stream error text.
+    mode.store(1, std::sync::atomic::Ordering::SeqCst);
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["detail"]["error"], "image_check_failed", "{body}");
+    assert_eq!(
+        body["detail"]["message"],
+        "Could not check honeygain/honeygain:latest: manifest unknown",
+        "{body}"
+    );
+
+    // Mode 2: pull stalling past image_check_timeout -> 502 with 3.x deadline message.
+    mode.store(2, std::sync::atomic::Ordering::SeqCst);
+    let docker2 = spawn_streaming_pull_docker(mode.clone()).await;
+    let mut ws2 = WorkerState::new(default_auth(), docker2);
+    ws2.data_dir = tmp.path().to_path_buf();
+    ws2.image_check_timeout = std::time::Duration::from_millis(120);
+    let app2 = build_worker_router_with_state(Arc::new(ws2));
+    let (st, body) = send(
+        &app2,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["detail"]["error"], "image_check_failed", "{body}");
+    assert_eq!(
+        body["detail"]["message"],
+        "Could not check honeygain/honeygain:latest: the pull took longer than 0 s",
+        "{body}"
+    );
+}

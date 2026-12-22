@@ -15,7 +15,7 @@ use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 use url::Url;
 
 pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
@@ -1070,8 +1070,24 @@ impl DockerClient {
         Ok(value)
     }
 
-    /// Pull an image (`POST /images/create?fromImage=...&tag=...`).
+    /// Default 3.x deadline for `orchestrator.check_image` pulls (900 seconds).
+    pub const IMAGE_CHECK_PULL_TIMEOUT: Duration = Duration::from_secs(900);
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming progress lines
+    /// under [`Self::IMAGE_CHECK_PULL_TIMEOUT`].
     pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
+        self.pull_image_with_deadline(image_ref, Self::IMAGE_CHECK_PULL_TIMEOUT)
+            .await
+    }
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming newline-delimited
+    /// JSON progress lines without buffering the whole response, under an overall `deadline`.
+    pub async fn pull_image_with_deadline(
+        &self,
+        image_ref: &str,
+        deadline: Duration,
+    ) -> Result<(), DockerError> {
+        const MAX_PULL_LINE_BYTES: usize = 1024 * 1024;
         let query = {
             let (from_image, tag) = split_image_ref(image_ref);
             let mut ser = url::form_urlencoded::Serializer::new(String::new());
@@ -1090,24 +1106,78 @@ impl DockerClient {
             ser.finish()
         };
         let path = format!("/images/create?{query}");
-        let resp = Self::check_status(self.request(Method::POST, &path, None).await?, image_ref)?;
-        // Docker streams newline-delimited JSON status objects. Every one must decode, as
-        // docker-py's `decode=True` stream requires; one that reports an error fails the pull.
-        let text = resp.text();
-        for line in text.lines() {
-            let trimmed = line.trim();
+        let end = Instant::now() + deadline;
+        let (status, mut body) = timeout_at(end, self.open_stream(Method::POST, &path))
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        if !(200..=299).contains(&status) {
+            let bytes = timeout_at(
+                end,
+                Self::read_limited_body(body, self.max_response_bytes),
+            )
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+            Self::check_status(
+                DockerResponse {
+                    status,
+                    body: bytes,
+                },
+                image_ref,
+            )?;
+            return Ok(());
+        }
+        let check_line = |raw: &[u8]| -> Result<(), DockerError> {
+            let trimmed = raw.trim_ascii();
             if trimmed.is_empty() {
-                continue;
+                return Ok(());
             }
-            let obj = serde_json::from_str::<Value>(trimmed).map_err(|_| {
+            let obj = serde_json::from_slice::<Value>(trimmed).map_err(|_| {
                 DockerError::Protocol("a line of the image pull stream is not JSON".into())
             })?;
-            if let Some(err) = obj.get("error").and_then(Value::as_str) {
-                return Err(DockerError::Api {
-                    status: 500,
-                    message: err.to_owned(),
-                });
+            if let Some(err_val) = obj.as_object().and_then(|m| m.get("error")) {
+                let msg = match err_val {
+                    Value::Null | Value::Bool(false) => None,
+                    Value::String(s) if s.is_empty() => None,
+                    Value::String(s) => Some(s.clone()),
+                    other => Some(other.to_string()),
+                };
+                if let Some(message) = msg {
+                    return Err(DockerError::Api {
+                        status: 500,
+                        message,
+                    });
+                }
             }
+            Ok(())
+        };
+        let mut pending: Vec<u8> = Vec::new();
+        loop {
+            let frame = timeout_at(end, body.frame())
+                .await
+                .map_err(|_| DockerError::Timeout)?;
+            let Some(frame) = frame else {
+                break;
+            };
+            let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
+            let Some(chunk) = frame.data_ref() else {
+                continue;
+            };
+            for &b in chunk.iter() {
+                if b == b'\n' {
+                    check_line(&pending)?;
+                    pending.clear();
+                } else {
+                    if pending.len() >= MAX_PULL_LINE_BYTES {
+                        return Err(DockerError::Protocol(
+                            "a line of the image pull stream exceeded the size limit".into(),
+                        ));
+                    }
+                    pending.push(b);
+                }
+            }
+        }
+        if !pending.is_empty() {
+            check_line(&pending)?;
         }
         Ok(())
     }

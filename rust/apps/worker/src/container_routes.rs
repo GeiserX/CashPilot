@@ -319,11 +319,28 @@ async fn api_image_check(
         .into_response();
     }
 
-    match state.docker.pull_image(&image_ref).await {
+    match state
+        .docker
+        .pull_image_with_deadline(&image_ref, state.image_check_timeout)
+        .await
+    {
         Ok(()) => {}
         // A pull stream line that is not JSON: docker-py cannot decode it, and 3.x answers
         // the DockerException with 503.
         Err(DockerError::Protocol(_)) => return docker_did_not_answer(),
+        Err(DockerError::Timeout) => {
+            return image_check_error(
+                "check",
+                &image_ref,
+                DockerError::Api {
+                    status: 502,
+                    message: format!(
+                        "the pull took longer than {} s",
+                        state.image_check_timeout.as_secs()
+                    ),
+                },
+            );
+        }
         Err(err) => return image_check_error("check", &image_ref, err),
     }
     let latest_img = match state.docker.inspect_image(&image_ref).await {
