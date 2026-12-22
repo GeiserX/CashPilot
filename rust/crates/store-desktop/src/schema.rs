@@ -1,7 +1,7 @@
-use crate::{Error, Result};
+use crate::{Error, Result, SchemaWork};
 use cashpilot_desktop_accounts as accounts;
 use rusqlite::{Connection, Transaction};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const SEED_REMOVALS: &str = include_str!("seed.sql");
 
@@ -126,6 +126,8 @@ fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
 pub(crate) struct Reference {
     objects: BTreeMap<(String, String), String>,
     evolving: BTreeMap<String, BTreeMap<String, Column>>,
+    /// The column names of every table.
+    columns: BTreeMap<String, BTreeSet<String>>,
     /// The text Go wrote for each table [`RUST_ADDITIONS`] extends, which
     /// the upgrade still has to extend.
     go_text: BTreeMap<(String, String), String>,
@@ -256,6 +258,14 @@ impl Reference {
                 evolving.insert(table.to_owned(), columns(&tx, table)?);
             }
         }
+        let objects_now = objects(&tx)?;
+        let mut all_columns = BTreeMap::new();
+        for (kind, name) in objects_now.keys() {
+            if kind == "table" {
+                let names = columns(&tx, name)?.into_keys().collect();
+                all_columns.insert(name.clone(), names);
+            }
+        }
         let go = Connection::open_in_memory()?;
         go.execute_batch(include_str!("schema.sql"))?;
         let go_objects = objects(&go)?;
@@ -267,8 +277,9 @@ impl Reference {
             })
             .collect();
         Ok(Self {
-            objects: objects(&tx)?,
+            objects: objects_now,
             evolving,
+            columns: all_columns,
             go_text,
         })
     }
@@ -278,6 +289,32 @@ impl Reference {
     /// the column, so both checks accept it. Any other difference is still refused.
     fn awaits_rust_columns(&self, key: &(String, String), sql: &str) -> bool {
         self.go_text.get(key).is_some_and(|text| text == sql)
+    }
+
+    /// What [`Layout::upgrade`] would do to a database that `validate` accepts, apart from
+    /// filling blank deployment generations: that is upkeep on every open, because a new
+    /// deployment row starts blank.
+    ///
+    /// Every statement of the upgrade that can delete or seed rows is tied to an object
+    /// it creates: duplicate devices can exist only without their unique index, and the
+    /// removals are filled only when their table is new. So the names decide.
+    pub(crate) fn work(&self, db: &Connection) -> Result<SchemaWork> {
+        let actual = objects(db)?;
+        if actual.is_empty() {
+            return Ok(SchemaWork::New);
+        }
+        if let Some((kind, name)) = self.objects.keys().find(|key| !actual.contains_key(*key)) {
+            return Ok(SchemaWork::Pending(format!("{kind} {name} is missing")));
+        }
+        for (table, expected) in &self.columns {
+            let present = columns(db, table)?;
+            if let Some(name) = expected.iter().find(|name| !present.contains_key(*name)) {
+                return Ok(SchemaWork::Pending(format!(
+                    "column {table}.{name} is missing"
+                )));
+            }
+        }
+        Ok(SchemaWork::Current)
     }
 
     pub(crate) fn validate(&self, db: &Connection) -> Result<()> {

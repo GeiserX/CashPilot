@@ -1,4 +1,4 @@
-use cashpilot_store_desktop::{DATABASE_NAME, Error, Store, migrate};
+use cashpilot_store_desktop::{DATABASE_NAME, Error, SchemaWork, Store, migrate};
 use rusqlite::types::{FromSql, Value};
 use rusqlite::{Connection, ErrorCode};
 use std::collections::BTreeSet;
@@ -1056,4 +1056,226 @@ fn go_230_placements_with_a_changed_check_are_still_refused() {
     assert!(matches!(migrate(&path), Err(Error::Unsupported(_))));
     let db = Connection::open(&path).unwrap();
     assert_eq!(metadata(&db), before);
+}
+
+/// Everything a writable open may not touch unless the database says it needs work.
+fn shape_and_rows(db: &Connection) -> Vec<Vec<Vec<Value>>> {
+    [
+        "SELECT type,name,sql FROM sqlite_schema ORDER BY type,name",
+        "SELECT * FROM fleet_devices ORDER BY id",
+        "SELECT slug,status FROM deployments ORDER BY slug",
+    ]
+    .iter()
+    .map(|sql| rows(db, sql))
+    .collect()
+}
+
+/// For every object and every column, "nothing to do" must mean that a writable open
+/// really creates, changes and deletes nothing, and anything missing must be found.
+#[test]
+fn a_database_is_current_exactly_when_a_writable_open_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let template = dir.path().join("template");
+    let store = Store::open_with_accounts(&template).unwrap();
+    store
+        .connection()
+        .execute_batch(
+            "INSERT INTO fleet_devices(kind,name,created_at,updated_at) VALUES ('worker','a','then','then');
+             INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at)
+               VALUES ('new','c','n','i','running','docker','then','then');",
+        )
+        .unwrap();
+    let mut changes: Vec<(String, bool)> = vec![("SELECT 1".to_owned(), false)];
+    for row in rows(
+        store.connection(),
+        "SELECT type,name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'",
+    ) {
+        let [Value::Text(kind), Value::Text(name)] = &row[..] else {
+            panic!("{row:?}")
+        };
+        // These two are read below, and every open without them fails or is new.
+        if name != "fleet_devices" && name != "deployments" {
+            changes.push((format!("DROP {kind} {name}"), true));
+        }
+    }
+    for (table, column) in [
+        ("securevm_placements", "instance_id"),
+        ("securevm_sweeps", "late"),
+        ("securevm_sweeps", "owed"),
+        ("earnings", "account_id"),
+        ("earnings", "fx_rate_usd"),
+        ("fleet_devices", "report"),
+        ("deployments", "generation"),
+        ("proxied_copies", "tripped"),
+    ] {
+        changes.push((format!("ALTER TABLE {table} DROP COLUMN {column}"), true));
+    }
+    changes.push((
+        "DROP INDEX idx_fleet_devices_kind_name;
+         INSERT INTO fleet_devices(kind,name,created_at,updated_at) VALUES ('worker','a','then','then')"
+            .to_owned(),
+        true,
+    ));
+    store.close().unwrap();
+    // The 27 + 11 objects of the inventory and 3 account tables, without the two above.
+    assert_eq!(changes.len(), 1 + (27 + 11 + 3 - 2) + 8 + 1);
+
+    let (dir, template, changes) = (dir.path(), &template, &changes);
+    std::thread::scope(|scope| {
+        for worker in 0..8 {
+            scope.spawn(move || {
+                for (i, (sql, pending)) in changes.iter().enumerate().skip(worker).step_by(8) {
+                    let data = dir.join(i.to_string());
+                    std::fs::create_dir(&data).unwrap();
+                    std::fs::copy(template.join(DATABASE_NAME), data.join(DATABASE_NAME)).unwrap();
+                    let db = Connection::open(data.join(DATABASE_NAME)).unwrap();
+                    db.execute_batch(sql).unwrap();
+                    let before = shape_and_rows(&db);
+                    let work = Store::accounts_schema_work(&db).unwrap();
+                    assert_eq!(
+                        matches!(work, SchemaWork::Pending(_)),
+                        *pending,
+                        "{sql}: {work:?}"
+                    );
+
+                    let opened = Store::open_current_accounts(&data);
+                    if *pending {
+                        let Err(Error::UpgradeNeeded(why)) = opened else {
+                            panic!("{sql} was opened")
+                        };
+                        assert_eq!(work, SchemaWork::Pending(why));
+                        assert_eq!(
+                            shape_and_rows(&db),
+                            before,
+                            "{sql}: a refused open changed data"
+                        );
+                        Store::open_with_accounts(&data).unwrap().close().unwrap();
+                        assert_ne!(shape_and_rows(&db), before, "{sql}");
+                        assert_eq!(
+                            Store::accounts_schema_work(&db).unwrap(),
+                            SchemaWork::Current
+                        );
+                    } else {
+                        assert_eq!(work, SchemaWork::Current);
+                        opened.unwrap().close().unwrap();
+                        assert_eq!(shape_and_rows(&db), before, "{sql}");
+                        // The blank generation is filled, and that alone never asks for an upgrade.
+                        assert_eq!(
+                            scalar::<i64>(&db, "SELECT length(generation) FROM deployments"),
+                            16
+                        );
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn a_new_database_is_created_and_an_emptied_removal_list_stays_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::write(data.join(DATABASE_NAME), b"").unwrap();
+    let db = Connection::open(data.join(DATABASE_NAME)).unwrap();
+    assert_eq!(Store::accounts_schema_work(&db).unwrap(), SchemaWork::New);
+    Store::open_current_accounts(&data)
+        .unwrap()
+        .close()
+        .unwrap();
+
+    db.execute_batch(
+        "INSERT INTO runtime_events(slug,event,created_at) VALUES ('gone','removed','then')",
+    )
+    .unwrap();
+    assert_eq!(
+        Store::accounts_schema_work(&db).unwrap(),
+        SchemaWork::Current
+    );
+    Store::open_current_accounts(&data)
+        .unwrap()
+        .close()
+        .unwrap();
+    assert_eq!(
+        scalar::<i64>(&db, "SELECT count(*) FROM removed_services"),
+        0
+    );
+}
+
+#[test]
+fn a_migration_checks_its_input_before_the_first_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    Store::open(data).unwrap().close().unwrap();
+    let db = Connection::open(data.join(DATABASE_NAME)).unwrap();
+    db.execute_batch("PRAGMA journal_mode=DELETE; DROP TABLE removed_services;")
+        .unwrap();
+    db.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let schema = |db: &Connection| rows(db, "SELECT type,name,sql FROM sqlite_schema");
+    let before = schema(&db);
+
+    // An error from the check leaves everything as it was, and nobody can write meanwhile.
+    let refused = Store::migrate_accounts(
+        data,
+        |conn| {
+            assert_eq!(scalar::<String>(conn, "PRAGMA journal_mode"), "delete");
+            Ok(())
+        },
+        |tx| {
+            assert_eq!(schema(tx), before, "the check runs before the first change");
+            let blocked = db.execute("INSERT INTO routes VALUES('a',1,'then')", []);
+            assert_eq!(
+                blocked.unwrap_err().sqlite_error_code(),
+                Some(ErrorCode::DatabaseBusy)
+            );
+            Err(Error::Unsupported("other input".into()))
+        },
+        |_| panic!("nothing may be committed"),
+    );
+    assert!(matches!(refused, Err(Error::Unsupported(why)) if why == "other input"));
+    assert_eq!(schema(&db), before);
+
+    let mut checked = false;
+    Store::migrate_accounts(
+        data,
+        |_| Ok(()),
+        |_| {
+            checked = true;
+            Ok(())
+        },
+        |tx| {
+            assert_eq!(Store::accounts_schema_work(tx)?, SchemaWork::Current);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(checked);
+    assert_eq!(
+        Store::accounts_schema_work(&db).unwrap(),
+        SchemaWork::Current
+    );
+}
+
+/// The first look finds nothing to do, and the need appears while the open waits.
+#[test]
+fn an_upgrade_that_becomes_needed_while_waiting_for_the_lock_is_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().to_owned();
+    Store::open_with_accounts(&data).unwrap().close().unwrap();
+    let peer = Connection::open(data.join(DATABASE_NAME)).unwrap();
+    peer.execute_batch("BEGIN IMMEDIATE; DROP INDEX idx_payouts_platform;")
+        .unwrap();
+    let waiting = std::thread::spawn(move || Store::open_current_accounts(&data).map(drop));
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert!(!waiting.is_finished(), "the open waits for the writer lock");
+    peer.execute_batch("COMMIT").unwrap();
+    let result = waiting.join().unwrap();
+    assert!(matches!(result, Err(Error::UpgradeNeeded(_))), "{result:?}");
+    assert_eq!(
+        scalar::<i64>(
+            &peer,
+            "SELECT count(*) FROM sqlite_schema WHERE name='idx_payouts_platform'"
+        ),
+        0
+    );
 }
