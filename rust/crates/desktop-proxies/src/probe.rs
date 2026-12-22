@@ -168,6 +168,37 @@ async fn request(
     Ok(response.body.to_vec())
 }
 
+/// `cat path` inside container `id`, as Go reads it (`execOne`). The ready file is on a
+/// tmpfs, which Docker's archive endpoint does not see. The answer ends with its
+/// connection, so the next request goes on over a new checked one.
+async fn read_file(session: &EngineSession, id: &str, path: &str) -> Result<String, String> {
+    let exec = json!({"AttachStdout":true,"AttachStderr":true,"Cmd":["cat",path]});
+    let made = request(
+        session,
+        Method::POST,
+        &format!("/containers/{id}/exec"),
+        Some(exec.to_string().into_bytes()),
+    )
+    .await?;
+    let made: Value = serde_json::from_slice(&made).map_err(|e| e.to_string())?;
+    let exec_id = hex_id(&made).ok_or("invalid Docker exec ID")?;
+    let raw = request(
+        session,
+        Method::POST,
+        &format!("/exec/{exec_id}/start"),
+        Some(json!({"Detach":false,"Tty":false}).to_string().into_bytes()),
+    )
+    .await?;
+    Ok(api::demux_docker_logs(&raw))
+}
+
+fn hex_id(answer: &Value) -> Option<&str> {
+    answer["Id"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The throwaway tunnel: its random name until Docker answers the create, then its ID.
 struct Temporary {
     session: Arc<EngineSession>,
     id: String,
@@ -180,13 +211,16 @@ async fn remove(session: &EngineSession, id: &str) {
         None,
     )
     .await;
-    let _ = request(
-        session,
-        Method::DELETE,
-        &format!("/containers/{id}?force=1&v=1"),
-        None,
-    )
-    .await;
+    // Again when it fails: a create that was cut off can still be on its way in Docker.
+    for attempt in 0..3 {
+        if attempt > 0 {
+            sleep(Duration::from_millis(500)).await;
+        }
+        let path = format!("/containers/{id}?force=1&v=1");
+        if request(session, Method::DELETE, &path, None).await.is_ok() {
+            return;
+        }
+    }
 }
 impl Drop for Temporary {
     fn drop(&mut self) {
@@ -201,13 +235,8 @@ impl Drop for Temporary {
     }
 }
 
-fn ready(archive: &[u8]) -> Option<ProxyTestResult> {
-    let (_, bytes) = tar::Reader::new(archive).next_entry().ok()??;
-    let line = std::str::from_utf8(bytes)
-        .ok()?
-        .trim()
-        .lines()
-        .next_back()?;
+fn ready(out: &str) -> Option<ProxyTestResult> {
+    let line = out.trim().lines().next_back()?;
     let data: Value = serde_json::from_str(line).ok()?;
     let ip = data["ip"].as_str()?;
     ip.parse::<IpAddr>().ok()?;
@@ -255,14 +284,8 @@ async fn run_sidecar(
                         fenced_at = fence_err.is_none().then(|| at.to_owned());
                     }
                     if fenced_at.is_some()
-                        && let Ok(raw) = request(
-                            session,
-                            Method::GET,
-                            &format!("{base}/archive?path=/run/ready"),
-                            None,
-                        )
-                        .await
-                        && let Some(result) = ready(&raw)
+                        && let Ok(out) = read_file(session, &tmp.id, "/run/ready").await
+                        && let Some(result) = ready(&out)
                     {
                         return Some(result);
                     }
@@ -333,23 +356,32 @@ pub async fn run(
     let hostname = format!("tunnel-test-{}", hex::encode(suffix));
     let body = create(&image, &hostname, &network)?;
     let _ = api::pull_image(&session, &image).await;
-    let raw = request(
-        &session,
-        Method::POST,
-        &format!("/containers/create?name=cashpilot-{hostname}"),
-        Some(body.to_string().into_bytes()),
-    )
-    .await
-    .map_err(|e| ts("go.runtime.proxy.tunnelCreateFailed", &[("error", &e)]))?;
-    let data: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
-    let id = data["Id"]
-        .as_str()
-        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or("invalid Docker container ID")?;
+    // From here the drop removes it: a create that is cut off can still make it.
     let mut tmp = Temporary {
         session,
-        id: id.into(),
+        id: format!("cashpilot-{hostname}"),
     };
+    let made = tmp
+        .session
+        .request(
+            Method::POST,
+            &format!("/containers/create?name={}", tmp.id),
+            Some(body.to_string().into()),
+            Some("application/json"),
+            Duration::from_secs(15),
+        )
+        .await;
+    let failed = |e: &str| ts("go.runtime.proxy.tunnelCreateFailed", &[("error", e)]);
+    let made = made.map_err(|e| failed(&e.to_string()))?;
+    if !made.status.is_success() {
+        // Docker made nothing.
+        tmp.id.clear();
+        return Err(failed(&format!("Docker HTTP {}", made.status.as_u16())));
+    }
+    let data: Value = serde_json::from_slice(&made.body).map_err(|e| e.to_string())?;
+    tmp.id = hex_id(&data)
+        .ok_or("invalid Docker container ID")?
+        .to_owned();
     let result = run_sidecar(host, &tmp, archive, d).await;
     remove(&tmp.session, &tmp.id).await;
     tmp.id.clear();
@@ -389,15 +421,9 @@ mod tests {
         assert!(!config.to_string().contains(&d.username));
         assert_eq!(config["HostConfig"]["RestartPolicy"]["Name"], "no");
         assert_eq!(config["HostConfig"]["Dns"], json!(["1.1.1.1", "9.9.9.9"]));
-        let mut archive = tar::Writer::new();
-        archive.file(
-            "ready",
-            b"probe\n{\"ip\":\"203.0.113.7\",\"country\":\"DE\"}\n",
-            0o400,
-            0,
-            0,
-        );
-        assert_eq!(ready(&archive.finish()).unwrap().exit_ip, "203.0.113.7");
+        let out = "probe\n{\"ip\":\"203.0.113.7\",\"country\":\"DE\"}\n";
+        assert_eq!(ready(out).unwrap().exit_ip, "203.0.113.7");
+        assert!(ready("cat: can't open '/run/ready': No such file or directory\n").is_none());
     }
 }
 
@@ -407,7 +433,7 @@ mod engine_test {
     use cashpilot_docker_engine::{EndpointTarget, ResolveEnv, ResolvedEndpoint};
     use std::{
         io::{BufRead, BufReader, Read, Write},
-        net::TcpListener,
+        net::{TcpListener, TcpStream},
         sync::atomic::{AtomicUsize, Ordering},
     };
 
@@ -425,107 +451,126 @@ mod engine_test {
         }
     }
 
-    #[tokio::test]
-    async fn s37_go_checked_engine_probes_then_removes_by_id() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    fn host(listener: &TcpListener) -> Host {
         let target = EndpointTarget::Tcp {
             host: "127.0.0.1".into(),
             port: listener.local_addr().unwrap().port(),
             base_path: String::new(),
             tls: None,
         };
-        let engine = DockerEngine::with_endpoint(
-            ResolvedEndpoint {
-                target,
-                context: String::new(),
-                api_version: String::new(),
-                named: false,
-                given: String::new(),
-            },
-            ResolveEnv::default(),
-        );
-        let host = Host(engine, AtomicUsize::new(0));
-        let server = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(15)))
-                .unwrap();
-            let mut socket = BufReader::new(stream);
-            let mut actions = vec![];
-            loop {
-                let mut first = String::new();
-                if socket.read_line(&mut first).unwrap() == 0 {
-                    break;
-                }
-                let mut len = 0;
-                loop {
-                    let mut line = String::new();
-                    assert_ne!(socket.read_line(&mut line).unwrap(), 0);
-                    if line == "\r\n" {
-                        break;
-                    }
-                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        len = v.trim().parse().unwrap()
-                    }
-                }
-                let mut body = vec![0; len];
-                socket.read_exact(&mut body).unwrap();
-                let mut response = b"{}".to_vec();
-                if first.contains("/containers/create?") {
-                    actions.push("create");
-                    let config: Value = serde_json::from_slice(&body).unwrap();
-                    assert_eq!(config["Labels"]["cashpilot.service"], "proxy-test");
-                    response = br#"{"Id":"abcd"}"#.to_vec();
-                } else if first.starts_with("PUT /containers/abcd/archive") {
-                    assert!(
-                        tar::read_all(&body)
-                            .unwrap()
-                            .iter()
-                            .any(|e| e.name == "settings")
-                    );
-                    actions.push("settings");
-                } else if first.contains("/abcd/start") {
-                    actions.push("start")
-                } else if first.contains("/abcd/json") {
-                    actions.push("inspect");
-                    response = br#"{"State":{"Status":"running","StartedAt":"time"}}"#.to_vec();
-                } else if first.starts_with("GET /containers/abcd/archive") {
-                    actions.push("ready");
-                    let mut tar = tar::Writer::new();
-                    tar.file(
-                        "ready",
-                        br#"{"ip":"203.0.113.7","country":"DE"}"#,
-                        0o400,
-                        0,
-                        0,
-                    );
-                    response = tar.finish();
-                } else if first.contains("/abcd/stop?t=2") {
-                    actions.push("stop")
-                } else if first.starts_with("DELETE /containers/abcd?force=1&v=1") {
-                    actions.push("remove")
-                }
-                let out = socket.get_mut();
-                write!(
-                    out,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-                    response.len()
-                )
-                .unwrap();
-                out.write_all(&response).unwrap();
-                if actions.last() == Some(&"remove") {
-                    break;
-                }
-            }
-            actions
-        });
-        let d = Definition {
+        let endpoint = ResolvedEndpoint {
+            target,
+            context: String::new(),
+            api_version: String::new(),
+            named: false,
+            given: String::new(),
+        };
+        let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+        Host(engine, AtomicUsize::new(0))
+    }
+
+    fn proxy() -> Definition {
+        Definition {
             host: "192.0.2.27".into(),
             port: 1080,
             kind: "socks5".into(),
             ..Default::default()
-        };
-        let exit = run(&host, &d, "").await.unwrap();
+        }
+    }
+
+    /// One request's first line and body, `None` once the client closed the connection.
+    fn next_request(socket: &mut BufReader<TcpStream>) -> Option<(String, Vec<u8>)> {
+        let mut first = String::new();
+        if socket.read_line(&mut first).ok()? == 0 {
+            return None;
+        }
+        let mut len = 0;
+        loop {
+            let mut line = String::new();
+            assert_ne!(socket.read_line(&mut line).unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                len = v.trim().parse().unwrap()
+            }
+        }
+        let mut body = vec![0; len];
+        socket.read_exact(&mut body).unwrap();
+        Some((first, body))
+    }
+
+    fn answer(socket: &mut BufReader<TcpStream>, body: &[u8]) {
+        let out = socket.get_mut();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+        out.write_all(head.as_bytes()).unwrap();
+        out.write_all(body).unwrap();
+    }
+
+    fn accept(listener: &TcpListener) -> BufReader<TcpStream> {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
+        BufReader::new(stream)
+    }
+
+    /// The ready file is on the tunnel's tmpfs, so it is read by `cat` in the container.
+    /// Docker answers that on a stream that ends with its connection.
+    #[tokio::test]
+    async fn s37_go_checked_engine_probes_then_removes_by_id() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let host = host(&listener);
+        let server = std::thread::spawn(move || {
+            let mut actions = vec![];
+            loop {
+                let mut socket = accept(&listener);
+                while let Some((first, body)) = next_request(&mut socket) {
+                    let mut response = b"{}".to_vec();
+                    if first.contains("/info") {
+                        response = br#"{"ID":"PROBE-ENGINE"}"#.to_vec();
+                    } else if first.contains("/containers/create?") {
+                        actions.push("create");
+                        let config: Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(config["Labels"]["cashpilot.service"], "proxy-test");
+                        response = br#"{"Id":"abcd"}"#.to_vec();
+                    } else if first.starts_with("PUT /containers/abcd/archive") {
+                        assert!(
+                            tar::read_all(&body)
+                                .unwrap()
+                                .iter()
+                                .any(|e| e.name == "settings")
+                        );
+                        actions.push("settings");
+                    } else if first.contains("/containers/abcd/start") {
+                        actions.push("start")
+                    } else if first.contains("/abcd/json") {
+                        actions.push("inspect");
+                        response = br#"{"State":{"Status":"running","StartedAt":"time"}}"#.to_vec();
+                    } else if first.contains("/containers/abcd/exec") {
+                        let exec: Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(exec["Cmd"], json!(["cat", "/run/ready"]));
+                        response = br#"{"Id":"beef"}"#.to_vec();
+                    } else if first.contains("/exec/beef/start") {
+                        actions.push("ready");
+                        let line = br#"{"ip":"203.0.113.7","country":"DE"}"#;
+                        let mut out = b"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\n\r\n\x01\0\0\0\0\0\0".to_vec();
+                        out.push(line.len() as u8);
+                        out.extend_from_slice(line);
+                        socket.get_mut().write_all(&out).unwrap();
+                        break;
+                    } else if first.contains("/abcd/stop?t=2") {
+                        actions.push("stop")
+                    } else if first.starts_with("DELETE /containers/abcd?force=1&v=1") {
+                        answer(&mut socket, &response);
+                        actions.push("remove");
+                        return actions;
+                    }
+                    answer(&mut socket, &response);
+                }
+            }
+        });
+        let exit = run(&host, &proxy(), "").await.unwrap();
         assert_eq!(exit.exit_ip, "203.0.113.7");
         assert_eq!(host.1.load(Ordering::SeqCst), 2);
         assert_eq!(
@@ -534,5 +579,50 @@ mod engine_test {
                 "create", "settings", "start", "inspect", "ready", "stop", "remove"
             ]
         );
+    }
+
+    /// The caller's deadline can end while Docker makes the tunnel. Docker finishes it all
+    /// the same, so it is removed by its name.
+    #[tokio::test]
+    async fn a_create_that_is_cut_off_leaves_no_tunnel() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let host = host(&listener);
+        let (creating, created) = tokio::sync::oneshot::channel();
+        let server = std::thread::spawn(move || {
+            let mut creating = Some(creating);
+            let mut name = String::new();
+            loop {
+                let mut socket = accept(&listener);
+                while let Some((first, _)) = next_request(&mut socket) {
+                    if let Some((_, rest)) = first.split_once("/containers/create?name=") {
+                        name = rest.split(' ').next().unwrap().to_owned();
+                        creating.take().unwrap().send(()).unwrap();
+                        continue; // Never answered.
+                    }
+                    let info = first.contains("/info");
+                    answer(
+                        &mut socket,
+                        if info {
+                            br#"{"ID":"PROBE-ENGINE"}"#
+                        } else {
+                            b"{}"
+                        },
+                    );
+                    if let Some(rest) = first.strip_prefix("DELETE /containers/") {
+                        return (name, rest.split('?').next().unwrap().to_owned());
+                    }
+                }
+            }
+        });
+        let definition = proxy();
+        tokio::select! {
+            _ = run(&host, &definition, "") => panic!("the create is never answered"),
+            _ = created => {}
+        }
+        let (name, removed) = tokio::task::spawn_blocking(|| server.join().unwrap())
+            .await
+            .unwrap();
+        assert!(name.starts_with("cashpilot-tunnel-test-"), "{name}");
+        assert_eq!(removed, name);
     }
 }
