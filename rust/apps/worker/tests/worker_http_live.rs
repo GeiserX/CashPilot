@@ -3847,3 +3847,25 @@ async fn gvisor_create_warnings_do_not_fail_probe() {
     assert_eq!(body["state"], "green", "{body}");
     assert_probe_cleaned(&engine.lock().unwrap());
 }
+
+#[tokio::test]
+async fn deploy_route_keeps_expected_container_and_replace_existing() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    for (field, expected_type) in [
+        ("expected_container", "string_type"),
+        ("replace_existing", "bool_type"),
+    ] {
+        let payload = format!(r#"{{"image":"honeygain/honeygain:latest","{field}":NaN}}"#);
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/deploy",
+            TOK,
+            Some(&payload),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {body}");
+        assert_eq!(body["detail"][0]["type"], expected_type, "{field}: {body}");
+        assert_eq!(body["detail"][0]["loc"], json!(["body", field]), "{field}: {body}");
+    }
+}

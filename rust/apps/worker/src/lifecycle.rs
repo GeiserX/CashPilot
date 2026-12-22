@@ -1445,7 +1445,7 @@ fn own_copy_spec(
 /// `POST /api/containers/{slug}/deploy[-checked]`: the request is checked as 3.x checks it, then
 /// refused, because `deploy_raw` (pull, keep mounts, replace, roll back) is not ported. Nothing
 /// on the box changes.
-pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes, checked: bool) -> Response {
+pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes, _checked: bool) -> Response {
     if body.is_empty() || body.trim_ascii() == b"null" {
         return lenient::validation_error(json!(["body"]), "missing", "Field required")
             .into_response();
@@ -1454,12 +1454,7 @@ pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes, checked:
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let shape = if checked {
-        &lenient::CHECKED_DEPLOY_SHAPE
-    } else {
-        &lenient::DEPLOY_SHAPE
-    };
-    let val = match lenient::pyjson_to_value_for_shape(&parsed, shape) {
+    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::CHECKED_DEPLOY_SHAPE) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
