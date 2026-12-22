@@ -272,16 +272,27 @@ mod tests {
         let first = FileConfig::new(dir.path().to_path_buf());
         let second = FileConfig::new(dir.path().to_path_buf());
         std::thread::scope(|scope| {
-            let (done, wait) = std::sync::mpsc::channel();
             let mut second = Some(move || {
                 accept_session_risk(true, &second, catalog, "grass", "v2", 0).unwrap();
-                let _ = done.send(());
             });
             first
                 .update(&mut |cfg| {
-                    // The other writer runs now: it lands here, or waits its turn.
-                    scope.spawn(second.take().unwrap());
-                    let _ = wait.recv_timeout(Duration::from_millis(300));
+                    let second = second.take().unwrap();
+                    let lock = std::fs::File::options()
+                        .create(true)
+                        .truncate(false)
+                        .write(true)
+                        .open(dir.path().join("config.json.lock"))
+                        .unwrap();
+                    let free = lock.try_lock().is_ok();
+                    drop(lock);
+                    if free {
+                        // Nothing holds the other writer back: it lands right here.
+                        second();
+                    } else {
+                        // It waits its turn, however slow this computer is.
+                        scope.spawn(second);
+                    }
                     cfg.extra.insert("other".into(), true.into());
                 })
                 .unwrap();

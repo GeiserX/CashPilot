@@ -298,6 +298,8 @@ pub fn deploy_routed(
         Ok(r) => Ok(r),
         Err(err) => {
             let undone = match before {
+                // The route was this one already: nothing to take back.
+                Some(b) if b == id => return Err(err),
                 Some(b) => store.set_route(slug, b).map(|_| ()),
                 None => store.delete_route(slug),
             };
@@ -598,6 +600,74 @@ mod tests {
                     .code,
                 "route_locked"
             );
+        }
+    }
+
+    /// A store whose routes cannot be read or written once the flag is set.
+    struct Down<'a>(SqlRoutes<'a>, &'a std::cell::Cell<bool>);
+
+    /// Fails the deploy and takes the database down with it.
+    struct Outage<'a>(&'a std::cell::Cell<bool>);
+
+    impl RoutedDeploy for Outage<'_> {
+        fn service(&self, slug: &str) -> Option<RoutedService> {
+            Some(RoutedService {
+                name: format!("Svc {slug}"),
+                ..Default::default()
+            })
+        }
+        fn refusal(&self, _slug: &str) -> Option<String> {
+            None
+        }
+        fn run_proxied(&mut self, _: &str, _: i64) -> Result<serde_json::Value, String> {
+            self.0.set(true);
+            Err("the tunnel did not start".into())
+        }
+    }
+
+    impl RouteStore for Down<'_> {
+        fn get_route(&self, slug: &str) -> Result<Option<i64>, String> {
+            if self.1.get() {
+                return Err("database is locked".into());
+            }
+            self.0.get_route(slug)
+        }
+        fn set_route(&mut self, slug: &str, id: i64) -> Result<Option<i64>, String> {
+            self.get_route(slug)?;
+            self.0.set_route(slug, id)
+        }
+        fn delete_route(&mut self, slug: &str) -> Result<(), String> {
+            self.get_route(slug).map(|_| ())
+        }
+        fn list_routes(&self) -> Result<BTreeMap<String, i64>, String> {
+            self.0.list_routes()
+        }
+        fn has_deployment(&self, slug: &str) -> Result<bool, String> {
+            self.0.has_deployment(slug)
+        }
+        fn proxied_copy_slugs(&self, id: i64) -> Result<Vec<String>, String> {
+            self.0.proxied_copy_slugs(id)
+        }
+        fn set_deployment_status(&mut self, slug: &str, status: &str) -> Result<(), String> {
+            self.0.set_deployment_status(slug, status)
+        }
+        fn record_event(&mut self, slug: &str, event: &str, detail: &str) {
+            self.0.record_event(slug, event, detail)
+        }
+    }
+
+    // The same proxy as before is not a route left behind, even with the database down.
+    #[test]
+    fn a_failed_deploy_through_the_same_proxy_leaves_nothing_to_take_back() {
+        for (before, left_behind) in [(1, false), (2, true)] {
+            let (_d, mut store) = open();
+            let mut routes = SqlRoutes(&mut store);
+            routes.set_route("pawns", before).unwrap();
+            let down = std::cell::Cell::new(false);
+            let mut s = Down(routes, &down);
+            let err = deploy_routed(&mut s, &mut Outage(&down), "pawns", 1).unwrap_err();
+            assert_eq!(err != "the tunnel did not start", left_behind, "{err}");
+            assert_eq!(err.contains("still recorded"), left_behind, "{err}");
         }
     }
 

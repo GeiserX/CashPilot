@@ -54,6 +54,14 @@ pub fn try_file_lock(path: &Path) -> Option<std::fs::File> {
     Some(f)
 }
 
+/// One loop of the job.
+struct Running {
+    /// Asks the loop to end; only `stop` cancels it.
+    cancel: CancellationToken,
+    /// Cancelled when the loop is gone, however it ended.
+    ended: CancellationToken,
+}
+
 /// The job's state (Go `ipqState`).
 pub struct IpQuality {
     pub data_dir: PathBuf,
@@ -62,7 +70,7 @@ pub struct IpQuality {
     mode: Arc<dyn Fn() -> String + Send + Sync>,
     cancel_run: Mutex<Option<CancellationToken>>,
     kick: Mutex<Option<tokio::sync::mpsc::Sender<()>>>,
-    stop: Mutex<Option<(CancellationToken, tokio::task::JoinHandle<()>)>>,
+    running: Mutex<Option<Running>>,
     pub log: Mutex<Vec<String>>,
 }
 
@@ -75,7 +83,7 @@ impl IpQuality {
             mode: Arc::new(mode),
             cancel_run: Mutex::new(None),
             kick: Mutex::new(None),
-            stop: Mutex::new(None),
+            running: Mutex::new(None),
             log: Mutex::new(Vec::new()),
         }
     }
@@ -88,22 +96,30 @@ impl IpQuality {
         self.log.lock().unwrap().push(line);
     }
 
-    /// Go `startIPQuality` (app_ipquality.go:84-113), with the waits as parameters. A
-    /// job already running goes on as it is, so `stop` always ends the only loop.
-    pub fn start(self: &Arc<Self>, first: Duration, every: Duration) {
-        let mut stop = self.stop.lock().unwrap();
-        if stop.as_ref().is_some_and(|(_, loop_)| !loop_.is_finished()) {
-            return;
+    /// Go `startIPQuality` (app_ipquality.go:84-113), with the waits as parameters. There
+    /// is never more than one loop: one already running goes on as it is, and while a
+    /// `stop` waits for one to end nothing starts. Answers whether the job runs now;
+    /// after `false`, start again once `stop` has returned. It never waits, so a check
+    /// may call it.
+    pub fn start(self: &Arc<Self>, first: Duration, every: Duration) -> bool {
+        let mut running = self.running.lock().unwrap();
+        if let Some(r) = running.as_ref()
+            && !r.ended.is_cancelled()
+        {
+            return !r.cancel.is_cancelled();
         }
         let cancel = CancellationToken::new();
         let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
         *self.kick.lock().unwrap() = Some(tx);
         let me = Arc::clone(self);
         let loop_cancel = cancel.clone();
-        let handle = tokio::spawn(async move {
+        let ended = CancellationToken::new();
+        let on_end = ended.clone().drop_guard();
+        tokio::spawn(async move {
+            let _on_end = on_end;
             let mut wait = first;
-            // A kick channel whose sender is gone only
-            // stops kicking: it must not read as a kick on every turn of the loop.
+            // A kick channel whose sender is gone only stops kicking: it must not read
+            // as a kick on every turn of the loop.
             let mut kicks = true;
             loop {
                 tokio::select! {
@@ -120,16 +136,22 @@ impl IpQuality {
                 wait = every;
             }
         });
-        *stop = Some((cancel, handle));
+        *running = Some(Running { cancel, ended });
+        true
     }
 
-    /// Go `stopIPQuality`: waits for the loop to end.
+    /// Go `stopIPQuality`: returns when no loop runs, for every caller. A check must not
+    /// call it: it would wait for itself, as in Go.
     pub async fn stop(&self) {
-        let s = self.stop.lock().unwrap().take();
-        if let Some((cancel, handle)) = s {
-            cancel.cancel();
-            let _ = handle.await;
-        }
+        let ended = {
+            let running = self.running.lock().unwrap();
+            let Some(r) = running.as_ref() else {
+                return;
+            };
+            r.cancel.cancel();
+            r.ended.clone()
+        };
+        ended.cancelled().await;
     }
 
     /// Go `ipqKick`: a check at once; one already asked for is enough.
@@ -229,10 +251,113 @@ mod tests {
         }
     }
 
+    /// Only one refresh runs in a process ([`IPQ_RUN`]), so these tests take turns.
+    static REFRESHES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    /// A refresh that goes on until the test lets it end.
+    struct Held {
+        entered: AtomicUsize,
+        gate: tokio::sync::Semaphore,
+    }
+
+    impl IpqEngine for Held {
+        fn due(&self) -> Vec<String> {
+            vec!["spamhaus".into()]
+        }
+        fn refresh<'a>(
+            &'a self,
+            _c: &'a CancellationToken,
+            _due: &'a [String],
+        ) -> BoxFuture<'a, (BTreeMap<String, String>, Option<String>)> {
+            self.entered.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async {
+                let _ = self.gate.acquire().await;
+                (BTreeMap::new(), None)
+            })
+        }
+    }
+
+    async fn turns() {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// A job whose first check is in its refresh.
+    async fn in_a_refresh(dir: &Path) -> (Arc<IpQuality>, Arc<Held>) {
+        let engine = Arc::new(Held {
+            entered: AtomicUsize::new(0),
+            gate: tokio::sync::Semaphore::new(0),
+        });
+        let mut job = IpQuality::new(dir.to_path_buf(), || "on".to_owned());
+        job.engine = Some(engine.clone());
+        let job = Arc::new(job);
+        job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY);
+        turns().await;
+        job.kick();
+        turns().await;
+        assert_eq!(engine.entered.load(Ordering::SeqCst), 1);
+        (job, engine)
+    }
+
+    fn stopping(job: &Arc<IpQuality>) -> tokio::task::JoinHandle<()> {
+        let job = job.clone();
+        tokio::spawn(async move { job.stop().await })
+    }
+
+    #[tokio::test]
+    async fn a_start_while_stopping_leaves_no_loop_behind() {
+        let _turn = REFRESHES.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let (job, engine) = in_a_refresh(dir.path()).await;
+        let stop = stopping(&job);
+        turns().await;
+        assert!(!stop.is_finished(), "stop waits for the check");
+        let started = job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY);
+        engine.gate.add_permits(100);
+        stop.await.unwrap();
+        turns().await;
+        job.kick();
+        turns().await;
+        assert_eq!(
+            engine.entered.load(Ordering::SeqCst),
+            1,
+            "nothing runs after stop"
+        );
+        assert!(!started, "and the caller was told");
+        assert!(job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY));
+        turns().await;
+        job.kick();
+        turns().await;
+        assert_eq!(engine.entered.load(Ordering::SeqCst), 2);
+        job.stop().await;
+    }
+
+    #[tokio::test]
+    async fn every_stop_waits_for_the_loop() {
+        let _turn = REFRESHES.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let (job, engine) = in_a_refresh(dir.path()).await;
+        // One that gives up waiting does not lose the loop for the next ones.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(5), job.stop())
+                .await
+                .is_err()
+        );
+        let (one, two) = (stopping(&job), stopping(&job));
+        turns().await;
+        assert!(!one.is_finished() && !two.is_finished());
+        engine.gate.add_permits(100);
+        one.await.unwrap();
+        two.await.unwrap();
+        job.stop().await;
+    }
+
     // Go app_ipquality_test.go: the first look after 30 s, then hourly, a kick at
     // once, nothing while off, and stop waits for the loop.
     #[tokio::test(start_paused = true)]
     async fn the_job_runs_at_gos_times() {
+        let _turn = REFRESHES.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let mode = Arc::new(Mutex::new("on".to_owned()));
         let m = mode.clone();

@@ -470,7 +470,7 @@ fn cap_view(d: &Definition, s: &State) -> CapView {
 /// Go `CapBytes` (proxies.go:629-634).
 pub fn cap_bytes(d: &Definition) -> Option<u64> {
     match d.cap_gb {
-        Some(gb) if gb > 0.0 => Some((gb * GB) as u64),
+        Some(gb) if gb.is_finite() && gb > 0.0 => Some((gb * GB) as u64),
         _ => None,
     }
 }
@@ -893,6 +893,14 @@ mod tests {
                 "The traffic cap must be between 0.001 and 1,000,000 GB",
                 "{cap}"
             );
+        }
+        // One set in memory without `clean` is no cap either.
+        for cap in [f64::INFINITY, f64::NAN] {
+            let d = Definition {
+                cap_gb: Some(cap),
+                ..Default::default()
+            };
+            assert_eq!((cap_bytes(&d), threshold_bytes(&d)), (None, None), "{cap}");
         }
         for none in ["", "0"] {
             assert_eq!(with(("cap_gb", none)).unwrap().cap_gb, None);
