@@ -2330,6 +2330,7 @@ dependencies = [
  "hyper-util",
  "ipnet",
  "jiff 1.1.1",
+ "rcgen",
  "regex",
  "reqwest",
  "ring",
@@ -2345,6 +2346,7 @@ dependencies = [
  "tokio-rustls",
  "tower",
  "url",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

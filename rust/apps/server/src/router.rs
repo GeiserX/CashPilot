@@ -226,7 +226,7 @@ pub fn build_routers_with_setup_token(
     build_routers_with_clients(
         cfg,
         arm_setup_token,
-        Arc::new(crate::outside::Live),
+        Arc::new(crate::outside::Live::default()),
         crate::ip_checks::Settings::from_env(),
     )
 }

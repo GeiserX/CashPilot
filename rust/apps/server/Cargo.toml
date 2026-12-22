@@ -83,6 +83,7 @@ ipnet = "2"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 regex = "1"
 ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -90,13 +91,14 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 url = "2"
+webpki-roots = "1"
 
 [dev-dependencies]
 flate2 = "1"
 cashpilot-server = { path = ".", features = ["test-endpoints"] }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.13"
 rustls-pki-types = "1"
 tempfile = "3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

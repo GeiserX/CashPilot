@@ -922,7 +922,7 @@ async fn unknown_public_ip_never_reaches_an_outside_client() {
 async fn missing_reward_login_is_fallible() {
     for config in incomplete_logins() {
         assert!(matches!(
-            Live.reward("mysterium", &config, false).await,
+            Live::default().reward("mysterium", &config, false).await,
             Err(Failure::Unavailable)
         ));
     }
@@ -932,7 +932,7 @@ async fn missing_reward_login_is_fallible() {
 async fn missing_node_login_is_fallible() {
     for config in incomplete_logins() {
         assert!(matches!(
-            Live.nodes("mysterium", &config).await,
+            Live::default().nodes("mysterium", &config).await,
             Err(Failure::Unavailable)
         ));
     }
@@ -953,11 +953,11 @@ async fn unsupported_provider_cannot_borrow_another_login() {
         ("mysterium_password".into(), test_owner_pw()),
     ]);
     assert!(matches!(
-        Live.nodes("honeygain", &config).await,
+        Live::default().nodes("honeygain", &config).await,
         Err(Failure::Unavailable)
     ));
     assert!(matches!(
-        Live.reward("honeygain", &config, true).await,
+        Live::default().reward("honeygain", &config, true).await,
         Err(Failure::Unavailable)
     ));
 }
@@ -1281,4 +1281,177 @@ async fn finding_1_validation_before_auth_matches_3x() {
         before,
         "denied valid calls mutated DB"
     );
+}
+
+
+#[tokio::test]
+async fn major1_live_download_uses_ring_and_webpki_roots() {
+    use cashpilot_server::outside::{
+        Client, Live, download_client, download_roots, download_with_roots,
+    };
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_rustls::TlsAcceptor;
+
+    // 1. Embedded webpki-roots are populated even without system ca-certificates,
+    //    and the real production client builds without a global provider.
+    let default_roots = download_roots();
+    assert!(
+        !default_roots.is_empty(),
+        "default embedded webpki-roots must not be empty"
+    );
+    download_client(true).expect("production download client should build");
+
+    // 2. Live::download runs the real production builder end-to-end.
+    let http_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let http_addr = http_listener.local_addr().unwrap();
+    let http_server = tokio::spawn(async move {
+        let (mut stream, _) = http_listener.accept().await.unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf).await;
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            .await;
+    });
+    let body = Live::default()
+        .download(&format!("http://{http_addr}/table.tsv"))
+        .await
+        .expect("Live::download should succeed over local HTTP");
+    assert_eq!(body, b"ok");
+    http_server.await.unwrap();
+
+    // 3. Real TLS handshake against a local HTTPS server using a test CA root.
+    let mut ca_params = rcgen::CertificateParams::default();
+    ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let ca_key = rcgen::KeyPair::generate().unwrap();
+    let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+
+    let mut leaf_params = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()]).unwrap();
+    leaf_params.is_ca = rcgen::IsCa::NoCa;
+    let leaf_key = rcgen::KeyPair::generate().unwrap();
+    let leaf_cert = leaf_params.signed_by(&leaf_key, &ca_cert, &ca_key).unwrap();
+
+    #[allow(deprecated)]
+    let server_cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![
+            CertificateDer::from(leaf_cert.der().to_vec()),
+            CertificateDer::from(ca_cert.der().to_vec()),
+        ],
+        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der())),
+    )
+    .unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(server_cfg));
+
+    let tls_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tls_addr = tls_listener.local_addr().unwrap();
+    let tls_server = tokio::spawn(async move {
+        let (tcp, _) = tls_listener.accept().await.unwrap();
+        let mut tls = acceptor.accept(tcp).await.unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = tls.read(&mut buf).await;
+        let _ = tls
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\ntls-ok",
+            )
+            .await;
+        let _ = tls.shutdown().await;
+    });
+
+    let mut roots = download_roots();
+    roots
+        .add(CertificateDer::from(ca_cert.der().to_vec()))
+        .unwrap();
+    let tls_body = download_with_roots(&format!("https://{tls_addr}/table.tsv"), roots)
+        .await
+        .expect("HTTPS handshake with test root should succeed");
+    assert_eq!(tls_body, b"tls-ok");
+    tls_server.await.unwrap();
+}
+
+#[tokio::test]
+async fn major1_all_live_outbound_clients_build_and_connect() {
+    use cashpilot_collectors_live::EndpointOverrides;
+    use cashpilot_server::outside::{Client, Live};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    // Mock HTTP server that returns 401 JSON for Mysterium login so Live::reward
+    // (check & claim) and Live::nodes build and execute their real HttpClient
+    // without touching the public network.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits_srv = hits.clone();
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            hits_srv.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                )
+                .await;
+        }
+    });
+
+    let live = Live::with_endpoints(
+        EndpointOverrides::new().with_base("mysterium", format!("http://{addr}")),
+    );
+    let mut cfg = BTreeMap::new();
+    cfg.insert("mysterium_email".to_owned(), "owner@example.invalid".to_owned());
+    cfg.insert(
+        "mysterium_password".to_owned(),
+        format!("{}-{}", "fixture", "pass"),
+    );
+
+    let check = live
+        .reward("mysterium", &cfg, true)
+        .await
+        .expect("Live::reward(check) should build HttpClient and talk to mock");
+    assert_eq!(check.result.as_str(), "auth");
+
+    let claim = live
+        .reward("mysterium", &cfg, false)
+        .await
+        .expect("Live::reward(claim) should build HttpClient and talk to mock");
+    assert_eq!(claim.result.as_str(), "auth");
+
+    let nodes = live
+        .nodes("mysterium", &cfg)
+        .await
+        .expect("Live::nodes should build HttpClient and talk to mock");
+    assert!(nodes.is_empty());
+    assert!(
+        hits.load(std::sync::atomic::Ordering::SeqCst) >= 3,
+        "expected Live::reward(check/claim) and Live::nodes to connect"
+    );
+
+    // Live::lookup builds its real HttpClient and rejects non-HTTPS custom URLs,
+    // and fails cleanly (without panicking) against a closed local HTTPS port.
+    assert!(
+        live.lookup("custom_url", "8.8.8.8", "http://127.0.0.1:9/{ip}")
+            .await
+            .is_err()
+    );
+    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    assert!(
+        live.lookup(
+            "custom_url",
+            "8.8.8.8",
+            &format!("https://127.0.0.1:{closed_port}/{{ip}}")
+        )
+        .await
+        .is_err()
+    );
+
+    server.abort();
 }

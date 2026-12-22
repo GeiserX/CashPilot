@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use cashpilot_collectors_live::{ClaimOutcome, EndpointOverrides, HttpClient, providers};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 type Config = BTreeMap<String, String>;
 
 #[derive(Debug)]
@@ -24,8 +24,84 @@ pub trait Client: Send + Sync {
     async fn download(&self, url: &str) -> Result<Vec<u8>, Failure>;
     async fn lookup(&self, id: &str, ip: &str, key: &str) -> Result<Value, Failure>;
 }
+/// Embedded Mozilla root store used by the network-table downloader so it works
+/// inside minimal container images that do not ship system CA certificates.
+pub fn download_roots() -> rustls::RootCertStore {
+    rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    }
+}
+
+/// Build the production `reqwest` downloader with an explicit `ring` rustls
+/// `ClientConfig` and the provided root store.
+#[allow(deprecated)]
+pub fn download_client_with_roots(
+    secure: bool,
+    roots: rustls::RootCertStore,
+) -> Result<reqwest::Client, Failure> {
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|_| Failure::Unavailable)?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .timeout(Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::custom(move |a| {
+            if a.previous().len() >= 20 || secure && a.url().scheme() != "https" {
+                a.stop()
+            } else {
+                a.follow()
+            }
+        }))
+        .build()
+        .map_err(|_| Failure::Unavailable)
+}
+
+/// Build the production `reqwest` downloader using the embedded `webpki-roots`.
+pub fn download_client(secure: bool) -> Result<reqwest::Client, Failure> {
+    download_client_with_roots(secure, download_roots())
+}
+
+/// Download a network table using the production client builder and the given
+/// root store, rejecting HTTPS-to-HTTP downgrades and bodies over 64 MiB.
+pub async fn download_with_roots(
+    url: &str,
+    roots: rustls::RootCertStore,
+) -> Result<Vec<u8>, Failure> {
+    let secure = url.to_ascii_lowercase().starts_with("https:");
+    let client = download_client_with_roots(secure, roots)?;
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    if !resp.status().is_success() {
+        return Err(Failure::Unavailable);
+    }
+    let mut buf = vec![];
+    while let Some(chunk) = resp.chunk().await.map_err(|_| Failure::Unavailable)? {
+        if buf.len() + chunk.len() > 64 * 1024 * 1024 {
+            return Err(Failure::Unavailable);
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
 #[derive(Default)]
-pub struct Live;
+pub struct Live {
+    endpoints: EndpointOverrides,
+}
+
+impl Live {
+    pub fn with_endpoints(endpoints: EndpointOverrides) -> Self {
+        Self { endpoints }
+    }
+}
+
 #[async_trait]
 impl Client for Live {
     async fn reward(
@@ -36,11 +112,10 @@ impl Client for Live {
     ) -> Result<ClaimOutcome, Failure> {
         let adapter = providers::claim_adapter(slug, config).ok_or(Failure::Unavailable)?;
         let http = HttpClient::new(Duration::from_secs(30));
-        let endpoints = EndpointOverrides::new();
         Ok(if check {
-            adapter.status(&http, &endpoints).await
+            adapter.status(&http, &self.endpoints).await
         } else {
-            adapter.claim(&http, &endpoints).await
+            adapter.claim(&http, &self.endpoints).await
         })
     }
     async fn nodes(&self, slug: &str, config: &Config) -> Result<Vec<Value>, Failure> {
@@ -48,40 +123,13 @@ impl Client for Live {
             slug,
             config,
             &HttpClient::new(Duration::from_secs(30)),
-            &EndpointOverrides::new(),
+            &self.endpoints,
         )
         .await
         .ok_or(Failure::Unavailable)
     }
     async fn download(&self, url: &str) -> Result<Vec<u8>, Failure> {
-        let secure = url.to_ascii_lowercase().starts_with("https:");
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(120))
-            .redirect(reqwest::redirect::Policy::custom(move |a| {
-                if a.previous().len() >= 20 || secure && a.url().scheme() != "https" {
-                    a.stop()
-                } else {
-                    a.follow()
-                }
-            }))
-            .build()
-            .map_err(|_| Failure::Unavailable)?;
-        let mut resp = client
-            .get(url)
-            .send()
-            .await
-            .map_err(|_| Failure::Unavailable)?;
-        if !resp.status().is_success() {
-            return Err(Failure::Unavailable);
-        }
-        let mut buf = vec![];
-        while let Some(chunk) = resp.chunk().await.map_err(|_| Failure::Unavailable)? {
-            if buf.len() + chunk.len() > 64 * 1024 * 1024 {
-                return Err(Failure::Unavailable);
-            }
-            buf.extend_from_slice(&chunk);
-        }
-        Ok(buf)
+        download_with_roots(url, download_roots()).await
     }
     async fn lookup(&self, id: &str, ip: &str, key: &str) -> Result<Value, Failure> {
         let http = HttpClient::new(Duration::from_secs(if id == "custom_url" { 3 } else { 5 }));
