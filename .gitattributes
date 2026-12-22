@@ -2,6 +2,9 @@
 # Golden Prometheus text from 3.x, compared byte for byte (no CRLF on Windows).
 rust/crates/metrics-api/tests/*.prom -text
 
+# A golden plan, compared byte for byte.
+rust/crates/securevm-windows/tests/fixtures/*.golden.json -text
+
 # Server bundles these files as byte-for-byte responses. Keep their checkout bytes stable on Windows.
 app/static/** -text
 app/templates/** -text

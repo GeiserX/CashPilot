@@ -88,7 +88,8 @@ impl Drop for Descriptor {
 
 pub fn protect(path: &Path, sddl: &str) -> io::Result<()> {
     let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
-    let f = open(path, WRITE_DAC | FILE_READ_ATTRIBUTES)?;
+    // SetSecurityInfo also reads the descriptor that it changes.
+    let f = open(path, READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES)?;
     let mut sd = Descriptor(null_mut());
     let (mut present, mut defaulted, mut acl) = (0, 0, null_mut());
     // The DACL borrows the descriptor through SetSecurityInfo.

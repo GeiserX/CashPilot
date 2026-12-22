@@ -534,6 +534,108 @@ exit $code
 mod tests {
     use super::*;
 
+    /// Runs `script` in Windows PowerShell with `args`, from a file.
+    #[cfg(windows)]
+    fn powershell(script: &str, args: &[&std::path::Path]) -> std::process::Output {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("test.ps1");
+        std::fs::write(&file, script).unwrap();
+        std::process::Command::new(powershell_dir().unwrap().join("powershell.exe"))
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+            ])
+            .arg("-File")
+            .arg(file)
+            .args(args)
+            .env_remove("PSModulePath")
+            .output()
+            .unwrap()
+    }
+
+    /// The scripts as they are sent, with every part filled in.
+    #[cfg(windows)]
+    #[test]
+    fn windows_powershell_can_read_every_elevated_script() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sent.ps1");
+        let mut remove = stub();
+        remove.script_name = "remove.ps1".into();
+        let sent = [
+            setup_bootstrap().text,
+            remove_bootstrap().text,
+            stub().build().unwrap(),
+            remove.build().unwrap(),
+            LAUNCHER_PS1.replace("@ENC@", "AAAA"),
+        ];
+        let reads = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            let out = powershell(
+                "$e = $null\n\
+                 $null = [Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e)\n\
+                 $e | Out-String | Write-Output\n\
+                 exit @($e).Count",
+                &[&file],
+            );
+            (out.status.success(), format!("{out:?}"))
+        };
+        for text in &sent {
+            let (ok, out) = reads(text);
+            assert!(ok, "{out}");
+        }
+        assert!(!reads(&sent[0].replacen('{', "", 1)).0);
+    }
+
+    /// The roles accept the folders and the records that the bootstrap makes.
+    #[cfg(windows)]
+    #[test]
+    fn the_roles_accept_what_the_bootstrap_makes() {
+        use crate::artifacts::*;
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let source = dir.path().join("source.exe");
+        std::fs::write(&source, "exe").unwrap();
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             trap {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}\n{}\n{}\n{}",
+            directory_ps(),
+            include_str!("scripts/files.ps1"),
+            r"$data = $args[0]
+$guard = Join-Path $data 'guard'
+$root = Open-CPDDirectory $data $true 'cashpilot-data'
+$lease = Open-CPDDirectory $guard $true 'cashpilot-guard'
+$journal = Open-CPDFileJournal $data
+$null = Copy-CPDFile $journal 'guard\CashPilot-guard.exe' $args[1]
+$moved = $true
+try { [IO.Directory]::Move($guard, $guard + '2') } catch { $moved = $false }
+if ($moved) { throw 'a held folder was renamed' }
+$lease.Dispose()
+$root.Dispose()"
+        );
+        let out = powershell(&script, &[&data, &source]);
+        assert!(out.status.success(), "{out:?}");
+        let guard = data.join("guard");
+        check_created_directory(&data).unwrap();
+        setup_access(&guard).unwrap();
+        for path in [
+            &guard,
+            &guard.join(DIR_MARKER_FILE),
+            &data.join(DIR_MARKER_FILE),
+        ] {
+            assert!(is_own_folder(&data, path, ""), "{}", path.display());
+        }
+        let exe = guard.join("CashPilot-guard.exe");
+        setup_access(&exe).unwrap();
+        check_journaled_file(&data, &exe).unwrap();
+        // The roles go on with the same journal, and remove what it holds.
+        write_journaled_atomic(&data, "status.json", b"{}", 0o644).unwrap();
+        let (removed, errors) = cleanup_artifacts(&data, false);
+        assert_eq!(errors, Vec::<String>::new());
+        assert_eq!(removed, ["status.json", "guard/CashPilot-guard.exe"]);
+    }
+
     fn stub() -> SecureVmStub {
         SecureVmStub {
             data_dir: r"C:\ProgramData\CashPilot".into(),
