@@ -497,7 +497,14 @@ async fn read_critical_state(
             let cname = guards::name_of(&container);
             _cleanup.set_pause_active(true);
             if let Err(err) = state.docker.pause_container(&cid).await {
-                if matches!(err, DockerError::Api { .. } | DockerError::NotFound(_)) {
+                if matches!(
+                    err,
+                    DockerError::NotFound(_)
+                        | DockerError::Api {
+                            status: 400..=499,
+                            ..
+                        }
+                ) {
                     _cleanup.set_pause_active(false);
                 } else {
                     eprintln!(

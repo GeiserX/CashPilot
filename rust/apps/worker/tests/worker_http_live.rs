@@ -4547,6 +4547,8 @@ async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() 
         for (mode, expect_unpause) in [
             ("409_paused", 0usize),
             ("409_stopped", 0usize),
+            ("500_server_error", 1usize),
+            ("dropped_connection", 1usize),
             ("timeout", 1usize),
         ] {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -4618,6 +4620,17 @@ async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() 
                                         b.len()
                                     );
                                     let _ = sock.write_all(r.as_bytes());
+                                }
+                                "500_server_error" => {
+                                    let b = r#"{"message":"daemon internal error"}"#;
+                                    let r = format!(
+                                        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                                        b.len()
+                                    );
+                                    let _ = sock.write_all(r.as_bytes());
+                                }
+                                "dropped_connection" => {
+                                    drop(sock);
                                 }
                                 "timeout" => {
                                     std::thread::sleep(std::time::Duration::from_millis(500));
