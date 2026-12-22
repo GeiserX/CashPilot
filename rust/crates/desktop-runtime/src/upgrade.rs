@@ -1824,11 +1824,9 @@ fn copy_quiescent_snapshot(
     Ok(())
 }
 
-/// Create a new staging directory under the temp root. On Unix it is mode 0700, so
-/// only the current user can enter it. On Windows it inherits the ACL of the temp
-/// root, which for the per-user `%TEMP%` (`%LOCALAPPDATA%\Temp`) grants only the
-/// user, SYSTEM and Administrators. The name is random and creation fails on an
-/// existing path, so a directory planted in a shared temp root is never reused.
+/// Create a new staging directory under the temp root that only the current user can
+/// enter. The name is random and creation fails on an existing path, so a directory
+/// planted in a shared temp root is never reused.
 fn create_private_staging_dir() -> Result<PathBuf, String> {
     let root = std::env::temp_dir();
     for _ in 0..16 {
@@ -1840,26 +1838,8 @@ fn create_private_staging_dir() -> Result<PathBuf, String> {
             "cashpilot-preflight-{}-{suffix}",
             std::process::id()
         ));
-        #[cfg_attr(not(unix), allow(unused_mut))]
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        match builder.create(&dir) {
-            Ok(()) => {
-                #[cfg(unix)]
-                {
-                    // The mode passed to mkdir is masked by the umask; pin it.
-                    use std::os::unix::fs::PermissionsExt;
-                    if let Err(e) = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)) {
-                        let _ = fs::remove_dir(&dir);
-                        return Err(format!("failed to secure staging dir: {e}"));
-                    }
-                }
-                return Ok(dir);
-            }
+        match crate::crypto::create_private_dir(&dir) {
+            Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(format!("failed to create staging dir: {e}")),
         }

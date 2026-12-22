@@ -9,6 +9,7 @@
 pub mod client_id;
 pub mod config;
 pub mod crypto;
+pub mod fault;
 pub mod final_backup;
 pub mod handover;
 pub mod helper;

@@ -513,6 +513,13 @@ pub(crate) fn windows_private_file_sddl(user_sid: &str) -> String {
     format!("D:P(A;;FA;;;{user_sid})")
 }
 
+/// [`windows_private_file_sddl`] for a folder: new files (`OI`) and folders (`CI`) in it
+/// inherit the same single entry.
+#[cfg(any(windows, test))]
+fn windows_private_dir_sddl(user_sid: &str) -> String {
+    format!("D:P(A;OICI;FA;;;{user_sid})")
+}
+
 /// Paths shorter than this many UTF-16 units pass to Win32 unchanged; std uses the
 /// same threshold (`MAX_PATH - 12`, the limit for a directory name).
 #[cfg(any(windows, test))]
@@ -571,16 +578,18 @@ fn windows_long_path(path: &Path) -> std::io::Result<std::ffi::OsString> {
     }
 }
 
+/// Run `create` with security attributes that give access to the current user only.
+/// `sddl_for` turns the user's SID into the descriptor text.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
+fn with_private_windows_access<T>(
+    sddl_for: fn(&str) -> String,
+    create: impl FnOnce(&windows_sys::Win32::Security::SECURITY_ATTRIBUTES) -> std::io::Result<T>,
+) -> std::io::Result<T> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::{FromRawHandle, RawHandle};
     use std::ptr;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, INVALID_HANDLE_VALUE, LocalFree,
-    };
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
     use windows_sys::Win32::Security::Authorization::{
         ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
         SDDL_REVISION_1,
@@ -588,9 +597,6 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
     use windows_sys::Win32::Security::{
         GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
         TokenUser,
-    };
-    use windows_sys::Win32::Storage::FileSystem::{
-        CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -641,7 +647,7 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
     };
 
     // 2. Build a protected DACL granting Full Access ONLY to the current user SID.
-    let sddl = windows_private_file_sddl(&sid_str);
+    let sddl = sddl_for(&sid_str);
     let sddl_wide: Vec<u16> = OsStr::new(&sddl).encode_wide().chain(Some(0)).collect();
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
     let ok = unsafe {
@@ -661,31 +667,138 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
         lpSecurityDescriptor: sd,
         bInheritHandle: 0,
     };
+    let created = create(&sa);
+    unsafe { LocalFree(sd.cast()) };
+    created
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    };
+
     // `CreateFileW` gets no long-path conversion, unlike std's `OpenOptions`. Apply
     // std's rule so a staging path at or above the legacy limit still opens.
     let long_path = windows_long_path(path)?;
     let path_wide: Vec<u16> = long_path.encode_wide().chain(Some(0)).collect();
-    let handle = unsafe {
-        CreateFileW(
-            path_wide.as_ptr(),
-            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
-            0,
-            &sa,
-            CREATE_NEW,
-            FILE_ATTRIBUTE_NORMAL,
-            ptr::null_mut(),
-        )
-    };
-    let create_err = if handle == INVALID_HANDLE_VALUE {
-        unsafe { GetLastError() }
-    } else {
-        0
-    };
-    unsafe { LocalFree(sd.cast()) };
-    if handle == INVALID_HANDLE_VALUE {
-        return Err(std::io::Error::from_raw_os_error(create_err as i32));
+    with_private_windows_access(windows_private_file_sddl, |access| {
+        let handle = unsafe {
+            CreateFileW(
+                path_wide.as_ptr(),
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+                0,
+                access,
+                CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(unsafe { fs::File::from_raw_handle(handle as RawHandle) })
+    })
+}
+
+/// Create the new folder `path` for the current user only. What is created in it gets the
+/// same access: on Windows by inheritance, on Unix because nobody else can enter it.
+/// An existing path is an error, never reused.
+pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    crate::fault::reached("mkdir", path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        fs::DirBuilder::new().mode(0o700).create(path)?;
+        // The mode given to mkdir is masked by the umask.
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).inspect_err(|_| {
+            let _ = fs::remove_dir(path);
+        })
     }
-    Ok(unsafe { fs::File::from_raw_handle(handle as RawHandle) })
+    #[cfg(windows)]
+    {
+        create_private_windows_dir(path)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        fs::create_dir(path)
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn create_private_windows_dir(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+    let long_path = windows_long_path(path)?;
+    let wide: Vec<u16> = long_path.encode_wide().chain(Some(0)).collect();
+    with_private_windows_access(windows_private_dir_sddl, |access| {
+        if unsafe { CreateDirectoryW(wide.as_ptr(), access) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    })
+}
+
+/// Rename the folder `from` to `to` on the same disk, and never over something that is
+/// there. The caller holds the lock under which `to` gets its name. The new name lasts
+/// through a power loss only after [`sync_folder`] on both parents; Windows cannot sync a
+/// folder, so there the move itself returns only once it is on the disk.
+pub fn publish_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::fault::reached("publish", to)?;
+    match fs::symlink_metadata(to) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+        Ok(_) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{} is already there", to.display()),
+            ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        // A virus scanner that looks at the new files can hold the folder for a moment.
+        let mut attempt = 0;
+        while let Err(err) = move_folder_write_through(from, to) {
+            attempt += 1;
+            if attempt == 20 {
+                return Err(err);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    #[cfg(not(windows))]
+    fs::rename(from, to)?;
+    crate::fault::reached("published", to)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn move_folder_write_through(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let wide = |path: &Path| -> std::io::Result<Vec<u16>> {
+        let long = windows_long_path(path)?;
+        Ok(long.encode_wide().chain(Some(0)).collect())
+    };
+    let (from, to) = (wide(from)?, wide(to)?);
+    // SAFETY: both paths end with a NUL and outlive the call. Without
+    // `MOVEFILE_REPLACE_EXISTING` an existing target is an error.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Make the names in `dir` last through a power loss. Windows has no such call.
+pub fn sync_folder(dir: &Path) -> std::io::Result<()> {
+    crate::fault::reached("sync", dir)?;
+    crate::client_id::sync_dir(dir)
 }
 
 /// Atomically write a private 0600 file:
@@ -705,7 +818,10 @@ pub(crate) fn write_private_atomic_report_published(
     path: &Path,
     data: &[u8],
 ) -> Result<(), (bool, std::io::Error)> {
+    use crate::fault::reached;
     use std::sync::atomic::{AtomicU64, Ordering};
+    reached("write", path).map_err(|e| (false, e))?;
+
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
     if let Some(parent) = path.parent() {
@@ -745,8 +861,10 @@ pub(crate) fn write_private_atomic_report_published(
             .map(fs::File::open)
             .transpose()
             .map_err(|e| (false, e))?;
+        reached("rename", path).map_err(|e| (false, e))?;
         fs::rename(&tmp, path).map_err(|e| (false, e))?;
         guard.disarm();
+        reached("renamed", path).map_err(|e| (true, e))?;
         if let Some(dir) = dir {
             dir.sync_all().map_err(|e| (true, e))?;
         }
@@ -762,6 +880,7 @@ pub(crate) fn write_private_atomic_report_published(
             f.write_all(data).map_err(|e| (false, e))?;
             f.sync_all().map_err(|e| (false, e))?;
         }
+        reached("rename", path).map_err(|e| (false, e))?;
         let mut last_err = None;
         for attempt in 0..8 {
             match fs::rename(&tmp, path) {
@@ -782,6 +901,7 @@ pub(crate) fn write_private_atomic_report_published(
             return Err((false, err));
         }
         guard.disarm();
+        reached("renamed", path).map_err(|e| (true, e))?;
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -802,6 +922,7 @@ pub(crate) fn write_private_atomic_report_published(
         guard.disarm();
     }
 
+    reached("written", path).map_err(|e| (true, e))?;
     Ok(())
 }
 
@@ -887,8 +1008,7 @@ mod tests {
 
     #[cfg(windows)]
     #[allow(unsafe_code)]
-    #[test]
-    fn r3_windows_private_file_has_protected_owner_only_dacl() {
+    fn windows_sddl_of(path: &Path) -> String {
         use std::os::windows::ffi::OsStrExt;
         use std::ptr;
         use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
@@ -898,11 +1018,7 @@ mod tests {
         };
         use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
 
-        let tmp = tempfile::TempDir::new().unwrap();
-        let file_path = tmp.path().join("private.bin");
-        write_private_atomic(&file_path, b"payload").unwrap();
-
-        let wide: Vec<u16> = file_path
+        let wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
@@ -940,7 +1056,7 @@ mod tests {
         );
         assert!(!sddl_ptr.is_null());
 
-        let sddl = unsafe {
+        unsafe {
             let mut len = 0usize;
             while *sddl_ptr.add(len) != 0 {
                 len += 1;
@@ -948,12 +1064,40 @@ mod tests {
             let s = String::from_utf16_lossy(std::slice::from_raw_parts(sddl_ptr, len));
             LocalFree(sddl_ptr.cast());
             s
-        };
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn r3_windows_private_file_has_protected_owner_only_dacl() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file_path = tmp.path().join("private.bin");
+        write_private_atomic(&file_path, b"payload").unwrap();
+        let sddl = windows_sddl_of(&file_path);
         assert!(
             is_protected_owner_only_sddl(&sddl).is_ok(),
             "unexpected file DACL SDDL: {sddl} ({:?})",
             is_protected_owner_only_sddl(&sddl)
         );
+    }
+
+    /// Read from the disk after the rename: a folder moved into place keeps its access.
+    #[cfg(windows)]
+    #[test]
+    fn a_published_folder_and_its_files_stay_private_on_windows() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (staged, published) = (tmp.path().join("staged"), tmp.path().join("published"));
+        create_private_dir(&staged).unwrap();
+        fs::create_dir(staged.join("data")).unwrap();
+        fs::write(staged.join("data").join("copied.bin"), b"x").unwrap();
+        publish_folder(&staged, &published).unwrap();
+        let folder = windows_sddl_of(&published);
+        assert!(is_protected_owner_only_sddl(&folder).is_ok(), "{folder}");
+        for inside in ["data", r"data\copied.bin"] {
+            let sddl = windows_sddl_of(&published.join(inside));
+            assert_eq!(sddl.matches("(A;").count(), 1, "{inside}: {sddl}");
+            assert!(!sddl.contains(";WD)") && !sddl.contains(";BU)"), "{sddl}");
+        }
     }
 
     fn is_protected_owner_only_sddl(sddl: &str) -> Result<(), String> {
@@ -977,5 +1121,63 @@ mod tests {
         );
         assert!(is_protected_owner_only_sddl("D:AI(A;;FA;;;S-1-5-21-1000)").is_err());
         assert!(is_protected_owner_only_sddl("D:PAI(A;;FA;;;WD)").is_err());
+    }
+
+    #[test]
+    fn a_private_windows_folder_hands_its_access_down() {
+        assert_eq!(
+            windows_private_dir_sddl("S-1-5-21-7"),
+            "D:P(A;OICI;FA;;;S-1-5-21-7)"
+        );
+    }
+
+    #[test]
+    fn a_folder_is_published_once_and_never_over_another() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (staged, published) = (tmp.path().join("staged"), tmp.path().join("published"));
+        create_private_dir(&staged).unwrap();
+        assert!(create_private_dir(&staged).is_err(), "a folder was reused");
+        fs::write(staged.join("new"), b"new").unwrap();
+        // An empty folder too: plain `rename` on Unix would replace it.
+        fs::create_dir(&published).unwrap();
+        let err = publish_folder(&staged, &published).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(staged.join("new").exists());
+        fs::remove_dir(&published).unwrap();
+        publish_folder(&staged, &published).unwrap();
+        assert_eq!(fs::read(published.join("new")).unwrap(), b"new");
+        assert!(!staged.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&published).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+    }
+
+    #[test]
+    fn a_private_write_fails_at_each_point_and_leaves_one_whole_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("state.json");
+        for (stop, expected) in [
+            ("write state.json", "old"),
+            ("rename state.json", "old"),
+            ("renamed state.json", "new"),
+            ("written state.json", "new"),
+        ] {
+            fs::write(&file, "old").unwrap();
+            crate::fault::set_hook(Some(Box::new(move |point| {
+                if point == stop {
+                    return Err(std::io::Error::other("stopped"));
+                }
+                Ok(())
+            })));
+            let result = write_private_atomic_report_published(&file, b"new");
+            crate::fault::set_hook(None);
+            let (published, _) = result.expect_err(stop);
+            assert_eq!(published, expected == "new", "{stop}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), expected, "{stop}");
+            assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1, "{stop}");
+        }
     }
 }
