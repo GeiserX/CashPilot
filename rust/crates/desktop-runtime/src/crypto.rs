@@ -694,7 +694,7 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
 /// - removes the staging file on any write, sync, or rename error;
 /// - fsyncs the file and (on Unix) its parent directory;
 /// - on Windows, retries `fs::rename` briefly on sharing violations (matching Go `renameReplacing`).
-pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     write_private_atomic_report_published(path, data).map_err(|(_, e)| e)
 }
 

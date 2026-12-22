@@ -1,0 +1,911 @@
+//! Catalog lookup and custom service management (S01, S02, S21, S22, S23).
+//!
+//! Mirrors Go `app.go` (`ListServices`, `GetService`) and `internal/services/custom.go`
+//! (`ListCustom`, `SaveCustom`, `DeleteCustom`, `ValidateCustom`, `MakeCustomSlug`,
+//! `CustomVolumeName`, `CustomImageWarnings`).
+
+use cashpilot_catalog::Catalog;
+use cashpilot_desktop_app::{
+    CatalogEntryMeta, CatalogProvider, DesktopApp, DeviceLinkMeta, decrypt_field, encrypt_field,
+};
+use cashpilot_desktop_runtime::crypto::EncryptedColumn;
+use cashpilot_docker_engine::{
+    CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, GpuGrant,
+};
+use chrono::Utc;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::{Arc, RwLock};
+
+pub const CUSTOM_PREFIX: &str = "custom-";
+pub const CUSTOM_DEFAULT_MEM_LIMIT: &str = "512m";
+pub const CUSTOM_UNPINNED_WARNING: &str =
+    "No version tag: every redeploy pulls whatever the publisher pushed last. Pin a tag or digest.";
+
+const CUSTOM_MAX_NAME: usize = 60;
+const CUSTOM_MAX_ENV: usize = 50;
+const CUSTOM_MAX_ENV_VALUE: usize = 4096;
+const CUSTOM_MAX_COMMAND: usize = 1024;
+const CUSTOM_MEM_MIN_MB: u64 = 32;
+const CUSTOM_MEM_MAX_MB: u64 = 16 * 1024;
+const GPU_ENV_PREFIX: &str = "NVIDIA_";
+
+/// One environment variable of a custom service.
+/// Custom `Debug` redacts secret values so they are never logged.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomEnv {
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub secret: bool,
+}
+
+impl fmt::Debug for CustomEnv {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let shown = if self.secret { "<hidden>" } else { &self.value };
+        f.debug_struct("CustomEnv")
+            .field("key", &self.key)
+            .field("value", &shown)
+            .field("secret", &self.secret)
+            .finish()
+    }
+}
+
+/// Stored definition of a user-added custom service.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomDefinition {
+    pub name: String,
+    pub image: String,
+    #[serde(default)]
+    pub env: Vec<CustomEnv>,
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub data_path: String,
+    #[serde(default)]
+    pub mem_limit: String,
+}
+
+/// Editor view of a custom service environment variable (secret values are always blank).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomEnvView {
+    pub key: String,
+    pub value: String,
+    pub secret: bool,
+    pub is_set: bool,
+}
+
+/// UI view of a custom service (S21, S22).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomServiceView {
+    pub slug: String,
+    pub name: String,
+    pub image: String,
+    pub env: Vec<CustomEnvView>,
+    pub command: String,
+    pub data_path: String,
+    pub mem_limit: String,
+    pub volume: String,
+    pub warnings: Vec<String>,
+}
+
+/// Service record returned by `list_services` (S01) and `get_service` (S02).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceRecord {
+    pub slug: String,
+    pub name: String,
+    pub category: String,
+    pub status: String,
+    pub description: String,
+    pub short_description: String,
+    pub custom: bool,
+    pub docker: CatalogDockerSpec,
+    pub raw: Value,
+}
+
+/// Report whether `slug` is a custom-service slug.
+pub fn is_custom_slug(slug: &str) -> bool {
+    slug.starts_with(CUSTOM_PREFIX)
+}
+
+/// Deterministic named volume for a custom service's `dataPath`.
+pub fn custom_volume_name(slug: &str) -> String {
+    format!("cashpilot-{slug}-data")
+}
+
+/// Split an OCI image reference into `(repo, tag, digest)`.
+pub fn split_image_ref(raw: &str) -> (&str, &str, &str) {
+    let (without_digest, digest) = match raw.split_once('@') {
+        Some((a, b)) => (a, b),
+        None => (raw, ""),
+    };
+    let slash = without_digest.rfind('/');
+    let colon = without_digest.rfind(':');
+    let (repo, tag) = match (colon, slash) {
+        (Some(c), Some(s)) if c > s => (&without_digest[..c], &without_digest[c + 1..]),
+        (Some(c), None) => (&without_digest[..c], &without_digest[c + 1..]),
+        _ => (without_digest, ""),
+    };
+    (repo, tag, digest)
+}
+
+/// Warnings shown for a custom image reference (unpinned or `:latest`).
+pub fn custom_image_warnings(image: &str) -> Vec<String> {
+    let (_, tag, digest) = split_image_ref(image);
+    if digest.is_empty() && (tag.is_empty() || tag == "latest") {
+        vec![CUSTOM_UNPINNED_WARNING.to_owned()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Basic validation for a container image reference (`repository[:tag][@digest]`).
+pub fn validate_image_ref(image: &str) -> Result<(), String> {
+    let s = image.trim();
+    if s.is_empty() || s.len() > 256 {
+        return Err("image reference must be 1..256 characters".to_owned());
+    }
+    if s.starts_with('-')
+        || s.chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\'' || c == '"')
+    {
+        return Err("image reference contains invalid characters".to_owned());
+    }
+    let (repo, _tag, digest) = split_image_ref(s);
+    if repo.is_empty() || repo.starts_with('/') || repo.ends_with('/') {
+        return Err("invalid image repository".to_owned());
+    }
+    if !digest.is_empty() && !digest.contains(':') {
+        return Err("image digest must have algorithm:hex form".to_owned());
+    }
+    Ok(())
+}
+
+/// Generate a unique `custom-` slug that never ends in `-<digits>` and never reuses a slug in `taken`.
+pub fn make_custom_slug(name: &str, taken: &BTreeSet<String>) -> String {
+    let mut base = String::new();
+    let mut prev_dash = false;
+    for ch in name.to_ascii_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            base.push(ch);
+            prev_dash = false;
+        } else if !prev_dash && !base.is_empty() {
+            base.push('-');
+            prev_dash = true;
+        }
+    }
+    let mut base = base.trim_matches('-').to_owned();
+    if base.len() > 40 {
+        base = base[..40].trim_matches('-').to_owned();
+    }
+    if base.is_empty() {
+        base = "service".to_owned();
+    }
+    // Merge every trailing `-<digits>` into `<digits>` so the slug never collides with copy N
+    // (`cashpilot-<slug>-N`). Go strips only one (`custom.go:139`), so "Foo 1 2" stays
+    // `custom-foo-12` there, against the rule its own comment states (`custom.go:124-128`).
+    while let Some((prefix, suffix)) = base.rsplit_once('-')
+        && !prefix.is_empty()
+        && !suffix.is_empty()
+        && suffix.chars().all(|c| c.is_ascii_digit())
+    {
+        base = format!("{prefix}{suffix}");
+    }
+    // A digits-only base would make `custom-<digits>`, which ends in `-<digits>` itself;
+    // Go keeps it (`custom.go:131-140`), against the same rule. Lead it with `service`,
+    // the name Go already gives an empty base (`custom.go:136-138`).
+    if base.bytes().all(|b| b.is_ascii_digit()) {
+        base = format!("service{base}");
+    }
+    let mut slug = format!("{CUSTOM_PREFIX}{base}");
+    let mut n = 2u32;
+    while taken.contains(&slug) {
+        slug = format!("{CUSTOM_PREFIX}{base}-v{n}");
+        n += 1;
+    }
+    slug
+}
+
+/// Validate a custom service definition, preserving stored secret values when left blank on edit.
+pub fn validate_custom(
+    input: &CustomDefinition,
+    previous: Option<&CustomDefinition>,
+) -> Result<(CustomDefinition, Vec<String>), String> {
+    let name = input.name.trim();
+    let name_len = name.chars().count();
+    if !(1..=CUSTOM_MAX_NAME).contains(&name_len) || !name.chars().all(|c| !c.is_control()) {
+        return Err(format!(
+            "service name must be 1..{CUSTOM_MAX_NAME} printable characters"
+        ));
+    }
+    let image = input.image.trim();
+    validate_image_ref(image)?;
+
+    let env = validate_custom_env(&input.env, previous)?;
+
+    let command = input.command.trim();
+    if command.len() > CUSTOM_MAX_COMMAND
+        || command.chars().any(|c| matches!(c, '\0' | '\n' | '\r'))
+    {
+        return Err(format!(
+            "command must be at most {CUSTOM_MAX_COMMAND} characters with no newlines"
+        ));
+    }
+
+    let data_path = input.data_path.trim();
+    if !data_path.is_empty()
+        && (!data_path.starts_with('/')
+            || data_path == "/"
+            || data_path.len() > 201
+            || data_path.contains("//")
+            || data_path.ends_with('/')
+            || data_path.split('/').any(|seg| seg == ".." || seg == ".")
+            || !data_path
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-')))
+    {
+        return Err("dataPath must be a clean absolute path like /data without '..'".to_owned());
+    }
+
+    let mem_limit = validate_custom_mem(&input.mem_limit)?;
+    let def = CustomDefinition {
+        name: name.to_owned(),
+        image: image.to_owned(),
+        env,
+        command: command.to_owned(),
+        data_path: data_path.to_owned(),
+        mem_limit,
+    };
+    let warnings = custom_image_warnings(&def.image);
+    Ok((def, warnings))
+}
+
+fn validate_custom_env(
+    input: &[CustomEnv],
+    previous: Option<&CustomDefinition>,
+) -> Result<Vec<CustomEnv>, String> {
+    if input.len() > CUSTOM_MAX_ENV {
+        return Err(format!(
+            "at most {CUSTOM_MAX_ENV} environment variables allowed"
+        ));
+    }
+    let mut stored_secrets = BTreeMap::new();
+    if let Some(prev) = previous {
+        for e in &prev.env {
+            if e.secret {
+                stored_secrets.insert(e.key.clone(), e.value.clone());
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(input.len());
+    let mut seen = BTreeSet::new();
+    for item in input {
+        let key = item.key.trim();
+        if !is_valid_env_key(key) {
+            return Err(format!("invalid environment variable name {key:?}"));
+        }
+        if key.to_ascii_uppercase().starts_with(GPU_ENV_PREFIX) {
+            return Err(format!(
+                "custom services cannot set GPU variable {key:?} ({GPU_ENV_PREFIX}*)"
+            ));
+        }
+        if !seen.insert(key.to_owned()) {
+            return Err(format!("duplicate environment variable {key:?}"));
+        }
+        let value = if item.value.is_empty()
+            && let Some(old) = stored_secrets.get(key)
+        {
+            old.clone()
+        } else {
+            item.value.clone()
+        };
+        if value.len() > CUSTOM_MAX_ENV_VALUE || value.contains('\0') {
+            return Err(format!("invalid value for environment variable {key:?}"));
+        }
+        out.push(CustomEnv {
+            key: key.to_owned(),
+            value,
+            secret: item.secret,
+        });
+    }
+    Ok(out)
+}
+
+fn is_valid_env_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    key.len() <= 128 && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn validate_custom_mem(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let val = if trimmed.is_empty() {
+        CUSTOM_DEFAULT_MEM_LIMIT.to_owned()
+    } else {
+        trimmed
+    };
+    let (num_str, unit) = if let Some(n) = val.strip_suffix('m') {
+        (n, 'm')
+    } else if let Some(n) = val.strip_suffix('g') {
+        (n, 'g')
+    } else {
+        return Err("memory limit must end with 'm' or 'g' (e.g. 512m or 2g)".to_owned());
+    };
+    let amount: u64 = num_str
+        .parse()
+        .map_err(|_| "memory limit must be a number between 32m and 16g".to_owned())?;
+    let mb = if unit == 'g' {
+        if amount > CUSTOM_MEM_MAX_MB / 1024 {
+            return Err("memory limit must be between 32m and 16g".to_owned());
+        }
+        amount * 1024
+    } else {
+        amount
+    };
+    if !(CUSTOM_MEM_MIN_MB..=CUSTOM_MEM_MAX_MB).contains(&mb) {
+        return Err("memory limit must be between 32m and 16g".to_owned());
+    }
+    Ok(val)
+}
+
+/// Convert a stored custom definition into the masked UI view.
+pub fn custom_view(slug: &str, def: &CustomDefinition) -> CustomServiceView {
+    let volume = if def.data_path.is_empty() {
+        String::new()
+    } else {
+        custom_volume_name(slug)
+    };
+    let env = def
+        .env
+        .iter()
+        .map(|e| CustomEnvView {
+            key: e.key.clone(),
+            value: if e.secret {
+                String::new()
+            } else {
+                e.value.clone()
+            },
+            secret: e.secret,
+            is_set: !e.value.is_empty(),
+        })
+        .collect();
+    CustomServiceView {
+        slug: slug.to_owned(),
+        name: def.name.clone(),
+        image: def.image.clone(),
+        env,
+        command: def.command.clone(),
+        data_path: def.data_path.clone(),
+        mem_limit: def.mem_limit.clone(),
+        volume,
+        warnings: custom_image_warnings(&def.image),
+    }
+}
+
+/// Convert a custom service definition into a [`ServiceRecord`].
+///
+/// When `reveal` is false (catalog overlay / UI), env values and command are omitted.
+pub fn custom_as_service(slug: &str, def: &CustomDefinition, reveal: bool) -> ServiceRecord {
+    let volumes = if def.data_path.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!("{}:{}", custom_volume_name(slug), def.data_path)]
+    };
+    let env = if reveal {
+        def.env
+            .iter()
+            .map(|e| CatalogEnvField {
+                key: e.key.clone(),
+                required: false,
+                default: e.value.clone(),
+                secret: e.secret,
+                ..Default::default()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mem_limit = if def.mem_limit.is_empty() {
+        CUSTOM_DEFAULT_MEM_LIMIT.to_owned()
+    } else {
+        def.mem_limit.clone()
+    };
+    let docker = CatalogDockerSpec {
+        image: def.image.clone(),
+        volumes,
+        env,
+        command: if reveal {
+            def.command.clone()
+        } else {
+            String::new()
+        },
+        mem_limit: mem_limit.clone(),
+        ..CatalogDockerSpec::default()
+    };
+    let raw = json!({
+        "slug": slug,
+        "name": def.name,
+        "category": "custom",
+        "status": "custom",
+        "custom": true,
+        "docker": {
+            "image": def.image,
+            "command": if reveal { &def.command } else { "" },
+            "resources": { "mem_limit": mem_limit }
+        }
+    });
+    ServiceRecord {
+        slug: slug.to_owned(),
+        name: def.name.clone(),
+        category: "custom".to_owned(),
+        status: "custom".to_owned(),
+        description: format!(
+            "Added by you from {}. CashPilotClub has not reviewed this image.",
+            def.image
+        ),
+        short_description: format!("Your image: {}", def.image),
+        custom: true,
+        docker,
+        raw,
+    }
+}
+
+/// Parse a `CatalogDockerSpec` from a catalog service JSON document.
+pub fn parse_catalog_docker(data: &Value) -> CatalogDockerSpec {
+    let docker = &data["docker"];
+    let image = docker["image"].as_str().unwrap_or("").to_owned();
+    let mut image_by_arch = BTreeMap::new();
+    if let Some(obj) = docker["image_by_arch"].as_object() {
+        for (k, v) in obj {
+            if let Some(s) = v.as_str() {
+                image_by_arch.insert(k.clone(), s.to_owned());
+            }
+        }
+    }
+    let str_vec = |val: &Value| -> Vec<String> {
+        val.as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let env = docker["env"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let key = item["key"].as_str()?.to_owned();
+                    Some(CatalogEnvField {
+                        key,
+                        required: item["required"].as_bool().unwrap_or(false),
+                        default: item["default"].as_str().unwrap_or("").to_owned(),
+                        secret: item["secret"].as_bool().unwrap_or(false),
+                        pattern: item["pattern"].as_str().unwrap_or("").to_owned(),
+                        per_device: item["per_device"].as_bool().unwrap_or(false),
+                        has_seed_file: item["seed_file"].is_object(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let ui_port = docker["ui_port"].as_object().and_then(|obj| {
+        let port = obj
+            .get("port")?
+            .as_u64()
+            .and_then(|p| u16::try_from(p).ok())?;
+        let env = obj
+            .get("env")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        Some(CatalogUiPort { env, port })
+    });
+    let udp_port_range = docker["udp_port_range"].as_object().and_then(|obj| {
+        let env = obj.get("env")?.as_str()?.to_owned();
+        let max_ports = obj
+            .get("max_ports")
+            .or_else(|| obj.get("maxPorts"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0) as i32;
+        Some(CatalogUdpPortRange { env, max_ports })
+    });
+    let gpu = docker["gpu"].as_object().and_then(|obj| {
+        let vendor = obj.get("vendor")?.as_str()?.to_owned();
+        let count = obj.get("count").cloned();
+        let rocm = obj.get("rocm").and_then(Value::as_bool);
+        Some(GpuGrant {
+            vendor,
+            count,
+            rocm,
+        })
+    });
+    CatalogDockerSpec {
+        image,
+        image_by_arch,
+        cap_add: str_vec(&docker["cap_add"]),
+        devices: str_vec(&docker["devices"]),
+        privileged: docker["privileged"].as_bool().unwrap_or(false),
+        entrypoint: str_vec(&docker["entrypoint"]),
+        network_mode: docker["network_mode"].as_str().unwrap_or("").to_owned(),
+        ports: str_vec(&docker["ports"]),
+        volumes: str_vec(&docker["volumes"]),
+        env,
+        ui_port,
+        udp_port_range,
+        runtime: docker["runtime"].as_str().unwrap_or("").to_owned(),
+        gpu,
+        serial_devices: docker["serial_devices"].as_bool().unwrap_or(false),
+        fence_gated: docker["fence_gated"].as_bool().unwrap_or(false),
+        command: docker["command"].as_str().unwrap_or("").to_owned(),
+        mem_limit: docker["resources"]["mem_limit"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned(),
+        mem_reservation: docker["resources"]["mem_reservation"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned(),
+        oom_score_adj: docker["resources"]["oom_score_adj"].as_i64(),
+        cpu_shares: docker["resources"]["cpu_shares"].as_i64().unwrap_or(0),
+        init: docker["init"].as_bool(),
+        stop_timeout: docker["stop_timeout"].as_i64().unwrap_or(0) as i32,
+        volume_per_copy: docker["volume_per_copy"].as_bool().unwrap_or(false),
+        image_by_arch_present: docker["image_by_arch"].is_object(),
+        cap_add_present: docker["cap_add"].is_array(),
+        devices_present: docker["devices"].is_array(),
+        entrypoint_present: docker["entrypoint"].is_array(),
+        ports_present: docker["ports"].is_array(),
+        volumes_present: docker["volumes"].is_array(),
+    }
+}
+
+/// Convert a catalog `Service` into a `ServiceRecord`.
+pub fn service_from_catalog(svc: &cashpilot_catalog::Service) -> ServiceRecord {
+    let data = svc.data();
+    ServiceRecord {
+        slug: svc.slug().to_owned(),
+        name: data["name"].as_str().unwrap_or(svc.slug()).to_owned(),
+        category: svc.category().to_owned(),
+        status: svc.status().to_owned(),
+        description: data["description"].as_str().unwrap_or("").to_owned(),
+        short_description: data["short_description"].as_str().unwrap_or("").to_owned(),
+        custom: false,
+        docker: parse_catalog_docker(data),
+        raw: data.clone(),
+    }
+}
+
+/// Live [`CatalogProvider`] implementation backed by `cashpilot-catalog` + custom service overlay.
+pub struct DesktopCatalogProvider {
+    catalog: Arc<Catalog>,
+    custom: RwLock<Vec<ServiceRecord>>,
+}
+
+impl DesktopCatalogProvider {
+    pub fn new(catalog: Arc<Catalog>) -> Self {
+        Self {
+            catalog,
+            custom: RwLock::new(Vec::new()),
+        }
+    }
+
+    pub fn set_custom(&self, services: Vec<ServiceRecord>) {
+        if let Ok(mut g) = self.custom.write() {
+            *g = services;
+        }
+    }
+
+    /// S01: List all visible catalog services plus active custom services.
+    pub fn list_visible(&self) -> Vec<ServiceRecord> {
+        let mut out: Vec<ServiceRecord> =
+            self.catalog.visible().map(service_from_catalog).collect();
+        if let Ok(custom) = self.custom.read() {
+            out.extend(custom.iter().cloned());
+        }
+        out
+    }
+
+    /// S02: Lookup one service by slug (catalog or custom overlay).
+    pub fn get(&self, slug: &str) -> Option<ServiceRecord> {
+        if let Some(svc) = self.catalog.get(slug) {
+            return Some(service_from_catalog(svc));
+        }
+        if let Ok(custom) = self.custom.read()
+            && let Some(found) = custom.iter().find(|s| s.slug == slug)
+        {
+            return Some(found.clone());
+        }
+        None
+    }
+}
+
+impl CatalogProvider for DesktopCatalogProvider {
+    fn entries(&self) -> Vec<CatalogEntryMeta> {
+        let mut out = Vec::new();
+        for svc in self.catalog.services() {
+            let data = svc.data();
+            let mut meta = CatalogEntryMeta::default();
+            meta.slug = svc.slug().to_owned();
+            meta.name = data["name"].as_str().unwrap_or(svc.slug()).to_owned();
+            meta.image = data["docker"]["image"].as_str().unwrap_or("").to_owned();
+            meta.collector_type = data["collector"]["type"].as_str().unwrap_or("").to_owned();
+            meta.manual_only = data["collector"]["manual_only"].as_bool().unwrap_or(false);
+            if let Some(env_arr) = data["docker"]["env"].as_array() {
+                for item in env_arr {
+                    if item["required"].as_bool().unwrap_or(false)
+                        && let Some(k) = item["key"].as_str()
+                    {
+                        meta.required_credential_keys.push(k.to_owned());
+                    }
+                }
+            }
+            if let Some(dl) = data["device_link"].as_object() {
+                meta.device_link = Some(DeviceLinkMeta {
+                    id_env: dl
+                        .get("id_env")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    steps: dl
+                        .get("steps")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    url: dl
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                });
+            }
+            out.push(meta);
+        }
+        if let Ok(custom) = self.custom.read() {
+            for c in custom.iter() {
+                let mut meta = CatalogEntryMeta::default();
+                meta.slug = c.slug.clone();
+                meta.name = c.name.clone();
+                meta.image = c.docker.image.clone();
+                out.push(meta);
+            }
+        }
+        out
+    }
+}
+
+// --- SQLite persistence helpers for custom_services (encrypted with master key) ---
+
+pub fn load_custom_definitions(
+    app: &DesktopApp,
+) -> Result<Vec<(String, CustomDefinition)>, String> {
+    app.with_store_and_key(|store, key| {
+        let mut stmt = store
+            .connection()
+            .prepare("SELECT slug, value FROM custom_services WHERE deleted = 0 ORDER BY slug")
+            .map_err(|e| format!("list custom_services: {e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| format!("query custom_services: {e}"))?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (slug, enc) = r.map_err(|e| format!("read custom_services row: {e}"))?;
+            let plain = decrypt_field(key, EncryptedColumn::CustomServicesValue, &enc)
+                .map_err(|e| format!("decrypt custom service {slug}: {e}"))?;
+            let def: CustomDefinition = serde_json::from_slice(&plain)
+                .map_err(|e| format!("decode custom service {slug}: {e}"))?;
+            out.push((slug, def));
+        }
+        Ok(out)
+    })?
+}
+
+pub fn get_custom_definition(
+    app: &DesktopApp,
+    slug: &str,
+) -> Result<Option<CustomDefinition>, String> {
+    app.with_store_and_key(|store, key| {
+        let enc: Option<String> = store
+            .connection()
+            .query_row(
+                "SELECT value FROM custom_services WHERE slug = ?1 AND deleted = 0",
+                [slug],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("get custom_service {slug}: {e}"))?;
+        match enc {
+            None => Ok(None),
+            Some(blob) => {
+                let plain = decrypt_field(key, EncryptedColumn::CustomServicesValue, &blob)
+                    .map_err(|e| format!("decrypt custom service {slug}: {e}"))?;
+                let def: CustomDefinition = serde_json::from_slice(&plain)
+                    .map_err(|e| format!("decode custom service {slug}: {e}"))?;
+                Ok(Some(def))
+            }
+        }
+    })?
+}
+
+pub fn save_custom_definition(
+    app: &DesktopApp,
+    slug: &str,
+    input: &CustomDefinition,
+) -> Result<(String, CustomDefinition), String> {
+    let previous = if slug.is_empty() {
+        None
+    } else {
+        if !is_custom_slug(slug) {
+            return Err(format!("{slug} is not a custom service"));
+        }
+        let Some(prev) = get_custom_definition(app, slug)? else {
+            return Err(format!("unknown custom service {slug}"));
+        };
+        Some(prev)
+    };
+    let (def, _warnings) = validate_custom(input, previous.as_ref())?;
+    let json_plain =
+        serde_json::to_string(&def).map_err(|e| format!("serialize custom service: {e}"))?;
+    let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let final_slug = app.with_store_and_key_mut(|store, key| {
+        let enc = encrypt_field(
+            key,
+            EncryptedColumn::CustomServicesValue,
+            json_plain.as_bytes(),
+        )
+        .map_err(|e| format!("encrypt custom service: {e}"))?;
+        let conn = store.connection();
+        if slug.is_empty() {
+            // Taken includes deleted slugs so a deleted custom service's volume is never reused.
+            let mut stmt = conn
+                .prepare("SELECT slug FROM custom_services")
+                .map_err(|e| format!("query custom slugs: {e}"))?;
+            let taken: BTreeSet<String> = stmt
+                .query_map([], |row| row.get(0))
+                .map_err(|e| format!("read custom slugs: {e}"))?
+                .filter_map(Result::ok)
+                .collect();
+            let new_slug = make_custom_slug(&def.name, &taken);
+            conn.execute(
+                "INSERT INTO custom_services (slug, value, deleted, created_at, updated_at) VALUES (?1, ?2, 0, ?3, ?3)",
+                params![new_slug, enc, now],
+            )
+            .map_err(|e| format!("insert custom service: {e}"))?;
+            let _ = conn.execute(
+                "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, 'custom_created', ?2, ?3)",
+                params![new_slug, def.image, now],
+            );
+            Ok::<String, String>(new_slug)
+        } else {
+            conn.execute(
+                "UPDATE custom_services SET value = ?1, updated_at = ?2 WHERE slug = ?3 AND deleted = 0",
+                params![enc, now, slug],
+            )
+            .map_err(|e| format!("update custom service: {e}"))?;
+            let _ = conn.execute(
+                "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, 'custom_updated', ?2, ?3)",
+                params![slug, def.image, now],
+            );
+            Ok::<String, String>(slug.to_owned())
+        }
+    })??;
+
+    Ok((final_slug, def))
+}
+
+pub fn soft_delete_custom_definition(app: &DesktopApp, slug: &str) -> Result<(), String> {
+    let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    app.with_store_mut(|store| {
+        let conn = store.connection();
+        let changed = conn
+            .execute(
+                "UPDATE custom_services SET deleted = 1, value = '', updated_at = ?1 WHERE slug = ?2 AND deleted = 0",
+                params![now, slug],
+            )
+            .map_err(|e| format!("delete custom service {slug}: {e}"))?;
+        if changed == 0 {
+            return Err(format!("unknown custom service {slug}"));
+        }
+        let _ = conn.execute(
+            "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, 'custom_deleted', '', ?2)",
+            params![slug, now],
+        );
+        Ok(())
+    })?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn make_custom_slug_avoids_copy_suffix_and_reused_slugs() {
+        let mut taken = BTreeSet::new();
+        assert_eq!(make_custom_slug("Foo 2", &taken), "custom-foo2");
+        assert_eq!(make_custom_slug("Foo 1 2", &taken), "custom-foo12");
+        assert_eq!(make_custom_slug("a 1 2 3", &taken), "custom-a123");
+        assert_eq!(make_custom_slug("123", &taken), "custom-service123");
+        assert_eq!(make_custom_slug("1 2", &taken), "custom-service12");
+        assert_eq!(make_custom_slug("!!", &taken), "custom-service");
+        let first = make_custom_slug("My App", &taken);
+        assert_eq!(first, "custom-my-app");
+        taken.insert(first);
+        assert_eq!(make_custom_slug("My App", &taken), "custom-my-app-v2");
+    }
+
+    #[test]
+    fn validate_custom_preserves_secret_on_blank_edit_and_blocks_nvidia_env() {
+        let prev = CustomDefinition {
+            name: "Worker".to_owned(),
+            image: "ghcr.io/example/worker:1.0".to_owned(),
+            env: vec![CustomEnv {
+                key: "API_TOKEN".to_owned(),
+                value: "super-secret-token".to_owned(),
+                secret: true,
+            }],
+            command: String::new(),
+            data_path: "/data".to_owned(),
+            mem_limit: "512m".to_owned(),
+        };
+        let edit = CustomDefinition {
+            env: vec![CustomEnv {
+                key: "API_TOKEN".to_owned(),
+                value: String::new(),
+                secret: true,
+            }],
+            ..prev.clone()
+        };
+        let (validated, warnings) = validate_custom(&edit, Some(&prev)).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(validated.env[0].value, "super-secret-token");
+        // Debug redacts secrets
+        let dbg = format!("{:?}", validated.env[0]);
+        assert!(!dbg.contains("super-secret-token"));
+
+        let bad_gpu = CustomDefinition {
+            env: vec![CustomEnv {
+                key: "NVIDIA_VISIBLE_DEVICES".to_owned(),
+                value: "all".to_owned(),
+                secret: false,
+            }],
+            ..prev
+        };
+        assert!(validate_custom(&bad_gpu, None).is_err());
+    }
+
+    #[test]
+    fn validate_custom_rejects_path_traversal_and_bad_mem_limit() {
+        let bad_path = CustomDefinition {
+            name: "App".to_owned(),
+            image: "alpine:3.20".to_owned(),
+            data_path: "/data/../etc".to_owned(),
+            ..CustomDefinition::default()
+        };
+        assert!(validate_custom(&bad_path, None).is_err());
+
+        let bad_mem = CustomDefinition {
+            name: "App".to_owned(),
+            image: "alpine:3.20".to_owned(),
+            mem_limit: "999g".to_owned(),
+            ..CustomDefinition::default()
+        };
+        assert!(validate_custom(&bad_mem, None).is_err());
+    }
+}

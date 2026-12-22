@@ -1571,3 +1571,45 @@ async fn f28_a_provider_result_never_lands_on_a_reset_attempt() {
         assert_eq!(events, 0, "{outcome:?}");
     }
 }
+
+/// Go `saveWorkerCredentials` (`app_credentials.go:192-218`) counts as an explicit save
+/// (`lock.explicitSaves++`, :214), so a local deploy that started earlier does not save
+/// its form over it (Go `saveLocalDeployCredentials`, :161). The deploy side below is
+/// the check `desktop-services` runs before its form save.
+#[tokio::test]
+async fn worker_deploy_save_wins_over_a_local_deploy_already_running() {
+    let dir = TempDir::new().unwrap();
+    let app = app_with_enroller(dir.path(), |e| Arc::new(e));
+    let field = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    let stored = BTreeMap::from([field("email", "old@example.com"), field("region", "eu")]);
+    app.save_credentials("earnapp", &stored).unwrap();
+
+    // A local deploy starts: Go `startDeploy` reads the explicit-save count.
+    let start_saves = app
+        .lock_explicit_credential_saves()
+        .unwrap()
+        .get("earnapp")
+        .copied()
+        .unwrap_or(0);
+
+    // A worker deploy saves its typed, non-blank values meanwhile.
+    let host = cashpilot_desktop_fleet::DesktopAppDeployHost {
+        app: &app,
+        app_dir: dir.path().to_path_buf(),
+    };
+    let typed = BTreeMap::from([field("email", "worker@example.com"), field("region", "  ")]);
+    cashpilot_desktop_fleet::save_worker_credentials(&host, "earnapp", &typed).unwrap();
+    let after_worker =
+        BTreeMap::from([field("email", "worker@example.com"), field("region", "eu")]);
+    assert_eq!(app.get_credentials("earnapp").unwrap(), after_worker);
+
+    // The local deploy finishes and saves its form only if no explicit save came after.
+    let form = BTreeMap::from([field("email", "form@example.com"), field("region", "us")]);
+    {
+        let saves = app.lock_explicit_credential_saves().unwrap();
+        if saves.get("earnapp").copied().unwrap_or(0) == start_saves {
+            app.save_credentials("earnapp", &form).unwrap();
+        }
+    }
+    assert_eq!(app.get_credentials("earnapp").unwrap(), after_worker);
+}

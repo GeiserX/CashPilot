@@ -1,0 +1,36 @@
+[package]
+name = "cashpilot-docker-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+cashpilot-desktop-app = { path = "../desktop-app" }
+hex = "0.4"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+percent-encoding = "2"
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_norway = "0.9"
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = "0.7"
+url = "2"
+webpki-roots = "0.26"
+
+[dev-dependencies]
+cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+hyper = { version = "1", features = ["client", "http1", "server"] }
+rcgen = "0.13"
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }

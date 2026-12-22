@@ -4,7 +4,8 @@
 
 use crate::crypto::{write_private_atomic, write_private_atomic_report_published};
 use crate::keychain::{
-    FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KeychainBackend, Secret, read_secret,
+    ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
+    KEYRING_SERVICE, KeychainBackend, KeychainError, Secret, read_secret,
 };
 use cashpilot_config::{Redacted, Shown};
 use serde::{Deserialize, Serialize};
@@ -338,21 +339,375 @@ fn is_zero_i32(v: &i32) -> bool {
     *v == 0
 }
 
-/// 2.x `pairing.json` (1.x carriers dropped per D5).
+/// 2.x `pairing.json` (1.x carriers dropped per D5). The zero values of the last four
+/// fields are left out, as Go's `omitempty` writes them (`internal/config/pairing.go:17-23`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pairing {
     pub revision: String,
     #[serde(default)]
     pub server_url: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub suspended: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub alternate: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub firewall_program: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub remove_firewall: bool,
+}
+
+/// `pairing.json` as Go's `savePairing` writes it: compact `json.Marshal` (`pairing.go:278`).
+pub fn pairing_json(p: &Pairing) -> Vec<u8> {
+    serde_json::to_vec(p).expect("a Pairing always serializes")
+}
+
+/// Whether a Desktop 1.x carry-over is waiting in this folder: Go `enrolSavedPairing`'s
+/// `carry := enrol != "" || worker != ""` (`mode.go:431-441`), read the same way, from
+/// the 1.x files and the two 1.x keychain accounts. `server_url` is the server
+/// `config.json` names, which a versioned worker key must match.
+///
+/// The two keychain accounts count only when `shared_allowed` is set and this folder
+/// has no live `pairing.json`. They are shared by every folder of the OS account, and
+/// this build's publication leaves them in place (`desktop-fleet` `finish_publication`),
+/// where Go deletes them on every publication (`pairing.go:118-123`). Alone they are no
+/// evidence that this folder's interrupted publication was a carry-over, so a caller
+/// sets `shared_allowed` only when the publication itself staged a Go 2.x credential
+/// for the marker's revision ([`staged_by_go`]): Go stages its credential before it
+/// marks `config.json` (`pairing.go:97-106`). This folder's own 1.x files always count.
+///
+/// An error means the carry-over cannot be told apart from no carry-over (an
+/// unreadable keychain, `pairing.json` or file, or a malformed worker key generation),
+/// where Go waits for a later start. A caller then changes nothing.
+pub fn legacy_1x_carry_over_present(
+    app_dir: &Path,
+    backend: &dyn KeychainBackend,
+    server_url: &str,
+    shared_allowed: bool,
+) -> Result<bool, String> {
+    let shared = shared_allowed && !live_pairing_file(app_dir)?;
+    let enrol = legacy_enrolment_key(app_dir, backend, shared)?;
+    let worker = legacy_worker_key_present(app_dir, backend, server_url, shared)?;
+    Ok(!enrol.is_empty() || worker)
+}
+
+/// The `origin` a pairing credential this build writes carries when it has no owner tag
+/// (no client ID could be read or made for the folder). Go 2.x writes the credential
+/// with neither field (`savePairingCredential`, `pairing.go:297-305`, which marshals
+/// only `revision`, `worker` and `enrolment`), and Go's reader ignores fields it does not
+/// know, so a record with neither is Go's and a record with either is this build's.
+pub const UNTAGGED_CREDENTIAL_ORIGIN: &str = "desktop-4";
+
+/// Whether `raw` is a pairing credential for `revision` that Go 2.x staged: no owner tag
+/// and no [`UNTAGGED_CREDENTIAL_ORIGIN`]. Both startup repairs use it to tie the shared
+/// 1.x keychain accounts to an interrupted publication ([`legacy_1x_carry_over_present`]).
+/// A record that does not parse is not Go's: `worker` and `enrolment` must be strings,
+/// as Go writes them (`pairing.go:26-30`, empty allowed), the same shape the app and
+/// fleet credential readers require.
+pub fn staged_by_go(raw: &str, revision: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Staged {
+        #[serde(default)]
+        revision: String,
+        #[serde(default)]
+        #[allow(dead_code)]
+        worker: String,
+        #[serde(default)]
+        #[allow(dead_code)]
+        enrolment: String,
+        #[serde(default)]
+        owner: String,
+        #[serde(default)]
+        origin: String,
+    }
+    serde_json::from_str::<Staged>(raw)
+        .is_ok_and(|s| s.revision == revision && s.owner.is_empty() && s.origin.is_empty())
+}
+
+/// Whether `pairing.json` holds a revision. One that cannot be read or parsed is an
+/// error.
+fn live_pairing_file(app_dir: &Path) -> Result<bool, String> {
+    match crate::crypto::read_regular_file_nonblocking(&app_dir.join(PAIRING_FILE)) {
+        Ok(raw) => serde_json::from_str::<Pairing>(&raw)
+            .map(|p| !p.revision.is_empty())
+            .map_err(|e| format!("invalid pairing.json: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("failed to read pairing.json: {e}")),
+    }
+}
+
+/// One legacy keychain account, or `NotFound` when the shared accounts do not count.
+fn legacy_keychain_get(
+    backend: &dyn KeychainBackend,
+    account: &str,
+    shared: bool,
+) -> Result<Secret, KeychainError> {
+    if shared {
+        backend.get(KEYRING_SERVICE, account)
+    } else {
+        Err(KeychainError::NotFound)
+    }
+}
+
+/// Whether a keychain error hides an entry, as `read_secret` decides it: anything but
+/// `NotFound`, except `Unavailable` where the store may be absent (headless Linux).
+fn legacy_keychain_refuses(backend: &dyn KeychainBackend, err: &KeychainError) -> bool {
+    match err {
+        KeychainError::NotFound => false,
+        KeychainError::Unavailable(_) => backend.is_always_present(),
+        _ => true,
+    }
+}
+
+/// Go `LegacyEnrolmentKey` (`internal/config/config.go:712-725`): the file when it can
+/// be read, even empty, otherwise the `upstream-enrolment-key` keychain account. A file
+/// that exists but cannot be read is an error, where Go falls through to the keychain:
+/// this check only decides a rollback, and a source it cannot read leaves everything as
+/// it is. Go never clears the server on this read; with no carry-over it returns and
+/// retries on a later start (`mode.go:433-436`, `mode.go:461-462`).
+fn legacy_enrolment_key(
+    app_dir: &Path,
+    backend: &dyn KeychainBackend,
+    shared: bool,
+) -> Result<String, String> {
+    match fs::read(app_dir.join(LEGACY_1X_FILES[0])) {
+        Ok(raw) => return Ok(String::from_utf8_lossy(&raw).trim().to_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!(
+                "cannot read the Desktop 1.x enrolment key file ({})",
+                e.kind()
+            ));
+        }
+    }
+    match legacy_keychain_get(backend, ACCOUNT_LEGACY_ENROL, shared) {
+        Ok(secret) => Ok(secret.expose().trim().to_owned()),
+        Err(err) if !legacy_keychain_refuses(backend, &err) => Ok(String::new()),
+        Err(err) => Err(format!(
+            "cannot read the Desktop 1.x enrolment key ({ACCOUNT_LEGACY_ENROL}): {err}"
+        )),
+    }
+}
+
+/// Go `LegacyWorkerKey` (`internal/config/worker_key.go:16-50`), reduced to whether it
+/// returns a key: a generation file pins the versioned `v1:` key that matches it and
+/// the server; without one, a plain key counts. A generation with no matching key, a
+/// generation that is not a number, or a store that cannot be read is an error, even
+/// when the other store holds a key: this check only decides a rollback, and a source
+/// it cannot read leaves everything as it is.
+fn legacy_worker_key_present(
+    app_dir: &Path,
+    backend: &dyn KeychainBackend,
+    server_url: &str,
+    shared: bool,
+) -> Result<bool, String> {
+    const UNAVAILABLE: &str = "the saved Desktop 1.x worker key is unavailable";
+    let generation: u64 = match fs::read(app_dir.join(LEGACY_1X_FILES[2])) {
+        // Go `strconv.ParseUint(s, 10, 64)`: ASCII digits only, no sign, no space.
+        Ok(raw) if !raw.is_empty() && raw.iter().all(u8::is_ascii_digit) => {
+            std::str::from_utf8(&raw)
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| "the Desktop 1.x worker key generation is out of range".to_owned())?
+        }
+        Ok(_) => return Err("the Desktop 1.x worker key generation is not a number".to_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => {
+            return Err(format!(
+                "cannot read the Desktop 1.x worker key generation ({})",
+                e.kind()
+            ));
+        }
+    };
+    let (stored, store_refused) = match legacy_keychain_get(backend, ACCOUNT_LEGACY_WORKER, shared)
+    {
+        Ok(secret) => (secret.expose().to_owned(), false),
+        Err(err) => (String::new(), legacy_keychain_refuses(backend, &err)),
+    };
+    let (fallback, file_failed) = match fs::read(app_dir.join(LEGACY_1X_FILES[1])) {
+        Ok(raw) => (String::from_utf8_lossy(&raw).into_owned(), false),
+        Err(e) => (String::new(), e.kind() != std::io::ErrorKind::NotFound),
+    };
+    if store_refused || file_failed {
+        return Err(UNAVAILABLE.to_owned());
+    }
+    #[derive(Deserialize)]
+    struct VersionedKey {
+        #[serde(default)]
+        key: Option<String>,
+        #[serde(default)]
+        generation: Option<u64>,
+        #[serde(default)]
+        server: Option<String>,
+    }
+    // The old writer used the fallback when the keychain kept an earlier key.
+    for value in [fallback.as_str(), stored.as_str()] {
+        let value = value.trim();
+        if let Some(data) = value.strip_prefix("v1:") {
+            if let Ok(key) = serde_json::from_str::<VersionedKey>(data) {
+                let server = key.server.unwrap_or_default();
+                if generation != 0
+                    && key.generation.unwrap_or_default() == generation
+                    && (server.is_empty() || server == server_url)
+                {
+                    return Ok(!key.key.unwrap_or_default().is_empty());
+                }
+            }
+        } else if generation == 0 && !value.is_empty() {
+            return Ok(true);
+        }
+    }
+    if generation != 0 {
+        return Err(UNAVAILABLE.to_owned());
+    }
+    Ok(false)
+}
+
+/// What the shared keychain entry of an interrupted publication's staged slot tells a
+/// startup repair, read after this folder's fallback file for that slot
+/// ([`staged_keychain_entry`]).
+pub enum StagedKeychainEntry {
+    /// The entry, to check as it is.
+    Entry(Secret),
+    /// Nothing for the check: no entry, or a keychain that is absent here while the
+    /// fallback file is the store.
+    Absent,
+    /// The entry cannot be checked now: the change stays inactive until a later start.
+    Unchecked,
+}
+
+/// The one policy both startup repairs follow for the keychain side of a staged slot:
+/// the desktop app's (`complete_interrupted_publication_locked`) and the fleet's
+/// (`PairingStore::repair_interrupted_publication`). `fallback_held` is whether this
+/// folder's fallback file for the slot holds a value (whitespace only counts as none).
+///
+/// - An entry is checked as it is; `NotFound` holds nothing.
+/// - `Unavailable` from a keychain that may be absent (Linux with no Secret Service):
+///   - When the fallback file holds a value, that file is the store, and the repair has
+///     already read it: a write puts the credential in the file only when the keychain
+///     write fails, and a keychain write that works removes the file (Go `writeSecret`,
+///     `internal/config/config.go:767-773`). So the entry holds nothing for the check.
+///   - With no value in the fallback file (missing, or whitespace only), the staged
+///     credential may sit in a keychain that is only down for now. `Unavailable` then
+///     proves nothing either way, so it is neither proof nor a reason to roll back:
+///     [`StagedKeychainEntry::Unchecked`]. The repair changes no file and the start
+///     goes on with the pending change inactive. `config.json` keeps its marker, so
+///     neither the marked revision (not in `pairing.json`) nor `pairing.json`'s
+///     (superseded by the marker) hands out a credential, as Go leaves a superseded
+///     pairing until the user joins or leaves (Go `mode.go:443-447`). Go never rolls
+///     `config.json` back on a keychain read (`pairing.go:215-234`, `:328-338`). A later
+///     start that can read the keychain completes or rolls back the change.
+/// - Any other error, or `Unavailable` from a keychain that is always present (macOS,
+///   Windows), is returned: the repair changes nothing and the start reports it.
+pub fn staged_keychain_entry(
+    backend: &dyn KeychainBackend,
+    account: &str,
+    fallback_held: bool,
+) -> Result<StagedKeychainEntry, KeychainError> {
+    match backend.get(KEYRING_SERVICE, account) {
+        Ok(secret) => Ok(StagedKeychainEntry::Entry(secret)),
+        Err(KeychainError::NotFound) => Ok(StagedKeychainEntry::Absent),
+        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => {
+            Ok(if fallback_held {
+                StagedKeychainEntry::Absent
+            } else {
+                StagedKeychainEntry::Unchecked
+            })
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// What a start does with a publication that marked `config.json` but never wrote
+/// `pairing.json` (a process stopped between Go `pairing.go:106` and `:110`).
+/// No `Debug`: a rollback holds a `DesktopConfig`, which never derives it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum InterruptedPublication {
+    /// Write this `pairing.json`: a Leave, which stages no credential and so adopts
+    /// none, or a join whose staged credential proves it.
+    Complete(Pairing),
+    /// Write this `config.json` instead: the marker, server and mode go back to where
+    /// the publication started, as Go's rollback does (`markPairing`'s unmark,
+    /// `pairing.go:178-182`).
+    RollBack(Box<DesktopConfig>),
+    /// Change nothing: the staged slot cannot be checked now ([`staged_keychain_entry`]),
+    /// so the change stays inactive until a later start.
+    Unchecked,
+}
+
+/// The one decision both startup repairs (the desktop app's and the fleet's) make for
+/// an interrupted publication. `cfg` holds the marker, `current` is `pairing.json`
+/// (`None` when there is none), and `join_proven` is asked, only for a join, whether
+/// the staged credential proves the pairing to be written.
+///
+/// A rolled-back publication returns to `pairing.json`'s revision, server and mode.
+/// With no `pairing.json` the folder was not joined, so it returns to no marker, no
+/// server and the mode Go infers for that (`config.go:237-249`: lead once first run
+/// is done). While a 1.x carry-over is still waiting (`carry_over_source`, see
+/// [`legacy_1x_carry_over_present`]), the publication was that carry-over, so only its
+/// marker goes. `carry_over_source` is asked with the pairing the publication was
+/// writing, whose staged slot ties shared 1.x evidence to it. An error from either check
+/// stops the decision, and nothing changes. A check that returns `None` could not read
+/// the staged slot ([`staged_keychain_entry`]): the decision is
+/// [`InterruptedPublication::Unchecked`].
+pub fn decide_interrupted_publication<E>(
+    cfg: &DesktopConfig,
+    current: Option<&Pairing>,
+    firewall_needed: bool,
+    carry_over_source: impl FnOnce(&Pairing) -> Result<Option<bool>, E>,
+    join_proven: impl FnOnce(&Pairing) -> Result<Option<bool>, E>,
+) -> Result<InterruptedPublication, E> {
+    let left = cfg.upstream_url.is_empty() && current.is_some_and(|p| !p.server_url.is_empty());
+    // Go `PublishPairing` (`pairing.go:83-88`), with Leave's `left && firewallRuleNeeded`
+    // (`mode.go:356`).
+    let next = Pairing {
+        revision: cfg.pairing_revision.clone(),
+        server_url: cfg.upstream_url.clone(),
+        suspended: false,
+        alternate: !current.is_some_and(|p| p.alternate),
+        firewall_program: String::new(),
+        remove_firewall: (left && firewall_needed)
+            || current.is_some_and(|p| p.remove_firewall || !p.firewall_program.is_empty()),
+    };
+    if next.server_url.is_empty() {
+        return Ok(InterruptedPublication::Complete(next));
+    }
+    match join_proven(&next)? {
+        Some(true) => return Ok(InterruptedPublication::Complete(next)),
+        Some(false) => {}
+        None => return Ok(InterruptedPublication::Unchecked),
+    }
+    let mut back = cfg.clone();
+    // Read only now: a Leave or a proven join never waits on the 1.x sources.
+    let Some(carry_over) = carry_over_source(&next)? else {
+        return Ok(InterruptedPublication::Unchecked);
+    };
+    if carry_over {
+        // A 1.x carry-over republishes the server config.json already names (Go
+        // `mode.go:431-462`), so it started from this same config with no marker. Only
+        // the marker goes: the 1.x server and mode stay, and the carry-over can run
+        // again (Go `mode.go:411-464`).
+        back.pairing_revision.clear();
+        return Ok(InterruptedPublication::RollBack(Box::new(back)));
+    }
+    match current.filter(|p| !p.revision.is_empty()) {
+        Some(p) => {
+            back.pairing_revision = p.revision.clone();
+            back.upstream_url = p.server_url.clone();
+            back.mode = if p.server_url.is_empty() {
+                "lead"
+            } else {
+                "follower"
+            }
+            .to_owned();
+        }
+        None => {
+            back.pairing_revision.clear();
+            back.upstream_url.clear();
+            back.mode = if cfg.first_run_complete { "lead" } else { "" }.to_owned();
+        }
+    }
+    Ok(InterruptedPublication::RollBack(Box::new(back)))
 }
 
 /// Decoded pairing credential from keychain (`upstream-pairing` / `upstream-pairing-alt`).
@@ -907,5 +1262,502 @@ mod r18_config_sync {
         assert_eq!(res, Ok(None));
         assert!(!called.get());
         assert!(!app.join(CONFIG_FILE).exists());
+    }
+}
+
+#[cfg(test)]
+mod pairing_shape {
+    use super::*;
+
+    /// `pairing.json` bytes as Go's `json.Marshal` writes them (`pairing.go:17-23`,
+    /// `:278`): struct order, compact, zero `omitempty` fields left out.
+    #[test]
+    fn pairing_json_matches_go_omitempty_bytes() {
+        let join = Pairing {
+            revision: "a1b2c3d4e5f60718".to_owned(),
+            server_url: "http://192.168.1.20:8080".to_owned(),
+            ..Pairing::default()
+        };
+        let all = Pairing {
+            revision: "0f1e2d3c4b5a6978".to_owned(),
+            server_url: String::new(),
+            suspended: true,
+            alternate: true,
+            firewall_program: r"C:\Program Files\CashPilotClub\cashpilot.exe".to_owned(),
+            remove_firewall: true,
+        };
+        let vectors = [
+            (Pairing::default(), r#"{"revision":"","serverUrl":""}"#),
+            (
+                join.clone(),
+                r#"{"revision":"a1b2c3d4e5f60718","serverUrl":"http://192.168.1.20:8080"}"#,
+            ),
+            (
+                Pairing {
+                    alternate: true,
+                    ..join
+                },
+                r#"{"revision":"a1b2c3d4e5f60718","serverUrl":"http://192.168.1.20:8080","alternate":true}"#,
+            ),
+            (
+                all,
+                r#"{"revision":"0f1e2d3c4b5a6978","serverUrl":"","suspended":true,"alternate":true,"firewallProgram":"C:\\Program Files\\CashPilotClub\\cashpilot.exe","removeFirewall":true}"#,
+            ),
+        ];
+        for (pairing, go) in vectors {
+            assert_eq!(serde_json::to_string(&pairing).unwrap(), go);
+            assert_eq!(pairing_json(&pairing), go.as_bytes());
+            assert_eq!(serde_json::from_str::<Pairing>(go).unwrap(), pairing);
+        }
+    }
+
+    /// The decision both startup repairs share: a Leave completes without asking for
+    /// proof, a proven join completes, and an unproven join goes back to where its
+    /// publication started.
+    #[test]
+    fn interrupted_publication_decision() {
+        let live = Pairing {
+            revision: "rev-old".to_owned(),
+            server_url: "http://192.168.1.10:8080".to_owned(),
+            alternate: true,
+            ..Pairing::default()
+        };
+        let marked = |url: &str, mode: &str| DesktopConfig {
+            pairing_revision: "rev-new".to_owned(),
+            upstream_url: url.to_owned(),
+            mode: mode.to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        let never = |_: &Pairing| -> Result<Option<bool>, ()> { panic!("a Leave needs no proof") };
+        let no_carry = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(false)) };
+        let carry = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(true)) };
+        let carry_unread =
+            |_: &Pairing| -> Result<Option<bool>, ()> { panic!("only an unproven join reads 1.x") };
+
+        // A Leave completes, with `left && firewallRuleNeeded` (Go `mode.go:356`).
+        let InterruptedPublication::Complete(next) = decide_interrupted_publication(
+            &marked("", "lead"),
+            Some(&live),
+            true,
+            carry_unread,
+            never,
+        )
+        .unwrap() else {
+            panic!("a Leave must complete");
+        };
+        assert_eq!(
+            pairing_json(&next),
+            br#"{"revision":"rev-new","serverUrl":"","removeFirewall":true}"#
+        );
+
+        // A proven join completes in the other slot.
+        let join = marked("http://192.168.1.20:8080", "follower");
+        let proven = |p: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(!p.alternate)) };
+        assert!(matches!(
+            decide_interrupted_publication(&join, Some(&live), false, carry_unread, proven),
+            Ok(InterruptedPublication::Complete(ref p)) if p.revision == "rev-new"
+        ));
+
+        // An unproven join goes back to pairing.json's revision, server and mode.
+        let unproven = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(false)) };
+        let Ok(InterruptedPublication::RollBack(back)) =
+            decide_interrupted_publication(&join, Some(&live), false, no_carry, unproven)
+        else {
+            panic!("an unproven join must roll back");
+        };
+        assert_eq!(
+            (
+                back.pairing_revision.as_str(),
+                back.upstream_url.as_str(),
+                back.mode.as_str()
+            ),
+            ("rev-old", "http://192.168.1.10:8080", "follower")
+        );
+
+        // With no pairing.json, to the not-joined state Go infers (`config.go:237-249`).
+        for (done, mode) in [(true, "lead"), (false, "")] {
+            let first = DesktopConfig {
+                first_run_complete: done,
+                ..join.clone()
+            };
+            let Ok(InterruptedPublication::RollBack(back)) =
+                decide_interrupted_publication(&first, None, false, no_carry, unproven)
+            else {
+                panic!("an unproven first join must roll back");
+            };
+            assert_eq!(
+                (
+                    back.pairing_revision.as_str(),
+                    back.upstream_url.as_str(),
+                    back.mode.as_str()
+                ),
+                ("", "", mode)
+            );
+        }
+
+        // An unproven 1.x carry-over keeps the 1.x server and mode, with or without a
+        // pairing.json, so the carry-over can run again.
+        for current in [Some(&live), None] {
+            let Ok(InterruptedPublication::RollBack(back)) =
+                decide_interrupted_publication(&join, current, false, carry, unproven)
+            else {
+                panic!("an unproven carry-over must roll back");
+            };
+            assert_eq!(
+                (
+                    back.pairing_revision.as_str(),
+                    back.upstream_url.as_str(),
+                    back.mode.as_str()
+                ),
+                ("", "http://192.168.1.20:8080", "follower")
+            );
+        }
+
+        // A store that cannot be read stops the decision, and so do 1.x sources that
+        // cannot be read: Go waits for a later start (`mode.go:432-439`).
+        let unreadable = |_: &Pairing| -> Result<Option<bool>, ()> { Err(()) };
+        assert!(
+            decide_interrupted_publication(&join, Some(&live), false, no_carry, unreadable)
+                .is_err()
+        );
+        let carry_failed = |_: &Pairing| -> Result<Option<bool>, ()> { Err(()) };
+        for current in [Some(&live), None] {
+            assert!(
+                decide_interrupted_publication(&join, current, false, carry_failed, unproven)
+                    .is_err()
+            );
+        }
+
+        // A staged slot that cannot be checked now leaves everything as it is, whether
+        // the join's proof or the carry-over's staged credential could not be read
+        // (`staged_keychain_entry`).
+        let unchecked = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(None) };
+        assert!(matches!(
+            decide_interrupted_publication(&join, Some(&live), false, carry_unread, unchecked),
+            Ok(InterruptedPublication::Unchecked)
+        ));
+        for current in [Some(&live), None] {
+            assert!(matches!(
+                decide_interrupted_publication(&join, current, false, unchecked, unproven),
+                Ok(InterruptedPublication::Unchecked)
+            ));
+        }
+    }
+
+    /// The staged-slot keychain policy both startup repairs share
+    /// (`staged_keychain_entry`): an absent Secret Service proves nothing when the
+    /// fallback file holds no value, and is no entry when the fallback is the store.
+    #[test]
+    fn staged_keychain_entry_policy() {
+        use crate::keychain::ACCOUNT_PAIRING;
+        let kc =
+            |always_present: bool, entry: Option<Result<String, KeychainError>>| LegacyKeychain {
+                entries: entry
+                    .map(|e| BTreeMap::from([(ACCOUNT_PAIRING, e)]))
+                    .unwrap_or_default(),
+                always_present,
+            };
+        let down = || {
+            Some(Err(KeychainError::Unavailable(
+                "no Secret Service".to_owned(),
+            )))
+        };
+        let check = |backend: &LegacyKeychain, fallback_held: bool| {
+            staged_keychain_entry(backend, ACCOUNT_PAIRING, fallback_held)
+        };
+        assert!(matches!(
+            check(&kc(false, down()), true),
+            Ok(StagedKeychainEntry::Absent)
+        ));
+        assert!(matches!(
+            check(&kc(false, down()), false),
+            Ok(StagedKeychainEntry::Unchecked)
+        ));
+        assert!(check(&kc(true, down()), false).is_err());
+        assert!(check(&kc(true, down()), true).is_err());
+        let locked = || Some(Err(KeychainError::LockedOrDenied("locked".to_owned())));
+        assert!(check(&kc(false, locked()), false).is_err());
+        assert!(matches!(
+            check(&kc(false, Some(Ok("staged".to_owned()))), false),
+            Ok(StagedKeychainEntry::Entry(ref s)) if s.expose() == "staged"
+        ));
+        assert!(matches!(
+            check(&kc(true, None), false),
+            Ok(StagedKeychainEntry::Absent)
+        ));
+    }
+
+    /// A keychain double for the two 1.x accounts. Values are built at run time.
+    struct LegacyKeychain {
+        entries: BTreeMap<&'static str, Result<String, KeychainError>>,
+        always_present: bool,
+    }
+
+    impl KeychainBackend for LegacyKeychain {
+        fn get(&self, _: &str, account: &str) -> Result<Secret, KeychainError> {
+            match self.entries.get(account) {
+                Some(Ok(v)) => Ok(Secret::new(v.clone())),
+                Some(Err(e)) => Err(e.clone()),
+                None => Err(KeychainError::NotFound),
+            }
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            unreachable!("the carry-over check never writes")
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            unreachable!("the carry-over check never deletes")
+        }
+        fn is_always_present(&self) -> bool {
+            self.always_present
+        }
+    }
+
+    /// The carry-over check is Go's `enrol != "" || worker != ""` (`mode.go:431-441`)
+    /// over `LegacyEnrolmentKey` (`config.go:712-725`) and `LegacyWorkerKey`
+    /// (`worker_key.go:16-50`): values, not file names, and the keychain counts.
+    #[test]
+    fn legacy_1x_carry_over_reads_values_as_go_does() {
+        const SERVER: &str = "http://192.168.1.20:8080";
+        let value = |tag: &str| ["legacy", tag, "value"].join("-");
+        let versioned = |generation: u64, server: &str| {
+            format!(
+                "v1:{}",
+                serde_json::json!({"key": value("worker"), "generation": generation, "server": server})
+            )
+        };
+        let kc = |entries: Vec<(&'static str, Result<String, KeychainError>)>, always: bool| {
+            LegacyKeychain {
+                entries: entries.into_iter().collect(),
+                always_present: always,
+            }
+        };
+        let locked = || Err(KeychainError::LockedOrDenied("locked".to_owned()));
+        let absent = || Err(KeychainError::Unavailable("no Secret Service".to_owned()));
+        let files = |list: &[(&str, &str)]| {
+            let dir = tempfile::TempDir::new().unwrap();
+            for (name, body) in list {
+                fs::write(dir.path().join(name), body).unwrap();
+            }
+            dir
+        };
+        let check = |dir: &tempfile::TempDir, kc: &LegacyKeychain| {
+            legacy_1x_carry_over_present(dir.path(), kc, SERVER, true)
+        };
+        let enrol_file = LEGACY_1X_FILES[0];
+        let worker_file = LEGACY_1X_FILES[1];
+        let generation_file = LEGACY_1X_FILES[2];
+
+        // Nothing at all.
+        assert_eq!(check(&files(&[]), &kc(vec![], true)), Ok(false));
+        // Keychain only: the enrolment key, or a plain worker key.
+        assert_eq!(
+            check(
+                &files(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, Ok(value("enrol")))], true)
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            check(
+                &files(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_WORKER, Ok(value("worker")))], false)
+            ),
+            Ok(true)
+        );
+        // A file with a value.
+        assert_eq!(
+            check(
+                &files(&[(enrol_file, value("enrol").as_str())]),
+                &kc(vec![], true)
+            ),
+            Ok(true)
+        );
+        // An empty enrolment file is no key, and Go reads no keychain behind a file it
+        // could read.
+        assert_eq!(
+            check(&files(&[(enrol_file, "  \n")]), &kc(vec![], true)),
+            Ok(false)
+        );
+        assert_eq!(
+            check(
+                &files(&[(enrol_file, "")]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, Ok(value("enrol")))], true)
+            ),
+            Ok(false)
+        );
+        // A generation that is not a number, or is empty, fails closed.
+        for body in ["", "x7", "+3", "3\n", "-1", "99999999999999999999"] {
+            assert!(
+                check(&files(&[(generation_file, body)]), &kc(vec![], true)).is_err(),
+                "{body:?}"
+            );
+        }
+        // A generation with no matching versioned key fails closed, as does one for
+        // another server or another generation.
+        assert!(check(&files(&[(generation_file, "3")]), &kc(vec![], true)).is_err());
+        assert!(
+            check(
+                &files(&[
+                    (generation_file, "3"),
+                    (worker_file, versioned(3, "http://other:8080").as_str())
+                ]),
+                &kc(vec![], true)
+            )
+            .is_err()
+        );
+        assert!(
+            check(
+                &files(&[(generation_file, "3")]),
+                &kc(
+                    vec![(ACCOUNT_LEGACY_WORKER, Ok(versioned(2, SERVER)))],
+                    true
+                )
+            )
+            .is_err()
+        );
+        // The matching versioned key, from the file or the keychain, or with no server.
+        assert_eq!(
+            check(
+                &files(&[
+                    (generation_file, "3"),
+                    (worker_file, versioned(3, SERVER).as_str())
+                ]),
+                &kc(vec![], true)
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            check(
+                &files(&[(generation_file, "3")]),
+                &kc(vec![(ACCOUNT_LEGACY_WORKER, Ok(versioned(3, "")))], true)
+            ),
+            Ok(true)
+        );
+        // A keychain that cannot be read fails closed, for either account, even when a
+        // file already holds a key (Go reads both before it decides).
+        assert!(
+            check(
+                &files(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, locked())], false)
+            )
+            .is_err()
+        );
+        assert!(
+            check(
+                &files(&[(enrol_file, value("enrol").as_str())]),
+                &kc(vec![(ACCOUNT_LEGACY_WORKER, locked())], false)
+            )
+            .is_err()
+        );
+        assert!(
+            check(
+                &files(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, absent())], true)
+            )
+            .is_err()
+        );
+        // A store that cannot be read fails closed even when the other holds a key.
+        assert!(
+            check(
+                &files(&[(worker_file, value("worker").as_str())]),
+                &kc(vec![(ACCOUNT_LEGACY_WORKER, locked())], false)
+            )
+            .is_err()
+        );
+        let unreadable_fallback = files(&[]);
+        fs::create_dir(unreadable_fallback.path().join(worker_file)).unwrap();
+        assert!(
+            check(
+                &unreadable_fallback,
+                &kc(vec![(ACCOUNT_LEGACY_WORKER, Ok(value("worker")))], true)
+            )
+            .is_err()
+        );
+        // An enrolment file that exists but cannot be read fails closed too, even when
+        // the keychain holds a key: an inconclusive check must not clear the server.
+        let unreadable_enrol = files(&[]);
+        fs::create_dir(unreadable_enrol.path().join(enrol_file)).unwrap();
+        assert!(check(&unreadable_enrol, &kc(vec![], true)).is_err());
+        assert!(
+            check(
+                &unreadable_enrol,
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, Ok(value("enrol")))], true)
+            )
+            .is_err()
+        );
+        // Next to a live pairing.json the shared accounts are no evidence: this build
+        // leaves them after its own publications. The folder's files still are, and an
+        // unreadable pairing.json fails closed.
+        let live = |extra: &[(&str, &str)]| {
+            let dir = files(extra);
+            fs::write(
+                dir.path().join(PAIRING_FILE),
+                br#"{"revision":"rev-live","serverUrl":"http://192.168.1.10:8080"}"#,
+            )
+            .unwrap();
+            dir
+        };
+        let shared_only = || {
+            kc(
+                vec![
+                    (ACCOUNT_LEGACY_ENROL, Ok(value("enrol"))),
+                    (ACCOUNT_LEGACY_WORKER, Ok(value("worker"))),
+                ],
+                true,
+            )
+        };
+        assert_eq!(check(&live(&[]), &shared_only()), Ok(false));
+        assert_eq!(
+            check(
+                &live(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, locked())], true)
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            check(
+                &live(&[(enrol_file, value("enrol").as_str())]),
+                &shared_only()
+            ),
+            Ok(true)
+        );
+        assert_eq!(check(&files(&[]), &shared_only()), Ok(true));
+        // Unless the interrupted publication staged an untagged credential, the shared
+        // accounts are another folder's leftovers and are not read at all; this
+        // folder's own files still count.
+        let unbound = |dir: &tempfile::TempDir, kc: &LegacyKeychain| {
+            legacy_1x_carry_over_present(dir.path(), kc, SERVER, false)
+        };
+        assert_eq!(unbound(&files(&[]), &shared_only()), Ok(false));
+        assert_eq!(
+            unbound(
+                &files(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, locked())], true)
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            unbound(
+                &files(&[(enrol_file, value("enrol").as_str())]),
+                &shared_only()
+            ),
+            Ok(true)
+        );
+        assert!(check(&files(&[(PAIRING_FILE, "{")]), &shared_only()).is_err());
+        // Where the store may be absent (headless Linux), no store is no key.
+        assert_eq!(
+            check(
+                &files(&[]),
+                &kc(
+                    vec![
+                        (ACCOUNT_LEGACY_ENROL, absent()),
+                        (ACCOUNT_LEGACY_WORKER, absent())
+                    ],
+                    false
+                )
+            ),
+            Ok(false)
+        );
     }
 }

@@ -1,0 +1,2 @@
+# The BIP-39 list is embedded and checked byte for byte: never convert its line ends.
+src/english.txt -text

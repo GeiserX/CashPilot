@@ -1097,7 +1097,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "url",
- "webpki-roots",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]
@@ -1272,6 +1272,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-activity"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-activity-api",
+ "cashpilot-desktop-activity",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "cashpilot-desktop-usage",
+ "cashpilot-store-desktop",
+ "chrono",
+ "flate2",
+ "fs2",
+ "hex",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cashpilot-desktop-app"
 version = "0.1.0"
 dependencies = [
@@ -1333,6 +1359,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-earnings"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors-live",
+ "cashpilot-desktop-accounts",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-earnings",
+ "cashpilot-desktop-obligations",
+ "cashpilot-desktop-periods",
+ "cashpilot-desktop-pools",
+ "cashpilot-desktop-runtime",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-readings",
+ "cashpilot-store-desktop",
+ "chrono",
+ "fs2",
+ "hmac 0.12.1",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "cashpilot-desktop-firewall"
 version = "0.1.0"
 dependencies = [
@@ -1385,6 +1441,38 @@ dependencies = [
  "tokio-util",
  "tower",
  "tower-service",
+ "url",
+]
+
+[[package]]
+name = "cashpilot-desktop-health"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-reading-health",
+ "cashpilot-store-desktop",
+ "hex",
+ "if-addrs",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "cashpilot-desktop-obligations"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
  "url",
 ]
 
@@ -1456,6 +1544,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-services"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-catalog",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "cashpilot-docker-engine",
+ "cashpilot-store-desktop",
+ "chrono",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cashpilot-desktop-shell"
 version = "0.1.0"
 dependencies = [
@@ -1472,10 +1579,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-usage"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-store-desktop",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cashpilot-device-shape"
 version = "0.1.0"
 dependencies = [
  "regex",
+]
+
+[[package]]
+name = "cashpilot-docker-engine"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "cashpilot-desktop-app",
+ "hex",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "percent-encoding",
+ "rcgen",
+ "regex",
+ "rustls",
+ "rustls-pemfile",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "url",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]
@@ -6265,6 +6415,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-pemfile"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7502,6 +7661,7 @@ dependencies = [
  "bytes",
  "libc",
  "mio",
+ "parking_lot",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
@@ -8075,6 +8235,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "webpki-roots"
+version = "0.26.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "521bc38abb08001b01866da9f51eb7c5d647a19260e00054a8c7fd5f9e57f7a9"
+dependencies = [
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]
