@@ -184,7 +184,7 @@ pub async fn body(request: Request) -> Result<Value, Failure> {
             mime == "application/json"
                 || (mime.starts_with("application/") && mime.ends_with("+json"))
         });
-    let bytes = to_bytes(request.into_body(), usize::MAX)
+    let bytes = to_bytes(request.into_body(), 2 * 1024 * 1024)
         .await
         .map_err(|_| {
             Failure(

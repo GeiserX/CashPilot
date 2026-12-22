@@ -6,6 +6,7 @@ use crate::{
     stored_json,
 };
 use axum::{
+    response::{IntoResponse, Response},
     Extension, Json, Router,
     extract::{Path, Query, Request, State},
     http::StatusCode,
@@ -445,38 +446,54 @@ async fn scores(
     user: Option<Extension<Principal>>,
     deferred: Option<Extension<GuardDeferred>>,
     req: Request,
-) -> Answer {
+) -> Response {
+    match scores_inner(ctx, user, deferred, req).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn scores_inner(
+    ctx: Ctx,
+    user: Option<Extension<Principal>>,
+    deferred: Option<Extension<GuardDeferred>>,
+    req: Request,
+) -> Result<Response, Response> {
+    use crate::pycompat;
     let msgs = request_messages(req.headers());
     let refresh_ip = if req.method() == axum::http::Method::POST {
-        let body = cashpilot_claims_api::validation::body(req)
+        let headers = req.headers().clone();
+        let bytes = axum::body::to_bytes(req.into_body(), 2 * 1024 * 1024)
             .await
-            .map_err(|e| error(e.0, e.1))?;
-        if !body["ip"].is_string() {
-            let missing = body.get("ip").is_none();
-            return Err(error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!([{
-                    "type":if missing{"missing"}else{"string_type"}, "loc":["body","ip"],
-                    "msg":if missing{"Field required"}else{"Input should be a valid string"},
-                    "input":if missing{&body}else{&body["ip"]}
-                }]),
-            ));
+            .map_err(|_| {
+                error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large").into_response()
+            })?;
+        let mut errs = pycompat::Errors::new();
+        let dict = match pycompat::json_body(&headers, &bytes, &mut errs) {
+            pycompat::Body::Object(d) => d,
+            pycompat::Body::Invalid => return Err(errs.into_response()),
+            pycompat::Body::Reject(resp) => return Err(resp),
+        };
+        let model = pycompat::Model::new(&dict);
+        let ip = model.str("ip", &mut errs);
+        if !errs.is_empty() {
+            return Err(errs.into_response());
         }
         if deferred.is_some() {
-            return Ok(Json(json!({})));
+            return Ok(Json(json!({})).into_response());
         }
-        Some(body["ip"].clone())
+        Some(json!(ip.unwrap_or_default()))
     } else {
         if deferred.is_some() {
-            return Ok(Json(json!({})));
+            return Ok(Json(json!({})).into_response());
         }
         None
     };
     let Some(Extension(user)) = user else {
-        return Err(error(StatusCode::UNAUTHORIZED, "Not authenticated"));
+        return Err(error(StatusCode::UNAUTHORIZED, "Not authenticated").into_response());
     };
     let mut known = BTreeMap::new();
-    for (ip, members) in groups_of(&workers(&ctx)?) {
+    for (ip, members) in groups_of(&workers(&ctx).map_err(IntoResponse::into_response)?) {
         if let Some(ip) = ip
             && members.iter().any(|w| !w.phone)
         {
@@ -484,13 +501,16 @@ async fn scores(
         }
     }
     if user.role == Role::Owner {
-        for p in proxies(&ctx)? {
+        for p in proxies(&ctx).map_err(IntoResponse::into_response)? {
             if let Some(ip) = p.ip {
                 known.entry(ip).or_insert(("unknown", false)).1 |= !p.rotating
             }
         }
     }
-    let cfg = ctx.store.get_all_config().map_err(failed)?;
+    let cfg = ctx
+        .store
+        .get_all_config()
+        .map_err(|e| failed(e).into_response())?;
     if let Some(ip_val) = refresh_ip {
         let (ip, (hint, _)) = public(&ip_val)
             .and_then(|ip| known.get_key_value(&ip))
@@ -499,19 +519,21 @@ async fn scores(
                     StatusCode::NOT_FOUND,
                     msgs.t("api.ipq.unknown_egress", &Value::Null),
                 )
+                .into_response()
             })?;
         return Ok(Json(
             ctx.score(ip, hint, &cfg, true, true, false)
-                .map_err(failed)?,
-        ));
+                .map_err(|e| failed(e).into_response())?,
+        )
+        .into_response());
     }
     let mut result = json!({});
     for (ip, (hint, refresh)) in known {
         result[&ip] = ctx
             .score(&ip, hint, &cfg, refresh, false, false)
-            .map_err(failed)?
+            .map_err(|e| failed(e).into_response())?
     }
-    Ok(Json(json!({"scores":result,"mode":ctx.mode(&cfg)})))
+    Ok(Json(json!({"scores":result,"mode":ctx.mode(&cfg)})).into_response())
 }
 async fn checks(State(ctx): State<Ctx>) -> Answer {
     let config = ctx.store.get_all_config().map_err(failed)?;

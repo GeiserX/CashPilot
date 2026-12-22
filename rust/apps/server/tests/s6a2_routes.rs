@@ -1618,3 +1618,87 @@ async fn major3_s6a2_routes_honor_request_language_en_and_es() {
         }
     }
 }
+
+
+#[tokio::test]
+async fn minor1_and_2_pycompat_body_limit_and_parsing_on_four_routes() {
+    let env = setup();
+
+    // MINOR 1: Body > 2 MiB is bounded at 2 MiB on all 4 routes (413 for owner,
+    // 401 after bounded stop for anonymous).
+    let big = vec![b'a'; 2 * 1024 * 1024 + 64];
+    for (method, path) in [
+        (Method::POST, "/api/ip-scores/refresh"),
+        (Method::POST, "/api/claims/honeygain/mark"),
+        (Method::PUT, "/api/claims/honeygain/auto"),
+        (Method::POST, "/api/obligations/honeygain/cash-out"),
+    ] {
+        let req_owner = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .header(header::HOST, "localhost:8080")
+            .header(header::COOKIE, env.owner_cookie.as_str())
+            .header(header::ORIGIN, "http://localhost:8080")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(big.clone()))
+            .unwrap();
+        let resp_owner = env.app.clone().oneshot(req_owner).await.unwrap();
+        assert_eq!(resp_owner.status(), StatusCode::PAYLOAD_TOO_LARGE, "{method} {path} owner >2MiB");
+
+        let req_anon = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .header(header::HOST, "localhost:8080")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(big.clone()))
+            .unwrap();
+        let resp_anon = env.app.clone().oneshot(req_anon).await.unwrap();
+        assert_eq!(resp_anon.status(), StatusCode::UNAUTHORIZED, "{method} {path} anon >2MiB");
+    }
+
+    // MINOR 2: Invalid UTF-8 -> 400 (not 422), missing Content-Type -> 422 (not executed),
+    // and UTF-8 BOM + NaN + 400-digit numbers are parsed as 3.x Python json.loads does.
+    for (method, path) in [
+        (Method::POST, "/api/ip-scores/refresh"),
+        (Method::POST, "/api/claims/honeygain/mark"),
+        (Method::PUT, "/api/claims/honeygain/auto"),
+        (Method::POST, "/api/obligations/honeygain/cash-out"),
+    ] {
+        // Invalid UTF-8 with application/json -> 400
+        let req = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .header(header::HOST, "localhost:8080")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(vec![0x80, 0x81, 0x82]))
+            .unwrap();
+        let resp = env.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{method} {path} invalid UTF-8");
+
+        // Missing Content-Type even with valid JSON -> 422
+        let req = Request::builder()
+            .method(method.clone())
+            .uri(path)
+            .header(header::HOST, "localhost:8080")
+            .header(header::COOKIE, env.owner_cookie.as_str())
+            .header(header::ORIGIN, "http://localhost:8080")
+            .body(Body::from(r#"{"ip":"8.8.8.8","result":"claimed","enabled":false,"action":"done"}"#))
+            .unwrap();
+        let resp = env.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY, "{method} {path} missing Content-Type");
+    }
+
+    // UTF-8 BOM + NaN + 400-digit extra field accepted by pycompat::json_body (reaches auth 401/handler).
+    let huge_num = "9".repeat(400);
+    let mut bom_body = vec![0xef, 0xbb, 0xbf];
+    bom_body.extend_from_slice(format!(r#"{{"ip":"8.8.8.8","x":NaN,"big":{huge_num}}}"#).as_bytes());
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/ip-scores/refresh")
+        .header(header::HOST, "localhost:8080")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(bom_body))
+        .unwrap();
+    let resp = env.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "BOM+NaN+400-digit JSON should parse and reach auth");
+}

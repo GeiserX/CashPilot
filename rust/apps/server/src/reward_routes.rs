@@ -561,6 +561,66 @@ fn failed(op: Op, msgs: &cashpilot_i18n::Catalog<'_>) -> Response {
         (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
     }
 }
+
+async fn parse_request_body(op: Op, req: Request) -> Result<Value, Response> {
+    use crate::pycompat::{self, PyVal};
+    if !matches!(op, Op::Mark | Op::Auto | Op::Act) {
+        return engine::validation::parse(op, req)
+            .await
+            .map_err(IntoResponse::into_response);
+    }
+    let headers = req.headers().clone();
+    let bytes = axum::body::to_bytes(req.into_body(), 2 * 1024 * 1024)
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(json!({"detail": "Request body too large"})),
+            )
+                .into_response()
+        })?;
+    let mut errs = pycompat::Errors::new();
+    let dict = match pycompat::json_body(&headers, &bytes, &mut errs) {
+        pycompat::Body::Object(d) => d,
+        pycompat::Body::Invalid => return Err(errs.into_response()),
+        pycompat::Body::Reject(resp) => return Err(resp),
+    };
+    let model = pycompat::Model::new(&dict);
+    let out = match op {
+        Op::Mark => {
+            let result = model.str("result", &mut errs);
+            json!({"result": result})
+        }
+        Op::Auto => {
+            let enabled = model.strict_bool("enabled", &mut errs);
+            json!({"enabled": enabled})
+        }
+        Op::Act => {
+            let action = model.str("action", &mut errs);
+            let mut obj = json!({"action": action});
+            if let Some(raw_days) = model.raw("days")
+                && !matches!(raw_days, PyVal::Null)
+                && let Some(days) = pycompat::int_at(raw_days, &["body", "days"], &mut errs)
+            {
+                // Clamp huge integers outside i64 so downstream 1..=7 check rejects cleanly.
+                obj["days"] = json!(days.clamp(i64::MIN, i64::MAX));
+            }
+            if let Some(raw_occ) = model.raw("occurrence")
+                && !matches!(raw_occ, PyVal::Null)
+                && let Some(occ) = pycompat::str_at(raw_occ, &["body", "occurrence"], &mut errs)
+            {
+                obj["occurrence"] = json!(occ);
+            }
+            obj
+        }
+        _ => unreachable!(),
+    };
+    if !errs.is_empty() {
+        return Err(errs.into_response());
+    }
+    Ok(out)
+}
+
 async fn handle(
     ctx: Rewards,
     user: Option<Extension<Principal>>,
@@ -570,9 +630,9 @@ async fn handle(
     req: Request,
 ) -> Response {
     let msgs = request_messages(req.headers());
-    let body = match engine::validation::parse(op, req).await {
+    let body = match parse_request_body(op, req).await {
         Ok(b) => b,
-        Err(e) => return e.into_response(),
+        Err(resp) => return resp,
     };
     if deferred.is_some() {
         return StatusCode::OK.into_response();
