@@ -1132,14 +1132,6 @@ fn c2_rejected_snapshot_cleanup_failure_is_replaced_on_retry() {
         marker.is_file(),
         "rejected snapshot marker must survive cleanup failure"
     );
-    assert!(
-        !tmp.path()
-            .join("backups")
-            .join(BACKUP_DIR_NAME)
-            .join(BACKUP_MANIFEST_FILE)
-            .is_file(),
-        "the manifest is unpublished before cleanup"
-    );
     let leftover = tmp.path().join("backups").join(BACKUP_DIR_NAME);
     fs::write(leftover.join("from-the-rejected-one"), "x").unwrap();
     assert!(matches!(
@@ -1249,54 +1241,6 @@ fn c2_snapshot_marker_write_failure_publishes_no_manifest() {
             .join(BACKUP_MANIFEST_FILE)
             .is_file(),
         "marker failure must happen before manifest publication"
-    );
-}
-
-/// A discard marker write failure still unpublishes the manifest and removes the payload.
-#[test]
-fn c2_discard_marker_write_failure_still_unpublishes_snapshot() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1500, exe, 15000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let ctx = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        1500,
-        Some(1),
-        exe,
-        15000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-
-    let out =
-        takeover::run(&ctx.with_fault(TakeoverFault::SnapshotDiscardMarkerWriteFailure)).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(out.detail.contains("could not mark the failed"));
-    assert!(
-        !tmp.path()
-            .join("backups")
-            .join(BACKUP_DIR_NAME)
-            .join(BACKUP_MANIFEST_FILE)
-            .is_file(),
-        "discard must remove the manifest even when marker refresh fails"
-    );
-    assert!(
-        !tmp.path().join("backups").join(BACKUP_DIR_NAME).exists(),
-        "discard must remove the payload directory even when marker refresh fails"
     );
 }
 
@@ -2757,6 +2701,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         registration: RegistrationStatus::Unchanged,
         generation: None,
         undecryptable_rows: 0,
+        data: None,
     };
     fs::write(
         tmp.path().join(TAKEOVER_STATE_REL),
@@ -2831,6 +2776,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         registration: RegistrationStatus::Rewritten,
         generation: None,
         undecryptable_rows: 0,
+        data: None,
     };
     publish_record_atomically(&app_dir.join(TAKEOVER_STATE_REL), &fresh_done);
     let _ = lock_file.unlock();
@@ -8508,6 +8454,7 @@ fn r13_account_lock_timeout_publishes_no_pending_record() {
         registration: RegistrationStatus::Unchanged,
         generation: None,
         undecryptable_rows: 0,
+        data: None,
     };
     let bytes = serde_json::to_vec_pretty(&other).unwrap();
     fs::write(&state_path, &bytes).unwrap();

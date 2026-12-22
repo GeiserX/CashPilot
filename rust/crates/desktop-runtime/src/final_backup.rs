@@ -1,4 +1,5 @@
-//! The final pre-3.0.0 snapshot the takeover writes (B17c c2, `DESKTOP.md` B12).
+//! The snapshots a takeover writes (B17c c2, `DESKTOP.md` B12): the final pre-3.0.0 one, and a
+//! copy under another name when this version has used the data before.
 //!
 //! The takeover writes it after Step 6 has stopped the old helper, so no 2.x process can
 //! still write the folder while it is copied. The shared `cashpilot-backup` module does the
@@ -50,13 +51,17 @@ pub fn excluded_top_level_names() -> Vec<String> {
     ]
 }
 
-/// The [`BackupSpec`] of the final pre-3.0.0 snapshot: the Accounts database through the
+/// The [`BackupSpec`] of the copy `backups/<label>` a takeover makes: the Accounts database through the
 /// SQLite backup API (so its WAL comes along), and every other file of the app folder.
 /// `source_app_version` is the 2.x helper record's version when one is known.
-pub fn final_snapshot_spec(app_dir: &Path, source_app_version: Option<&str>) -> BackupSpec {
+pub fn final_snapshot_spec(
+    app_dir: &Path,
+    label: &str,
+    source_app_version: Option<&str>,
+) -> BackupSpec {
     BackupSpec {
         root: app_dir.to_path_buf(),
-        label: BACKUP_DIR_NAME.to_owned(),
+        label: label.to_owned(),
         entries: vec![
             EntryKind::SqliteFile(format!("data/{DATABASE_NAME}")),
             EntryKind::Folder {
@@ -80,10 +85,10 @@ pub fn final_snapshot_spec(app_dir: &Path, source_app_version: Option<&str>) -> 
 /// The estimate covers every file the snapshot takes, so a large file outside `data/`
 /// counts three times too.
 pub fn required_snapshot_bytes(app_dir: &Path) -> Result<u64, String> {
-    let spec = final_snapshot_spec(app_dir, None);
+    let spec = final_snapshot_spec(app_dir, BACKUP_DIR_NAME, None);
     estimate_backup_bytes(&spec)
         .map(|bytes| bytes.saturating_mul(3))
-        .map_err(|e| format!("cannot estimate the size of the pre-3.0.0 backup: {e}"))
+        .map_err(|e| format!("cannot estimate the size of the backup: {e}"))
 }
 
 /// How [`write_final_snapshot`] failed. Each maps to the takeover's refusal reason.
@@ -95,39 +100,42 @@ pub enum SnapshotError {
     Verify(String),
 }
 
-/// Write the final pre-3.0.0 snapshot under `lock`. The caller must have stopped every
+/// Write the snapshot `backups/<label>` under `lock`. The caller must have stopped every
 /// old helper first. An existing complete snapshot is never overwritten: the shared module
 /// returns `AlreadyExists` for it, and a corrupt one is an error, never replaced.
 pub fn write_final_snapshot(
     app_dir: &Path,
     lock: &MigrateLock,
+    label: &str,
     source_app_version: Option<&str>,
     #[cfg(feature = "fault-injection")] fault: Option<cashpilot_backup::BackupFault>,
 ) -> Result<BackupOutcome, SnapshotError> {
-    let spec = final_snapshot_spec(app_dir, source_app_version);
+    let spec = final_snapshot_spec(app_dir, label, source_app_version);
     #[cfg(feature = "fault-injection")]
     let written = cashpilot_backup::create_pre_upgrade_backup_with_hooks(&spec, lock, fault, None);
     #[cfg(not(feature = "fault-injection"))]
     let written = cashpilot_backup::create_pre_upgrade_backup(&spec, lock);
     written.map_err(|e| match e {
         cashpilot_backup::PreUpgradeError::CorruptBackup(msg) => {
-            SnapshotError::Verify(format!("the existing pre-3.0.0 backup is damaged: {msg}"))
+            SnapshotError::Verify(format!("the existing backup {label} is damaged: {msg}"))
         }
-        other => SnapshotError::Write(format!("cannot write the pre-3.0.0 backup: {other}")),
+        other => SnapshotError::Write(format!("cannot write the backup {label}: {other}")),
     })
 }
 
-/// Restore the snapshot `manifest` describes into a scratch folder with the shared
-/// `restore_backup`, and check every restored file against the manifest's SHA-256 and
-/// every restored database with SQLite's `quick_check`. The scratch folder is removed
-/// on every path. `Err` holds the refusal text.
-pub fn verify_snapshot_restores(app_dir: &Path, manifest: &BackupManifest) -> Result<(), String> {
+/// Check the snapshot `backups/<label>` and restore it into a scratch folder with the shared
+/// `restore_backup`: every restored file against the manifest's SHA-256, and every restored
+/// database with SQLite's `quick_check`. The scratch folder is removed on every path. Returns
+/// the manifest that was checked. `Err` holds the refusal text.
+pub fn verify_snapshot_restores(app_dir: &Path, label: &str) -> Result<BackupManifest, String> {
+    let manifest = cashpilot_backup::verify_backup_readonly(app_dir, label, true)
+        .map_err(|e| format!("the backup {label} just written is not complete: {e}"))?;
     let scratch = app_dir.join(TAKEOVER_RUN_DIR).join(RESTORE_CHECK_DIR);
     remove_scratch(&scratch)?;
-    let result = restore_into_scratch(app_dir, &scratch, manifest);
+    let result = restore_into_scratch(app_dir, &scratch, label, &manifest);
     let cleaned = remove_scratch(&scratch);
     result?;
-    cleaned
+    cleaned.map(|()| manifest)
 }
 
 fn remove_scratch(scratch: &Path) -> Result<(), String> {
@@ -144,10 +152,11 @@ fn remove_scratch(scratch: &Path) -> Result<(), String> {
 fn restore_into_scratch(
     app_dir: &Path,
     scratch: &Path,
+    label: &str,
     manifest: &BackupManifest,
 ) -> Result<(), String> {
-    let src_dir = app_dir.join("backups").join(BACKUP_DIR_NAME);
-    let dst_dir = scratch.join("backups").join(BACKUP_DIR_NAME);
+    let src_dir = app_dir.join("backups").join(label);
+    let dst_dir = scratch.join("backups").join(label);
     fs::create_dir_all(&dst_dir)
         .map_err(|e| format!("cannot create {}: {e}", dst_dir.display()))?;
     // Copy exactly what the manifest lists, plus the manifest itself: the restore reads
@@ -164,19 +173,19 @@ fn restore_into_scratch(
         fs::copy(&from, &to)
             .map_err(|e| format!("cannot copy {} for the restore check: {e}", from.display()))?;
     }
-    let restored = cashpilot_backup::restore_backup(scratch, BACKUP_DIR_NAME)
-        .map_err(|e| format!("the pre-3.0.0 backup does not restore: {e}"))?;
+    let restored = cashpilot_backup::restore_backup(scratch, label)
+        .map_err(|e| format!("the backup {label} does not restore: {e}"))?;
     if &restored != manifest {
-        return Err(
-            "the pre-3.0.0 backup restored a manifest other than the one checked".to_owned(),
-        );
+        return Err(format!(
+            "the backup {label} restored a manifest other than the one checked"
+        ));
     }
     for (rel, expected) in &manifest.files {
         let path = scratch.join(rel);
         let actual = sha256_path(&path)?;
         if &actual != expected {
             return Err(format!(
-                "the pre-3.0.0 backup restored {rel} with other content than its manifest records"
+                "the backup {label} restored {rel} with other content than its manifest records"
             ));
         }
     }

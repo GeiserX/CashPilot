@@ -171,7 +171,6 @@ struct FakeRegistrar {
     /// Simulate disk plist already current (`Unchanged`) while an older loaded job was unloaded.
     disk_already_current_loaded_old: Mutex<bool>,
     fail_fence_once: Mutex<Option<String>>,
-    detailed_unloaded_override: Mutex<Option<bool>>,
     prior_job_loaded_override: Mutex<Option<bool>>,
 }
 
@@ -189,7 +188,6 @@ impl FakeRegistrar {
             captured_exe_override: Mutex::new(None),
             disk_already_current_loaded_old: Mutex::new(false),
             fail_fence_once: Mutex::new(None),
-            detailed_unloaded_override: Mutex::new(None),
             prior_job_loaded_override: Mutex::new(None),
         }
     }
@@ -207,7 +205,6 @@ impl FakeRegistrar {
             captured_exe_override: Mutex::new(None),
             disk_already_current_loaded_old: Mutex::new(false),
             fail_fence_once: Mutex::new(None),
-            detailed_unloaded_override: Mutex::new(None),
             prior_job_loaded_override: Mutex::new(None),
         }
     }
@@ -246,7 +243,6 @@ impl HelperRegistrar for FakeRegistrar {
                 .lock()
                 .unwrap()
                 .unwrap_or(prior_service_active),
-            unloaded_job: false,
             fence_pending: false,
         })
     }
@@ -257,6 +253,11 @@ impl HelperRegistrar for FakeRegistrar {
         _args: &[String],
     ) -> Result<RewriteResult, String> {
         *self.fence_calls.lock().unwrap() += 1;
+        if let Some(err) = self.fail_fence_once.lock().unwrap().take() {
+            *self.exe.lock().unwrap() = Some(exec_path.to_owned());
+            *self.content.lock().unwrap() = Some(format!("fenced:{exec_path}"));
+            return Err(err);
+        }
         if *self.disk_already_current_loaded_old.lock().unwrap() {
             *self.service_running.lock().unwrap() = false;
             return Ok(RewriteResult::Unchanged);
@@ -265,26 +266,6 @@ impl HelperRegistrar for FakeRegistrar {
         *self.content.lock().unwrap() = Some(format!("fenced:{exec_path}"));
         *self.service_running.lock().unwrap() = false;
         Ok(RewriteResult::Rewritten)
-    }
-
-    fn fence_launch_authority_detailed(
-        &self,
-        exec_path: &str,
-        args: &[String],
-    ) -> Result<(RewriteResult, bool), String> {
-        if let Some(err) = self.fail_fence_once.lock().unwrap().take() {
-            *self.exe.lock().unwrap() = Some(exec_path.to_owned());
-            *self.content.lock().unwrap() = Some(format!("fenced:{exec_path}"));
-            return Err(err);
-        }
-        let loaded_old = *self.disk_already_current_loaded_old.lock().unwrap();
-        let res = self.fence_launch_authority(exec_path, args)?;
-        let unloaded = self
-            .detailed_unloaded_override
-            .lock()
-            .unwrap()
-            .unwrap_or(res == RewriteResult::Rewritten || loaded_old);
-        Ok((res, unloaded))
     }
 
     fn fence_unregistered_launch_authority(
@@ -977,7 +958,6 @@ fn d12_failed_reload_identical_retry_rolls_back_durable_fence() {
     );
 
     *reg.disk_already_current_loaded_old.lock().unwrap() = true;
-    *reg.detailed_unloaded_override.lock().unwrap() = Some(false);
     let second = TakeoverContext::new(
         CallerRole::Window,
         TargetOs::MacOs,
@@ -1008,7 +988,14 @@ fn d12_failed_reload_identical_retry_rolls_back_durable_fence() {
 
 const OWN_EXE: &str = "/Applications/CashPilot.app/Contents/MacOS/cashpilot-desktop";
 const OLD_EXE: &str = "/Applications/CashPilot2.app/Contents/MacOS/CashPilot";
-const CHANGE_RECORD: &str = "data-changed.json";
+/// Files whose absence would mean that this version has not touched the folder.
+#[cfg(unix)]
+const CONTROL_FILES: [&str; 3] = [
+    "data/takeover.json",
+    ".takeover.run/fence-rollback.json",
+    ".takeover.run/fenced-from.json",
+];
+const RECORD: &str = "data/takeover.json";
 
 /// One computer between two launches: the data folder, the helper registration, and whether
 /// the old helper runs.
@@ -1022,6 +1009,8 @@ struct Machine {
 
 struct Launch {
     out: Result<takeover::TakeoverOutcome, String>,
+    /// The first point where the trouble really happened.
+    hit: Option<String>,
     /// How often control went back to the old helper.
     rollbacks: usize,
     /// The computer as a kill at each point leaves it.
@@ -1046,6 +1035,12 @@ fn copy_tree(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let target = to.join(entry.file_name());
+        // Windows does not let another handle read a locked file. A kill frees the locks, and
+        // neither file says anything after it.
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if cfg!(windows) && (name.ends_with(".lock") || name.ends_with("-shm")) {
+            continue;
+        }
         if entry.file_type().unwrap().is_dir() {
             copy_tree(&entry.path(), &target);
         } else {
@@ -1128,14 +1123,16 @@ impl Machine {
             procs.add_daemon(OLD_PID, OLD_EXE, 500_000, self.dir.path());
         }
         let kills = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let hit = Rc::new(std::cell::RefCell::new(None));
         let hook = {
             let (reg, procs, kills) = (reg.clone(), procs.clone(), kills.clone());
+            let hit = hit.clone();
             let app = self.dir.path().to_path_buf();
             let mut writes = 0;
             let mut synced = 0;
             move |point: &str| {
                 let is_write = point.starts_with("write ");
-                let is_sync = point.starts_with("written ");
+                let is_sync = point.starts_with("renamed ");
                 writes += usize::from(is_write);
                 synced += usize::from(is_sync);
                 let fails = match trouble {
@@ -1144,7 +1141,14 @@ impl Machine {
                     Trouble::SyncFails(n) => is_sync && synced == n,
                     Trouble::None | Trouble::Fault(_) => false,
                 };
+                let ours_runs = *reg.service_running.lock().unwrap()
+                    && reg.exe.lock().unwrap().as_deref() == Some(OWN_EXE);
+                assert!(
+                    !(ours_runs && procs.procs.lock().unwrap().contains_key(&OLD_PID)),
+                    "two helpers run at '{point}'"
+                );
                 if fails {
+                    hit.borrow_mut().get_or_insert_with(|| point.to_owned());
                     return Err(std::io::ErrorKind::StorageFull.into());
                 }
                 if record && !is_write {
@@ -1205,6 +1209,7 @@ impl Machine {
         drop(ctx);
         Launch {
             out,
+            hit: hit.take(),
             rollbacks,
             kills: kills.take(),
         }
@@ -1250,6 +1255,20 @@ impl Machine {
     fn snapshot(&self) -> std::path::PathBuf {
         self.path("backups").join(BACKUP_DIR_NAME)
     }
+
+    /// The finished copies this version made under its own name.
+    fn own_copies(&self) -> Vec<std::path::PathBuf> {
+        let Ok(entries) = fs::read_dir(self.path("backups")) else {
+            return Vec::new();
+        };
+        entries
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                let name = path.file_name().unwrap().to_string_lossy();
+                name.starts_with("before-takeover-") && path.join(BACKUP_MANIFEST_FILE).is_file()
+            })
+            .collect()
+    }
 }
 
 fn assert_done(launch: &Launch) {
@@ -1257,8 +1276,7 @@ fn assert_done(launch: &Launch) {
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
 }
 
-/// A later launch without trouble finishes, only this version's helper is left, and nothing
-/// stays behind that would decide a later takeover.
+/// A later launch without trouble finishes, and only this version's helper is left.
 fn assert_way_out(machine: &mut Machine, what: &str) {
     let last = machine.launch(Trouble::None, false);
     let out = last.out.as_ref().unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1266,10 +1284,6 @@ fn assert_way_out(machine: &mut Machine, what: &str) {
     assert_eq!(last.rollbacks, 0, "{what}");
     assert!(!machine.old_helper_alive, "{what}: two helpers");
     assert_eq!(machine.exe.as_deref(), Some(OWN_EXE), "{what}");
-    for name in [CHANGE_RECORD, FENCE_ROLLBACK_FILE, FENCED_FROM_FILE] {
-        let left = machine.path(TAKEOVER_RUN_DIR).join(name);
-        assert!(!left.exists(), "{what}: {name} stays");
-    }
 }
 
 /// Launch `machine` with `trouble`, then again without. `used_before`: this version was
@@ -1349,9 +1363,9 @@ fn a_kill_at_any_point_of_an_upgrade_from_2x_is_safe() {
             "helpers stopped",
             "written pre-3.0.0.unverified",
             "snapshot written",
-            "snapshot verified",
-            "marker cleared",
-            "written data-changed.json",
+            "snapshot checked",
+            "rename takeover.json",
+            "renamed takeover.json",
             "written config.json",
             "config saved",
             "database migrated",
@@ -1366,7 +1380,7 @@ fn a_kill_at_any_point_of_an_upgrade_from_2x_is_safe() {
 fn a_kill_at_any_point_after_consent_without_a_backup_is_safe() {
     let must = [
         "written takeover.log",
-        "written data-changed.json",
+        "snapshot written",
         "helpers stopped",
         "database migrated",
         "registration rewritten",
@@ -1376,7 +1390,7 @@ fn a_kill_at_any_point_after_consent_without_a_backup_is_safe() {
 
 #[test]
 fn a_kill_at_any_point_when_a_finished_install_is_upgraded_again_is_safe() {
-    let must = ["written data-changed.json", "snapshot written", "migrated"];
+    let must = ["written takeover.json", "snapshot written", "migrated"];
     check_every_kill_point(Machine::done_then_2x_config(), true, false, &must);
 }
 
@@ -1393,15 +1407,21 @@ fn a_kill_while_a_rejected_snapshot_is_undone_is_safe() {
         .position(|(point, _)| point == "snapshot written")
         .unwrap();
     let kills = &launch.kills[after..];
-    let points: Vec<&str> = kills.iter().map(|(p, _)| p.as_str()).collect();
+    // On Windows a durable write stages its file with a private write of its own first.
+    let points: Vec<&str> = kills
+        .iter()
+        .map(|(p, _)| p.as_str())
+        .filter(|p| !p.ends_with(".durable"))
+        .collect();
     assert_eq!(
         points,
         [
             "snapshot written",
-            "written pre-3.0.0.unverified",
-            "manifest removed",
+            "snapshot checked",
             "snapshot removed",
             "rolled back",
+            "rename takeover.json",
+            "renamed takeover.json",
             "written takeover.json",
         ]
     );
@@ -1460,27 +1480,51 @@ fn a_retry_after_step_7_started_without_a_backup_never_restores_the_old_helper()
 }
 
 fn check_a_full_disk(trouble: fn(usize) -> Trouble) {
-    let writes = Machine::with_2x()
-        .launch_with(Trouble::None, false, true)
-        .kills
-        .iter()
-        .filter(|(point, _)| point.starts_with("written "))
-        .count();
-    assert!(writes >= 10, "{writes} writes");
-    for nth in 1..=writes {
-        let mut machine = Machine::with_2x();
-        let launch = machine.launch(trouble(nth), false);
-        let what = format!("{:?}", trouble(nth));
-        if launch.rollbacks > 0 {
-            assert!(!machine.data_changed(false), "{what}");
-            if machine.old_helper_alive {
-                machine.old_helper_writes("after the rollback");
-                assert_way_out(&mut machine, &what);
-                assert!(machine.snapshot_has("after the rollback"), "{what}");
-                continue;
+    for (used_before, start) in [
+        (false, Machine::with_2x()),
+        (true, done_then_2x_config_with_backup()),
+    ] {
+        let config = fs::read(start.path("config.json")).unwrap();
+        let writes = start
+            .copy()
+            .launch_with(Trouble::None, false, true)
+            .kills
+            .iter()
+            .filter(|(point, _)| point.starts_with("written "))
+            .count();
+        assert!(writes >= 6, "{writes} writes");
+        for nth in 1..=writes {
+            let mut machine = start.copy();
+            let launch = machine.launch(trouble(nth), false);
+            // Nothing before the nth write went wrong, so it was reached.
+            let hit = launch.hit.expect("the trouble never happened");
+            let what = format!("used {used_before}, {:?} at '{hit}'", trouble(nth));
+            if hit.ends_with("takeover.json") || hit.ends_with(BACKUP_VERIFICATION_MARKER) {
+                let done = launch.out.is_ok_and(|out| out.state == TakeoverState::Done);
+                assert!(!done, "{what}: went on without what must be on disk");
             }
+            let mut old_wrote = false;
+            if launch.rollbacks > 0 {
+                assert!(!machine.data_changed(used_before), "{what}");
+                old_wrote = machine.old_helper_alive;
+                if old_wrote {
+                    machine.old_helper_writes("after the rollback");
+                }
+            }
+            assert_way_out(&mut machine, &what);
+            assert!(
+                !old_wrote || machine.snapshot_has("after the rollback"),
+                "{what}"
+            );
+            let mut copies = machine.own_copies();
+            if !used_before {
+                copies = vec![machine.snapshot()];
+            }
+            let kept = |copy: &std::path::PathBuf| {
+                fs::read(copy.join("config.json")).is_ok_and(|bytes| bytes == config)
+            };
+            assert!(copies.iter().any(kept), "{what}: migrated without a copy");
         }
-        assert_way_out(&mut machine, &what);
     }
 }
 
@@ -1505,9 +1549,8 @@ fn one_failed_folder_sync_anywhere_is_safe() {
 fn a_rejected_snapshot_that_a_power_loss_brings_back_is_never_trusted() {
     for trouble in [
         TakeoverFault::SnapshotPostManifestFailure,
-        TakeoverFault::SnapshotDiscardMarkerWriteFailure,
+        TakeoverFault::SnapshotDamagedAfterWrite,
     ] {
-        fault::set_unlinks_unproven(true);
         let mut machine = Machine::with_2x();
         let mut first = machine.launch_with(Trouble::Fault(trouble), false, true);
         assert_eq!(first.rollbacks, 1, "{trouble:?}: {:?}", first.out);
@@ -1516,21 +1559,20 @@ fn a_rejected_snapshot_that_a_power_loss_brings_back_is_never_trusted() {
         let at = first
             .kills
             .iter()
-            .position(|(point, _)| point == "snapshot written")
+            .position(|(point, _)| point == "snapshot checked")
             .unwrap();
         let before_removal = first.kills.swap_remove(at).1;
         assert!(!machine.snapshot().exists());
         copy_tree(&before_removal.snapshot(), &machine.snapshot());
 
         assert_way_out(&mut machine, "the snapshot came back");
-        fault::set_unlinks_unproven(false);
         assert!(machine.snapshot_has("after the rollback"), "{trouble:?}");
     }
 }
 
 /// The other direction: the removal of the marker is lost, beside a snapshot that was
 /// verified. Before Step 7 the snapshot is only written again. After its start it is the
-/// one backup there is, and it is kept.
+/// one backup there is, and it is kept, marker or not.
 #[test]
 fn a_marker_that_a_power_loss_brings_back_blocks_nothing() {
     let mut machine = Machine::with_2x();
@@ -1538,8 +1580,12 @@ fn a_marker_that_a_power_loss_brings_back_blocks_nothing() {
     let mut seen = 0;
     for (point, killed) in &launch.kills {
         let started = match point.as_str() {
-            "marker cleared" => false,
-            "config saved" | "database migrated" | "migrated" | "registration rewritten" => true,
+            "snapshot checked" => false,
+            "config saved"
+            | "database migrated"
+            | "migrated"
+            | "registration rewritten"
+            | "done" => true,
             _ => continue,
         };
         seen += 1;
@@ -1547,51 +1593,47 @@ fn a_marker_that_a_power_loss_brings_back_blocks_nothing() {
         fs::write(next.marker(), "pending").unwrap();
         fs::write(next.snapshot().join("same-snapshot"), "x").unwrap();
         assert_way_out(&mut next, point);
+        fs::remove_file(next.marker())
+            .or_else(|e| if started { Err(e) } else { Ok(()) })
+            .unwrap();
         assert_eq!(
-            inspect_pre_300_backup(killed.dir.path()),
-            BackupState::Complete
+            inspect_pre_300_backup(next.dir.path()),
+            BackupState::Complete,
+            "{point}"
         );
         assert_eq!(
             next.snapshot().join("same-snapshot").exists(),
             started,
             "{point}"
         );
-        assert!(
-            !next.marker().exists(),
-            "{point}: a later takeover would discard the only 2.x backup"
-        );
     }
-    assert_eq!(seen, 5);
+    assert_eq!(seen, 6);
 }
 
 /// A marker without a snapshot is no backup. What cannot be read still refuses, and
 /// names the way out.
 #[test]
 fn a_marker_without_a_snapshot_heals_and_an_unclear_one_refuses() {
-    for unproven in [false, true] {
-        fault::set_unlinks_unproven(unproven);
-        let mut machine = Machine::with_2x();
-        fs::create_dir_all(machine.path("backups")).unwrap();
-        fs::write(machine.marker(), "pending").unwrap();
-        assert_eq!(
-            inspect_pre_300_backup(machine.dir.path()),
-            BackupState::Absent
-        );
-        assert_way_out(&mut machine, "marker alone");
-        fault::set_unlinks_unproven(false);
-        assert!(!machine.marker().exists());
-        assert_eq!(
-            inspect_pre_300_backup(machine.dir.path()),
-            BackupState::Complete
-        );
-    }
+    let mut machine = Machine::with_2x();
+    fs::create_dir_all(machine.path("backups")).unwrap();
+    fs::write(machine.marker(), "pending").unwrap();
+    assert_eq!(
+        inspect_pre_300_backup(machine.dir.path()),
+        BackupState::Absent
+    );
+    assert_way_out(&mut machine, "marker alone");
+    assert!(!machine.marker().exists());
+    assert_eq!(
+        inspect_pre_300_backup(machine.dir.path()),
+        BackupState::Complete
+    );
 
-    // With consent no snapshot follows, and the marker goes as well.
+    // In a folder this version has used it decides nothing.
     let mut machine = Machine::done_then_2x_helper();
     fs::create_dir_all(machine.path("backups")).unwrap();
     fs::write(machine.marker(), "pending").unwrap();
     assert_done(&machine.launch(Trouble::None, true));
-    assert!(!machine.marker().exists());
+    assert!(!machine.snapshot().exists());
 
     // A snapshot cut off before its manifest.
     let mut machine = Machine::with_2x();
@@ -1621,39 +1663,314 @@ fn a_marker_without_a_snapshot_heals_and_an_unclear_one_refuses() {
     }
 }
 
-/// After Step 7 started: a backup the user deleted is not replaced by a copy of changed
-/// data, a damaged one names its way out, and a record nobody can read trusts nothing.
+/// After Step 7 started, the 2.x backup decides nothing: deleted or damaged, it is left as it
+/// is, and no copy of changed data takes its name.
 #[test]
 fn a_started_migration_goes_on_whatever_happened_to_its_backup() {
-    let mut machine = Machine::with_2x();
-    let launch = machine.launch_with(Trouble::None, false, true);
-    let started = &launch
-        .kills
-        .iter()
-        .find(|(point, _)| point == "config saved")
-        .unwrap()
-        .1;
+    let started = killed_at(Machine::with_2x(), "config saved");
 
     let mut deleted = started.copy();
     fs::remove_dir_all(deleted.path("backups")).unwrap();
     assert_way_out(&mut deleted, "backup deleted");
-    assert!(!deleted.snapshot().exists());
+    assert!(!deleted.path("backups").exists());
 
     let mut damaged = started.copy();
     fs::write(damaged.snapshot().join("config.json"), "x").unwrap();
-    let refused = damaged.launch(Trouble::None, false).out.unwrap();
-    assert_eq!(refused.reason, "corrupt_backup");
-    assert!(refused.detail.contains("move the folder"), "{refused:?}");
-    fs::rename(damaged.path("backups"), damaged.path("data/aside")).unwrap();
+    let before = tree(&damaged.path("backups"));
     assert_way_out(&mut damaged, "backup damaged");
+    assert_eq!(tree(&damaged.path("backups")), before);
 
+    // A record nobody can read trusts nothing: a copy first, and never a rollback.
     for garbage in [&b""[..], b"{", b"\"somethingNewer\"", b"\xff\xfe"] {
         let mut unknown = started.copy();
-        fs::write(unknown.path(TAKEOVER_RUN_DIR).join(CHANGE_RECORD), garbage).unwrap();
+        fs::write(unknown.path(RECORD), garbage).unwrap();
         fs::remove_dir_all(unknown.path("backups")).unwrap();
-        let trouble = Trouble::Fault(TakeoverFault::SnapshotMarkerWriteFailure);
-        assert_eq!(unknown.launch(trouble, false).rollbacks, 0);
+        let trouble = Trouble::Fault(TakeoverFault::SnapshotDamagedAfterWrite);
+        let failed = unknown.launch(trouble, false);
+        assert_eq!(failed.rollbacks, 0);
+        assert_eq!(failed.out.unwrap().state, TakeoverState::Refused);
         assert_way_out(&mut unknown, "unknown record");
         assert!(!unknown.snapshot().exists());
+        assert_eq!(unknown.own_copies().len(), 1);
+    }
+}
+
+/// A copy of used data that cannot be made stops the takeover before Step 7. Once Step 7 has
+/// started its copy is there, and no retry makes another.
+#[test]
+fn a_used_folder_is_copied_once_and_nothing_is_migrated_without_the_copy() {
+    let mut machine = done_then_2x_config_with_backup();
+    let config = fs::read(machine.path("config.json")).unwrap();
+    let before = tree(&machine.path("backups"));
+    for fault in [
+        TakeoverFault::SnapshotCrashBeforeManifest,
+        TakeoverFault::SnapshotPostManifestFailure,
+        TakeoverFault::SnapshotDamagedAfterWrite,
+    ] {
+        let failed = machine.launch(Trouble::Fault(fault), false);
+        assert_eq!(failed.rollbacks, 0, "{fault:?}");
+        let out = failed.out.unwrap();
+        assert_eq!(out.state, TakeoverState::Refused, "{fault:?}: {out:?}");
+        assert!(out.detail.contains("open CashPilot again"), "{out:?}");
+        assert_eq!(fs::read(machine.path("config.json")).unwrap(), config);
+        assert_eq!(tree(&machine.path("backups")), before, "{fault:?}");
+    }
+    for fault in [
+        TakeoverFault::AfterConfigWrite,
+        TakeoverFault::AfterDbCommit,
+    ] {
+        let stopped = machine.launch(Trouble::Fault(fault), false);
+        assert!(
+            stopped
+                .out
+                .map_or(true, |out| out.state == TakeoverState::Refused)
+        );
+        assert_eq!(machine.own_copies().len(), 1, "{fault:?}");
+    }
+    assert_way_out(&mut machine, "after the failures");
+    let copies = machine.own_copies();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert_eq!(fs::read(copies[0].join("config.json")).unwrap(), config);
+}
+
+/// A finished install that the old version's config makes this version take over again,
+/// with the 2.x backup of the first takeover still there.
+fn done_then_2x_config_with_backup() -> Machine {
+    let mut machine = Machine::with_2x();
+    assert_done(&machine.launch(Trouble::None, false));
+    fs::write(
+        machine.path("config.json"),
+        r#"{"currency":"EUR","timezone":"Europe/Madrid"}"#,
+    )
+    .unwrap();
+    Machine::old_helper_in(machine.dir)
+}
+
+fn tree(root: &Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_path_buf();
+                files.insert(rel, fs::read(&path).unwrap());
+            }
+        }
+    }
+    files
+}
+
+fn killed_at(mut machine: Machine, at: &str) -> Machine {
+    let launch = machine.launch_with(Trouble::None, false, true);
+    launch
+        .kills
+        .into_iter()
+        .find(|(point, _)| point == at)
+        .unwrap_or_else(|| panic!("no kill at {at}"))
+        .1
+}
+
+#[test]
+fn a_late_marker_never_costs_the_2x_backup_of_a_used_folder() {
+    let mut machine = done_then_2x_config_with_backup();
+    fs::write(machine.marker(), "pending").unwrap();
+    let before = tree(&machine.path("backups"));
+    assert_way_out(&mut machine, "late marker");
+    for (rel, bytes) in before {
+        let now = fs::read(machine.path("backups").join(&rel));
+        assert_eq!(now.ok(), Some(bytes), "{} changed", rel.display());
+    }
+}
+
+#[test]
+fn a_used_folder_is_never_stored_as_the_2x_backup() {
+    let mut machine = Machine::done_then_2x_config();
+    let config = fs::read(machine.path("config.json")).unwrap();
+    assert_way_out(&mut machine, "used folder");
+    assert!(!machine.snapshot().exists(), "used data is no 2.x backup");
+    let copies = machine.own_copies();
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert_eq!(fs::read(copies[0].join("config.json")).unwrap(), config);
+}
+
+#[test]
+fn a_damaged_rollback_file_does_not_block_a_started_migration() {
+    let mut machine = killed_at(Machine::with_2x(), "database migrated");
+    let saved = machine.path(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE);
+    assert!(saved.exists());
+    fs::write(saved, "{").unwrap();
+    assert_way_out(&mut machine, "damaged rollback file");
+}
+
+#[test]
+fn a_registration_replaced_between_two_attempts_is_the_one_given_back() {
+    let new_exe = "/Applications/CashPilot2 new.app/Contents/MacOS/CashPilot";
+    let mut machine = killed_at(Machine::with_2x(), "written fence-rollback.json");
+    machine.exe = Some(new_exe.to_owned());
+    machine.content = Some(format!("legacy:{new_exe}"));
+    machine.service_running = false;
+    machine.old_helper_alive = false;
+    let trouble = Trouble::Fault(TakeoverFault::SnapshotMarkerWriteFailure);
+    assert_eq!(machine.launch(trouble, false).rollbacks, 1);
+    assert_eq!(machine.exe.as_deref(), Some(new_exe));
+    assert!(!machine.service_running, "it was stopped");
+}
+
+/// A job that was loaded since then, without a registration file, cannot be given back, so
+/// it is not unloaded.
+#[test]
+fn a_saved_state_without_a_registration_hides_no_loaded_job() {
+    let mut machine = Machine::with_2x();
+    machine.exe = None;
+    machine.content = None;
+    fs::create_dir_all(machine.path(TAKEOVER_RUN_DIR)).unwrap();
+    fs::write(
+        machine.path(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE),
+        r#"{"hadRegistration":false,"priorServiceActive":false}"#,
+    )
+    .unwrap();
+    let out = machine.launch(Trouble::None, false).out.unwrap();
+    assert_eq!(out.reason, "registration_failed", "{out:?}");
+    assert!(machine.service_running, "the job was unloaded");
+}
+
+/// `.client_id` alone says that this version used the folder.
+#[test]
+fn a_folder_with_a_client_id_and_no_record_is_a_used_one() {
+    let mut machine = Machine::done_then_2x_config();
+    fs::remove_file(machine.path(RECORD)).unwrap();
+    assert_way_out(&mut machine, "no record");
+    assert!(!machine.snapshot().exists());
+    assert_eq!(machine.own_copies().len(), 1);
+}
+
+/// A snapshot that was good when the launch died: the old version may run before the next
+/// one, and what it writes must be in the backup.
+#[test]
+fn what_the_old_version_writes_after_a_kill_is_in_the_backup() {
+    for at in ["snapshot written", "snapshot checked"] {
+        let mut machine = killed_at(Machine::with_2x(), at);
+        machine.old_helper_writes("after the kill");
+        assert_way_out(&mut machine, at);
+        assert!(machine.snapshot_has("after the kill"), "{at}");
+    }
+}
+
+#[test]
+fn a_failed_marker_write_leaves_the_earlier_marker() {
+    let mut machine = Machine::with_2x();
+    let rejected = Trouble::Fault(TakeoverFault::SnapshotPostManifestFailure);
+    let mut first = machine.launch_with(rejected, false, true);
+    assert_eq!(first.rollbacks, 1);
+    machine.old_helper_writes("after the first rollback");
+    let marker_fails = Trouble::Fault(TakeoverFault::SnapshotMarkerWriteFailure);
+    assert_eq!(machine.launch(marker_fails, false).rollbacks, 1);
+    // A power loss takes the removal of the first snapshot back.
+    let at = first
+        .kills
+        .iter()
+        .position(|(p, _)| p == "snapshot checked");
+    let rejected = first.kills.swap_remove(at.unwrap()).1;
+    copy_tree(&rejected.snapshot(), &machine.snapshot());
+    assert_way_out(&mut machine, "the rejected snapshot came back");
+    assert!(machine.snapshot_has("after the first rollback"));
+}
+
+fn write_helper_record(machine: &Machine, record: &str) {
+    fs::write(machine.path("helper-version"), record).unwrap();
+}
+
+/// A finished fresh install where the old version ran once. Its helper is gone.
+fn fresh_done_with_helper_record(record: &str) -> Machine {
+    let mut machine = Machine::done_then_2x_helper();
+    machine.exe = None;
+    machine.content = None;
+    machine.service_running = false;
+    machine.old_helper_alive = false;
+    write_helper_record(&machine, record);
+    machine
+}
+
+const OLD_RECORD: &str = r#"{"version":"2.4.0","exe":"/Applications/CashPilot2.app/Contents/MacOS/CashPilot","pid":9001,"started":500000}"#;
+
+#[test]
+fn a_record_of_a_helper_that_is_gone_asks_for_no_backup() {
+    let mut machine = fresh_done_with_helper_record(OLD_RECORD);
+    assert_done(&machine.launch(Trouble::None, false));
+
+    // The same record while that helper runs still asks.
+    let mut machine = fresh_done_with_helper_record(OLD_RECORD);
+    machine.old_helper_alive = true;
+    let out = machine.launch(Trouble::None, false).out.unwrap();
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    assert!(machine.old_helper_alive);
+
+    // One that cannot be understood refuses, and says how to go on.
+    let mut machine = fresh_done_with_helper_record("{");
+    let out = machine.launch(Trouble::None, false).out.unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert!(out.detail.contains("move the file"), "{out:?}");
+    fs::rename(machine.path("helper-version"), machine.path("aside")).unwrap();
+    assert_done(&machine.launch(Trouble::None, false));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_run_folder_is_refused_and_nothing_behind_it_is_removed() {
+    let other = TempDir::new().unwrap();
+    let keep = other.path().join("restore-check/keep");
+    fs::create_dir_all(keep.parent().unwrap()).unwrap();
+    fs::write(&keep, "x").unwrap();
+    let mut machine = Machine::with_2x();
+    std::os::unix::fs::symlink(other.path(), machine.path(TAKEOVER_RUN_DIR)).unwrap();
+    let out = machine.launch(Trouble::None, false).out.unwrap();
+    assert!(keep.exists(), "a file outside the app folder was removed");
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert!(out.detail.contains("open CashPilot again"), "{out:?}");
+    fs::remove_file(machine.path(TAKEOVER_RUN_DIR)).unwrap();
+    assert_way_out(&mut machine, "link removed");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_never_hides_that_the_data_was_migrated() {
+    let killed = killed_at(Machine::with_2x(), "database migrated");
+    fs::remove_dir_all(killed.path("backups")).unwrap();
+    for control in CONTROL_FILES {
+        let mut machine = killed.copy();
+        // Another tool moves the file away and leaves a link that leads nowhere.
+        fs::rename(machine.path(control), machine.path("moved")).unwrap();
+        std::os::unix::fs::symlink("nowhere", machine.path(control)).unwrap();
+        let trouble = Trouble::Fault(TakeoverFault::SnapshotMarkerWriteFailure);
+        let launch = machine.launch(trouble, false);
+        assert_eq!(launch.rollbacks, 0, "{control}: changed data given back");
+        let refused = launch.out.map_or_else(|e| e, |out| out.detail);
+        assert!(refused.contains("put the real file"), "{refused}");
+        assert!(refused.contains("open CashPilot again"), "{refused}");
+        fs::rename(machine.path("moved"), machine.path(control)).unwrap();
+        assert_way_out(&mut machine, control);
+        assert!(!machine.snapshot().exists(), "{control}");
+    }
+}
+
+#[test]
+fn a_record_nobody_can_read_never_means_that_no_copy_is_needed() {
+    for garbage in [&b""[..], b"{", b"\"somethingNewer\"", b"\xff\xfe"] {
+        let mut machine = Machine::with_2x();
+        fs::write(machine.path(RECORD), garbage).unwrap();
+        let config = fs::read(machine.path("config.json")).unwrap();
+        assert_done(&machine.launch(Trouble::None, false));
+        let copies = machine.own_copies();
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        assert_eq!(fs::read(copies[0].join("config.json")).unwrap(), config);
+        let kept: Vec<_> = tree(&machine.path("data"))
+            .into_iter()
+            .filter(|(name, _)| name.to_string_lossy().starts_with("takeover.json.damaged-"))
+            .map(|(_, bytes)| bytes)
+            .collect();
+        assert_eq!(kept, [garbage.to_vec()], "the damaged record is kept");
     }
 }

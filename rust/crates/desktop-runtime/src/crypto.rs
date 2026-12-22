@@ -753,8 +753,12 @@ pub(crate) fn write_private_atomic_report_published(
             .map(fs::File::open)
             .transpose()
             .map_err(|e| (false, e))?;
+        #[cfg(any(test, feature = "fault-injection"))]
+        crate::fault::reached(&format!("rename {point}")).map_err(|e| (false, e))?;
         fs::rename(&tmp, path).map_err(|e| (false, e))?;
         guard.disarm();
+        #[cfg(any(test, feature = "fault-injection"))]
+        crate::fault::reached(&format!("renamed {point}")).map_err(|e| (true, e))?;
         if let Some(dir) = dir {
             dir.sync_all().map_err(|e| (true, e))?;
         }
@@ -770,6 +774,8 @@ pub(crate) fn write_private_atomic_report_published(
             f.write_all(data).map_err(|e| (false, e))?;
             f.sync_all().map_err(|e| (false, e))?;
         }
+        #[cfg(any(test, feature = "fault-injection"))]
+        crate::fault::reached(&format!("rename {point}")).map_err(|e| (false, e))?;
         let mut last_err = None;
         for attempt in 0..8 {
             match fs::rename(&tmp, path) {
@@ -790,6 +796,8 @@ pub(crate) fn write_private_atomic_report_published(
             return Err((false, err));
         }
         guard.disarm();
+        #[cfg(any(test, feature = "fault-injection"))]
+        crate::fault::reached(&format!("renamed {point}")).map_err(|e| (true, e))?;
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -831,7 +839,11 @@ pub(crate) fn write_private_durable(path: &Path, data: &[u8]) -> std::io::Result
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "file".to_owned());
         let staged = path.with_file_name(format!(".{name}.durable"));
+        #[cfg(any(test, feature = "fault-injection"))]
+        crate::fault::reached(&format!("write {name}"))?;
         write_private_atomic(&staged, data)?;
+        #[cfg(any(test, feature = "fault-injection"))]
+        crate::fault::reached(&format!("rename {name}"))?;
         let mut guard = StagingFileGuard::new(staged.clone());
         // A reader that has the old file open fails the move for a moment, as in
         // `write_private_atomic`.
@@ -844,6 +856,10 @@ pub(crate) fn write_private_durable(path: &Path, data: &[u8]) -> std::io::Result
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         guard.disarm();
+        #[cfg(any(test, feature = "fault-injection"))]
+        for point in ["renamed", "written"] {
+            crate::fault::reached(&format!("{point} {name}"))?;
+        }
         Ok(())
     }
 }

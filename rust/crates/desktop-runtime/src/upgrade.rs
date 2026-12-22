@@ -217,10 +217,9 @@ pub fn inspect_pre_300_backup_with_manifest(
     inspect_pre_300_backup_with_marker_policy(app_dir, true)
 }
 
-/// Inspect a snapshot while its takeover-owned verification marker is present.
-/// This is only for the writer that is actively verifying the snapshot. Startup
-/// admission must use [`inspect_pre_300_backup_with_manifest`] so an unverified
-/// snapshot is never reused.
+/// Inspect the snapshot itself, whatever its verification marker says. For a folder this
+/// version has used: Step 7 started only from a verified snapshot, so a marker that is still
+/// there, or came back, says nothing.
 pub fn inspect_pre_300_backup_with_marker(app_dir: &Path) -> (BackupState, Option<BackupManifest>) {
     inspect_pre_300_backup_with_marker_policy(app_dir, false)
 }
@@ -309,9 +308,7 @@ fn inspect_pre_300_backup_into(
             ));
         }
     }
-    // Step 7 starts only from a verified snapshot, and none is written after it. A marker
-    // seen after that start is one whose removal a power loss took back.
-    if unverified && !crate::takeover::migration_started_with_backup(app_dir) {
+    if unverified {
         return BackupState::Unverified(format!(
             "pre-3.0.0 backup {} has no completed restore verification; refusing to trust it",
             backup_dir.display()
@@ -926,6 +923,45 @@ pub enum AccountsDbCoverage {
     PendingAndEmpty,
 }
 
+/// What the created-database marker says about the live Accounts database: why it needs no
+/// copy, or a note for the refusal text.
+fn created_accounts_db_coverage(
+    app_dir: &Path,
+) -> Result<Result<AccountsDbCoverage, String>, String> {
+    let db_path = app_dir.join("data").join(DATABASE_NAME);
+    Ok(Err(match read_accounts_db_created_marker(app_dir)? {
+        AccountsDbCreatedMarker::Bound(created) => match accounts_db_identity(&db_path) {
+            Ok(live) if live == created => return Ok(Ok(AccountsDbCoverage::CreatedByTakeover)),
+            Ok(_) => format!(
+                "; it is not the file the takeover created ({} names another file)",
+                crate::takeover::ACCOUNTS_DB_CREATED_FILE
+            ),
+            Err(e) => format!("; cannot match it to the file the takeover created: {e}"),
+        },
+        AccountsDbCreatedMarker::Pending => match accounts_db_holds_no_rows(&db_path) {
+            Ok(true) => return Ok(Ok(AccountsDbCoverage::PendingAndEmpty)),
+            Ok(false) => {
+                "; a takeover stopped while creating it, but it holds rows, so it may hold 2.x data"
+                    .to_owned()
+            }
+            Err(e) => format!(
+                "; a takeover stopped while creating it, and it cannot be proven empty: {e}"
+            ),
+        },
+        AccountsDbCreatedMarker::Absent | AccountsDbCreatedMarker::Unrecognised => String::new(),
+    }))
+}
+
+/// The coverage of the live Accounts database when Step 7 started without one: `None` for a
+/// database that is not the one Step 7 created, which needs a copy.
+pub(crate) fn coverage_of_created_accounts_db(app_dir: &Path) -> Option<AccountsDbCoverage> {
+    match fs::symlink_metadata(app_dir.join("data").join(DATABASE_NAME)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(AccountsDbCoverage::NoDatabase),
+        Err(_) => None,
+        Ok(_) => created_accounts_db_coverage(app_dir).ok()?.ok(),
+    }
+}
+
 /// The coverage check of [`check_backup_covers_live_accounts_db`] against `manifest`,
 /// the manifest [`inspect_pre_300_backup_with_manifest`] verified. The manifest file is
 /// never read again.
@@ -949,26 +985,9 @@ pub fn check_verified_backup_covers_live_accounts_db(
     if manifest.files.contains_key(&db_rel) && manifest.sqlite_files.contains(&db_rel) {
         return Ok(AccountsDbCoverage::InSnapshot);
     }
-    let marker_note = match read_accounts_db_created_marker(app_dir)? {
-        AccountsDbCreatedMarker::Bound(created) => match accounts_db_identity(&db_path) {
-            Ok(live) if live == created => return Ok(AccountsDbCoverage::CreatedByTakeover),
-            Ok(_) => format!(
-                "; it is not the file the takeover created ({} names another file)",
-                crate::takeover::ACCOUNTS_DB_CREATED_FILE
-            ),
-            Err(e) => format!("; cannot match it to the file the takeover created: {e}"),
-        },
-        AccountsDbCreatedMarker::Pending => match accounts_db_holds_no_rows(&db_path) {
-            Ok(true) => return Ok(AccountsDbCoverage::PendingAndEmpty),
-            Ok(false) => {
-                "; a takeover stopped while creating it, but it holds rows, so it may hold 2.x data"
-                    .to_owned()
-            }
-            Err(e) => format!(
-                "; a takeover stopped while creating it, and it cannot be proven empty: {e}"
-            ),
-        },
-        AccountsDbCreatedMarker::Absent | AccountsDbCreatedMarker::Unrecognised => String::new(),
+    let marker_note = match created_accounts_db_coverage(app_dir)? {
+        Ok(coverage) => return Ok(coverage),
+        Err(note) => note,
     };
     let manifest_path = app_dir
         .join("backups")
@@ -1001,7 +1020,13 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         .is_some();
     let is_legacy = has_legacy && !has_valid_client_id;
 
-    let (backup_state, verified_manifest) = inspect_pre_300_backup_with_manifest(ctx.app_dir);
+    // As in the takeover, the 2.x backup of data this version has used decides nothing.
+    let used = !matches!(crate::takeover::data_use(ctx.app_dir), Ok(None));
+    let (backup_state, verified_manifest) = if used {
+        (BackupState::Complete, None)
+    } else {
+        inspect_pre_300_backup_with_manifest(ctx.app_dir)
+    };
     let backup_needed = is_legacy
         && matches!(
             backup_state,
@@ -1047,7 +1072,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 });
             }
         }
-        BackupState::Complete if is_legacy => {
+        BackupState::Complete if is_legacy && !used => {
             // Only a takeover still to come migrates the live database; once the install
             // is 3.0, the database is its own and the old snapshot need not hold it.
             let covered = match &verified_manifest {
