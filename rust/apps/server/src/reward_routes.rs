@@ -391,6 +391,17 @@ fn snapshot(
         }
         scene.unknown.retain(|slug| !scene.facts.contains_key(slug));
     }
+    reload_seed(db, &mut scene, &mut accounts, reminders)?;
+    Ok((scene, accounts))
+}
+
+fn reload_seed(
+    db: &Connection,
+    scene: &mut Scene,
+    accounts: &mut Accounts,
+    reminders: bool,
+) -> rusqlite::Result<()> {
+    scene.seed.obligation_state.clear();
     for row in records(db, "SELECT * FROM obligation_state")? {
         scene
             .seed
@@ -400,11 +411,13 @@ fn snapshot(
             .insert(s(&row["rule"]).into(), row);
     }
     if !reminders {
+        scene.seed.claim_state.clear();
         for mut row in records(db, "SELECT * FROM claim_state")? {
             row["account"] = json!(accounts.id(row["login_fp"].as_str()));
             row["status_account"] = json!(accounts.id(row["status_fp"].as_str()));
             scene.seed.claim_state.insert(s(&row["slug"]).into(), row);
         }
+        scene.seed.claim_log.clear();
         for row in records(db, "SELECT * FROM claim_log ORDER BY id")? {
             let mut entry: Entry =
                 serde_json::from_value(row.clone()).map_err(|_| rusqlite::Error::InvalidQuery)?;
@@ -412,7 +425,7 @@ fn snapshot(
             scene.seed.claim_log.push(entry);
         }
     }
-    Ok((scene, accounts))
+    Ok(())
 }
 fn insert_log(db: &Connection, entry: &Entry, accounts: &Accounts) -> rusqlite::Result<()> {
     let count = db.execute(
@@ -451,14 +464,26 @@ fn persist_with_audits(
     user: &Principal,
 ) -> rusqlite::Result<()> {
     let before = &scene.seed;
-    // Identify consent-lapse transitions so each one uses a conditional UPDATE
-    // keyed on the snapshot's `enabled_at` (matching 3.x `turn_off_claim_auto`).
+    // Order of steps for consent lapses, provider outcomes, and fresh auto-on:
+    // 1. Collect every slug whose old consent lapsed in this evaluation (`reward_auto_off`
+    //    with `result == "not_offered"`), even if the same request also turns auto-claim
+    //    back on with a fresh "yes".
+    // 2. For each lapsed slug, run the conditional UPDATE keyed on the snapshot's
+    //    `enabled_at` (`WHERE slug = ?1 AND auto_enabled = 1 AND enabled_at IS ?2`).
+    //    Only if that UPDATE changes 1 row will the `turned_off` log and `reward_auto_off`
+    //    audit rows be inserted.
+    // 3. Still persist the remaining changed columns of that slug:
+    //    - If the request turned auto-claim back on (fresh "yes"), always write
+    //      `auto_enabled` and all fresh consent columns even after step 2.
+    //    - Otherwise (e.g. a claim/check whose provider answered captcha/due while an old
+    //      consent lapsed), write all changed columns except `auto_enabled` and
+    //      `next_attempt_at` so `hold_until`, `status_*`, `failures`, and `paused` are
+    //      saved without overwriting a concurrent fresh "yes".
     let mut lapse_slugs = std::collections::BTreeSet::new();
     for audit in audits {
         if s(&audit["action"]) == "reward_auto_off" && s(&audit["result"]) == "not_offered" {
             let slug = s(&audit["subject"]);
-            if auto_is_on(before.claim_state.get(slug)) && !auto_is_on(after.claim_state.get(slug))
-            {
+            if auto_is_on(before.claim_state.get(slug)) {
                 lapse_slugs.insert(slug.to_owned());
             }
         }
@@ -468,7 +493,8 @@ fn persist_with_audits(
         if row.is_null() || before.claim_state.get(slug) == Some(row) {
             continue;
         }
-        if lapse_slugs.contains(slug) {
+        let lapsed = lapse_slugs.contains(slug);
+        if lapsed {
             let enabled_at = before
                 .claim_state
                 .get(slug)
@@ -482,7 +508,6 @@ fn persist_with_audits(
             if changed > 0 {
                 applied_lapses.insert(slug.clone());
             }
-            continue;
         }
         let mut row = row.clone();
         row["login_fp"] = json!(accounts.fp(row["account"].as_u64()));
@@ -491,33 +516,57 @@ fn persist_with_audits(
             "INSERT INTO claim_state(slug) VALUES (?) ON CONFLICT DO NOTHING",
             [slug],
         )?;
-        let columns = [
-            "auto_enabled",
-            "enabled_by",
-            "enabled_at",
-            "paused",
-            "failures",
-            "posts",
-            "posts_window",
-            "next_attempt_at",
-            "status_due",
-            "status_amount",
-            "status_currency",
-            "status_at",
-            "hold_until",
-            "notify_pending",
-            "login_fp",
-            "status_fp",
-        ];
-        update(
-            db,
-            "claim_state",
-            slug,
-            None,
-            &columns,
-            &row,
-            before.claim_state.get(slug),
-        )?;
+        let fresh_yes = lapsed && auto_is_on(Some(&row));
+        if lapsed && !fresh_yes {
+            let other_columns = [
+                "failures",
+                "posts",
+                "posts_window",
+                "status_due",
+                "status_amount",
+                "status_currency",
+                "status_at",
+                "hold_until",
+                "notify_pending",
+                "status_fp",
+            ];
+            update(
+                db,
+                "claim_state",
+                slug,
+                None,
+                &other_columns,
+                &row,
+                before.claim_state.get(slug),
+            )?;
+        } else {
+            let columns = [
+                "auto_enabled",
+                "enabled_by",
+                "enabled_at",
+                "paused",
+                "failures",
+                "posts",
+                "posts_window",
+                "next_attempt_at",
+                "status_due",
+                "status_amount",
+                "status_currency",
+                "status_at",
+                "hold_until",
+                "notify_pending",
+                "login_fp",
+                "status_fp",
+            ];
+            // After a conditional lapse UPDATE on the same slug, pass `None` as `old`
+            // so a fresh "yes" always writes `auto_enabled = 1` and its clean fields.
+            let old = if fresh_yes {
+                None
+            } else {
+                before.claim_state.get(slug)
+            };
+            update(db, "claim_state", slug, None, &columns, &row, old)?;
+        }
     }
     for entry in after.claim_log.iter().skip(before.claim_log.len()) {
         if entry.result == "turned_off"
@@ -808,21 +857,46 @@ async fn handle(
     };
     let slug = slug.to_owned();
     let rule = rule.to_owned();
-    // Spawn before awaiting any lock so a client disconnect while waiting on
-    // `claim_lock` (auto-off) or during a provider call cannot drop writes.
+    // Order of steps inside the detached task (MINOR 3, 4, 5 & NIT 1):
+    // 1. Spawn before any lock wait so a disconnect never drops writes.
+    // 2. For auto-off (`LockMode::Wait`), read `claim_state.auto_enabled` first;
+    //    wait for `claim_lock` only if it is currently on, then re-read a fresh
+    //    snapshot under the lock. Already-off and unknown services answer at once.
+    // 3. If a provider call runs, reload `scene.seed` (`claim_state`, `obligation_state`,
+    //    `claim_log`) from SQLite after the call while keeping the pre-call login
+    //    observations, so mid-call auto-on is paused on captcha/auth and mid-call
+    //    obligation actions are never overwritten.
+    // 4. Commit via `persist_with_audits` in one IMMEDIATE transaction.
     let job = crate::detached::spawn(async move {
+        let store = &ctx.store;
         let guard = match lock_mode {
             LockMode::Try => ctx.lock.clone().try_lock_owned().ok(),
-            LockMode::Wait => Some(ctx.lock.clone().lock_owned().await),
+            LockMode::Wait => {
+                let is_on = store
+                    .with_connection(|db| {
+                        db.query_row(
+                            "SELECT auto_enabled FROM claim_state WHERE slug = ?1",
+                            [&slug],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .optional()
+                    })
+                    .unwrap_or(None)
+                    == Some(1);
+                if is_on {
+                    Some(ctx.lock.clone().lock_owned().await)
+                } else {
+                    None
+                }
+            }
             LockMode::None => None,
         };
-        let store = &ctx.store;
         let Ok(settings) = store.config_snapshot() else {
             return failed(op, msgs);
         };
         let now = ctx.fixed.unwrap_or_else(Utc::now);
         let rejected = crate::deployed::rejected_credentials(store, now);
-        let Ok((mut scene, accounts)) = store.with_connection(|db| {
+        let Ok((mut scene, mut accounts)) = store.with_connection(|db| {
             snapshot(db, &settings, op, now, &ctx.rates, msgs.locale(), &rejected)
         }) else {
             return failed(op, msgs);
@@ -844,12 +918,20 @@ async fn handle(
         );
         if !intents.operations.is_empty() {
             // The policy has already checked ownership, consent, pause, hold, cooldown,
-            // and the reward window. Reuse the same login snapshot for both calls.
-            let Some(obs) = scene.observations.get_mut(&slug) else {
-                return failed(op, msgs);
-            };
+            // and the reward window. Reuse the same login snapshot for both calls, while
+            // reloading DB state after the provider returns so concurrent auto-on or
+            // obligation actions are respected.
             let check = matches!(op, Op::Check);
             let Ok(out) = ctx.client.reward(&slug, &settings.values, check).await else {
+                return failed(op, msgs);
+            };
+            if store
+                .with_connection(|db| reload_seed(db, &mut scene, &mut accounts, false))
+                .is_err()
+            {
+                return failed(op, msgs);
+            }
+            let Some(obs) = scene.observations.get_mut(&slug) else {
                 return failed(op, msgs);
             };
             let value = json!({"result":out.result.as_str(),"amount":out.amount,"currency":out.currency,"retry_after":out.retry_after,"detail":out.detail});

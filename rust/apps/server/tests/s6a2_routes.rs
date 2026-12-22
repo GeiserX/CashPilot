@@ -27,6 +27,7 @@ struct Fake {
     lookups: AtomicUsize,
     node_calls: AtomicUsize,
     block: std::sync::atomic::AtomicBool,
+    captcha: std::sync::atomic::AtomicBool,
     unavailable: std::sync::atomic::AtomicBool,
     started: tokio::sync::Notify,
     release: tokio::sync::Notify,
@@ -46,6 +47,9 @@ impl Client for Fake {
         if self.block.load(Ordering::SeqCst) {
             self.started.notify_one();
             self.release.notified().await;
+        }
+        if self.captcha.load(Ordering::SeqCst) {
+            return Ok(ClaimOutcome::new(ClaimResult::Captcha));
         }
         let mut result = ClaimOutcome::new(if check {
             ClaimResult::Due
@@ -2337,6 +2341,16 @@ async fn c2_concurrent_claims_reads_lapse_once_and_preserve_fresh_yes() {
 
     // Part 2: a fresh "yes" given after GET /api/claims took its snapshot is never overwritten.
     let env = setup();
+    let real_fp: String = env
+        .store
+        .with_connection(|db| {
+            db.query_row(
+                "SELECT login_fp FROM claim_state WHERE slug='mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
     env.store
         .with_connection(|db| {
             db.execute(
@@ -2367,8 +2381,8 @@ async fn c2_concurrent_claims_reads_lapse_once_and_preserve_fresh_yes() {
 
     // Fresh "yes" commits with a new enabled_at before the stale GET writes.
     tx.execute(
-        "UPDATE claim_state SET auto_enabled=1, enabled_at='2026-12-26T13:14:15Z', login_fp='fresh-fp' WHERE slug='mysterium'",
-        [],
+        "UPDATE claim_state SET auto_enabled=1, enabled_at='2026-12-26T13:14:15Z', login_fp=?1 WHERE slug='mysterium'",
+        [&real_fp],
     )
     .unwrap();
     tx.commit().unwrap();
@@ -3117,57 +3131,6 @@ async fn d3_m1_key_actions_correct_password_disconnect() {
     .expect("d3_m1_key_actions_correct_password_disconnect timed out");
 }
 
-#[tokio::test]
-async fn d3_n4_correct_password_resets_step_up_lockout_count() {
-    tokio::time::timeout(std::time::Duration::from_secs(60), async {
-        let env = setup();
-        let wrong = json!({"step_up_password": "wrong-password"});
-        let right = json!({"step_up_password": test_owner_pw()});
-
-        for i in 0..4 {
-            let (st, _) = send_json(
-                &env.app,
-                Method::POST,
-                "/api/settings/encryption-key/reveal",
-                Some(&env.owner_cookie),
-                None,
-                Some(wrong.clone()),
-            )
-            .await;
-            assert_eq!(st, StatusCode::FORBIDDEN, "wrong attempt {i} must be 403");
-        }
-        let (st_ok, _) = send_json(
-            &env.app,
-            Method::POST,
-            "/api/settings/encryption-key/reveal",
-            Some(&env.owner_cookie),
-            None,
-            Some(right),
-        )
-        .await;
-        assert_eq!(st_ok, StatusCode::OK);
-
-        for i in 0..4 {
-            let (st, _) = send_json(
-                &env.app,
-                Method::POST,
-                "/api/settings/encryption-key/reveal",
-                Some(&env.owner_cookie),
-                None,
-                Some(wrong.clone()),
-            )
-            .await;
-            assert_eq!(
-                st,
-                StatusCode::FORBIDDEN,
-                "D3 NIT 4: wrong attempt {i} after a correct password must be 403, not 429"
-            );
-        }
-    })
-    .await
-    .expect("d3_n4_correct_password_resets_step_up_lockout_count timed out");
-}
-
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn d3_m2_shutdown_shared_8s_deadline_with_connected_browser() {
@@ -3276,4 +3239,557 @@ async fn d3_m2_shutdown_shared_8s_deadline_with_connected_browser() {
     })
     .await
     .expect("d3_m2_shutdown_shared_8s_deadline_with_connected_browser timed out");
+}
+
+#[tokio::test]
+async fn d3_m3_claim_and_check_with_stale_consent_keep_provider_wait() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    for (what, second_expected) in [("claim", StatusCode::CONFLICT), ("check", StatusCode::OK)] {
+        let env = setup();
+        env.store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE claim_state SET auto_enabled=1, login_fp='someone-else', enabled_at='2026-12-01T00:00:00Z', paused=NULL WHERE slug='mysterium'",
+                    [],
+                )
+            })
+            .unwrap();
+        env.fake.captcha.store(true, Ordering::SeqCst);
+        let path = format!("/api/claims/mysterium/{what}");
+        let (st1, _) = send_json(
+            &env.app,
+            Method::POST,
+            &path,
+            Some(&env.owner_cookie),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(st1, StatusCode::OK);
+        let hold_until: Option<String> = env
+            .store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT hold_until FROM claim_state WHERE slug='mysterium'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert!(
+            hold_until.is_some(),
+            "D3 MINOR 3 ({what}): hold_until must be saved even when stale consent also lapses"
+        );
+        let (st2, _) = send_json(
+            &env.app,
+            Method::POST,
+            &path,
+            Some(&env.owner_cookie),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(
+            st2, second_expected,
+            "D3 MINOR 3 ({what}): second press must see the saved hold"
+        );
+        assert_eq!(
+            env.fake.calls.load(Ordering::SeqCst),
+            1,
+            "D3 MINOR 3 ({what}): second press must not call provider again"
+        );
+    }
+    })
+    .await
+    .expect("d3_m3_claim_and_check_with_stale_consent_keep_provider_wait timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn d3_m4_fresh_yes_with_concurrent_reads_writes_one_lapse_and_keeps_on() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    let env = setup();
+    for round in 0..40 {
+        env.store
+            .with_connection(|db| -> rusqlite::Result<()> {
+                db.execute(
+                    "UPDATE claim_state SET auto_enabled=1, login_fp='someone-else', enabled_at='2026-12-01T00:00:00Z', paused=NULL WHERE slug='mysterium'",
+                    [],
+                )?;
+                db.execute(
+                    "DELETE FROM claim_log WHERE slug='mysterium' AND result='turned_off'",
+                    [],
+                )?;
+                db.execute(
+                    "DELETE FROM audit_events WHERE action IN ('reward_auto_off', 'reward_auto_on')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let barrier = Arc::new(tokio::sync::Barrier::new(11));
+        let mut joins = Vec::with_capacity(11);
+        for i in 0..11 {
+            let (app, cookie, b) = (env.app.clone(), env.owner_cookie.clone(), barrier.clone());
+            joins.push(tokio::spawn(async move {
+                b.wait().await;
+                if i == 5 {
+                    send_json(
+                        &app,
+                        Method::PUT,
+                        "/api/claims/mysterium/auto",
+                        Some(&cookie),
+                        None,
+                        Some(json!({"enabled": true})),
+                    )
+                    .await
+                } else {
+                    send_json(&app, Method::GET, "/api/claims", Some(&cookie), None, None).await
+                }
+            }));
+        }
+        for (i, j) in joins.into_iter().enumerate() {
+            let (st, body) = j.await.unwrap();
+            assert_eq!(st, StatusCode::OK);
+            if i == 5 {
+                assert_eq!(body["auto"]["enabled"], json!(true));
+            }
+        }
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT auto_enabled FROM claim_state WHERE slug='mysterium'",
+            ),
+            1,
+            "D3 MINOR 4 round {round}: fresh yes must stay on"
+        );
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM audit_events WHERE action='reward_auto_off'",
+            ),
+            1,
+            "D3 MINOR 4 round {round}: expected exactly 1 reward_auto_off audit row"
+        );
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM claim_log WHERE result='turned_off'",
+            ),
+            1,
+            "D3 MINOR 4 round {round}: expected exactly 1 turned_off log row"
+        );
+    }
+    })
+    .await
+    .expect("d3_m4_fresh_yes_with_concurrent_reads_writes_one_lapse_and_keeps_on timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d3_m5_auto_off_when_already_off_or_unknown_does_not_wait_for_lock() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    use tokio::io::AsyncReadExt;
+
+    let env = setup();
+    let (rs, _) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/claims/mysterium/resume",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(rs, StatusCode::OK);
+    let addr = serve_ephemeral(env.app.clone()).await;
+
+    env.fake.block.store(true, Ordering::SeqCst);
+    let _claim = send_raw_http(
+        addr,
+        "POST",
+        "/api/claims/mysterium/claim",
+        &env.owner_cookie,
+        "",
+    )
+    .await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        env.fake.started.notified(),
+    )
+    .await
+    .unwrap();
+
+    // Set mysterium auto_enabled=0 so there is nothing to switch off.
+    env.store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE claim_state SET auto_enabled=0 WHERE slug='mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+
+    for (path, expected_prefix) in [
+        ("/api/claims/mysterium/auto", "HTTP/1.1 200"),
+        ("/api/claims/nope/auto", "HTTP/1.1 404"),
+    ] {
+        let mut s = send_raw_http(
+            addr,
+            "PUT",
+            path,
+            &env.owner_cookie,
+            r#"{"enabled":false}"#,
+        )
+        .await;
+        let mut buf = [0u8; 256];
+        let n = tokio::time::timeout(std::time::Duration::from_millis(500), s.read(&mut buf))
+            .await
+            .unwrap_or_else(|_| {
+                panic!("D3 MINOR 5: PUT {path} (already off / unknown) must not wait for claim_lock")
+            })
+            .unwrap();
+        let head = String::from_utf8_lossy(&buf[..n]);
+        assert!(
+            head.starts_with(expected_prefix),
+            "D3 MINOR 5: PUT {path} expected {expected_prefix}, got {head}"
+        );
+    }
+    env.fake.release.notify_one();
+    })
+    .await
+    .expect("d3_m5_auto_off_when_already_off_or_unknown_does_not_wait_for_lock timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d3_n1_captcha_pauses_auto_enabled_mid_claim_and_preserves_done_obligation() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let env = setup();
+        env.store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE claim_state SET paused=NULL, auto_enabled=0 WHERE slug='mysterium'",
+                    [],
+                )
+            })
+            .unwrap();
+        env.fake.captcha.store(true, Ordering::SeqCst);
+        env.fake.block.store(true, Ordering::SeqCst);
+
+        let (app, cookie) = (env.app.clone(), env.owner_cookie.clone());
+        let claim_task = tokio::spawn(async move {
+            send_json(
+                &app,
+                Method::POST,
+                "/api/claims/mysterium/claim",
+                Some(&cookie),
+                None,
+                None,
+            )
+            .await
+        });
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            env.fake.started.notified(),
+        )
+        .await
+        .unwrap();
+
+        // Switch auto-claim ON while the claim is in flight.
+        let (st_on, _) = send_json(
+            &env.app,
+            Method::PUT,
+            "/api/claims/mysterium/auto",
+            Some(&env.owner_cookie),
+            None,
+            Some(json!({"enabled": true})),
+        )
+        .await;
+        assert_eq!(st_on, StatusCode::OK);
+
+        // Also mute an obligation while the claim is in flight.
+        let (st_ob, _) = send_json(
+            &env.app,
+            Method::POST,
+            "/api/obligations/honeygain/*",
+            Some(&env.owner_cookie),
+            None,
+            Some(json!({"action": "mute"})),
+        )
+        .await;
+        assert_eq!(st_ob, StatusCode::OK);
+
+        env.fake.release.notify_one();
+        let (st_claim, _) = claim_task.await.unwrap();
+        assert_eq!(st_claim, StatusCode::OK);
+
+        let paused: Option<String> = env
+            .store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT paused FROM claim_state WHERE slug='mysterium'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            paused.as_deref(),
+            Some("captcha"),
+            "D3 NIT 1: auto-claim switched on mid-claim must be paused on captcha"
+        );
+        let muted: i64 = query_i64(
+            &env.store,
+            "SELECT muted FROM obligation_state WHERE slug='honeygain' AND rule='*'",
+        );
+        assert_eq!(
+            muted, 1,
+            "D3 NIT 1: obligation updated mid-claim must not be overwritten"
+        );
+    })
+    .await
+    .expect("d3_n1_captcha_pauses_auto_enabled_mid_claim_and_preserves_done_obligation timed out");
+}
+
+#[tokio::test]
+async fn d3_n4_correct_password_resets_step_up_lockout_count() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let env = setup();
+        let wrong = json!({"step_up_password": "wrong-password"});
+        let right = json!({"step_up_password": test_owner_pw()});
+
+        for i in 0..4 {
+            let (st, _) = send_json(
+                &env.app,
+                Method::POST,
+                "/api/settings/encryption-key/reveal",
+                Some(&env.owner_cookie),
+                None,
+                Some(wrong.clone()),
+            )
+            .await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "wrong attempt {i} must be 403");
+        }
+        let (st_ok, _) = send_json(
+            &env.app,
+            Method::POST,
+            "/api/settings/encryption-key/reveal",
+            Some(&env.owner_cookie),
+            None,
+            Some(right),
+        )
+        .await;
+        assert_eq!(st_ok, StatusCode::OK);
+
+        for i in 0..4 {
+            let (st, _) = send_json(
+                &env.app,
+                Method::POST,
+                "/api/settings/encryption-key/reveal",
+                Some(&env.owner_cookie),
+                None,
+                Some(wrong.clone()),
+            )
+            .await;
+            assert_eq!(
+                st,
+                StatusCode::FORBIDDEN,
+                "D3 NIT 4: wrong attempt {i} after a correct password must be 403, not 429"
+            );
+        }
+    })
+    .await
+    .expect("d3_n4_correct_password_resets_step_up_lockout_count timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d3_m3_stale_claim_preserves_fresh_yes_consent_fields() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let env = setup();
+        let real_fp: String = env
+            .store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT login_fp FROM claim_state WHERE slug='mysterium'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        // Start with stale consent (old enabled_by=99, old enabled_at, paused=NULL).
+        env.store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE claim_state SET auto_enabled=1, enabled_by=99, login_fp='someone-else', enabled_at='2026-12-01T00:00:00Z', paused=NULL WHERE slug='mysterium'",
+                    [],
+                )
+            })
+            .unwrap();
+        env.fake.captcha.store(true, Ordering::SeqCst);
+        env.fake.block.store(true, Ordering::SeqCst);
+
+        let (app, cookie) = (env.app.clone(), env.owner_cookie.clone());
+        let claim_task = tokio::spawn(async move {
+            send_json(
+                &app,
+                Method::POST,
+                "/api/claims/mysterium/claim",
+                Some(&cookie),
+                None,
+                None,
+            )
+            .await
+        });
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            env.fake.started.notified(),
+        )
+        .await
+        .unwrap();
+
+        // Hold SQLite IMMEDIATE write lock right before releasing the provider call,
+        // wait for claim_task to reload seed (seeing stale consent) and block on write,
+        // then commit a fresh "yes" with new enabled_by=1, enabled_at, login_fp, paused=NULL.
+        let mut writer = rusqlite::Connection::open(env.store.db_path().unwrap()).unwrap();
+        writer
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let tx = writer
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        env.fake.release.notify_one();
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        tx.execute(
+            "UPDATE claim_state SET auto_enabled=1, enabled_by=1, enabled_at='2026-12-26T13:14:15Z', login_fp=?1, paused=NULL WHERE slug='mysterium'",
+            [&real_fp],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        let (st, _) = claim_task.await.unwrap();
+        assert_eq!(st, StatusCode::OK);
+
+        let (auto_on, enabled_by, enabled_at, paused, hold_until): (
+            i64,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = env
+            .store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT auto_enabled, enabled_by, enabled_at, paused, hold_until FROM claim_state WHERE slug='mysterium'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+            })
+            .unwrap();
+        assert_eq!(auto_on, 1, "fresh yes must remain enabled");
+        assert_eq!(
+            enabled_by,
+            Some(1),
+            "stale claim must not overwrite fresh yes enabled_by"
+        );
+        assert_eq!(
+            enabled_at.as_deref(),
+            Some("2026-12-26T13:14:15Z"),
+            "stale claim must not overwrite fresh yes enabled_at"
+        );
+        assert_eq!(
+            paused, None,
+            "stale claim must not overwrite fresh yes paused"
+        );
+        assert!(
+            hold_until.is_some(),
+            "stale claim must still save provider hold_until"
+        );
+    })
+    .await
+    .expect("d3_m3_stale_claim_preserves_fresh_yes_consent_fields timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d3_m5_auto_off_rechecks_state_after_lock() {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let env = setup();
+        let (rs, _) = send_json(
+            &env.app,
+            Method::POST,
+            "/api/claims/mysterium/resume",
+            Some(&env.owner_cookie),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(rs, StatusCode::OK);
+
+        // Hold claim_lock with a blocked provider call while auto_enabled=1.
+        env.fake.block.store(true, Ordering::SeqCst);
+        let (app0, cookie0) = (env.app.clone(), env.owner_cookie.clone());
+        let claim = tokio::spawn(async move {
+            send_json(
+                &app0,
+                Method::POST,
+                "/api/claims/mysterium/claim",
+                Some(&cookie0),
+                None,
+                None,
+            )
+            .await
+        });
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            env.fake.started.notified(),
+        )
+        .await
+        .unwrap();
+
+        // Two auto-off requests both see auto_enabled=1 before the lock and wait on claim_lock.
+        let (app1, cookie1) = (env.app.clone(), env.owner_cookie.clone());
+        let off1 = tokio::spawn(async move {
+            send_json(
+                &app1,
+                Method::PUT,
+                "/api/claims/mysterium/auto",
+                Some(&cookie1),
+                None,
+                Some(json!({"enabled": false})),
+            )
+            .await
+        });
+        let (app2, cookie2) = (env.app.clone(), env.owner_cookie.clone());
+        let off2 = tokio::spawn(async move {
+            send_json(
+                &app2,
+                Method::PUT,
+                "/api/claims/mysterium/auto",
+                Some(&cookie2),
+                None,
+                Some(json!({"enabled": false})),
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        env.fake.release.notify_one();
+
+        assert_eq!(claim.await.unwrap().0, StatusCode::OK);
+        assert_eq!(off1.await.unwrap().0, StatusCode::OK);
+        assert_eq!(off2.await.unwrap().0, StatusCode::OK);
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT auto_enabled FROM claim_state WHERE slug='mysterium'",
+            ),
+            0
+        );
+        assert_eq!(
+            query_i64(
+                &env.store,
+                "SELECT COUNT(*) FROM audit_events WHERE action='reward_auto_off' AND outcome='ok'",
+            ),
+            1,
+            "D3 MINOR 5: second auto-off must re-read state under claim_lock and write no duplicate audit row"
+        );
+    })
+    .await
+    .expect("d3_m5_auto_off_rechecks_state_after_lock timed out");
 }
