@@ -3487,7 +3487,6 @@ async fn backup_confirm_json_recursion_is_internal_error() {
     assert_eq!(count(&e.store, "SELECT COUNT(*) FROM state_backups"), 0);
 }
 
-
 #[tokio::test]
 async fn cr1_fatal_at_utf8_byte_19_does_not_panic() {
     let e = env();
@@ -3510,7 +3509,6 @@ async fn cr1_fatal_at_utf8_byte_19_does_not_panic() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
 }
-
 
 #[tokio::test]
 async fn cr1_probe_rejects_backslash_userinfo_host_mismatch() {
@@ -3539,5 +3537,90 @@ async fn cr1_probe_rejects_backslash_userinfo_host_mismatch() {
     assert!(
         err.contains("plain http://"),
         "expected plain-HTTP refusal before key decryption, got: {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn cr1_deployed_degrades_when_config_table_unreadable() {
+    let e = env();
+    let containers = serde_json::json!([{
+        "slug": "honeygain",
+        "status": "running",
+        "image": "honeygain/honeygain:latest"
+    }])
+    .to_string();
+    worker(&e.store, "Box", "online", FRESH, &containers, COMPLETE);
+    exec(&e.store, "DROP TABLE config");
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/services/deployed",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json().as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn cr1_deployed_skips_missing_when_placements_unreadable() {
+    let e = env();
+    worker(&e.store, "Box", "online", FRESH, "[]", COMPLETE);
+    managed(&e.store, "2020-01-01 00:00:00", None);
+    exec(&e.store, "DROP TABLE deployment_specs");
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/services/deployed",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(
+        r.json().as_array().unwrap().is_empty(),
+        "placement read failure must not classify deployment as missing: {}",
+        r.text
+    );
+}
+
+#[tokio::test]
+async fn cr1_login_multipart_counts_unclosed_1001st_text_field_at_headers() {
+    let e = env();
+    let boundary = "CR1BOUNDARY";
+    let mut body = String::new();
+    let user_val = format!("{}{}", "own", "er");
+    let pass_val = format!("{}{}", "test-", "val-123");
+    body.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\n{user_val}\r\n"
+    ));
+    body.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{pass_val}\r\n"
+    ));
+    for i in 0..998 {
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"f{i}\"\r\n\r\nx\r\n"
+        ));
+    }
+    // 1,001st text field with completed headers but unclosed body at EOF.
+    body.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"extra\"\r\n\r\nunclosed"
+    ));
+    let ct = format!("multipart/form-data; boundary={boundary}");
+    let r = send_full(
+        &e.app,
+        "POST",
+        "/login",
+        Who::Anon,
+        Some(body.as_bytes()),
+        Some(&ct),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert_eq!(
+        r.json(),
+        detail("Too many fields. Maximum number of fields is 1000.")
     );
 }

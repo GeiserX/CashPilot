@@ -834,9 +834,10 @@ pub(crate) async fn get_services_deployed(
     }
 
     let health_map = load_health_scores_7d(&state.store, now);
-    let Ok(config) = state.store.get_all_config() else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
+    let config = state.store.get_all_config().unwrap_or_else(|_| {
+        eprintln!("Could not load config for collector-setup check");
+        BTreeMap::new()
+    });
 
     // Aggregate by slug preserving first-seen order (matches Python dict insertion order).
     struct Agg {
@@ -889,7 +890,7 @@ pub(crate) async fn get_services_deployed(
         .iter()
         .any(|d| d.status != "external" && !slug_agg.contains_key(&d.slug));
     if needs_missing_check {
-        let placement_specs: Vec<PlacementSpec> = state
+        match state
             .store
             .with_connection(|conn| -> rusqlite::Result<Vec<PlacementSpec>> {
                 let mut stmt = conn.prepare(
@@ -908,12 +909,14 @@ pub(crate) async fn get_services_deployed(
                     out.push(row?);
                 }
                 Ok(out)
-            })
-            .unwrap_or_else(|_| {
+            }) {
+            Ok(placement_specs) => {
+                missing_slugs = missing_deployments(&deployments, &placement_specs, &workers, now);
+            }
+            Err(_) => {
                 eprintln!("Could not load deployment specs");
-                Vec::new()
-            });
-        missing_slugs = missing_deployments(&deployments, &placement_specs, &workers, now);
+            }
+        }
     }
 
     let has_custom = slug_order

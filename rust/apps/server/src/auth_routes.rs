@@ -325,6 +325,13 @@ fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, 
                     "Too many files. Maximum number of files is 1000.",
                 ));
             }
+        } else {
+            field_count += 1;
+            if field_count > 1000 {
+                return Err(bad_multipart_detail(
+                    "Too many fields. Maximum number of fields is 1000.",
+                ));
+            }
         }
 
         let marker = [&b"\r\n"[..], delimiter].concat();
@@ -355,12 +362,6 @@ fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, 
         if is_file {
             fields.set_file(&name);
         } else {
-            field_count += 1;
-            if field_count > 1000 {
-                return Err(bad_multipart_detail(
-                    "Too many fields. Maximum number of fields is 1000.",
-                ));
-            }
             fields.set_text(&name, latin1(value));
         }
         rest = &rest[pos + marker.len()..];

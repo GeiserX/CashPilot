@@ -168,7 +168,10 @@ pub fn live_info(lookup: impl Fn(&str) -> Option<String>, labels: &EnvLabels) ->
         // so whitespace-only values read as unset.
         let raw = lookup(key).unwrap_or_default();
         let raw = if key == "CASHPILOT_API_KEY" {
-            if raw.trim().is_empty() {
+            if raw
+                .chars()
+                .all(|c| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+            {
                 String::new()
             } else {
                 raw

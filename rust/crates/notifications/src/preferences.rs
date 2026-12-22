@@ -242,10 +242,10 @@ impl Preferences {
         }
         let start = minutes(&q.from).unwrap();
         let end = minutes(&q.to).unwrap();
-        let day = if start > end && now.minute < end {
+        let day = if start >= end && now.minute < end {
             // The morning part belongs to the previous evening.
             (now.day + 6) % 7
-        } else if now.minute >= start && (start > end || now.minute < end) {
+        } else if now.minute >= start && (start >= end || now.minute < end) {
             now.day
         } else {
             return false;

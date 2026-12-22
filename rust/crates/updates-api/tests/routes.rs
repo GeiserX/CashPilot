@@ -622,3 +622,25 @@ async fn localized_owner_guard_without_server_middleware() {
         );
     }
 }
+
+#[test]
+fn cr1_env_info_treats_ascii_separators_1c_to_1f_as_blank_for_api_key() {
+    let items = cashpilot_updates_api::env_info_live(
+        |key| {
+            if key == "CASHPILOT_API_KEY" {
+                Some("\u{001c}\u{001d}\u{001e}\u{001f}".to_owned())
+            } else {
+                None
+            }
+        },
+        &cashpilot_updates_api::EnvLabels::default(),
+    );
+    let api_key = items
+        .as_array()
+        .expect("env_info_live returns array")
+        .iter()
+        .find(|item| item["key"] == "CASHPILOT_API_KEY")
+        .expect("CASHPILOT_API_KEY row");
+    assert_eq!(api_key["is_set"], json!(false));
+    assert_eq!(api_key["set_via_env"], json!(false));
+}

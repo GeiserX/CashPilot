@@ -101,9 +101,12 @@ where
         Host::Domain("localhost" | "localhost.localdomain") => {
             return Err(msg("api.worker_url_points_localhost"));
         }
-        Host::Domain(name) => lookup(name.to_owned(), url.port_or_known_default().unwrap_or_default())
-            .await
-            .map_err(|()| msg("api.worker_url_host_does_not"))?,
+        Host::Domain(name) => lookup(
+            name.to_owned(),
+            url.port_or_known_default().unwrap_or_default(),
+        )
+        .await
+        .map_err(|()| msg("api.worker_url_host_does_not"))?,
     };
     let allow_metadata = std::env::var("CASHPILOT_WORKER_ALLOW_METADATA")
         .is_ok_and(|v| v.trim().eq_ignore_ascii_case("true"));
@@ -243,9 +246,8 @@ mod tests {
             Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))])
         })
         .await;
-        let err = res.expect_err(
-            "plain http to private-looking hostname resolving to public IP must fail",
-        );
+        let err = res
+            .expect_err("plain http to private-looking hostname resolving to public IP must fail");
         assert!(err.contains("plain http://"), "unexpected error: {err}");
     }
 
@@ -264,12 +266,13 @@ mod tests {
             IpAddr::V4(Ipv4Addr::new(100, 64, 0, 1)),
             IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1)),
         ] {
-            let (_, got) =
-                validated_ip_with_lookup("http://worker.lan:8080", &headers, move |_, _| async move {
-                    Ok(vec![private_ip])
-                })
-                .await
-                .expect("private or Tailscale IP over http must remain allowed");
+            let (_, got) = validated_ip_with_lookup(
+                "http://worker.lan:8080",
+                &headers,
+                move |_, _| async move { Ok(vec![private_ip]) },
+            )
+            .await
+            .expect("private or Tailscale IP over http must remain allowed");
             assert_eq!(got, private_ip);
         }
     }
@@ -277,13 +280,12 @@ mod tests {
     #[tokio::test]
     async fn cr1_probe_accepts_normal_urls_and_rejects_host_mismatch() {
         let headers = HeaderMap::new();
-        let err = validated_ip_with_lookup(
-            "http://93.184.216.34\\@10.0.0.1",
-            &headers,
-            |_, _| async { unreachable!("literal IP must not resolve DNS") },
-        )
-        .await
-        .expect_err("backslash host mismatch must be rejected");
+        let err =
+            validated_ip_with_lookup("http://93.184.216.34\\@10.0.0.1", &headers, |_, _| async {
+                unreachable!("literal IP must not resolve DNS")
+            })
+            .await
+            .expect_err("backslash host mismatch must be rejected");
         assert!(err.contains("plain http://"), "unexpected error: {err}");
 
         assert!(
@@ -296,18 +298,36 @@ mod tests {
         );
 
         for (raw, resolved) in [
-            ("http://Worker.LAN:8080", IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2))),
-            ("https://M\u{00fc}nchen.de", IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))),
-            ("http://[fd00::1]:8080", IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1))),
-            ("http://[fd00::1]", IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1))),
-            ("http://worker.lan.", IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5))),
+            (
+                "http://Worker.LAN:8080",
+                IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)),
+            ),
+            (
+                "https://M\u{00fc}nchen.de",
+                IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)),
+            ),
+            (
+                "http://[fd00::1]:8080",
+                IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1)),
+            ),
+            (
+                "http://[fd00::1]",
+                IpAddr::V6(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1)),
+            ),
+            (
+                "http://worker.lan.",
+                IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5)),
+            ),
             ("http://10.0.0.1/", IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
         ] {
-            let (_, ip) = validated_ip_with_lookup(raw, &headers, move |_, _| async move {
-                Ok(vec![resolved])
-            })
-            .await
-            .unwrap_or_else(|e| panic!("normal URL {raw} should pass, got: {e}"));
+            let (_, ip) =
+                validated_ip_with_lookup(
+                    raw,
+                    &headers,
+                    move |_, _| async move { Ok(vec![resolved]) },
+                )
+                .await
+                .unwrap_or_else(|e| panic!("normal URL {raw} should pass, got: {e}"));
             assert_eq!(ip, resolved);
         }
     }
