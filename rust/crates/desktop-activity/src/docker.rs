@@ -10,7 +10,7 @@ use bytes::Bytes;
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_docker_engine::{
     DESKTOP_RUNTIME_LABEL, DockerEngine, EngineSession, LABEL_MANAGED, LABEL_RUNTIME,
-    check_pull_stream_errors,
+    api::pull_image,
 };
 use chrono::{DateTime, Datelike};
 use http::{Method, StatusCode};
@@ -692,26 +692,15 @@ impl ActivityEngine for DockerActivityEngine {
                 return Ok(());
             }
 
-            let pull_path = format!("/images/create?fromImage={}", percent_encode(image));
-            let pull_resp = tokio::select! {
+            let pulled = tokio::select! {
                 biased;
                 () = cancel.cancelled() => {
                     session.close().await;
                     return Err("cancelled".to_owned());
                 }
-                r = session.request(Method::POST, &pull_path, None, None, PULL_TIMEOUT) => {
-                    match r {
-                        Ok(resp) => resp,
-                        Err(_) => {
-                            session.close().await;
-                            return Err("image_unavailable".to_owned());
-                        }
-                    }
-                }
+                r = tokio::time::timeout(PULL_TIMEOUT, pull_image(&session, image)) => r,
             };
-            if !pull_resp.status.is_success()
-                || check_pull_stream_errors(&pull_resp.body, image).is_err()
-            {
+            if !matches!(pulled, Ok(Ok(_))) {
                 session.close().await;
                 return Err("image_unavailable".to_owned());
             }

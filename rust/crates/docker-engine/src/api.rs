@@ -848,15 +848,85 @@ fn shape_from_inspect(raw: ApiInspectResponse) -> ContainerShape {
     }
 }
 
-/// Pull an image and check every NDJSON frame in the HTTP 200 stream for embedded errors (M4).
+/// The most kept of one progress record of a pull.
+const MAX_PULL_RECORD: usize = 1 << 20;
+/// The most kept of the answer to a refused pull.
+const MAX_REFUSAL: usize = 64 << 10;
+
+/// Reads a pull's progress one record (a line) at a time and keeps no more than the record it
+/// is in, so a long pull costs no more memory than a short one.
+struct PullRecords<'a> {
+    image: &'a str,
+    record: Vec<u8>,
+    /// The first record that says the pull failed, or that is too long to be one.
+    failed: Result<(), ContainerError>,
+}
+
+impl<'a> PullRecords<'a> {
+    fn new(image: &'a str) -> Self {
+        Self {
+            image,
+            record: Vec::new(),
+            failed: Ok(()),
+        }
+    }
+
+    /// Take the next piece of the answer; `false` once the pull is known to have failed.
+    fn push(&mut self, chunk: &[u8]) -> bool {
+        for part in chunk.split_inclusive(|&b| b == b'\n') {
+            if self.record.len() + part.len() > MAX_PULL_RECORD {
+                self.failed = Err(ContainerError::Failed(format!(
+                    "pull {} failed: Docker sent a progress record that is too long",
+                    self.image
+                )));
+                return false;
+            }
+            self.record.extend_from_slice(part);
+            if part.ends_with(b"\n") && !self.end_record() {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn end_record(&mut self) -> bool {
+        self.failed = check_pull_stream_errors(&self.record, self.image);
+        self.record.clear();
+        self.failed.is_ok()
+    }
+
+    /// The last record may have no line end.
+    fn finish(mut self) -> Result<(), ContainerError> {
+        if self.failed.is_ok() {
+            self.end_record();
+        }
+        self.failed
+    }
+}
+
+/// Pull an image, reading its progress record by record for embedded errors (M4). A failed
+/// pull ends at the record that says so: the connection under the rest of the answer is given
+/// up, and the session's next request follows the rules of [`EngineSession::stream`].
 pub async fn pull_image(session: &EngineSession, image: &str) -> Result<String, ContainerError> {
     let path = format!("/images/create?fromImage={}", encode_seg(image));
-    let resp = session
-        .request(Method::POST, &path, None, None, PULL_TIMEOUT)
+    let mut records = PullRecords::new(image);
+    // A refused pull says why at the start of its answer.
+    let mut head = Vec::new();
+    let status = session
+        .stream(Method::POST, &path, PULL_TIMEOUT, &mut |chunk| {
+            let room = MAX_REFUSAL - head.len();
+            head.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            records.push(chunk)
+        })
         .await
         .map_err(map_transport_err)?;
-    check_status(&resp, &format!("pull {image}"))?;
-    check_pull_stream_errors(&resp.body, image)?;
+    let answer = HttpResponse {
+        status,
+        headers: Default::default(),
+        body: head.into(),
+    };
+    check_status(&answer, &format!("pull {image}"))?;
+    records.finish()?;
     let digest = local_image_digest(session, image)
         .await?
         .unwrap_or_default();
@@ -3131,6 +3201,130 @@ mod tests {
         let err_stream = b"{\"status\":\"Pulling\"}\n{\"errorDetail\":{\"message\":\"toomanyrequests\"},\"error\":\"toomanyrequests\"}\n";
         let err = check_pull_stream_errors(err_stream, "alpine:3.20").unwrap_err();
         assert!(err.to_string().contains("toomanyrequests"));
+    }
+
+    /// Hours of progress cost no more memory than the record being read.
+    #[test]
+    fn pull_progress_keeps_only_the_record_it_is_in() {
+        let mut records = PullRecords::new("alpine:3.20");
+        let chunk = b"{\"status\":\"Downloading\",\"id\":\"0a1b2c\"}\r\n".repeat(1024);
+        for piece in chunk.chunks(1000).cycle().take(64 * 1024) {
+            assert!(records.push(piece));
+            assert!(records.record.capacity() <= 64 << 10);
+        }
+        assert!(records.finish().is_ok());
+
+        let mut records = PullRecords::new("alpine:3.20");
+        let endless = vec![b'x'; 64 << 10];
+        let taken = (0..64).take_while(|_| records.push(&endless)).count();
+        assert_eq!(taken, MAX_PULL_RECORD / endless.len());
+        assert!(records.record.capacity() <= 2 * MAX_PULL_RECORD);
+        let err = records.finish().unwrap_err().to_string();
+        assert!(err.contains("too long"), "{err}");
+
+        // Split anywhere, and with no line end after the last record.
+        let failed = b"{\"status\":\"Pulling\"}\n{\"error\":\"toomanyrequests\"}";
+        for cut in 0..failed.len() {
+            let mut records = PullRecords::new("alpine:3.20");
+            assert!(records.push(&failed[..cut]) && records.push(&failed[cut..]));
+            let err = records.finish().unwrap_err().to_string();
+            assert!(err.contains("toomanyrequests"), "{err}");
+        }
+    }
+
+    /// A pull that fails while Docker goes on sending ends at the record that says so. The
+    /// connection under the rest is given up: the next request goes on over one new checked
+    /// connection, and a bound session sends nothing more.
+    #[tokio::test]
+    async fn a_failed_pull_ends_at_its_error_and_gives_the_connection_up() {
+        use crate::host::{EndpointTarget, ResolveEnv};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let chunk = |record: &str| format!("{:x}\r\n{record}\n\r\n", record.len() + 1);
+        let more = chunk(r#"{"status":"Downloading"}"#);
+        let failing = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_owned()
+            + &more
+            + &chunk(r#"{"error":"disk full"}"#);
+        let conns = Arc::new(AtomicUsize::new(0));
+        let dialled = Arc::clone(&conns);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut open = tokio::task::JoinSet::new();
+            while let Ok((mut stream, _)) = listener.accept().await {
+                dialled.fetch_add(1, Ordering::SeqCst);
+                let (more, failing) = (more.clone(), failing.clone());
+                open.spawn(async move {
+                    let mut req = Vec::new();
+                    let mut buf = [0u8; 1024];
+                    loop {
+                        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                            match stream.read(&mut buf).await {
+                                Ok(n) if n > 0 => req.extend_from_slice(&buf[..n]),
+                                _ => return,
+                            }
+                        }
+                        let line = String::from_utf8_lossy(&req).into_owned();
+                        req.clear();
+                        let answer = |status: &str, body: &str| {
+                            format!(
+                                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}",
+                                body.len()
+                            )
+                        };
+                        let whole = if line.contains("/info") {
+                            answer("200 OK", r#"{"ID":"ENGINE-AAA"}"#)
+                        } else if line.contains("fromImage=refused") {
+                            answer("404 Not Found", r#"{"message":"no such image"}"#)
+                        } else if line.contains("fromImage=") {
+                            let _ = stream.write_all(failing.as_bytes()).await;
+                            // Until the client hangs up.
+                            while stream.write_all(more.as_bytes()).await.is_ok() {
+                                tokio::time::sleep(Duration::from_millis(1)).await;
+                            }
+                            return;
+                        } else {
+                            answer("200 OK", r#"{"Id":"sha256:local"}"#)
+                        };
+                        if stream.write_all(whole.as_bytes()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port,
+            base_path: String::new(),
+            tls: None,
+        };
+        for bound in [false, true] {
+            let mut session = EngineSession::open(&target, "1.45", &ResolveEnv::default())
+                .await
+                .unwrap();
+            if bound {
+                session = session.without_reconnect();
+            }
+            let err = pull_image(&session, "refused").await.unwrap_err();
+            assert!(matches!(err, ContainerError::NotFound(_)), "{err}");
+            let before = conns.load(Ordering::SeqCst);
+            let pull = tokio::time::timeout(Duration::from_secs(5), pull_image(&session, "big"));
+            let err = pull.await.expect("ends at the error record").unwrap_err();
+            assert!(err.to_string().contains("disk full"), "{err}");
+            let next = local_image_digest(&session, "big").await;
+            let redialled = conns.load(Ordering::SeqCst) - before;
+            if bound {
+                assert!(next.is_err(), "{next:?}");
+                assert_eq!(redialled, 0);
+            } else {
+                assert_eq!(next.unwrap().as_deref(), Some("sha256:local"));
+                assert_eq!(redialled, 1);
+            }
+            session.close().await;
+        }
+        server.abort();
     }
 
     #[test]

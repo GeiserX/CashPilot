@@ -15,6 +15,8 @@ use tokio_util::sync::CancellationToken;
 #[derive(Default)]
 struct MockDockerState {
     image_present: bool,
+    /// The pull says it failed, and goes on sending progress.
+    pull_fails_endlessly: bool,
     wait_status: i64,
     fail_remove: bool,
     refuse_create: bool,
@@ -117,6 +119,7 @@ async fn start_mock_docker() -> (
 
     let state = Arc::new(Mutex::new(MockDockerState {
         image_present: false,
+        pull_fails_endlessly: false,
         wait_status: 0,
         fail_remove: false,
         refuse_create: false,
@@ -138,6 +141,15 @@ async fn start_mock_docker() -> (
                 while let Some((method, target, body)) = read_full_http_request(&mut stream).await {
                     let (path_only, query) = target.split_once('?').unwrap_or((&target, ""));
                     let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+                    if stripped == "/images/create" && st.lock().unwrap().pull_fails_endlessly {
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n16\r\n{\"error\":\"disk full\"}\n\r\n")
+                            .await;
+                        while stream.write_all(b"3\r\n{}\n\r\n").await.is_ok() {
+                            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                        }
+                        break;
+                    }
 
                     let (status, extra_headers, resp_body): (&str, &str, Vec<u8>) =
                         match (method.as_str(), stripped) {
@@ -832,5 +844,17 @@ async fn d09_finding7_different_daemon_reconnect_is_refused() {
             .iter()
             .all(|(daemon, _)| *daemon != 2)
     );
+    handle.abort();
+}
+
+/// A pull that failed ends at the record that says so, however much Docker still sends.
+#[tokio::test]
+async fn a_failed_pull_does_not_read_the_rest_of_its_progress() {
+    let (docker, state, handle) = start_mock_docker().await;
+    state.lock().unwrap().pull_fails_endlessly = true;
+    let engine = DockerActivityEngine::new(docker);
+    let pull = engine.ensure_image("helper:1", CancellationToken::new());
+    let pulled = tokio::time::timeout(std::time::Duration::from_secs(5), pull).await;
+    assert_eq!(pulled, Ok(Err("image_unavailable".to_owned())));
     handle.abort();
 }
