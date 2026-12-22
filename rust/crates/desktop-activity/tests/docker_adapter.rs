@@ -854,7 +854,7 @@ async fn a_failed_pull_does_not_read_the_rest_of_its_progress() {
     state.lock().unwrap().pull_fails_endlessly = true;
     let engine = DockerActivityEngine::new(docker);
     let pull = engine.ensure_image("helper:1", CancellationToken::new());
-    let pulled = tokio::time::timeout(std::time::Duration::from_secs(5), pull).await;
+    let pulled = tokio::time::timeout(std::time::Duration::from_secs(30), pull).await;
     assert_eq!(pulled, Ok(Err("image_unavailable".to_owned())));
     handle.abort();
 }

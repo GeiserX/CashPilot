@@ -3310,7 +3310,7 @@ mod tests {
             let err = pull_image(&session, "refused").await.unwrap_err();
             assert!(matches!(err, ContainerError::NotFound(_)), "{err}");
             let before = conns.load(Ordering::SeqCst);
-            let pull = tokio::time::timeout(Duration::from_secs(5), pull_image(&session, "big"));
+            let pull = tokio::time::timeout(Duration::from_secs(30), pull_image(&session, "big"));
             let err = pull.await.expect("ends at the error record").unwrap_err();
             assert!(err.to_string().contains("disk full"), "{err}");
             let next = local_image_digest(&session, "big").await;

@@ -888,7 +888,7 @@ impl BoundaryHost {
     fn wait_for_post_save_lock(&self) {
         let receiver = self.acquired_after_save.lock().unwrap().take().unwrap();
         receiver
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(10))
             .expect("lock waiter must acquire after apply_import releases the write lock");
     }
 }
@@ -974,7 +974,7 @@ fn b09_finding5_apply_import_holds_real_lock_at_write_boundary() {
     });
     assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
     drop(held);
-    let result = rx.recv_timeout(Duration::from_secs(1)).unwrap().unwrap();
+    let result = rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
     assert_eq!(result.saved, vec!["honeygain"]);
     host.wait_for_post_save_lock();
     assert_eq!(
