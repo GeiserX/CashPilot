@@ -1,0 +1,35 @@
+name: Windows package probe
+on:
+  push:
+    branches: ["rust/probe-**"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [read-control, journal-read, both]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Apply the variant
+        shell: bash
+        working-directory: rust/crates/securevm-windows/src
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.variant }}" != journal-read ]; then
+            perl -0pi -e "s/open\(path, WRITE_DAC \|/open(path, READ_CONTROL | WRITE_DAC |/" windows_file.rs
+          fi
+          if [ "${{ matrix.variant }}" != read-control ]; then
+            perl -0pi -e "s/\.append\(true\)/.read(true).append(true)/g; s/opts\.read/opts.read/g" artifacts.rs
+          fi
+          git diff --stat; git diff | cat
+          test -n "$(git diff --name-only)"
+      - name: Test the package
+        working-directory: rust
+        shell: bash
+        run: cargo test --locked --no-fail-fast -p cashpilot-securevm-windows
