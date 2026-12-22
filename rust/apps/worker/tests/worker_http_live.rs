@@ -2136,7 +2136,7 @@ async fn w2b_gvisor_cleanup_failure_or_unexpected_start_vetoes_green() {
         }
         let (app, engine) = probe_app(fake).await;
         let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
-        assert_eq!(body["state"], "red");
+        assert_eq!(body["state"], if fail == "delete" { "green" } else { "red" });
         let engine = engine.lock().unwrap();
         assert!(engine.containers.contains_key("cashpilot-worker"));
         match fail {
@@ -3757,4 +3757,68 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
             "{route}: slug operating guard leaked"
         );
     }
+}
+
+
+#[tokio::test]
+async fn gvisor_pre_cleanup_warns_post_cleanup_reports_leftovers_and_never_removes_foreign() {
+    // 1. Post-cleanup removal error reports leftovers separately without vetoing a green result.
+    let mut fake = gvisor_engine();
+    let id = "a".repeat(64);
+    fake.replies.insert(
+        format!("DELETE /containers/{id}"),
+        (StatusCode::INTERNAL_SERVER_ERROR, b"cannot remove".to_vec()),
+    );
+    let (app, _engine) = probe_app(fake).await;
+    let (st, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "green", "{body}");
+    assert_eq!(body["runtimes"][0]["kernel"], true, "{body}");
+    assert_eq!(body["runtimes"][0]["dns"], true, "{body}");
+    assert_eq!(body["leftovers"], json!([probe_name()]), "{body}");
+
+    // 2. Foreign container at probe name: pre-cleanup warns (does not stop before create)
+    //    and NEVER removes the foreign container; post-cleanup reports it as a leftover without removing it.
+    let mut fake = gvisor_engine();
+    let pname = probe_name();
+    let foreign_id = "f".repeat(64);
+    fake.containers.insert(
+        pname.clone(),
+        json!({
+            "Id": foreign_id,
+            "Name": format!("/{pname}"),
+            "Names": [format!("/{pname}")],
+            "Config": {"Labels": {"cashpilot.probe": "someone-else"}},
+            "Labels": {"cashpilot.probe": "someone-else"},
+            "State": "running",
+            "HostConfig": {"NetworkMode": "bridge"},
+            "NetworkSettings": {"Networks": {"bridge": {}}},
+            "Mounts": []
+        }),
+    );
+    fake.replies.insert(
+        "POST /containers/create".into(),
+        (
+            StatusCode::CONFLICT,
+            br#"{"message":"Conflict. The container name is already in use"}"#.to_vec(),
+        ),
+    );
+    let (app, engine) = probe_app(fake).await;
+    let (st, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "red", "{body}");
+    assert_eq!(body["leftovers"], json!([pname.clone()]), "{body}");
+    let engine = engine.lock().unwrap();
+    // Pre-cleanup did not abort before attempting create.
+    assert!(
+        engine
+            .requests
+            .iter()
+            .any(|r| r.starts_with("POST /containers/create?")),
+        "pre-cleanup must warn and still attempt create; requests={:?}",
+        engine.requests
+    );
+    // Foreign container was NEVER deleted.
+    assert!(engine.removed.is_empty(), "removed={:?}", engine.removed);
+    assert!(engine.containers.contains_key(&pname));
 }

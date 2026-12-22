@@ -137,6 +137,13 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                         .get("name")
                         .cloned()
                         .unwrap_or_else(|| "unnamed".to_owned());
+                    if guard.containers.contains_key(&name) {
+                        return (
+                            StatusCode::CONFLICT,
+                            Json(json!({"message": format!("Conflict. The container name /{name} is already in use")})),
+                        )
+                            .into_response();
+                    }
                     let spec: Value = serde_json::from_slice(&body).unwrap_or_default();
                     let mut recorded = spec.clone();
                     recorded["name"] = json!(name);
