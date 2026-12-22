@@ -79,6 +79,9 @@ pub struct Counter {
     pub seen_at: i64,
     #[serde(default)]
     pub started_at: String,
+    /// This run of the tunnel is from before the connection was edited.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
 }
 
 /// Go `TestResult` (proxies.go:95-99).
@@ -368,6 +371,20 @@ fn refuse_retargeted_secret(
 }
 
 impl Definition {
+    /// Whether both reach the same exit the same way: all but the name, the cap and the
+    /// rotating mark. A result says something only about the connection it came from.
+    pub fn same_connection(&self, other: &Self) -> bool {
+        let connection = |d: &Self| Self {
+            name: String::new(),
+            rotating: false,
+            cap_gb: None,
+            cap_threshold_pct: 0,
+            reset_day: None,
+            ..d.clone()
+        };
+        connection(self) == connection(other)
+    }
+
     /// Go `SecretValues` (proxies.go:288-296), for redacting messages.
     pub fn secret_values(&self) -> Vec<String> {
         [&self.password, &self.auth_key, &self.username]
@@ -601,6 +618,7 @@ pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (St
         let (prx, ptx) = prev.as_ref().map_or((0, 0), |p| (p.rx, p.tx));
         used = used.wrapping_add(cap_delta(prev.as_ref(), rx, prx, &r.started_at));
         used = used.wrapping_add(cap_delta(prev.as_ref(), tx, ptx, &r.started_at));
+        let outdated = prev.is_some_and(|p| p.outdated && p.started_at == r.started_at);
         counters.insert(
             r.tunnel_id.clone(),
             Counter {
@@ -608,10 +626,11 @@ pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (St
                 tx,
                 seen_at: now,
                 started_at: r.started_at.clone(),
+                outdated,
             },
         );
         let ip = public_ip(&r.exit_ip);
-        if !ip.is_empty() {
+        if !ip.is_empty() && !outdated {
             out.last_exit_ip = ip;
             out.last_country = r.exit_country.clone();
             out.last_checked_at = rfc3339(now);
@@ -685,6 +704,18 @@ pub fn reset_state(s: &State, today: Date) -> State {
     out.capped_at.clear();
     out.cap_reason.clear();
     out
+}
+
+/// Drop what was learned about the connection before an edit. Tunnels that run keep that
+/// connection until they start again, so their exit is not the proxy's either.
+pub fn forget_connection(s: &mut State) {
+    s.last_exit_ip.clear();
+    s.last_country.clear();
+    s.last_checked_at.clear();
+    s.last_test = None;
+    for c in s.counters.values_mut() {
+        c.outdated = true;
+    }
 }
 
 /// Go `ResetDue` (proxies.go:789-809).

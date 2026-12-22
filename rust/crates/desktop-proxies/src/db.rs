@@ -99,7 +99,10 @@ impl Db<'_> {
         }
         let (old, s) = self.load(id)?;
         let d = clean(values, Some(&old)).map_err(err)?;
-        let (next, release) = cap_change(&old, &d, &s, today);
+        let (mut next, release) = cap_change(&old, &d, &s, today);
+        if !d.same_connection(&old) {
+            forget_connection(&mut next);
+        }
         self.conn.execute(
             "UPDATE proxies SET value=?,state=?,updated_at=datetime('now') WHERE id=?",
             params![self.encrypt(&d)?, json(&next)?, id],

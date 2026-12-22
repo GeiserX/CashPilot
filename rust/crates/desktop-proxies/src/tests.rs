@@ -3,7 +3,7 @@
 use crate::{
     bindings::*,
     ledger::{Definition, Traffic},
-    probe::{CLEANUP, TEST_LIFE},
+    probe::{CLEANUP, SeenTests, TEST_LIFE},
     tunnel_image,
 };
 use cashpilot_catalog::Catalog;
@@ -36,7 +36,19 @@ struct Provider {
     hang: AtomicBool,
     /// A failed deploy was refused before anything was created.
     not_created: AtomicBool,
+    /// The engine never answers a stop.
+    stop_hangs: AtomicBool,
     sweeps: AtomicUsize,
+    sweep: Mutex<Sweep>,
+}
+#[derive(Clone, Copy, Default)]
+enum Sweep {
+    #[default]
+    Stays,
+    Hangs,
+    /// Nothing failed, but a tunnel is still watched.
+    Waits,
+    Clean,
 }
 fn answer<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
     Box::pin(async move { v })
@@ -96,9 +108,18 @@ impl ProxyProvider for Provider {
             e => e,
         }))
     }
-    fn sweep_tests<'a>(&'a self, _: &'a mut crate::probe::SeenTests) -> Operation<'a, ()> {
+    fn sweep_tests<'a>(&'a self, seen: &'a mut SeenTests) -> Operation<'a, ()> {
         self.sweeps.fetch_add(1, SeqCst);
-        answer(Err(ProxyError::Failed("a test tunnel stays".into())))
+        seen.clear();
+        match *self.sweep.lock().unwrap() {
+            Sweep::Stays => answer(Err(ProxyError::Failed("a test tunnel stays".into()))),
+            Sweep::Hangs => Box::pin(std::future::pending()),
+            Sweep::Waits => {
+                seen.insert("a1".into(), tokio::time::Instant::now());
+                answer(Ok(()))
+            }
+            Sweep::Clean => answer(Ok(())),
+        }
     }
     fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, ()> {
         req.copy.held.verify("sample").unwrap();
@@ -116,6 +137,9 @@ impl ProxyProvider for Provider {
     fn stop<'a>(&'a self, req: Copy<'a>) -> Operation<'a, bool> {
         req.held.verify("sample").unwrap();
         self.note("stop");
+        if self.stop_hangs.load(SeqCst) {
+            return Box::pin(std::future::pending());
+        }
         if self.fail.load(SeqCst) {
             return answer(Err(ProxyError::Failed("busy".into())));
         }
@@ -718,4 +742,268 @@ async fn a_provider_error_never_carries_the_login() {
         assert!(stored.contains("***"));
         clean(&stored, "database");
     }
+}
+
+fn edit(pairs: &[(&str, &str)]) -> Values {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// Another server, with the login typed again.
+fn other_server() -> Values {
+    let mut v = values();
+    v.insert("host".into(), "new.example.net".into());
+    v
+}
+
+/// Whether the proxy shows a test, and the exit it shows.
+fn shown(h: &Harness) -> (Option<bool>, String) {
+    let v = h.b.get_proxies_state().unwrap().proxies.remove(0);
+    assert_eq!(v.last_country.is_empty(), v.last_exit_ip.is_empty());
+    assert_eq!(v.last_checked_at.is_empty(), v.last_exit_ip.is_empty());
+    (v.last_test.map(|t| t.ok), v.last_exit_ip)
+}
+
+/// A test that ends after its proxy was pointed at another server says so, and neither
+/// its exit nor its verdict is shown for the new one.
+#[tokio::test(start_paused = true)]
+async fn s37_a_test_of_the_connection_before_an_edit_is_not_shown() {
+    for fails in [false, true] {
+        let h = fixture();
+        h.b.save_proxy(0, &values()).await.unwrap();
+        *h.p.test_takes.lock().unwrap() = Duration::from_secs(30);
+        h.p.fail.store(fails, SeqCst);
+        *h.p.says.lock().unwrap() = "the tunnel stays".into();
+        let new = other_server();
+        let (tested, saved) = tokio::join!(h.b.test_proxy(1), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(h.p.calls(), ["test"]);
+            h.b.save_proxy(1, &new).await
+        });
+        assert_eq!(saved.unwrap().host, "new.example.net");
+        assert_eq!(shown(&h), (None, String::new()), "{fails}");
+        let said = tested.unwrap_err();
+        assert!(said.contains("changed during the test"), "{said}");
+        // A tunnel that stays is still reported.
+        assert_eq!(said.contains("the tunnel stays"), fails, "{said}");
+    }
+}
+
+/// An edit of the connection drops what was learned about the one before it. A new name,
+/// cap or rotation keeps it, also when the edit comes during the test.
+#[tokio::test(start_paused = true)]
+async fn s37_only_an_edit_of_the_connection_drops_a_result() {
+    let good = (Some(true), "203.0.113.9".to_owned());
+    let none = (None, String::new());
+    let other = [
+        edit(&[("name", "Home")]),
+        edit(&[("cap_gb", "5"), ("cap_threshold_pct", "50")]),
+        edit(&[("reset_day", "9")]),
+        edit(&[("rotating", "true")]),
+    ];
+    let connection = [
+        other_server(),
+        edit(&[("kind", "socks5")]),
+        edit(&[("username", "someone")]),
+        edit(&[("password", "something")]),
+        edit(&[("clear_password", "true")]),
+    ];
+    let cases = other
+        .iter()
+        .map(|e| (e, &good))
+        .chain(connection.iter().map(|e| (e, &none)));
+    for (i, (values_now, want)) in cases.enumerate() {
+        let h = fixture();
+        h.b.save_proxy(0, &values()).await.unwrap();
+        h.b.test_proxy(1).await.unwrap();
+        assert_eq!(shown(&h), good);
+        h.b.save_proxy(1, values_now).await.unwrap();
+        assert_eq!(&shown(&h), want, "{i}");
+        // The connection as it is now can be tested again.
+        h.b.test_proxy(1).await.unwrap();
+        assert_eq!(shown(&h), good, "{i}");
+    }
+    for e in &other {
+        let h = fixture();
+        h.b.save_proxy(0, &values()).await.unwrap();
+        *h.p.test_takes.lock().unwrap() = Duration::from_secs(30);
+        let (tested, saved) = tokio::join!(h.b.test_proxy(1), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            h.b.save_proxy(1, e).await
+        });
+        saved.unwrap();
+        tested.unwrap();
+        assert_eq!(shown(&h), good);
+    }
+}
+
+/// A copy keeps the connection that its tunnel started with. Its exit is shown for the
+/// proxy again once the tunnel ran anew.
+#[tokio::test]
+async fn s43_a_tunnel_from_before_an_edit_gives_the_proxy_no_exit() {
+    let h = deployed().await;
+    let started = |at: &str| h.p.live.lock().unwrap()[0].traffic.started_at = at.into();
+    started("2024-01-01T00:00:00Z");
+    h.b.tick_once().await;
+    assert_eq!(shown(&h).1, "203.0.113.9");
+    h.b.save_proxy(1, &other_server()).await.unwrap();
+    for _ in 0..2 {
+        h.b.tick_once().await;
+        assert_eq!(shown(&h).1, "");
+    }
+    started("2024-01-01T01:00:00Z");
+    h.b.tick_once().await;
+    assert_eq!(shown(&h).1, "203.0.113.9");
+}
+
+fn cap_notice(h: &Harness) -> String {
+    let mut all = h.b.proxy_notifications();
+    assert_eq!(all.len(), 1);
+    all.remove(0).message
+}
+
+/// "Stopped" is said only once the stop is confirmed: not while Docker works on it, not
+/// after the pass was cut off, and not by an app that has just started.
+#[tokio::test(start_paused = true)]
+async fn s43_a_stop_that_is_not_confirmed_is_never_called_stopped() {
+    let h = deployed().await;
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+    h.p.stop_hangs.store(true, SeqCst);
+    let (cut, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(240), h.b.tick_once()),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(h.p.calls(), ["tick", "stop"]);
+            assert!(!cap_notice(&h).contains("Stopped"), "{}", cap_notice(&h));
+        }
+    );
+    assert!(cut.is_err());
+    let said = cap_notice(&h);
+    assert!(
+        !said.contains("Stopped") && said.contains("sample"),
+        "{said}"
+    );
+
+    // Nothing is known after a restart, until Docker lists the copies.
+    let services = ServiceManager::new(
+        h.b.app.clone(),
+        Arc::new(Catalog::load_entries([], None).unwrap()),
+    );
+    let again = ProxyBindings::new(h.b.app.clone(), &services, Some(h.p.clone()));
+    let said = again.proxy_notifications().remove(0).message;
+    assert!(!said.contains("Stopped"), "{said}");
+    assert!(said.starts_with("Work reached 90% of its 0.001 GB cap"));
+
+    h.p.stop_hangs.store(false, SeqCst);
+    h.b.tick_once().await;
+    assert!(cap_notice(&h).starts_with("Stopped: Work reached 90%"));
+    // Started again behind the app's back, and Docker refuses to stop it.
+    h.p.live.lock().unwrap()[0].status = "running".into();
+    h.p.fail.store(true, SeqCst);
+    h.b.tick_once().await;
+    let said = cap_notice(&h);
+    assert!(
+        !said.contains("Stopped") && said.contains("sample (busy)"),
+        "{said}"
+    );
+}
+
+/// A copy that was stopped or removed another way is no longer said to resist.
+#[tokio::test]
+async fn s43_a_copy_stopped_or_removed_by_its_owner_is_not_retried() {
+    for remove in [false, true] {
+        let h = deployed().await;
+        let hold = h.b.slugs.try_lock("sample").unwrap();
+        h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+        h.b.tick_once().await;
+        assert!(cap_notice(&h).contains("another change of the service is running"));
+        drop(hold);
+        if remove {
+            h.b.remove_proxied_copy("sample", 1).await.unwrap();
+        } else {
+            h.b.stop_proxied_copy("sample", 1).await.unwrap();
+        }
+        h.b.tick_once().await;
+        assert!(
+            cap_notice(&h).starts_with("Stopped: Work"),
+            "{}",
+            cap_notice(&h)
+        );
+    }
+}
+
+/// A change that was running when the cap was reached can still start the copy, so an
+/// engine that does not list it yet proves nothing.
+#[tokio::test]
+async fn s43_a_copy_that_is_being_changed_is_not_called_stopped() {
+    let h = deployed().await;
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+    let hold = h.b.slugs.try_lock("sample").unwrap();
+    h.b.tick_once().await;
+    let copies = std::mem::take(&mut *h.p.live.lock().unwrap());
+    h.b.tick_once().await;
+    assert!(!cap_notice(&h).contains("Stopped"), "{}", cap_notice(&h));
+    *h.p.live.lock().unwrap() = copies;
+    drop(hold);
+    h.b.tick_once().await;
+    assert!(h.p.calls().contains(&"stop".to_owned()));
+    assert!(cap_notice(&h).starts_with("Stopped"));
+}
+
+/// A paused copy is not a stopped one.
+#[tokio::test]
+async fn s43_a_paused_copy_is_stopped_before_it_is_called_stopped() {
+    let h = deployed().await;
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+    h.b.tick_once().await;
+    h.p.live.lock().unwrap()[0].status = "paused".into();
+    h.p.fail.store(true, SeqCst);
+    h.b.tick_once().await;
+    assert!(!cap_notice(&h).contains("Stopped"), "{}", cap_notice(&h));
+}
+
+/// A sweep that does not end in its minute is said once, and again only after one that
+/// left nothing behind.
+#[tokio::test(start_paused = true)]
+async fn s43_a_sweep_that_runs_out_of_time_is_said_once() {
+    let h = fixture();
+    let b = Arc::new(h.b);
+    let cancel = CancellationToken::new();
+    *h.p.sweep.lock().unwrap() = Sweep::Hangs;
+    let job = tokio::spawn({
+        let (b, c) = (b.clone(), cancel.clone());
+        async move { b.run_ticker(c).await }
+    });
+    let said = || {
+        h.sink
+            .events()
+            .into_iter()
+            .filter_map(|e| match e {
+                AppEvent::Error { scope, error } if scope == "proxy-test" => Some(error),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let pass = |sweep| {
+        *h.p.sweep.lock().unwrap() = sweep;
+        tokio::time::sleep(Duration::from_secs(185))
+    };
+    tokio::time::sleep(Duration::from_secs(125)).await;
+    assert!(h.p.sweeps.load(SeqCst) >= 2);
+    assert_eq!(said().len(), 1, "{:?}", said());
+    assert!(said()[0].contains("may still hold a proxy login"));
+    // The tunnels that stay are named once. A slow pass after that has no news, and one
+    // that only waits for a tunnel is no recovery.
+    for sweep in [Sweep::Stays, Sweep::Hangs, Sweep::Waits, Sweep::Stays] {
+        pass(sweep).await;
+        assert_eq!(said().len(), 2, "{:?}", said());
+    }
+    assert_eq!(said()[1], "a test tunnel stays");
+    pass(Sweep::Clean).await;
+    pass(Sweep::Hangs).await;
+    assert_eq!(said().len(), 3, "{:?}", said());
+    cancel.cancel();
+    job.await.unwrap();
 }

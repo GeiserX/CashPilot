@@ -17,6 +17,13 @@ use tokio_util::sync::CancellationToken;
 fn running(s: &str) -> bool {
     matches!(s, "running" | "restarting")
 }
+/// Whether neither part of a copy runs or can go on by itself. Paused, or a state that is
+/// not known, is not stopped.
+fn stopped(c: &LiveCopy) -> bool {
+    [&c.status, &c.tunnel_status]
+        .iter()
+        .all(|s| matches!(s.as_str(), "exited" | "created" | "dead" | "missing"))
+}
 fn down(c: &LiveCopy) -> bool {
     c.app_starts
         && !c.tripped
@@ -161,19 +168,32 @@ impl ProxyBindings {
         Ok(())
     }
 
-    fn pending(&self, id: i64, slug: &str, error: Option<String>) {
+    /// Take over what a listing says about the copies of a capped proxy: `targets` are not
+    /// stopped, any other is. One that is being changed can still start, so it stays open.
+    fn listed(&self, id: i64, targets: &BTreeSet<String>) {
         let mut all = self.unstopped.lock().unwrap();
-        let reasons = all.entry(id).or_default();
+        let open = all.entry(id).or_default();
+        open.retain(|slug, _| targets.contains(slug) || self.slugs.try_lock(slug).is_err());
+        for slug in targets {
+            open.entry(slug.clone()).or_default();
+        }
+    }
+
+    /// How a stop ended: confirmed, or with an error.
+    fn stop_ended(&self, id: i64, slug: &str, error: Option<String>) {
+        let mut all = self.unstopped.lock().unwrap();
+        // Gone when the cap was lifted meanwhile.
+        let Some(open) = all.get_mut(&id) else { return };
         if let Some(e) = error {
-            reasons.insert(slug.into(), e);
+            open.insert(slug.into(), e);
         } else {
-            reasons.remove(slug);
+            open.remove(slug);
         }
     }
 
     async fn stop_capped(&self, p: &dyn ProxyProvider, id: i64, d: &Definition, slug: &str) {
         let Ok((h, _guard)) = self.slugs.try_lock(slug) else {
-            self.pending(
+            self.stop_ended(
                 id,
                 slug,
                 Some("another change of the service is running".into()),
@@ -184,16 +204,16 @@ impl ProxyBindings {
             .read(|db| db.load(id))
             .is_ok_and(|(_, s)| s.capped_at.is_empty())
         {
-            self.pending(id, slug, None);
+            self.stop_ended(id, slug, None);
             return;
         }
         let stopped = p.stop(self.copy(&h, id)).await;
         match stopped {
             Err(e) if !matches!(e, ProxyError::Missing(_)) => {
-                self.pending(id, slug, Some(clipped(&scrub(d, e.message()), 200)));
+                self.stop_ended(id, slug, Some(clipped(&scrub(d, e.message()), 200)));
                 return;
             }
-            _ => self.pending(id, slug, None),
+            _ => self.stop_ended(id, slug, None),
         }
         if !matches!(stopped, Ok(true)) {
             return;
@@ -247,10 +267,13 @@ impl ProxyBindings {
             s.cap_reason.clone()
         };
         let all = self.unstopped.lock().unwrap();
-        let Some(still) = all.get(&id).filter(|m| !m.is_empty()) else {
-            return format!("Stopped: {reason}.");
+        let Some(open) = all.get(&id) else {
+            return format!("{reason}. Its copies are not confirmed as stopped yet.");
         };
-        let names = still
+        if open.is_empty() {
+            return format!("Stopped: {reason}.");
+        }
+        let names = open
             .iter()
             .map(|(slug, why)| {
                 if why.is_empty() {
@@ -261,7 +284,7 @@ impl ProxyBindings {
             })
             .collect::<Vec<_>>();
         format!(
-            "{reason}. Could not stop yet, retrying every minute: {}.",
+            "{reason}. Not confirmed as stopped yet, trying every minute: {}.",
             names.join(", ")
         )
     }
@@ -322,6 +345,7 @@ impl ProxyBindings {
             };
             let records = self.read(|db| db.records(id)).unwrap_or_default();
             if next.capped_at.is_empty() {
+                self.unstopped.lock().unwrap().remove(&id);
                 if reset {
                     let _ = self.release(id, false).await;
                 }
@@ -346,12 +370,13 @@ impl ProxyBindings {
             }
             let mut targets = mine
                 .iter()
-                .filter(|x| running(&x.status) || running(&x.tunnel_status))
+                .filter(|x| !stopped(x))
                 .map(|x| x.slug.clone())
                 .collect::<BTreeSet<_>>();
             if crossed {
                 targets.extend(records.into_iter().map(|c| c.slug))
             }
+            self.listed(id, &targets);
             for slug in targets {
                 if tokio::time::timeout(
                     Duration::from_secs(720),
@@ -360,7 +385,7 @@ impl ProxyBindings {
                 .await
                 .is_err()
                 {
-                    self.pending(id, &slug, Some("context deadline exceeded".into()));
+                    self.stop_ended(id, &slug, Some("context deadline exceeded".into()));
                 }
             }
             if crossed {
@@ -370,14 +395,27 @@ impl ProxyBindings {
         }
     }
 
-    /// Clear away old test tunnels, for a minute at most. One that stays is said once.
+    /// Clear away old test tunnels, for a minute at most. What went wrong is said once,
+    /// and again only after a pass that ended with nothing left to watch.
     async fn sweep_tests(&self, seen: &mut SeenTests, reported: &mut String) {
         let Ok(p) = self.docker() else { return };
         let swept = tokio::time::timeout(Duration::from_secs(60), p.sweep_tests(seen)).await;
-        if let Ok(Err(e)) = swept
-            && e.message() != reported
-        {
-            *reported = e.message().to_owned();
+        let problem = match &swept {
+            Ok(Ok(())) => {
+                if seen.is_empty() {
+                    reported.clear();
+                }
+                return;
+            }
+            Ok(Err(e)) => e.message(),
+            // Nothing new when a problem was said already.
+            Err(_) if !reported.is_empty() => return,
+            Err(_) => {
+                "Old proxy test tunnels could not be checked in time. Any that remain may still hold a proxy login. The app tries again while it runs."
+            }
+        };
+        if problem != reported {
+            *reported = problem.to_owned();
             self.app.emit_error("proxy-test", reported);
         }
     }

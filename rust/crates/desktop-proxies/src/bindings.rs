@@ -153,6 +153,9 @@ pub struct ProxyBindings {
     pub(crate) slugs: SlugLocker,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     pub(crate) last: Mutex<Vec<LiveCopy>>,
+    /// The copies of each capped proxy that are not confirmed as stopped, with why the last
+    /// try failed, or nothing while none has ended. A proxy that is not here was not
+    /// compared with a listing since its cap was reached or this app started.
     pub(crate) unstopped: Mutex<BTreeMap<i64, BTreeMap<String, String>>>,
     pub(crate) ticking: tokio::sync::Mutex<()>,
     pub exit_scorer: Option<Arc<Scorer>>,
@@ -400,8 +403,11 @@ impl ProxyBindings {
         })
         .await;
         let at = rfc3339((self.now)());
-        let _ = self.write(|db| {
-            let (_, mut state) = db.load(id)?;
+        let kept = self.write(|db| {
+            let (now, mut state) = db.load(id)?;
+            if !now.same_connection(&d) {
+                return Ok(false);
+            }
             if let Ok(exit) = &result {
                 state.last_exit_ip = exit.exit_ip.clone();
                 state.last_country = exit.country.clone();
@@ -415,8 +421,17 @@ impl ProxyBindings {
                     .err()
                     .map_or_else(String::new, |s| clipped(s, 400)),
             });
-            db.save_state(id, &state)
+            db.save_state(id, &state)?;
+            Ok(true)
         });
+        if kept == Ok(false) {
+            let changed = "The connection of this proxy was changed during the test, so the result was not kept. Test it again.";
+            return Err(match result {
+                Ok(_) => changed.into(),
+                // It can name a tunnel that stays.
+                Err(e) => format!("{changed} The test of the connection before ended with: {e}"),
+            });
+        }
         result
     }
 
