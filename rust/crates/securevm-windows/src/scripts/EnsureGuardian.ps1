@@ -2,8 +2,15 @@ $id = ''
 $gs = @(Get-HgsGuardian -Name 'UntrustedGuardian' -ErrorAction SilentlyContinue)
 if ($gs.Count -gt 1) { throw 'More than one UntrustedGuardian matched.' }
 if ($gs.Count -eq 0) {
+  $journal = Open-CPDFileJournal $in.journal
   $g = New-HgsGuardian -Name 'UntrustedGuardian' -GenerateCertificates
-  $id = Get-GuardianIdentity $g
-  if (-not $id) { throw 'The new guardian did not return both certificates.' }
+  try {
+    $id = Get-GuardianIdentity $g
+    if (-not $id) { throw 'The new guardian did not return both certificates.' }
+    Write-CPDMade $journal $in.owner 'guardian' $id
+  } catch {
+    $null = Remove-HgsGuardian -InputObject $g -Confirm:$false -WarningAction SilentlyContinue
+    throw
+  }
 }
 Write-Doc ([ordered]@{ id = $id })

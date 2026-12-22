@@ -1,4 +1,4 @@
-$t = @(Get-ScheduledTask -TaskPath $in.taskPath -TaskName $in.taskName -ErrorAction SilentlyContinue)
+$t = @(try { Get-ScheduledTask -TaskPath $in.taskPath -TaskName $in.taskName -ErrorAction Stop } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } })
 if ($t.Count -gt 1) { throw 'More than one scheduled task matched.' }
 if ($t.Count -eq 1) {
   if ($t[0].Description -cne ('CashPilot Secure VM guard. cashpilot-owner=' + $in.owner)) { throw 'A scheduled task with this name was not made by this install.' }

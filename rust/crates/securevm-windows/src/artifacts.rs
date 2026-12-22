@@ -1,12 +1,12 @@
 //! Artifact file-identity journal, directory verification, and mutation lock
 //! (`internal/winvm/artifacts.go`, `internal/winvm/mutation_*.go`).
 
-use crate::types::{PLAN_FILE, PREFS_FILE, read_capped};
+use crate::types::{PLAN_FILE, PREFS_FILE, PortAcl, read_capped};
 use cashpilot_securevm_core::Ctx;
 #[cfg(unix)]
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,8 @@ pub const DIR_MARKER_FILE: &str = ".cashpilot-directory";
 pub const ARTIFACT_LOG_NAME: &str = ".cashpilot-files.jsonl";
 /// Mutation lock file in the data directory.
 pub const MUTATION_LOCK_FILE: &str = ".mutation.lock";
+/// The longest a journal gets before the next write replaces it by a shorter one.
+const JOURNAL_LIMIT: u64 = 256 << 10;
 /// Prefix written inside `.cashpilot-directory`.
 pub const DIR_MARKER_PREFIX: &str = "cashpilot-data:";
 
@@ -236,7 +238,7 @@ fn local(s: &str) -> Result<String, String> {
     }
     Ok(rel)
 }
-fn append(f: &mut File, root: &str, rel: &str, id: &str) -> Result<(), String> {
+fn line(root: &str, rel: &str, id: &str) -> Result<Vec<u8>, String> {
     let entry = ArtifactEntry {
         root: root.into(),
         path: local(rel)?.replace('/', std::path::MAIN_SEPARATOR_STR),
@@ -244,7 +246,10 @@ fn append(f: &mut File, root: &str, rel: &str, id: &str) -> Result<(), String> {
     };
     let mut bytes = serde_json::to_vec(&entry).map_err(|e| e.to_string())?;
     bytes.push(b'\n');
-    f.write_all(&bytes)
+    Ok(bytes)
+}
+fn append(f: &mut File, root: &str, rel: &str, id: &str) -> Result<(), String> {
+    f.write_all(&line(root, rel, id)?)
         .and_then(|_| f.sync_all())
         .map_err(|e| e.to_string())
 }
@@ -258,6 +263,23 @@ fn create(path: &Path) -> std::io::Result<File> {
     }
     opts.append(true).create_new(true).open(path)
 }
+
+/// Opens the journal for appending. A write waits while another process puts a
+/// shorter journal in its place.
+fn open_journal(path: &Path) -> std::io::Result<File> {
+    #[cfg(windows)]
+    for _ in 0..100 {
+        match open_file(path, true) {
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            r => return r,
+        }
+    }
+    open_file(path, true)
+}
+#[cfg(windows)]
+const SHARING_VIOLATION: i32 = windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32;
 
 struct Journal<'a> {
     dir: &'a Path,
@@ -278,7 +300,7 @@ impl<'a> Journal<'a> {
                 (f, Records::from([(ARTIFACT_LOG_NAME.into(), vec![id])]))
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let f = open_file(&path, true).map_err(|e| e.to_string())?;
+                let f = open_journal(&path).map_err(|e| e.to_string())?;
                 let records = read_records(&f, &root)?;
                 (f, records)
             }
@@ -352,6 +374,10 @@ fn write_journaled(
     user: Option<&str>,
 ) -> Result<(), String> {
     let _g = JOURNAL.lock().map_err(|_| "journal poisoned")?;
+    if journal_len(dir) > JOURNAL_LIMIT {
+        // The write does not need it, and the next one tries again.
+        let _ = compact(dir, &[]);
+    }
     let mut j = Journal::open(dir)?;
     if local(rel)?.contains('/') || rel == ARTIFACT_LOG_NAME {
         return Err("invalid destination".into());
@@ -427,9 +453,25 @@ pub fn read_artifact_records(dir: &Path) -> Result<Option<Records>, String> {
 
 /// Reads the journal from its open file, whose own identity its first line names.
 fn read_records(f: &File, root: &str) -> Result<Records, String> {
+    let records = read_records_of(&read_entries(f, root)?);
+    if records.is_empty() {
+        return Err("empty journal".into());
+    }
+    Ok(records)
+}
+fn read_records_of(entries: &[(String, String)]) -> Records {
+    let mut records = Records::new();
+    for (rel, id) in entries {
+        records.entry(rel.clone()).or_default().push(id.clone())
+    }
+    records
+}
+
+/// The identities in the journal, oldest first.
+fn read_entries(f: &File, root: &str) -> Result<Vec<(String, String)>, String> {
     use std::io::{BufRead, BufReader};
     let id = handle_id(f).map_err(|e| e.to_string())?;
-    let mut records = Records::new();
+    let mut entries = Vec::new();
     for (i, line) in BufReader::new(f).lines().enumerate() {
         let entry: ArtifactEntry =
             serde_json::from_str(&line.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -438,13 +480,132 @@ fn read_records(f: &File, root: &str) -> Result<Records, String> {
         }
         let rel = local(&entry.path)?;
         if !entry.id.is_empty() {
-            records.entry(rel).or_default().push(entry.id)
+            entries.push((rel, entry.id))
         }
     }
-    if records.is_empty() {
+    Ok(entries)
+}
+
+/// The identities recorded for the objects of `kind` that `owner` made outside the
+/// folder, oldest first. The script that makes an object records it at once, so it
+/// is here even when nothing that came later was saved.
+pub(crate) fn made(dir: &Path, owner: &str, kind: &str) -> Result<Vec<String>, String> {
+    if owner.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut records = read_artifact_records(dir)?.unwrap_or_default();
+    Ok(records
+        .remove(&format!("{MADE}{owner}/{kind}"))
+        .unwrap_or_default())
+}
+const MADE: &str = "made/";
+
+/// Every port ACL row that `owner` made, as Hyper-V returned it.
+pub(crate) fn made_acls(dir: &Path, owner: &str) -> Result<Vec<PortAcl>, String> {
+    parse_acls(&made(dir, owner, "acl")?)
+}
+pub(crate) fn parse_acls(records: &[String]) -> Result<Vec<PortAcl>, String> {
+    let mut rows = Vec::new();
+    for record in records {
+        let part: Vec<PortAcl> = serde_json::from_str(record).map_err(|e| e.to_string())?;
+        rows.extend(part);
+    }
+    Ok(rows)
+}
+
+fn journal_len(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join(ARTIFACT_LOG_NAME)).map_or(0, |m| m.len())
+}
+
+/// Shortens a journal that has become long, also by the records `settled`: those of
+/// objects that are gone, or that a saved plan or state names as well.
+pub(crate) fn settle(dir: &Path, settled: &[String]) -> Result<(), String> {
+    let _g = JOURNAL.lock().map_err(|_| "journal poisoned")?;
+    if journal_len(dir) <= JOURNAL_LIMIT / 2 {
+        return Ok(());
+    }
+    compact(dir, settled)
+}
+
+/// Puts a journal in place of the current one that leaves out the identities no
+/// file has any more, and `settled`. The caller holds [`JOURNAL`].
+///
+/// No other process can write to the journal meanwhile. A program that moves a file
+/// records its identity under the new name first, and a file that exists under any
+/// recorded name keeps its identity under all of them.
+fn compact(dir: &Path, settled: &[String]) -> Result<(), String> {
+    let path = dir.join(ARTIFACT_LOG_NAME);
+    verify_no_links(&path)?;
+    #[cfg(unix)]
+    let file = open_file(&path, true).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let file = {
+        use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::*};
+        let share = FILE_SHARE_READ | FILE_SHARE_DELETE;
+        win::open_shared(&path, GENERIC_READ | FILE_APPEND_DATA, share)
+            .and_then(|f| win::trusted(&f, false).map(|_| f))
+            .map_err(|e| e.to_string())?
+    };
+    let root = artifact_id(dir)?;
+    let entries = read_entries(&file, &root)?;
+    if entries.is_empty() {
         return Err("empty journal".into());
     }
-    Ok(records)
+    let mut old = Journal {
+        dir,
+        records: read_records_of(&entries),
+        root,
+        file,
+    };
+    let mut live = BTreeSet::new();
+    let mut unread = BTreeSet::new();
+    // Twice, so that a file that moves meanwhile is seen under one of its names.
+    for _ in 0..2 {
+        for rel in old.records.keys().filter(|r| !r.starts_with(MADE)) {
+            match std::fs::symlink_metadata(dir.join(rel)) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => continue,
+                _ => {}
+            }
+            match artifact_id(&dir.join(rel)) {
+                Ok(id) => drop(live.insert(id)),
+                Err(_) => drop(unread.insert(rel.clone())),
+            }
+        }
+    }
+    let mut seen = BTreeSet::new();
+    let mut text = Vec::new();
+    for (rel, id) in &entries[1..] {
+        let keep = if rel.starts_with(MADE) {
+            !settled.contains(id)
+        } else {
+            live.contains(id) || unread.contains(rel)
+        };
+        if keep && seen.insert((rel, id)) {
+            text.extend(line(&old.root, rel, id)?);
+        }
+    }
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    let tmp = format!(".journal.{}.tmp", hex::encode(bytes));
+    old.record(&tmp, "")?;
+    let mut f = create(&dir.join(&tmp)).map_err(|e| e.to_string())?;
+    let id = handle_id(&f).map_err(|e| e.to_string())?;
+    let result = (|| {
+        old.record(&tmp, &id)?;
+        protect(&dir.join(&tmp), 0o600, None)?;
+        let first = line(&old.root, ARTIFACT_LOG_NAME, &id)?;
+        f.write_all(&first)
+            .and_then(|_| f.write_all(&text))
+            .and_then(|_| f.sync_all())
+            .map_err(|e| e.to_string())?;
+        drop(f);
+        std::fs::rename(dir.join(&tmp), &path).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = remove_recorded(dir, &tmp, &[id]);
+    }
+    result
 }
 
 pub(crate) fn remove_journaled(dir: &Path, rel: &str) -> Result<(), String> {
@@ -538,19 +699,18 @@ pub fn remove_recorded(dir: &Path, rel: &str, recorded_ids: &[String]) -> Result
 }
 
 /// Deletes the scripts that host calls staged in `dir` after its journal held
-/// `before`. The journal only grows, so a record is new by its place in it.
+/// `before`.
 pub(crate) fn drop_new_scripts(dir: &Path, before: &Records) {
     let Ok(_g) = JOURNAL.lock() else { return };
     let Ok(Some(now)) = read_artifact_records(dir) else {
         return;
     };
     for (rel, ids) in &now {
-        let new = ids.get(before.get(rel).map_or(0, Vec::len)..);
+        let old = before.get(rel).map(Vec::as_slice).unwrap_or_default();
+        let new: Vec<_> = ids.iter().filter(|i| !old.contains(i)).cloned().collect();
         let staged = rel.starts_with("cashpilot-") && rel.ends_with(".ps1") && !rel.contains('/');
-        if let Some(new @ [_, ..]) = new
-            && staged
-        {
-            let _ = remove_recorded(dir, rel, new);
+        if staged && !new.is_empty() {
+            let _ = remove_recorded(dir, rel, &new);
         }
     }
 }
@@ -1052,4 +1212,126 @@ fn only_our_vm_folders_without_files_are_removed() {
     assert!(is_own_folder(d, &used, &owner) && used.join("sub/disk").exists());
     std::fs::remove_file(used.join("sub/disk")).unwrap();
     assert!(remove_vm_folders(d, &owner).unwrap().1 && !used.exists());
+}
+
+/// The journal stays short, whatever is written. It keeps the identity of each file
+/// that exists, also one that is about to get another name, and of each object. An
+/// object goes from it only when somebody says that it is saved elsewhere.
+#[test]
+fn a_long_journal_is_shortened_without_losing_an_identity() {
+    let dir = test_dir();
+    let root = dir.path();
+    write_journaled_atomic(root, PLAN_FILE, b"{}", 0o600).unwrap();
+    std::fs::write(root.join("staged"), "exe").unwrap();
+    std::fs::write(root.join("other"), "x").unwrap();
+    let (mut text, id) = (Vec::new(), artifact_id(root).unwrap());
+    let staged = artifact_id(&root.join("staged")).unwrap();
+    let owner = "0123456789abcdef0123456789abcdef";
+    let acl = format!("made\\{owner}\\acl");
+    for (rel, file) in [
+        ("staged", &*staged),
+        ("final", &staged),
+        ("other", "an older file"),
+        (&acl, "saved"),
+        (&acl, "unsaved"),
+        (&format!("made/{owner}/vm"), "vm"),
+    ] {
+        text.extend(line(&id, rel, file).unwrap());
+    }
+    let mut log = open_file(&root.join(ARTIFACT_LOG_NAME), true).unwrap();
+    log.write_all(&text).unwrap();
+    let dead = line(
+        &id,
+        &format!(".status.json.{}.tmp", "0".repeat(32)),
+        &"f".repeat(48),
+    );
+    let dead = dead.unwrap();
+    let full = dead.repeat(JOURNAL_LIMIT as usize / dead.len() + 1);
+    log.write_all(&full).unwrap();
+    assert!(journal_len(root) > JOURNAL_LIMIT);
+    write_journaled_atomic(root, "status.json", b"{}", 0o644).unwrap();
+    assert!(journal_len(root) < 4096, "{} bytes", journal_len(root));
+
+    std::fs::rename(root.join("staged"), root.join("final")).unwrap();
+    for file in [PLAN_FILE, "status.json", "final"] {
+        check_journaled_file(root, &root.join(file)).unwrap();
+    }
+    assert!(check_journaled_file(root, &root.join("other")).is_err());
+    assert_eq!(made(root, owner, "acl").unwrap(), ["saved", "unsaved"]);
+    assert_eq!(made(root, owner, "vm").unwrap(), ["vm"]);
+
+    // A short journal is left as it is.
+    settle(root, &["saved".into()]).unwrap();
+    assert_eq!(made(root, owner, "acl").unwrap().len(), 2);
+    let mut log = open_file(&root.join(ARTIFACT_LOG_NAME), true).unwrap();
+    log.write_all(&full).unwrap();
+    drop(log);
+    settle(root, &["saved".into()]).unwrap();
+    assert!(journal_len(root) < 4096, "{} bytes", journal_len(root));
+    assert_eq!(made(root, owner, "acl").unwrap(), ["unsaved"]);
+
+    let (removed, errors) = cleanup_artifacts(root, false);
+    assert_eq!((removed.len(), errors), (2, vec![]), "{removed:?}");
+    assert_eq!(finish_artifact_removal(root), Ok(true));
+    let left = ["other"].map(|f| format!("{} (left on disk)", root.join(f).display()));
+    assert_eq!(unknown_data(root), left);
+}
+
+/// A script and this program write to one journal at the same time, while it is
+/// replaced by a shorter one. Every record is there, each one whole.
+#[cfg(windows)]
+#[test]
+fn two_writers_and_a_shorter_journal_lose_no_record() {
+    let dir = test_dir();
+    let root = dir.path();
+    write_journaled_atomic(root, "a.json", b"{}", 0o600).unwrap();
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n{}\n{}\n{}",
+        include_str!("scripts/directory.ps1"),
+        include_str!("scripts/files.ps1"),
+        r#"$journal = Open-CPDFileJournal $args[0]
+try { New-CPDFile $journal 'part' { param($f) $f.WriteByte(1); throw 'full' } } catch { if ("$_" -cne 'full') { throw } }
+if (Test-Path -LiteralPath (Join-Path $args[0] 'part')) { throw 'a part of a file stayed' }
+[IO.File]::WriteAllText((Join-Path $args[0] 'ready'), '')
+foreach ($i in 1..300) { Write-CPDMade $journal 'x' 'script' "$i" }"#
+    );
+    let file = root.join("test.ps1");
+    std::fs::write(&file, script).unwrap();
+    let mut child = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+        ])
+        .arg("-File")
+        .args([&file, root])
+        .env_remove("PSModulePath")
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    while !root.join("ready").exists() && child.try_wait().unwrap().is_none() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut count = 0;
+    while child.try_wait().unwrap().is_none() || count < 300 {
+        count += 1;
+        let _g = JOURNAL.lock().unwrap();
+        let mut j = Journal::open(root).unwrap();
+        j.record("made/x/program", &count.to_string()).unwrap();
+        drop(j);
+        if count % 10 == 0 {
+            let _ = compact(root, &[]);
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let all = |n: usize| (1..=n).map(|i| i.to_string()).collect::<Vec<_>>();
+    assert_eq!(made(root, "x", "script").unwrap(), all(300));
+    assert_eq!(made(root, "x", "program").unwrap(), all(count));
+    let before = artifact_id(&root.join(ARTIFACT_LOG_NAME)).unwrap();
+    compact(root, &[]).unwrap();
+    assert_ne!(artifact_id(&root.join(ARTIFACT_LOG_NAME)).unwrap(), before);
+    assert_eq!(made(root, "x", "script").unwrap(), all(300));
+    check_journaled_file(root, &root.join("a.json")).unwrap();
 }

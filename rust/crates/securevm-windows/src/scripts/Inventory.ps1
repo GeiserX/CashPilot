@@ -9,11 +9,13 @@ $o.switches = @(Get-VMSwitch | Where-Object { ($_.Name -eq $in.switch) -or ($in.
   [ordered]@{ id = $sw.Id.ToString(); owner = (Get-Owner ([string]$sw.Notes)); ports = @($ports) }
 })
 $o.nats = @(Get-NetNat -ErrorAction Stop | ForEach-Object { [ordered]@{ id = [string]$_.InstanceID; name = [string]$_.Name; prefix = [string]$_.InternalIPInterfaceAddressPrefix } })
-$o.firewall = @(Get-NetFirewallRule -Group $in.group -ErrorAction SilentlyContinue | ForEach-Object { [ordered]@{ id = [string]$_.Name; owner = (Get-Owner ([string]$_.Description)) } })
-$t = @(Get-ScheduledTask -TaskPath $in.taskPath -TaskName $in.taskName -ErrorAction SilentlyContinue)
+# A search that fails is an error here. Only an object that is not there is absent.
+$rules = @(try { Get-NetFirewallRule -Group $in.group -ErrorAction Stop } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } })
+$o.firewall = @($rules | ForEach-Object { [ordered]@{ id = [string]$_.Name; owner = (Get-Owner ([string]$_.Description)) } })
+$t = @(try { Get-ScheduledTask -TaskPath $in.taskPath -TaskName $in.taskName -ErrorAction Stop } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } })
 $o.task = $null
 if ($t.Count -eq 1) { $o.task = [ordered]@{ id = [string]$t[0].TaskPath + [string]$t[0].TaskName; owner = (Get-Owner ([string]$t[0].Description)) } }
-$guardian = @(Get-HgsGuardian -Name 'UntrustedGuardian' -ErrorAction SilentlyContinue)
+$guardian = @(try { Get-HgsGuardian -Name 'UntrustedGuardian' -ErrorAction Stop } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } })
 $o.guardian = $guardian.Count -gt 0
 if ($guardian.Count -eq 1) { $o.guardianId = Get-GuardianIdentity $guardian[0] }
 $o.hypervAdmin = $false

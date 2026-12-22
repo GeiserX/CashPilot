@@ -227,6 +227,43 @@ struct FakeHvState {
     removed_switch: bool,
     removed_nat: bool,
     removed_firewall: bool,
+    /// The data folder, for the record that a script writes when it makes an object.
+    journal: Option<std::path::PathBuf>,
+    /// The object after whose creation nothing can be saved in the plan.
+    unsaved: Option<&'static str>,
+    /// An ACL batch that fails after its rows were made.
+    fail_after_acls: bool,
+    /// What was removed by its exact identity.
+    taken_back: Vec<String>,
+}
+impl FakeHvState {
+    fn made(&mut self, kind: &'static str, owner: &str, id: &str) {
+        let Some(dir) = &self.journal else { return };
+        append_record(dir, &format!("made\\{owner}\\{kind}"), id);
+        if self.unsaved.take_if(|k| *k == kind).is_some() {
+            swap_file(dir, PLAN_FILE);
+        }
+    }
+}
+/// A record as the scripts write it.
+fn append_record(dir: &std::path::Path, path: &str, id: &str) {
+    use std::io::Write;
+    let root = cashpilot_securevm_windows::artifact_id(dir).unwrap();
+    let line = serde_json::json!({"root":root,"path":path,"id":id});
+    let log = dir.join(cashpilot_securevm_windows::ARTIFACT_LOG_NAME);
+    let mut log = std::fs::OpenOptions::new().append(true).open(log).unwrap();
+    writeln!(log, "{line}").unwrap();
+}
+/// Puts a file without a record in place of `name`, which then cannot be written.
+/// The second call puts the first file back.
+fn swap_file(dir: &std::path::Path, name: &str) {
+    let (file, kept) = (dir.join(name), dir.join("kept"));
+    if kept.exists() {
+        std::fs::rename(&kept, &file).unwrap();
+    } else {
+        std::fs::rename(&file, &kept).unwrap();
+        std::fs::copy(&kept, &file).unwrap();
+    }
 }
 
 struct FakeHv(Mutex<FakeHvState>);
@@ -326,6 +363,10 @@ impl FakeHv {
             removed_switch: false,
             removed_nat: false,
             removed_firewall: false,
+            journal: None,
+            unsaved: None,
+            fail_after_acls: false,
+            taken_back: vec![],
         }))
     }
 }
@@ -438,6 +479,10 @@ impl Guarder for FakeHv {
                 pa.extend(rows.iter().cloned());
             }
         }
+        s.made("acl", &p.owner, &serde_json::to_string(&rows).unwrap());
+        if std::mem::take(&mut s.fail_after_acls) {
+            return Err("the batch failed".into());
+        }
         Ok(rows)
     }
     fn remove_port_acls(&self, _: &Ctx, _: &Plan, rows: &[PortAcl]) -> Result<(), String> {
@@ -461,11 +506,20 @@ impl Builder for FakeHv {
         _: &Ctx,
         _: &Names,
         _: Prefix,
+        owner: &str,
         _: &str,
-        _: &str,
-        _: &str,
+        id: &str,
         _: &str,
     ) -> Result<SwitchCreated, String> {
+        let mut s = self.0.lock().unwrap();
+        if id.is_empty() {
+            s.inventory.as_mut().unwrap().switches = vec![OwnedObject {
+                id: TEST_SWITCH_ID.into(),
+                owner: owner.into(),
+                ..Default::default()
+            }];
+            s.made("switch", owner, TEST_SWITCH_ID);
+        }
         Ok(SwitchCreated {
             id: TEST_SWITCH_ID.into(),
             management_adapter_id: "mgmt-1".into(),
@@ -473,7 +527,23 @@ impl Builder for FakeHv {
             vnic_if_index: 12,
         })
     }
-    fn ensure_nat(&self, _: &Ctx, _: &Names, _: Prefix, _: &str) -> Result<String, String> {
+    fn ensure_nat(
+        &self,
+        _: &Ctx,
+        n: &Names,
+        prefix: Prefix,
+        owner: &str,
+        id: &str,
+    ) -> Result<String, String> {
+        let mut s = self.0.lock().unwrap();
+        if id.is_empty() {
+            s.inventory.as_mut().unwrap().nats = vec![LiveNat {
+                id: "nat-id-1".into(),
+                name: n.nat.clone(),
+                prefix,
+            }];
+            s.made("nat", owner, "nat-id-1");
+        }
         Ok("nat-id-1".into())
     }
     fn create_vm(
@@ -502,14 +572,20 @@ impl Builder for FakeHv {
             owner: p.owner,
             ..Default::default()
         }];
+        let disk = OwnedDisk {
+            path: r"C:\ProgramData\CashPilot\vm\disk.vhdx".into(),
+            id: "0".repeat(48),
+            folder_id: String::new(),
+        };
+        let vm =
+            serde_json::json!({"vmId":TEST_VM_ID,"adapterId":TEST_ADAPTER_ID,"diskId":disk.id});
+        let record = serde_json::to_string(&disk).unwrap();
+        s.made("disk", &plan.owner, &record);
+        s.made("vm", &plan.owner, &vm.to_string());
         Ok(VmCreated {
             vm_id: TEST_VM_ID.into(),
             adapter_id: TEST_ADAPTER_ID.into(),
-            disk: OwnedDisk {
-                path: r"C:\ProgramData\CashPilot\vm\disk.vhdx".into(),
-                id: "0".repeat(48),
-                folder_id: String::new(),
-            },
+            disk,
             dvds: [iso, answer]
                 .into_iter()
                 .enumerate()
@@ -539,7 +615,16 @@ impl Builder for FakeHv {
             .management_adapter_id = p.management_adapter_id.clone();
         Ok(p.bindings_off.iter().map(|c| (c.clone(), false)).collect())
     }
-    fn ensure_firewall(&self, _: &Ctx, _: &Plan, _: i32) -> Result<String, String> {
+    fn ensure_firewall(&self, _: &Ctx, p: &Plan, _: i32) -> Result<String, String> {
+        let mut s = self.0.lock().unwrap();
+        if p.firewall_identity.is_empty() {
+            s.inventory.as_mut().unwrap().firewall = vec![OwnedObject {
+                id: block_firewall_id(&p.names, &p.owner),
+                owner: p.owner.clone(),
+                ..Default::default()
+            }];
+            s.made("firewall", &p.owner, &"a".repeat(64));
+        }
         Ok("a".repeat(64))
     }
     fn set_host_neighbor(
@@ -554,7 +639,16 @@ impl Builder for FakeHv {
     ) -> Result<(), String> {
         Ok(())
     }
-    fn ensure_guardian(&self, _: &Ctx) -> Result<String, String> {
+    fn ensure_guardian(&self, _: &Ctx, owner: &str) -> Result<String, String> {
+        let mut s = self.0.lock().unwrap();
+        if s.journal.is_some() {
+            let inv = s.inventory.as_mut().unwrap();
+            inv.guardian_id = "b".repeat(64);
+            if std::mem::replace(&mut inv.guardian, true) {
+                return Ok(String::new());
+            }
+        }
+        s.made("guardian", owner, &"b".repeat(64));
         Ok("b".repeat(64))
     }
     fn add_hyperv_admin(&self, _: &Ctx, _: &str) -> Result<bool, String> {
@@ -657,24 +751,46 @@ impl Builder for FakeHv {
         self.0.lock().unwrap().unregistered_task = true;
         Ok(())
     }
-    fn remove_vm(&self, _: &Ctx, _: &str, _: &Plan) -> Result<Vec<String>, String> {
+    fn remove_vm(&self, _: &Ctx, vm: &str, p: &Plan) -> Result<Vec<String>, String> {
         let mut s = self.0.lock().unwrap();
+        if s.journal.is_some() {
+            let disk = p.disk.as_ref().map(|d| d.id.as_str()).unwrap_or_default();
+            let what = format!("vm {vm} {} {disk}", p.adapter_id);
+            s.taken_back.push(what);
+            s.inventory.as_mut().unwrap().vms.retain(|v| v.id != vm);
+        }
         if let Some(e) = &s.fail_remove_vm {
             return Err(e.clone());
         }
         s.removed_vm = true;
         Ok(s.disk_left.clone())
     }
-    fn remove_switch(&self, _: &Ctx, _: &Plan) -> Result<String, String> {
-        self.0.lock().unwrap().removed_switch = true;
+    fn remove_switch(&self, _: &Ctx, p: &Plan) -> Result<String, String> {
+        let mut s = self.0.lock().unwrap();
+        s.removed_switch = true;
+        if s.journal.is_some() {
+            s.taken_back.push(format!("switch {}", p.switch_id));
+            s.inventory.as_mut().unwrap().switches.clear();
+        }
         Ok(String::new())
     }
-    fn remove_nat(&self, _: &Ctx, _: &Names, _: Prefix, _: &str) -> Result<String, String> {
-        self.0.lock().unwrap().removed_nat = true;
+    fn remove_nat(&self, _: &Ctx, _: &Names, _: Prefix, id: &str) -> Result<String, String> {
+        let mut s = self.0.lock().unwrap();
+        s.removed_nat = true;
+        if s.journal.is_some() {
+            s.taken_back.push(format!("nat {id}"));
+            s.inventory.as_mut().unwrap().nats.clear();
+        }
         Ok(String::new())
     }
-    fn remove_firewall(&self, _: &Ctx, _: &Plan) -> Result<String, String> {
-        self.0.lock().unwrap().removed_firewall = true;
+    fn remove_firewall(&self, _: &Ctx, p: &Plan) -> Result<String, String> {
+        let mut s = self.0.lock().unwrap();
+        s.removed_firewall = true;
+        if s.journal.is_some() {
+            s.taken_back
+                .push(format!("firewall {}", p.firewall_identity));
+            s.inventory.as_mut().unwrap().firewall.clear();
+        }
         Ok(String::new())
     }
     fn remove_guardian(&self, _: &Ctx, _: &str) -> Result<(), String> {
@@ -2354,4 +2470,194 @@ fn setup_ends_well_only_when_its_proof_was_saved_and_the_app_told() {
     assert_eq!(code, VM_EXIT_FAILED, "{err}");
     assert!(err.contains("setup failed: proof.json"), "{err}");
     assert_eq!(read_proof_doc(&path).unwrap(), old);
+}
+
+/// A PC without any of our objects, and what Setup needs to make them.
+fn new_install(dir: &std::path::Path) -> (FakeHv, SetupParams) {
+    let hv = FakeHv::clean(&sample_plan(), "203.0.113.10".parse().unwrap());
+    {
+        let mut s = hv.0.lock().unwrap();
+        s.journal = Some(dir.to_path_buf());
+        s.inventory = Ok(Inventory {
+            host_build: "26100.2033".into(),
+            installed_ram: 16 << 30,
+            free_ram: 9 << 30,
+            gcs: Some(vec![]),
+            ..Inventory::default()
+        });
+    }
+    let sp = SetupParams {
+        version: SETUP_PARAMS_VERSION,
+        iso: r"C:\ISO\Win11.iso".into(),
+        image_index: 6,
+        product_key: synthetic_key(),
+        time_zone: "UTC".into(),
+        admin_password: synthetic_pw("admin"),
+        earner_password: synthetic_pw("earner"),
+        user_sid: TEST_USER_SID.into(),
+        approve_network: true,
+        ..SetupParams::default()
+    };
+    (hv, sp)
+}
+
+/// Each object is made, and then the plan cannot be saved. The next Setup and a
+/// Remove both know it by its exact identity. Nothing is left, and nothing blocks.
+#[test]
+fn an_object_whose_identity_was_not_saved_is_taken_back() {
+    let (rule, guardian) = ("a".repeat(64), "b".repeat(64));
+    let disk = "0".repeat(48);
+    for (kind, want) in [
+        ("switch", vec![format!("switch {TEST_SWITCH_ID}")]),
+        ("nat", vec!["nat nat-id-1".into()]),
+        ("firewall", vec![format!("firewall {rule}")]),
+        ("guardian", vec![]),
+        ("disk", vec![format!("vm   {disk}")]),
+        (
+            "vm",
+            vec![format!("vm {TEST_VM_ID} {TEST_ADAPTER_ID} {disk}")],
+        ),
+    ] {
+        for remove in [false, true] {
+            let dir = test_dir();
+            let (hv, sp) = new_install(dir.path());
+            let deps = BuildDeps::new(&hv, dir.path(), product_names().guard_exe());
+            let ctx = Ctx::background();
+            hv.0.lock().unwrap().unsaved = Some(kind);
+            let e = build_vm(&ctx, &deps, &sp).unwrap_err().to_string();
+            assert!(e.contains("unrecorded file: desired.json"), "{kind}: {e}");
+            swap_file(dir.path(), PLAN_FILE);
+            if kind == "disk" {
+                // The script ended between the disk and the VM.
+                hv.0.lock().unwrap().inventory.as_mut().unwrap().vms.clear();
+                let log = dir
+                    .path()
+                    .join(cashpilot_securevm_windows::ARTIFACT_LOG_NAME);
+                let text = std::fs::read_to_string(&log).unwrap();
+                let vm = text.lines().position(|l| l.contains(r#"\\vm","#)).unwrap();
+                let lines: Vec<_> = text.lines().collect();
+                std::fs::write(&log, [&lines[..vm], &[""]].concat().join("\n")).unwrap();
+            }
+            hv.0.lock().unwrap().taken_back.clear();
+            if remove {
+                let (res, end) =
+                    remove_vm(&ctx, &RemoveDeps::new(&hv, dir.path()), &product_names());
+                end.unwrap_or_else(|e| panic!("{kind}: {e}"));
+                assert_eq!(res.left, None, "{kind}");
+                assert!(!dir.path().join(PLAN_FILE).exists(), "{kind}");
+            } else {
+                let done = build_vm(&ctx, &deps, &sp).unwrap_or_else(|e| panic!("{kind}: {e}"));
+                assert_eq!(done.plan.unwrap().guardian_id, guardian, "{kind}");
+            }
+            let taken = hv.0.lock().unwrap().taken_back.clone();
+            assert!(taken.starts_with(&want), "{kind}: {taken:?}");
+            if !remove {
+                assert_eq!(taken, want, "{kind}");
+                hv.0.lock().unwrap().taken_back.clear();
+                build_vm(&ctx, &deps, &sp).unwrap();
+                // A finished object is on record too, and it stays.
+                assert!(hv.0.lock().unwrap().taken_back.is_empty(), "{kind}");
+            }
+        }
+    }
+}
+
+/// An object that cannot be taken back stops Setup, and Remove keeps its record.
+#[test]
+fn an_object_that_stays_keeps_its_record() {
+    let dir = test_dir();
+    let (hv, sp) = new_install(dir.path());
+    let deps = BuildDeps::new(&hv, dir.path(), product_names().guard_exe());
+    let ctx = Ctx::background();
+    hv.0.lock().unwrap().unsaved = Some("vm");
+    build_vm(&ctx, &deps, &sp).unwrap_err();
+    swap_file(dir.path(), PLAN_FILE);
+    hv.0.lock().unwrap().disk_left = vec!["disk.vhdx".into()];
+    let e = build_vm(&ctx, &deps, &sp).unwrap_err().to_string();
+    assert!(e.contains("VM: disk.vhdx"), "{e}");
+    let (_, end) = remove_vm(&ctx, &RemoveDeps::new(&hv, dir.path()), &product_names());
+    assert!(end.unwrap_err().contains("VM: disk.vhdx"));
+    assert!(dir.path().join(PLAN_FILE).exists());
+    hv.0.lock().unwrap().disk_left.clear();
+    hv.0.lock().unwrap().taken_back.clear();
+    let (_, end) = remove_vm(&ctx, &RemoveDeps::new(&hv, dir.path()), &product_names());
+    end.unwrap();
+    assert!(hv.0.lock().unwrap().taken_back[0].starts_with(&format!("vm {TEST_VM_ID}")));
+    assert!(!dir.path().join(PLAN_FILE).exists());
+}
+
+/// Rows of a batch that failed are ours, for Setup and for Remove. A row without a
+/// record is not, even with our name.
+#[test]
+fn the_rows_of_a_failed_batch_are_ours() {
+    for (remove, foreign) in [(false, false), (true, false), (false, true), (true, true)] {
+        let dir = test_dir();
+        let (hv, sp) = new_install(dir.path());
+        let deps = BuildDeps::new(&hv, dir.path(), product_names().guard_exe());
+        let ctx = Ctx::background();
+        hv.0.lock().unwrap().fail_after_acls = true;
+        let e = build_vm(&ctx, &deps, &sp).unwrap_err().to_string();
+        assert!(e.contains("the batch failed"), "{e}");
+        if foreign {
+            let mut s = hv.0.lock().unwrap();
+            let rows = s.live.as_mut().unwrap().port_acls.as_mut().unwrap();
+            let mut row = rows[0].clone();
+            row.id = "other".into();
+            rows.push(row);
+        }
+        if remove {
+            let (res, end) = remove_vm(&ctx, &RemoveDeps::new(&hv, dir.path()), &product_names());
+            end.unwrap();
+            assert_eq!(res.left.is_some(), foreign, "{:?}", res.left);
+        } else {
+            let end = build_vm(&ctx, &deps, &sp)
+                .map(drop)
+                .map_err(|e| e.to_string());
+            let want = "unrecorded or changed ACL".to_owned();
+            assert_eq!(end, if foreign { Err(want) } else { Ok(()) });
+        }
+    }
+}
+
+/// The guard adds a Deny and cannot save its state. A later pass still knows the
+/// rows, and removes them when the address is gone.
+#[test]
+fn a_deny_whose_state_was_not_saved_still_expires() {
+    let old: IpAddr = "203.0.113.10".parse().unwrap();
+    let gone = Prefix::new(old, 32).unwrap();
+    let dir = test_dir();
+    let p = sample_plan();
+    save_plan_file(dir.path(), &p).unwrap();
+    let hv = FakeHv::clean(&p, old);
+    {
+        let mut s = hv.0.lock().unwrap();
+        s.journal = Some(dir.path().to_path_buf());
+        s.live.as_mut().unwrap().acls.retain(|a| a.remote != gone);
+    }
+    let mut guard = GuardEngine::new(&hv, dir.path());
+    let now = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    let ctx = Ctx::background();
+    let mut pass = |hours: i64, ip: IpAddr| {
+        let at = now + chrono::Duration::hours(hours);
+        guard.clock = Box::new(FakeClock::at(at.fixed_offset()));
+        guard.echo = Some(Box::new(move |_| vec![ip]));
+        guard.pass_status(&ctx);
+        guard.load_state().port_acls
+    };
+    let other = "198.51.100.20".parse().unwrap();
+    // A first pass makes the state file. The address comes with the second one.
+    pass(-30, other);
+    swap_file(dir.path(), "state.json");
+    pass(0, old);
+    swap_file(dir.path(), "state.json");
+    let rows = |rows: Vec<PortAcl>| -> Vec<_> {
+        rows.into_iter()
+            .filter(|r| r.prefix() == Some(gone))
+            .collect()
+    };
+    let recorded = rows(pass(1, old));
+    assert_eq!(recorded.len(), 2, "the rows are not in the state");
+    hv.0.lock().unwrap().removed_rows.clear();
+    pass(30, other);
+    assert_eq!(rows(hv.0.lock().unwrap().removed_rows.clone()), recorded);
 }

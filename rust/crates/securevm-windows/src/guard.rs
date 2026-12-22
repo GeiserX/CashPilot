@@ -5,7 +5,7 @@
 //! against `desired.json` via [`crate::diff::diff`], cuts off the VM on any
 //! fence change, tracks drop counters, and writes `state.json` and `status.json`.
 
-use crate::artifacts::write_journaled_atomic;
+use crate::artifacts::{made, parse_acls, settle, write_journaled_atomic};
 use crate::cli::{Guard, GuardStatus};
 use crate::diff::{
     Inputs, Mode, decide, diff, enhanced_session_label, fold_both, proof_lock_valid,
@@ -497,7 +497,28 @@ impl<H: Guarder> GuardEngine<H> {
         }
 
         // 2. Read live state and refresh dynamic Denies (guard.go:668-758).
+        // The rows on record from before this reading. The live ones go into the state,
+        // so once that is saved, nothing needs these records any more.
+        let mut made = made(&self.dir, &p.owner, "acl")
+            .and_then(|ids| parse_acls(&ids).map(|rows| (ids, rows)))
+            .unwrap_or_else(|e| {
+                self.log(&format!("journal: {e}"));
+                Default::default()
+            });
         let mut live_res = self.hv.read_live(ctx, &p.names, &p.vm_id, &p.switch_id);
+        match live_res.as_ref().map(|l| &l.port_acls) {
+            Ok(Some(rows)) => {
+                for row in rows {
+                    if made.1.contains(row)
+                        && !p.port_acls.contains(row)
+                        && !gs.port_acls.contains(row)
+                    {
+                        gs.port_acls.push(row.clone());
+                    }
+                }
+            }
+            _ => made.0.clear(),
+        }
         let (mut not_added, mut not_removed) = (Vec::new(), Vec::new());
         if let (Ok(live), Ok(_)) = (&live_res, &h_res)
             && live.vm_exists
@@ -704,7 +725,11 @@ impl<H: Guarder> GuardEngine<H> {
             Outcome::LeftOff
         };
 
-        self.finish_state_and_status(&gs, &st, mem);
+        if self.finish_state_and_status(&gs, &st, mem)
+            && let Err(e) = settle(&self.dir, &made.0)
+        {
+            self.log(&format!("journal: {e}"));
+        }
         (st, outcome)
     }
 
@@ -909,15 +934,23 @@ impl<H: Guarder> GuardEngine<H> {
         }
     }
 
-    fn finish_state_and_status(&self, gs: &GuardState, st: &Status, mem: Option<&mut CutMemo>) {
+    /// Whether the state was saved.
+    fn finish_state_and_status(
+        &self,
+        gs: &GuardState,
+        st: &Status,
+        mem: Option<&mut CutMemo>,
+    ) -> bool {
         if let Some(cm) = mem {
             cm.held = gs.cut;
             cm.changes = gs.cut_changes.clone();
         }
-        if let Err(e) = self.save_state(gs) {
+        let saved = self.save_state(gs);
+        if let Err(e) = &saved {
             self.log(&format!("could not write the state: {e}"));
         }
         self.finish_status(st);
+        saved.is_ok()
     }
 }
 

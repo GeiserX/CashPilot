@@ -4,7 +4,8 @@
 use crate::artifacts::{LEFT_ON_DISK, drop_new_scripts, is_own_folder};
 use crate::artifacts::{check_journaled_file, protect_prefs, protect_private};
 use crate::artifacts::{
-    cleanup_artifacts, finish_artifact_removal, lock_mutation, unknown_data, write_journaled_atomic,
+    cleanup_artifacts, finish_artifact_removal, lock_mutation, made, made_acls, unknown_data,
+    write_journaled_atomic,
 };
 use crate::artifacts::{read_artifact_records, read_journaled, remove_journaled};
 use crate::artifacts::{remove_vm_folders, write_prefs};
@@ -14,8 +15,8 @@ use crate::host::{GuestScript, dash};
 use crate::names::{Names, product_names};
 use crate::proof::{PROOF_FILE, StepResult, mark_proven, write_proof};
 use crate::types::{
-    Dynamic, GIB, HostNet, LabOverrides, LiveNat, MAX_PLAN_BYTES, PLAN_FILE, PREFS_FILE, Plan,
-    PlanOptions, Prefix, Prefs, Status, decode_strict_json, egress_samples, gcs_baseline,
+    Dynamic, GIB, HostNet, LabOverrides, LiveNat, MAX_PLAN_BYTES, OwnedDisk, PLAN_FILE, PREFS_FILE,
+    Plan, PlanOptions, Prefix, Prefs, Status, decode_strict_json, egress_samples, gcs_baseline,
     host_denies, is_win_path, load_plan, new_plan, null_as_empty, pick_subnet, read_capped,
     static_deny, tunnel_prefixes,
 };
@@ -301,7 +302,7 @@ pub fn build_vm_for<H: Builder>(
     let (n, mut opts, min_ram) = setup_names_for(sp, target_names).map_err(BuildError::Failed)?;
     let _lock = lock_mutation(ctx, &d.dir).map_err(BuildError::Failed)?;
 
-    let prev = match read_capped(&d.dir.join(PLAN_FILE), MAX_PLAN_BYTES) {
+    let mut prev = match read_capped(&d.dir.join(PLAN_FILE), MAX_PLAN_BYTES) {
         Ok(raw) => {
             let p = load_plan(&raw).map_err(|e| {
                 BuildError::Failed(format!(
@@ -320,6 +321,14 @@ pub fn build_vm_for<H: Builder>(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(BuildError::Failed(format!("journal: {e}"))),
     };
+
+    if let Some(p) = &mut prev {
+        take_back(ctx, &d.hv, &d.dir, p).map_err(|e| {
+            BuildError::Failed(format!(
+                "journal: an earlier Setup did not finish, and what it made is still there: {e}"
+            ))
+        })?;
+    }
 
     let known = prev
         .as_ref()
@@ -610,7 +619,7 @@ pub fn build_vm_for<H: Builder>(
         // NAT
         d.log("setup: NAT");
         plan.nat_id =
-            d.hv.ensure_nat(ctx, &n, plan.subnet, &plan.nat_id)
+            d.hv.ensure_nat(ctx, &n, plan.subnet, &plan.owner, &plan.nat_id)
                 .map_err(|e| BuildError::Failed(format!("NAT: {e}")))?;
         save_plan_file(&d.dir, &plan).map_err(|e| BuildError::Failed(format!("NAT: {e}")))?;
 
@@ -637,7 +646,7 @@ pub fn build_vm_for<H: Builder>(
         // Guardian
         d.log("setup: guardian");
         let gid =
-            d.hv.ensure_guardian(ctx)
+            d.hv.ensure_guardian(ctx, &plan.owner)
                 .map_err(|e| BuildError::Failed(format!("guardian: {e}")))?;
         if !gid.is_empty() {
             plan.created_guardian = true;
@@ -744,14 +753,14 @@ pub fn build_vm_for<H: Builder>(
             protect_prefs(&d.dir, &sp.user_sid).map_err(BuildError::Failed)?;
         }
 
-        // Guard task
+        // Guard task. Its name is its identity, so the plan has it before the task exists.
         d.log("setup: guard task");
-        d.hv.register_guard_task(ctx, &n, &d.exe, &plan.owner)
-            .map_err(|e| BuildError::Failed(format!("guard task: {e}")))?;
         plan.guard_task_id = n.guard_task.clone();
-        restart = Some(plan.clone());
         save_plan_file(&d.dir, &plan)
             .map_err(|e| BuildError::Failed(format!("guard task: {e}")))?;
+        d.hv.register_guard_task(ctx, &n, &d.exe, &plan.owner)
+            .map_err(|e| BuildError::Failed(format!("guard task: {e}")))?;
+        restart = Some(plan.clone());
 
         // Proof & verdict (Go 13-step verdict; write proof.json on BOTH pass and fail!)
         d.log("setup: proof");
@@ -818,6 +827,86 @@ pub fn build_vm_for<H: Builder>(
     result
 }
 
+/// What `CreateVM.ps1` records of a new VM.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MadeVm {
+    vm_id: String,
+    adapter_id: String,
+    disk_id: String,
+}
+
+/// Removes what an earlier Setup made for the owner of `p` and could not save in
+/// the plan. Only the newest record of a kind can be such an object: this runs
+/// before Setup makes the next one. The scripts check each identity and the owner
+/// again, and an object that is gone already is no error. A port ACL is not removed
+/// here: [`made_acls`] tells whose it is.
+fn take_back<H: Builder>(ctx: &Ctx, hv: &H, dir: &Path, p: &mut Plan) -> Result<(), String> {
+    let last = |kind| made(dir, &p.owner, kind).map(|mut ids| ids.pop());
+    let (disk, vm) = (last("disk")?, last("vm")?);
+    let (rule, switch, nat) = (last("firewall")?, last("switch")?, last("nat")?);
+    let guardian = last("guardian")?;
+    let mut errs = Vec::new();
+    let mut check = |what: &str, r: Result<String, String>| match r {
+        Ok(kept) if kept.is_empty() => {}
+        Ok(why) | Err(why) => errs.push(format!("{what}: {why}")),
+    };
+
+    let disk: Option<OwnedDisk> = disk
+        .map(|d| serde_json::from_str(&d).map_err(|e| e.to_string()))
+        .transpose()?;
+    if let Some(disk) = disk
+        && p.disk.as_ref() != Some(&disk)
+    {
+        let vm: Option<MadeVm> = vm
+            .map(|v| serde_json::from_str(&v).map_err(|e| e.to_string()))
+            .transpose()?;
+        let mut q = p.clone();
+        (q.vm_id, q.adapter_id) = vm
+            .filter(|vm| vm.disk_id == disk.id)
+            .map(|vm| (vm.vm_id, vm.adapter_id))
+            .unwrap_or_default();
+        q.port_acls.clear();
+        q.disk = Some(disk);
+        let left = hv.remove_vm(ctx, &q.vm_id, &q);
+        check("VM", left.map(|l| l.join(", ")));
+    }
+    if let Some(id) = rule
+        && p.firewall_identity != id
+    {
+        let mut q = p.clone();
+        q.firewall_identity = id;
+        check("firewall rule", hv.remove_firewall(ctx, &q));
+    }
+    if let Some(id) = switch
+        && !p.switch_id.eq_ignore_ascii_case(&id)
+    {
+        let mut q = p.clone();
+        q.switch_id = id;
+        q.management_adapter_id.clear();
+        q.host_vnic_mac.clear();
+        q.management_bindings = None;
+        check("switch", hv.remove_switch(ctx, &q));
+    }
+    if let Some(id) = nat
+        && p.nat_id != id
+    {
+        check("NAT", hv.remove_nat(ctx, &p.names, p.subnet, &id));
+    }
+    // Another VM may use the guardian by now, so Remove decides about it.
+    if let Some(id) = guardian
+        && p.guardian_id.is_empty()
+    {
+        p.created_guardian = true;
+        p.guardian_id = id;
+    }
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs.join("\n"))
+    }
+}
+
 fn boot<H: Builder>(
     ctx: &Ctx,
     d: &BuildDeps<H>,
@@ -880,11 +969,15 @@ fn reconcile_acls<H: Builder>(
         return Err("unverified adapter or Meter ACL".into());
     }
     let state = GuardEngine::new(&d.hv, &d.dir).load_state().for_plan(p);
+    let made = made_acls(&d.dir, &p.owner)?;
     let want = p.want_acls(dynamic);
     let mut keep = Vec::new();
     let mut remove = Vec::new();
     for row in live.port_acls.ok_or("unread ACL identities")? {
-        if row.action != 2 || !(p.port_acls.contains(&row) || state.port_acls.contains(&row)) {
+        let ours = [&p.port_acls, &state.port_acls, &made]
+            .iter()
+            .any(|rows| rows.contains(&row));
+        if row.action != 2 || !ours {
             return Err("unrecorded or changed ACL".into());
         }
         if want.iter().any(|a| Some(a.remote) == row.prefix()) {
@@ -1127,7 +1220,7 @@ fn remove_vm_locked<'a, H: Builder>(
     plan_path: &Path,
     res: &'a mut RemoveResult,
 ) -> (&'a mut RemoveResult, Result<(), String>) {
-    let p = match read_capped(plan_path, MAX_PLAN_BYTES) {
+    let mut p = match read_capped(plan_path, MAX_PLAN_BYTES) {
         Ok(raw) => match load_plan(&raw) {
             Ok(p) => p,
             Err(e) => {
@@ -1175,6 +1268,12 @@ fn remove_vm_locked<'a, H: Builder>(
         return (res, Err(err));
     }
 
+    let mut errs: Vec<String> = Vec::new();
+    if let Err(e) = take_back(ctx, &d.hv, &d.dir, &mut p) {
+        d.log(&format!("remove: unfinished Setup: {e}"));
+        errs.push(format!("what an unfinished Setup made: {e}"));
+    }
+
     let known = KnownIds {
         vm: p.vm_id.clone(),
         switch: p.switch_id.clone(),
@@ -1185,7 +1284,6 @@ fn remove_vm_locked<'a, H: Builder>(
         Err(err) => return (res, Err(err)),
     };
 
-    let mut errs: Vec<String> = Vec::new();
     let mut fail = |what: &str, err: String| {
         d.log(&format!("remove: {what}: {err}"));
         errs.push(format!("{what}: {err}"));
@@ -1210,6 +1308,10 @@ fn remove_vm_locked<'a, H: Builder>(
         let gs = GuardEngine::new(&d.hv, &d.dir).load_state().for_plan(&p);
         let mut recorded = p.port_acls.clone();
         recorded.extend(gs.port_acls);
+        match made_acls(&d.dir, &p.owner) {
+            Ok(rows) => recorded.extend(rows),
+            Err(err) => return (res, Err(err)),
+        }
         let adapter_ok = !p.adapter_id.is_empty()
             && live.adapters.len() == 1
             && live.adapters[0].id.eq_ignore_ascii_case(&p.adapter_id);
@@ -1678,9 +1780,10 @@ impl<H: Builder + ?Sized> Builder for &H {
         ctx: &Ctx,
         n: &Names,
         sub: Prefix,
+        owner: &str,
         known_id: &str,
     ) -> Result<String, String> {
-        (**self).ensure_nat(ctx, n, sub, known_id)
+        (**self).ensure_nat(ctx, n, sub, owner, known_id)
     }
     fn create_vm(
         &self,
@@ -1723,8 +1826,8 @@ impl<H: Builder + ?Sized> Builder for &H {
     ) -> Result<(), String> {
         (**self).set_host_neighbor(ctx, vnic_if_index, switch_id, owner, management_id, ip, mac)
     }
-    fn ensure_guardian(&self, ctx: &Ctx) -> Result<String, String> {
-        (**self).ensure_guardian(ctx)
+    fn ensure_guardian(&self, ctx: &Ctx, owner: &str) -> Result<String, String> {
+        (**self).ensure_guardian(ctx, owner)
     }
     fn add_hyperv_admin(&self, ctx: &Ctx, sid: &str) -> Result<bool, String> {
         (**self).add_hyperv_admin(ctx, sid)

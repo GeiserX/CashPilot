@@ -1,4 +1,5 @@
 $a = Get-RecordedVMAdapter $in.vm $in.owner $in.adapter $true
+$journal = Open-CPDFileJournal $in.journal
 $out = @()
 foreach ($remote in @($in.remotes)) {
   $ip, $bits = $remote.Split('/')
@@ -18,9 +19,18 @@ foreach ($remote in @($in.remotes)) {
     $s.RemoteAddressPrefixLength = [byte]$bits
     $f
   })
-  Add-VMSwitchExtensionPortFeature -VMNetworkAdapter $a -VMSwitchExtensionFeature $features | Out-Null
-  $added = @(Get-PortACLs $a | Where-Object { $names -ccontains [string]$_.SettingData.Name })
-  if ($added.Count -ne 2) { throw 'Hyper-V did not return both new ACL identities.' }
-  $out += @($added | ForEach-Object { Export-PortACL $_ })
+  try {
+    Add-VMSwitchExtensionPortFeature -VMNetworkAdapter $a -VMSwitchExtensionFeature $features | Out-Null
+    $added = @(Get-PortACLs $a | Where-Object { $names -ccontains [string]$_.SettingData.Name })
+    if ($added.Count -ne 2) { throw 'Hyper-V did not return both new ACL identities.' }
+    $new = @($added | ForEach-Object { Export-PortACL $_ })
+    Write-CPDMade $journal $in.owner 'acl' (ConvertTo-Json -InputObject $new -Compress)
+  } catch {
+    # This call made the two names at random, so a row with one of them is its own.
+    $added = @(Get-PortACLs $a | Where-Object { $names -ccontains [string]$_.SettingData.Name })
+    if ($added.Count -gt 0) { Remove-VMSwitchExtensionPortFeature -VMNetworkAdapter $a -VMSwitchExtensionFeature $added -Confirm:$false }
+    throw
+  }
+  $out += $new
 }
 Write-Doc ([ordered]@{ rows = $out })

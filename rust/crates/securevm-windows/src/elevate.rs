@@ -718,26 +718,56 @@ Start-Process -FilePath $ps -ArgumentList $started -Wait -WindowStyle Hidden"#
         }
     }
 
+    /// The real script makes the ISO, and only the ISO stays.
+    #[cfg(windows)]
+    #[test]
+    fn the_answer_iso_is_complete_and_on_record() {
+        use crate::artifacts::*;
+        use crate::host::Builder;
+        let dir = crate::artifacts::test_dir();
+        let data = dir.path().join("data");
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'\n{}\n\
+             (Open-CPDDirectory $args[0] $true 'cashpilot-data').Dispose()",
+            directory_ps()
+        );
+        let out = powershell(&script, &[&data]);
+        assert!(out.status.success(), "{out:?}");
+        let h = crate::host::WinHost::new(data.to_string_lossy());
+        let iso = data.join("answer.iso");
+        let ctx = cashpilot_securevm_core::Ctx::background();
+        h.write_answer_iso(&ctx, &iso.to_string_lossy(), b"<unattend/>")
+            .unwrap();
+        check_journaled_file(&data, &iso).unwrap();
+        let bytes = std::fs::read(&iso).unwrap();
+        assert!(bytes.windows(5).any(|w| w == b"CD001"));
+        assert!(bytes.windows(11).any(|w| w == b"<unattend/>"));
+        for entry in std::fs::read_dir(&data).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(!name.starts_with(".answer"), "{name}");
+        }
+    }
+
     /// A script that runs elevated changes only on purpose, with its digest here.
     #[test]
     fn elevated_scripts_are_pinned_byte_for_byte() {
         assert_eq!(
             setup_bootstrap().sha256,
-            "520202E364EBCD94CDF4D9E98939DBF928A0709ADCBD45D910052B91039BB43D"
+            "A77953CD5968E3735D6F95E85966F37E97CEA9D51B397787AC8A351A5CFE65E8"
         );
         assert_eq!(
             remove_bootstrap().sha256,
-            "1B92EFA14CF633CEFF57C840B2C7237B46C726213246D3EF05BDBC348DA41C54"
+            "85AE6C2892BA877ADF356F48851A789C91A5A5744A8A414B16172C76EE3C1084"
         );
         let mut s = stub();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "C715D564DC6DD47FDFFE1D0D9670587EC340EB7F31480C33CB85A7554B00788E"
+            "5641A8C22FAADABA8CD3F185A674FDA36A0ECC7D5BAAAD3C7F4182CD7AC60BDD"
         );
         s.script_name = "remove.ps1".into();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "FEF810008E9E09E4BE9A201A8A1CAC6994B11DB324CF7BB0768F7F9B6AF6E81A"
+            "307007CAF71710BB82E72F24D09EA6653F896184C76305DA0EF80376440E5EA8"
         );
         for (elevated, want) in [
             (

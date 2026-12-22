@@ -310,6 +310,7 @@ pub trait Builder: Guarder {
         ctx: &Ctx,
         n: &Names,
         sub: Prefix,
+        owner: &str,
         known_id: &str,
     ) -> Result<String, String>;
     fn create_vm(
@@ -344,7 +345,7 @@ pub trait Builder: Guarder {
         ip: IpAddr,
         mac: &str,
     ) -> Result<(), String>;
-    fn ensure_guardian(&self, ctx: &Ctx) -> Result<String, String>;
+    fn ensure_guardian(&self, ctx: &Ctx, owner: &str) -> Result<String, String>;
     fn add_hyperv_admin(&self, ctx: &Ctx, sid: &str) -> Result<bool, String>;
     fn write_answer_iso(&self, ctx: &Ctx, path: &str, xml: &[u8]) -> Result<(), String>;
     fn boot_keys(&self, ctx: &Ctx, vm_id: &str, owner: &str) -> Result<(), String>;
@@ -1081,13 +1082,14 @@ impl Guarder for WinHost {
         for batch in ps.chunks(32) {
             let doc = self.call(
                 &short(ctx),
-                script!("portACLPrelude", "AddPortACLs"),
+                script!("portACLPrelude", "directory", "files", "AddPortACLs"),
                 json!({
                     "vm": p.vm_id,
                     "adapter": p.adapter_id,
                     "owner": p.owner,
                     "action": code,
-                    "remotes": batch
+                    "remotes": batch,
+                    "journal": self.dir
                 }),
             )?;
             let part: Vec<PortAcl> = field(&doc, "rows")?;
@@ -1164,9 +1166,9 @@ impl Builder for WinHost {
         }
         let result: SwitchCreated = self.call(
             ctx,
-            script!("buildPrelude", "EnsureSwitch"),
+            script!("buildPrelude", "directory", "files", "EnsureSwitch"),
             json!({
-                "switch":n.switch,"switchId":sw,"managementId":mgmt,"owner":owner,"mac":mac,
+                "switch":n.switch,"switchId":sw,"managementId":mgmt,"owner":owner,"mac":mac,"journal":self.dir,
                 "gateway":crate::types::next_ipv4(sub.addr()),"prefixLen":sub.bits()
             }),
         )?;
@@ -1182,13 +1184,27 @@ impl Builder for WinHost {
         }
         Ok(result)
     }
-    fn ensure_nat(&self, ctx: &Ctx, n: &Names, sub: Prefix, id: &str) -> Result<String, String> {
+    fn ensure_nat(
+        &self,
+        ctx: &Ctx,
+        n: &Names,
+        sub: Prefix,
+        owner: &str,
+        id: &str,
+    ) -> Result<String, String> {
         n.validate()?;
         check_subnet(sub)?;
+        check_owner(owner)?;
         let v = self.call(
             ctx,
-            script!("buildPrelude", "natOwnershipPrelude", "EnsureNAT"),
-            json!({"nat":n.nat,"prefix":sub,"id":id}),
+            script!(
+                "buildPrelude",
+                "natOwnershipPrelude",
+                "directory",
+                "files",
+                "EnsureNAT"
+            ),
+            json!({"nat":n.nat,"prefix":sub,"id":id,"owner":owner,"journal":self.dir}),
         )?;
         let actual: String = field(&v, "id")?;
         if !is_valid_nat_id(&actual) {
@@ -1214,6 +1230,7 @@ impl Builder for WinHost {
                 "buildPrelude",
                 "diskIdentityPrelude",
                 "directory",
+                "files",
                 "CreateVM"
             ),
             arg,
@@ -1271,11 +1288,19 @@ impl Builder for WinHost {
     fn ensure_firewall(&self, ctx: &Ctx, p: &Plan, idx: i32) -> Result<String, String> {
         p.names.validate()?;
         check_switch(&p.switch_id, &p.owner, idx)?;
+        let mut arg = firewall(p, idx);
+        arg["journal"] = json!(self.dir);
         let id: String = field(
             &self.call(
                 ctx,
-                script!("buildPrelude", "firewallIdentityPS", "EnsureFirewall"),
-                firewall(p, idx),
+                script!(
+                    "buildPrelude",
+                    "firewallIdentityPS",
+                    "directory",
+                    "files",
+                    "EnsureFirewall"
+                ),
+                arg,
             )?,
             "identity",
         )?;
@@ -1309,9 +1334,14 @@ impl Builder for WinHost {
             }),
         )
     }
-    fn ensure_guardian(&self, ctx: &Ctx) -> Result<String, String> {
+    fn ensure_guardian(&self, ctx: &Ctx, owner: &str) -> Result<String, String> {
+        check_owner(owner)?;
         let id: String = field(
-            &self.call(ctx, script!("buildPrelude", "EnsureGuardian"), json!({}))?,
+            &self.call(
+                ctx,
+                script!("buildPrelude", "directory", "files", "EnsureGuardian"),
+                json!({"owner":owner,"journal":self.dir}),
+            )?,
             "id",
         )?;
         check("guardian", &id, id.is_empty() || is_valid_digest(&id))?;
@@ -1688,7 +1718,7 @@ mod tests {
                 "ensure_nat",
                 Box::new(|p, v| {
                     let sub = Prefix::must(v);
-                    gone(h.ensure_nat(ctx, &p.names, sub, "").map(drop))
+                    gone(h.ensure_nat(ctx, &p.names, sub, &p.owner, "").map(drop))
                 }),
                 "172.31.250.0/29",
                 vec!["172.31.250.0/24".into(), "8.8.8.0/29".into()],
@@ -1877,6 +1907,7 @@ mod tests {
             "buildPrelude",
             "diskIdentityPrelude",
             "directory",
+            "files",
             "CreateVM"
         );
         let live = script!(

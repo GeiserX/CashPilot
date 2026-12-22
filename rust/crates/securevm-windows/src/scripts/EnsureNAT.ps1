@@ -9,6 +9,9 @@ foreach ($candidate in $n) {
   $nat = $candidate
 }
 if (-not $nat) {
+  $journal = Open-CPDFileJournal $in.journal
   $nat = New-NetNat -Name $in.nat -InternalIPInterfaceAddressPrefix $in.prefix
+  try { Write-CPDMade $journal $in.owner 'nat' ([string]$nat.InstanceID) }
+  catch { Remove-NetNat -InputObject $nat -Confirm:$false; throw }
 }
 Write-Doc ([ordered]@{ id = [string]$nat.InstanceID })

@@ -1,7 +1,10 @@
 $fresh = -not $in.switchId
 if ($fresh) {
   if (@(Get-VMSwitch | Where-Object { $_.Name -eq $in.switch }).Count -gt 0) { throw 'A switch with this name exists without a recorded ID.' }
+  $journal = Open-CPDFileJournal $in.journal
   $sw = New-VMSwitch -Name $in.switch -SwitchType Internal -Notes ('CashPilot Secure VM. cashpilot-owner=' + $in.owner)
+  try { Write-CPDMade $journal $in.owner 'switch' ($sw.Id.ToString()) }
+  catch { Remove-VMSwitch -VMSwitch $sw -Force; throw }
   $ports = @(Get-ManagementPort $sw)
   if ($ports.Count -ne 1 -or -not $ports[0].Id) { throw 'The new switch did not return its management adapter ID.' }
   $managementId = [string]$ports[0].Id
