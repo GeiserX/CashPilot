@@ -3598,6 +3598,7 @@ async fn spawn_cancel_backup_docker() -> (
     Arc<Mutex<Vec<String>>>,
     tokio::sync::mpsc::UnboundedReceiver<()>,
     tokio::sync::mpsc::UnboundedReceiver<()>,
+    tokio::sync::watch::Sender<bool>,
 ) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3605,6 +3606,7 @@ async fn spawn_cancel_backup_docker() -> (
     let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let (archive_tx, archive_rx) = tokio::sync::mpsc::unbounded_channel();
     let (unpause_tx, unpause_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (unpause_release_tx, unpause_release_rx) = tokio::sync::watch::channel(false);
     let events_bg = events.clone();
 
     std::thread::spawn(move || {
@@ -3635,6 +3637,7 @@ async fn spawn_cancel_backup_docker() -> (
             let events = events_bg.clone();
             let archive_tx = archive_tx.clone();
             let unpause_tx = unpause_tx.clone();
+            let unpause_release_rx = unpause_release_rx.clone();
             let inspect = inspect.clone();
             std::thread::spawn(move || {
                 let mut buf = vec![0u8; 8192];
@@ -3656,6 +3659,10 @@ async fn spawn_cancel_backup_docker() -> (
                 if method == "POST" && path == "/containers/id-myst-cancel/unpause" {
                     events.lock().unwrap().push("unpause".into());
                     let _ = unpause_tx.send(());
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    while !*unpause_release_rx.borrow() && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
                     let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
                     return;
                 }
@@ -3692,7 +3699,7 @@ async fn spawn_cancel_backup_docker() -> (
     let client = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
         .unwrap()
         .with_timeout(std::time::Duration::from_secs(10));
-    (client, events, archive_rx, unpause_rx)
+    (client, events, archive_rx, unpause_rx, unpause_release_tx)
 }
 
 #[tokio::test]
@@ -3718,7 +3725,7 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
             json!({"passphrase": pass_val, "bundle_b64": fake_bundle_b64}),
         ),
     ] {
-        let (docker, events, mut archive_rx, mut unpause_rx) = spawn_cancel_backup_docker().await;
+        let (docker, events, mut archive_rx, mut unpause_rx, unpause_release_tx) = spawn_cancel_backup_docker().await;
         let tmp = tempfile::tempdir().unwrap();
         let mut ws = WorkerState::new(default_auth(), docker);
         ws.data_dir = tmp.path().to_path_buf();
@@ -3755,6 +3762,35 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
             "{route}: container remained PAUSED after request cancellation; events={:?}",
             events.lock().unwrap()
         );
+        // While unpause is still in flight, BOTH guards (route_guard and slug operating)
+        // must still be held: a second backup AND a removal must both get 409 Conflict.
+        let (st_dup, body_dup) = send(
+            &app,
+            Method::POST,
+            "/api/containers/mysterium/backup",
+            TOK,
+            Some(&json!({"passphrase": pass_val}).to_string()),
+        )
+        .await;
+        assert_eq!(
+            st_dup,
+            StatusCode::CONFLICT,
+            "{route}: route guard was released before unpause finished: {body_dup}"
+        );
+        let (st_rm, body_rm) = send(
+            &app,
+            Method::DELETE,
+            "/api/containers/mysterium",
+            TOK,
+            None,
+        )
+        .await;
+        assert_eq!(
+            st_rm,
+            StatusCode::CONFLICT,
+            "{route}: slug operating guard was released before unpause finished: {body_rm}"
+        );
+        let _ = unpause_release_tx.send(true);
         // Guards must be released once cleanup completes.
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(
