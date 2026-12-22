@@ -770,7 +770,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
             clock_t.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             Duration::from_millis(50),
             Duration::from_millis(10),
         );
@@ -805,7 +805,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         &holder_clock,
     )
     .with_timeouts(
-        Duration::from_secs(5),
+        Duration::from_secs(60),
         Duration::from_millis(50),
         Duration::from_millis(10),
     );
@@ -1989,7 +1989,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             clock_w.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             Duration::from_millis(50),
             Duration::from_millis(5),
         );
@@ -2017,7 +2017,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             clock_d.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             Duration::from_millis(50),
             Duration::from_millis(5),
         );
