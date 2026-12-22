@@ -276,15 +276,19 @@ async fn owned_id(state: &WorkerState, id: &str) -> Result<Option<String>> {
 }
 
 async fn remove(state: &WorkerState, id: &str) -> Result<()> {
-    request(
+    match request(
         state,
         Method::DELETE,
         &format!("/containers/{id}?force=1&v=1"),
         None,
         204,
     )
-    .await?;
-    Ok(())
+    .await
+    {
+        // A probe that disappeared between inspect and removal is already gone.
+        Ok(_) | Err(DockerError::NotFound(_)) => Ok(()),
+        Err(err) => Err(err),
+    }
 }
 
 #[derive(Deserialize)]
