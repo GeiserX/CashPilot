@@ -2241,6 +2241,11 @@ mod tests {
         );
         assert_eq!(requests_with(&state, "cid-0001/start"), 0);
         assert_eq!(
+            requests_with(&state, "GET /v1.45/containers/cid-0001/json"),
+            0,
+            "the made container was looked at after the cancel"
+        );
+        assert_eq!(
             holder_of_name(&state),
             (
                 vec!["cashpilot-sia-hostd".to_owned()],
