@@ -58,6 +58,9 @@ pub struct ContainerInfo {
     pub net_rx_bytes: Option<u64>,
     #[serde(skip)]
     pub net_tx_bytes: Option<u64>,
+    /// The proxy a proxied copy runs through; 0 for a direct copy.
+    #[serde(skip)]
+    pub proxy_id: i64,
 }
 
 fn default_instance() -> u32 {

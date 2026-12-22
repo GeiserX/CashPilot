@@ -1111,7 +1111,9 @@ const ALICE_JSON: &str = r#"{"apps":{"honeygain":{"enabled":true,"email":"alice@
 fn b09_values_of_two_accounts_are_never_combined() {
     let bob = "HONEYGAIN_EMAIL=bob@example.invalid\n";
     let bob_json = r#"{"apps":{"honeygain":{"enabled":true,"email":"bob@example.invalid"}}}"#;
-    let cases: [(&str, Vec<&str>, &str); 8] = [
+    let half_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":"alice@example.invalid","password":""}}}"#;
+    let cases: [(&str, Vec<&str>, &str); 10] = [
         ("a second env file", vec![ALICE, bob], "Email"),
         ("the other order", vec![bob, ALICE], "Email"),
         ("json then env", vec![ALICE_JSON, bob], "Email"),
@@ -1133,6 +1135,19 @@ fn b09_values_of_two_accounts_are_never_combined() {
             "a value that cannot be read",
             vec!["HONEYGAIN_PASSWORD=$OTHER\n", ALICE],
             "Account phrase",
+        ),
+        (
+            "two accounts around a template",
+            vec![ALICE, "HONEYGAIN_EMAIL=<your-email>\n", bob],
+            "Email",
+        ),
+        (
+            "half a json account beside an email that cannot be read",
+            vec![
+                half_json,
+                "HONEYGAIN_EMAIL=$OTHER\nHONEYGAIN_PASSWORD=betaphrase\n",
+            ],
+            "Email",
         ),
     ];
     for (case, contents, label) in cases {
@@ -1183,6 +1198,12 @@ fn b09_values_of_two_accounts_are_never_combined() {
 #[test]
 fn b09_the_same_account_in_two_files_is_still_imported() {
     let template = "HONEYGAIN_EMAIL=<your-email>\nHONEYGAIN_PASSWD=\n";
+    let blank = "HONEYGAIN_EMAIL=\nHONEYGAIN_PASSWORD=\n";
+    let blank_alias = "HONEYGAIN_EMAIL=alice@example.invalid\nHONEYGAIN_PASSWORD=\nHONEYGAIN_PASSWD=alphaphrase\n";
+    let template_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":"<your-email>","password":""}}}"#;
+    let email_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":"alice@example.invalid","password":""}}}"#;
     let other = "EARNAPP_UUID=sdk-node-abc123\nHONEYGAIN_EMAIL=bob@example.invalid\n";
     let host = FakeImportHost::sample();
     let run = |contents: &[&str]| {
@@ -1201,12 +1222,26 @@ fn b09_the_same_account_in_two_files_is_still_imported() {
         vec![ALICE, ALICE_JSON],
         vec![ALICE, "HONEYGAIN_PASSWD=alphaphrase\n"],
         vec![template, ALICE],
+        vec![ALICE, template],
+        vec![blank, ALICE],
+        vec![ALICE, blank],
+        vec![template, ALICE, blank],
+        vec![blank_alias],
+        vec![template_json, ALICE],
+        vec![ALICE, template_json],
+        vec![template_json, ALICE_JSON],
+        vec![ALICE_JSON, template_json],
+        vec![email_json, "HONEYGAIN_PASSWD=alphaphrase\n"],
+        vec![email_json, ALICE_JSON],
     ] {
         let rows = run(&contents);
         assert_eq!(rows[0].state, ROW_READY, "{contents:?}");
         assert_eq!(rows[0].env["HONEYGAIN_EMAIL"], "alice@example.invalid");
         assert_eq!(rows[0].env["HONEYGAIN_PASSWORD"], "alphaphrase");
     }
+    // Inside one file the last line still counts, also when it is blank.
+    let rows = run(&[&format!("{ALICE}HONEYGAIN_EMAIL=\n")]);
+    assert_ne!(rows[0].state, ROW_READY);
     let rows = run(&[ALICE, other]);
     let state = |slug: &str| &rows.iter().find(|r| r.slug == slug).unwrap().state;
     assert_eq!(state("honeygain"), ROW_UNUSABLE);

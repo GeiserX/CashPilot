@@ -518,6 +518,13 @@ struct ReadValue {
     retype: bool,
 }
 
+impl ReadValue {
+    /// Whether the file says something here: not a blank or an untouched placeholder.
+    fn is_filled(&self) -> bool {
+        self.retype || !is_placeholder(&self.text)
+    }
+}
+
 impl std::fmt::Debug for ReadValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ReadValue")
@@ -546,6 +553,13 @@ impl EnvMap {
             self.keys.push(key.clone());
         }
         self.values.insert(key, val);
+    }
+
+    /// Add a value of a further file. A blank or a placeholder never hides a filled value.
+    fn merge(&mut self, key: &str, val: &ReadValue) {
+        if val.is_filled() || !self.get(key).is_some_and(ReadValue::is_filled) {
+            self.set(key.to_owned(), val.clone());
+        }
     }
 
     fn get(&self, key: &str) -> Option<&ReadValue> {
@@ -1237,6 +1251,7 @@ fn json_leaf(v: Option<&JsonValue>) -> Option<String> {
     }
 }
 
+#[derive(Clone)]
 struct FoundApp<'a> {
     name: String,
     spec: &'a AppSpec,
@@ -1361,7 +1376,7 @@ fn apps_from_env<'a>(
         if fs.kind == "env" || fs.kind == "devices" {
             for k in &fs.env.keys {
                 if let Some(v) = fs.env.values.get(k) {
-                    env.set(k.clone(), v.clone());
+                    env.merge(k, v);
                 }
             }
         }
@@ -1387,11 +1402,10 @@ fn apps_from_env<'a>(
             for alias in &fspec.env {
                 own.push(alias.as_str());
             }
-            for alias in &fspec.env {
-                if let Some(v) = env.get(alias) {
-                    values.insert(env_key.clone(), v.clone());
-                    break;
-                }
+            let mut given = fspec.env.iter().filter_map(|alias| env.get(alias));
+            let first = given.clone().next();
+            if let Some(v) = given.find(|v| v.is_filled()).or(first) {
+                values.insert(env_key.clone(), v.clone());
             }
         }
         for other in &aspec.other_env {
@@ -1409,10 +1423,9 @@ fn apps_from_env<'a>(
         for k in &own {
             claimed.insert((*k).to_owned());
         }
-        let has_value = own.iter().any(|k| {
-            env.get(k)
-                .is_some_and(|v| v.retype || !is_placeholder(&v.text))
-        });
+        let has_value = own
+            .iter()
+            .any(|k| env.get(k).is_some_and(ReadValue::is_filled));
         if on || has_value {
             found.push(FoundApp {
                 name: app_name.clone(),
@@ -1449,9 +1462,29 @@ fn apps_from_env<'a>(
     found
 }
 
+/// The app the files describe for `slug`, and whether its values come from more than one of
+/// `apps` (one per JSON file, one for all env files). The first with a filled value counts;
+/// what it leaves blank is taken from the others.
+fn merged_app<'a>(apps: &[FoundApp<'a>], slug: &str) -> Option<(FoundApp<'a>, bool)> {
+    let same = || apps.iter().filter(|a| a.spec.slug == slug);
+    let filled = |a: &&FoundApp<'_>| a.values.values().any(ReadValue::is_filled);
+    let mut app = same().find(filled).or_else(|| same().next())?.clone();
+    let mut mixed = false;
+    for other in same().filter(|a| a.name == app.name) {
+        for (key, value) in &other.values {
+            if value.is_filled() && !app.values.get(key).is_some_and(ReadValue::is_filled) {
+                app.values.insert(key.clone(), value.clone());
+                mixed = true;
+            }
+        }
+    }
+    Some((app, mixed))
+}
+
 /// The fields of `app` that the files give different values, under one name or several.
 /// Taking either value could pair one account's email with another's password.
-fn conflicting_fields<'a>(files: &[FileSettings], app: &FoundApp<'a>) -> Vec<&'a str> {
+/// `mixed` says that `app` holds values of a JSON file beside values of another file.
+fn conflicting_fields<'a>(files: &[FileSettings], app: &FoundApp<'a>, mixed: bool) -> Vec<&'a str> {
     let mut out = Vec::new();
     for (key, field) in &app.spec.fields {
         let mut texts: BTreeSet<String> = BTreeSet::new();
@@ -1476,8 +1509,8 @@ fn conflicting_fields<'a>(files: &[FileSettings], app: &FoundApp<'a>) -> Vec<&'a
             }
         }
         // A value that cannot be read beside one that can is not known to be the same.
-        // A JSON row is never mixed with env values, so only env values count here.
-        if texts.len() > 1 || (env_text && env_unread) {
+        // A JSON value counts here only where the row takes values of other files too.
+        if texts.len() > 1 || (env_unread && (env_text || (mixed && !texts.is_empty()))) {
             out.push(key.as_str());
         }
     }
@@ -1652,19 +1685,22 @@ where
     apps.extend(apps_from_env(&read, spec, &mut skipped, locale));
 
     let mut rows_by_slug: HashMap<String, ImportRow> = HashMap::new();
-    for app in &apps {
-        let slug = &app.spec.slug;
+    for found in &apps {
+        let slug = &found.spec.slug;
         if rows_by_slug.contains_key(slug) {
             continue;
         }
+        let Some((app, mixed)) = merged_app(&apps, slug) else {
+            continue;
+        };
         let Some(svc) = get_service(slug) else {
             continue;
         };
         if svc.custom {
             continue;
         }
-        let mut row = build_row(app, &svc, extra.and_then(|e| e.get(slug)), locale);
-        let differ = conflicting_fields(&read, app);
+        let mut row = build_row(&app, &svc, extra.and_then(|e| e.get(slug)), locale);
+        let differ = conflicting_fields(&read, &app, mixed);
         if !differ.is_empty() && !matches!(row.state.as_str(), ROW_UNUSABLE | ROW_NOT_DEPLOYABLE) {
             let labels: Vec<&str> = row
                 .fields

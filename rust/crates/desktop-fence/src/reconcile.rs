@@ -44,14 +44,14 @@ impl Network {
 
 /// Network and helper operations on the same checked engine as GatedStarts.
 /// network() inspects the exact name, preferring the managed label. Attached
-/// containers must include non-Desktop containers, including stopped ones.
+/// containers must include non-Desktop containers, including stopped ones. A network
+/// cannot be removed here: one without our label belongs to someone else, used or not.
 pub trait FenceIo: Send + Sync {
     fn setting(&self) -> String;
     fn remembered(&self) -> bool;
     fn remember(&self, on: bool);
     fn podman(&self) -> BoxFuture<'_, bool>;
     fn network(&self) -> BoxFuture<'_, Result<Option<Network>, String>>;
-    fn remove_network<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
     fn create_network(&self, config: NetworkCreate) -> BoxFuture<'_, Result<Network, String>>;
     fn attached<'a>(&'a self, network: &'a str) -> BoxFuture<'a, Result<Vec<Summary>, String>>;
     fn disconnect_force<'a>(
@@ -175,20 +175,19 @@ impl<D: Docker> Reconciler<D> {
         Ok(self.list().await?.iter().map(earner).collect())
     }
     async fn ensure(&self) -> Result<Network, String> {
-        let existing = self.io.network().await?;
-        let net = match existing {
+        let net = match self.io.network().await? {
             Some(n) if n.managed() => n,
-            other => {
-                if let Some(n) = other {
-                    if n.in_use {
-                        return Err(format!(
-                            "{ERR_FENCE_CONFLICT}: a network named {FENCE_NETWORK} already exists, CashPilotClub did not create it, and containers use it. Remove it so CashPilotClub can create its own"
-                        ));
-                    }
-                    self.io.remove_network(&n.id).await?;
-                }
-                self.io.create_network(fence_network_options()).await?
+            Some(n) => {
+                let used = if n.in_use {
+                    "containers use it"
+                } else {
+                    "a stopped stack may still need it"
+                };
+                return Err(format!(
+                    "{ERR_FENCE_CONFLICT}: a network named {FENCE_NETWORK} already exists, CashPilotClub did not create it, and {used}. It was left as it is. If you no longer need it, remove it so CashPilotClub can create its own"
+                ));
             }
+            None => self.io.create_network(fence_network_options()).await?,
         };
         check_fence_network(&net.config.driver, &net.config.options)?;
         Ok(net)

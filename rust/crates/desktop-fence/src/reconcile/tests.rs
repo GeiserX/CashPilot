@@ -16,6 +16,8 @@ struct Io {
     off: AtomicBool,
     podman: AtomicBool,
     conflict: AtomicBool,
+    idle: AtomicBool,
+    absent: AtomicBool,
     replaced: AtomicBool,
     fail: AtomicBool,
     remembered: AtomicBool,
@@ -44,6 +46,9 @@ impl FenceIo for Io {
         ready(self.podman.load(SeqCst))
     }
     fn network(&self) -> BoxFuture<'_, Result<Option<Network>, String>> {
+        if self.absent.load(SeqCst) {
+            return ready(Ok(None));
+        }
         let mut config = fence_network_options();
         if self.conflict.load(SeqCst) {
             config.labels.clear()
@@ -56,14 +61,17 @@ impl FenceIo for Io {
             },
             config,
             subnets: vec!["172.22.0.0/16".into()],
-            in_use: true,
+            in_use: !self.idle.load(SeqCst),
         })))
     }
-    fn remove_network<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<(), String>> {
-        panic!()
-    }
-    fn create_network(&self, _: NetworkCreate) -> BoxFuture<'_, Result<Network, String>> {
-        panic!()
+    fn create_network(&self, config: NetworkCreate) -> BoxFuture<'_, Result<Network, String>> {
+        self.note("create");
+        ready(Ok(Network {
+            id: "created".into(),
+            config,
+            subnets: vec!["172.22.0.0/16".into()],
+            in_use: false,
+        }))
     }
     fn attached<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<Summary>, String>> {
         if let Some(state) = *self.attached_starts.lock().unwrap() {
@@ -295,6 +303,45 @@ async fn go_conflict_and_podman_stop_gated_without_touching_the_network() {
     f.reconcile_once().await;
     assert_eq!(f.snapshot().state, "unsupported");
     assert_eq!(*io.trace.lock().unwrap(), ["node", "node"]);
+}
+
+/// A network of that name without our label belongs to someone else. Whether containers use it
+/// or not, nothing is removed, created, attached or detached, and the message says what to do.
+#[tokio::test]
+async fn a_network_that_is_not_ours_is_never_touched() {
+    for idle in [false, true] {
+        for way in ["check", "deploy", "enable"] {
+            let (f, io) = fixture("exited");
+            io.conflict.store(true, SeqCst);
+            io.idle.store(idle, SeqCst);
+            match way {
+                "check" => f.reconcile_once().await,
+                "deploy" => assert!(f.network_for_deploy(false).await.is_err()),
+                _ => assert!(f.enable(CancellationToken::new()).await.is_err()),
+            }
+            let status = f.snapshot();
+            let case = format!("idle {idle}, {way}: {}", status.error);
+            assert!(io.trace.lock().unwrap().is_empty(), "{case}");
+            assert_eq!(status.state, "failed", "{case}");
+            assert!(status.error.starts_with(ERR_FENCE_CONFLICT), "{case}");
+            assert!(status.error.contains("left as it is"), "{case}");
+            assert_eq!(status.error.contains("containers use it"), !idle, "{case}");
+        }
+        // Switching isolation off leaves it alone too.
+        let (f, io) = fixture("exited");
+        io.conflict.store(true, SeqCst);
+        io.idle.store(idle, SeqCst);
+        io.off.store(true, SeqCst);
+        f.reconcile_once().await;
+        assert_eq!(f.snapshot().state, "n/a");
+        assert!(io.trace.lock().unwrap().is_empty());
+    }
+    let (f, io) = fixture("created");
+    io.docker.containers.lock().unwrap().clear();
+    io.absent.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().state, "applied");
+    assert_eq!(*io.trace.lock().unwrap(), ["create", "lookup", "apply"]);
 }
 
 #[tokio::test]

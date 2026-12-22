@@ -198,6 +198,7 @@ async fn read_proxied_units_on_session(
             net_tx_bytes: tx_bytes,
             cpu_known: false,
             memory_known: false,
+            proxy_id,
             ..ContainerInfo::default()
         });
     }

@@ -6,7 +6,7 @@ use cashpilot_desktop_app::{
     UnavailablePairingEnroller, UnavailableServiceRegistrar,
 };
 use cashpilot_desktop_usage::{
-    docker_proxied_units_reader, get_usage_at, read_proxied_units, sample_usage_once,
+    StallHook, docker_proxied_units_reader, get_usage_at, read_proxied_units, sample_usage_once,
 };
 use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
 use std::sync::{Arc, Mutex};
@@ -17,6 +17,8 @@ use tokio_util::sync::CancellationToken;
 #[derive(Default)]
 struct MockState {
     fail_list: bool,
+    /// List a direct copy of the same service too.
+    direct: bool,
     tunnel_rx: u64,
     tunnel_tx: u64,
     requests: Vec<String>,
@@ -67,6 +69,7 @@ async fn start_mock_docker() -> (
 ) {
     let state = Arc::new(Mutex::new(MockState {
         fail_list: false,
+        direct: false,
         tunnel_rx: 120_000,
         tunnel_tx: 45_000,
         requests: Vec::new(),
@@ -105,35 +108,47 @@ async fn start_mock_docker() -> (
                                     r#"{"message":"daemon error"}"#.to_owned(),
                                 )
                             } else {
+                                let mut listed = serde_json::json!([
+                                    {
+                                        "Id": "earner-proxied-1",
+                                        "Names": ["/cashpilot-honeygain-p7"],
+                                        "State": "running",
+                                        "Labels": {
+                                            "cashpilot.managed": "true",
+                                            "cashpilot.runtime": "existing-docker",
+                                            "cashpilot.service": "honeygain",
+                                            "cashpilot.proxy": "7"
+                                        }
+                                    },
+                                    {
+                                        "Id": "tunnel-id-7",
+                                        "Names": ["/cashpilot-tunnel-honeygain-p7"],
+                                        "State": "running",
+                                        "Labels": {
+                                            "cashpilot.managed": "true",
+                                            "cashpilot.runtime": "existing-docker",
+                                            "cashpilot.service": "honeygain",
+                                            "cashpilot.proxy": "7",
+                                            "cashpilot.role": "tunnel"
+                                        }
+                                    }
+                                ]);
+                                if st.lock().unwrap().direct {
+                                    listed.as_array_mut().unwrap().push(serde_json::json!({
+                                        "Id": "earner-direct",
+                                        "Names": ["/cashpilot-honeygain"],
+                                        "State": "running",
+                                        "Labels": {
+                                            "cashpilot.managed": "true",
+                                            "cashpilot.runtime": "existing-docker",
+                                            "cashpilot.service": "honeygain"
+                                        }
+                                    }));
+                                }
                                 (
                                     "200 OK",
                                     "Content-Type: application/json\r\n",
-                                    serde_json::json!([
-                                        {
-                                            "Id": "earner-proxied-1",
-                                            "Names": ["/cashpilot-honeygain-p7"],
-                                            "State": "running",
-                                            "Labels": {
-                                                "cashpilot.managed": "true",
-                                                "cashpilot.runtime": "existing-docker",
-                                                "cashpilot.service": "honeygain",
-                                                "cashpilot.proxy": "7"
-                                            }
-                                        },
-                                        {
-                                            "Id": "tunnel-id-7",
-                                            "Names": ["/cashpilot-tunnel-honeygain-p7"],
-                                            "State": "running",
-                                            "Labels": {
-                                                "cashpilot.managed": "true",
-                                                "cashpilot.runtime": "existing-docker",
-                                                "cashpilot.service": "honeygain",
-                                                "cashpilot.proxy": "7",
-                                                "cashpilot.role": "tunnel"
-                                            }
-                                        }
-                                    ])
-                                    .to_string(),
+                                    listed.to_string(),
                                 )
                             }
                         }
@@ -192,6 +207,51 @@ async fn start_mock_docker() -> (
     )
 }
 
+/// The live DockerEngine as the runtime of a DesktopApp.
+fn app_on(engine: &Arc<DockerEngine>, dir: &std::path::Path) -> DesktopApp {
+    let engines = Engines {
+        runtime: Arc::clone(engine) as Arc<dyn cashpilot_desktop_app::ContainerRuntime>,
+        lan_fence: Arc::new(UnavailableLanFence),
+        keychain: Arc::new(FakeKeychain::default()),
+        registrar: Arc::new(UnavailableServiceRegistrar),
+        firewall: Arc::new(UnavailableFirewall),
+        pairing: Arc::new(UnavailablePairingEnroller),
+        catalog: Arc::new(FakeCatalogProvider::default()),
+        scheduler: Arc::new(NoopSchedulerProvider),
+        upstream: Arc::new(NoopUpstreamProvider),
+    };
+    let app = DesktopApp::new(engines, Arc::new(NoopEventSink));
+    app.startup(StartupOptions::new(dir)).unwrap();
+    app
+}
+
+/// The stall check can tell a direct copy from one that runs through a proxy.
+#[tokio::test]
+async fn the_stall_hook_gets_the_proxy_of_each_copy() {
+    let (engine, state, handle) = start_mock_docker().await;
+    state.lock().unwrap().direct = true;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_on(&engine, dir.path());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen_by_hook = Arc::clone(&seen);
+    let hook: StallHook = Arc::new(move |infos, _| {
+        seen_by_hook.lock().unwrap().extend_from_slice(infos);
+    });
+    let extra = docker_proxied_units_reader(Arc::clone(&engine));
+    let cancel = CancellationToken::new();
+    sample_usage_once(&app, Some(&extra), Some(&hook), cancel, 1_760_000_400.0).await;
+    let seen = seen.lock().unwrap();
+    let copies: Vec<(&str, i64)> = seen.iter().map(|c| (c.name.as_str(), c.proxy_id)).collect();
+    assert_eq!(
+        copies,
+        [("cashpilot-honeygain", 0), ("cashpilot-honeygain-p7", 7)]
+    );
+    // It stays inside the app.
+    let sent = serde_json::to_value(&seen[1]).unwrap();
+    assert!(sent.get("proxyId").is_none() && sent.get("proxy_id").is_none());
+    handle.abort();
+}
+
 #[tokio::test]
 async fn docker_proxied_units_reads_tunnel_stats_and_folds_into_usage() {
     let (engine, state, handle) = start_mock_docker().await;
@@ -207,21 +267,8 @@ async fn docker_proxied_units_reads_tunnel_stats_and_folds_into_usage() {
     assert!(!units[0].cpu_known);
     assert!(!units[0].memory_known);
 
-    // Wire the live DockerEngine as both runtime and ExtraUnitsReader into DesktopApp.
     let dir = tempfile::tempdir().unwrap();
-    let engines = Engines {
-        runtime: Arc::clone(&engine) as Arc<dyn cashpilot_desktop_app::ContainerRuntime>,
-        lan_fence: Arc::new(UnavailableLanFence),
-        keychain: Arc::new(FakeKeychain::default()),
-        registrar: Arc::new(UnavailableServiceRegistrar),
-        firewall: Arc::new(UnavailableFirewall),
-        pairing: Arc::new(UnavailablePairingEnroller),
-        catalog: Arc::new(FakeCatalogProvider::default()),
-        scheduler: Arc::new(NoopSchedulerProvider),
-        upstream: Arc::new(NoopUpstreamProvider),
-    };
-    let app = DesktopApp::new(engines, Arc::new(NoopEventSink));
-    app.startup(StartupOptions::new(dir.path())).unwrap();
+    let app = app_on(&engine, dir.path());
 
     let extra = docker_proxied_units_reader(Arc::clone(&engine));
     let t0 = 1_760_000_400.0;
