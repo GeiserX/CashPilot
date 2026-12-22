@@ -279,12 +279,14 @@ pub fn forget(
     // clear an existing alert.
     let missing = store
         .with_connection(|conn| -> rusqlite::Result<Option<bool>> {
-            let workers = placement::list_workers(conn)?;
             let remaining = placements(conn, slug)?;
             let fleet = deployment(conn, slug)?;
             if fleet.is_none() && remaining.is_empty() {
                 return Ok(Some(false));
             }
+            // The scoped forget has committed. Refresh the bell from the same
+            // fleet-wide read as 3.x, even if an unrelated row is malformed.
+            let workers = placement::list_workers_read(conn)?;
             if !placement::fleet_inventory(&workers).0 {
                 return Ok(None);
             }
