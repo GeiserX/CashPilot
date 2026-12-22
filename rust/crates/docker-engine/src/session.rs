@@ -798,7 +798,7 @@ mod tests {
                             .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n3\r\nfoo\r\n")
                             .await
                             .unwrap();
-                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        std::future::pending::<()>().await;
                     }
                     _ => {
                         stream
@@ -828,15 +828,26 @@ mod tests {
             .unwrap();
         assert_eq!(status, StatusCode::OK);
         assert_eq!(received, b"onetwo");
+        // The clock stops at the first piece and then jumps to the deadline, so the deadline
+        // always cuts the body and never the wait for the answer.
+        let mut received = Vec::new();
         let error = session
             .stream(
                 Method::GET,
                 "/timeout",
-                Duration::from_millis(100),
-                &mut |_| true,
+                Duration::from_secs(60),
+                &mut |chunk| {
+                    if received.is_empty() {
+                        tokio::time::pause();
+                    }
+                    received.extend_from_slice(chunk);
+                    true
+                },
             )
             .await
             .unwrap_err();
+        assert_eq!(received, b"foo");
+        tokio::time::resume();
         assert!(matches!(error, TransportError::Timeout(_)), "{error}");
         session.close().await;
         server.abort();
@@ -923,26 +934,39 @@ mod tests {
         for first in ["/stall", "/closing", "/stopped"] {
             for next in ["request", "bounded", "chunks", "stream"] {
                 for bound in [false, true] {
-                    let mut sess = EngineSession::open(&target, "1.45", &ResolveEnv::default())
-                        .await
-                        .unwrap();
-                    if bound {
-                        sess = sess.without_reconnect();
-                    }
-                    let (short, limit) = if first == "/stall" {
-                        (Duration::from_millis(100), 5)
-                    } else {
-                        (long, 3)
+                    let open = async || {
+                        let sess = EngineSession::open(&target, "1.45", &ResolveEnv::default())
+                            .await
+                            .unwrap();
+                        if bound {
+                            sess.without_reconnect()
+                        } else {
+                            sess
+                        }
                     };
+                    let mut sess = open().await;
                     if first == "/stopped" {
                         sess.stream(Method::GET, "/stall", long, &mut |_| false)
                             .await
                             .unwrap();
                     } else {
-                        let kept = sess
-                            .request_bounded(Method::GET, first, short, limit)
-                            .await
-                            .unwrap();
+                        let (mut wait, limit) = if first == "/stall" {
+                            (Duration::from_millis(100), 5)
+                        } else {
+                            (long, 3)
+                        };
+                        // Only the tail is meant to run into the deadline. When a loaded
+                        // machine is late with the first bytes, ask again with more time.
+                        let kept = loop {
+                            match sess.request_bounded(Method::GET, first, wait, limit).await {
+                                Err(TransportError::Timeout(_)) if wait < 2 * long => {
+                                    wait *= 4;
+                                    sess.close().await;
+                                    sess = open().await;
+                                }
+                                other => break other.unwrap(),
+                            }
+                        };
                         assert_eq!(kept.body.len(), limit);
                     }
                     let before = conns.load(Ordering::SeqCst);

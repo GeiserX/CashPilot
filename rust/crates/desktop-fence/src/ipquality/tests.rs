@@ -109,8 +109,24 @@ fn go_list_files_merge_ranges_and_keep_good_copy() {
     dc.min = 2;
     dc.build(&e.path(dc),&["203.0.113.0/25\n203.0.113.128/25\n::ffff:203.0.113.7\n2001:db8::1\n2001:db8::2\n::/16\n::ffff:0.0.0.0/96\n0.0.0.0/0".into()]).unwrap();
     assert_eq!(e.status()[0].rows, Some(2));
-    for bad in ["bad\n".repeat(1001), "x".repeat(2049), "203.0.113.7".into()] {
-        assert!(dc.build(&e.path(dc), &[bad]).is_err());
+    // Each list has enough good rows, so only the named limit can refuse it.
+    let with = |rest: String| format!("192.0.2.0/25\n203.0.113.0/25\n{rest}");
+    for (list, why) in [
+        (
+            with("bad\n".repeat(1001)),
+            "too many lines that are not list entries",
+        ),
+        (
+            with("x".repeat(2049)),
+            "a list line is longer than any real one",
+        ),
+        ("203.0.113.7".into(), "dc: 1 rows, fewer than any real list"),
+    ] {
+        assert_eq!(dc.build(&e.path(dc), &[list]), Err(why.into()));
+    }
+    let limit = dir.path().join("limit.db");
+    for list in [with("bad\n".repeat(1000)), with("x".repeat(2048))] {
+        assert_eq!(dc.build(&limit, &[list]), Ok(()));
     }
     let mut drop = LISTS[6];
     drop.min = 1;

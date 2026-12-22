@@ -736,6 +736,14 @@ async fn a_refused_create_leaves_nothing_behind() {
     handle.abort();
 }
 
+const PROBE_ON_ANOTHER_ENGINE: &str = r#"{
+    "Id": "probe-on-another-engine",
+    "Config": { "Labels": {
+        "cashpilot.probe": "activity",
+        "cashpilot.probe.worker": "desktop-test"
+    } }
+}"#;
+
 #[tokio::test]
 async fn d09_finding7_different_daemon_reconnect_is_refused() {
     use tokio::sync::Notify;
@@ -744,8 +752,8 @@ async fn d09_finding7_different_daemon_reconnect_is_refused() {
     let create_received_srv = Arc::clone(&create_received);
     let connection_count = Arc::new(AtomicUsize::new(0));
     let connection_count_srv = Arc::clone(&connection_count);
-    let deletes = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
-    let deletes_srv = Arc::clone(&deletes);
+    let requests = Arc::new(Mutex::new(Vec::<(usize, String)>::new()));
+    let requests_srv = Arc::clone(&requests);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
@@ -755,12 +763,16 @@ async fn d09_finding7_different_daemon_reconnect_is_refused() {
             };
             let daemon = connection_count_srv.fetch_add(1, Ordering::SeqCst) + 1;
             let notified = Arc::clone(&create_received_srv);
-            let deleted = Arc::clone(&deletes_srv);
+            let requests = Arc::clone(&requests_srv);
             tokio::spawn(async move {
                 while let Some((method, target, _body)) = read_full_http_request(&mut stream).await
                 {
                     let (path_only, _) = target.split_once('?').unwrap_or((&target, ""));
                     let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+                    requests
+                        .lock()
+                        .unwrap()
+                        .push((daemon, format!("{method} {stripped}")));
                     let (status, extra, body): (&str, &str, Vec<u8>) =
                         match (method.as_str(), stripped) {
                             ("GET", "/_ping") => {
@@ -780,11 +792,18 @@ async fn d09_finding7_different_daemon_reconnect_is_refused() {
                                     br#"{"Id":"probe-cid-late"}"#.to_vec(),
                                 )
                             }
+                            // The other engine has a probe of that name too, so only its
+                            // identity keeps it from being taken for ours.
+                            ("GET", "/containers/cashpilot-activity-probe-daemon-change/json")
+                                if daemon == 2 =>
+                            {
+                                (
+                                    "200 OK",
+                                    "Content-Type: application/json\r\n",
+                                    PROBE_ON_ANOTHER_ENGINE.as_bytes().to_vec(),
+                                )
+                            }
                             ("DELETE", p) if p.starts_with("/containers/") => {
-                                deleted.lock().unwrap().push((
-                                    daemon,
-                                    p.trim_start_matches("/containers/").to_owned(),
-                                ));
                                 ("204 No Content", "", Vec::new())
                             }
                             _ => ("404 Not Found", "", Vec::new()),
@@ -837,12 +856,16 @@ async fn d09_finding7_different_daemon_reconnect_is_refused() {
         "a daemon identity change must leave cleanup unproven"
     );
     assert_eq!(error.unwrap().reason, "run_error");
+    let requests = requests.lock().unwrap();
+    let second: Vec<&str> = requests
+        .iter()
+        .filter(|(daemon, _)| *daemon == 2)
+        .map(|(_, request)| request.as_str())
+        .collect();
+    assert!(second.contains(&"GET /info"), "it was asked who it is");
     assert!(
-        deletes
-            .lock()
-            .unwrap()
-            .iter()
-            .all(|(daemon, _)| *daemon != 2)
+        second.iter().all(|r| !r.contains("/containers/")),
+        "nothing on another engine is read or changed: {second:?}"
     );
     handle.abort();
 }
