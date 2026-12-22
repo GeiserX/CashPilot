@@ -144,7 +144,7 @@ async fn api_proxied_deploy(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
+    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_DEPLOY_SHAPE) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
@@ -235,7 +235,7 @@ async fn api_proxied_start(
         Err(err) => return err.into_response(),
     };
     if let Some(parsed) = parsed_opt {
-        let val = match lenient::pyjson_to_value_strict(&parsed) {
+        let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_START_SHAPE) {
             Ok(v) => v,
             Err(err) => return err.into_response(),
         };
@@ -290,8 +290,16 @@ async fn api_proxied_restart(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    if let Err(err) = lenient::parse_optional_body(&body) {
-        return err.into_response();
+    match lenient::parse_optional_body(&body) {
+        Ok(Some(parsed)) => {
+            if let Err(err) =
+                lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_RESTART_SHAPE)
+            {
+                return err.into_response();
+            }
+        }
+        Ok(None) => {}
+        Err(err) => return err.into_response(),
     }
     proxied_not_ported(&slug, proxy_id)
 }
@@ -330,7 +338,7 @@ async fn api_proxy_test(body: Bytes) -> Response {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
+    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXY_TEST_SHAPE) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };

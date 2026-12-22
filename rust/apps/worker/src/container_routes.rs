@@ -178,7 +178,7 @@ async fn api_deploy_container(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    lifecycle::deploy(state, slug, body).await
+    lifecycle::deploy(state, slug, body, false).await
 }
 
 async fn api_deploy_container_checked(
@@ -186,7 +186,7 @@ async fn api_deploy_container_checked(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    lifecycle::deploy(state, slug, body).await
+    lifecycle::deploy(state, slug, body, true).await
 }
 
 fn is_floating_ref(image_ref: &str) -> bool {
@@ -418,7 +418,7 @@ async fn api_restore(
         Err(lenient::BodyError::TooDeep) => return crate::guards::internal_server_error(),
         Err(lenient::BodyError::Invalid(err)) => return err.into_response(),
     };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
+    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::RESTORE_SHAPE) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };

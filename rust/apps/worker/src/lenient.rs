@@ -122,19 +122,177 @@ pub fn validation_error(loc: Value, kind: &str, msg: &str) -> ApiError {
     )
 }
 
-/// Convert a `PyJson` tree into `serde_json::Value` strictly, rejecting `NonFinite` numbers
-/// with FastAPI/Pydantic's `finite_number` 422 error at the exact field path.
-pub fn pyjson_to_value_strict(node: &PyJson) -> Result<Value, ApiError> {
+/// Field shape of a 3.x Pydantic model, so `NonFinite` numbers in ignored fields are
+/// discarded (matching Pydantic `extra="ignore"`) while consumed fields report 3.x's
+/// exact validation error type (`finite_number`, `string_type`, `bool_type`, etc.).
+#[derive(Clone, Copy)]
+pub enum JsonShape {
+    Int,
+    String,
+    Bool,
+    Literal(&'static [&'static str]),
+    Array(&'static JsonShape),
+    Map(&'static JsonShape),
+    Object(&'static [(&'static str, JsonShape)]),
+    PortBinding,
+}
+
+const STRING_SHAPE: JsonShape = JsonShape::String;
+const STRING_MAP_SHAPE: JsonShape = JsonShape::Map(&STRING_SHAPE);
+const PORT_BINDING_SHAPE: JsonShape = JsonShape::PortBinding;
+
+pub const BACKUP_SHAPE: JsonShape = JsonShape::Object(&[
+    ("passphrase", JsonShape::String),
+    ("recipient_public_key", JsonShape::String),
+]);
+
+pub const VERIFY_SHAPE: JsonShape = JsonShape::Object(&[
+    ("passphrase", JsonShape::String),
+    ("recipient_public_key", JsonShape::String),
+    ("bundle_b64", JsonShape::String),
+    ("recipient_private_key", JsonShape::String),
+]);
+
+const RESOURCE_SPEC_FIELDS: &[(&str, JsonShape)] = &[
+    ("mem_limit", JsonShape::String),
+    ("mem_reservation", JsonShape::String),
+    ("oom_score_adj", JsonShape::Int),
+    ("cpu_shares", JsonShape::Int),
+];
+
+const WALLET_SEED_FIELDS: &[(&str, JsonShape)] = &[
+    ("mode", JsonShape::Literal(&["generate", "import", "migrate", "keep"])),
+    ("phrase", JsonShape::String),
+];
+
+const DEPLOY_SPEC_FIELDS: &[(&str, JsonShape)] = &[
+    ("image", JsonShape::String),
+    ("env", JsonShape::Map(&STRING_SHAPE)),
+    ("ports", JsonShape::Map(&PORT_BINDING_SHAPE)),
+    ("volumes", JsonShape::Map(&STRING_MAP_SHAPE)),
+    ("moved_mounts", JsonShape::Array(&STRING_SHAPE)),
+    ("network_mode", JsonShape::String),
+    ("cap_add", JsonShape::Array(&STRING_SHAPE)),
+    ("devices", JsonShape::Array(&STRING_SHAPE)),
+    ("privileged", JsonShape::Bool),
+    ("command", JsonShape::String),
+    ("hostname", JsonShape::String),
+    ("labels", JsonShape::Map(&STRING_SHAPE)),
+    ("resources", JsonShape::Object(RESOURCE_SPEC_FIELDS)),
+    ("runtime", JsonShape::String),
+    ("runtime_choice", JsonShape::String),
+    ("instance", JsonShape::Int),
+    ("approval", JsonShape::String),
+    ("route_approval", JsonShape::String),
+    ("wallet_seed", JsonShape::Object(WALLET_SEED_FIELDS)),
+    ("settle_seconds", JsonShape::Int),
+    ("expect_image", JsonShape::String),
+];
+
+pub const DEPLOY_SHAPE: JsonShape = JsonShape::Object(DEPLOY_SPEC_FIELDS);
+
+pub const CHECKED_DEPLOY_SHAPE: JsonShape = JsonShape::Object(&[
+    ("image", JsonShape::String),
+    ("env", JsonShape::Map(&STRING_SHAPE)),
+    ("ports", JsonShape::Map(&PORT_BINDING_SHAPE)),
+    ("volumes", JsonShape::Map(&STRING_MAP_SHAPE)),
+    ("moved_mounts", JsonShape::Array(&STRING_SHAPE)),
+    ("network_mode", JsonShape::String),
+    ("cap_add", JsonShape::Array(&STRING_SHAPE)),
+    ("devices", JsonShape::Array(&STRING_SHAPE)),
+    ("privileged", JsonShape::Bool),
+    ("command", JsonShape::String),
+    ("hostname", JsonShape::String),
+    ("labels", JsonShape::Map(&STRING_SHAPE)),
+    ("resources", JsonShape::Object(RESOURCE_SPEC_FIELDS)),
+    ("runtime", JsonShape::String),
+    ("runtime_choice", JsonShape::String),
+    ("instance", JsonShape::Int),
+    ("approval", JsonShape::String),
+    ("route_approval", JsonShape::String),
+    ("wallet_seed", JsonShape::Object(WALLET_SEED_FIELDS)),
+    ("settle_seconds", JsonShape::Int),
+    ("expect_image", JsonShape::String),
+    ("expected_container", JsonShape::String),
+    ("replace_existing", JsonShape::Bool),
+]);
+
+pub const RESTORE_SHAPE: JsonShape = JsonShape::Object(&[
+    ("bundle_b64", JsonShape::String),
+    ("passphrase", JsonShape::String),
+    ("approval", JsonShape::String),
+    ("image", JsonShape::String),
+    ("env", JsonShape::Map(&STRING_SHAPE)),
+    ("ports", JsonShape::Map(&PORT_BINDING_SHAPE)),
+    ("volumes", JsonShape::Map(&STRING_MAP_SHAPE)),
+    ("moved_mounts", JsonShape::Array(&STRING_SHAPE)),
+    ("network_mode", JsonShape::String),
+    ("cap_add", JsonShape::Array(&STRING_SHAPE)),
+    ("devices", JsonShape::Array(&STRING_SHAPE)),
+    ("privileged", JsonShape::Bool),
+    ("command", JsonShape::String),
+    ("hostname", JsonShape::String),
+    ("labels", JsonShape::Map(&STRING_SHAPE)),
+    ("resources", JsonShape::Object(RESOURCE_SPEC_FIELDS)),
+    ("runtime", JsonShape::String),
+    ("runtime_choice", JsonShape::String),
+    ("instance", JsonShape::Int),
+    ("route_approval", JsonShape::String),
+    ("wallet_seed", JsonShape::Object(WALLET_SEED_FIELDS)),
+    ("settle_seconds", JsonShape::Int),
+    ("expect_image", JsonShape::String),
+]);
+
+const PROXY_SPEC_FIELDS: &[(&str, JsonShape)] = &[
+    ("kind", JsonShape::String),
+    ("host", JsonShape::String),
+    ("port", JsonShape::Int),
+    ("username", JsonShape::String),
+    ("password", JsonShape::String),
+    ("auth_key", JsonShape::String),
+    ("exit_node", JsonShape::String),
+    ("login_server", JsonShape::String),
+    ("wg_config", JsonShape::String),
+];
+
+pub const PROXY_TEST_SHAPE: JsonShape = JsonShape::Object(&[
+    ("proxy", JsonShape::Object(PROXY_SPEC_FIELDS)),
+]);
+
+pub const PROXIED_DEPLOY_SHAPE: JsonShape = JsonShape::Object(&[
+    ("expected_container", JsonShape::String),
+    ("earner", JsonShape::Object(DEPLOY_SPEC_FIELDS)),
+    ("proxy", JsonShape::Object(PROXY_SPEC_FIELDS)),
+    ("routed", JsonShape::Bool),
+    ("only_if_running", JsonShape::Bool),
+    ("acknowledged", JsonShape::Array(&STRING_SHAPE)),
+]);
+
+pub const PROXIED_START_SHAPE: JsonShape = JsonShape::Object(&[
+    ("proxy", JsonShape::Object(PROXY_SPEC_FIELDS)),
+    ("expected_container", JsonShape::String),
+    ("expected_containers", JsonShape::Map(&STRING_SHAPE)),
+    ("group_approval", JsonShape::String),
+    ("unless_tripped", JsonShape::Bool),
+]);
+
+pub const PROXIED_RESTART_SHAPE: JsonShape = JsonShape::Object(&[
+    ("report_stopped", JsonShape::Bool),
+]);
+
+/// Convert a `PyJson` tree into `serde_json::Value` according to a 3.x model shape:
+/// extra object fields are ignored (even if they hold `NonFinite` numbers), and
+/// `NonFinite` numbers in consumed fields report 3.x's validation error for that field.
+pub fn pyjson_to_value_for_shape(node: &PyJson, shape: &JsonShape) -> Result<Value, ApiError> {
     let mut path = vec![Value::String("body".to_owned())];
-    convert_node(node, &mut path, true)
+    convert_shaped(node, shape, &mut path)
 }
 
 /// Convert a `PyJson` tree into `serde_json::Value` lossily (converting `NonFinite` to `Null`
 /// and lone surrogates via replacement char), for routes like `POST /api/isolation` that accept
 /// any valid Python JSON document and inspect only specific fields.
 pub fn pyjson_to_value_lossy(node: &PyJson) -> Value {
-    let mut path = vec![Value::String("body".to_owned())];
-    convert_node(node, &mut path, false).unwrap_or(Value::Null)
+    convert_lossy(node)
 }
 
 fn pystring_to_string(s: &PyString) -> String {
@@ -144,10 +302,86 @@ fn pystring_to_string(s: &PyString) -> String {
     }
 }
 
-fn convert_node(
+fn nonfinite_error(shape: &JsonShape, path: &[Value]) -> ApiError {
+    let loc = Value::Array(path.to_vec());
+    match shape {
+        JsonShape::Int | JsonShape::PortBinding => {
+            validation_error(loc, "finite_number", "Input should be a finite number")
+        }
+        JsonShape::String => validation_error(loc, "string_type", "Input should be a valid string"),
+        JsonShape::Bool => validation_error(loc, "bool_type", "Input should be a valid boolean"),
+        JsonShape::Literal(allowed) => {
+            let msg = if allowed.len() >= 2 {
+                let head = allowed[..allowed.len() - 1]
+                    .iter()
+                    .map(|v| format!("\x27{v}\x27"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("Input should be {head} or \x27{}\x27", allowed[allowed.len() - 1])
+            } else {
+                "Input should be a valid literal".to_owned()
+            };
+            validation_error(loc, "literal_error", &msg)
+        }
+        JsonShape::Array(_) => validation_error(loc, "list_type", "Input should be a valid list"),
+        JsonShape::Map(_) => {
+            validation_error(loc, "dict_type", "Input should be a valid dictionary")
+        }
+        JsonShape::Object(_) => validation_error(
+            loc,
+            "model_attributes_type",
+            "Input should be a valid dictionary or object to extract fields from",
+        ),
+    }
+}
+
+fn convert_lossy(node: &PyJson) -> Value {
+    match node {
+        PyJson::Null => Value::Null,
+        PyJson::Bool(b) => Value::Bool(*b),
+        PyJson::Int(digits) => {
+            if let Ok(i) = digits.parse::<i64>() {
+                Value::Number(Number::from(i))
+            } else if let Ok(u) = digits.parse::<u64>() {
+                Value::Number(Number::from(u))
+            } else if let Ok(f) = digits.parse::<f64>()
+                && f.is_finite()
+                && let Some(n) = Number::from_f64(f)
+            {
+                Value::Number(n)
+            } else {
+                Value::String(digits.clone())
+            }
+        }
+        PyJson::Float(f) => Number::from_f64(*f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        PyJson::NonFinite(_) => Value::Null,
+        PyJson::String(s) => Value::String(pystring_to_string(s)),
+        PyJson::Array(items) => Value::Array(items.iter().map(convert_lossy).collect()),
+        PyJson::Object(entries) => {
+            let mut dedup: Vec<(String, &PyJson)> = Vec::with_capacity(entries.len());
+            for (k, v) in entries {
+                let key = pystring_to_string(k);
+                if let Some(slot) = dedup.iter_mut().find(|(existing, _)| *existing == key) {
+                    slot.1 = v;
+                } else {
+                    dedup.push((key, v));
+                }
+            }
+            let mut map = Map::with_capacity(dedup.len());
+            for (key, v) in dedup {
+                map.insert(key, convert_lossy(v));
+            }
+            Value::Object(map)
+        }
+    }
+}
+
+fn convert_shaped(
     node: &PyJson,
+    shape: &JsonShape,
     path: &mut Vec<Value>,
-    strict_finite: bool,
 ) -> Result<Value, ApiError> {
     match node {
         PyJson::Null => Ok(Value::Null),
@@ -162,12 +396,6 @@ fn convert_node(
                 && let Some(n) = Number::from_f64(f)
             {
                 Ok(Value::Number(n))
-            } else if strict_finite {
-                Err(validation_error(
-                    Value::Array(path.clone()),
-                    "finite_number",
-                    "Input should be a finite number",
-                ))
             } else {
                 Ok(Value::String(digits.clone()))
             }
@@ -175,57 +403,79 @@ fn convert_node(
         PyJson::Float(f) => {
             if let Some(n) = Number::from_f64(*f) {
                 Ok(Value::Number(n))
-            } else if strict_finite {
-                Err(validation_error(
-                    Value::Array(path.clone()),
-                    "finite_number",
-                    "Input should be a finite number",
-                ))
             } else {
-                Ok(Value::Null)
+                Err(nonfinite_error(shape, path))
             }
         }
-        PyJson::NonFinite(_) => {
-            if strict_finite {
-                Err(validation_error(
-                    Value::Array(path.clone()),
-                    "finite_number",
-                    "Input should be a finite number",
-                ))
-            } else {
-                Ok(Value::Null)
-            }
-        }
+        PyJson::NonFinite(_) => Err(nonfinite_error(shape, path)),
         PyJson::String(s) => Ok(Value::String(pystring_to_string(s))),
         PyJson::Array(items) => {
             let mut out = Vec::with_capacity(items.len());
             for (idx, item) in items.iter().enumerate() {
                 path.push(Value::Number(Number::from(idx)));
-                let val = convert_node(item, path, strict_finite)?;
+                let val = match shape {
+                    JsonShape::Array(elem) => convert_shaped(item, elem, path)?,
+                    JsonShape::PortBinding => convert_port_binding_elem(item, idx, path)?,
+                    _ => convert_lossy(item),
+                };
                 path.pop();
                 out.push(val);
             }
             Ok(Value::Array(out))
         }
         PyJson::Object(entries) => {
-            // Python's dict keeps a repeated key where it first appeared, with its last value,
+            // Python `json.loads` builds a dict where the last duplicate key wins,
             // and only that value is validated: an overwritten `NaN` never fails the body.
-            let keys: Vec<String> = entries.iter().map(|(k, _)| pystring_to_string(k)).collect();
-            let mut last = std::collections::HashMap::new();
-            for (idx, key) in keys.iter().enumerate() {
-                last.insert(key.as_str(), idx);
-            }
-            let mut map = Map::new();
-            for key in &keys {
-                if map.contains_key(key) {
-                    continue;
+            let mut dedup: Vec<(String, &PyJson)> = Vec::with_capacity(entries.len());
+            for (k, v) in entries {
+                let key = pystring_to_string(k);
+                if let Some(slot) = dedup.iter_mut().find(|(existing, _)| *existing == key) {
+                    slot.1 = v;
+                } else {
+                    dedup.push((key, v));
                 }
-                path.push(Value::String(key.clone()));
-                let val = convert_node(&entries[last[key.as_str()]].1, path, strict_finite)?;
-                path.pop();
-                map.insert(key.clone(), val);
+            }
+            let mut map = Map::with_capacity(dedup.len());
+            match shape {
+                JsonShape::Object(fields) => {
+                    for (key, v) in dedup {
+                        if let Some((_, field_shape)) = fields.iter().find(|(name, _)| *name == key)
+                        {
+                            path.push(Value::String(key.clone()));
+                            let val = convert_shaped(v, field_shape, path)?;
+                            path.pop();
+                            map.insert(key, val);
+                        }
+                    }
+                }
+                JsonShape::Map(val_shape) => {
+                    for (key, v) in dedup {
+                        path.push(Value::String(key.clone()));
+                        let val = convert_shaped(v, val_shape, path)?;
+                        path.pop();
+                        map.insert(key, val);
+                    }
+                }
+                _ => {
+                    for (key, v) in dedup {
+                        map.insert(key, convert_lossy(v));
+                    }
+                }
             }
             Ok(Value::Object(map))
         }
+    }
+}
+
+fn convert_port_binding_elem(
+    item: &PyJson,
+    idx: usize,
+    path: &mut Vec<Value>,
+) -> Result<Value, ApiError> {
+    match item {
+        // Tuple `(host, port)`: index 0 is str, index 1 is int.
+        PyJson::Array(_) => convert_shaped(item, &JsonShape::PortBinding, path),
+        _ if idx == 1 => convert_shaped(item, &JsonShape::Int, path),
+        _ => convert_shaped(item, &JsonShape::String, path),
     }
 }

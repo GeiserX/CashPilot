@@ -2907,3 +2907,153 @@ async fn gvisor_cleanup_not_found_leaves_no_leftover() {
     assert!(body.get("leftovers").is_none(), "{body}");
     assert_eq!(body["state"], "green", "{body}");
 }
+
+
+#[tokio::test]
+async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_model() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let tok = TOK;
+
+    // BackupRequest: ignored nonfinite field passes body validation (reaches container lookup -> 404).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup",
+        tok,
+        Some(r#"{"ignored":NaN,"passphrase":"alpha"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+
+    // BackupRequest: consumed string field with NaN gets string_type (not finite_number).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup",
+        tok,
+        Some(r#"{"passphrase":NaN}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "passphrase"]));
+
+    // VerifyRequest: ignored nonfinite field passes body validation (reaches base64 check -> 400).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup/verify",
+        tok,
+        Some(r#"{"ignored":Infinity,"bundle_b64":"not-valid-base64!"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+
+    // VerifyRequest: consumed bundle_b64 with NaN gets string_type.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup/verify",
+        tok,
+        Some(r#"{"bundle_b64":NaN}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "bundle_b64"]));
+
+    // Restore: ignored nonfinite field passes body validation (reaches 503 not ported).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        tok,
+        Some(r#"{"ignored":-Infinity,"bundle_b64":"YWJj"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+
+    // ProxyTestSpec: ignored top-level and nested proxy fields allow nonfinite numbers.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        tok,
+        Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+
+    // ProxyTestSpec: consumed string field with NaN gets string_type, consumed int port gets finite_number.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        tok,
+        Some(r#"{"proxy":{"kind":"http","host":NaN,"port":8080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "proxy", "host"]));
+
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        tok,
+        Some(r#"{"proxy":{"kind":"http","host":"1.2.3.4","port":1e400}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "finite_number", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "proxy", "port"]));
+
+    // ProxiedDeploySpec: ignored fields at top-level, earner, resources, and proxy allow nonfinite.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        tok,
+        Some(r#"{"ignored":NaN,"earner":{"image":"honeygain/honeygain:latest","extra":Infinity,"resources":{"cpus":NaN}},"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+
+    // ProxiedDeploySpec: consumed earner.settle_seconds with NaN gets finite_number.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        tok,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","settle_seconds":NaN},"proxy":{"kind":"http","host":"1.2.3.4","port":8080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "finite_number", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "earner", "settle_seconds"]));
+
+    // ProxiedStartSpec: ignored fields allow nonfinite on both start and start-checked.
+    for path in ["/api/proxied/honeygain/1/start", "/api/proxied/honeygain/1/start-checked"] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            path,
+            tok,
+            Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":Infinity}}"#),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{path}: {body}");
+    }
+
+    // DeploySpec: ignored field allows nonfinite.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/deploy",
+        tok,
+        Some(r#"{"image":"honeygain/honeygain:latest","ignored":NaN}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+}

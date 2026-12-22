@@ -509,14 +509,19 @@ async fn read_critical_state(
     }
 }
 
-fn body_object(body: &[u8], string_fields: &[&str]) -> Result<Map<String, Value>, Response> {
+fn body_object(
+    body: &[u8],
+    shape: &lenient::JsonShape,
+    string_fields: &[&str],
+) -> Result<Map<String, Value>, Response> {
     if body.trim_ascii().is_empty() {
         return Err(
             lenient::validation_error(json!(["body"]), "missing", "Field required").into_response(),
         );
     }
     let parsed = lenient::parse_body(body).map_err(IntoResponse::into_response)?;
-    let value = lenient::pyjson_to_value_strict(&parsed).map_err(IntoResponse::into_response)?;
+    let value =
+        lenient::pyjson_to_value_for_shape(&parsed, shape).map_err(IntoResponse::into_response)?;
     let Value::Object(obj) = value else {
         let (kind, msg) = if value.is_null() {
             ("missing", "Field required")
@@ -559,7 +564,7 @@ pub async fn api_backup(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    let obj = match body_object(&body, &["passphrase", "recipient_public_key"]) {
+    let obj = match body_object(&body, &lenient::BACKUP_SHAPE, &["passphrase", "recipient_public_key"]) {
         Ok(obj) => obj,
         Err(resp) => return resp,
     };
@@ -654,6 +659,7 @@ pub async fn api_backup_verify(
 ) -> Response {
     let obj = match body_object(
         &body,
+        &lenient::VERIFY_SHAPE,
         &[
             "passphrase",
             "recipient_public_key",
