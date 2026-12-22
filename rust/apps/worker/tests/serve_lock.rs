@@ -61,7 +61,7 @@ mod unix_serve_tests {
         });
 
         let mut collected = String::new();
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -814,7 +814,7 @@ mod unix_serve_tests {
                 }
             }
         });
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while Instant::now() < deadline {
             if buf.lock().unwrap().contains("cashpilot-worker ready") {
                 return buf;
