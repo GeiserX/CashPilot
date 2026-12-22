@@ -16,7 +16,7 @@ use serde_json::json;
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
     },
     time::Duration,
 };
@@ -27,6 +27,9 @@ struct Provider {
     live: Mutex<Vec<LiveCopy>>,
     calls: Mutex<Vec<String>>,
     fail: AtomicBool,
+    /// What a failure says instead of its usual text.
+    says: Mutex<String>,
+    sweeps: AtomicUsize,
 }
 fn answer<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
     Box::pin(async move { v })
@@ -34,6 +37,10 @@ fn answer<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
 impl Provider {
     fn exit(&self, d: &Definition) -> Result<ProxyTestResult, ProxyError> {
         if self.fail.load(SeqCst) {
+            let says = self.says.lock().unwrap().clone();
+            if !says.is_empty() {
+                return Err(ProxyError::Failed(says));
+            }
             return Err(ProxyError::Failed(format!(
                 "refused {} {}",
                 d.password, d.username
@@ -70,6 +77,10 @@ impl ProxyProvider for Provider {
         assert_eq!(req.service.docker.image, "example/image:2");
         self.note("deploy");
         answer(self.exit(req.start.definition))
+    }
+    fn sweep_tests<'a>(&'a self, _: &'a mut crate::probe::SeenTests) -> Operation<'a, ()> {
+        self.sweeps.fetch_add(1, SeqCst);
+        answer(Err(ProxyError::Failed("a test tunnel stays".into())))
     }
     fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, ()> {
         req.copy.held.verify("sample").unwrap();
@@ -459,6 +470,10 @@ async fn s43_go_startup_minute_recovery_and_single_cap_notice() {
         h.p.calls(),
         ["tick", "reread", "auto", "tick", "stop", "tick"]
     );
+    // Old test tunnels are looked for every minute, and one that stays is said once.
+    assert_eq!(h.p.sweeps.load(SeqCst), 3);
+    let said = |e: &AppEvent| matches!(e, AppEvent::Error { scope, .. } if scope == "proxy-test");
+    assert_eq!(h.sink.events().iter().filter(|e| said(e)).count(), 1);
     let notices = b.proxy_notifications();
     assert_eq!(notices.len(), 1);
     assert!(
@@ -543,4 +558,54 @@ async fn s43_go_busy_stop_retries_and_trip_blocks_automatic_start() {
     assert!(rows[0].tripped && !rows[0].capped);
     h.b.tick_once().await;
     assert_eq!(h.p.calls().iter().filter(|s| *s == "auto").count(), 1);
+}
+
+/// Whatever form a provider's error gives the login, and wherever the length limit falls,
+/// neither the answer, the database nor a Debug text has it.
+#[tokio::test]
+async fn a_provider_error_never_carries_the_login() {
+    let h = fixture();
+    let mut v = values();
+    v.insert("username".into(), "north wind".into());
+    v.insert("password".into(), "blue sky+tea".into());
+    h.b.save_proxy(0, &v).await.unwrap();
+    h.p.fail.store(true, SeqCst);
+    let clean = |text: &str, at: &str| {
+        for word in ["north", "wind", "blue", "sky", "tea"] {
+            assert!(!text.contains(word), "{at}: {text}");
+        }
+    };
+    for login in [
+        "north+wind:blue+sky%2btea",
+        "north%20wind:blue%20sky%2Btea",
+        "north wind:blue sky+tea",
+    ] {
+        for pad in (340..400).step_by(3) {
+            let text = format!("{} http://{login}@proxy.example", "x".repeat(pad));
+            let debug = format!("{:?}", ProxyError::Failed(text.clone()));
+            clean(&debug, "debug");
+            *h.p.says.lock().unwrap() = text;
+            clean(&h.b.test_proxy(1).await.unwrap_err(), "answer");
+        }
+        let ack = ["account_risk".into()];
+        clean(
+            &h.b.deploy_proxied_copy("sample", 1, &ack)
+                .await
+                .unwrap_err(),
+            "deploy",
+        );
+        let stored =
+            h.b.app
+                .with_store(|s| {
+                    s.connection().query_row(
+                        "SELECT (SELECT state FROM proxies)||(SELECT group_concat(detail) FROM runtime_events)",
+                        [],
+                        |r| r.get::<_, String>(0),
+                    )
+                })
+                .unwrap()
+                .unwrap();
+        assert!(stored.contains("***"));
+        clean(&stored, "database");
+    }
 }

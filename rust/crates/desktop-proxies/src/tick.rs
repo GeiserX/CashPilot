@@ -5,6 +5,8 @@ use crate::{
     db::{CopyRecord, Mark},
     ledger::*,
     policy::check_ticks,
+    probe::SeenTests,
+    scrub::scrub,
 };
 use cashpilot_desktop_app::{HeldSlug, Notification};
 use cashpilot_desktop_native::i18n::ts;
@@ -56,7 +58,7 @@ impl ProxyBindings {
             if matches!(e, ProxyError::Tripped(_)) {
                 self.trip(h, id)
             }
-            return Err(mask(d, e.message()));
+            return Err(scrub(d, e.message()));
         }
         Ok(())
     }
@@ -130,7 +132,7 @@ impl ProxyBindings {
         let live = p
             .status(false)
             .await
-            .map_err(|e| mask(&d, e.message()))?
+            .map_err(|e| scrub(&d, e.message()))?
             .into_iter()
             .find(|x| x.id == id && x.slug == r.slug);
         if !c.tripped && live.as_ref().is_some_and(|x| x.tripped) {
@@ -188,7 +190,7 @@ impl ProxyBindings {
         let stopped = p.stop(self.copy(&h, id)).await;
         match stopped {
             Err(e) if !matches!(e, ProxyError::Missing(_)) => {
-                self.pending(id, slug, Some(clipped(&mask(d, e.message()), 200)));
+                self.pending(id, slug, Some(clipped(&scrub(d, e.message()), 200)));
                 return;
             }
             _ => self.pending(id, slug, None),
@@ -368,15 +370,32 @@ impl ProxyBindings {
         }
     }
 
+    /// Clear away old test tunnels, for a minute at most. One that stays is said once.
+    async fn sweep_tests(&self, seen: &mut SeenTests, reported: &mut String) {
+        let Ok(p) = self.docker() else { return };
+        let swept = tokio::time::timeout(Duration::from_secs(60), p.sweep_tests(seen)).await;
+        if let Ok(Err(e)) = swept
+            && e.message() != reported
+        {
+            *reported = e.message().to_owned();
+            self.app.emit_error("proxy-test", reported);
+        }
+    }
+
     /// Go app_proxies.go:197-230. Spawn once and join after cancelling.
     pub async fn run_ticker(&self, cancel: CancellationToken) {
+        let mut seen = SeenTests::new();
+        let mut reported = String::new();
         let mut timer = tokio::time::interval(Duration::from_secs(60));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 biased;
                 _=cancel.cancelled()=>return,
-                _=timer.tick()=>{if cancel.run_until_cancelled(self.tick_once()).await.is_none(){return}}
+                _=timer.tick()=>{if cancel.run_until_cancelled(async {
+                    self.tick_once().await;
+                    self.sweep_tests(&mut seen, &mut reported).await;
+                }).await.is_none(){return}}
             }
         }
     }

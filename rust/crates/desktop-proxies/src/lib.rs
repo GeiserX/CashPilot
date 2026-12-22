@@ -10,6 +10,7 @@ pub mod ledger;
 mod policy;
 pub mod probe;
 pub mod routes;
+mod scrub;
 mod tick;
 
 pub use import::{ImportView, ProxyImportAdded, ProxyImportCounts, ProxyImportResult};

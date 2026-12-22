@@ -2,8 +2,9 @@
 //! 898-969, 1022-1072, 1961-1981. Credentials go into a root-only archive,
 //! never Docker's create request, environment, command or diagnostic text.
 use crate::{
-    bindings::{ProxyTestResult, Values, mask},
+    bindings::{ProxyTestResult, Values},
     ledger::{Definition, public_ip},
+    scrub::scrub,
     tunnel_image,
 };
 use cashpilot_desktop_app::BoxFuture;
@@ -11,12 +12,15 @@ use cashpilot_desktop_native::{
     i18n::{Arg, t, ts},
     tar,
 };
-use cashpilot_docker_engine::{DockerEngine, EngineSession, FENCE_DNS, FENCE_NETWORK, api};
+use cashpilot_docker_engine::{
+    DockerEngine, EngineSession, FENCE_DNS, FENCE_NETWORK, HttpResponse, api,
+};
 use http::Method;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     net::{IpAddr, Ipv4Addr},
     sync::Arc,
     time::Duration,
@@ -39,6 +43,23 @@ const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'.')
     .remove(b'~');
 const SECRET_DIR: &str = "/run/cashpilot-secret";
+
+/// A test tunnel's name is this and the first [`TAG`] digits of its test's ID.
+const NAME: &str = "cashpilot-tunnel-test-";
+const TAG: usize = 10;
+/// The ID of the one test a tunnel belongs to.
+const LABEL_TEST: &str = "cashpilot.proxy-test-id";
+const SERVICE: &str = "proxy-test";
+
+/// How long a test may take from creating its tunnel, and removing it after that.
+const TEST_LIFE: Duration = Duration::from_secs(120);
+const CLEANUP: Duration = Duration::from_secs(60);
+/// How long a sweep watches a test tunnel before it takes it for a leftover. Longer than
+/// any test, of any process, can last (`TEST_LIFE` and `CLEANUP`).
+const LEFTOVER: Duration = Duration::from_secs(300);
+/// Failed removals after which a sweep leaves the rest for the next one.
+const SWEEP_FAILURES: usize = 3;
+
 fn auth(d: &Definition) -> String {
     if d.username.is_empty() && d.password.is_empty() {
         return String::new();
@@ -106,7 +127,7 @@ async fn settings(d: &Definition, own: &str) -> Result<Vec<u8>, String> {
     let stable = files
         .iter()
         .filter(|(k, _)| !matches!(k.as_str(), "own_ip" | "proxy_ip"))
-        .collect::<std::collections::BTreeMap<_, _>>();
+        .collect::<BTreeMap<_, _>>();
     let raw = serde_json::to_string(&stable).map_err(|e| e.to_string())?;
     files.insert(
         "settings".into(),
@@ -119,13 +140,16 @@ async fn settings(d: &Definition, own: &str) -> Result<Vec<u8>, String> {
     Ok(archive.finish())
 }
 
-fn create(image: &str, hostname: &str, network: &str) -> Result<Value, String> {
+fn create(image: &str, test: &str, network: &str) -> Result<Value, String> {
     if !matches!(network, "" | FENCE_NETWORK) {
         return Err("unexpected tunnel network".into());
     }
     let mut body = json!({
-        "Image":image,"Hostname":hostname,"Volumes":{(SECRET_DIR):{}},
-        "Labels":{"cashpilot.managed":"true","cashpilot.role":"tunnel","cashpilot.service":"proxy-test","cashpilot.version":"1","cashpilot.runtime":"existing-docker"},
+        "Image":image,"Hostname":format!("tunnel-test-{}", &test[..TAG]),"Volumes":{(SECRET_DIR):{}},
+        "Labels":{
+            (api::LABEL_MANAGED):"true",(api::LABEL_ROLE):api::ROLE_TUNNEL,(api::LABEL_SERVICE):SERVICE,
+            (api::LABEL_VERSION):"1",(api::LABEL_RUNTIME):api::DESKTOP_RUNTIME_LABEL,(LABEL_TEST):test
+        },
         "HostConfig":{
             "NetworkMode":"bridge","CapDrop":["ALL"],"CapAdd":["NET_ADMIN"],"Privileged":false,
             "SecurityOpt":["no-new-privileges:true"],"ReadonlyRootfs":true,"Tmpfs":{"/run":"size=8m,mode=0755"},"Init":true,
@@ -141,18 +165,18 @@ fn create(image: &str, hostname: &str, network: &str) -> Result<Value, String> {
     Ok(body)
 }
 
-async fn request(
+async fn send(
     session: &EngineSession,
     method: Method,
     path: &str,
     body: Option<Vec<u8>>,
-) -> Result<Vec<u8>, String> {
+) -> Result<HttpResponse, String> {
     let mime = if method == Method::PUT {
         "application/x-tar"
     } else {
         "application/json"
     };
-    let response = session
+    session
         .request(
             method,
             path,
@@ -161,11 +185,24 @@ async fn request(
             Duration::from_secs(15),
         )
         .await
-        .map_err(|e| e.to_string())?;
-    if !response.status.is_success() {
-        return Err(format!("Docker HTTP {}", response.status.as_u16()));
+        .map_err(|e| e.to_string())
+}
+
+fn refused(answer: &HttpResponse) -> String {
+    format!("Docker HTTP {}", answer.status.as_u16())
+}
+
+async fn request(
+    session: &EngineSession,
+    method: Method,
+    path: &str,
+    body: Option<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
+    let answer = send(session, method, path, body).await?;
+    if !answer.status.is_success() {
+        return Err(refused(&answer));
     }
-    Ok(response.body.to_vec())
+    Ok(answer.body.to_vec())
 }
 
 /// `cat path` inside container `id`, as Go reads it (`execOne`). The ready file is on a
@@ -198,41 +235,183 @@ fn hex_id(answer: &Value) -> Option<&str> {
         .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// The throwaway tunnel: its random name until Docker answers the create, then its ID.
+/// Whether a container with these labels and this name is a test tunnel of this app. One
+/// from an earlier version has no test ID.
+fn is_test_tunnel(labels: &Value, name: &str) -> bool {
+    let has = |key: &str, want: &str| labels[key] == want;
+    let tag = name.trim_start_matches('/').strip_prefix(NAME);
+    has(api::LABEL_MANAGED, "true")
+        && has(api::LABEL_RUNTIME, api::DESKTOP_RUNTIME_LABEL)
+        && has(api::LABEL_ROLE, api::ROLE_TUNNEL)
+        && has(api::LABEL_SERVICE, SERVICE)
+        && labels[api::LABEL_PROXY].as_str().is_none_or(str::is_empty)
+        && tag.is_some_and(|tag| {
+            tag.len() == TAG
+                && tag.bytes().all(|b| b.is_ascii_hexdigit())
+                && labels[LABEL_TEST]
+                    .as_str()
+                    .is_none_or(|test| test.starts_with(tag))
+        })
+}
+
+/// The throwaway tunnel of one test, from just before Docker is asked to create it.
 struct Temporary {
     session: Arc<EngineSession>,
+    test: String,
+    /// Empty until Docker answers the create.
     id: String,
+    /// Whether it may exist.
+    exists: bool,
 }
-async fn remove(session: &EngineSession, id: &str) {
-    let _ = request(
-        session,
-        Method::POST,
-        &format!("/containers/{id}/stop?t=2"),
-        None,
-    )
-    .await;
-    // Again when it fails: a create that was cut off can still be on its way in Docker.
-    for attempt in 0..3 {
+impl Temporary {
+    fn name(&self) -> String {
+        format!("{NAME}{}", &self.test[..TAG])
+    }
+
+    fn removal(&self) -> impl Future<Output = Result<(), String>> + Send + 'static {
+        let (session, name) = (self.session.clone(), self.name());
+        let (test, id) = (self.test.clone(), self.id.clone());
+        async move {
+            timeout(CLEANUP, remove(&session, &name, &test, id))
+                .await
+                .unwrap_or_else(|_| Err("Docker did not answer in time".into()))
+        }
+    }
+}
+
+/// Remove the tunnel of `test` by its ID. Without one, the container `name` is asked for
+/// its ID, and is left alone unless its labels say that it is this very test's.
+async fn remove(
+    session: &EngineSession,
+    name: &str,
+    test: &str,
+    mut id: String,
+) -> Result<(), String> {
+    let mut stopped = false;
+    let mut last = Ok(());
+    // More than once: a create that was cut off can still be on its way in Docker.
+    for attempt in 0..6 {
         if attempt > 0 {
             sleep(Duration::from_millis(500)).await;
         }
-        let path = format!("/containers/{id}?force=1&v=1");
-        if request(session, Method::DELETE, &path, None).await.is_ok() {
-            return;
+        if id.is_empty() {
+            let path = format!("/containers/{name}/json");
+            let found = match send(session, Method::GET, &path, None).await {
+                Ok(a) if a.status.as_u16() == 404 => {
+                    last = Ok(());
+                    continue;
+                }
+                Ok(a) if a.status.is_success() => {
+                    serde_json::from_slice::<Value>(&a.body).map_err(|e| e.to_string())
+                }
+                Ok(a) => Err(refused(&a)),
+                Err(e) => Err(e),
+            };
+            let found = match found {
+                Ok(found) => found,
+                Err(e) => {
+                    last = Err(e);
+                    continue;
+                }
+            };
+            let labels = &found["Config"]["Labels"];
+            if !is_test_tunnel(labels, name) || labels[LABEL_TEST] != test {
+                // The name is someone else's, so Docker did not create ours.
+                return Ok(());
+            }
+            let Some(found) = hex_id(&found) else {
+                last = Err("invalid Docker container ID".into());
+                continue;
+            };
+            id = found.to_owned();
+        }
+        if !stopped {
+            let path = format!("/containers/{id}/stop?t=2");
+            stopped = send(session, Method::POST, &path, None).await.is_ok();
+        }
+        last = delete(session, &id).await;
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
+/// Remove container `id` and its anonymous volume, which holds the login.
+async fn delete(session: &EngineSession, id: &str) -> Result<(), String> {
+    let path = format!("/containers/{id}?force=1&v=1");
+    let answer = send(session, Method::DELETE, &path, None).await?;
+    if answer.status.is_success() || answer.status.as_u16() == 404 {
+        return Ok(());
+    }
+    Err(refused(&answer))
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        // A dropped timer future must not strand the secret volume. A process that ends
+        // first leaves it to `sweep`.
+        if self.exists
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            rt.spawn(self.removal());
         }
     }
 }
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        // A dropped timer future must not strand the secret volume.
-        if !self.id.is_empty()
-            && let Ok(rt) = tokio::runtime::Handle::try_current()
-        {
-            let id = std::mem::take(&mut self.id);
-            let session = self.session.clone();
-            rt.spawn(async move { remove(&session, &id).await });
+
+/// The test tunnels a sweep saw, by container ID, and since when.
+pub type SeenTests = BTreeMap<String, Instant>;
+
+/// Remove the test tunnels, with the login in their volumes, that an app which ended
+/// during a test left behind. `seen` lives as long as the caller sweeps: a tunnel goes
+/// once this process has seen it for longer than any test lasts, so the test of another
+/// process is never cut off and no clock is compared with the engine's. An engine that
+/// does not answer is left for the next sweep; the error names tunnels that stay.
+pub async fn sweep(host: &dyn ProbeHost, seen: &mut SeenTests) -> Result<(), String> {
+    let Ok(session) = host.engine().open_engine_session().await else {
+        return Ok(());
+    };
+    let label = |key: &str, value: &str| format!("{key}={value}");
+    let filters = json!({"label":[
+        label(api::LABEL_MANAGED, "true"),
+        label(api::LABEL_RUNTIME, api::DESKTOP_RUNTIME_LABEL),
+        label(api::LABEL_ROLE, api::ROLE_TUNNEL),
+        label(api::LABEL_SERVICE, SERVICE),
+    ]})
+    .to_string();
+    let filters = utf8_percent_encode(&filters, UNRESERVED);
+    let path = format!("/containers/json?all=1&filters={filters}");
+    let Ok(raw) = request(&session, Method::GET, &path, None).await else {
+        return Ok(());
+    };
+    let Ok(list) = serde_json::from_slice::<Vec<Value>>(&raw) else {
+        return Ok(());
+    };
+    let found: BTreeSet<&str> = list
+        .iter()
+        .filter(|c| is_test_tunnel(&c["Labels"], c["Names"][0].as_str().unwrap_or_default()))
+        .filter_map(hex_id)
+        .collect();
+    seen.retain(|id, _| found.contains(id.as_str()));
+    let mut stay = vec![];
+    for id in found {
+        let since = seen.entry(id.to_owned()).or_insert_with(Instant::now);
+        if since.elapsed() < LEFTOVER || stay.len() == SWEEP_FAILURES {
+            continue;
+        }
+        if let Err(e) = delete(&session, id).await {
+            // Its next turn comes after the others had theirs.
+            *since = Instant::now();
+            stay.push(format!("{} ({e})", &id[..id.len().min(12)]));
         }
     }
+    if stay.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "Old proxy test tunnels could not be removed and may still hold a proxy login: {}",
+        stay.join(", ")
+    ))
 }
 
 fn ready(out: &str) -> Option<ProxyTestResult> {
@@ -245,6 +424,13 @@ fn ready(out: &str) -> Option<ProxyTestResult> {
         country: data["country"].as_str().unwrap_or_default().into(),
         ms: 0,
     })
+}
+
+/// The end of a tunnel's log on one line, without the login.
+fn log_tail(d: &Definition, log: &str) -> String {
+    let clean = scrub(d, log);
+    let line = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    line[line.ceil_char_boundary(line.len().saturating_sub(300))..].into()
 }
 
 async fn run_sidecar(
@@ -312,80 +498,95 @@ async fn run_sidecar(
     )
     .await
     {
-        // Redact before truncation so even a value spanning the cutoff is hidden.
-        let mut text = api::demux_docker_logs(&raw);
-        let mut values = definition.secret_values();
-        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
-        for secret in values {
-            let encoded = utf8_percent_encode(&secret, UNRESERVED).to_string();
-            text = text.replace(&encoded, "***");
-        }
-        let tail = mask(definition, &text)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let tail = log_tail(definition, &api::demux_docker_logs(&raw));
         if !tail.is_empty() {
-            let start = tail.ceil_char_boundary(tail.len().saturating_sub(300));
             msg.push(' ');
-            msg.push_str(&ts(
-                "go.runtime.proxy.tunnelLog",
-                &[("log", &tail[start..])],
-            ));
+            msg.push_str(&ts("go.runtime.proxy.tunnelLog", &[("log", &tail)]));
         }
     }
     Err(msg)
 }
 
+/// Ask Docker for the tunnel of `tmp`. It may exist after every error but a refusal.
+async fn create_tunnel(tmp: &mut Temporary, body: &Value) -> Result<(), String> {
+    let failed = |e: &str| ts("go.runtime.proxy.tunnelCreateFailed", &[("error", e)]);
+    let path = format!("/containers/create?name={}", tmp.name());
+    let made = send(
+        &tmp.session,
+        Method::POST,
+        &path,
+        Some(body.to_string().into_bytes()),
+    )
+    .await
+    .map_err(|e| failed(&e))?;
+    if !made.status.is_success() {
+        tmp.exists = !made.status.is_client_error();
+        return Err(failed(&refused(&made)));
+    }
+    let data: Value = serde_json::from_slice(&made.body).map_err(|e| failed(&e.to_string()))?;
+    let id = hex_id(&data).ok_or_else(|| failed("invalid Docker container ID"))?;
+    tmp.id = id.to_owned();
+    Ok(())
+}
+
+/// Test proxy `d` through a throwaway tunnel. No error carries its login.
 pub async fn run(
     host: &dyn ProbeHost,
     d: &Definition,
     own: &str,
 ) -> Result<ProxyTestResult, String> {
+    test(host, d, own).await.map_err(|e| scrub(d, &e))
+}
+
+async fn test(host: &dyn ProbeHost, d: &Definition, own: &str) -> Result<ProxyTestResult, String> {
     let session = Arc::new(
         host.engine()
             .open_engine_session()
             .await
             .map_err(|e| e.to_string())?,
     );
+    // Reading the result ends the connection. Without an identity to check a new one
+    // against, the tunnel could not be removed after that.
+    if !session.engine_ref().is_verifiable() {
+        return Err("This Docker engine does not say which engine it is, so a test tunnel could not be removed safely. Nothing was started.".into());
+    }
     let start = Instant::now();
     let network = host.sidecar_network(&session).await?;
-    let archive = settings(d, own).await.map_err(|e| mask(d, &e))?;
+    let archive = settings(d, own).await?;
     let image = tunnel_image(&std::env::var("CASHPILOT_TUNNEL_IMAGE").unwrap_or_default())?;
-    let mut suffix = [0; 5];
-    getrandom::fill(&mut suffix).map_err(|e| e.to_string())?;
-    let hostname = format!("tunnel-test-{}", hex::encode(suffix));
-    let body = create(&image, &hostname, &network)?;
+    let mut test = [0; 16];
+    getrandom::fill(&mut test).map_err(|e| e.to_string())?;
+    let test = hex::encode(test);
+    let body = create(&image, &test, &network)?;
     let _ = api::pull_image(&session, &image).await;
     // From here the drop removes it: a create that is cut off can still make it.
     let mut tmp = Temporary {
         session,
-        id: format!("cashpilot-{hostname}"),
+        test,
+        id: String::new(),
+        exists: true,
     };
-    let made = tmp
-        .session
-        .request(
-            Method::POST,
-            &format!("/containers/create?name={}", tmp.id),
-            Some(body.to_string().into()),
-            Some("application/json"),
-            Duration::from_secs(15),
-        )
-        .await;
-    let failed = |e: &str| ts("go.runtime.proxy.tunnelCreateFailed", &[("error", e)]);
-    let made = made.map_err(|e| failed(&e.to_string()))?;
-    if !made.status.is_success() {
-        // Docker made nothing.
-        tmp.id.clear();
-        return Err(failed(&format!("Docker HTTP {}", made.status.as_u16())));
+    let result = timeout(TEST_LIFE, async {
+        create_tunnel(&mut tmp, &body).await?;
+        run_sidecar(host, &tmp, archive, d).await
+    })
+    .await
+    .unwrap_or_else(|_| Err("context deadline exceeded".into()));
+    if tmp.exists {
+        let removed = tmp.removal().await;
+        tmp.exists = false;
+        if let Err(e) = removed {
+            let left = format!(
+                "The test tunnel {} could not be removed and may still hold the proxy login: {e}. The app tries again while it runs.",
+                tmp.name()
+            );
+            return Err(match result {
+                Ok(_) => left,
+                Err(first) => format!("{first} {left}"),
+            });
+        }
     }
-    let data: Value = serde_json::from_slice(&made.body).map_err(|e| e.to_string())?;
-    tmp.id = hex_id(&data)
-        .ok_or("invalid Docker container ID")?
-        .to_owned();
-    let result = run_sidecar(host, &tmp, archive, d).await;
-    remove(&tmp.session, &tmp.id).await;
-    tmp.id.clear();
-    let mut exit = result.map_err(|e| mask(d, &e))?;
+    let mut exit = result?;
     exit.ms = start.elapsed().as_millis() as i64;
     if public_ip(&exit.exit_ip).is_empty() {
         return Err(ts("go.runtime.proxy.exitNotPublic", &[]));
@@ -417,7 +618,7 @@ mod tests {
             auth.data,
             format!("{}:%2F%3A%40%20@", d.username).as_bytes()
         );
-        let config = create("local:1", "test", FENCE_NETWORK).unwrap();
+        let config = create("local:1", &"ab".repeat(16), FENCE_NETWORK).unwrap();
         assert!(!config.to_string().contains(&d.username));
         assert_eq!(config["HostConfig"]["RestartPolicy"]["Name"], "no");
         assert_eq!(config["HostConfig"]["Dns"], json!(["1.1.1.1", "9.9.9.9"]));
@@ -434,7 +635,10 @@ mod engine_test {
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
     };
 
     struct Host(DockerEngine, AtomicUsize);
@@ -581,51 +785,258 @@ mod engine_test {
         );
     }
 
-    /// The caller's deadline can end while Docker makes the tunnel. Docker finishes it all
-    /// the same, so it is removed by its name.
-    #[tokio::test]
-    async fn a_create_that_is_cut_off_leaves_no_tunnel() {
+    enum Reply {
+        Json(u16, String),
+        /// The connection ends without an answer.
+        Cut,
+        /// No answer while the client waits.
+        Silent,
+    }
+    fn json_reply(v: Value) -> Reply {
+        Reply::Json(200, v.to_string())
+    }
+
+    /// An engine that answers from `reply`, and what it was asked after `/_ping` and `/info`.
+    fn engine(
+        id: Value,
+        mut reply: impl FnMut(&str, &[u8]) -> Reply + Send + 'static,
+    ) -> (Host, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let host = host(&listener);
-        let (creating, created) = tokio::sync::oneshot::channel();
-        let (deleted, removal) = tokio::sync::oneshot::channel();
+        let asked = Arc::new(Mutex::new(vec![]));
+        let log = asked.clone();
         std::thread::spawn(move || {
-            let mut creating = Some(creating);
-            let mut name = String::new();
-            loop {
-                let mut socket = accept(&listener);
-                while let Some((first, _)) = next_request(&mut socket) {
-                    if let Some((_, rest)) = first.split_once("/containers/create?name=") {
-                        name = rest.split(' ').next().unwrap().to_owned();
-                        creating.take().unwrap().send(()).unwrap();
-                        continue; // Never answered.
-                    }
-                    let info = first.contains("/info");
-                    answer(
-                        &mut socket,
-                        if info {
-                            br#"{"ID":"PROBE-ENGINE"}"#
-                        } else {
-                            b"{}"
-                        },
-                    );
-                    if let Some(rest) = first.strip_prefix("DELETE /containers/") {
-                        let removed = rest.split('?').next().unwrap().to_owned();
-                        return deleted.send((name, removed));
+            for stream in listener.incoming() {
+                let mut socket = BufReader::new(stream.unwrap());
+                while let Some((first, body)) = next_request(&mut socket) {
+                    let line = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
+                    let reply = if line.ends_with("/_ping") {
+                        json_reply(json!({}))
+                    } else if line.ends_with("/info") {
+                        json_reply(json!({ "ID": id }))
+                    } else {
+                        log.lock().unwrap().push(line.clone());
+                        reply(&line, &body)
+                    };
+                    match reply {
+                        Reply::Json(status, body) => {
+                            let head = format!(
+                                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n\r\n",
+                                body.len()
+                            );
+                            let out = socket.get_mut();
+                            // The client may be gone.
+                            let _ = out.write_all((head + &body).as_bytes());
+                        }
+                        Reply::Cut => break,
+                        Reply::Silent => {}
                     }
                 }
             }
         });
-        let definition = proxy();
-        tokio::select! {
-            _ = run(&host, &definition, "") => panic!("the create is never answered"),
-            _ = created => {}
+        (host, asked)
+    }
+
+    fn changes(asked: &Mutex<Vec<String>>) -> Vec<String> {
+        let asked = asked.lock().unwrap();
+        let change = |l: &&String| l.contains("/stop") || l.starts_with("DELETE");
+        asked.iter().filter(change).cloned().collect()
+    }
+
+    /// After reading its result a test goes on over a new connection. An engine that
+    /// cannot be recognised there could never be told to remove the tunnel.
+    #[tokio::test]
+    async fn an_engine_that_cannot_be_recognised_gets_no_tunnel() {
+        let (host, asked) = engine(json!(""), |_, _| json_reply(json!({"Id":"abcd"})));
+        let err = run(&host, &proxy(), "").await.unwrap_err();
+        assert_eq!(*asked.lock().unwrap(), [""; 0]);
+        assert!(err.contains("Nothing was started"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_tunnel_that_stays_is_reported() {
+        for exit in ["203.0.113.7", ""] {
+            let (host, asked) = engine(json!("PROBE-ENGINE"), move |line, _| {
+                if line.starts_with("DELETE") {
+                    return Reply::Json(500, "{}".into());
+                }
+                if line.contains("/exec/") {
+                    // Short enough to be read as plain text, not as Docker's framing.
+                    return json_reply(json!({"ip":exit,"country":"DE"}));
+                }
+                let status = if exit.is_empty() { "exited" } else { "running" };
+                json_reply(json!({"Id":"abcd","State":{"Status":status}}))
+            });
+            let err = run(&host, &proxy(), "").await.unwrap_err();
+            assert!(err.contains(NAME), "{exit}: {err}");
+            assert!(err.contains("could not be removed"), "{exit}: {err}");
+            // The reason of a failed test is still there.
+            assert_eq!(err.contains("did not reach"), exit.is_empty(), "{err}");
+            assert!(changes(&asked).len() > 2);
         }
-        let (name, removed) = timeout(Duration::from_secs(20), removal)
+    }
+
+    /// The caller's deadline can end while Docker makes the tunnel, and the answer can get
+    /// lost. Docker finishes it all the same, so it is looked up by its name, recognised
+    /// by its test's ID and removed by its own.
+    #[tokio::test]
+    async fn a_create_that_is_cut_off_leaves_no_tunnel() {
+        for silent in [true, false] {
+            let labels = Arc::new(Mutex::new(Value::Null));
+            let made = labels.clone();
+            let mut looks = 0;
+            let (host, asked) = engine(json!("PROBE-ENGINE"), move |line, body| {
+                if line.contains("/containers/create?") {
+                    let config: Value = serde_json::from_slice(body).unwrap();
+                    *made.lock().unwrap() = config["Labels"].clone();
+                    return if silent { Reply::Silent } else { Reply::Cut };
+                }
+                if line.starts_with("GET /containers/cashpilot-tunnel-test-") {
+                    looks += 1;
+                    if looks == 1 {
+                        // Still on its way.
+                        return Reply::Json(404, "{}".into());
+                    }
+                    let labels = made.lock().unwrap().clone();
+                    return json_reply(json!({"Id":"abcd","Config":{"Labels":labels}}));
+                }
+                json_reply(json!({}))
+            });
+            let definition = proxy();
+            if silent {
+                tokio::select! {
+                    _ = run(&host, &definition, "") => panic!("the create is never answered"),
+                    () = async { while labels.lock().unwrap().is_null() {
+                        sleep(Duration::from_millis(5)).await
+                    } } => {}
+                }
+            } else {
+                run(&host, &definition, "").await.unwrap_err();
+            }
+            let gone = [
+                "POST /containers/abcd/stop?t=2",
+                "DELETE /containers/abcd?force=1&v=1",
+            ];
+            timeout(Duration::from_secs(20), async {
+                while changes(&asked).len() < gone.len() {
+                    sleep(Duration::from_millis(20)).await
+                }
+            })
             .await
-            .expect("the tunnel was never removed")
-            .unwrap();
-        assert!(name.starts_with("cashpilot-tunnel-test-"), "{name}");
-        assert_eq!(removed, name);
+            .expect("the tunnel was never removed");
+            assert_eq!(changes(&asked), gone, "{silent}");
+        }
+    }
+
+    /// A container that has the test's name but not all of its labels is someone else's.
+    #[tokio::test]
+    async fn a_container_that_only_has_the_name_is_never_touched() {
+        let without = |key: &'static str| {
+            move |labels: &mut Value| {
+                labels.as_object_mut().unwrap().remove(key);
+            }
+        };
+        let cases: Vec<Box<dyn Fn(&mut Value) + Send>> = vec![
+            Box::new(|labels| *labels = Value::Null),
+            Box::new(|labels| labels[LABEL_TEST] = json!("0".repeat(32))),
+            Box::new(|labels| labels[api::LABEL_PROXY] = json!("1")),
+            Box::new(without(LABEL_TEST)),
+            Box::new(without(api::LABEL_MANAGED)),
+            Box::new(without(api::LABEL_RUNTIME)),
+            Box::new(without(api::LABEL_ROLE)),
+            Box::new(without(api::LABEL_SERVICE)),
+        ];
+        for (i, change) in cases.into_iter().enumerate() {
+            let mut labels = Value::Null;
+            let (host, asked) = engine(json!("PROBE-ENGINE"), move |line, body| {
+                if line.contains("/containers/create?") {
+                    let config: Value = serde_json::from_slice(body).unwrap();
+                    labels = config["Labels"].clone();
+                    change(&mut labels);
+                    return Reply::Cut;
+                }
+                json_reply(json!({"Id":"abcd","Config":{"Labels":labels}}))
+            });
+            run(&host, &proxy(), "").await.unwrap_err();
+            let looked = |l: &String| l.starts_with("GET /containers/cashpilot-tunnel-test-");
+            assert!(asked.lock().unwrap().iter().any(looked), "case {i}");
+            assert_eq!(changes(&asked), [""; 0], "case {i}");
+        }
+    }
+
+    /// A sweep removes what an app that ended during a test left, and nothing else: no
+    /// tunnel it has not seen for longer than a test lasts, and no container that is not
+    /// a test tunnel, whatever the engine's filter lets through.
+    #[tokio::test]
+    async fn a_sweep_removes_only_old_test_tunnels() {
+        let test = "ab12".repeat(8);
+        let labels = |more: Value| {
+            let mut all = create("local:1", &test, "").unwrap()["Labels"].clone();
+            for (k, v) in more.as_object().unwrap() {
+                all[k] = v.clone();
+            }
+            all
+        };
+        let name = format!("/{NAME}{}", &test[..TAG]);
+        let list = json!([
+            {"Id":"a1","Names":[name],"Labels":labels(json!({}))},
+            {"Id":"a2","Names":[name],"Labels":labels(json!({(LABEL_TEST):null}))},
+            {"Id":"a3","Names":[name],"Labels":labels(json!({}))},
+            {"Id":"b1","Names":["/other"],"Labels":labels(json!({}))},
+            {"Id":"b2","Names":[name],"Labels":labels(json!({(api::LABEL_PROXY):"1"}))},
+            {"Id":"b3","Names":[name],"Labels":labels(json!({(api::LABEL_SERVICE):"sample"}))},
+            {"Id":"b4","Names":[name],"Labels":labels(json!({(LABEL_TEST):"0".repeat(32)}))},
+            {"Id":"b5","Names":[name],"Labels":{}},
+        ]);
+        // This engine has no identity: removing leftovers needs none.
+        let (host, asked) = engine(json!(""), move |line, _| {
+            if line.starts_with("DELETE /containers/a3") {
+                return Reply::Json(500, "{}".into());
+            }
+            json_reply(list.clone())
+        });
+        let mut seen = SeenTests::new();
+        sweep(&host, &mut seen).await.unwrap();
+        assert_eq!(seen.keys().collect::<Vec<_>>(), ["a1", "a2", "a3"]);
+        let almost = Instant::now() - (LEFTOVER - Duration::from_secs(30));
+        seen.values_mut().for_each(|at| *at = almost);
+        seen.insert("gone".into(), almost);
+        sweep(&host, &mut seen).await.unwrap();
+        assert!(!seen.contains_key("gone"));
+        assert_eq!(changes(&asked), [""; 0]);
+
+        let old = Instant::now() - LEFTOVER;
+        seen.values_mut().for_each(|at| *at = old);
+        let err = sweep(&host, &mut seen).await.unwrap_err();
+        assert!(err.contains("a3") && !err.contains("a1"), "{err}");
+        let gone = |id| format!("DELETE /containers/{id}?force=1&v=1");
+        assert_eq!(changes(&asked), ["a1", "a2", "a3"].map(gone));
+        assert!(LEFTOVER > TEST_LIFE + CLEANUP);
+    }
+
+    /// The end of the tunnel's log is cut to length after the login is out of it.
+    #[tokio::test]
+    async fn a_tunnels_log_never_carries_the_login() {
+        let d = Definition {
+            username: "north wind".into(),
+            password: "blue sky".into(),
+            ..proxy()
+        };
+        for pad in (0..60).map(|n| 245 + n) {
+            let log = format!("up\ndial http://north+wind:blue+sky@h {}", "x".repeat(pad));
+            let tail = log_tail(&d, &log);
+            assert!(tail.len() <= 300);
+            for word in ["north", "wind", "blue", "sky"] {
+                assert!(!tail.contains(word), "{pad}: {tail}");
+            }
+        }
+        let (host, _) = engine(json!("PROBE-ENGINE"), |line, _| {
+            if line.contains("/logs?") {
+                return Reply::Json(200, "dial http://north+wind:blue%20sky@h refused".into());
+            }
+            json_reply(json!({"Id":"abcd","State":{"Status":"exited"}}))
+        });
+        let err = run(&host, &d, "").await.unwrap_err();
+        assert!(err.contains("http://***@h refused"), "{err}");
     }
 }

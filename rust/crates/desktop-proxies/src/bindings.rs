@@ -5,6 +5,8 @@ use crate::{
     import::{Paste, ProxyImportResult},
     ledger::*,
     policy::*,
+    probe::{self, SeenTests},
+    scrub::scrub,
 };
 use cashpilot_desktop_app::{
     BoxFuture, ContainerError, DesktopApp, HeldSlug, SlugLocker, SlugReleaseGuard,
@@ -64,11 +66,20 @@ pub struct LiveCopy {
     pub traffic: Traffic,
 }
 
-#[derive(Debug)]
+/// Every text can carry the login of the proxy until it is scrubbed.
 pub enum ProxyError {
     Tripped(String),
     Missing(String),
     Failed(String),
+}
+impl std::fmt::Debug for ProxyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Tripped(_) => "Tripped(..)",
+            Self::Missing(_) => "Missing(..)",
+            Self::Failed(_) => "Failed(..)",
+        })
+    }
 }
 impl ProxyError {
     pub(crate) fn message(&self) -> &str {
@@ -103,14 +114,22 @@ pub type Operation<'a, T> = BoxFuture<'a, Result<T, ProxyError>>;
 pub trait ProxyProvider: Send + Sync {
     fn own_ip(&self) -> BoxFuture<'_, String>;
     /// The same checked engine and isolation controller used for copies.
-    fn probe(&self) -> &dyn crate::probe::ProbeHost;
+    fn probe(&self) -> &dyn probe::ProbeHost;
     fn test_proxy<'a>(
         &'a self,
         definition: &'a Definition,
         own_ip: &'a str,
     ) -> Operation<'a, ProxyTestResult> {
         Box::pin(async move {
-            crate::probe::run(self.probe(), definition, own_ip)
+            probe::run(self.probe(), definition, own_ip)
+                .await
+                .map_err(ProxyError::Failed)
+        })
+    }
+    /// Remove the tunnels that tests of an app that is gone left behind ([`probe::sweep`]).
+    fn sweep_tests<'a>(&'a self, seen: &'a mut SeenTests) -> Operation<'a, ()> {
+        Box::pin(async move {
+            probe::sweep(self.probe(), seen)
                 .await
                 .map_err(ProxyError::Failed)
         })
@@ -133,14 +152,6 @@ pub struct ProxyBindings {
     pub(crate) ticking: tokio::sync::Mutex<()>,
     pub exit_scorer: Option<Arc<Scorer>>,
     pub now: fn() -> i64,
-}
-
-pub(crate) fn mask(d: &Definition, message: &str) -> String {
-    let mut values = d.secret_values();
-    values.sort_by_key(|s| std::cmp::Reverse(s.len()));
-    values
-        .into_iter()
-        .fold(message.to_owned(), |s, v| s.replace(&v, "***"))
 }
 
 pub(crate) fn clipped(s: &str, bytes: usize) -> String {
@@ -376,7 +387,7 @@ impl ProxyBindings {
             let exit = p
                 .test_proxy(&d, &own)
                 .await
-                .map_err(|e| mask(&d, e.message()))?;
+                .map_err(|e| scrub(&d, e.message()))?;
             if public_ip(&exit.exit_ip).is_empty() {
                 return Err(ts("go.runtime.proxy.exitNotPublic", &[]));
             }
@@ -494,7 +505,7 @@ impl ProxyBindings {
         .unwrap_or_else(|_| Err(ProxyError::Failed("context deadline exceeded".into())));
         let exit = match result {
             Err(e) => {
-                let msg = mask(&d, e.message());
+                let msg = scrub(&d, e.message());
                 record_runtime_event(&self.app, slug, "proxied_deploy_error", &msg);
                 if !had {
                     let _ = self.mark(&h, id, Mark::Remove);
@@ -580,7 +591,7 @@ impl ProxyBindings {
 
     fn mask_error(&self, id: i64, e: &ProxyError) -> String {
         self.read(|db| db.load(id))
-            .map(|(d, _)| mask(&d, e.message()))
+            .map(|(d, _)| scrub(&d, e.message()))
             .unwrap_or_else(|_| MISSING.into())
     }
 
@@ -606,7 +617,7 @@ impl ProxyBindings {
                 unless_tripped: false,
             })
             .await
-            .map_err(|e| mask(&d, e.message()))?;
+            .map_err(|e| scrub(&d, e.message()))?;
             let _ = self.mark(&h, id, Mark::Clear);
             self.event(&h, id, "proxied_started");
             Ok(())
