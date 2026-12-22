@@ -157,7 +157,18 @@ async fn send_full(
     let req = req
         .body(body.map_or_else(Body::empty, |b| Body::from(b.to_vec())))
         .unwrap();
-    let resp = app.clone().oneshot(req).await.unwrap();
+    // Independent fixture databases reuse the same slugs, but deploy locks are
+    // process-wide. Serialize only their forget requests. The contention tests
+    // below acquire the actual locks directly and run independently.
+    static FORGET: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let resp = {
+        let _guard = if method == "DELETE" && uri.starts_with("/api/deployments/") {
+            Some(FORGET.lock().await)
+        } else {
+            None
+        };
+        app.clone().oneshot(req).await.unwrap()
+    };
     let status = resp.status();
     let challenge = resp
         .headers()
