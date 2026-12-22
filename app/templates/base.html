@@ -165,13 +165,13 @@
     </div>
 
     <!-- Page content -->
-    <main class="page-content">
+    {% block main %}<main class="page-content">
       <div class="page-head">
         <h1 class="page-title">{% block topbar_title %}{{ t('base.nav.dashboard') }}{% endblock %}</h1>
         <div class="page-actions">{% block page_actions %}{% endblock %}</div>
       </div>
       {% block content %}{% endblock %}
-    </main>
+    </main>{% endblock %}
     <footer class="page-foot">
       <span class="sidebar-footer-version">CashPilotClub {{ app_version() }}</span>
       <a href="https://github.com/GeiserX/CashPilot" target="_blank" rel="noopener">{{ t('base.foot.source') }}</a>

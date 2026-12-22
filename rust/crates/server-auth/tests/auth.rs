@@ -64,17 +64,24 @@ fn bearer_matching_and_duplicate_rejection() {
         other => panic!("expected reader match, got {other:?}"),
     }
 
-    // Duplicate Authorization header fails closed.
+    // Like Starlette `headers.get`, only the first Authorization header counts
+    // (3.x app/auth.py:167): a second header neither upgrades nor voids the first.
     headers.append(
         header::AUTHORIZATION,
         "Bearer adm-key-beta-123456".parse().unwrap(),
     );
-    assert_eq!(keys.authenticate_headers(&headers), BearerOutcome::Invalid);
+    match keys.authenticate_headers(&headers) {
+        BearerOutcome::Matched(p) => assert_eq!(p.role, Role::Reader),
+        other => panic!("expected the first header to win, got {other:?}"),
+    }
 
-    // Blank token fails closed.
+    // A blank or unknown token matches nothing, so 3.x falls back to the cookie.
     let mut blank = axum::http::HeaderMap::new();
     blank.insert(header::AUTHORIZATION, "Bearer ".parse().unwrap());
-    assert_eq!(keys.authenticate_headers(&blank), BearerOutcome::Invalid);
+    assert_eq!(keys.authenticate_headers(&blank), BearerOutcome::Absent);
+    let mut wrong = axum::http::HeaderMap::new();
+    wrong.insert(header::AUTHORIZATION, "Bearer nope".parse().unwrap());
+    assert_eq!(keys.authenticate_headers(&wrong), BearerOutcome::Absent);
 }
 
 #[test]
@@ -333,7 +340,8 @@ async fn middleware_enforces_bearer_precedence_and_csrf() {
         "Bearer"
     );
 
-    // 2. Invalid Bearer + valid owner cookie MUST fail with 401 (never fall back to cookie).
+    // 2. A Bearer that matches no key falls back to the owner cookie, like 3.x
+    //    app/auth.py:167-190.
     let resp = app
         .clone()
         .oneshot(
@@ -345,7 +353,7 @@ async fn middleware_enforces_bearer_precedence_and_csrf() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(resp.status(), StatusCode::OK);
 
     // 3. Valid Reader Bearer + valid owner cookie resolves to Reader -> 403 on /api/mode!
     let resp = app
@@ -361,18 +369,40 @@ async fn middleware_enforces_bearer_precedence_and_csrf() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
 
-    // 4. Fleet key gets 403 on dashboard reads.
-    let resp = app
-        .clone()
-        .oneshot(
-            Request::get("/api/earnings/summary")
-                .header(header::AUTHORIZATION, "Bearer flt-key-gamma-123456")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    // 4. Every API access class uses the same localized fleet refusal.
+    let reference: serde_json::Value =
+        serde_json::from_str(include_str!("../../../compat/pages-http/s5.json")).unwrap();
+    for request in [
+        Request::get("/api/earnings/summary"),
+        Request::get("/api/mode"),
+        Request::post("/api/collect"),
+        Request::get("/api/openapi.json"),
+        Request::get("/api/identities"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                request
+                    .header(header::AUTHORIZATION, "Bearer flt-key-gamma-123456")
+                    .header(header::COOKIE, "cp-lang=es")
+                    .header(header::ACCEPT_LANGUAGE, "en")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            body.as_ref(),
+            reference["fleet_denial"]["es"][1]
+                .as_str()
+                .unwrap()
+                .as_bytes()
+        );
+    }
 
     // 5. Cross-site cookie POST is refused with 403 even with valid owner cookie (and even with admin Bearer).
     let resp = app

@@ -219,7 +219,7 @@ impl<'a> Totals<'a> {
         let usd = |amount: f64| {
             context
                 .rates
-                .to_usd(amount, currency)
+                .server_to_usd(amount, currency)
                 .or_else(|| match recorded {
                     Recorded::Rate(Some(rate)) if rate.is_finite() && rate > 0.0 => {
                         Some(rate * amount)

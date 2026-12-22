@@ -1,7 +1,6 @@
 //! Real `ServerStore` + `Catalog`-backed read routes for services, fleet summary,
 //! and latest earnings balances.
 use std::{
-    borrow::Cow,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
@@ -9,7 +8,7 @@ use std::{
 use axum::{
     Json, Router,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -70,27 +69,7 @@ fn catalog_overlay(source: Option<&Path>, locale: &str) -> Overlay {
     }
 }
 
-pub(crate) fn resolve_locale(headers: &HeaderMap) -> &'static str {
-    // Match Python's LocaleMiddleware and `demo.rs`: the last field and last
-    // `cp-lang` cookie win, exact picker code only (unknown values fall through
-    // to Accept-Language rather than fuzzy-matching to "en").
-    let last = |name| {
-        let value = headers.get_all(name).into_iter().next_back()?;
-        Some(match value.to_str() {
-            Ok(text) => Cow::Borrowed(text),
-            Err(_) => Cow::Owned(value.as_bytes().iter().copied().map(char::from).collect()),
-        })
-    };
-    let cookies = last(header::COOKIE);
-    let cookie = cookies.as_deref().and_then(|cookies| {
-        cookies.split(';').rev().find_map(|part| {
-            let part = part.trim();
-            let (name, value) = part.split_once('=').unwrap_or((part, ""));
-            (name == cashpilot_i18n::COOKIE).then(|| value.trim())
-        })
-    });
-    cashpilot_i18n::resolve(None, cookie, last(header::ACCEPT_LANGUAGE).as_deref())
-}
+pub(crate) use cashpilot_server_auth::resolve_locale;
 
 async fn not_implemented() -> Response {
     (
@@ -183,31 +162,24 @@ async fn get_fleet_summary(State(state): State<LiveState>) -> Response {
             let mut unreachable_workers = 0usize;
             let mut locked_out_containers = 0usize;
             let mut locked_out_workers = 0usize;
-            for row in rows.flatten() {
-                let (status, c_raw, a_raw, si_raw, key_confirmed, key_issued_at) = row;
+            for row in rows {
+                let (status, c_raw, a_raw, si_raw, key_confirmed, key_issued_at) = row?;
                 total_workers += 1;
-                let si: Value = serde_json::from_str(&si_raw).unwrap_or(json!({}));
-                let is_android = is_phone_system_info(Some(&si));
-                let (container_count, running_count) = if is_android {
-                    let apps: Value = serde_json::from_str(&a_raw).unwrap_or(json!([]));
-                    let arr = apps.as_array();
-                    let total = arr.map_or(0, Vec::len);
-                    let running = arr.map_or(0, |a| {
-                        a.iter()
-                            .filter(|item| item.get("running").is_some_and(py_truthy))
-                            .count()
-                    });
-                    (total, running)
+                let si = crate::placement::decode_info_lossy(Some(&si_raw));
+                let (container_count, running_count) = if is_phone_system_info(Some(&si)) {
+                    let apps = crate::placement::decode_list_lossy(Some(&a_raw));
+                    let running = apps
+                        .iter()
+                        .filter(|item| item.get("running").is_some_and(py_truthy))
+                        .count();
+                    (apps.len(), running)
                 } else {
-                    let containers: Value = serde_json::from_str(&c_raw).unwrap_or(json!([]));
-                    let arr = containers.as_array();
-                    let total = arr.map_or(0, Vec::len);
-                    let running = arr.map_or(0, |a| {
-                        a.iter()
-                            .filter(|c| c.get("status").and_then(Value::as_str) == Some("running"))
-                            .count()
-                    });
-                    (total, running)
+                    let containers = crate::placement::decode_list_lossy(Some(&c_raw));
+                    let running = containers
+                        .iter()
+                        .filter(|c| c.get("status").and_then(Value::as_str) == Some("running"))
+                        .count();
+                    (containers.len(), running)
                 };
                 let locked_out =
                     enrollment_state(key_issued_at.as_deref(), key_confirmed != 0, now)
@@ -242,7 +214,7 @@ async fn get_fleet_summary(State(state): State<LiveState>) -> Response {
         });
     match summary {
         Ok(v) => (StatusCode::OK, Json(v)).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(_) => crate::pycompat::internal_server_error(),
     }
 }
 

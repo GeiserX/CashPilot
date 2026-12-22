@@ -172,13 +172,15 @@ struct Media {
     schema: Model,
 }
 
+#[derive(Serialize)]
 pub struct Group<'a> {
     pub key: &'a str,
     pub ops: Vec<Endpoint<'a>>,
 }
 
+#[derive(Serialize)]
 pub struct Endpoint<'a> {
-    pub method: &'static str,
+    pub method: String,
     pub path: &'a str,
     pub summary: String,
     pub description: String,
@@ -186,15 +188,19 @@ pub struct Endpoint<'a> {
     pub body: Option<Body>,
 }
 
+#[derive(Serialize)]
 pub struct Body {
     pub name: String,
     pub media: String,
     pub fields: Vec<Field>,
 }
 
+#[derive(Serialize)]
 pub struct Field {
     pub name: String,
+    #[serde(rename = "in")]
     pub location: Option<String>,
+    #[serde(rename = "type")]
     pub kind: String,
     pub required: bool,
 }
@@ -257,7 +263,7 @@ impl Operation {
                 }
             });
         Endpoint {
-            method,
+            method: method.to_ascii_uppercase(),
             path,
             summary,
             description: rest.trim().to_owned(),

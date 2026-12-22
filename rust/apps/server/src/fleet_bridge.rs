@@ -11,16 +11,14 @@ use axum::{
     body::{Body, Bytes, to_bytes},
     extract::{Request, State},
     http::{HeaderValue, StatusCode, header},
-    middleware::{self, Next},
+    middleware,
     response::{IntoResponse, Response},
     routing::post,
 };
 use cashpilot_earnings::{Day, Ledger, Reading, Stream};
 use cashpilot_fleet::worker::{Account, Heartbeat, Registry};
 use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as HeartbeatCaller};
-use cashpilot_server_auth::{
-    AuthState, WorkerPrincipal, authenticate_worker_headers, parse_utc_timestamp,
-};
+use cashpilot_server_auth::{AuthState, WorkerPrincipal, parse_utc_timestamp, require_worker_auth};
 use cashpilot_store_server::{MoveWorkerOutcome, ServerStore};
 use chrono::{DateTime, NaiveDate, Utc};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -236,21 +234,6 @@ pub(crate) fn ui_worker_ingest_routes(auth: Arc<AuthState>) -> Router {
         .route("/api/workers/earnings-import", post(handle_earnings_import))
         .route("/api/workers/retire", post(handle_worker_retire))
         .with_state(auth)
-}
-
-async fn require_worker_auth(
-    State(auth): State<Arc<AuthState>>,
-    mut request: Request,
-    next: Next,
-) -> Response {
-    request.extensions_mut().remove::<WorkerPrincipal>();
-    let Some(worker) =
-        authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
-    else {
-        return unauthorized("Invalid API key");
-    };
-    request.extensions_mut().insert(worker);
-    next.run(request).await
 }
 
 fn unauthorized(detail: &str) -> Response {

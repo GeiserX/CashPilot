@@ -393,14 +393,21 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
         .await
         .unwrap();
     assert_eq!(response.status(), 200);
-    assert!(
-        !response.headers().contains_key("last-modified"),
-        "bundled static files must not emit a bogus 1970 Last-Modified header; got {:?}",
-        response.headers().get("last-modified")
-    );
+    let modified = response.headers()["last-modified"].clone();
+    let ims = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-modified-since", modified)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ims.status(), 304);
     let etag = response.headers()["etag"].to_str().unwrap().to_owned();
 
-    // An If-Modified-Since client must NOT get 304 forever for bundled files.
+    // An old If-Modified-Since cannot validate a more recent bundled file.
     let ims = app
         .clone()
         .oneshot(
@@ -414,7 +421,7 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
     assert_eq!(
         ims.status(),
         200,
-        "If-Modified-Since must not return 304 for bundled static files"
+        "stale If-Modified-Since must not return 304"
     );
     let body = to_bytes(ims.into_body(), 2_000_000).await.unwrap();
     assert!(!body.is_empty());
@@ -433,7 +440,7 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
     assert_eq!(inm.status(), 304);
     assert_eq!(inm.headers()["etag"], etag.as_str());
 
-    // Wildcard If-None-Match: * matches any existing bundled asset.
+    // Starlette only matches listed entity tags, including weak tags.
     let wildcard = app
         .clone()
         .oneshot(
@@ -444,7 +451,7 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
         )
         .await
         .unwrap();
-    assert_eq!(wildcard.status(), 304);
+    assert_eq!(wildcard.status(), 200);
     assert_eq!(wildcard.headers()["etag"], etag.as_str());
 
     // If-Match is evaluated before revalidation and range processing.
@@ -492,4 +499,34 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
         let slice = to_bytes(matched.into_body(), 100).await.unwrap();
         assert_eq!(slice.len(), 1);
     }
+}
+
+#[tokio::test]
+async fn review_redirect_keeps_browser_scheme() {
+    let (status, headers, _) = send(
+        "GET",
+        "/static?v=abc",
+        json!({"base_path":"/dash"}),
+        &[("host", "example.org")],
+    )
+    .await;
+    assert_eq!(status, 307);
+    assert_eq!(headers["location"], "/dash/static/?v=abc");
+}
+
+#[tokio::test]
+async fn review_if_range_requires_bundle_tag() {
+    let fetch = |validator: &str| {
+        cashpilot_assets_api::routes_bundled().oneshot(
+            Request::get("/static/favicon.svg")
+                .header("range", "bytes=0-2")
+                .header("if-range", validator)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let full = fetch("Wed, 01 Jan 2020 00:00:00 GMT").await.unwrap();
+    assert_eq!(full.status(), 200);
+    let tag = full.headers()["etag"].to_str().unwrap();
+    assert_eq!(fetch(tag).await.unwrap().status(), 206);
 }

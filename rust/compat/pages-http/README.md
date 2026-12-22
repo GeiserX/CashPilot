@@ -4,7 +4,7 @@ Run from the integrated candidate's `rust/` directory with a prepared
 lockfile, stable Rust and cached dependencies. Use a trusted, read-only
 CashPilot export at `../../server`, pinned to
 `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`, and its Python 3.13 environment.
-The candidate needs `services/`, `app/i18n/` and `app/themes.json` at the
+The candidate needs `services/`, `app/i18n/`, `app/templates/` and `app/themes.json` at the
 build checkout or in the sibling server export used by the catalog loader.
 
 ```sh
@@ -64,3 +64,32 @@ Use an offline runner without secrets. These checks exercise page policy
 after caller selection. They exclude authentication, sessions, anonymous
 routing, proxy trust and all access-pages endpoints. The login location
 is compared as text only. Neither client follows redirects.
+
+## S5 live server observations
+
+From the checkout root, run the 3.x app in its Python environment. The
+oracle creates a temporary database and uses release 0.1.0, a fixed clock,
+owner, writer and viewer sessions, admin, read-only and fleet bearer keys,
+and an anonymous client. It records the status, Location and SHA-256 of
+each complete English and Spanish page response, replacing only the random
+script nonces with empty strings. The server test checks nonce freshness
+and the CSP separately.
+
+```sh
+mkdir -p /tmp/s5/rust
+gtimeout 300 python rust/compat/pages-http/s5.py --dump-dir /tmp/s5/python --schema /tmp/s5/openapi.json </dev/null > /tmp/s5/s5.json
+diff -u rust/compat/pages-http/s5.json /tmp/s5/s5.json
+cmp rust/compat/http/openapi.json /tmp/s5/openapi.json
+```
+
+Preserve FastAPI's property order in the OpenAPI fixture because the API
+reference lists fields in declaration order. To inspect any HTML differences,
+set `S5_DUMP_DIR=/tmp/s5/rust` when running the server's `s5_ui_pages` test,
+then run `diff -ru /tmp/s5/python /tmp/s5/rust`. Dumping never changes the
+expected responses or disables assertions.
+
+The fixture records Starlette's file validators at a frozen mtime to exercise
+the upgrade path. Static ETags intentionally use SHA-256 of the original
+bytes and Last-Modified uses a fixed date, as documented in the Rust plan.
+The test compares decoded bytes across identity and gzip responses because
+gzip streams can differ.

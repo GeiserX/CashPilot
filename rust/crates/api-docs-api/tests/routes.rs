@@ -155,6 +155,14 @@ async fn reference_orders_groups_paths_and_verbs_and_resolves_nullable_fields() 
             .unwrap_or_else(|| panic!("missing or misplaced {fragment}"))
             .1;
     }
+    // The base layout owns scripts and links. Schema data cannot add either.
+    let main = html
+        .split_once("<main ")
+        .unwrap()
+        .1
+        .split_once("</main>")
+        .unwrap()
+        .0;
     for omitted in [
         "<script",
         "<link",
@@ -165,7 +173,7 @@ async fn reference_orders_groups_paths_and_verbs_and_resolves_nullable_fields() 
         "CashPilot-abc",
         "application/json",
     ] {
-        assert!(!html.contains(omitted));
+        assert!(!main.contains(omitted));
     }
 }
 
@@ -218,4 +226,25 @@ async fn only_explicit_get_routes_exist_and_invalid_input_has_no_fallback_docume
         let (parts, _) = get(path, Some("owner"), fixture()).await;
         assert_eq!(parts.status, StatusCode::NOT_FOUND);
     }
+}
+
+#[tokio::test]
+async fn docs_use_saved_language_theme_and_mounted_assets() {
+    let mut input = fixture();
+    input["base_path"] = json!("/demo/");
+    input["preferences"] = json!({"language":"es", "theme":"dark"});
+    input["version"] = json!("v3.7.2");
+    input["username"] = json!("alice");
+    let (res, html) = send(Method::GET, DOCS, Some("owner"), input, "ja").await;
+    assert_eq!(res.status, 200);
+    assert!(html.contains(r#"<html lang="es" dir="ltr" data-theme="dark">"#));
+    assert!(html.contains(r#"href="/demo/static/css/style.css?v=v3.7.2""#));
+    assert!(html.contains(r#"src="/demo/i18n/es.js?v=v3.7.2""#));
+    assert!(html.contains(r#"class="avatar-dropdown-name">alice</span>"#));
+    assert!(
+        res.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .any(|h| h.to_str().unwrap().starts_with("cp-lang=es;"))
+    );
 }

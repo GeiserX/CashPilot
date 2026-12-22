@@ -1,4 +1,5 @@
 use crate::{
+    layout::{Layout, base_path, request_language},
     navigation::{Decision, Page, Role},
     render,
 };
@@ -6,10 +7,9 @@ use axum::{
     Json, Router,
     extract::Request,
     http::{Method, StatusCode, header},
-    response::{Html, IntoResponse, Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::any,
 };
-use cashpilot_i18n::{COOKIE, resolve_available};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -27,28 +27,24 @@ pub fn routes() -> Router {
     Page::ALL.into_iter().fold(Router::new(), |router, page| {
         router.route(
             page.path(),
-            any(move |request: Request| async move { handle(page, request) }),
+            any(move |request: Request| async move { handle(page, request, View::Snapshot) }),
         )
     })
 }
 
-// The fixture supplies a trusted mount, never a client-supplied proxy header.
-fn base_path(raw: &str) -> &str {
-    let path = raw.trim().trim_end_matches('/');
-    if path.len() <= 200
-        && path.strip_prefix('/').is_some_and(|tail| {
-            tail.split('/').all(|part| {
-                !matches!(part, "" | "." | "..")
-                    && part
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
-            })
+/// Protected page routes (`/`, `/setup`, `/catalog`, `/settings`, `/import`,
+/// `/payouts`, `/activity`, `/fleet`), excluding `/onboarding` which the live
+/// server owns in `auth_routes`.
+pub fn routes_protected() -> Router {
+    Page::ALL
+        .into_iter()
+        .filter(|&page| page != Page::Onboarding)
+        .fold(Router::new(), |router, page| {
+            router.route(
+                page.path(),
+                any(move |request: Request| async move { handle(page, request, View::Live) }),
+            )
         })
-    {
-        path
-    } else {
-        ""
-    }
 }
 
 // Only filters and the selected provider slugs can come from the URL.
@@ -85,7 +81,12 @@ fn panel<'a>(page: Page, role: Role, fixture: &'a Value, query: &str) -> Cow<'a,
     }
 }
 
-fn handle(page: Page, request: Request) -> Response {
+enum View {
+    Live,
+    Snapshot,
+}
+
+fn handle(page: Page, request: Request, view: View) -> Response {
     // FastAPI exposes only GET here. Axum's get() would also accept HEAD.
     if request.method() != Method::GET {
         return (
@@ -101,23 +102,10 @@ fn handle(page: Page, request: Request) -> Response {
         .get::<Fixture>()
         .map_or(&Value::Null, |f| &f.0);
     let base = base_path(fixture["base_path"].as_str().unwrap_or_default());
-    let cookie = request
-        .headers()
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|h| h.to_str().ok())
-        .flat_map(|h| h.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .filter_map(|(key, value)| (key == COOKIE).then_some(value))
-        .next_back();
-    let language = request
-        .headers()
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|h| h.to_str().ok());
-    let locale = |saved| resolve_available(saved, cookie, language, render::installed);
     // The original role checks precede _page's preference read.
     let error = |status: StatusCode, key: &str| {
-        let detail = render::messages(locale(None)).t(key, &Value::Null);
+        let detail =
+            render::messages(request_language(request.headers(), None).0).t(key, &Value::Null);
         (status, Json(json!({"detail": detail}))).into_response()
     };
     let Some(caller) = request.extensions().get::<Caller>() else {
@@ -133,42 +121,21 @@ fn handle(page: Page, request: Request) -> Response {
             Redirect::temporary(&format!("{base}/settings#set-import")),
         )
             .into_response(),
+        Decision::Render(Page::Onboarding) => {
+            render::first_run(base, request_language(request.headers(), None).0)
+        }
         Decision::Render(page) => {
-            let prefs = if page == Page::Onboarding {
-                &Value::Null
-            } else {
-                &fixture["preferences"]
-            };
-            let saved = prefs["language"].as_str();
-            let lang = locale(saved);
-            let catalog = render::messages(lang);
-            let theme = render::theme(prefs["theme"].as_str());
+            let layout = Layout::new(request.headers(), fixture, &caller.role);
+            if matches!(view, View::Live) {
+                return render::interactive(page, &layout);
+            }
             let data = panel(
                 page,
                 role,
                 fixture,
                 request.uri().query().unwrap_or_default(),
             );
-            let Ok(html) = render::document(page, role, base, theme, &catalog, &data) else {
-                return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
-                    .into_response();
-            };
-            let mut response = Html(html).into_response();
-            if saved == Some(lang) && cookie != saved {
-                let headers = response.headers_mut();
-                if !base.is_empty() {
-                    headers.append(
-                        header::SET_COOKIE,
-                        "cp-lang=\"\"; Max-Age=0; Path=/; SameSite=lax"
-                            .parse()
-                            .unwrap(),
-                    );
-                }
-                let path = if base.is_empty() { "/" } else { base };
-                let value = format!("{COOKIE}={lang}; Max-Age=31536000; Path={path}; SameSite=lax");
-                headers.append(header::SET_COOKIE, value.parse().unwrap());
-            }
-            response
+            render::document(page, &layout, &data)
         }
     }
 }

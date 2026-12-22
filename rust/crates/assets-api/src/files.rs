@@ -8,6 +8,10 @@ use httpdate::parse_http_date;
 use serde_json::Value;
 use std::ops::Range;
 
+// The bundle has no portable filesystem clock. The content ETag takes
+// precedence over this fixed date when clients supply both validators.
+const BUNDLE_DATE: &str = "Wed, 01 Jan 2020 00:00:00 GMT";
+
 fn media_type(path: &str) -> &'static str {
     match path.rsplit_once('.').map(|(_, ext)| ext) {
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
@@ -62,10 +66,8 @@ fn unchanged(headers: &HeaderMap, etag: &str, modified: Option<&str>) -> bool {
     for tags in headers.get_all(header::IF_NONE_MATCH) {
         saw_inm = true;
         if tags.to_str().is_ok_and(|list| {
-            list.trim() == "*"
-                || list
-                    .split(',')
-                    .any(|t| t.trim().trim_start_matches("W/") == etag)
+            list.split(',')
+                .any(|t| t.trim().trim_start_matches("W/") == etag)
         }) {
             return true;
         }
@@ -167,8 +169,8 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
         None if allow_bundled => {
             let bytes = cashpilot_bundled_assets::static_file(path)?.to_vec();
             let media = media_type(path).to_owned();
-            let etag = tag(&bytes);
-            (bytes, media, None, etag)
+            let etag = cashpilot_bundled_assets::static_etag(path)?.to_owned();
+            (bytes, media, Some(BUNDLE_DATE.to_owned()), etag)
         }
         None => return None,
     };
@@ -187,9 +189,11 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
     let range = headers
         .get(header::RANGE)
         .filter(|_| {
-            headers
-                .get(header::IF_RANGE)
-                .is_none_or(|v| v == etag_value || modified.as_deref().is_some_and(|m| v == m))
+            headers.get(header::IF_RANGE).is_none_or(|v| {
+                v == etag_value
+                    || (fixture(request).get("assets").is_some()
+                        && modified.as_deref().is_some_and(|m| v == m))
+            })
         })
         .and_then(|v| v.to_str().ok());
     let media = HeaderValue::from_str(&media).ok()?;

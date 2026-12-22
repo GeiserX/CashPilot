@@ -76,7 +76,7 @@ impl Draw {
     }
 }
 
-fn worker_terms(snapshot: &Snapshot, worker: Option<&Worker>) -> (bool, Option<f64>) {
+pub(super) fn worker_terms(snapshot: &Snapshot, worker: Option<&Worker>) -> (bool, Option<f64>) {
     let key = worker
         .map(|w| {
             if w.client_id.is_empty() {
