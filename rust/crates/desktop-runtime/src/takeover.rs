@@ -4,6 +4,47 @@
 //! and the GUI window (after single-instance check), under `<appDir>/.takeover.lock`,
 //! with `<appDir>/data/takeover.json` and `<appDir>/.takeover.run/3x-processes.json`.
 //!
+//! # What a takeover guarantees
+//!
+//! The old data is always kept, and there is always a way forward.
+//!
+//! 1. **Forward only.** Until the fence, a failure leaves the data and the old helper as
+//!    they were. From the fence on, nothing gives control back: the next launch goes on.
+//! 2. **No migration without a copy.** Once the old helper is stopped, the whole folder is
+//!    copied into a private work folder and test-restored there. A copy equal to the
+//!    newest one in `backups/` is dropped and that one is used; any other is published
+//!    under the next `handover-NNNN-<time>` name. A published copy is never changed,
+//!    replaced, renamed or deleted.
+//! 3. **Unclear means refuse.** It stops, copies and changes nothing, and the text says
+//!    what to do on this system.
+//!
+//! The data itself says whether it needs a migration: the store's read-only answer,
+//! `config.json` and `data/.client_id`. `takeover.json` is only a hint, so losing it
+//! never migrates a current folder again. `.takeover.run/fenced-from.json` marks an
+//! unfinished takeover from the fence until after `Done`.
+//!
+//! # Order
+//!
+//! 1. Check the paths and decide. A current folder without an old helper starts here.
+//! 2. Remove this takeover's own abandoned work folders, then check the room, then try a
+//!    write, a sync and a rename in the real place.
+//! 3. Fence the registration, then stop the old helper of this folder.
+//! 4. Take `config.json.lock` before the files are listed, and keep it until
+//!    `config.json` is saved, so a copy never holds half a pairing.
+//! 5. Copy, test-restore, publish or reuse, and sync both parent folders.
+//! 6. In one writer transaction, compare the database, `config.json` and
+//!    `data/.client_id` with the copy before the first change. Changed inputs roll back
+//!    and are copied again, once. Then save the database, `config.json` and the ID, in
+//!    that order.
+//! 7. Install this version's registration, write `Done`, remove the unfinished mark.
+//!
+//! Lock order: takeover, registration, `.migrate.lock`, `config.json.lock`, the
+//! account's keychain, `.client_id.lock`. All waits share one deadline.
+//!
+//! What stays outside: an old version may add rows after the commit or overwrite
+//! `config.json` after the save; the rows stay, and the next start sees the setting.
+//! The daemon's work needs its own lock per folder for as long as it runs.
+//!
 //! Never calls `systemctl stop` or `schtasks /end`. On macOS it unloads (`launchctl
 //! bootout`) only a loaded helper job that starts another executable, before Step 6,
 //! so launchd cannot restart the old program while the data folder migrates.
