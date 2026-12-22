@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-securevm-core = { path = "../securevm-core" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 hex = "0.4"
