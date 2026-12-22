@@ -3869,3 +3869,40 @@ async fn deploy_route_keeps_expected_container_and_replace_existing() {
         assert_eq!(body["detail"][0]["loc"], json!(["body", field]), "{field}: {body}");
     }
 }
+
+#[tokio::test]
+async fn proxied_deploy_checks_in_3x_order_before_proxy() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Published ports must be refused before unknown proxy type (`https`).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","ports":{"80/tcp":8080}},"proxy":{"kind":"https","host":"1.2.3.4","port":443}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("cannot publish ports"),
+        "expected ports refusal before proxy check, got: {body}"
+    );
+
+    // 2. UDP service (Mysterium) must report UDP/Tailscale/WireGuard refusal before unknown proxy type (`https`).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/mysterium/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"mysteriumnetwork/myst:latest"},"proxy":{"kind":"https","host":"1.2.3.4","port":443}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("UDP") || detail.contains("Tailscale") || detail.contains("WireGuard"),
+        "expected UDP refusal before proxy check, got: {body}"
+    );
+}

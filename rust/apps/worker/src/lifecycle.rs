@@ -1123,7 +1123,7 @@ fn catalog_list(state: &WorkerState, slug: &str, key: &str) -> Vec<String> {
 }
 
 /// `_validate_deploy_spec`, in 3.x's order, for the checks that need nothing this worker lacks.
-async fn validate_deploy_spec(
+pub(crate) async fn validate_deploy_spec(
     state: &WorkerState,
     slug: &str,
     spec: &Map<String, Value>,
