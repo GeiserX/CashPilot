@@ -45,6 +45,8 @@ pub const NO_CONTAINER: &str = "none";
 const VERIFIED_MARK: &str = ".verified-sha256";
 /// Where an update waits, inside the service folder so that a rename publishes it.
 const STAGING_DIR: &str = ".cashpilot-staging";
+/// How many publishes that stopped halfway may keep their previous files.
+const MAX_KEPT: usize = 8;
 /// The registry field for the resource policy. Go has no such field and ignores it.
 const RESOURCES_FIELD: &str = "resources";
 
@@ -71,6 +73,7 @@ pub struct ResourceLimits {
 impl ResourceLimits {
     /// Records the policy in a registry entry, and nothing when there is none.
     fn store(&self, entry: &mut NativeRegistryEntry) {
+        entry.extra.remove(RESOURCES_FIELD);
         let mut policy = serde_json::Map::new();
         if !self.mem_limit.is_empty() {
             policy.insert("memLimit".into(), self.mem_limit.clone().into());
@@ -746,6 +749,10 @@ impl NativeProvider {
             && let Err(failed) = update.publish()
         {
             let mut text = failed.error.to_string();
+            if !failed.restored {
+                let kept = slug_dir.join(STAGING_DIR).join("old");
+                text.push_str(&format!("; previous files are kept in {kept:?}"));
+            }
             // The previous files are back, so the process stopped for them runs again.
             if failed.restored
                 && was_running
@@ -1319,17 +1326,18 @@ impl NativeProvider {
                 bin.bin
             )));
         }
-        // What a deploy that died left behind. An update that cannot clear it stops below.
-        let cleared = remove_tree(&slug_dir.join(STAGING_DIR));
+        let staging = slug_dir.join(STAGING_DIR);
         let marker = slug_dir.join(VERIFIED_MARK);
         if is_hex_sha256(&bin.sha256)
             && file_exists(&target)
             && let Ok(recorded) = std::fs::read_to_string(&marker)
             && recorded.trim().eq_ignore_ascii_case(bin.sha256.trim())
         {
+            // The mark is the last step of a publish, so nothing here is still needed.
+            let _ = remove_tree(&staging);
             return Ok((target.to_string_lossy().into_owned(), None));
         }
-        cleared.map_err(|e| io_text(&e))?;
+        clear_staging(&staging).map_err(|e| io_text(&e))?;
         if let Some(p) = progress {
             p(format!("Downloading {}", bin.url));
         }
@@ -1737,18 +1745,19 @@ fn write_mode(p: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     set_mode(p, mode)
 }
 
-/// A verified artifact extracted beside the installed files. Dropping it removes the
-/// staging folder.
+/// A verified artifact extracted beside the installed files. Dropping it clears the
+/// staging folder, except previous files that are not back in their place.
 struct StagedUpdate {
     slug_dir: PathBuf,
     staging: PathBuf,
+    /// Where this publish keeps the previous files: `old/<n>`, its own.
+    old: PathBuf,
     /// Folders of the artifact, relative, parents first.
     dirs: Vec<PathBuf>,
     /// Files of the artifact, relative, the executable last.
     files: Vec<PathBuf>,
     sha256: String,
-    /// The staging folder holds the only copy of a file that could not be put back.
-    keep: bool,
+    published: bool,
 }
 
 /// What a publish changed so far, so that it can be taken back.
@@ -1775,15 +1784,15 @@ impl StagedUpdate {
         max_extract: u64,
     ) -> Result<Self, NativeError> {
         let staging = slug_dir.join(STAGING_DIR);
-        // Not recursive: a folder or a link that is already there is refused.
-        create_dir_mode(&staging).map_err(|e| io_text(&e))?;
+        let old = new_kept_dir(&staging)?;
         let mut update = Self {
             slug_dir: slug_dir.to_owned(),
             staging,
+            old,
             dirs: Vec::new(),
             files: Vec::new(),
             sha256: bin.sha256.trim().to_lowercase(),
-            keep: false,
+            published: false,
         };
         let new = update.new_dir();
         create_dir_mode(&new).map_err(|e| io_text(&e))?;
@@ -1859,7 +1868,8 @@ impl StagedUpdate {
     fn check_targets(&self) -> Result<(), NativeError> {
         for rel in &self.dirs {
             let target = self.slug_dir.join(rel);
-            if std::fs::metadata(&target).is_ok_and(|m| !m.is_dir()) {
+            // A broken link has the name too, though it leads nowhere.
+            if std::fs::symlink_metadata(&target).is_ok() && !target.is_dir() {
                 return Err(in_the_way("folder", &target));
             }
         }
@@ -1876,19 +1886,23 @@ impl StagedUpdate {
     /// and their mark are put back.
     fn publish(mut self) -> Result<(), PublishFailed> {
         let mut done = Published::default();
-        self.swap(&mut done).map_err(|error| {
-            let restored = self.undo(&done);
-            self.keep = !restored;
-            PublishFailed { error, restored }
-        })
+        match self.swap(&mut done) {
+            Ok(()) => {
+                self.published = true;
+                Ok(())
+            }
+            Err(error) => Err(PublishFailed {
+                error,
+                restored: self.undo(&done),
+            }),
+        }
     }
 
     /// The mark goes first and comes back last, so it never stands beside a mix of old
     /// and new files. The executable goes next and comes back just before the mark, so
     /// `start` cannot run a mix that a crash left.
     fn swap(&self, done: &mut Published) -> Result<(), NativeError> {
-        let old = self.staging.join("old");
-        create_dir_mode(&old).map_err(|e| io_text(&e))?;
+        let retry = Retries::new();
         let mark = self.slug_dir.join(VERIFIED_MARK);
         let installed = self.files.iter().rev().map(|rel| self.slug_dir.join(rel));
         for (i, target) in std::iter::once(mark.clone()).chain(installed).enumerate() {
@@ -1898,8 +1912,10 @@ impl StagedUpdate {
                 Ok(m) if m.is_dir() => return Err(in_the_way("file", &target)),
                 Ok(_) => {}
             }
-            let backup = old.join(i.to_string());
-            std::fs::rename(&target, &backup).map_err(|e| io_text(&e))?;
+            let backup = self.old.join(i.to_string());
+            retry
+                .run(|| std::fs::rename(&target, &backup))
+                .map_err(|e| io_text(&e))?;
             done.moved.push((target, backup));
         }
         for rel in &self.dirs {
@@ -1912,19 +1928,25 @@ impl StagedUpdate {
         }
         for rel in &self.files {
             let target = self.slug_dir.join(rel);
-            std::fs::rename(self.new_dir().join(rel), &target).map_err(|e| io_text(&e))?;
+            let staged = self.new_dir().join(rel);
+            retry
+                .run(|| std::fs::rename(&staged, &target))
+                .map_err(|e| io_text(&e))?;
             done.files.push(target);
         }
         let staged_mark = self.staging.join("mark");
         write_mode(&staged_mark, self.sha256.as_bytes(), 0o600).map_err(|e| io_text(&e))?;
-        std::fs::rename(&staged_mark, &mark).map_err(|e| io_text(&e))
+        retry
+            .run(|| std::fs::rename(&staged_mark, &mark))
+            .map_err(|e| io_text(&e))
     }
 
     /// Answers whether everything is back. The mark returns only when every file did.
     fn undo(&self, done: &Published) -> bool {
+        let retry = Retries::new();
         let mut restored = true;
         for target in &done.files {
-            restored &= std::fs::remove_file(target).is_ok();
+            restored &= retry.run(|| std::fs::remove_file(target)).is_ok();
         }
         for dir in done.dirs.iter().rev() {
             let _ = std::fs::remove_dir(dir);
@@ -1934,7 +1956,7 @@ impl StagedUpdate {
             if *target == mark && !restored {
                 continue;
             }
-            restored &= std::fs::rename(backup, target).is_ok();
+            restored &= retry.run(|| std::fs::rename(backup, target)).is_ok();
         }
         restored
     }
@@ -1942,11 +1964,101 @@ impl StagedUpdate {
 
 impl Drop for StagedUpdate {
     fn drop(&mut self) {
-        if !self.keep {
-            // A leftover is removed by the next deploy.
-            let _ = remove_tree(&self.staging);
+        // What stays is cleared by the next deploy.
+        let _ = if self.published {
+            remove_tree(&self.staging)
+        } else {
+            clear_staging(&self.staging)
+        };
+    }
+}
+
+/// Retries a file step that Windows refuses for a moment, while a process ends or a
+/// scanner reads a new file. One step waits at most 175 ms. All steps of a publish
+/// share one second, and so do all steps of its undo, so the thread waits 2 s at most.
+struct Retries {
+    left: std::cell::Cell<u32>,
+    refused: fn(&io::Error) -> bool,
+}
+
+impl Retries {
+    const PAUSE: Duration = Duration::from_millis(25);
+    const PER_STEP: u32 = 7;
+    const SHARED: u32 = 40;
+
+    fn new() -> Self {
+        Self {
+            left: std::cell::Cell::new(Self::SHARED),
+            // Access denied, sharing violation, lock violation.
+            refused: |e| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)),
         }
     }
+
+    fn run(&self, mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+        let mut waits = 0;
+        loop {
+            match step() {
+                Err(e) if waits < Self::PER_STEP && self.left.get() > 0 && (self.refused)(&e) => {
+                    waits += 1;
+                    self.left.set(self.left.get() - 1);
+                    std::thread::sleep(Self::PAUSE);
+                }
+                done => return done,
+            }
+        }
+    }
+}
+
+/// A new `old/<n>` in the staging folder. Folders kept by earlier publishes stay as
+/// they are; at [`MAX_KEPT`] the update is refused, because each may hold an only copy.
+fn new_kept_dir(staging: &Path) -> Result<PathBuf, NativeError> {
+    let old = staging.join("old");
+    for dir in [staging, &old] {
+        match create_dir_mode(dir) {
+            Err(e) if !is_real_dir(dir) => return Err(io_text(&e)),
+            _ => {}
+        }
+    }
+    for n in 0..MAX_KEPT {
+        let dir = old.join(n.to_string());
+        match create_dir_mode(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io_text(&e)),
+        }
+    }
+    Err(NativeError::Text(format!(
+        "{MAX_KEPT} updates stopped halfway and their previous files are still in {old:?}; move that folder away to update again"
+    )))
+}
+
+/// Clears what an unfinished deploy left, but not the previous files it moved away:
+/// they may be the only copies until a later publish succeeds.
+fn clear_staging(staging: &Path) -> io::Result<()> {
+    if !is_real_dir(staging) {
+        return remove_tree(staging);
+    }
+    let old = staging.join("old");
+    for entry in std::fs::read_dir(staging)? {
+        let path = entry?.path();
+        if path != old || !is_real_dir(&old) {
+            remove_tree(&path)?;
+        }
+    }
+    // `remove_dir` takes only empty folders.
+    if let Ok(kept) = std::fs::read_dir(&old) {
+        for dir in kept.flatten() {
+            let _ = std::fs::remove_dir(dir.path());
+        }
+    }
+    let _ = std::fs::remove_dir(&old);
+    let _ = std::fs::remove_dir(staging);
+    Ok(())
+}
+
+/// A folder itself, not a link to one.
+fn is_real_dir(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
 fn in_the_way(want: &str, target: &Path) -> NativeError {
@@ -2532,7 +2644,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_long_running_earner_stops_on_sigterm() {
         let dir = tempfile::tempdir().unwrap();
-        let body = script("trap 'exit 0' TERM; while true; do sleep 0.05; done");
+        let body = script(&format!("trap 'exit 0' TERM; {WAIT}"));
         let sha = hex::encode(Sha256::digest(&body));
         let (p, _) = provider(dir.path(), &[("https://x/earner", body)]);
         let held = HeldSlug::mint_for_test("demo");
@@ -2560,7 +2672,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_firewall_block_needs_the_approved_admin_step() {
         let dir = tempfile::tempdir().unwrap();
-        let body = script("trap 'exit 0' TERM; while true; do sleep 0.05; done");
+        let body = script(&format!("trap 'exit 0' TERM; {WAIT}"));
         let sha = hex::encode(Sha256::digest(&body));
         let dl = Arc::new(MapDownloader(
             Mutex::new([("https://x/earner".to_owned(), body)].into()),
@@ -2631,11 +2743,15 @@ mod tests {
         assert!(fw.0.scripts.lock().unwrap()[1].contains("Remove-NetFirewallRule"));
     }
 
+    /// Waits about a minute at most, so that a failed test leaves no process behind.
+    #[cfg(unix)]
+    const WAIT: &str = "i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done";
+
     /// Waits for TERM. `on_term` runs first, with `$d` as the service folder.
     #[cfg(unix)]
     fn earner(version: &str, on_term: &str) -> Vec<u8> {
         script(&format!(
-            "# {version}\nd=\"${{0%/*}}\"\ntrap '{on_term} exit 0' TERM\n: > \"$d/ready\"\nwhile true; do sleep 0.05; done"
+            "# {version}\nd=\"${{0%/*}}\"\ntrap '{on_term} exit 0' TERM\n: > \"$d/ready\"\n{WAIT}"
         ))
     }
 
@@ -2892,13 +3008,12 @@ mod tests {
         deploy_ready(&p, &held, &spec).await;
         p.stop(&held, "demo", 5).await.unwrap();
         let demo = p.base_dir().join("demo");
-        let mut update = staged(&demo);
+        let update = staged(&demo);
         std::fs::write(demo.join(".verified-sha256"), sha_of(&v1)).unwrap();
         // Stops where a dead app would: before the executable, with nothing undone.
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
         update.swap(&mut Published::default()).unwrap_err();
-        update.keep = true;
-        drop(update);
+        std::mem::forget(update);
         assert_eq!(std::fs::read(demo.join("a")).unwrap(), b"a2");
         assert!(!demo.join(".verified-sha256").exists());
         let err = p.start(&held, "demo").await.unwrap_err();
@@ -2909,6 +3024,175 @@ mod tests {
         assert!(installed == v1);
         assert_eq!(dl.1.lock().unwrap().len(), 2, "fetched again");
         assert!(!staging_left(&p));
+    }
+
+    /// The previous files still kept in the staging folder, sorted.
+    #[cfg(unix)]
+    fn kept(demo: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for dir in std::fs::read_dir(demo.join(".cashpilot-staging/old"))
+            .into_iter()
+            .flatten()
+        {
+            for f in std::fs::read_dir(dir.unwrap().path()).unwrap() {
+                found.push(std::fs::read_to_string(f.unwrap().path()).unwrap());
+            }
+        }
+        found.sort();
+        found
+    }
+
+    // Previous files that are not back in place may be the only copies. A deploy that
+    // fails at any step leaves them; one that works clears them.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn kept_files_stay_until_a_publish_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let v3 = earner("v3", "");
+        let broken = targz(&[("other", b"x", 0o644)]);
+        let blocked = targz(&[("earner", b"v4", 0o755), ("lib", b"x", 0o644)]);
+        let dl = Arc::new(MapDownloader(
+            Mutex::new(
+                [
+                    ("https://x/3".to_owned(), v3.clone()),
+                    ("https://x/broken".to_owned(), broken.clone()),
+                    ("https://x/blocked".to_owned(), blocked.clone()),
+                ]
+                .into(),
+            ),
+            Mutex::new(Vec::new()),
+        ));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let p = Arc::new(NativeProvider::new(dir.path(), fw, dl));
+        let held = HeldSlug::mint_for_test("demo");
+        let demo = p.base_dir().join("demo");
+
+        // The undo cannot put `a` back, because a folder took its name.
+        let update = staged(&demo);
+        let mut done = Published::default();
+        update.swap(&mut done).unwrap();
+        std::fs::remove_file(demo.join("a")).unwrap();
+        std::fs::create_dir(demo.join("a")).unwrap();
+        assert!(!update.undo(&done));
+        drop(update);
+        let only = vec!["a1".to_owned(), "one".to_owned()];
+        assert_eq!(kept(&demo), only, "the failed undo keeps its copies");
+
+        let good = deploy_spec("https://x/3", &v3, "none");
+        let mut unapproved = good.clone();
+        unapproved.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        std::fs::create_dir(demo.join("lib")).unwrap();
+        for (step, spec) in [
+            ("download", deploy_spec("https://x/404", &v3, "none")),
+            ("checksum", deploy_spec("https://x/3", b"else", "none")),
+            (
+                "extraction",
+                deploy_spec("https://x/broken", &broken, "zip"),
+            ),
+            (
+                "executable",
+                deploy_spec("https://x/broken", &broken, "tgz"),
+            ),
+            ("name", deploy_spec("https://x/blocked", &blocked, "tgz")),
+            ("approval", unapproved),
+        ] {
+            assert!(p.deploy(&held, &spec, None).await.is_err(), "{step}");
+            assert_eq!(kept(&demo), only, "lost at the {step} step");
+        }
+
+        // A publish that fails and is undone leaves them too, and adds none.
+        let bin = &deploy_spec("https://x/3", &v3, "none").service.binaries[0];
+        let update = StagedUpdate::extract(&demo, bin, &v3, 1 << 20).unwrap();
+        std::fs::remove_file(update.new_dir().join("earner")).unwrap();
+        assert!(update.publish().unwrap_err().restored);
+        assert_eq!(kept(&demo), only);
+
+        deploy_ready(&p, &held, &good).await;
+        let left = staging_left(&p);
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(!left, "a publish that works clears them");
+    }
+
+    // Each publish that dies keeps its own copies, up to a limit; then an update is
+    // refused before anything installed changes.
+    #[cfg(unix)]
+    #[test]
+    fn kept_files_do_not_pile_up_without_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = dir.path().join("demo");
+        for n in 1..=MAX_KEPT {
+            let update = staged(&demo);
+            update.swap(&mut Published::default()).unwrap();
+            std::mem::forget(update);
+            clear_staging(&demo.join(STAGING_DIR)).unwrap();
+            // `new/z` is first installed by round one, so that round keeps one less.
+            assert_eq!(kept(&demo).len(), 4 * n - 1, "each keeps its own");
+        }
+        let bin = svc("https://x/1", &"a".repeat(64), "").binaries.remove(0);
+        let err = StagedUpdate::extract(&demo, &bin, b"v3", 1 << 20)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("move that folder away"), "{err}");
+        assert_eq!(kept(&demo).len(), 4 * MAX_KEPT - 1);
+        assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v2");
+    }
+
+    // A broken link where a folder must go is refused while the old process runs.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_broken_link_in_the_way_is_refused_before_the_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let v2 = targz(&[("earner", &earner("v2", ""), 0o755), ("sub/f", b"x", 0o644)]);
+        let (p, _) = provider(
+            dir.path(),
+            &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let pid = recorded_pid(&p);
+        let sub = p.base_dir().join("demo/sub");
+        std::os::unix::fs::symlink(dir.path().join("nowhere"), &sub).unwrap();
+        let failed = p
+            .deploy(&held, &deploy_spec("https://x/2", &v2, "tgz"), None)
+            .await;
+        let same = recorded_pid(&p) == pid && os_stats(pid).2;
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(same, "the old process was stopped for nothing");
+        let err = failed.unwrap_err().to_string();
+        assert!(err.contains("something else has that name"), "{err}");
+    }
+
+    // One step waits 7 times at most, and all steps share 40 waits.
+    #[test]
+    fn a_refused_step_is_retried_within_bounds() {
+        let retry = Retries {
+            refused: |e| e.kind() == io::ErrorKind::PermissionDenied,
+            ..Retries::new()
+        };
+        let calls = std::cell::Cell::new(0);
+        let step = |fails: u32, kind: io::ErrorKind| {
+            calls.set(0);
+            let out = retry.run(|| {
+                calls.set(calls.get() + 1);
+                if calls.get() <= fails {
+                    return Err(kind.into());
+                }
+                Ok(())
+            });
+            (out.is_ok(), calls.get())
+        };
+        let refused = io::ErrorKind::PermissionDenied;
+        assert_eq!(step(3, refused), (true, 4));
+        assert_eq!(
+            step(9, io::ErrorKind::NotFound),
+            (false, 1),
+            "not transient"
+        );
+        assert_eq!(step(99, refused), (false, 8));
+        retry.left.set(2);
+        assert_eq!(step(99, refused), (false, 3), "the shared budget is spent");
     }
 
     // What a dead deploy left is cleared on the next one, a cache hit too, and a link in
@@ -3021,6 +3305,10 @@ mod tests {
             Some(serde_json::json!({"memLimit": "768m", "oomScoreAdj": 500}))
         );
         assert_eq!(older, ResourceLimits::default());
+        let mut entry = NativeRegistryEntry::default();
+        deployed.store(&mut entry);
+        ResourceLimits::default().store(&mut entry);
+        assert!(entry.extra.is_empty(), "no policy leaves no field");
     }
 
     #[tokio::test]
