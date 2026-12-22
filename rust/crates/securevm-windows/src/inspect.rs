@@ -1,8 +1,8 @@
 //! Command-line entry points for `--vm-setup` (R17), `--vm-remove` (R18),
 //! and `--vm-inspect` (R19), ported from Go `vm_setup.go` and `vm_inspect.go`.
 
-use crate::artifacts::{check_created_directory, check_journaled_file};
-use crate::artifacts::{open_log, setup_access};
+use crate::artifacts::{check_created_directory, check_journaled_id, handle_id};
+use crate::artifacts::{open_file, open_log, setup_access};
 use crate::build::{
     BuildDeps, BuildError, MAX_PARAMS_BYTES, RemoveDeps, build_vm_for, parse_setup_params,
     remove_vm, setup_names_for,
@@ -15,7 +15,7 @@ use crate::host::{Builder, Reader, WinHost};
 use crate::names::{Names, names_for_dir, win_clean};
 use crate::types::{
     Change, CurrentNetwork, DropSample, Dynamic, HostNet, LiveState, Plan, Usage, egress_samples,
-    full_tunnel, host_denies, load_plan, read_capped, static_deny, subnet_collision,
+    full_tunnel, host_denies, load_plan, read_capped, read_open, static_deny, subnet_collision,
     tunnel_prefixes,
 };
 use cashpilot_securevm_core::Ctx;
@@ -303,12 +303,15 @@ pub fn run_vm_setup_for<H: Builder>(
         let _ = writeln!(err_out, "vm-setup: {e}");
         return VM_EXIT_USAGE;
     }
-    if let Err(e) = check_journaled_file(dir, params) {
-        let _ = writeln!(err_out, "vm-setup: {e}");
-        return VM_EXIT_USAGE;
-    }
-
-    let raw = match read_capped(params, MAX_PARAMS_BYTES) {
+    // The file that is read is the recorded one.
+    let raw = open_file(params, false)
+        .map_err(|e| e.to_string())
+        .and_then(|f| {
+            let id = handle_id(&f).map_err(|e| e.to_string())?;
+            check_journaled_id(dir, params, &id)?;
+            read_open(&f, MAX_PARAMS_BYTES).map_err(|e| e.to_string())
+        });
+    let raw = match raw {
         Ok(b) => b,
         Err(e) => {
             let _ = writeln!(err_out, "vm-setup: {e}");

@@ -29,9 +29,14 @@ fn status(code: u32) -> io::Result<()> {
 }
 
 pub fn open(path: &Path, access: u32) -> io::Result<File> {
+    open_shared(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE)
+}
+
+/// Opens `path` itself, never the target of a link.
+pub fn open_shared(path: &Path, access: u32, share: u32) -> io::Result<File> {
     let f = OpenOptions::new()
         .access_mode(access)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .share_mode(share)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     use std::os::windows::fs::MetadataExt;
@@ -81,19 +86,15 @@ impl Drop for Descriptor {
     }
 }
 
-pub fn protect(path: &Path, mode: u32) -> io::Result<()> {
-    let sddl = match mode {
-        0o666 => windows_sys::w!("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFW;;;BU)"),
-        0o644 => windows_sys::w!("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)"),
-        _ => windows_sys::w!("D:P(A;;FA;;;SY)(A;;FA;;;BA)"),
-    };
+pub fn protect(path: &Path, sddl: &str) -> io::Result<()> {
+    let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
     let f = open(path, WRITE_DAC | FILE_READ_ATTRIBUTES)?;
     let mut sd = Descriptor(null_mut());
     let (mut present, mut defaulted, mut acl) = (0, 0, null_mut());
     // The DACL borrows the descriptor through SetSecurityInfo.
     unsafe {
         checked(ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl,
+            sddl.as_ptr(),
             SDDL_REVISION_1,
             &mut sd.0,
             null_mut(),
@@ -115,6 +116,9 @@ pub fn protect(path: &Path, mode: u32) -> io::Result<()> {
         ))
     }
 }
+/// SYSTEM or Administrators own the object. With `setup`, they are also the only
+/// ones with access, and a folder takes no entries from its parent. A file there
+/// inherits its entries from that folder.
 pub fn trusted(f: &File, setup: bool) -> io::Result<()> {
     let mut sd = Descriptor(null_mut());
     let (mut owner, mut acl) = (null_mut(), null_mut());
@@ -141,24 +145,20 @@ pub fn trusted(f: &File, setup: bool) -> io::Result<()> {
                 || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0
         };
         if !admin(owner) {
-            if setup {
-                return Err(bad());
-            }
-            let mut user = [0usize; 128];
-            let mut len = 0;
-            checked(GetTokenInformation(
-                (-4isize) as HANDLE,
-                TokenUser,
-                user.as_mut_ptr().cast(),
-                size_of_val(&user) as u32,
-                &mut len,
-            ))?;
-            if EqualSid(owner, (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid) == 0 {
-                return Err(bad());
-            }
+            return Err(bad());
         }
         if setup {
             if acl.is_null() || (*acl).AceCount == 0 {
+                return Err(bad());
+            }
+            let folder = f.metadata()?.is_dir();
+            let (mut control, mut revision) = (0, 0);
+            checked(GetSecurityDescriptorControl(
+                sd.0,
+                &mut control,
+                &mut revision,
+            ))?;
+            if folder && control & SE_DACL_PROTECTED == 0 {
                 return Err(bad());
             }
             for i in 0..(*acl).AceCount {
@@ -166,6 +166,9 @@ pub fn trusted(f: &File, setup: bool) -> io::Result<()> {
                 checked(GetAce(acl, i.into(), &mut ace))?;
                 let a = ace.cast::<ACCESS_ALLOWED_ACE>();
                 if (*a).Header.AceType != 0 || !admin((&raw mut (*a).SidStart).cast()) {
+                    return Err(bad());
+                }
+                if folder && u32::from((*a).Header.AceFlags) & INHERITED_ACE != 0 {
                     return Err(bad());
                 }
             }

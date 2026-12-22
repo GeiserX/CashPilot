@@ -1076,27 +1076,18 @@ pub fn load_plan(b: &[u8]) -> Result<Plan, String> {
 
 /// Read a regular file up to `max` bytes (`securefile.go` `readCapped`).
 pub fn read_capped(path: &Path, max: usize) -> Result<Vec<u8>, std::io::Error> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.file_type().is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("{} is not a regular file", path.display()),
-        ));
-    }
-    #[cfg(unix)]
-    let f = std::fs::File::open(path)?;
-    #[cfg(windows)]
-    let f = {
-        let f = crate::artifacts::win::open(path, windows_sys::Win32::Foundation::GENERIC_READ)?;
-        crate::artifacts::win::trusted(&f, false)?;
-        f
-    };
+    read_open(&crate::artifacts::open_file(path, false)?, max)
+        .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+}
+
+/// Read an open file up to `max` bytes.
+pub(crate) fn read_open(f: &std::fs::File, max: usize) -> Result<Vec<u8>, std::io::Error> {
     let mut buf = Vec::new();
     f.take((max + 1) as u64).read_to_end(&mut buf)?;
     if buf.len() > max {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            format!("{} is over {max} bytes", path.display()),
+            format!("the file is over {max} bytes"),
         ));
     }
     Ok(buf)

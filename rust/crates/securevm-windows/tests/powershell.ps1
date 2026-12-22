@@ -9,7 +9,7 @@ function Check-Syntax($name, $body) {
 }
 $files = @(Get-ChildItem $dir -Filter '*.ps1')
 foreach ($f in $files) { Check-Syntax $f.Name (Get-Content $f.FullName -Raw) }
-# Go 9aeb83bc pins every script shared with the production proof.
+# Every script shared with the production proof is pinned. A pin changes only with its script.
 $expected = @{}
 foreach ($line in (Get-Content "$PSScriptRoot/fixtures/script-pins.txt")) {
     $hash,$name = $line -split '  ',2
@@ -20,7 +20,7 @@ function Check-Pin($name,$body) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($body.Replace("`r`n","`n")))).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
-    if ($hash -cne $expected[$name]) { throw "Go script changed $name" }
+    if ($hash -cne $expected[$name]) { throw "pinned script changed: $name" }
     $seen[$name] = $true
 }
 $guests = @{FirstSession='first-session';GuestPing='ping';GuestDNS='probe-dns';GuestEgress='probe-egress';GuestHVSock='probe-hvsock';GuestNeighbor='probe-neighbor';GuestTCP='probe-tcp'}

@@ -1,9 +1,8 @@
 //! Artifact file-identity journal, directory verification, and mutation lock
 //! (`internal/winvm/artifacts.go`, `internal/winvm/mutation_*.go`).
 
-use crate::types::{PLAN_FILE, read_capped};
+use crate::types::{PLAN_FILE, PREFS_FILE, read_capped};
 use cashpilot_securevm_core::Ctx;
-use cashpilot_securevm_core::gojson::write_atomic;
 #[cfg(unix)]
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -54,12 +53,64 @@ pub fn artifact_id(path: &Path) -> Result<String, String> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
         let m = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
         if !m.is_file() && !m.is_dir() {
             return Err("not a regular file or directory".into());
         }
-        Ok(format!("{:x}:{:x}", m.dev(), m.ino()))
+        Ok(unix_id(&m))
+    }
+}
+
+/// The identity of the open file itself, wherever its path now points.
+pub(crate) fn handle_id(f: &File) -> std::io::Result<String> {
+    #[cfg(windows)]
+    {
+        win::id(f)
+    }
+    #[cfg(unix)]
+    {
+        f.metadata().map(|m| unix_id(&m))
+    }
+}
+#[cfg(unix)]
+fn unix_id(m: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt;
+    format!("{:x}:{:x}", m.dev(), m.ino())
+}
+
+/// Opens the regular file at `path` for reading, and also for appending with
+/// `append`. A link is refused. On Windows the open file must belong to SYSTEM
+/// or Administrators. Callers take the identity and the content from this handle.
+pub(crate) fn open_file(path: &Path, append: bool) -> std::io::Result<File> {
+    let irregular = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        )
+    };
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_file() {
+        return Err(irregular());
+    }
+    #[cfg(unix)]
+    {
+        let f = OpenOptions::new().read(true).append(append).open(path)?;
+        if handle_id(&f)? != unix_id(&meta) {
+            return Err(irregular());
+        }
+        Ok(f)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::*};
+        let access = GENERIC_READ | if append { FILE_APPEND_DATA } else { 0 };
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        let f = win::open_shared(path, access, share)?;
+        if !f.metadata()?.is_file() {
+            return Err(irregular());
+        }
+        win::trusted(&f, false)?;
+        Ok(f)
     }
 }
 
@@ -75,11 +126,23 @@ pub(crate) fn setup_access(path: &Path) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     Ok(())
 }
-fn protect(path: &Path, mode: u32) -> Result<(), String> {
+/// Who may use a file of this mode. SYSTEM and Administrators always may. Every
+/// user may read a 0644 file. Only `user` may also read and write a 0666 one.
+#[cfg(any(windows, test))]
+fn dacl(mode: u32, user: Option<&str>) -> String {
+    let more = match (mode, user) {
+        (0o666, Some(sid)) => format!("(A;;FRFW;;;{sid})"),
+        (0o644, _) => "(A;;FR;;;BU)".into(),
+        _ => String::new(),
+    };
+    format!("D:P(A;;FA;;;SY)(A;;FA;;;BA){more}")
+}
+fn protect(path: &Path, mode: u32, user: Option<&str>) -> Result<(), String> {
     #[cfg(windows)]
-    win::protect(path, mode).map_err(|e| e.to_string())?;
+    win::protect(path, &dacl(mode, user)).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
+        let _ = user;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o644))
             .map_err(|e| e.to_string())?;
@@ -121,16 +184,6 @@ pub fn verify_no_links(path: &Path) -> Result<PathBuf, String> {
         }
     }
     Ok(canon)
-}
-
-/// Provision `dir` by writing `.cashpilot-directory` with its identity (`artifacts.go`).
-pub fn provision_directory(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let id = artifact_id(dir)?;
-    let content = format!("{DIR_MARKER_PREFIX}{id}");
-    let marker = dir.join(DIR_MARKER_FILE);
-    write_atomic(&marker, content.as_bytes(), 0o600)?;
-    protect(&marker, 0o600)
 }
 
 /// artifacts.go:381 `CheckCreatedDirectory`: verifies `dir` exists without
@@ -205,20 +258,15 @@ impl<'a> Journal<'a> {
         let root = artifact_id(dir)?;
         let (file, records) = match create(&path) {
             Ok(mut f) => {
-                let id = artifact_id(&path)?;
-                protect(&path, 0o600)?;
+                let id = handle_id(&f).map_err(|e| e.to_string())?;
+                protect(&path, 0o600, None)?;
                 append(&mut f, &root, ARTIFACT_LOG_NAME, &id)?;
                 (f, Records::from([(ARTIFACT_LOG_NAME.into(), vec![id])]))
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let records = read_artifact_records(dir)?.ok_or("missing file journal")?;
-                (
-                    OpenOptions::new()
-                        .append(true)
-                        .open(&path)
-                        .map_err(|e| e.to_string())?,
-                    records,
-                )
+                let f = open_file(&path, true).map_err(|e| e.to_string())?;
+                let records = read_records(&f, &root)?;
+                (f, records)
             }
             Err(e) => return Err(e.to_string()),
         };
@@ -262,6 +310,28 @@ pub fn record_artifact(dir: &Path, rel: &str) -> Result<(), String> {
 }
 
 pub fn write_journaled_atomic(dir: &Path, rel: &str, data: &[u8], mode: u32) -> Result<(), String> {
+    write_journaled(dir, rel, data, mode, None)
+}
+
+/// Writes the preferences that only the account `user` may change.
+pub(crate) fn write_prefs(dir: &Path, data: &[u8], user: &str) -> Result<(), String> {
+    write_journaled(dir, PREFS_FILE, data, 0o666, Some(user))
+}
+
+/// Gives existing preferences the access that [`write_prefs`] gives new ones.
+pub(crate) fn protect_prefs(dir: &Path, user: &str) -> Result<(), String> {
+    let path = dir.join(PREFS_FILE);
+    open_file(&path, false).map_err(|e| e.to_string())?;
+    protect(&path, 0o666, Some(user))
+}
+
+fn write_journaled(
+    dir: &Path,
+    rel: &str,
+    data: &[u8],
+    mode: u32,
+    user: Option<&str>,
+) -> Result<(), String> {
     let _g = JOURNAL.lock().map_err(|_| "journal poisoned")?;
     let mut j = Journal::open(dir)?;
     if local(rel)?.contains('/') || rel == ARTIFACT_LOG_NAME {
@@ -275,10 +345,10 @@ pub fn write_journaled_atomic(dir: &Path, rel: &str, data: &[u8], mode: u32) -> 
     let path = dir.join(&tmp);
     j.record(&tmp, "")?;
     let mut f = create(&path).map_err(|e| e.to_string())?;
-    let id = artifact_id(&path)?;
+    let id = handle_id(&f).map_err(|e| e.to_string())?;
     let result = (|| {
         j.record(&tmp, &id)?;
-        protect(&path, mode)?;
+        protect(&path, mode, user)?;
         f.write_all(data)
             .and_then(|_| f.sync_all())
             .map_err(|e| e.to_string())?;
@@ -309,20 +379,21 @@ pub(crate) fn open_log(path: &Path) -> Result<File, String> {
         .ok_or("log name")?;
     let mut j = Journal::open(dir)?;
     if j.verify(rel)? {
-        return OpenOptions::new()
-            .append(true)
-            .open(path)
-            .map_err(|e| e.to_string());
+        let f = open_file(path, true).map_err(|e| e.to_string())?;
+        let id = handle_id(&f).map_err(|e| e.to_string())?;
+        if !j.records.get(rel).is_some_and(|ids| ids.contains(&id)) {
+            return Err(format!("unrecorded file: {rel}"));
+        }
+        return Ok(f);
     }
     j.record(rel, "")?;
     let file = create(path).map_err(|e| e.to_string())?;
-    j.record(rel, &artifact_id(path)?)?;
-    protect(path, 0o644)?;
+    j.record(rel, &handle_id(&file).map_err(|e| e.to_string())?)?;
+    protect(path, 0o644, None)?;
     Ok(file)
 }
 
 pub fn read_artifact_records(dir: &Path) -> Result<Option<Records>, String> {
-    use std::io::{BufRead, BufReader};
     let log = dir.join(ARTIFACT_LOG_NAME);
     match std::fs::symlink_metadata(&log) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -331,11 +402,14 @@ pub fn read_artifact_records(dir: &Path) -> Result<Option<Records>, String> {
         _ => {}
     }
     verify_no_links(&log)?;
-    let root = artifact_id(dir)?;
-    let id = artifact_id(&log)?;
-    let f = File::open(&log).map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    win::trusted(&f, false).map_err(|e| e.to_string())?;
+    let f = open_file(&log, false).map_err(|e| e.to_string())?;
+    read_records(&f, &artifact_id(dir)?).map(Some)
+}
+
+/// Reads the journal from its open file, whose own identity its first line names.
+fn read_records(f: &File, root: &str) -> Result<Records, String> {
+    use std::io::{BufRead, BufReader};
+    let id = handle_id(f).map_err(|e| e.to_string())?;
     let mut records = Records::new();
     for (i, line) in BufReader::new(f).lines().enumerate() {
         let entry: ArtifactEntry =
@@ -351,7 +425,7 @@ pub fn read_artifact_records(dir: &Path) -> Result<Option<Records>, String> {
     if records.is_empty() {
         return Err("empty journal".into());
     }
-    Ok(Some(records))
+    Ok(records)
 }
 
 pub(crate) fn remove_journaled(dir: &Path, rel: &str) -> Result<(), String> {
@@ -367,6 +441,11 @@ pub(crate) fn remove_journaled(dir: &Path, rel: &str) -> Result<(), String> {
 
 /// Verify `path` is a regular file under `dir` with no symlinks and matches the journal.
 pub fn check_journaled_file(dir: &Path, path: &Path) -> Result<(), String> {
+    check_journaled_id(dir, path, &artifact_id(path)?)
+}
+
+/// The same for the file that the caller holds open, whose identity is `id`.
+pub(crate) fn check_journaled_id(dir: &Path, path: &Path, id: &str) -> Result<(), String> {
     verify_no_links(dir)?;
     verify_no_links(path)?;
     let canon_dir = std::fs::canonicalize(dir).map_err(|e| e.to_string())?;
@@ -383,8 +462,7 @@ pub fn check_journaled_file(dir: &Path, path: &Path) -> Result<(), String> {
             path.display()
         ));
     };
-    let cur = artifact_id(path)?;
-    if !ids.contains(&cur) {
+    if !ids.iter().any(|x| x == id) {
         return Err(format!(
             "{} changed after it was recorded in the artifact journal",
             path.display()
@@ -587,8 +665,8 @@ impl Drop for MutationLock {
 }
 
 /// Acquire the exclusive mutation lock for `dir`, respecting `ctx` cancellation.
-pub fn lock_mutation(ctx: &Ctx, dir: &Path) -> Result<MutationLock, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("create lock dir: {e}"))?;
+/// It never creates `dir`: only setup's own checks may accept a folder there.
+pub fn lock_mutation(ctx: &Ctx, _dir: &Path) -> Result<MutationLock, String> {
     #[cfg(windows)]
     {
         win::lock(ctx)
@@ -680,6 +758,59 @@ fn a_replaced_file_is_left_without_blocking_removal() {
             .iter()
             .any(|l| l.contains(rel) && l.ends_with("(left on disk)"))
     );
+}
+#[test]
+fn only_the_setup_user_may_change_the_preferences() {
+    let sid = "S-1-5-21-1-2-3-1001";
+    let admins = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
+    assert_eq!(dacl(0o600, Some(sid)), admins);
+    assert_eq!(dacl(0o644, None), format!("{admins}(A;;FR;;;BU)"));
+    assert_eq!(dacl(0o666, Some(sid)), format!("{admins}(A;;FRFW;;;{sid})"));
+    assert_eq!(dacl(0o666, None), admins);
+}
+#[cfg(unix)]
+#[test]
+fn a_link_or_folder_is_not_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::write(at("ours"), "ours").unwrap();
+    std::os::unix::fs::symlink(at("ours"), at("link")).unwrap();
+    for append in [false, true] {
+        assert!(open_file(&at("link"), append).is_err());
+        assert!(open_file(dir.path(), append).is_err());
+    }
+    let missing = open_file(&at("none"), false).unwrap_err();
+    assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+}
+#[cfg(unix)]
+#[test]
+fn a_journaled_file_is_checked_by_its_handle() {
+    use std::io::{Read, Seek};
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::write(at("ours"), "ours").unwrap();
+    std::fs::write(at("other"), "other").unwrap();
+    record_artifact(dir.path(), "ours").unwrap();
+    let other = handle_id(&open_file(&at("other"), false).unwrap()).unwrap();
+    assert!(check_journaled_id(dir.path(), &at("ours"), &other).is_err());
+    // The open file stays the recorded one, whatever takes its path.
+    let mut f = open_file(&at("ours"), true).unwrap();
+    std::fs::rename(at("other"), at("ours")).unwrap();
+    assert!(check_journaled_file(dir.path(), &at("ours")).is_err());
+    check_journaled_id(dir.path(), &at("ours"), &handle_id(&f).unwrap()).unwrap();
+    f.write_all(b"+").unwrap();
+    let mut text = String::new();
+    f.rewind().unwrap();
+    f.read_to_string(&mut text).unwrap();
+    assert_eq!(text, "ours+");
+    assert_eq!(std::fs::read(at("ours")).unwrap(), b"other");
+}
+#[test]
+fn the_mutation_lock_creates_no_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing");
+    drop(lock_mutation(&Ctx::background(), &missing).unwrap());
+    assert!(!missing.exists());
 }
 #[test]
 fn b2_ntfs_file_id_order() {

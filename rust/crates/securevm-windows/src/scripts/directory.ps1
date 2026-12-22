@@ -30,6 +30,9 @@ public static class CpdDirectory {
   private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out FileId id, uint size);
 
   [DllImport("kernel32.dll", SetLastError=true)]
+  private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out ulong tag, uint size);
+
+  [DllImport("kernel32.dll", SetLastError=true)]
   private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, ref byte info, uint size);
 
   private static string Identify(SafeFileHandle handle) {
@@ -40,12 +43,19 @@ public static class CpdDirectory {
     return id.Volume.ToString("x16") + id.High.ToString("x16") + id.Low.ToString("x16");
   }
 
+  // FILE_ATTRIBUTE_TAG_INFO: the attributes, then the reparse tag.
+  private static bool Has(SafeFileHandle handle, FileAttributes want) {
+    ulong tag;
+    if (!GetFileInformationByHandleEx(handle, 9, out tag, 8)) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
+    return (tag & (ulong)want) != 0;
+  }
+
   private static SafeFileHandle Open(string path, uint access) {
     // OPEN_REPARSE_POINT, BACKUP_SEMANTICS; deny delete sharing.
     var handle = CreateFile(path, access, 3, IntPtr.Zero, 3, 0x2200000, IntPtr.Zero);
     if (handle.IsInvalid) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
     try {
-      if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) {
+      if (Has(handle, FileAttributes.ReparsePoint)) {
         throw new IOException("Refusing the reparse point: " + path);
       }
       return handle;
@@ -69,12 +79,15 @@ public static class CpdDirectory {
   }
 
   private static SafeFileHandle OpenDirectory(string path) {
-    var handle = Open(path, 0x80);
-    if ((File.GetAttributes(path) & FileAttributes.Directory) == 0) {
+    // FILE_LIST_DIRECTORY makes the handle deny a rename of the folder.
+    var handle = Open(path, 0x81);
+    try {
+      if (!Has(handle, FileAttributes.Directory)) { throw new IOException("Not a directory: " + path); }
+      return handle;
+    } catch {
       handle.Dispose();
-      throw new IOException("Not a directory: " + path);
+      throw;
     }
-    return handle;
   }
 
   public sealed class DirectoryLease : IDisposable {

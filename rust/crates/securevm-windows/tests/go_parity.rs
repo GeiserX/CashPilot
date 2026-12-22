@@ -5,8 +5,7 @@ use cashpilot_desktop_app::securevm::{Placement, SecureVmEngine};
 use cashpilot_securevm_core::types::{FENCE_UNKNOWN, NET_UNKNOWN};
 use cashpilot_securevm_core::{Clock, Ctx, CtxError, FakeClock, GoTime, InstanceId};
 use cashpilot_securevm_windows::artifacts::{
-    check_created_directory, check_journaled_file, lock_mutation, provision_directory,
-    record_artifact,
+    check_created_directory, check_journaled_file, lock_mutation, record_artifact,
 };
 use cashpilot_securevm_windows::build::{
     BuildDeps, RemoveDeps, SETUP_PARAMS_VERSION, SetupParams, build_vm, parse_setup_params,
@@ -789,6 +788,16 @@ fn b1_timeouts_and_echo_respect_cancellation() {
     assert!(default_echo(&ctx).is_empty());
 }
 
+/// A data folder as the bootstrap leaves it.
+fn provision_directory(dir: &std::path::Path) -> std::io::Result<()> {
+    use cashpilot_securevm_windows::{DIR_MARKER_FILE, DIR_MARKER_PREFIX, artifact_id};
+    let id = artifact_id(dir).map_err(std::io::Error::other)?;
+    std::fs::write(
+        dir.join(DIR_MARKER_FILE),
+        format!("{DIR_MARKER_PREFIX}{id}"),
+    )
+}
+
 #[test]
 fn b2_directory_identity_symlink_journal_and_mutation_lock() {
     let dir = tempfile::tempdir().unwrap();
@@ -1124,6 +1133,17 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
         serde_json::to_vec(&existing_prefs).unwrap(),
     )
     .unwrap();
+    #[cfg(unix)]
+    let mode = |set: Option<u32>| {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.path().join(PREFS_FILE);
+        if let Some(m) = set {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m)).unwrap();
+        }
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777
+    };
+    #[cfg(unix)]
+    mode(Some(0o600));
 
     let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
     let res = build_vm(
@@ -1134,6 +1154,9 @@ fn b6_setup_repair_disconnects_checks_foreign_nats_and_preserves_prefs() {
     assert!(res.is_ok(), "repair failed: {:?}", res.err());
     // Repair disconnected existing VM before changing fence.
     assert!(hv.0.lock().unwrap().disconnects >= 1);
+    // It also sets the access to prefs.json again.
+    #[cfg(unix)]
+    assert_eq!(mode(None), 0o644);
     let after_prefs = load_prefs(dir.path()).unwrap();
     assert!(after_prefs.keep_off);
     assert_eq!(after_prefs.upload_limit_mbps, 50);

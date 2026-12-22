@@ -1,7 +1,7 @@
 //! Elevated setup (`--vm-setup`) and removal (`--vm-remove`) engines
 //! (`internal/winvm/build.go` and `internal/winvm/remove.go`).
 
-use crate::artifacts::{check_journaled_file, remove_journaled};
+use crate::artifacts::{check_journaled_file, protect_prefs, remove_journaled, write_prefs};
 use crate::artifacts::{
     cleanup_artifacts, finish_artifact_removal, lock_mutation, unknown_data, write_journaled_atomic,
 };
@@ -704,8 +704,9 @@ pub fn build_vm_for<H: Builder>(
                     .extend(crate::types::normalize_network(&cur.id));
             }
             let text = marshal_indent(&prefs).map_err(BuildError::Failed)? + "\n";
-            write_journaled_atomic(&d.dir, PREFS_FILE, text.as_bytes(), 0o666)
-                .map_err(BuildError::Failed)?;
+            write_prefs(&d.dir, text.as_bytes(), &sp.user_sid).map_err(BuildError::Failed)?;
+        } else {
+            protect_prefs(&d.dir, &sp.user_sid).map_err(BuildError::Failed)?;
         }
 
         // Guard task

@@ -671,10 +671,6 @@ impl SecureVmEngine for WinVmEngine {
     }
 }
 
-pub fn ensure_dir(p: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(p).map_err(|e| e.to_string())
-}
-
 /// A folder in the user's temporary folder for one action. The params in it
 /// hold the product key and the guest passwords, so it goes when this does.
 struct PrivateFolder(PathBuf);

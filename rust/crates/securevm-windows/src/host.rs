@@ -442,12 +442,10 @@ struct Staged {
 impl Staged {
     fn new(dir: &std::path::Path, body: &str) -> Result<Self, String> {
         use sha2::{Digest, Sha256};
-        use std::os::windows::fs::OpenOptionsExt;
-        let root = crate::artifacts::win::open(
-            dir,
-            windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES,
-        )
-        .map_err(|e| e.to_string())?;
+        use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::*};
+        // Access to the list makes this handle deny a rename of the folder.
+        let root = crate::artifacts::win::open(dir, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES)
+            .map_err(|e| e.to_string())?;
         crate::artifacts::check_created_directory(dir)?;
         // The script is fixed. The caller's arguments only travel in the environment.
         let bytes = format!("\u{feff}{body}").into_bytes();
@@ -458,13 +456,13 @@ impl Staged {
         if !path.try_exists().map_err(|e| e.to_string())? {
             crate::artifacts::write_journaled_atomic(dir, &rel, &bytes, 0o600)?;
         }
-        let lease = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(1)
-            .open(&path)
+        // The held file is the one that is checked, and nobody can change it.
+        let lease = crate::artifacts::win::open_shared(&path, GENERIC_READ, FILE_SHARE_READ)
+            .and_then(|f| crate::artifacts::win::trusted(&f, false).map(|_| f))
             .map_err(|e| e.to_string())?;
-        crate::artifacts::check_journaled_file(dir, &path)?;
-        if crate::types::read_capped(&path, bytes.len()).map_err(|e| e.to_string())? != bytes {
+        let id = crate::artifacts::handle_id(&lease).map_err(|e| e.to_string())?;
+        crate::artifacts::check_journaled_id(dir, &path, &id)?;
+        if crate::types::read_open(&lease, bytes.len()).map_err(|e| e.to_string())? != bytes {
             return Err("staged script changed".into());
         }
         Ok(Self {

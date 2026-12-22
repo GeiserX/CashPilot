@@ -26,10 +26,10 @@ mod runner;
 pub mod types;
 
 pub use artifacts::{
-    ARTIFACT_LOG_NAME, DIR_MARKER_FILE, MutationLock, artifact_id, check_created_directory,
-    check_journaled_file, cleanup_artifacts, finish_artifact_removal, lock_mutation,
-    provision_directory, read_artifact_records, record_artifact, rotate_journaled_log,
-    unknown_data, verify_no_links, write_journaled_atomic,
+    ARTIFACT_LOG_NAME, DIR_MARKER_FILE, DIR_MARKER_PREFIX, MutationLock, artifact_id,
+    check_created_directory, check_journaled_file, cleanup_artifacts, finish_artifact_removal,
+    lock_mutation, read_artifact_records, record_artifact, rotate_journaled_log, unknown_data,
+    verify_no_links, write_journaled_atomic,
 };
 pub use build::{
     BuildDeps, BuildError, BuildResult, ERR_NOT_OWNED, ERR_PROOF_FAILED,

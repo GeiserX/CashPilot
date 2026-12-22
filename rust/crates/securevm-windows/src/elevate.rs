@@ -518,26 +518,26 @@ mod tests {
         }
     }
 
-    /// The digests are what Go `9aeb83bc` builds from the same input.
+    /// A script that runs elevated changes only on purpose, with its digest here.
     #[test]
-    fn scripts_are_gos_byte_for_byte() {
+    fn elevated_scripts_are_pinned_byte_for_byte() {
         assert_eq!(
             setup_bootstrap().sha256,
-            "0A5BADA917FC0CE865C53BC1A7B9EEFDFDC27A668AE8813F454DB0C62EDDBE4E"
+            "501258DB4AFF9434169EC954793B1DB6C548818B54B17A1E3776E14F59C91AA4"
         );
         assert_eq!(
             remove_bootstrap().sha256,
-            "9508D95914408741A7B98FF07C0E989D1DAD3B8DBD03C95F969515C93F007EE0"
+            "32A09667D09C4B1E11B937238A9874FB79D54C750E92AEBED9F2357EEA143848"
         );
         let mut s = stub();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "B1569F783A9D1CCD37643D01C16C8AF54FDB6BAD7FABE1BB106852665D0E061A"
+            "F288E1391C582D24FA84191C6F12FC217BE7C833B9C9537644E8C4D931FC91AA"
         );
         s.script_name = "remove.ps1".into();
         assert_eq!(
             sha256_hex(s.build().unwrap().as_bytes()),
-            "716A1E07C4003DC0017C6A00425788FC43DC358A18FFBAD85C49E667618D2A11"
+            "BF0A5477F0CE19BEBB38D81BB517BAC82326043CA7576070581E1E681A834501"
         );
         for (elevated, want) in [
             (
