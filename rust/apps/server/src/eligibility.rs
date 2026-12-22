@@ -219,10 +219,7 @@ fn fleet_inventory_complete(workers: &[WorkerRecord]) -> bool {
 /// Port of `app/placement.py:275-282`: `_sqlite_time`.
 pub(crate) fn sqlite_time(raw: Option<&str>) -> Option<DateTime<Utc>> {
     let s = raw?;
-    if s.len() < 19 {
-        return None;
-    }
-    let prefix = &s[..19];
+    let prefix = s.get(..19)?;
     let normalized = prefix.replace(' ', "T");
     NaiveDateTime::parse_from_str(&normalized, "%Y-%m-%dT%H:%M:%S")
         .ok()

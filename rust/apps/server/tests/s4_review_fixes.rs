@@ -3486,3 +3486,27 @@ async fn backup_confirm_json_recursion_is_internal_error() {
     assert_eq!(r.text, "Internal Server Error");
     assert_eq!(count(&e.store, "SELECT COUNT(*) FROM state_backups"), 0);
 }
+
+
+#[tokio::test]
+async fn cr1_fatal_at_utf8_byte_19_does_not_panic() {
+    let e = env();
+    let containers = serde_json::json!([{
+        "slug": "honeygain",
+        "status": "running",
+        "image": "honeygain/honeygain:latest",
+        "fatal": "account_disabled",
+        "fatal_at": "2026-12-15 11:59:3\u{00e9}"
+    }])
+    .to_string();
+    worker(&e.store, "Box", "online", FRESH, &containers, COMPLETE);
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/services/deployed",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+}
