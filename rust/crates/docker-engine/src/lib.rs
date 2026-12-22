@@ -583,7 +583,7 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
             let bound: Box<dyn BoundContainerSession> = Box::new(DockerBoundSession {
-                session: Arc::new(session),
+                session: Arc::new(session.without_reconnect()),
             });
             Ok(bound)
         })
@@ -2370,13 +2370,12 @@ mod tests {
         handle.abort();
     }
 
-    /// The same closing answers on an engine whose ID cannot be checked, as a proxy that
-    /// serves one request per connection. Go's pooled client reconnects to the same address
-    /// with no check (runtime.go:1486), and so does the session, which checked nothing when
-    /// it opened: a cancel at the stop, the rename or a checked create puts the old container
-    /// back under its name, and with no cancel the update goes through.
+    /// The same closing answers on an engine whose ID cannot be checked. Another engine at
+    /// the same address could not be told apart from it, so the session never reconnects:
+    /// the deploy fails and says so, and neither it nor the next recovery deletes the old
+    /// container, which keeps its name once recovery has run.
     #[tokio::test]
-    async fn closing_answers_on_an_unchecked_engine_do_not_strand_the_deploy() {
+    async fn closing_answers_on_an_unchecked_engine_fail_closed_and_keep_the_old_container() {
         let mut got = Vec::new();
         let mut want = Vec::new();
         for (step, cancelled) in [
@@ -2410,39 +2409,34 @@ mod tests {
                 engine.deploy(&held, &spec, &|_| {}, cancel).await
             };
             let closed = state.lock().unwrap().close_once.is_none();
-            let (names, holder) = holder_of_name(&state);
-            let holder = holder.map(|(id, status)| (id == json!("old-1"), status));
+            let s = engine.open_engine_session().await.unwrap();
+            let recovered = recover_set_aside(
+                &s,
+                "cashpilot-sia-hostd",
+                engine.settling.pending("cashpilot-sia-hostd"),
+            )
+            .await
+            .is_ok();
+            s.close().await;
+            let (_, holder) = holder_of_name(&state);
             got.push((
                 step,
                 cancelled,
-                res.map(|_| ()).map_err(|e| e.to_string()),
+                matches!(res, Err(ContainerError::Failed(_))),
                 closed,
-                names,
-                holder,
+                recovered,
+                holder.map(|(id, _)| id),
                 deleted_old(&state),
             ));
-            let names = vec!["cashpilot-sia-hostd".to_owned()];
-            want.push(if cancelled {
-                (
-                    step,
-                    true,
-                    Err(ContainerError::Cancelled.to_string()),
-                    true,
-                    names,
-                    Some((true, json!("running"))),
-                    false,
-                )
-            } else {
-                (
-                    step,
-                    false,
-                    Ok(()),
-                    true,
-                    names,
-                    Some((false, json!("running"))),
-                    true,
-                )
-            });
+            want.push((
+                step,
+                cancelled,
+                true,
+                true,
+                true,
+                Some(json!("old-1")),
+                false,
+            ));
             handle.abort();
         }
         assert_eq!(got, want);
@@ -2870,6 +2864,60 @@ mod tests {
             "{res:?}"
         );
         handle.abort();
+    }
+
+    /// A bound removal whose connection the engine closes after the ownership look. Go's
+    /// bound removal rides exactly one connection (runtime.Bound, bound.go:10-17; the
+    /// session's client fails a redial, enginesession/session.go:42-45): another engine at
+    /// the same address must never get the stop or the delete. Checked by its ID or not,
+    /// the session never reconnects, so the removal fails and nothing is stopped or deleted.
+    #[tokio::test]
+    async fn bound_removal_never_reconnects_after_the_engine_closes_the_connection() {
+        let mut got = Vec::new();
+        for unstable in [false, true] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("pawns").unwrap();
+            let cancel = CancellationToken::new();
+            drop(deployed_pawns(&engine, &held, 1).await);
+            let plan = engine
+                .plan_removal("pawns", 1, None, cancel.clone())
+                .await
+                .unwrap();
+            state.lock().unwrap().unstable_id = unstable;
+            let session = engine.open_session(cancel.clone()).await.unwrap();
+            {
+                let mut g = state.lock().unwrap();
+                g.requests.clear();
+                g.close_once = Some("GET /v1.45/containers/".to_owned());
+            }
+            let mut opts = RemoveOptions::default();
+            opts.stop_timeout_secs = Some(10);
+            let res = session.remove(&held, &plan, 1, opts, cancel).await;
+            let g = state.lock().unwrap();
+            got.push((
+                unstable,
+                res.is_err(),
+                g.close_once.is_none(),
+                g.requests
+                    .iter()
+                    .filter(|r| {
+                        r.contains("/_ping") || r.contains("/stop") || r.starts_with("DELETE")
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                g.containers.len(),
+            ));
+            drop(g);
+            handle.abort();
+        }
+        assert_eq!(
+            got,
+            vec![
+                (false, true, true, Vec::<String>::new(), 1),
+                (true, true, true, Vec::<String>::new(), 1)
+            ]
+        );
     }
 
     /// Go Start, Stop and Restart pass ctx into each engine call (runtime.go:794-857,
