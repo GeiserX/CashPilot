@@ -665,6 +665,8 @@ mod tests {
         rename_cut_once: bool,
         /// The next create happens, then its connection is dropped without an answer (once).
         create_cut_once: bool,
+        /// The next start happens, then its connection is dropped without an answer (once).
+        start_cut_once: bool,
         /// The next create puts this container under the name instead of the one asked for
         /// and answers 500 (once): something else took the name while the answer was lost.
         create_makes: Option<Value>,
@@ -765,6 +767,8 @@ mod tests {
                                                 && std::mem::take(&mut g.rename_cut_once))
                                             || (path.ends_with("/containers/create")
                                                 && std::mem::take(&mut g.create_cut_once))
+                                            || (path.ends_with("/start")
+                                                && std::mem::take(&mut g.start_cut_once))
                                     };
                                     if cut {
                                         return Err(std::io::Error::other("cut off"));
@@ -2743,6 +2747,127 @@ mod tests {
                 ),
                 false
             )
+        );
+        handle.abort();
+    }
+
+    /// A plain deploy whose start Docker carried out while its answer was lost, with a
+    /// cancel pending and the replacement's removal refused. The old container stays set
+    /// aside next to a running replacement, so the mark, written before the start, stays,
+    /// and the next recovery undoes the replacement instead of deleting the old container
+    /// (Go keeps the mark of an update it could not undo, runtime.go:707-718).
+    #[tokio::test]
+    async fn uncertain_start_whose_undo_fails_is_undone_by_recovery_not_deleted() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.start_cut_once = true;
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "cid-0001/start", &cancel),
+        );
+        match res {
+            Err(ContainerError::Failed(msg)) => {
+                assert!(msg.contains("cashpilot-sia-hostd-replaced"), "{msg}")
+            }
+            other => panic!("the failed undo is not shown: {other:?}"),
+        }
+        {
+            let g = state.lock().unwrap();
+            assert!(!g.start_cut_once, "the start was not cut off");
+            assert!(
+                g.refuse_delete_once.is_none(),
+                "the removal was not refused"
+            );
+        }
+        let s = engine.open_engine_session().await.unwrap();
+        let note = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        assert_eq!(
+            (
+                note.map(|n| n.contains("Undid")),
+                holder_of_name(&state),
+                deleted_old(&state)
+            ),
+            (
+                Ok(true),
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false
+            )
+        );
+        handle.abort();
+    }
+
+    /// The marks folder cannot be written during a plain deploy whose start is cancelled
+    /// and whose replacement Docker then refuses to remove. The mark goes down before the
+    /// start, so a mark that cannot be written fails the deploy before anything starts.
+    /// Once the folder works again, recovery never deletes the old container.
+    #[tokio::test]
+    async fn mark_that_cannot_be_written_fails_the_deploy_before_the_start() {
+        let (engine, state, handle, dir) = update_mock().await;
+        let blocked = dir.path().join("not-a-folder");
+        std::fs::write(&blocked, b"").unwrap();
+        engine.set_settling_dir(blocked);
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "cid-0001/start".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.refuse_delete_once = Some("cid-0001".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let deploy = engine.deploy(&held, &spec, &|_| {}, cancel.clone());
+        let watch = async {
+            for _ in 0..100 {
+                if requests_with(&state, "cid-0001/start") > 0 {
+                    cancel.cancel();
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        let (res, ()) = tokio::join!(deploy, watch);
+        let failed_on_mark =
+            matches!(&res, Err(ContainerError::Failed(msg)) if msg.contains("not-a-folder"));
+        engine.set_settling_dir(dir.path().to_path_buf());
+        let s = engine.open_engine_session().await.unwrap();
+        let _ = recover_set_aside(
+            &s,
+            "cashpilot-sia-hostd",
+            engine.settling.pending("cashpilot-sia-hostd"),
+        )
+        .await;
+        s.close().await;
+        let (_, holder) = holder_of_name(&state);
+        assert_eq!(
+            (
+                failed_on_mark,
+                requests_with(&state, "cid-0001/start"),
+                holder.map(|(id, _)| id),
+                deleted_old(&state)
+            ),
+            (true, 0, Some(json!("old-1")), false),
+            "{res:?}"
         );
         handle.abort();
     }

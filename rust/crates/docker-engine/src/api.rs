@@ -2089,11 +2089,17 @@ async fn replace_container(
         });
     }
 
-    // 13. A check period runs only for an update that set a running container aside. Its
-    //     mark goes down before the start, so an app that stops in the period leaves it and
-    //     recovery undoes the replacement (Go runtime.go:689-708, settling.go).
+    // 13. A check period runs only for an update that set a running container aside. The
+    //     mark goes down before the start of every deploy that set a container aside, so
+    //     an app that stops in the period, or an undo that could not finish, leaves it and
+    //     recovery undoes the replacement instead of deleting the old container (Go
+    //     runtime.go:689-708, settling.go; Go marks only a checked update). A mark that
+    //     cannot be written fails the deploy before anything starts, and the old container
+    //     is kept.
     let checked = spec.settle_seconds > 0 && set_aside.is_some();
-    if checked && let Err(err) = ctx.settling.mark(name) {
+    if set_aside.is_some()
+        && let Err(err) = ctx.settling.mark(name)
+    {
         return Err(roll_back(
             session,
             ContainerError::Failed(err),
@@ -2191,10 +2197,10 @@ async fn replace_container(
                 reason_of(&err)
             )));
         }
-        // Passed: from here the replacement is the one to keep, so the mark goes before the
-        // old container does.
-        let _ = ctx.settling.clear(name);
     }
+    // Started, and passed its check if it had one: from here the replacement is the one to
+    // keep, so the mark goes before the old container does.
+    let _ = ctx.settling.clear(name);
 
     // 14. The replacement runs, so the old container goes. Its named volumes stay; a custom
     //     service's anonymous ones go (Go runtime.go:727-743).
@@ -2251,7 +2257,9 @@ async fn undo_cancelled(
         // The old container is still set aside, or may be: the next recovery must undo
         // the replacement, not take it for a finished deploy and delete the old one. Go
         // keeps the mark of an update it could not undo (runtime.go:707-718) and recovery
-        // reads it (setaside.go:156); a plain deploy gets one here too.
+        // reads it (setaside.go:156). From the start on, the mark was written before the
+        // start; before it, a replacement that never started is never taken for a finished
+        // deploy, and this mark only lets recovery start the old container again.
         let _ = settling.mark(name);
         return undone;
     }
