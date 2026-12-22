@@ -517,6 +517,15 @@ mod unix_serve_tests {
 
     impl BackupSigtermDocker {
         fn start(pause_delay: Duration, archive_hold: Duration) -> Self {
+            Self::start_full(pause_delay, archive_hold, Duration::ZERO, false)
+        }
+
+        fn start_full(
+            pause_delay: Duration,
+            archive_hold: Duration,
+            unpause_delay: Duration,
+            fail_pause: bool,
+        ) -> Self {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
             listener.set_nonblocking(true).unwrap();
@@ -575,7 +584,19 @@ mod unix_serve_tests {
                                     events_req.lock().unwrap().push("pause".into());
                                     let _ = pause_tx.send(());
                                     if !pause_delay.is_zero() {
-                                        std::thread::sleep(pause_delay);
+                                        let deadline = Instant::now() + pause_delay;
+                                        while Instant::now() < deadline
+                                            && !stop_req.load(Ordering::Relaxed)
+                                        {
+                                            std::thread::sleep(Duration::from_millis(50));
+                                        }
+                                        if stop_req.load(Ordering::Relaxed) {
+                                            return;
+                                        }
+                                    }
+                                    if fail_pause {
+                                        let _ = sock.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 24\r\nConnection: close\r\n\r\n{\"message\":\"pause boom\"}");
+                                        return;
                                     }
                                     let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                                     return;
@@ -584,6 +605,15 @@ mod unix_serve_tests {
                                 {
                                     events_req.lock().unwrap().push("unpause".into());
                                     unpaused_req.store(true, Ordering::SeqCst);
+                                    if !unpause_delay.is_zero() {
+                                        let deadline = Instant::now() + unpause_delay;
+                                        while Instant::now() < deadline
+                                            && !stop_req.load(Ordering::Relaxed)
+                                        {
+                                            std::thread::sleep(Duration::from_millis(50));
+                                        }
+                                        return;
+                                    }
                                     let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                                     return;
                                 }
@@ -744,6 +774,149 @@ mod unix_serve_tests {
             fake.unpaused.load(Ordering::SeqCst),
             "container left PAUSED when connected backup was running at SIGTERM; events={:?}",
             fake.events.lock().unwrap()
+        );
+    }
+
+    fn spawn_stderr_collector(child: &mut Child) -> Arc<std::sync::Mutex<String>> {
+        let stderr = child.stderr.take().expect("piped stderr");
+        let buf = Arc::new(std::sync::Mutex::new(String::new()));
+        let bg = Arc::clone(&buf);
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stderr);
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => bg.lock().unwrap().push_str(&line),
+                }
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if buf.lock().unwrap().contains("cashpilot-worker ready") {
+                return buf;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!(
+            "timed out waiting for serve ready; stderr={}",
+            buf.lock().unwrap()
+        );
+    }
+
+    #[test]
+    fn serve_sigterm_logs_container_name_when_unpause_or_pause_hangs_killed_at_10s() {
+        for (case, pause_delay, unpause_delay) in [
+            ("hung_unpause", Duration::ZERO, Duration::from_secs(30)),
+            ("hung_pause", Duration::from_secs(30), Duration::ZERO),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let data_dir = dir.path().join("data");
+            let fleet_dir = dir.path().join("fleet");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            std::fs::create_dir_all(&fleet_dir).unwrap();
+
+            let fake = BackupSigtermDocker::start_full(
+                pause_delay,
+                Duration::from_secs(30),
+                unpause_delay,
+                false,
+            );
+            let port = free_local_port();
+            let api_key = format!("worker-sigterm-{case}-key");
+
+            let mut child = ChildGuard(
+                Command::new(BIN)
+                    .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+                    .env_clear()
+                    .env("CASHPILOT_DATA_DIR", &data_dir)
+                    .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                    .env("CASHPILOT_WORKER_NAME", "test-box")
+                    .env("CASHPILOT_API_KEY", &api_key)
+                    .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+            let stderr_buf = spawn_stderr_collector(&mut child);
+
+            let _client = send_backup_request(port, &api_key);
+            if case == "hung_unpause" {
+                fake.archive_started_rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("worker never started archive read");
+            } else {
+                fake.pause_started_rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("worker never started pause");
+            }
+
+            // Send SIGTERM, then simulate Docker's 10s stop_grace_period SIGKILL.
+            send_sigterm(child.id());
+            std::thread::sleep(Duration::from_secs(10));
+            let _ = child.kill();
+            let _ = child.wait();
+            std::thread::sleep(Duration::from_millis(100));
+
+            let logged = stderr_buf.lock().unwrap().clone();
+            assert!(
+                logged.contains("cashpilot-mysterium"),
+                "{case}: container name missing from log after SIGTERM + 10s kill; stderr={logged}"
+            );
+        }
+    }
+
+    #[test]
+    fn serve_backup_pause_failure_attempts_unpause_and_logs_container_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+
+        let fake = BackupSigtermDocker::start_full(
+            Duration::ZERO,
+            Duration::from_secs(5),
+            Duration::ZERO,
+            true,
+        );
+        let port = free_local_port();
+        let api_key = format!("worker-pause-fail-{}", "test");
+
+        let mut child = ChildGuard(
+            Command::new(BIN)
+                .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+                .env_clear()
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_WORKER_NAME", "test-box")
+                .env("CASHPILOT_API_KEY", &api_key)
+                .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let stderr_buf = spawn_stderr_collector(&mut child);
+
+        let mut client = send_backup_request(port, &api_key);
+        let mut resp = String::new();
+        let _ = client.read_to_string(&mut resp);
+
+        send_sigterm(child.id());
+        let status = wait_with_deadline(&mut child, Duration::from_secs(10));
+        assert!(status.success());
+
+        assert!(
+            fake.unpaused.load(Ordering::SeqCst),
+            "worker did not attempt unpause after pause failure; events={:?}",
+            fake.events.lock().unwrap()
+        );
+        let logged = stderr_buf.lock().unwrap().clone();
+        assert!(
+            logged.contains("cashpilot-mysterium"),
+            "container name missing from log on pause failure; stderr={logged}"
         );
     }
 }

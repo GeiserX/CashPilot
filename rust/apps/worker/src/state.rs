@@ -174,6 +174,7 @@ struct SharedImagePull {
 
 struct CleanupTaskEntry {
     container_name: Arc<Mutex<String>>,
+    pause_active: Arc<AtomicBool>,
     done: tokio::sync::watch::Receiver<bool>,
 }
 
@@ -183,6 +184,7 @@ pub struct CleanupTaskGuard {
     state: Arc<WorkerState>,
     id: u64,
     container_name: Arc<Mutex<String>>,
+    pause_active: Arc<AtomicBool>,
     done_tx: tokio::sync::watch::Sender<bool>,
 }
 
@@ -194,6 +196,10 @@ impl CleanupTaskGuard {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
         }
+    }
+
+    pub fn set_pause_active(&self, active: bool) {
+        self.pause_active.store(active, Ordering::SeqCst);
     }
 }
 
@@ -362,12 +368,39 @@ impl WorkerState {
         let _ = self.shutdown_tx.send(true);
     }
 
+    /// Log immediately on SIGTERM/shutdown every container that is currently paused or has a
+    /// pause in flight, so the operator still has the name if the process is killed before
+    /// unpause completes.
+    pub fn log_active_paused_containers(&self) {
+        let mut names: Vec<String> = {
+            let tasks = self.cleanup_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            tasks
+                .values()
+                .filter(|entry| !*entry.done.borrow() && entry.pause_active.load(Ordering::SeqCst))
+                .map(|entry| {
+                    entry
+                        .container_name
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone()
+                })
+                .collect()
+        };
+        names.sort();
+        for name in names {
+            eprintln!(
+                "WARNING: shutdown requested while {name} is paused or pausing for backup; attempting unpause (if killed before completion, run: docker unpause {name})"
+            );
+        }
+    }
+
     pub fn register_cleanup_task(
         self: &Arc<Self>,
         initial_label: impl Into<String>,
     ) -> CleanupTaskGuard {
         let id = self.next_cleanup_id.fetch_add(1, Ordering::Relaxed);
         let container_name = Arc::new(Mutex::new(initial_label.into()));
+        let pause_active = Arc::new(AtomicBool::new(false));
         let (done_tx, done_rx) = tokio::sync::watch::channel(false);
         self.cleanup_tasks
             .lock()
@@ -376,6 +409,7 @@ impl WorkerState {
                 id,
                 CleanupTaskEntry {
                     container_name: container_name.clone(),
+                    pause_active: pause_active.clone(),
                     done: done_rx,
                 },
             );
@@ -383,6 +417,7 @@ impl WorkerState {
             state: self.clone(),
             id,
             container_name,
+            pause_active,
             done_tx,
         }
     }

@@ -493,8 +493,22 @@ async fn read_critical_state(
         }
         let cid = guards::id_of(&container).to_owned();
         let was_running = guards::status_of(&container) == "running";
-        if was_running && state.docker.pause_container(&cid).await.is_err() {
-            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        if was_running {
+            let cname = guards::name_of(&container);
+            _cleanup.set_pause_active(true);
+            if let Err(err) = state.docker.pause_container(&cid).await {
+                eprintln!(
+                    "WARNING: pause of {cname} failed or timed out ({err}); attempting unpause in case Docker paused it"
+                );
+                if let Err(uerr) = state.docker.unpause_container(&cid).await {
+                    eprintln!(
+                        "CRITICAL: {slug} may still be PAUSED after pause failure ({err}) and unpause failed ({uerr}): docker unpause {cname}"
+                    );
+                } else {
+                    _cleanup.set_pause_active(false);
+                }
+                return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+            }
         }
         let mut payload = Vec::new();
         let mut read = Vec::new();
@@ -552,13 +566,17 @@ async fn read_critical_state(
         } else {
             None
         };
-        if was_running && let Err(err) = state.docker.unpause_container(&cid).await {
-            eprintln!(
-                "CRITICAL: {slug} is still PAUSED — unpause failed ({err}). It is earning NOTHING until it is unpaused by hand: docker unpause {}",
-                guards::name_of(&container)
-            );
-            if failure.is_none() {
-                failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        if was_running {
+            if let Err(err) = state.docker.unpause_container(&cid).await {
+                eprintln!(
+                    "CRITICAL: {slug} is still PAUSED — unpause failed ({err}). It is earning NOTHING until it is unpaused by hand: docker unpause {}",
+                    guards::name_of(&container)
+                );
+                if failure.is_none() {
+                    failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+                }
+            } else {
+                _cleanup.set_pause_active(false);
             }
         }
         if cancelled {

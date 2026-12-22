@@ -560,6 +560,7 @@ where
     let served = tokio::select! {
         res = &mut http => res,
         () = requested => {
+            worker_state.log_active_paused_containers();
             worker_state.request_shutdown();
             let _ = stop_tx.send(true);
             match tokio::time::timeout(std::time::Duration::from_secs(15), &mut http).await {
