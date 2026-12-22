@@ -1248,6 +1248,8 @@ fn a_long_journal_is_shortened_without_losing_an_identity() {
     let dead = dead.unwrap();
     let full = dead.repeat(JOURNAL_LIMIT as usize / dead.len() + 1);
     log.write_all(&full).unwrap();
+    // Nobody replaces a journal that somebody else is writing to.
+    drop(log);
     assert!(journal_len(root) > JOURNAL_LIMIT);
     write_journaled_atomic(root, "status.json", b"{}", 0o644).unwrap();
     assert!(journal_len(root) < 4096, "{} bytes", journal_len(root));
