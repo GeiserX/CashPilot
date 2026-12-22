@@ -470,6 +470,213 @@ pub fn staged_by_go(raw: &str, revision: &str) -> bool {
         .is_ok_and(|s| s.revision == revision && s.owner.is_empty() && s.origin.is_empty())
 }
 
+/// A first publication reuses the alternate slot. If that file is the only evidence
+/// for a pending carry-over, keep its exact bytes and the config fields a replacement
+/// changes until both revisions agree. All calls hold the pairing and config locks.
+/// This record contains a credential. Never derive Debug or report parser errors.
+#[derive(Serialize, Deserialize)]
+pub struct PendingCarryOver {
+    #[serde(skip)]
+    name: &'static str,
+    revision: String,
+    upstream_url: String,
+    mode: String,
+    fleet_server_enabled: bool,
+    replacement: String,
+    fallback: String,
+}
+
+impl PendingCarryOver {
+    // An unreadable record or one still needed by another interrupted revision
+    // stays untouched. A fresh replacement can still protect its own fallback.
+    const FILES: [&str; 2] = [".pairing-carry-over.json", ".pairing-carry-over-next.json"];
+    const LIMIT: u64 = 8 * cashpilot_config::secrets::KEY_FILE_LIMIT;
+
+    fn read(dir: &Path, name: &str, limit: u64) -> Result<Option<String>, String> {
+        use cashpilot_config::secrets::{FileError, read_regular_file_bounded};
+        match read_regular_file_bounded(&dir.join(name), limit) {
+            Ok(raw) => Ok(Some(raw)),
+            Err(FileError::Io(std::io::ErrorKind::NotFound)) => Ok(None),
+            Err(_) => Err(format!("cannot read {name}")),
+        }
+    }
+
+    fn load(dir: &Path, name: &'static str) -> Result<Option<Self>, String> {
+        let Some(raw) = Self::read(dir, name, Self::LIMIT)? else {
+            return Ok(None);
+        };
+        let invalid = || format!("cannot reconcile {name}");
+        let mut record: Self = serde_json::from_str(&raw).map_err(|_| invalid())?;
+        if record.revision.is_empty()
+            || record.replacement.is_empty()
+            || record.revision == record.replacement
+            || record.fallback.len() as u64 > cashpilot_config::secrets::KEY_FILE_LIMIT
+            || !staged_by_go(&record.fallback, &record.revision)
+        {
+            return Err(invalid());
+        }
+        record.name = name;
+        Ok(Some(record))
+    }
+
+    pub fn preserve(
+        dir: &Path,
+        cfg: &DesktopConfig,
+        replacement: &str,
+    ) -> Result<Option<Self>, String> {
+        if cfg.pairing_revision.is_empty() {
+            return Ok(None);
+        }
+        let Some(fallback) = Self::read(
+            dir,
+            FALLBACK_PAIRING_ALT,
+            cashpilot_config::secrets::KEY_FILE_LIMIT,
+        )?
+        else {
+            return Ok(None);
+        };
+        if !staged_by_go(&fallback, &cfg.pairing_revision) {
+            return Ok(None);
+        }
+        let name = Self::FILES
+            .into_iter()
+            .find(|name| match Self::load(dir, name) {
+                Ok(None) => true,
+                // Cleanup after a rollback failed, but this is the very same copy.
+                Ok(Some(old)) => old.revision == cfg.pairing_revision && old.fallback == fallback,
+                Err(_) => false,
+            })
+            .ok_or_else(|| {
+                format!(
+                    "cannot safely store a carry-over in {} or {}",
+                    Self::FILES[0],
+                    Self::FILES[1]
+                )
+            })?;
+        let record = Self {
+            name,
+            revision: cfg.pairing_revision.clone(),
+            upstream_url: cfg.upstream_url.clone(),
+            mode: cfg.mode.clone(),
+            fleet_server_enabled: cfg.fleet_server_enabled,
+            replacement: replacement.to_owned(),
+            fallback,
+        };
+        let bytes = serde_json::to_vec(&record).map_err(|_| format!("cannot encode {name}"))?;
+        if bytes.len() as u64 > Self::LIMIT {
+            return Err(format!("{name} would be too large"));
+        }
+        write_private_atomic(&dir.join(name), &bytes)
+            .map_err(|e| format!("cannot preserve {name}: {e}"))?;
+        Ok(Some(record))
+    }
+
+    /// A matching pair of revisions proves that later user action superseded
+    /// the old credential. A lone, unrelated marker does not.
+    pub fn committed(dir: &Path, revision: &str) {
+        for name in Self::FILES {
+            match Self::load(dir, name) {
+                Ok(Some(record)) if record.revision != revision => record.finish(dir),
+                Err(_) => eprintln!("Cannot check {name}. Pairing cleanup will retry later."),
+                _ => {}
+            }
+        }
+    }
+
+    /// Reconcile before either startup repair examines the staged slot. A
+    /// replacement marker alone still needs the normal ownership check. On
+    /// read or restore failure the caller can defer rollback and continue.
+    pub fn recover(dir: &Path, cfg: &DesktopConfig, paired: &str) -> Result<Option<Self>, String> {
+        if !paired.is_empty() {
+            if paired == cfg.pairing_revision {
+                Self::committed(dir, paired);
+            }
+            return Ok(None);
+        }
+        let mut unreadable = None;
+        for name in Self::FILES {
+            let record = match Self::load(dir, name) {
+                Ok(Some(record)) => record,
+                Ok(None) => continue,
+                Err(err) => {
+                    unreadable = Some(err);
+                    continue;
+                }
+            };
+            if cfg.pairing_revision == record.replacement {
+                return Ok(Some(record));
+            }
+            if cfg.pairing_revision == record.revision {
+                record.restore(dir)?;
+                return Ok(None);
+            }
+            if cfg.pairing_revision.is_empty() {
+                // An earlier version dropped the marker. Keep its settings.
+                // Only put the credential back in an empty slot or over this
+                // transaction's own write, never over another user's choice.
+                let slot = Self::read(
+                    dir,
+                    FALLBACK_PAIRING_ALT,
+                    cashpilot_config::secrets::KEY_FILE_LIMIT,
+                )?;
+                if slot.as_ref().is_none_or(|raw| {
+                    *raw == record.fallback
+                        || serde_json::from_str::<PairingCredential>(raw)
+                            .is_ok_and(|c| c.revision == record.replacement)
+                }) {
+                    record.restore(dir)?;
+                }
+            }
+        }
+        match unreadable {
+            Some(err) => Err(err),
+            None => Ok(None),
+        }
+    }
+
+    /// No pairing.json exists and the marker still names the old revision.
+    /// A different value here was staged but never committed. A stop between
+    /// its write and its marker must not prevent restoration.
+    pub fn restore(&self, dir: &Path) -> Result<(), String> {
+        let restore = || -> Result<(), String> {
+            crate::client_id::sync_dir(dir).map_err(|e| e.to_string())?;
+            let raw = Self::read(
+                dir,
+                FALLBACK_PAIRING_ALT,
+                cashpilot_config::secrets::KEY_FILE_LIMIT,
+            )?;
+            if raw.as_ref() != Some(&self.fallback) {
+                write_private_atomic(&dir.join(FALLBACK_PAIRING_ALT), self.fallback.as_bytes())
+                    .map_err(|e| format!("cannot write {FALLBACK_PAIRING_ALT}: {e}"))?;
+            }
+            Ok(())
+        };
+        restore().map_err(|e| format!("cannot restore {}: {e}", self.name))?;
+        self.finish(dir);
+        Ok(())
+    }
+
+    pub fn restore_config(&self, cfg: &mut DesktopConfig) {
+        cfg.pairing_revision.clone_from(&self.revision);
+        cfg.upstream_url.clone_from(&self.upstream_url);
+        cfg.mode.clone_from(&self.mode);
+        cfg.fleet_server_enabled = self.fleet_server_enabled;
+    }
+
+    fn finish(&self, dir: &Path) {
+        if crate::client_id::sync_dir(dir)
+            .and_then(|()| fs::remove_file(dir.join(self.name)))
+            .and_then(|()| crate::client_id::sync_dir(dir))
+            .is_err()
+        {
+            eprintln!(
+                "Cannot remove {}. Pairing cleanup will retry later.",
+                self.name
+            );
+        }
+    }
+}
+
 /// Whether `pairing.json` holds a revision. One that cannot be read or parsed is an
 /// error.
 fn live_pairing_file(app_dir: &Path) -> Result<bool, String> {
