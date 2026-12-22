@@ -10,16 +10,19 @@ pub use pre_upgrade::{
     EntryKind, ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
     PRE_3_0_BACKUP_NAME, PRE_4_0_BACKUP_NAME, PreUpgradeError, RESTORE_IN_PROGRESS_FILENAME,
     RestoreReport, WORKER_IDENTITY_FILENAMES, WORKER_RESTORE_RECORD_FILENAME, atomic_write_synced,
-    check_database_recoverable, check_free_space, check_no_restore_in_progress, copy_file_synced,
-    create_pre_upgrade_backup, custom_database_backup_label, estimate_backup_bytes,
-    inspect_existing_backup_readonly, is_live_docker_record, mark_snapshot_stale, path_with_suffix,
-    read_manifest, restore_backup, restore_backup_keeping_live, restore_backup_keeping_live_where,
-    restore_server_backup_keeping_live_where, restore_worker_backup, same_file_identity, sync_dir,
-    validate_manifest, validate_relative_key, verify_backup_readonly, write_manifest,
+    changed_paths, check_database_recoverable, check_free_space, check_no_restore_in_progress,
+    copy_data_root_into, copy_database, copy_file_synced, create_pre_upgrade_backup,
+    custom_database_backup_label, estimate_backup_bytes, inspect_existing_backup_readonly,
+    is_live_docker_record, mark_snapshot_stale, path_with_suffix, read_manifest, restore_backup,
+    restore_backup_keeping_live, restore_backup_keeping_live_where,
+    restore_server_backup_keeping_live_where, restore_worker_backup, same_database_copy,
+    same_file_identity, sync_dir, validate_manifest, validate_relative_key, verify_backup_readonly,
+    write_manifest,
 };
 #[cfg(feature = "fault-injection")]
 pub use pre_upgrade::{
-    BackupFault, create_pre_upgrade_backup_with_hooks, restore_backup_with_fault,
+    BackupFault, copy_data_root_into_with_hooks, create_pre_upgrade_backup_with_hooks,
+    restore_backup_with_fault,
 };
 
 use std::fmt;

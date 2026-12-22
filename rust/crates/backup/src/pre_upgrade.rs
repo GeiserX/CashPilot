@@ -1468,31 +1468,7 @@ fn create_pre_upgrade_backup_inner(
     let backups_root = spec.root.join("backups");
     let backup_dir = backups_root.join(&spec.label);
 
-    // Before any SQLite open: refuse reserved sidecar filenames (using the same rule as restore)
-    // and refuse databases with unrecoverable WAL data beside them.
-    let declared_sqlite_files: Vec<&str> = spec
-        .entries
-        .iter()
-        .filter_map(|kind| match kind {
-            EntryKind::SqliteFile(rel) => Some(rel.as_str()),
-            _ => None,
-        })
-        .collect();
-    for kind in &spec.entries {
-        match kind {
-            EntryKind::SqliteFile(rel) => {
-                validate_relative_key(rel)?;
-                reject_known_sqlite_sidecar_for_backup(rel, &declared_sqlite_files)?;
-                ensure_source_parents_safe(&spec.root, rel)?;
-                check_database_recoverable(&spec.root.join(rel))?;
-            }
-            EntryKind::PlainFile(rel) => {
-                validate_relative_key(rel)?;
-                reject_known_sqlite_sidecar_for_backup(rel, &declared_sqlite_files)?;
-            }
-            EntryKind::Folder { .. } => {}
-        }
-    }
+    check_declared_entries(spec)?;
 
     // Inspect source SQLite DB version first (refuses symlinked/non-regular DBs before any mutation).
     let (source_db_present, source_user_version) = inspect_source_sqlite_version(spec)?;
@@ -1618,13 +1594,7 @@ fn create_pre_upgrade_backup_inner(
     }
 
     // Collect and validate all source entries BEFORE creating directories or copying files (A3, A5).
-    let entries = collect_spec_entries(spec)?;
-    // The same check for every other known database, before anything moves or is opened.
-    for entry in &entries {
-        if !entry.is_sqlite && is_known_sqlite_name(&entry.rel_key) {
-            check_database_recoverable(&entry.abs_path)?;
-        }
-    }
+    let entries = list_checked_entries(spec)?;
 
     // Preflight free-space check on the filesystem where the backup will be written (§5.1 item 2).
     let required = estimate_backup_bytes(spec)?;
@@ -1648,12 +1618,86 @@ fn create_pre_upgrade_backup_inner(
     fs::create_dir_all(&backup_dir)?;
     set_unix_mode(&backup_dir, 0o700)?;
 
+    let (_, total_bytes) = write_payload_and_manifest(
+        spec,
+        &entries,
+        &backup_dir,
+        (source_db_present, source_user_version),
+        true,
+        #[cfg(feature = "fault-injection")]
+        fault,
+        sqlite_contention_timeout,
+    )?;
+    // Only once the fresh snapshot is published: a crash before this archives it once more.
+    remove_sidecar_strict(&restored_stamp_path(&backups_root))?;
+    sync_dir(&backups_root)?;
+    sync_dir(&spec.root)?;
+
+    Ok(BackupOutcome::Created {
+        files_backed_up: entries.len(),
+        bytes: total_bytes,
+    })
+}
+
+/// Before any SQLite open: refuse reserved sidecar file names (the rule restore uses) and
+/// declared databases with unrecoverable data beside them.
+fn check_declared_entries(spec: &BackupSpec) -> Result<(), PreUpgradeError> {
+    let declared_sqlite_files: Vec<&str> = spec
+        .entries
+        .iter()
+        .filter_map(|kind| match kind {
+            EntryKind::SqliteFile(rel) => Some(rel.as_str()),
+            _ => None,
+        })
+        .collect();
+    for kind in &spec.entries {
+        match kind {
+            EntryKind::SqliteFile(rel) => {
+                validate_relative_key(rel)?;
+                reject_known_sqlite_sidecar_for_backup(rel, &declared_sqlite_files)?;
+                ensure_source_parents_safe(&spec.root, rel)?;
+                check_database_recoverable(&spec.root.join(rel))?;
+            }
+            EntryKind::PlainFile(rel) => {
+                validate_relative_key(rel)?;
+                reject_known_sqlite_sidecar_for_backup(rel, &declared_sqlite_files)?;
+            }
+            EntryKind::Folder { .. } => {}
+        }
+    }
+    Ok(())
+}
+
+/// Every entry `spec` selects, listed and checked before anything is copied or opened. A
+/// known database the folder walk found gets the same check as a declared one.
+fn list_checked_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpgradeError> {
+    let entries = collect_spec_entries(spec)?;
+    for entry in &entries {
+        if !entry.is_sqlite && is_known_sqlite_name(&entry.rel_key) {
+            check_database_recoverable(&entry.abs_path)?;
+        }
+    }
+    Ok(entries)
+}
+
+/// Copy `entries` into the existing, empty `backup_dir`, sync them and their folders, and
+/// write `manifest.json` last. `hash_source_db` also checkpoints and hashes the live
+/// database, which only a retry that compares it with the snapshot needs.
+fn write_payload_and_manifest(
+    spec: &BackupSpec,
+    entries: &[CollectedEntry],
+    backup_dir: &Path,
+    (source_db_present, source_user_version): (bool, Option<i32>),
+    hash_source_db: bool,
+    #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
+    sqlite_contention_timeout: Duration,
+) -> Result<(BackupManifest, u64), PreUpgradeError> {
     let mut files_map = BTreeMap::new();
     let mut sqlite_files = Vec::new();
     let mut source_db_sha256: Option<String> = None;
     let mut source_db_hashed = false;
     let mut created_dirs = BTreeSet::new();
-    created_dirs.insert(backup_dir.clone());
+    created_dirs.insert(backup_dir.to_path_buf());
     let mut total_bytes: u64 = 0;
 
     for (idx, entry) in entries.iter().enumerate() {
@@ -1668,7 +1712,7 @@ fn create_pre_upgrade_backup_inner(
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
             let mut cur = parent;
-            while cur != backup_dir && cur.starts_with(&backup_dir) {
+            while cur != backup_dir && cur.starts_with(backup_dir) {
                 created_dirs.insert(cur.to_path_buf());
                 let Some(next) = cur.parent() else {
                     break;
@@ -1677,7 +1721,7 @@ fn create_pre_upgrade_backup_inner(
             }
         }
         if entry.is_sqlite {
-            if !source_db_hashed {
+            if hash_source_db && !source_db_hashed {
                 // Only the first SQLite entry (the live DB) is hashed. A busy checkpoint records
                 // `None`: the hash could miss WAL frames, so it cannot prove a later DB unchanged.
                 source_db_hashed = true;
@@ -1743,16 +1787,181 @@ fn create_pre_upgrade_backup_inner(
         scope: Some(spec.scope()),
         role: spec.role,
     };
-    write_manifest(&backup_dir, &manifest)?;
-    // Only once the fresh snapshot is published: a crash before this archives it once more.
-    remove_sidecar_strict(&restored_stamp_path(&backups_root))?;
-    sync_dir(&backups_root)?;
-    sync_dir(&spec.root)?;
+    write_manifest(backup_dir, &manifest)?;
+    Ok((manifest, total_bytes))
+}
 
-    Ok(BackupOutcome::Created {
-        files_backed_up: entries.len(),
-        bytes: total_bytes,
-    })
+/// Copy the data root `spec.root` into a new folder `<dest_root>/backups/<spec.label>`, for a
+/// caller that checks the copy in `dest_root` before it moves it to its final place.
+///
+/// Unlike [`create_pre_upgrade_backup`] it never reads, archives or replaces an existing
+/// backup, and it does not checkpoint the live database. The database goes through the
+/// SQLite backup API, so the copy holds one committed state, whatever its WAL or journal
+/// looks like. `dest_root` must exist and must not already hold a copy of that name.
+///
+/// The caller stops every old writer first, and holds the locks of the files that must
+/// agree with each other from before this call: every path is listed before the first one
+/// is copied.
+pub fn copy_data_root_into(
+    spec: &BackupSpec,
+    lock: &MigrateLock,
+    dest_root: &Path,
+) -> Result<BackupManifest, PreUpgradeError> {
+    copy_data_root_into_inner(
+        spec,
+        lock,
+        dest_root,
+        &mut || {},
+        #[cfg(feature = "fault-injection")]
+        None,
+    )
+}
+
+/// [`copy_data_root_into`] that runs `after_listing` between the listing and the first copy
+/// (`fault-injection` feature only).
+#[cfg(feature = "fault-injection")]
+pub fn copy_data_root_into_with_hooks(
+    spec: &BackupSpec,
+    lock: &MigrateLock,
+    dest_root: &Path,
+    after_listing: &mut dyn FnMut(),
+    fault: Option<BackupFault>,
+) -> Result<BackupManifest, PreUpgradeError> {
+    copy_data_root_into_inner(spec, lock, dest_root, after_listing, fault)
+}
+
+fn copy_data_root_into_inner(
+    spec: &BackupSpec,
+    lock: &MigrateLock,
+    dest_root: &Path,
+    after_listing: &mut dyn FnMut(),
+    #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
+) -> Result<BackupManifest, PreUpgradeError> {
+    validate_backup_name(&spec.label)?;
+    let canonical_root = resolve_data_root(&spec.root)?;
+    if !lock.is_for_root(&canonical_root) {
+        return Err(PreUpgradeError::CorruptBackup(
+            "migrate lock does not match the backup data root".to_owned(),
+        ));
+    }
+    let mut spec = spec.clone();
+    spec.root = canonical_root;
+    let spec = &spec;
+
+    check_declared_entries(spec)?;
+    let source = inspect_source_sqlite_version(spec)?;
+    check_free_space(dest_root, estimate_backup_bytes(spec)?, None)?;
+    let entries = list_checked_entries(spec)?;
+    after_listing();
+
+    let backups = dest_root.join("backups");
+    match fs::create_dir(&backups) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
+        _ => set_unix_mode(&backups, 0o700)?,
+    }
+    let folder = backups.join(&spec.label);
+    fs::create_dir(&folder)?;
+    set_unix_mode(&folder, 0o700)?;
+    let (manifest, _) = write_payload_and_manifest(
+        spec,
+        &entries,
+        &folder,
+        source,
+        false,
+        #[cfg(feature = "fault-injection")]
+        fault,
+        SQLITE_BACKUP_CONTENTION_TIMEOUT,
+    )?;
+    sync_dir(&backups)?;
+    sync_dir(dest_root)?;
+    Ok(manifest)
+}
+
+/// Every path whose content differs between two copies made by the same method, or that
+/// only one of them holds, except those `ignore` names. Empty means the copies hold the
+/// same data. This reads the manifests only: check the files against them first.
+pub fn changed_paths(
+    a: &BackupManifest,
+    b: &BackupManifest,
+    ignore: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let is_db = |m: &BackupManifest, rel: &String| m.sqlite_files.contains(rel);
+    a.files
+        .keys()
+        .chain(b.files.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|rel| !ignore(rel))
+        .filter(|rel| a.files.get(*rel) != b.files.get(*rel) || is_db(a, rel) != is_db(b, rel))
+        .cloned()
+        .collect()
+}
+
+/// Copy the committed state of the database `src` to the new file `dest`, as every backup
+/// does. It reads through its own connection, so it also works while another connection of
+/// this process holds the writer lock on `src`.
+pub fn copy_database(src: &Path, dest: &Path) -> Result<(), PreUpgradeError> {
+    sqlite_backup_file_synced_with_timeout(src, dest, SQLITE_BACKUP_CONTENTION_TIMEOUT)
+}
+
+/// Whether two copies made by [`copy_database`] (or a backup) hold the same database: the same
+/// valid page image, except for the change counter and its echo, the "version valid for"
+/// number. A switch of the journal mode raises both and changes no data.
+pub fn same_database_copy(a: &Path, b: &Path) -> Result<bool, PreUpgradeError> {
+    let (mut a, a_header) = open_database_copy(a)?;
+    let (mut b, b_header) = open_database_copy(b)?;
+    if a_header != b_header {
+        return Ok(false);
+    }
+    let (mut left, mut right) = ([0u8; 65536], [0u8; 65536]);
+    loop {
+        let n = read_full(&mut a, &mut left)?;
+        let m = read_full(&mut b, &mut right)?;
+        if left[..n] != right[..m] {
+            return Ok(false);
+        }
+        if n == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Open a database copy past its header, and return that header without the two counters.
+/// A file that is not exactly the pages its header counts is an error, never "equal".
+fn open_database_copy(path: &Path) -> Result<(File, [u8; 100]), PreUpgradeError> {
+    let damaged = |why: &str| {
+        PreUpgradeError::CorruptBackup(format!("the database copy {} {why}", path.display()))
+    };
+    let mut file = File::open(path)?;
+    let mut header = [0u8; 100];
+    if read_full(&mut file, &mut header)? < header.len() || &header[..16] != b"SQLite format 3\0" {
+        return Err(damaged("does not start with a SQLite header"));
+    }
+    let word = |at: usize| {
+        u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+    };
+    let page_size = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536u64,
+        n => u64::from(n),
+    };
+    if word(24) != word(92) || file.metadata()?.len() != u64::from(word(28)) * page_size {
+        return Err(damaged("is not as long as its header says"));
+    }
+    header[24..28].fill(0);
+    header[92..96].fill(0);
+    Ok((file, header))
+}
+
+/// Fill `buf` as far as the file goes, and return how much was read.
+fn read_full(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut len = 0;
+    while len < buf.len() {
+        match file.read(&mut buf[len..])? {
+            0 => break,
+            n => len += n,
+        }
+    }
+    Ok(len)
 }
 
 fn inspect_existing_backup_manifest_only(
@@ -7312,5 +7521,197 @@ mod tests {
         restore_worker_backup(&root, PRE_4_0_BACKUP_NAME)
             .expect("kept .routed chain through unrelated safe-hop must be allowed");
         assert_eq!(fs::read(root.join(".routed")).unwrap(), b"external-state");
+    }
+
+    /// A Desktop-shaped folder: a WAL database with a row, the config and a dotfile.
+    fn desktop_folder() -> (tempfile::TempDir, BackupSpec, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("data")).unwrap();
+        fs::create_dir_all(dir.path().join(".run/work")).unwrap();
+        let db = dir.path().join("data/cashpilot-desktop.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES (1);")
+            .unwrap();
+        drop(conn);
+        fs::write(dir.path().join("config.json"), b"{}").unwrap();
+        fs::write(dir.path().join(".credential"), b"one").unwrap();
+        let spec = BackupSpec {
+            root: dir.path().to_path_buf(),
+            label: "copy".to_owned(),
+            entries: vec![
+                EntryKind::SqliteFile("data/cashpilot-desktop.db".to_owned()),
+                EntryKind::Folder {
+                    rel_path: String::new(),
+                    recursive: true,
+                    exclude_names: vec![
+                        "backups".to_owned(),
+                        ".run".to_owned(),
+                        MIGRATE_LOCK_FILENAME.to_owned(),
+                    ],
+                    exclude_prefixes: Vec::new(),
+                },
+            ],
+            skip_if_user_version_at_least: None,
+            allow_target_version_backup: false,
+            source_app_version: None,
+            role: Some(BackupRole::Desktop),
+        };
+        (dir, spec, db)
+    }
+
+    fn copy_as(dir: &Path, spec: &BackupSpec, name: &str) -> BackupManifest {
+        let dest = dir.join(".run/work").join(name);
+        fs::create_dir(&dest).unwrap();
+        let lock = MigrateLock::try_acquire(dir).unwrap();
+        let manifest = copy_data_root_into(spec, &lock, &dest).unwrap();
+        assert_eq!(
+            verify_backup_readonly(&dest, &spec.label, true).unwrap(),
+            manifest
+        );
+        manifest
+    }
+
+    #[test]
+    fn copies_of_unchanged_data_are_equal_whatever_the_wal_looks_like() {
+        let (dir, spec, db) = desktop_folder();
+        let dir = dir.path();
+        let first = copy_as(dir, &spec, "first");
+        let same = |name: &str| {
+            let changed = changed_paths(&first, &copy_as(dir, &spec, name), &|_| false);
+            assert_eq!(changed, Vec::<String>::new(), "{name}");
+        };
+        same("again");
+
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES (2); ROLLBACK;")
+            .unwrap();
+        same("rolled-back");
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
+        same("checkpointed");
+        let reader = Connection::open(&db).unwrap();
+        reader.execute_batch("BEGIN; SELECT * FROM t;").unwrap();
+        same("pinned-reader");
+        drop(reader);
+
+        // The new row is committed in the WAL only, and the copy leaves it there.
+        conn.execute("INSERT INTO t VALUES (3)", []).unwrap();
+        let wal = path_with_suffix(&db, "-wal");
+        let wal_len = fs::metadata(&wal).unwrap().len();
+        assert!(wal_len > 0);
+        let changed = changed_paths(&first, &copy_as(dir, &spec, "wal-row"), &|_| false);
+        assert_eq!(changed, ["data/cashpilot-desktop.db"]);
+        assert_eq!(fs::metadata(&wal).unwrap().len(), wal_len);
+        let copied = dir.join(".run/work/wal-row/backups/copy/data/cashpilot-desktop.db");
+        let rows: i64 = Connection::open(copied)
+            .unwrap()
+            .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 2);
+    }
+
+    #[test]
+    fn changed_added_and_missing_files_are_named_and_ignored_ones_are_not() {
+        let (dir, spec, _) = desktop_folder();
+        let dir = dir.path();
+        let first = copy_as(dir, &spec, "first");
+        fs::write(dir.join("config.json"), b"{ }").unwrap();
+        fs::remove_file(dir.join(".credential")).unwrap();
+        fs::write(dir.join(".credential-alt"), b"two").unwrap();
+        fs::write(dir.join("run.json"), b"now").unwrap();
+        let second = copy_as(dir, &spec, "second");
+        let ignore = |rel: &str| rel == "run.json";
+        for (a, b) in [(&first, &second), (&second, &first)] {
+            assert_eq!(
+                changed_paths(a, b, &ignore),
+                [".credential", ".credential-alt", "config.json"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_lists_every_file_first_and_leaves_published_backups_alone() {
+        let (dir, spec, _) = desktop_folder();
+        let dir = dir.path();
+        let published = dir.join("backups/copy");
+        fs::create_dir_all(&published).unwrap();
+        fs::write(published.join("keep"), b"keep").unwrap();
+        fs::write(restored_stamp_path(&dir.join("backups")), b"").unwrap();
+
+        let dest = dir.join(".run/work/one");
+        fs::create_dir(&dest).unwrap();
+        let lock = MigrateLock::try_acquire(dir).unwrap();
+        let manifest = copy_data_root_into_with_hooks(
+            &spec,
+            &lock,
+            &dest,
+            &mut || {
+                assert!(!dest.join("backups").exists(), "nothing is copied yet");
+                fs::write(dir.join(".credential-alt"), b"late").unwrap();
+            },
+            None,
+        )
+        .unwrap();
+        assert!(!manifest.files.contains_key(".credential-alt"));
+        assert_eq!(fs::read(published.join("keep")).unwrap(), b"keep");
+        assert!(restored_stamp_path(&dir.join("backups")).exists());
+
+        // The same place is never written twice.
+        let before = fs::read(dest.join("backups/copy/manifest.json")).unwrap();
+        let again = copy_data_root_into(&spec, &lock, &dest).unwrap_err();
+        assert!(
+            matches!(again, PreUpgradeError::Io(e) if e.kind() == io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(
+            fs::read(dest.join("backups/copy/manifest.json")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_database_copy_ignores_only_the_change_counter() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let db = at("live.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES (1);")
+            .unwrap();
+        copy_database(&db, &at("before")).unwrap();
+
+        // The first writer lock after the switch to WAL: other bytes, the same data.
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+        copy_database(&db, &at("locked")).unwrap();
+        conn.execute_batch("ROLLBACK").unwrap();
+        assert_ne!(
+            fs::read(at("before")).unwrap(),
+            fs::read(at("locked")).unwrap()
+        );
+        assert!(same_database_copy(&at("before"), &at("locked")).unwrap());
+
+        for (name, change) in [
+            ("row", "UPDATE t SET v=2"),
+            ("schema", "ALTER TABLE t ADD COLUMN w"),
+            ("version", "PRAGMA user_version=7"),
+        ] {
+            let previous = at(&format!("{name}-previous"));
+            copy_database(&db, &previous).unwrap();
+            conn.execute_batch(change).unwrap();
+            copy_database(&db, &at(name)).unwrap();
+            assert!(!same_database_copy(&previous, &at(name)).unwrap(), "{name}");
+        }
+
+        // A cut-off or foreign file is an error, not a difference and never "equal".
+        let bytes = fs::read(at("before")).unwrap();
+        fs::write(at("short"), &bytes[..bytes.len() - 1]).unwrap();
+        fs::write(at("text"), b"not a database").unwrap();
+        for bad in ["short", "text"] {
+            let result = same_database_copy(&at(bad), &at(bad));
+            assert!(
+                matches!(result, Err(PreUpgradeError::CorruptBackup(_))),
+                "{bad}"
+            );
+        }
     }
 }
