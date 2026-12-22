@@ -186,6 +186,12 @@ pub fn read_proof_doc(path: &Path) -> Result<ProofDoc, String> {
     {
         doc.reason = why.to_owned();
     }
+    checked(doc)
+}
+
+/// `doc`, when this code reads its version. It is green only when its own steps
+/// pass the verdict.
+pub(crate) fn checked(mut doc: ProofDoc) -> Result<ProofDoc, String> {
     if doc.version != PROOF_DOC_VERSION {
         return Err(format!(
             "proof version {}, this code reads {PROOF_DOC_VERSION}",

@@ -18,7 +18,7 @@ use cashpilot_securevm_windows::cli::{
     VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PARTIAL, VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE, run_vm_guard,
 };
 use cashpilot_securevm_windows::diff::{Inputs, Mode, decide, diff, enhanced_session_label};
-use cashpilot_securevm_windows::elevate::{RoleError, RoleLauncher, SecureVmStub};
+use cashpilot_securevm_windows::elevate::{RoleError, RoleLauncher, SecureVmStub, action_from_env};
 use cashpilot_securevm_windows::engine::{HostVerdict, Roles, WinVmEngine};
 use cashpilot_securevm_windows::guard::{GuardEngine, read_proof_lock, write_proof_lock};
 use cashpilot_securevm_windows::host::{
@@ -27,8 +27,8 @@ use cashpilot_securevm_windows::host::{
     pick_image,
 };
 use cashpilot_securevm_windows::inspect::{
-    REMOVE_LOG_FILE, SETUP_LOG_FILE, VM_INSPECT_TIMEOUT, VM_SETUP_TIMEOUT, VmInspectReport,
-    run_vm_inspect, run_vm_remove, run_vm_setup, run_vm_setup_for, vm_setup_main,
+    RECEIPT_FILE, REMOVE_LOG_FILE, Receipt, SETUP_LOG_FILE, VM_INSPECT_TIMEOUT, VM_SETUP_TIMEOUT,
+    VmInspectReport, run_vm_inspect, run_vm_remove, run_vm_setup, run_vm_setup_for, vm_setup_main,
 };
 use cashpilot_securevm_windows::names::{Names, instance_names, product_names};
 use cashpilot_securevm_windows::passwords::SecureVmPasswords;
@@ -204,6 +204,7 @@ struct FakeHvState {
     /// The proof file, and whether it was green at each disconnect.
     saved_proof: Option<std::path::PathBuf>,
     green_at_disconnect: Vec<bool>,
+    fail_remove_vm: Option<String>,
     capture: bool,
     disk_left: Vec<String>,
     removed_rows: Vec<PortAcl>,
@@ -302,6 +303,7 @@ impl FakeHv {
             proof_before: vec![],
             saved_proof: None,
             green_at_disconnect: vec![],
+            fail_remove_vm: None,
             capture: false,
             disk_left: vec![],
             removed_rows: vec![],
@@ -657,6 +659,9 @@ impl Builder for FakeHv {
     }
     fn remove_vm(&self, _: &Ctx, _: &str, _: &Plan) -> Result<Vec<String>, String> {
         let mut s = self.0.lock().unwrap();
+        if let Some(e) = &s.fail_remove_vm {
+            return Err(e.clone());
+        }
         s.removed_vm = true;
         Ok(s.disk_left.clone())
     }
@@ -2025,15 +2030,16 @@ fn b2_b6_adopt_go_product_plan_and_journal() {
     check_created_directory(dir.path()).unwrap();
 }
 
-/// The plan, and the PC in one case of the Undo test.
-fn undo_plan() -> Plan {
+/// The plan of install `n`, and the PC in one case of the Undo test. Each
+/// install has its own owner.
+fn undo_plan(n: usize) -> Plan {
     let mut p = sample_plan();
+    p.owner = format!("{n:032x}");
     p.added_admin_sids = vec![TEST_USER_SID.into()];
     p.guardian_id = "c".repeat(64);
     p
 }
-fn undo_host(case: &str) -> FakeHv {
-    let p = undo_plan();
+fn undo_host(case: &str, p: Plan) -> FakeHv {
     let hv = FakeHv::clean(&p, "203.0.113.10".parse().unwrap());
     {
         let mut s = hv.0.lock().unwrap();
@@ -2041,6 +2047,7 @@ fn undo_host(case: &str) -> FakeHv {
         inv.guardian = true;
         inv.guardian_id = p.guardian_id;
         match case {
+            "a checkpoint" => s.fail_remove_vm = Some("it has a checkpoint".into()),
             "no plan and no VM" => *inv = Inventory::default(),
             "a foreign rule" => inv.firewall.push(OwnedObject {
                 id: "foreign-rule".into(),
@@ -2064,11 +2071,17 @@ fn the_remove_role_runs_here() {
         return;
     };
     let dir = std::path::PathBuf::from(dir);
-    let hv = undo_host(&std::env::var(REMOVE_CASE).unwrap());
+    let raw = std::fs::read(dir.join(PLAN_FILE)).unwrap_or_default();
+    let p = load_plan(&raw).unwrap_or_else(|_| undo_plan(0));
+    let hv = undo_host(&std::env::var(REMOVE_CASE).unwrap(), p);
     let code = run_vm_remove(
         &Ctx::background(),
         &product_names().data_dir,
-        |_| RemoveDeps::new(&hv, &dir),
+        |_| {
+            let mut d = RemoveDeps::new(&hv, &dir);
+            d.action = action_from_env();
+            d
+        },
         &mut std::io::stderr(),
     );
     std::process::exit(code);
@@ -2086,7 +2099,8 @@ impl RoleLauncher for RemoveRole {
     fn user_sid(&self) -> Result<String, String> {
         Ok(TEST_USER_SID.into())
     }
-    fn run(&self, stub: &SecureVmStub) -> Result<(), RoleError> {
+    fn run(&self, stub: &SecureVmStub, _hold: std::fs::File) -> Result<(), RoleError> {
+        let action = stub.args.iter().find(|a| a.0 == "Action").unwrap();
         assert_eq!(stub.script_name, "remove.ps1");
         assert_eq!(stub.data_dir, product_names().data_dir);
         let guard = self.dir.join("guard");
@@ -2100,6 +2114,7 @@ impl RoleLauncher for RemoveRole {
             .args(["--exact", "the_remove_role_runs_here", "--nocapture"])
             .env(REMOVE_IN, &self.dir)
             .env(REMOVE_CASE, self.case)
+            .env("CPD_VM_ACTION", &action.1)
             .output()
             .unwrap();
         // The role leaves the running program to the bootstrap.
@@ -2139,7 +2154,7 @@ impl Keychain for SharedKeychain {
 fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
     use std::sync::Arc;
     // What the PC has, and a line of the report. No line means all is gone.
-    let cases: [(&str, Option<&str>); 10] = [
+    let cases: [(&str, Option<&str>); 12] = [
         ("all of it", None),
         ("no plan", Some("the VM 11111111")),
         ("no plan and no VM", Some("no desired.json")),
@@ -2149,14 +2164,16 @@ fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
         ("an old bootstrap", Some(".remove.ps1 (left on disk)")),
         ("an unknown folder", Some("photos (left on disk)")),
         ("a foreign VM folder", Some("dd (left on disk)")),
+        ("a checkpoint", Some("VM: it has a checkpoint")),
+        ("no report", Some("could not save its report")),
         ("an unreadable plan", Some("")),
     ];
     for (case, want) in cases {
         let dir = test_dir();
         let tmp = test_dir();
         let d = dir.path();
-        let p = undo_plan();
-        // The folders of a real install, which stay without their files.
+        let p = undo_plan(0);
+        // The folders of a real install.
         provision_directory(d).unwrap();
         guard_folder(d);
         let vm = d.join(format!("vm-{}", "0c".repeat(16)));
@@ -2177,6 +2194,7 @@ fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
                 std::fs::write(d.join("new"), "other").unwrap();
                 std::fs::rename(d.join("new"), d.join("trace.etl")).unwrap();
             }
+            "no report" => std::fs::create_dir(d.join(RECEIPT_FILE)).unwrap(),
             "an old bootstrap" => {
                 let old = format!("guard/.{}.remove.ps1", "1b".repeat(16));
                 std::fs::write(d.join(old), "").unwrap();
@@ -2215,17 +2233,34 @@ fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
         match want {
             None => {
                 assert!(end.unwrap().left.is_none(), "{case}");
-                // Only the shared folders and their records are still there.
-                let mut names: Vec<_> = [d, &d.join("guard")]
-                    .iter()
-                    .flat_map(|dir| std::fs::read_dir(dir).unwrap())
-                    .map(|e| e.unwrap().file_name().into_string().unwrap())
-                    .collect();
-                names.sort();
-                let marker = cashpilot_securevm_windows::DIR_MARKER_FILE;
-                assert_eq!(names, [marker, marker, "guard"], "{case}");
+                // Only what every install shares is still there.
+                let empty = || {
+                    let mut names: Vec<_> = [d, &d.join("guard")]
+                        .iter()
+                        .flat_map(|dir| std::fs::read_dir(dir).unwrap())
+                        .map(|e| e.unwrap().file_name().into_string().unwrap())
+                        .collect();
+                    names.sort();
+                    let marker = cashpilot_securevm_windows::DIR_MARKER_FILE;
+                    assert_eq!(names, [marker, marker, "guard"], "{case}");
+                };
+                empty();
+                // The next install has another owner, and goes as completely.
+                let p = undo_plan(1);
+                let vm = d.join(format!("vm-{}", "1c".repeat(16)));
+                private_folder(&vm, &format!("{}:", p.owner)).unwrap();
+                guard_copy(d);
+                save_plan_file(d, &p).unwrap();
+                store.set("x", "y").unwrap();
+                let end = app.secure_vm_undo(&Ctx::background()).unwrap();
+                assert!(end.left.is_none(), "{end:?}");
+                assert_eq!(store.get().unwrap(), Default::default());
+                empty();
             }
-            // Nothing was removed, so there is a report only of what is there.
+            Some(line) if case == "no report" => {
+                let e = end.unwrap_err();
+                assert!(e.contains(line), "{e}");
+            }
             Some(line) => {
                 let r = end.unwrap();
                 let all = [r.kept, r.left].map(Option::unwrap_or_default).concat();
@@ -2240,8 +2275,9 @@ fn undo_deletes_the_passwords_only_after_remove_confirmed_that_all_is_gone() {
 }
 
 #[test]
-fn setup_does_not_end_well_when_its_proof_was_not_saved() {
+fn setup_ends_well_only_when_its_proof_was_saved_and_the_app_told() {
     let guard_rel = format!("guard/.setup-params.{}.json", "0a".repeat(16));
+    let action = "5e".repeat(16);
     let setup = |dir: &std::path::Path| {
         let sp = SetupParams {
             version: SETUP_PARAMS_VERSION,
@@ -2271,15 +2307,38 @@ fn setup_does_not_end_well_when_its_proof_was_not_saved() {
             &params,
             &product_names(),
             dir,
-            |n| BuildDeps::new(&hv, dir, n.guard_exe()),
+            |n| {
+                let mut d = BuildDeps::new(&hv, dir, n.guard_exe());
+                d.action = action.clone();
+                d
+            },
             &mut err,
         );
         (code, String::from_utf8(err).unwrap())
     };
-    let dir = test_dir();
-    provision_directory(dir.path()).unwrap();
-    guard_folder(dir.path());
-    guard_copy(dir.path());
+    let installed = || {
+        let dir = test_dir();
+        provision_directory(dir.path()).unwrap();
+        guard_folder(dir.path());
+        guard_copy(dir.path());
+        dir
+    };
+    // The app gets the proof of its own action.
+    let dir = installed();
+    let (code, err) = setup(dir.path());
+    assert_eq!(code, VM_EXIT_OK, "{err}");
+    let raw = std::fs::read(dir.path().join(RECEIPT_FILE)).unwrap();
+    let r: Receipt = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(r.action, action);
+    let saved = read_proof_doc(&dir.path().join(PROOF_FILE)).unwrap();
+    assert!(saved.green && r.proof == Some(saved));
+    // Without that it does not end well.
+    let dir = installed();
+    std::fs::create_dir(dir.path().join(RECEIPT_FILE)).unwrap();
+    let (code, err) = setup(dir.path());
+    assert_eq!(code, VM_EXIT_FAILED, "{err}");
+    assert!(err.contains("the app cannot be told"), "{err}");
+    let dir = installed();
     // An earlier green proof that this install did not record cannot be
     // replaced, so the new one is not saved.
     let old = cashpilot_securevm_windows::ProofDoc {
