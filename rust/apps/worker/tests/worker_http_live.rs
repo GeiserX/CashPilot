@@ -3347,7 +3347,7 @@ async fn spawn_streaming_pull_docker(
                                 return;
                             }
                             if i % 10 == 0 {
-                                std::thread::sleep(std::time::Duration::from_millis(20));
+                                std::thread::sleep(std::time::Duration::from_millis(150));
                             }
                         }
                         let _ = sock.write_all(b"0\r\n\r\n");
@@ -3383,7 +3383,7 @@ async fn spawn_streaming_pull_docker(
     });
     cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
         .unwrap()
-        .with_timeout(std::time::Duration::from_millis(80))
+        .with_timeout(std::time::Duration::from_millis(600))
         .with_max_response_bytes(32 * 1024)
 }
 
@@ -3397,7 +3397,7 @@ async fn image_check_streams_pull_progress_uses_deadline_and_reports_stream_erro
     ws.data_dir = tmp.path().to_path_buf();
     let app = build_worker_router_with_state(Arc::new(ws));
 
-    // Mode 0: streaming pull > 64 KiB over 160ms must succeed despite 80ms request timeout & 32 KiB cap.
+    // Mode 0: streaming pull > 64 KiB over 1.2 s must succeed despite 600 ms request timeout & 32 KiB cap.
     let (st, body) = send(
         &app,
         Method::POST,
@@ -3787,9 +3787,9 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
             "{route}: slug operating guard was released before unpause finished: {body_rm}"
         );
         let _ = unpause_release_tx.send(true);
-        // Guards must be released once cleanup completes.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        assert!(
+        // Guards must be released once cleanup completes. Wait for the state, not for a
+        // fixed time: a busy machine needs longer than a few milliseconds.
+        let released = || {
             state
                 .slug_work
                 .lock()
@@ -3798,9 +3798,13 @@ async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
                 .get("mysterium")
                 .copied()
                 .unwrap_or(0)
-                == 0,
-            "{route}: slug operating guard leaked"
-        );
+                == 0
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !released() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(released(), "{route}: slug operating guard leaked");
     }
 }
 
@@ -4157,7 +4161,7 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
                     let _ = sock.write_all(b"\r\n");
                     let _ = sock.flush();
                     // Hold stream until release_rx >= seq, or detect peer close via periodic keepalive chunk.
-                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
                     while *release_rx.borrow() < seq && std::time::Instant::now() < deadline {
                         std::thread::sleep(std::time::Duration::from_millis(25));
                         let ping = b"{\"status\":\"Waiting\"}\n";
@@ -4198,7 +4202,8 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         .unwrap()
         .with_timeout(std::time::Duration::from_secs(5));
     let mut ws = WorkerState::new(default_auth(), docker);
-    ws.image_check_timeout = std::time::Duration::from_millis(120);
+    // Long enough for a joined check to finish on a busy machine, shorter than the mock's hold.
+    ws.image_check_timeout = std::time::Duration::from_secs(3);
     let state = Arc::new(ws);
     let app = build_worker_router_with_state(state.clone());
 
@@ -4226,7 +4231,7 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         )
         .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let _ = release_tx.send(1);
     let (st2, body2) = check2.await.unwrap();
     assert_eq!(st2, StatusCode::OK, "{body2}");
@@ -4262,7 +4267,7 @@ async fn image_check_pull_continues_in_background_and_joins_across_checks_and_st
         )
         .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let _ = release_tx.send(2);
     let (st4, body4) = check4.await.unwrap();
     assert_eq!(st4, StatusCode::OK, "{body4}");
