@@ -228,7 +228,10 @@ impl<D: Docker> SetAside<D> {
         let _reconcile = tokio::time::timeout_at(deadline, self.locks.reconcile.lock())
             .await
             .map_err(|_| DEADLINE_EXCEEDED.to_owned())?;
-        let _replacing = self.locks.lock_replacing(name).await;
+        // Go waits here without a bound; every wait counts against the one budget.
+        let _replacing = tokio::time::timeout_at(deadline, self.locks.lock_replacing(name))
+            .await
+            .map_err(|_| DEADLINE_EXCEEDED.to_owned())?;
         self.recover(deadline, name).await
     }
 
@@ -690,6 +693,32 @@ mod tests {
             d.calls.lock().unwrap().is_empty(),
             "no Docker call past the budget"
         );
+    }
+
+    // A deploy that holds the replacement lock does not hold recovery past its budget,
+    // and recovery works again once the lock is free.
+    #[tokio::test]
+    async fn the_replacement_lock_is_waited_for_within_the_budget() {
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
+        let (held, _release) = s.locks.slugs.try_lock("pawns").unwrap();
+        let deploy = s.locks.lock_replacing("cashpilot-pawns").await;
+        let soon = Instant::now() + Duration::from_millis(50);
+        let got = tokio::time::timeout(
+            Duration::from_secs(5),
+            s.settle(soon, &held, "pawns", "cashpilot-pawns"),
+        )
+        .await
+        .expect("the wait ends with the budget");
+        assert_eq!(got.unwrap_err(), "context deadline exceeded");
+        assert!(d.calls.lock().unwrap().is_empty());
+        assert!(s.locks.reconcile.try_lock().is_ok());
+        drop(deploy);
+        s.settle(far(), &held, "pawns", "cashpilot-pawns")
+            .await
+            .unwrap();
+        assert_eq!(d.names(), ["cashpilot-pawns"]);
     }
 
     // Go TestRecoveryWaitsForLocksWithinOneBudget.

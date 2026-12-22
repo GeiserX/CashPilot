@@ -1000,34 +1000,94 @@ pub fn parse_seed_file(
 }
 
 /// Go `yaml.Marshal(map[string]any)` as yaml.v3 writes it: keys sorted, nested
-/// blocks indented by four spaces. Scalars are rendered by serde_norway.
+/// blocks indented by four spaces. Scalars are rendered by serde_norway. This is the
+/// node's whole config, so the text is read back here: `None`, before anything is
+/// written, when it does not hold exactly `data`.
 pub fn yaml_v3_marshal(data: &serde_norway::Mapping) -> Option<Vec<u8>> {
     let mut out = String::new();
     emit_mapping(&mut out, data, 0)?;
     if out.is_empty() {
         out.push_str("{}\n");
     }
-    Some(out.into_bytes())
+    let back: serde_norway::Mapping = serde_norway::from_str(&out).ok()?;
+    (back == *data).then(|| out.into_bytes())
 }
 
+/// A scalar on one line; `None` when it needs more.
 fn scalar(v: &serde_norway::Value) -> Option<String> {
     let s = serde_norway::to_string(v).ok()?;
-    Some(s.trim_end_matches('\n').to_owned())
+    let s = s.trim_end_matches('\n');
+    (!s.contains('\n')).then(|| s.to_owned())
+}
+
+/// A scalar value inside a block at `indent`. Text with line breaks is a literal
+/// block, its lines four spaces deeper than that block, as yaml.v3 writes it.
+fn scalar_value(v: &serde_norway::Value, indent: usize) -> Option<String> {
+    let text = match v.as_str() {
+        Some(s) if s.contains('\n') && serde_norway::to_string(v).ok()?.starts_with('|') => s,
+        _ => return scalar(v),
+    };
+    let mut out = String::from("|");
+    if text.starts_with([' ', '\n']) {
+        // The first line does not show the indentation, so the header says it.
+        out.push('4');
+    }
+    let body = match text.strip_suffix('\n') {
+        None => {
+            out.push('-');
+            text
+        }
+        Some(body) => {
+            if body.is_empty() || body.ends_with('\n') {
+                out.push('+');
+            }
+            body
+        }
+    };
+    for line in body.split('\n') {
+        out.push('\n');
+        if !line.is_empty() {
+            out.push_str(&" ".repeat(indent + 4));
+            out.push_str(line);
+        }
+    }
+    Some(out)
+}
+
+/// A mapping key and its place in the order: null, booleans, numbers, then text. A
+/// list or a mapping as a key is refused, as yaml.v3 refuses it ("invalid map key").
+fn mapping_key(k: &serde_norway::Value) -> Option<(u8, f64, String)> {
+    use serde_norway::Value;
+    Some(match k {
+        Value::Null => (0, 0.0, scalar(k)?),
+        Value::Bool(b) => (1, f64::from(u8::from(*b)), scalar(k)?),
+        Value::Number(n) => (2, n.as_f64()?, scalar(k)?),
+        Value::String(s) => (3, 0.0, s.clone()),
+        _ => return None,
+    })
 }
 
 fn emit_mapping(out: &mut String, m: &serde_norway::Mapping, indent: usize) -> Option<()> {
-    let mut keys: Vec<(&str, &serde_norway::Value)> = m
+    let mut keys = m
         .iter()
-        .filter_map(|(k, v)| k.as_str().map(|k| (k, v)))
-        .collect();
-    keys.sort_by(|a, b| a.0.cmp(b.0));
-    for (k, v) in keys {
-        let key = scalar(&serde_norway::Value::String(k.to_owned()))?;
+        .map(|(k, v)| Some((mapping_key(k)?, k, v)))
+        .collect::<Option<Vec<_>>>()?;
+    keys.sort_by(|((ak, an, at), ..), ((bk, bn, bt), ..)| {
+        ak.cmp(bk).then(an.total_cmp(bn)).then_with(|| at.cmp(bt))
+    });
+    for ((_, _, text), k, v) in keys {
+        let key = if k.is_string() && text.contains('\n') {
+            // A key stays on one line: JSON's quoted text is YAML's double-quoted.
+            serde_json::to_string(&text).ok()?
+        } else {
+            scalar(k)?
+        };
         emit_value(out, &format!("{}{key}:", " ".repeat(indent)), v, indent)?;
     }
     Some(())
 }
 
+/// `indent` is the column of the block `head` is in.
 fn emit_value(out: &mut String, head: &str, v: &serde_norway::Value, indent: usize) -> Option<()> {
     match v {
         serde_norway::Value::Mapping(m) if !m.is_empty() => {
@@ -1056,9 +1116,12 @@ fn emit_value(out: &mut String, head: &str, v: &serde_norway::Value, indent: usi
             out.push_str(&format!("{head} []\n"));
             Some(())
         }
-        serde_norway::Value::Tagged(t) => emit_value(out, head, &t.value, indent),
+        // Go drops a custom tag; it is part of the node's config, so it is kept here.
+        serde_norway::Value::Tagged(t) => {
+            emit_value(out, &format!("{head} {}", t.tag), &t.value, indent)
+        }
         other => {
-            out.push_str(&format!("{head} {}\n", scalar(other)?));
+            out.push_str(&format!("{head} {}\n", scalar_value(other, indent)?));
             Some(())
         }
     }
@@ -1472,6 +1535,106 @@ mod tests {
         assert_eq!(err.code(), Some("wallet_file_invalid"));
         assert!(err.to_string().contains("not a YAML mapping"), "{err}");
         assert_eq!(f.with(|st| st.writes), 0);
+    }
+
+    /// Imports PHRASE_A over a file holding `before`: the file after it.
+    async fn import_over(before: &str) -> Result<String, SeedError> {
+        let f = FakeSeedDaemon::default();
+        f.with(|st| st.files.insert(FILE.into(), before.as_bytes().to_vec()));
+        let r = req(WALLET_IMPORT, PHRASE_A.as_str(), "");
+        let result = prepare(&f, "n", Some(&r), "").await;
+        let after = f.with(|st| String::from_utf8(st.files[FILE].clone()).unwrap());
+        match result {
+            Ok(_) => Ok(after),
+            Err(e) => {
+                assert_eq!(f.with(|st| st.writes), 0, "a refusal writes nothing");
+                assert_eq!(after, before);
+                Err(e)
+            }
+        }
+    }
+
+    fn yaml(s: &str) -> serde_norway::Mapping {
+        serde_norway::from_str(s).unwrap_or_else(|e| panic!("{e}: {s}"))
+    }
+
+    // Go yaml.v3 keeps the nested keys that are not text; it and this port refuse a
+    // list or a mapping as a key.
+    #[tokio::test]
+    async fn nested_keys_that_are_not_text_are_kept() {
+        let before = "extra: {a: s, 10: ten, 9: keep, '9': text, true: on, 1.5: f, null: n}\n";
+        let after = import_over(before).await.unwrap();
+        let mut want = yaml(before);
+        want.insert("recoveryPhrase".into(), PHRASE_A.as_str().into());
+        assert_eq!(yaml(&after), want);
+        assert_eq!(
+            after,
+            format!(
+                "extra:\n    null: n\n    true: on\n    1.5: f\n    9: keep\n    10: ten\n    '9': text\n    a: s\nrecoveryPhrase: {}\n",
+                PHRASE_A.as_str()
+            )
+        );
+        for before in ["extra: {? [a, b] : x}\n", "extra: {? {a: b} : x}\n"] {
+            assert_eq!(
+                import_over(before).await.unwrap_err().to_string(),
+                "could not write the wallet file. Nothing was deployed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_custom_tag_in_the_config_is_kept() {
+        let before = "a: !foo bar\nb: !foo {x: 1}\nc: [!foo [1], !foo '2']\n";
+        let after = import_over(before).await.unwrap();
+        let mut want = yaml(before);
+        want.insert("recoveryPhrase".into(), PHRASE_A.as_str().into());
+        assert_eq!(yaml(&after), want);
+    }
+
+    // The mapping block is byte for byte what Go yaml.v3 writes for these values.
+    #[tokio::test]
+    async fn text_with_line_breaks_keeps_its_nesting() {
+        let after = import_over(
+            r#"http: {a: "a\nb", b: "a\n\nb\n", c: "a\n\n\n", d: "  lead\nb", e: "\nx", f: "a \nb"}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            after,
+            format!(
+                "http:\n    a: |-\n        a\n        b\n    b: |\n        a\n\n        b\n    c: |+\n        a\n\n\n    d: |4-\n          lead\n        b\n    e: |4-\n\n        x\n    f: \"a \\nb\"\nrecoveryPhrase: {}\n",
+                PHRASE_A.as_str()
+            )
+        );
+        let before = r#"{top: "x\ny\n", l: ["  x\ny", ["p\nq\n\n"], {k: "m\nn"}, "\n"], m: {"k\n1": {z: "a\r\nb"}}}"#;
+        let after = import_over(before).await.unwrap();
+        let mut want = yaml(before);
+        want.insert("recoveryPhrase".into(), PHRASE_A.as_str().into());
+        assert_eq!(yaml(&after), want, "{after}");
+    }
+
+    // The writer reads its own text back, so these ordinary values must survive it.
+    #[tokio::test]
+    async fn ordinary_configs_pass_the_readback() {
+        let before = "a: &x {p: 1}\nb: {<<: *x, q: 2}\nc: .nan\nd: -.inf\ne: 1e3\nf: 2001-12-14\ng: 18446744073709551615\nh: ''\ni: []\nj: {}\nk: ~\nl: 'yes'\nm: '014'\nn: '# no comment'\no: \"tab\\there\"\np: 'caf\u{e9}'\n";
+        let after = import_over(before).await.unwrap();
+        let mut want = yaml(before);
+        want.insert("recoveryPhrase".into(), PHRASE_A.as_str().into());
+        assert_eq!(yaml(&after), want, "{after}");
+        assert!(
+            after.contains("\n    <<:\n"),
+            "a merge stays a merge: {after}"
+        );
+    }
+
+    #[test]
+    fn a_long_wallet_file_name_is_kept_whole() {
+        let name = format!("{}.yml", "n".repeat(97));
+        assert_eq!(name.len(), 101);
+        let got = tar::read_all(&secret_file_tar(&name, b"a: b\n")).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].name.as_str(), got[0].mode), (name.as_str(), 0o600));
+        assert_eq!(got[0].data, b"a: b\n");
     }
 
     // Go: seedfile_test.go:313-333.

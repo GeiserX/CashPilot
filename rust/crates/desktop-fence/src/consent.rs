@@ -5,11 +5,11 @@
 
 use cashpilot_desktop_app::ERR_STILL_STARTING;
 use cashpilot_desktop_native::i18n::ts;
-use cashpilot_desktop_runtime::config::{DesktopConfig, load_config, save_config};
+use cashpilot_desktop_runtime::config::{DesktopConfig, update_config};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Go session_consent_binding.go:22.
 pub const MAX_CONSENT_VERSION: usize = 64;
@@ -41,27 +41,48 @@ pub trait ConfigStore: Send + Sync {
     fn update(&self, change: &mut dyn FnMut(&mut DesktopConfig)) -> Result<(), String>;
 }
 
-/// config.json in the app folder, through desktop-runtime's load and atomic save.
+/// How long an update waits for another writer (Go `lockConfig`, config.go:496-502).
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// config.json in the app folder. The window and the helper each have their own, so
+/// the lock file is held from the read to the write.
 pub struct FileConfig {
     pub app_dir: PathBuf,
-    mu: Mutex<()>,
 }
 
 impl FileConfig {
     pub fn new(app_dir: PathBuf) -> Self {
-        Self {
-            app_dir,
-            mu: Mutex::new(()),
-        }
+        Self { app_dir }
     }
 }
 
 impl ConfigStore for FileConfig {
     fn update(&self, change: &mut dyn FnMut(&mut DesktopConfig)) -> Result<(), String> {
-        let _g = self.mu.lock().unwrap();
-        let (mut cfg, _) = load_config(&self.app_dir)?;
-        change(&mut cfg);
-        save_config(&self.app_dir, &cfg)
+        update_config(&self.app_dir, &lock_config, |cfg, _| {
+            change(cfg);
+            true
+        })?
+        .map(|_| ())
+        .ok_or_else(|| "could not lock the config file".to_owned())
+    }
+}
+
+/// Takes the config lock, or gives up after [`LOCK_WAIT`].
+fn lock_config(file: &std::fs::File) -> Result<bool, String> {
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(true),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() >= deadline => {
+                return Ok(false);
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(format!("failed to lock config.json.lock: {e}"));
+            }
+        }
     }
 }
 
@@ -241,6 +262,35 @@ mod tests {
             !dir.path().join("config.json").exists(),
             "no refused call writes the config"
         );
+    }
+
+    // The window and the helper each hold a FileConfig over one config.json: a change
+    // saved while another is being made must survive it.
+    #[test]
+    fn two_writers_of_one_config_keep_both_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = FileConfig::new(dir.path().to_path_buf());
+        let second = FileConfig::new(dir.path().to_path_buf());
+        std::thread::scope(|scope| {
+            let (done, wait) = std::sync::mpsc::channel();
+            let mut second = Some(move || {
+                accept_session_risk(true, &second, catalog, "grass", "v2", 0).unwrap();
+                let _ = done.send(());
+            });
+            first
+                .update(&mut |cfg| {
+                    // The other writer runs now: it lands here, or waits its turn.
+                    scope.spawn(second.take().unwrap());
+                    let _ = wait.recv_timeout(Duration::from_millis(300));
+                    cfg.extra.insert("other".into(), true.into());
+                })
+                .unwrap();
+        });
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("config.json")).unwrap())
+                .unwrap();
+        assert_eq!(raw["other"], true);
+        assert_eq!(raw["sessionConsent"]["grass"]["textVersion"], "v2");
     }
 
     #[test]

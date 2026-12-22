@@ -287,7 +287,8 @@ pub fn clean(
     let cap_text = get("cap_gb", &format_float(base.cap_gb));
     if !cap_text.is_empty() && cap_text != "0" {
         let gb = parse_float(&cap_text).ok_or_else(|| input_err("go.proxies.input.capNumber"))?;
-        if gb < MIN_CAP_GB || gb > 1_000_000.0 {
+        // NaN is in no range, so it is refused here too.
+        if !(MIN_CAP_GB..=1_000_000.0).contains(&gb) {
             return Err(input_err("go.proxies.input.capRange"));
         }
         out.cap_gb = Some(gb);
@@ -885,6 +886,17 @@ mod tests {
             with(("cap_gb", "0.0001")).unwrap_err().0,
             "The traffic cap must be between 0.001 and 1,000,000 GB"
         );
+        // Not a number and no end are no cap to count against.
+        for cap in ["NaN", "nan", "-NaN", "Inf", "+Infinity", "-inf"] {
+            assert_eq!(
+                with(("cap_gb", cap)).map(|d| d.cap_gb).unwrap_err().0,
+                "The traffic cap must be between 0.001 and 1,000,000 GB",
+                "{cap}"
+            );
+        }
+        for none in ["", "0"] {
+            assert_eq!(with(("cap_gb", none)).unwrap().cap_gb, None);
+        }
         assert_eq!(
             with(("cap_threshold_pct", "5")).unwrap_err().0,
             "The stop threshold must be between 10 and 100 percent"

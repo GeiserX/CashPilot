@@ -260,7 +260,9 @@ pub trait RoutedDeploy {
     fn run_proxied(&mut self, slug: &str, proxy_id: i64) -> Result<serde_json::Value, String>;
 }
 
-/// Go `deployRouted` (routes.go:236-284), under the slug's lock.
+/// Go `deployRouted` (routes.go:236-284), under the slug's lock. When a failed deploy
+/// cannot take its route back either, the error says which route is still recorded:
+/// it goes on refusing a start from this computer's own IP.
 pub fn deploy_routed(
     store: &mut dyn RouteStore,
     deploy: &mut dyn RoutedDeploy,
@@ -295,15 +297,22 @@ pub fn deploy_routed(
     match deploy.run_proxied(slug, id) {
         Ok(r) => Ok(r),
         Err(err) => {
-            match before {
-                Some(b) => {
-                    let _ = store.set_route(slug, b);
-                }
-                None => {
-                    let _ = store.delete_route(slug);
-                }
+            let undone = match before {
+                Some(b) => store.set_route(slug, b).map(|_| ()),
+                None => store.delete_route(slug),
+            };
+            let Err(undo) = undone else {
+                return Err(err);
+            };
+            if store.get_route(slug).is_ok_and(|now| now == before) {
+                return Err(err);
             }
-            Err(err)
+            Err(format!(
+                "{}. The route of {} through {} is still recorded, because it could not be taken back ({undo}). Deploy it again through a proxy, or confirm to run it from this computer's own IP",
+                err.trim_end().trim_end_matches('.'),
+                or_text(&svc.name, slug),
+                t("route.proxyN", &[("id", Arg::N(id))]),
+            ))
         }
     }
 }
@@ -533,6 +542,63 @@ mod tests {
             deploy_routed(&mut s, &mut dep, "pawns", 2).unwrap_err(),
             "Svc pawns runs through another proxy. Remove it, then deploy it again through this one"
         );
+    }
+
+    /// Fails the deploy, and from then on every write to the database.
+    struct Broken(std::path::PathBuf);
+
+    impl RoutedDeploy for Broken {
+        fn service(&self, slug: &str) -> Option<RoutedService> {
+            Some(RoutedService {
+                name: format!("Svc {slug}"),
+                ..Default::default()
+            })
+        }
+        fn refusal(&self, _slug: &str) -> Option<String> {
+            None
+        }
+        fn run_proxied(&mut self, _: &str, _: i64) -> Result<serde_json::Value, String> {
+            let store = Store::open(&self.0).unwrap();
+            store
+                .connection()
+                .execute_batch(
+                    "CREATE TRIGGER no_update BEFORE UPDATE ON routes BEGIN SELECT RAISE(ABORT, 'disk trouble'); END;
+                     CREATE TRIGGER no_delete BEFORE DELETE ON routes BEGIN SELECT RAISE(ABORT, 'disk trouble'); END;",
+                )
+                .unwrap();
+            Err("the tunnel did not start.".into())
+        }
+    }
+
+    // The route left behind keeps refusing a direct start, so the error names it.
+    #[test]
+    fn a_route_that_cannot_be_taken_back_is_reported() {
+        for before in [None, Some(2), Some(1)] {
+            let (dir, mut store) = open();
+            let mut s = SqlRoutes(&mut store);
+            if let Some(b) = before {
+                s.set_route("pawns", b).unwrap();
+            }
+            let err =
+                deploy_routed(&mut s, &mut Broken(dir.path().into()), "pawns", 1).unwrap_err();
+            assert_eq!(s.get_route("pawns").unwrap(), Some(1));
+            assert!(err.starts_with("the tunnel did not start."), "{err}");
+            if before == Some(1) {
+                assert_eq!(err, "the tunnel did not start.", "nothing was left behind");
+                continue;
+            }
+            assert!(
+                err.contains("The route of Svc pawns through proxy 1 is still recorded")
+                    && err.contains("disk trouble"),
+                "{err}"
+            );
+            assert_eq!(
+                direct_allowed(&s, "", "pawns", false, false)
+                    .unwrap_err()
+                    .code,
+                "route_locked"
+            );
+        }
     }
 
     struct Hold {

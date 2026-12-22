@@ -38,6 +38,11 @@ fn u64_at(b: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(a)
 }
 
+/// Whether `len` bytes at `at` are inside `b`.
+fn holds(b: &[u8], at: usize, len: usize) -> bool {
+    at.checked_add(len).is_some_and(|end| end <= b.len())
+}
+
 /// Go `FileHeader.Mode` (archive/zip/struct.go): Unix and macOS creators carry Unix
 /// mode bits; FAT and NTFS creators carry MS-DOS attributes; a trailing slash is a dir.
 fn mode_of(creator: u16, external: u32, name: &str) -> (u32, bool, bool) {
@@ -87,7 +92,7 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
     // Zip64 end of central directory, through its locator just before the record.
     if eocd >= 20 && u32_at(data, eocd - 20) == 0x0706_4b50 {
         let at = usize::try_from(u64_at(data, eocd - 12)).map_err(|_| ERR_FORMAT)?;
-        if at + 56 > data.len() || u32_at(data, at) != 0x0606_4b50 {
+        if !holds(data, at, 56) || u32_at(data, at) != 0x0606_4b50 {
             return Err(ERR_FORMAT.into());
         }
         count = u64_at(data, at + 32);
@@ -181,7 +186,7 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
 /// EOF; a read cut short by a limit checks nothing.
 pub fn open<'a>(data: &'a [u8], f: &File) -> Result<Box<dyn Read + 'a>, String> {
     let at = usize::try_from(f.header_offset).map_err(|_| ERR_FORMAT)?;
-    if at + 30 > data.len() || u32_at(data, at) != 0x0403_4b50 {
+    if !holds(data, at, 30) || u32_at(data, at) != 0x0403_4b50 {
         return Err(ERR_FORMAT.into());
     }
     let body = at + 30 + usize::from(u16_at(data, at + 26)) + usize::from(u16_at(data, at + 28));
@@ -381,6 +386,35 @@ mod tests {
             ERR_FORMAT
         );
         assert_eq!(mode_of(0, 0x01, "A.EXE"), (0o444, false, false));
+    }
+
+    // An offset near the top of the address space is a broken archive, not a panic.
+    #[test]
+    fn an_offset_that_overflows_is_a_format_error() {
+        let good = zip(&[Entry {
+            name: "earner",
+            data: b"bin",
+            unix_mode: 0o100_755,
+            deflate: false,
+        }]);
+        let eocd = good.len() - 22;
+        for offset in [u64::MAX, u64::MAX - 55, good.len() as u64] {
+            let mut bad = good[..eocd].to_vec();
+            bad.extend(0x0706_4b50u32.to_le_bytes());
+            bad.extend([0; 4]);
+            bad.extend(offset.to_le_bytes());
+            bad.extend([0; 4]);
+            bad.extend(&good[eocd..]);
+            assert_eq!(entries(&bad).unwrap_err(), ERR_FORMAT, "{offset}");
+        }
+        let file = &entries(&good).unwrap()[0];
+        for header_offset in [u64::MAX, u64::MAX - 29, good.len() as u64] {
+            let f = File {
+                header_offset,
+                ..file.clone()
+            };
+            assert_eq!(read(&good, &f, 10).unwrap_err(), ERR_FORMAT);
+        }
     }
 
     // Go 1.26.4 `zip.NewReader` on these bytes, run once to pin the answers: a forged

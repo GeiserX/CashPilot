@@ -263,6 +263,21 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
         ));
         return None;
     }
+    // The start program must read back exactly these variables: with a name it refuses,
+    // too many of them or too large a file, the earner would never start.
+    let file = secretshim::encode(&vars);
+    match secretshim::parse(&file) {
+        Ok(back) if back == vars => {}
+        other => {
+            let why = other
+                .err()
+                .unwrap_or_else(|| "a name holds \"=\"".to_owned());
+            log(format!(
+                "The start program cannot read the credentials of {slug} ({why}); it keeps its credentials in its environment"
+            ));
+            return None;
+        }
+    }
     let (uid, mode) = secret_owner(&input.image.user);
     Some(SecretPlan {
         env: rest,
@@ -270,7 +285,7 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
         cmd: argv,
         keys: vars.iter().map(|v| v.name.clone()).collect(),
         entrypoint_len,
-        file: secretshim::encode(&vars),
+        file,
         shim,
         uid,
         mode,
@@ -593,6 +608,7 @@ mod tests {
             ("0:0", 0, 0o400),
             ("1000", 1000, 0o400),
             ("1000:1000", 1000, 0o400),
+            ("1000000000", 1_000_000_000, 0o400),
             ("appuser", 0, 0o444),
         ] {
             let p = honeygain_plan(user).unwrap();
@@ -721,6 +737,63 @@ mod tests {
             .0
             .is_some()
         );
+    }
+
+    // A plan the start program cannot read would leave the earner at exit 126.
+    #[test]
+    fn credentials_the_start_program_cannot_read_stay_in_the_environment() {
+        let run = |names: &[String], value: &str| {
+            let svc = SecretService {
+                env: names
+                    .iter()
+                    .map(|n| EnvItem {
+                        key: n.clone(),
+                        secret: true,
+                        seed_file: false,
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let env = names
+                .iter()
+                .map(|n| (n.clone(), value.to_owned()))
+                .collect();
+            let image = ImageRun {
+                entrypoint: vec!["/earner".into()],
+                ..Default::default()
+            };
+            plan("file", &svc, "earner", &env, None, None, &image, "amd64")
+        };
+        let numbered = |n: usize| (0..n).map(|i| format!("K{i}")).collect::<Vec<_>>();
+        for (names, value, why) in [
+            (
+                vec!["API-KEY".to_owned()],
+                "v".to_owned(),
+                "record 1 of the env file is not NAME=value",
+            ),
+            (vec!["A=B".to_owned()], "v".to_owned(), "a name holds \"=\""),
+            (
+                numbered(secretshim::MAX_VARS + 1),
+                "v".to_owned(),
+                "the env file holds too many variables",
+            ),
+            (
+                vec!["KEY".to_owned()],
+                "v".repeat(secretshim::MAX_FILE),
+                "the env file is too large",
+            ),
+        ] {
+            let (p, logs) = run(&names, &value);
+            assert!(p.is_none(), "{why}");
+            assert_eq!(
+                logs,
+                [format!(
+                    "The start program cannot read the credentials of earner ({why}); it keeps its credentials in its environment"
+                )]
+            );
+        }
+        let (p, logs) = run(&numbered(secretshim::MAX_VARS), "v");
+        assert!(p.is_some() && logs.is_empty(), "{logs:?}");
     }
 
     // Go: secretenv_test.go:221-235.

@@ -88,8 +88,13 @@ impl IpQuality {
         self.log.lock().unwrap().push(line);
     }
 
-    /// Go `startIPQuality` (app_ipquality.go:84-113), with the waits as parameters.
+    /// Go `startIPQuality` (app_ipquality.go:84-113), with the waits as parameters. A
+    /// job already running goes on as it is, so `stop` always ends the only loop.
     pub fn start(self: &Arc<Self>, first: Duration, every: Duration) {
+        let mut stop = self.stop.lock().unwrap();
+        if stop.as_ref().is_some_and(|(_, loop_)| !loop_.is_finished()) {
+            return;
+        }
         let cancel = CancellationToken::new();
         let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
         *self.kick.lock().unwrap() = Some(tx);
@@ -97,7 +102,7 @@ impl IpQuality {
         let loop_cancel = cancel.clone();
         let handle = tokio::spawn(async move {
             let mut wait = first;
-            // A kick channel whose sender is gone (a later start replaced it) only
+            // A kick channel whose sender is gone only
             // stops kicking: it must not read as a kick on every turn of the loop.
             let mut kicks = true;
             loop {
@@ -115,7 +120,7 @@ impl IpQuality {
                 wait = every;
             }
         });
-        *self.stop.lock().unwrap() = Some((cancel, handle));
+        *stop = Some((cancel, handle));
     }
 
     /// Go `stopIPQuality`: waits for the loop to end.
@@ -316,6 +321,46 @@ mod tests {
             tokio::task::yield_now().await;
         }
         assert_eq!(reads.load(Ordering::SeqCst), 1);
+        job.stop().await;
+    }
+
+    // A second start must not leave a loop that `stop` cannot reach. Each check reads
+    // the mode once while off.
+    #[tokio::test(start_paused = true)]
+    async fn a_second_start_leaves_one_loop_that_stop_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let r = reads.clone();
+        let mut job = IpQuality::new(dir.path().to_path_buf(), move || {
+            r.fetch_add(1, Ordering::SeqCst);
+            MODE_OFF.to_owned()
+        });
+        job.engine = Some(Arc::new(Engine {
+            refreshes: AtomicUsize::new(0),
+            due: Vec::new(),
+        }));
+        let job = Arc::new(job);
+        let settle = || async {
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+        };
+        job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY);
+        job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY);
+        settle().await;
+        job.kick();
+        settle().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "a kick still reaches it");
+        job.stop().await;
+        tokio::time::advance(IPQ_CHECK_EVERY * 2).await;
+        settle().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "nothing runs after stop");
+        // A stopped job starts again.
+        job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY);
+        settle().await;
+        tokio::time::advance(IPQ_FIRST_CHECK).await;
+        settle().await;
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
         job.stop().await;
     }
 
