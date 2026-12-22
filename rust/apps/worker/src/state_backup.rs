@@ -422,13 +422,25 @@ async fn state_id(state: &WorkerState, container: &Value, targets: &[String]) ->
     Some(hex::encode(Sha256::digest(parts.join("\n").as_bytes()))[..16].to_owned())
 }
 
+struct CancelOnDrop(Option<tokio::sync::oneshot::Sender<()>>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(tx) = self.0.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
 /// `orchestrator.read_critical_state`: `(tar bytes, targets, state_id)`, the container paused
-/// while it is read and unpaused on every path.
+/// while it is read and unpaused on every path — including when the HTTP client disconnects
+/// mid-read. The slug claim and route lock stay held inside the spawned task until unpause
+/// completes.
 async fn read_critical_state(
     state: &Arc<WorkerState>,
     slug: &str,
 ) -> Result<(Vec<u8>, Vec<String>, Option<String>), Refusal> {
-    let _held = guards::claim_slug(state, slug, Work::Operating, "backup")?;
+    let held = guards::claim_slug(state, slug, Work::Operating, "backup")?;
     let targets: Vec<String> = guards::critical_volume_targets(state, slug)
         .map(|found| found.into_keys().collect())
         .unwrap_or_default();
@@ -442,7 +454,7 @@ async fn read_critical_state(
     }
     refuse_mid_restore(state, slug).await?;
     let route = guards::route_lock(state, slug);
-    let Ok(_route) = route.try_lock() else {
+    let Ok(route_guard) = route.try_lock_owned() else {
         return Err(refusal(
             StatusCode::CONFLICT,
             format!(
@@ -450,63 +462,98 @@ async fn read_critical_state(
             ),
         ));
     };
-    let container = match guards::find_container(state, slug, 1).await {
-        Ok(c) => c,
-        Err(Lookup::Missing(msg)) => return Err(refusal(StatusCode::BAD_REQUEST, msg)),
-        Err(Lookup::Docker(_)) => {
+
+    let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut cancel_guard = CancelOnDrop(Some(cancel_tx));
+    let state = state.clone();
+    let slug = slug.to_owned();
+
+    let handle = tokio::spawn(async move {
+        let _held = held;
+        let _route = route_guard;
+        let container = match guards::find_container(&state, &slug, 1).await {
+            Ok(c) => c,
+            Err(Lookup::Missing(msg)) => return Err(refusal(StatusCode::BAD_REQUEST, msg)),
+            Err(Lookup::Docker(_)) => {
+                return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+            }
+        };
+        let cid = guards::id_of(&container).to_owned();
+        let was_running = guards::status_of(&container) == "running";
+        if was_running && state.docker.pause_container(&cid).await.is_err() {
             return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
         }
-    };
-    let cid = guards::id_of(&container).to_owned();
-    let was_running = guards::status_of(&container) == "running";
-    if was_running && state.docker.pause_container(&cid).await.is_err() {
-        return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
-    }
-    let mut payload = Vec::new();
-    let mut read = Vec::new();
-    let mut failure: Option<Refusal> = None;
-    for target in &targets {
-        let left = MAX_BACKUP_BYTES.saturating_sub(payload.len());
-        match state.docker.get_archive(&cid, target, left).await {
-            Ok(bytes) => {
-                payload.extend_from_slice(&bytes);
-                read.push(target.clone());
+        let mut payload = Vec::new();
+        let mut read = Vec::new();
+        let mut failure: Option<Refusal> = None;
+        let mut cancelled = false;
+        for target in &targets {
+            let left = MAX_BACKUP_BYTES.saturating_sub(payload.len());
+            let read_res = tokio::select! {
+                biased;
+                _ = &mut cancel_rx => {
+                    cancelled = true;
+                    break;
+                }
+                res = state.docker.get_archive(&cid, target, left) => res,
+            };
+            match read_res {
+                Ok(bytes) => {
+                    payload.extend_from_slice(&bytes);
+                    read.push(target.clone());
+                }
+                Err(DockerError::ResponseTooLarge { .. }) => {
+                    failure = Some(refusal(
+                        StatusCode::BAD_REQUEST,
+                        format!(
+                            "{slug}'s state is larger than {} MB, too big to export here. That is a data folder, not an identity: Storj and Sia keep their whole storage folder there. Back up {target} at the disk level with your own tools, then use I have a backup.",
+                            MAX_BACKUP_BYTES / (1024 * 1024)
+                        ),
+                    ));
+                    break;
+                }
+                Err(err) => {
+                    eprintln!("Backup read failed for {slug}: {err}");
+                    failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+                    break;
+                }
             }
-            Err(DockerError::ResponseTooLarge { .. }) => {
-                failure = Some(refusal(
-                    StatusCode::BAD_REQUEST,
-                    format!(
-                        "{slug}'s state is larger than {} MB, too big to export here. That is a data folder, not an identity: Storj and Sia keep their whole storage folder there. Back up {target} at the disk level with your own tools, then use I have a backup.",
-                        MAX_BACKUP_BYTES / (1024 * 1024)
-                    ),
-                ));
-                break;
+        }
+        let fingerprint = if !cancelled && failure.is_none() {
+            tokio::select! {
+                biased;
+                _ = &mut cancel_rx => {
+                    cancelled = true;
+                    None
+                }
+                fp = state_id(&state, &container, &targets) => fp,
             }
-            Err(err) => {
-                eprintln!("Backup read failed for {slug}: {err}");
+        } else {
+            None
+        };
+        if was_running && let Err(err) = state.docker.unpause_container(&cid).await {
+            eprintln!(
+                "CRITICAL: {slug} is still PAUSED — unpause failed ({err}). It is earning NOTHING until it is unpaused by hand: docker unpause {}",
+                guards::name_of(&container)
+            );
+            if failure.is_none() {
                 failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
-                break;
             }
         }
-    }
-    let fingerprint = if failure.is_none() {
-        state_id(state, &container, &targets).await
-    } else {
-        None
-    };
-    if was_running && let Err(err) = state.docker.unpause_container(&cid).await {
-        eprintln!(
-            "CRITICAL: {slug} is still PAUSED — unpause failed ({err}). It is earning NOTHING until it is unpaused by hand: docker unpause {}",
-            guards::name_of(&container)
-        );
-        if failure.is_none() {
-            failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        if cancelled {
+            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
         }
-    }
-    match failure {
-        Some(refusal) => Err(refusal),
-        None => Ok((payload, read, fingerprint)),
-    }
+        match failure {
+            Some(refusal) => Err(refusal),
+            None => Ok((payload, read, fingerprint)),
+        }
+    });
+
+    let outcome = handle
+        .await
+        .unwrap_or_else(|_| Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ)));
+    cancel_guard.0.take();
+    outcome
 }
 
 fn body_object(

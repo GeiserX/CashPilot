@@ -3583,3 +3583,178 @@ async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_an
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert!(h.fake.lock().unwrap().pulled_images.is_empty());
 }
+
+
+async fn spawn_cancel_backup_docker() -> (
+    cashpilot_worker_runtime::DockerClient,
+    Arc<Mutex<Vec<String>>>,
+    tokio::sync::mpsc::UnboundedReceiver<()>,
+    tokio::sync::mpsc::UnboundedReceiver<()>,
+) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let (archive_tx, archive_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (unpause_tx, unpause_rx) = tokio::sync::mpsc::unbounded_channel();
+    let events_bg = events.clone();
+
+    std::thread::spawn(move || {
+        let inspect = serde_json::to_string(&json!({
+            "Id": "id-myst-cancel",
+            "Name": "/cashpilot-mysterium",
+            "Config": {
+                "Image": "mysteriumnetwork/myst:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "mysterium",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true},
+            "Mounts": [{
+                "Type": "volume",
+                "Name": "mysterium-data",
+                "Destination": "/var/lib/mysterium-node"
+            }]
+        }))
+        .unwrap();
+
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else {
+                break;
+            };
+            let events = events_bg.clone();
+            let archive_tx = archive_tx.clone();
+            let unpause_tx = unpause_tx.clone();
+            let inspect = inspect.clone();
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 8192];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                if method == "POST" && path == "/containers/id-myst-cancel/pause" {
+                    events.lock().unwrap().push("pause".into());
+                    let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                }
+                if method == "POST" && path == "/containers/id-myst-cancel/unpause" {
+                    events.lock().unwrap().push("unpause".into());
+                    let _ = unpause_tx.send(());
+                    let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                }
+                if method == "GET" && path.starts_with("/containers/id-myst-cancel/archive") {
+                    events.lock().unwrap().push("archive".into());
+                    let _ = archive_tx.send(());
+                    // Hold the archive response open so the client can cancel mid-read.
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    return;
+                }
+                if method == "GET" && path == "/containers/cashpilot-mysterium/json" {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{inspect}",
+                        inspect.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                if method == "GET" && path.starts_with("/containers/json") {
+                    let body = "[]";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                let _ = sock.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 23\r\n\r\n{\"message\":\"not found\"}",
+                );
+            });
+        }
+    });
+    let client = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(10));
+    (client, events, archive_rx, unpause_rx)
+}
+
+#[tokio::test]
+async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
+    use base64::Engine as _;
+    // Minimal header that passes `looks_like_bundle` so `/backup/verify` reaches `read_critical_state`.
+    let pass_val = format!("pass-{}-123456", "cancel-test");
+    let fake_bundle = cashpilot_backup::seal(
+        b"placeholder",
+        cashpilot_backup::SealTarget::Passphrase(&pass_val),
+        serde_json::Map::new(),
+    )
+    .unwrap();
+    let fake_bundle_b64 = base64::engine::general_purpose::STANDARD.encode(&fake_bundle);
+
+    for (route, payload) in [
+        (
+            "/api/containers/mysterium/backup",
+            json!({"passphrase": pass_val}),
+        ),
+        (
+            "/api/containers/mysterium/backup/verify",
+            json!({"passphrase": pass_val, "bundle_b64": fake_bundle_b64}),
+        ),
+    ] {
+        let (docker, events, mut archive_rx, mut unpause_rx) = spawn_cancel_backup_docker().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ws = WorkerState::new(default_auth(), docker);
+        ws.data_dir = tmp.path().to_path_buf();
+        let state = Arc::new(ws);
+        let app = build_worker_router_with_state(state.clone());
+
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(route)
+            .header(header::AUTHORIZATION, format!("Bearer {}", TOK.unwrap()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(payload.to_string()))
+            .unwrap();
+
+        let mut fut = Box::pin(app.clone().oneshot(req));
+        // Drive the handler until `get_archive` has been reached (container is paused), then drop it!
+        tokio::select! {
+            _ = &mut fut => panic!("{route}: request unexpectedly finished before archive read"),
+            got = archive_rx.recv() => {
+                assert!(got.is_some(), "{route}: archive channel closed");
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {
+                panic!("{route}: timed out waiting for archive read; events={:?}", events.lock().unwrap());
+            }
+        }
+        // Dropping `fut` simulates client disconnect / cancellation.
+        drop(fut);
+
+        // Container MUST be unpaused even though the request future was dropped.
+        let unpaused = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            unpause_rx.recv(),
+        )
+        .await;
+        assert!(
+            unpaused.is_ok_and(|v| v.is_some()),
+            "{route}: container remained PAUSED after request cancellation; events={:?}",
+            events.lock().unwrap()
+        );
+        // Guards must be released once cleanup completes.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(
+            state.slug_work.lock().unwrap().operating.get("mysterium").copied().unwrap_or(0) == 0,
+            "{route}: slug operating guard leaked"
+        );
+    }
+}
