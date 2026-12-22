@@ -10,6 +10,7 @@ pub mod client_id;
 pub mod config;
 pub mod crypto;
 pub mod final_backup;
+pub mod handover;
 pub mod helper;
 pub mod hub_metrics;
 pub mod keychain;

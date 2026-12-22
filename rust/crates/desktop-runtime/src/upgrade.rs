@@ -182,7 +182,7 @@ fn open_regular_file_nofollow(path: &Path) -> Result<(fs::File, fs::Metadata), S
 /// entry that shares its data with another path is refused as on Unix.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn windows_link_count(file: &fs::File) -> Result<u32, String> {
+pub(crate) fn windows_link_count(file: &fs::File) -> Result<u32, String> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
@@ -1512,9 +1512,20 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
         };
         match staged {
             Ok(()) => {
+                // A copied hot journal is rolled back by the first read, which needs write
+                // access to the copy. The live files are not touched.
+                let staged_journal = stage_dir.join(format!("{DATABASE_NAME}-journal"));
+                let flags = if staged_journal.exists() {
+                    OpenFlags::SQLITE_OPEN_READ_WRITE
+                } else {
+                    OpenFlags::SQLITE_OPEN_READ_ONLY
+                };
                 let conn =
-                    Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
-                        .map_err(|e| e.to_string())?;
+                    Connection::open_with_flags(&staged_db, flags).map_err(|e| e.to_string())?;
+                conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .map_err(|e| format!("the copy of the database does not open: {e}"))?;
                 guard.conn = Some(conn);
                 return Ok(guard);
             }
@@ -1768,8 +1779,10 @@ fn file_stamp(path: &Path) -> Result<(u64, std::time::SystemTime), String> {
     Ok((meta.len(), modified))
 }
 
-/// Copy the database, and its WAL when present, while no connection holds them open,
-/// and accept the copy only if nothing changed while copying.
+/// Copy the database with its WAL and its hot journal, when present, and accept the copy
+/// only if none of the files changed while copying. SQLite recovers the copy as it would
+/// recover the live files. A `-shm` alone holds no data: a crash leaves it behind, so only
+/// one that appears during the copy counts, because then a program opened the database.
 fn copy_quiescent_snapshot(
     db_path: &Path,
     wal_path: &Path,
@@ -1778,30 +1791,34 @@ fn copy_quiescent_snapshot(
     journal_path: &Path,
     stage_dir: &Path,
 ) -> Result<(), String> {
-    let wal_stamp = |present: bool| -> Result<_, String> {
-        if present {
-            file_stamp(wal_path).map(Some)
-        } else {
-            Ok(None)
-        }
+    let stamps = |wal: bool, journal: bool| -> Result<_, String> {
+        Ok((
+            file_stamp(db_path)?,
+            wal.then(|| file_stamp(wal_path)).transpose()?,
+            journal.then(|| file_stamp(journal_path)).transpose()?,
+        ))
     };
-    if is_hot_journal(journal_path)? {
-        return Err("a write transaction is in progress (hot journal)".to_owned());
-    }
-    let before = (file_stamp(db_path)?, wal_stamp(wal_present)?);
+    let hot = is_hot_journal(journal_path)?;
+    let shm_present = shm_path.exists();
+    let before = stamps(wal_present, hot)?;
     copy_regular_nonblocking(db_path, &stage_dir.join(DATABASE_NAME))
         .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
     #[cfg(test)]
     tests::run_between_copies_hook();
-    if wal_present {
-        copy_regular_nonblocking(wal_path, &stage_dir.join(format!("{DATABASE_NAME}-wal")))
-            .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
+    for (present, live, suffix) in [
+        (wal_present, wal_path, "wal"),
+        (hot, journal_path, "journal"),
+    ] {
+        if present {
+            copy_regular_nonblocking(live, &stage_dir.join(format!("{DATABASE_NAME}-{suffix}")))
+                .map_err(|e| format!("failed to stage the {suffix} for read-only check: {e}"))?;
+        }
     }
-    if wal_path.exists() != wal_present || shm_path.exists() || is_hot_journal(journal_path)? {
-        return Err("the database changed while it was being copied".to_owned());
-    }
-    let after = (file_stamp(db_path)?, wal_stamp(wal_present)?);
-    if before != after {
+    if wal_path.exists() != wal_present
+        || (shm_path.exists() && !shm_present)
+        || is_hot_journal(journal_path)? != hot
+        || before != stamps(wal_present, hot)?
+    {
         return Err("the database changed while it was being copied".to_owned());
     }
     Ok(())
@@ -2514,7 +2531,75 @@ mod tests {
         bytes[0] = 0xd9;
         fs::write(&journal, &bytes).unwrap();
         assert!(is_hot_journal(&journal).unwrap());
-        let err = open_db_readonly_without_sidecars(&db_path).err().unwrap();
-        assert!(err.contains("hot journal"), "{err}");
+        // A header that is only half there holds nothing to roll back.
+        let guard = open_db_readonly_without_sidecars(&db_path).unwrap();
+        assert_eq!(staged_count(&guard), 1);
+    }
+
+    /// The files a kill leaves in the middle of a write: pages of the new state are already
+    /// in the database, and the journal holds the old ones.
+    fn killed_during_a_write(dir: &Path) -> PathBuf {
+        let source = dir.join("source.db");
+        let w = Connection::open(&source).unwrap();
+        w.execute_batch(
+            "PRAGMA journal_mode=DELETE; PRAGMA cache_size=1; PRAGMA cache_spill=1;
+             CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);
+             INSERT INTO credentials VALUES ('svc', 'k', 'old');",
+        )
+        .unwrap();
+        w.execute_batch(
+            "BEGIN;
+             UPDATE credentials SET value = 'new';
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
+             INSERT INTO credentials SELECT 'svc', i, hex(zeroblob(400)) FROM n;",
+        )
+        .unwrap();
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let live = data.join(DATABASE_NAME);
+        fs::copy(&source, &live).unwrap();
+        fs::copy(
+            dir.join("source.db-journal"),
+            data.join(format!("{DATABASE_NAME}-journal")),
+        )
+        .unwrap();
+        live
+    }
+
+    #[test]
+    fn a_database_killed_during_a_write_is_read_as_the_last_commit_left_it() {
+        let tmp = TempDir::new().unwrap();
+        let live = killed_during_a_write(tmp.path());
+        let journal = live.with_file_name(format!("{DATABASE_NAME}-journal"));
+        assert!(is_hot_journal(&journal).unwrap(), "no hot journal was made");
+        let before = (fs::read(&live).unwrap(), fs::read(&journal).unwrap());
+
+        let guard = open_db_readonly_without_sidecars(&live).unwrap();
+        let rows: Vec<String> = guard
+            .connection()
+            .prepare("SELECT value FROM credentials")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(rows, ["old"]);
+        assert_eq!(
+            (fs::read(&live).unwrap(), fs::read(&journal).unwrap()),
+            before,
+            "the live files changed"
+        );
+    }
+
+    #[test]
+    fn a_shm_file_left_alone_does_not_block_the_read() {
+        let tmp = TempDir::new().unwrap();
+        drop(wal_db_with_rows(tmp.path(), 3));
+        let live = tmp.path().join("data").join(DATABASE_NAME);
+        let shm = live.with_file_name(format!("{DATABASE_NAME}-shm"));
+        fs::write(&shm, vec![0u8; 32768]).unwrap();
+        let guard = open_db_readonly_without_sidecars(&live).unwrap();
+        assert_eq!(staged_count(&guard), 3);
+        assert_eq!(fs::read(&shm).unwrap(), vec![0u8; 32768]);
     }
 }

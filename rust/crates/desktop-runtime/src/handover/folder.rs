@@ -1,0 +1,259 @@
+//! Is the data folder made of real files and folders?
+//!
+//! A takeover locks, copies and replaces files by path. A link in one of these places would
+//! send it somewhere else, so it refuses before its first write. The data folder itself may
+//! be reached through a link: it is resolved once, and everything below it must be real.
+
+use crate::client_id::CLIENT_ID_FILE;
+use crate::config::{CONFIG_FILE, CONFIG_LOCK_FILE};
+use crate::helper::HELPER_RECORD_FILE;
+use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL};
+use cashpilot_backup::MIGRATE_LOCK_FILENAME;
+use cashpilot_store_desktop::DATABASE_NAME;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+
+/// A path that is not what a takeover may use, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderProblem {
+    pub path: PathBuf,
+    pub cause: String,
+    /// What the user does about it.
+    pub next: String,
+}
+
+impl std::fmt::Display for FolderProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}. {}", self.path.display(), self.cause, self.next)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    File,
+    Folder,
+}
+
+/// Check every path a takeover opens, replaces or removes. What is missing is fine.
+/// It reads names and attributes only.
+pub fn check_folder(app_dir: &Path) -> Result<(), FolderProblem> {
+    let root = fs::canonicalize(app_dir).map_err(|e| unreadable(app_dir, &e))?;
+    let folders = ["data", "backups", TAKEOVER_RUN_DIR];
+    for name in folders {
+        check(&root.join(name), Kind::Folder)?;
+    }
+    let database = format!("data/{DATABASE_NAME}");
+    let files = [
+        TAKEOVER_LOCK_FILE.to_owned(),
+        MIGRATE_LOCK_FILENAME.to_owned(),
+        CONFIG_LOCK_FILE.to_owned(),
+        CONFIG_FILE.to_owned(),
+        HELPER_RECORD_FILE.to_owned(),
+        TAKEOVER_STATE_REL.to_owned(),
+        format!("data/{CLIENT_ID_FILE}"),
+        format!("data/{CLIENT_ID_FILE}.lock"),
+        format!("{database}-wal"),
+        format!("{database}-shm"),
+        format!("{database}-journal"),
+    ];
+    for name in files {
+        check(&root.join(name), Kind::File)?;
+    }
+    check_run_folder(&root.join(TAKEOVER_RUN_DIR))?;
+
+    let database = root.join(database);
+    if check(&database, Kind::File)?
+        && link_count(&database).map_err(|e| unreadable(&database, &e))? > 1
+    {
+        // SQLite finds the WAL by the name it was opened with: a second name for the same
+        // file has another WAL, and the copy would miss what is in it.
+        return Err(FolderProblem {
+            path: database,
+            cause: "has a second name on this disk (a hard link)".to_owned(),
+            next: "Remove the other name, or put a separate copy of the file here, then open CashPilot again".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Our own run folder holds plain files, and folders whose content is checked before they
+/// are removed. Nothing in it is a link.
+fn check_run_folder(run: &Path) -> Result<(), FolderProblem> {
+    let entries = match fs::read_dir(run) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(unreadable(run, &e)),
+    };
+    for entry in entries {
+        let path = entry.map_err(|e| unreadable(run, &e))?.path();
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if is_link(&meta) => return Err(linked(&path)),
+            Ok(_) => {}
+            // Another CashPilot process removed its temporary file since the listing.
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(unreadable(&path, &e)),
+        }
+    }
+    Ok(())
+}
+
+/// `true` when `path` exists and is a real file or folder, as asked.
+fn check(path: &Path, kind: Kind) -> Result<bool, FolderProblem> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(unreadable(path, &e)),
+    };
+    if is_link(&meta) {
+        return Err(linked(path));
+    }
+    let (right, wanted) = match kind {
+        Kind::File => (meta.is_file(), "a file"),
+        Kind::Folder => (meta.is_dir(), "a folder"),
+    };
+    if right {
+        return Ok(true);
+    }
+    Err(FolderProblem {
+        path: path.to_path_buf(),
+        cause: format!("is not {wanted}"),
+        next: "Move it somewhere else, then open CashPilot again".to_owned(),
+    })
+}
+
+fn linked(path: &Path) -> FolderProblem {
+    FolderProblem {
+        path: path.to_path_buf(),
+        cause: "is a link to another place".to_owned(),
+        next: "Put the real file or folder here instead of the link, then open CashPilot again"
+            .to_owned(),
+    }
+}
+
+fn unreadable(path: &Path, err: &io::Error) -> FolderProblem {
+    FolderProblem {
+        path: path.to_path_buf(),
+        cause: format!("cannot be read ({err})"),
+        next: "Make sure this computer account may read and write it, then open CashPilot again"
+            .to_owned(),
+    }
+}
+
+/// A symlink, or on Windows any reparse point: junctions and mounted folders are not
+/// symlinks for the standard library.
+pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+fn link_count(path: &Path) -> io::Result<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(fs::symlink_metadata(path)?.nlink())
+    }
+    #[cfg(windows)]
+    {
+        let file = fs::File::open(path)?;
+        crate::upgrade::windows_link_count(&file)
+            .map(u64::from)
+            .map_err(io::Error::other)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        Ok(1)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn folder() -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        for dir in ["data", "backups", TAKEOVER_RUN_DIR] {
+            fs::create_dir(tmp.path().join(dir)).unwrap();
+        }
+        tmp
+    }
+
+    #[test]
+    fn a_link_in_any_place_we_write_to_is_refused_by_name() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::write(elsewhere.path().join("file"), b"").unwrap();
+        for (name, is_dir) in [
+            ("data", true),
+            ("backups", true),
+            (TAKEOVER_RUN_DIR, true),
+            (".takeover.lock", false),
+            (".migrate.lock", false),
+            ("config.json.lock", false),
+            ("config.json", false),
+            ("helper-version", false),
+            ("data/takeover.json", false),
+            ("data/.client_id", false),
+            ("data/.client_id.lock", false),
+            ("data/cashpilot-desktop.db", false),
+            ("data/cashpilot-desktop.db-wal", false),
+            ("data/cashpilot-desktop.db-shm", false),
+            ("data/cashpilot-desktop.db-journal", false),
+            (".takeover.run/copy-7", true),
+            (".takeover.run/fenced-from.json", false),
+        ] {
+            let tmp = folder();
+            assert_eq!(check_folder(tmp.path()), Ok(()));
+            let path = tmp.path().join(name);
+            let _ = fs::remove_dir(&path);
+            // Also a link that leads nowhere: the file it names could appear later.
+            for target in [
+                elsewhere.path().join(if is_dir { "" } else { "file" }),
+                elsewhere.path().join("nowhere"),
+            ] {
+                symlink(&target, &path).unwrap();
+                let found = check_folder(tmp.path()).expect_err(name);
+                assert!(found.path.ends_with(name), "{name}: {found}");
+                assert!(found.cause.contains("link"), "{name}: {found}");
+                fs::remove_file(&path).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_reached_through_a_link_is_fine() {
+        let tmp = folder();
+        let other = tempfile::tempdir().unwrap();
+        let alias = other.path().join("alias");
+        symlink(tmp.path(), &alias).unwrap();
+        assert_eq!(check_folder(&alias), Ok(()));
+    }
+
+    #[test]
+    fn a_database_with_a_second_name_is_refused() {
+        let tmp = folder();
+        let database = tmp.path().join("data").join(DATABASE_NAME);
+        fs::write(&database, b"").unwrap();
+        assert_eq!(check_folder(tmp.path()), Ok(()));
+        fs::hard_link(&database, tmp.path().join("second")).unwrap();
+        let found = check_folder(tmp.path()).unwrap_err();
+        assert!(found.path.ends_with(DATABASE_NAME) && found.cause.contains("hard link"));
+    }
+
+    #[test]
+    fn a_folder_where_a_file_belongs_is_refused() {
+        let tmp = folder();
+        fs::create_dir(tmp.path().join("config.json")).unwrap();
+        let found = check_folder(tmp.path()).unwrap_err();
+        assert_eq!(found.cause, "is not a file");
+    }
+}
