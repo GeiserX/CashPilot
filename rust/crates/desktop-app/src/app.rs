@@ -3328,8 +3328,17 @@ fn publish_pairing_locked_with_report(
     // config.json names a revision that pairing.json does not: an earlier publication
     // wrote its config marker but has not completed. Its credential and staging record
     // must survive until it completes, so never publish over it. A save completes it
-    // before planning, so this is reached only when one landed after that step.
-    if !cfg.pairing_revision.is_empty() && cfg.pairing_revision != disk_rev {
+    // before planning, so this is reached only when one landed after that step, or when
+    // it could not be completed. One Go staged in a folder with no pairing.json never
+    // completes here (`cashpilot_desktop_runtime::config::interrupted_carry_over`): it
+    // waits for the user to join or leave, so that publication replaces it, as in Go
+    // (`pairing.go:74-112`).
+    if !cfg.pairing_revision.is_empty()
+        && cfg.pairing_revision != disk_rev
+        && !(disk_rev.is_empty()
+            && staged_untagged_for_revision(app_dir, backend, true, &cfg.pairing_revision)?
+                == Some(true))
+    {
         return Err(format!(
             "an earlier pairing change to revision {:?} has not completed (pairing.json is at {:?}); save again to complete it first",
             cfg.pairing_revision, disk_rev
@@ -4585,9 +4594,10 @@ fn slot_worker_presence(
 /// The marker names the new revision and server, and the credential for it was written
 /// before the marker, so finishing the publication needs no input from the user. The
 /// caller holds the config lock. Returns `None` when config and pairing.json agree and
-/// no persisted Leave firewall retirement is pending, or when the change's staged slot
-/// cannot be checked now and the change stays inactive
-/// (`cashpilot_desktop_runtime::config::staged_keychain_entry`).
+/// no persisted Leave firewall retirement is pending, or when the change stays inactive
+/// and no file changes: its staged slot cannot be checked now
+/// (`cashpilot_desktop_runtime::config::staged_keychain_entry`), or Go staged it and its
+/// 1.x key is gone (`cashpilot_desktop_runtime::config::interrupted_carry_over`).
 fn complete_interrupted_publication_locked(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
@@ -4706,31 +4716,27 @@ fn complete_interrupted_publication_locked(
     // tagged with this folder's exact owner ID). Otherwise config.json goes back to
     // where the publication started, as Go's rollback does, and the pairing that was
     // live stays live. Nothing changes when the owner ID or a credential store cannot
-    // be read, so the next start retries.
+    // be read, so the next start retries, or when Go staged the credential and its 1.x
+    // key is gone, so the user joins or leaves (`interrupted_carry_over`).
     let pairing = match cashpilot_desktop_runtime::config::decide_interrupted_publication(
         &cfg,
         prev.as_ref(),
         firewall_needed,
         |next| {
-            let Some(go_staged) =
-                staged_untagged_for_revision(app_dir, backend, next.alternate, &next.revision)?
-            else {
-                return Ok(None);
-            };
-            cashpilot_desktop_runtime::config::legacy_1x_carry_over_present(
+            cashpilot_desktop_runtime::config::interrupted_carry_over(
                 app_dir,
                 backend,
                 &cfg.upstream_url,
-                go_staged,
+                staged_untagged_for_revision(app_dir, backend, next.alternate, &next.revision)?,
             )
-            .map(Some)
         },
         |next| staged_join_proven(app_dir, backend, next.alternate, &next.revision),
     )? {
         cashpilot_desktop_runtime::config::InterruptedPublication::Complete(pairing) => pairing,
-        // The staged slot cannot be checked now: no file changes, and the start goes on
-        // with the change inactive (the shared policy,
-        // `cashpilot_desktop_runtime::config::staged_keychain_entry`).
+        // The staged slot cannot be checked now (the shared policy,
+        // `cashpilot_desktop_runtime::config::staged_keychain_entry`), or Go staged it and
+        // its 1.x key is gone (`interrupted_carry_over`): no file changes, and the start
+        // goes on with the change inactive.
         cashpilot_desktop_runtime::config::InterruptedPublication::Unchecked => return Ok(None),
         cashpilot_desktop_runtime::config::InterruptedPublication::RollBack(back) => {
             // The caller holds the config lock.
@@ -7022,6 +7028,95 @@ mod tests {
         assert!(err.contains("Desktop 1.x"), "{err}");
         assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
         assert!(read_pairing_file(dir.path()).unwrap().is_none());
+    }
+
+    /// A Go 2.x carry-over stopped after its marker, whose shared 1.x keychain accounts
+    /// another folder's publication deleted since (Go `pairing.go:118-124`): the start
+    /// succeeds and changes nothing, twice, as Go does (`mode.go:431-463`). A Leave from
+    /// Settings then publishes over the stopped revision (Go `pairing.go:74-112`).
+    #[tokio::test]
+    async fn interrupted_go_carry_over_whose_key_another_folder_retired_waits_for_the_user() {
+        use crate::traits::Keychain;
+        const SERVER: &str = "https://new-hub.example.test:8443";
+        let kc = Arc::new(FakeKeychain::default());
+        let legacy = cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_ENROL;
+        kc.set(
+            KEYRING_SERVICE,
+            legacy,
+            &Secret::new(["legacy", "enrol", "value"].join("-")),
+        )
+        .unwrap();
+        let go_staged = r#"{"revision":"rev-go","worker":"","enrolment":""}"#;
+        kc.set(
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING_ALT,
+            &Secret::new(go_staged.to_owned()),
+        )
+        .unwrap();
+        let dir = tempfile::TempDir::new().unwrap();
+        write_config_atomic(
+            dir.path(),
+            &DesktopConfig {
+                mode: "follower".to_owned(),
+                upstream_url: SERVER.to_owned(),
+                pairing_revision: "rev-go".to_owned(),
+                first_run_complete: true,
+                ..DesktopConfig::default()
+            },
+        )
+        .unwrap();
+        let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+
+        // Another folder publishes through the app's own publication.
+        let other = tempfile::TempDir::new().unwrap();
+        publish_pairing_locked_with(
+            other.path(),
+            &KeychainBackendAdapter(kc.as_ref()),
+            &Ok(None),
+            false,
+            &mut DesktopConfig::default(),
+            "",
+            "https://other-hub.example.test:8443",
+            "enr-other",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap();
+        assert!(kc.get(KEYRING_SERVICE, legacy).is_err());
+
+        let start = || {
+            let (mut engines, _, _) = test_engines();
+            engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            app.startup(StartupOptions::new(dir.path()))
+                .expect("the start succeeds");
+            app
+        };
+        for _ in 0..2 {
+            let app = start();
+            assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+            assert!(read_pairing_file(dir.path()).unwrap().is_none());
+            assert_eq!(app.get_settings_state().unwrap().config.mode, "follower");
+        }
+
+        let leave = BTreeMap::from([
+            ("upstreamUrl".to_owned(), String::new()),
+            ("upstreamKey".to_owned(), String::new()),
+        ]);
+        start().save_settings(&leave).await.unwrap();
+        let (cfg, _) = load_config(dir.path()).unwrap();
+        let left = read_pairing_file(dir.path()).unwrap().unwrap();
+        assert_eq!(cfg.pairing_revision, left.revision);
+        assert_ne!(left.revision, "rev-go");
+        assert_eq!(
+            (
+                left.server_url.as_str(),
+                cfg.upstream_url.as_str(),
+                cfg.mode.as_str()
+            ),
+            ("", "", "lead")
+        );
     }
 
     /// A first join from a folder whose client ID cannot be read stages an untagged

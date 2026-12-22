@@ -205,7 +205,24 @@ impl DesktopUpstreamManager {
                 return false;
             }
         };
-        if pairing.revision.is_empty() || pairing.suspended || pairing.server_url != server_url {
+        // A server in config.json with no pairing.json: Go finds no key to send, says so
+        // and sends nothing (upstream_client.go:321-328). Desktop 1.x keys are not read
+        // here; a 1.x folder does not start.
+        if pairing.revision.is_empty() {
+            self.record_pairing(
+                server_url,
+                FailureExplanation {
+                    code: "no-key".to_owned(),
+                    message: cashpilot_desktop_app::i18n::t(
+                        &cashpilot_desktop_app::i18n::current(),
+                        "go.app.pairing.noKey",
+                        &[],
+                    ),
+                },
+            );
+            return false;
+        }
+        if pairing.suspended || pairing.server_url != server_url {
             return false;
         }
         let token = auth_token(&cred.worker, &cred.enrolment).to_owned();

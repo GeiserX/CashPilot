@@ -44,7 +44,7 @@ use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
     PairingCredential, StagedKeychainEntry, UNTAGGED_CREDENTIAL_ORIGIN,
-    decide_interrupted_publication, legacy_1x_carry_over_present, pairing_json, staged_by_go,
+    decide_interrupted_publication, interrupted_carry_over, pairing_json, staged_by_go,
     staged_keychain_entry,
 };
 use cashpilot_desktop_runtime::keychain::{
@@ -948,6 +948,10 @@ impl<'a> PairingStore<'a> {
     ///   pairing.json, no marker, no server and the mode Go infers for that. While a
     ///   1.x credential file is still here the publication was the 1.x carry-over, so
     ///   only its marker goes and the 1.x server stays for the carry-over to run again.
+    /// - When Go staged the credential, there is no pairing.json and no 1.x key is left
+    ///   (another folder's publication deletes the shared ones), nothing changes, as in
+    ///   Go: [`PublicationRepair::Unchecked`] until the user joins or leaves
+    ///   (`cashpilot_desktop_runtime::config::interrupted_carry_over`).
     ///
     /// `firewall_needed` is whether this computer uses the server-commands firewall
     /// rule, as a Leave passes it (Go `mode.go:356`). Nothing changes when the marker,
@@ -974,16 +978,12 @@ impl<'a> PairingStore<'a> {
             on_disk.as_ref(),
             firewall_needed,
             |next| {
-                let Some(go_staged) = self.staged_untagged(next)? else {
-                    return Ok(None);
-                };
-                legacy_1x_carry_over_present(
+                interrupted_carry_over(
                     &self.app_dir,
                     &cashpilot_desktop_app::KeychainBackendAdapter(self.keychain),
                     &cfg.upstream_url,
-                    go_staged,
+                    self.staged_untagged(next)?,
                 )
-                .map(Some)
                 .map_err(PairingStoreError::Io)
             },
             |next| self.staged_join_proven(&cfg, next),
@@ -1079,9 +1079,11 @@ pub enum PublicationRepair {
     Completed(Pairing),
     /// Nothing proved the join; `config.json` is back where the publication started.
     RolledBack,
-    /// Nothing changed: the staged slot cannot be checked now, so the publication stays
-    /// pending and inactive until a later start
-    /// (`cashpilot_desktop_runtime::config::staged_keychain_entry`).
+    /// Nothing changed, and the publication stays pending and inactive. Either the staged
+    /// slot cannot be checked until a later start
+    /// (`cashpilot_desktop_runtime::config::staged_keychain_entry`), or Go staged it and
+    /// its 1.x key is gone, so it waits for the user to join or leave
+    /// (`cashpilot_desktop_runtime::config::interrupted_carry_over`).
     Unchecked,
 }
 

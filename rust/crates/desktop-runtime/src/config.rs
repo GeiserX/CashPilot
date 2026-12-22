@@ -391,6 +391,35 @@ pub fn legacy_1x_carry_over_present(
     Ok(!enrol.is_empty() || worker)
 }
 
+/// The answer both startup repairs give [`decide_interrupted_publication`]'s
+/// `carry_over_source`. `go_staged` is whether the publication's staged slot holds a
+/// credential Go 2.x wrote for the marker's revision ([`staged_by_go`]), `None` when the
+/// slot cannot be checked now.
+///
+/// `Some(true)`: a 1.x carry-over is still waiting ([`legacy_1x_carry_over_present`]).
+/// `Some(false)`: the publication was not one. `None`: change nothing, because
+/// - the slot cannot be checked now, or
+/// - Go staged the credential, this folder has no live `pairing.json`, and no 1.x key is
+///   left. Another folder's publication deletes the shared 1.x accounts
+///   (`pairing.go:118-124`), so their absence does not prove a failed first join. Go
+///   keeps config.json as it is here and waits for the user to join or leave
+///   (`mode.go:431-463`). The staged credential has no owner tag, so it is not adopted.
+pub fn interrupted_carry_over(
+    app_dir: &Path,
+    backend: &dyn KeychainBackend,
+    server_url: &str,
+    go_staged: Option<bool>,
+) -> Result<Option<bool>, String> {
+    let Some(go_staged) = go_staged else {
+        return Ok(None);
+    };
+    let waiting = legacy_1x_carry_over_present(app_dir, backend, server_url, go_staged)?;
+    if !waiting && go_staged && !live_pairing_file(app_dir)? {
+        return Ok(None);
+    }
+    Ok(Some(waiting))
+}
+
 /// The `origin` a pairing credential this build writes carries when it has no owner tag
 /// (no client ID could be read or made for the folder). Go 2.x writes the credential
 /// with neither field (`savePairingCredential`, `pairing.go:297-305`, which marshals
@@ -630,8 +659,10 @@ pub enum InterruptedPublication {
     /// the publication started, as Go's rollback does (`markPairing`'s unmark,
     /// `pairing.go:178-182`).
     RollBack(Box<DesktopConfig>),
-    /// Change nothing: the staged slot cannot be checked now ([`staged_keychain_entry`]),
-    /// so the change stays inactive until a later start.
+    /// Change nothing: what the publication was cannot be told. Either the staged slot
+    /// cannot be checked now ([`staged_keychain_entry`]), and the change stays inactive
+    /// until a later start, or Go staged it and its 1.x key is gone
+    /// ([`interrupted_carry_over`]), and it stays inactive until the user joins or leaves.
     Unchecked,
 }
 
@@ -644,11 +675,12 @@ pub enum InterruptedPublication {
 /// With no `pairing.json` the folder was not joined, so it returns to no marker, no
 /// server and the mode Go infers for that (`config.go:237-249`: lead once first run
 /// is done). While a 1.x carry-over is still waiting (`carry_over_source`, see
-/// [`legacy_1x_carry_over_present`]), the publication was that carry-over, so only its
+/// [`interrupted_carry_over`]), the publication was that carry-over, so only its
 /// marker goes. `carry_over_source` is asked with the pairing the publication was
 /// writing, whose staged slot ties shared 1.x evidence to it. An error from either check
-/// stops the decision, and nothing changes. A check that returns `None` could not read
-/// the staged slot ([`staged_keychain_entry`]): the decision is
+/// stops the decision, and nothing changes. A check that returns `None` cannot tell: it
+/// could not read the staged slot ([`staged_keychain_entry`]), or it found a credential
+/// Go staged whose 1.x key is gone. The decision is then
 /// [`InterruptedPublication::Unchecked`].
 pub fn decide_interrupted_publication<E>(
     cfg: &DesktopConfig,
