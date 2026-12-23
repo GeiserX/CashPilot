@@ -7,6 +7,7 @@ file that was changed without saying so fails here. The locale files are the one
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -71,34 +72,109 @@ def test_every_copied_file_is_the_original_or_says_that_it_was_edited():
     assert not wrong, "\n".join(wrong)
 
 
-def test_every_language_has_every_text():
-    codes = {p.stem for p in LOCALES.glob("*.json")}
-    assert len(codes) == 20
-    assert {p.stem for p in (DESKTOP / "i18n" / "source-hashes").glob("*.json")} == codes - {"en"}
-    targets = sorted(str(p) for p in LOCALES.glob("*.json") if p.stem != "en")
+def translation_problems(locales: Path, hashes: Path) -> list[str]:
+    """What is wrong with the translations in locales, one line each.
+
+    A stale translation is no problem: the app shows the English for it. Its placeholders
+    are those of the old English, so they count only for a translation that is not stale.
+    One without a source hash would stay when its English changes, and an extra one is
+    never shown.
+    """
     run = subprocess.run(
         [
             sys.executable,
             str(ROOT / "scripts" / "i18n_check.py"),
             "--flat-json",
-            str(LOCALES / "en.json"),
-            *targets,
+            str(locales / "en.json"),
+            *sorted(str(p) for p in locales.glob("*.json") if p.stem != "en"),
             "--hashes-dir",
-            str(DESKTOP / "i18n" / "source-hashes"),
+            str(hashes),
+            "--max-listed",
+            "1000000",
         ],
         cwd=ROOT,
         capture_output=True,
         text=True,
     )
-    # A stale translation is no error: the app shows the English for it. One without a
-    # source hash would stay when its English changes, and an extra one is never shown.
-    problems = [line for line in run.stdout.splitlines() if re.match(r"\s*(?!stale\b)[a-z]+ {2,}\S", line)]
-    assert run.returncode == 0 and not problems, "\n".join(problems) + "\n" + run.stderr
+    found: list[tuple[str, str, str]] = []
+    language = ""
+    for line in run.stdout.splitlines():
+        if item := re.match(r"  ([a-z]+) +(\S+?)(?=: |$)", line):
+            found.append((language, item[1], item[2]))
+        elif target := re.match(r".*?([^/\\]+)\.json: ", line):
+            language = target[1]
+    stale = {(code, key) for code, kind, key in found if kind == "stale"}
+    problems = [
+        f"{code}: {kind} {key}"
+        for code, kind, key in found
+        if kind != "stale" and not (kind == "placeholder" and (code, key) in stale)
+    ]
+    # The check fails for the placeholders left out above too, but never without a finding.
+    if run.returncode not in (0, 1) or (run.returncode == 1 and not found):
+        problems.append(f"i18n_check.py ended with {run.returncode}: {run.stderr}")
+    return problems
+
+
+def test_every_language_has_every_text():
+    codes = {p.stem for p in LOCALES.glob("*.json")}
+    assert len(codes) == 20
+    assert {p.stem for p in (DESKTOP / "i18n" / "source-hashes").glob("*.json")} == codes - {"en"}
+    problems = translation_problems(LOCALES, DESKTOP / "i18n" / "source-hashes")
+    assert not problems, "\n".join(problems)
+
+
+def test_other_placeholders_count_only_in_a_translation_that_is_not_stale(tmp_path):
+    locales, hashes = tmp_path / "locales", tmp_path / "hashes"
+    locales.mkdir()
+    hashes.mkdir()
+
+    def problems(spanish_from: str, german: dict[str, str], german_from: str) -> list[str]:
+        english = "Quit {app}"
+        for code, texts in {"en": {"quit": english}, "es": {"quit": "Salir"}, "de": german}.items():
+            (locales / f"{code}.json").write_text(json.dumps(texts), encoding="utf-8")
+        for code, source in {"es": spanish_from, "de": german_from}.items():
+            digest = hashlib.sha256(source.encode()).hexdigest()[:12]
+            (hashes / f"{code}.json").write_text(json.dumps({"quit": digest}), encoding="utf-8")
+        return translation_problems(locales, hashes)
+
+    fresh, good = "Quit {app}", {"quit": "{app} beenden"}
+    assert problems("Quit", good, fresh) == []
+    assert problems(fresh, good, fresh) == ["es: placeholder quit"]
+    # A stale text in one language excuses nothing in another one.
+    assert problems("Quit", {"quit": "Beenden"}, fresh) == ["de: placeholder quit"]
+    assert problems("Quit", {}, fresh) == ["de: missing quit"]
+    (locales / "es.json").write_text("{", encoding="utf-8")
+    assert "ended with 2" in translation_problems(locales, hashes)[-1]
 
 
 def test_the_embedded_texts_come_from_the_locale_files():
     run = subprocess.run([sys.executable, str(GENERATOR), "--check"], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_the_generator_refuses_a_value_that_is_not_a_text(tmp_path):
+    for folder in ("frontend/src/locales", "i18n/source-hashes"):
+        shutil.copytree(DESKTOP / folder, tmp_path / folder)
+    out = tmp_path / "out.json"
+
+    def generate() -> subprocess.CompletedProcess[str]:
+        command = [sys.executable, str(GENERATOR), "--desktop", str(tmp_path), "--out", str(out)]
+        return subprocess.run(command, capture_output=True, text=True)
+
+    assert generate().returncode == 0
+    assert out.read_bytes() == MESSAGES.read_bytes()
+    out.unlink()
+    for code in ("en", "ko"):
+        path = tmp_path / "frontend" / "src" / "locales" / f"{code}.json"
+        before = path.read_text(encoding="utf-8")
+        texts = json.loads(before)
+        key = sorted(texts)[0]
+        path.write_text(json.dumps(texts | {key: 7}), encoding="utf-8")
+        run = generate()
+        assert run.returncode != 0
+        assert f"{code}: not a text: {key}" in run.stderr
+        assert not out.exists()
+        path.write_text(before, encoding="utf-8")
 
 
 def test_every_text_the_rust_desktop_asks_for_exists():

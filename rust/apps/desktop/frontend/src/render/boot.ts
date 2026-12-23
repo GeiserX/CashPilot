@@ -1,8 +1,8 @@
-// The first draw of the window: wait while the Go side is still starting, then show
+// The first draw of the window: wait while Rust is still starting, then show
 // the first screen, or a failed page with a way to try again.
 //
-// Every bound method answers STILL_STARTING until startCore in app.go has set up the
-// config, the store, the catalog and the runtimes. The window can load before that,
+// A command can answer STILL_STARTING until Rust has set up the config, the store, the
+// catalog and the runtimes. The window can load before that,
 // most on a first start, when the PC scans the new program and sets up WebView2. A
 // single GetAppState lost that race and drew a dead failed page. bootWhenReady asks
 // again with a short backoff, for a bounded time, and only a real error, or a start
@@ -17,13 +17,12 @@ import { escapeHtml } from "./format.js";
 import { ht, t } from "./i18n.js";
 
 /**
- * The exact text of errStillStarting in app.go. A Wails binding rejects with an Error
- * whose message is the Go error's text, so this text is the signal. A Go test
- * (TestStillStartingMatchesFrontend) keeps the two equal.
+ * The exact text of the error while Rust starts. A command rejects with an Error whose
+ * message is the error's text, so this text is the signal.
  */
 export const STILL_STARTING = "app is still starting";
 
-/** How long the window waits for the Go side to finish starting. */
+/** How long the window waits for Rust to finish starting. */
 export const BOOT_WAIT_MS = 60_000;
 
 const FIRST_DELAY_MS = 200;
@@ -33,12 +32,12 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Whether a rejected binding call means the Go side has not finished starting. */
+/** Whether a rejected call means Rust has not finished starting. */
 export function isStillStarting(error: unknown): boolean {
   return errorText(error) === STILL_STARTING;
 }
 
-/** The calm page shown while the Go side starts. titlebar is the window's own bar. */
+/** The calm page shown while Rust starts. titlebar is the window's own bar. */
 export function renderStarting(titlebar: string): string {
   return `${titlebar}<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p>${ht("boot.starting.body")}</p></section></main>`;
 }
@@ -52,8 +51,11 @@ export function renderFailed(titlebar: string, error: unknown): string {
 }
 
 export interface BootSteps {
-  /** Read the state and draw the first screen. Rejects as the bindings do. */
-  load(): Promise<void>;
+  /**
+   * Read the state, and answer the step that draws the first screen. Rejects as the
+   * bindings do. It draws nothing itself: a newer boot can take over while it reads.
+   */
+  load(): Promise<() => void>;
   /** Draw the starting page. Called once, on the first STILL_STARTING. */
   showStarting(): void;
   /** Draw the failed page for error. */
@@ -67,7 +69,7 @@ export interface BootSteps {
 }
 
 /**
- * Run load until it succeeds. While it rejects with STILL_STARTING, show the
+ * Run load until it succeeds, then draw what it read. While it rejects with STILL_STARTING, show the
  * starting page and try again with a backoff. Any other error shows the failed
  * page and stops. STILL_STARTING after waitMs shows the failed page once and keeps
  * asking behind it, so a start that finishes later still reaches the first screen.
@@ -83,7 +85,10 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
   for (;;) {
     if (!current()) return false;
     try {
-      await steps.load();
+      const draw = await steps.load();
+      // Try again started a newer boot during the read: that one draws.
+      if (!current()) return false;
+      draw();
       return true;
     } catch (error) {
       if (!current()) return false;
@@ -114,16 +119,16 @@ export interface BootPage {
   chrome(body: string): string;
   /** Wire the title bar's buttons after a page is drawn. */
   wireChrome(): void;
-  /** Read the state and draw the first screen. Rejects as the bindings do. */
-  load(): Promise<void>;
+  /** Read the state, and answer the step that draws the first screen (BootSteps.load). */
+  load(): Promise<() => void>;
   sleep(ms: number): Promise<void>;
   now(): number;
   waitMs?: number;
 }
 
 /**
- * The window's boot: returns boot(), which draws the starting page while the Go
- * side starts, the failed page with Try again when it fails, and the first screen
+ * The window's boot: returns boot(), which draws the starting page while Rust
+ * starts, the failed page with Try again when it fails, and the first screen
  * when it is ready. Try again calls boot() again, and a newer boot stops the older
  * one, so two never poll at once.
  */
