@@ -611,7 +611,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         "/api/containers/honeygain/restore",
         tok,
         Some(&format!(
-            r#"{{"bundle_b64":"{sample_b64}","step_up_approval":"{restore_approval}"}}"#
+            r#"{{"bundle_b64":"{sample_b64}","passphrase":"pw","approval":"{restore_approval}","image":"honeygain/honeygain:latest"}}"#
         )),
     )
     .await;
@@ -806,7 +806,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
             Method::POST,
             "/api/proxied/honeygain/7/deploy",
             Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#,
+                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
             ),
         ),
         (Method::POST, "/api/proxied/honeygain/7/stop", None),
@@ -832,7 +832,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         Method::POST,
         "/api/proxied/honeygain/7/start-checked",
         tok,
-        Some(r#"{"expected_containers":{"earner":"cid-1"},"group_approval":"bad"}"#),
+        Some(r#"{"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"expected_containers":{"earner":"cid-1"},"group_approval":"bad"}"#),
     )
     .await;
     assert_eq!(st, StatusCode::CONFLICT);
@@ -852,7 +852,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         "/api/proxied/honeygain/7/start-checked",
         tok,
         Some(&format!(
-            r#"{{"expected_containers":{{"earner":"cid-1"}},"group_approval":"{mac}"}}"#
+            r#"{{"proxy":{{"kind":"socks5","host":"1.2.3.4","port":1080}},"expected_containers":{{"earner":"cid-1"}},"group_approval":"{mac}"}}"#
         )),
     )
     .await;
@@ -1299,7 +1299,7 @@ async fn proxied_copies_use_3x_labels_and_fail_closed() {
             Method::POST,
             "/api/proxied/honeygain/3/deploy",
             Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#,
+                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
             ),
         ),
         (Method::POST, "/api/proxied/honeygain/3/stop", None),
@@ -2136,7 +2136,10 @@ async fn w2b_gvisor_cleanup_failure_or_unexpected_start_vetoes_green() {
         }
         let (app, engine) = probe_app(fake).await;
         let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
-        assert_eq!(body["state"], "red");
+        assert_eq!(
+            body["state"],
+            if fail == "delete" { "green" } else { "red" }
+        );
         let engine = engine.lock().unwrap();
         assert!(engine.containers.contains_key("cashpilot-worker"));
         match fail {
@@ -2691,7 +2694,7 @@ async fn backup_verify_and_restore_take_a_bundle_of_the_largest_export() {
         }
     };
     let bundle = "A".repeat(3 * 1024 * 1024);
-    let body = json!({"passphrase": "pw", "bundle_b64": bundle, "approval": "x"}).to_string();
+    let body = json!({"passphrase": "pw", "bundle_b64": bundle, "approval": "x", "image": "honeygain/honeygain:latest"}).to_string();
     for path in [
         "/api/containers/honeygain/backup/verify",
         "/api/containers/honeygain/restore",
@@ -2906,4 +2909,1810 @@ async fn gvisor_cleanup_not_found_leaves_no_leftover() {
     );
     assert!(body.get("leftovers").is_none(), "{body}");
     assert_eq!(body["state"], "green", "{body}");
+}
+
+#[tokio::test]
+async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_model() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let tok = TOK;
+
+    // BackupRequest: ignored nonfinite field passes body validation (reaches container lookup -> 404).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup",
+        tok,
+        Some(r#"{"ignored":NaN,"passphrase":"alpha"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+
+    // BackupRequest: consumed string field with NaN gets string_type (not finite_number).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup",
+        tok,
+        Some(r#"{"passphrase":NaN}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "passphrase"]));
+
+    // VerifyRequest: ignored nonfinite field passes body validation (reaches base64 check -> 400).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup/verify",
+        tok,
+        Some(r#"{"ignored":Infinity,"bundle_b64":"not-valid-base64!"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+
+    // VerifyRequest: consumed bundle_b64 with NaN gets string_type.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/mysterium/backup/verify",
+        tok,
+        Some(r#"{"bundle_b64":NaN}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "bundle_b64"]));
+
+    // Restore: ignored nonfinite field passes body validation (reaches 503 not ported).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        tok,
+        Some(r#"{"ignored":-Infinity,"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":"honeygain/honeygain:latest"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+
+    // ProxyTestSpec: ignored top-level and nested proxy fields allow nonfinite numbers.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        tok,
+        Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+
+    // ProxyTestSpec: consumed string field with NaN gets string_type, consumed int port gets finite_number.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        tok,
+        Some(r#"{"proxy":{"kind":"http","host":NaN,"port":8080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "proxy", "host"]));
+
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        tok,
+        Some(r#"{"proxy":{"kind":"http","host":"1.2.3.4","port":1e400}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "finite_number", "{body}");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "proxy", "port"]));
+
+    // ProxiedDeploySpec: ignored fields at top-level, earner, resources, and proxy allow nonfinite.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        tok,
+        Some(r#"{"ignored":NaN,"earner":{"image":"honeygain/honeygain:latest","extra":Infinity,"resources":{"cpus":NaN}},"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity},"acknowledged":["account_risk"]}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+
+    // ProxiedDeploySpec: consumed earner.settle_seconds with NaN gets finite_number.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        tok,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","settle_seconds":NaN},"proxy":{"kind":"http","host":"1.2.3.4","port":8080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "finite_number", "{body}");
+    assert_eq!(
+        body["detail"][0]["loc"],
+        json!(["body", "earner", "settle_seconds"])
+    );
+
+    // ProxiedStartSpec: ignored fields allow nonfinite on both start and start-checked.
+    for path in [
+        "/api/proxied/honeygain/1/start",
+        "/api/proxied/honeygain/1/start-checked",
+    ] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            path,
+            tok,
+            Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":Infinity}}"#),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{path}: {body}");
+    }
+
+    // DeploySpec: ignored field allows nonfinite.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/deploy",
+        tok,
+        Some(r#"{"image":"honeygain/honeygain:latest","ignored":NaN}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+}
+
+#[tokio::test]
+async fn critical_volume_creation_time_keeps_fractional_seconds_at_two_second_boundary() {
+    // Fixed clock at 1_700_000_002.100s with CreatedAt at 1_700_000_000.950s:
+    // actual age is 1.150s (< 2.0s), while dropping fractional seconds yields 2.100s (>= 2.0s).
+    let fixed_now_ns: i128 = 1_700_000_002_100_000_000;
+    let young_dt =
+        chrono::DateTime::<chrono::Utc>::from_timestamp(1_700_000_000, 950_000_000).unwrap();
+    let young_ts = young_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+
+    let mut fake = FakeDockerState::default();
+    let mut myst = managed(
+        "mysterium",
+        "cashpilot-mysterium",
+        "id-myst-frac",
+        json!({}),
+        json!({"NetworkMode": "bridge"}),
+    );
+    myst["Mounts"] = json!([{
+        "Type": "volume",
+        "Name": "mysterium-data",
+        "Destination": "/var/lib/mysterium-node"
+    }]);
+    fake.containers.insert("cashpilot-mysterium".into(), myst);
+    fake.volumes.insert(
+        "mysterium-data".into(),
+        json!({"Name": "mysterium-data", "CreatedAt": young_ts}),
+    );
+    let h = harness(fake, move |ws| {
+        ws.clock_override_ns = Some(fixed_now_ns);
+    })
+    .await;
+
+    // 1. Volume review must treat the < 2.0s fractional CreatedAt as unreadable ("?").
+    let (st, body) = send(
+        &h.app,
+        Method::DELETE,
+        "/api/containers/mysterium?delete_volumes=true",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"]["error"], "critical_volume", "{body}");
+    assert_eq!(body["detail"]["critical_set"], "mysterium-data@?", "{body}");
+
+    // 2. Approved deletion with a valid step-up approval for that exact timestamp must also
+    //    refuse as unreadable and keep the volume.
+    let set = format!("mysterium-data@{young_ts}");
+    let target = step_up::delete_target("mysterium", &h.state.client_id, Some(&set));
+    let approval = step_up::sign(
+        TOK.unwrap(),
+        ACTION_DELETE_CRITICAL,
+        &target,
+        300,
+        None,
+        "nonce-frac-1",
+    )
+    .unwrap();
+    let resp = h
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri(format!(
+                    "/api/containers/mysterium?delete_volumes=true&allow_delete_critical=true&critical_set={set}"
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {}", TOK.unwrap()))
+                .header(step_up::APPROVAL_HEADER, approval)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let st = resp.status();
+    let raw = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"]["error"], "critical_volume", "{body}");
+    assert_eq!(body["detail"]["critical_set"], "mysterium-data@?", "{body}");
+    assert!(
+        h.fake
+            .lock()
+            .unwrap()
+            .volumes
+            .contains_key("mysterium-data"),
+        "volume must not be removed"
+    );
+
+    // 3. A volume > 2.0s old with fractional seconds binds to its exact CreatedAt string.
+    let old_dt =
+        chrono::DateTime::<chrono::Utc>::from_timestamp(1_700_000_002 - 3, 500_000_000).unwrap();
+    let old_ts = old_dt.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+    h.fake.lock().unwrap().volumes.insert(
+        "mysterium-data".into(),
+        json!({"Name": "mysterium-data", "CreatedAt": old_ts}),
+    );
+    let (st, body) = send(
+        &h.app,
+        Method::DELETE,
+        "/api/containers/mysterium?delete_volumes=true",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["detail"]["critical_set"],
+        format!("mysterium-data@{old_ts}"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn worker_proxy_types_refuse_https_and_openvpn_with_3x_validation_order() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Refuse https and openvpn on deploy, start, and start-checked with 3.x message.
+    for kind in ["https", "openvpn"] {
+        let deploy_body = json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": kind, "host": "1.2.3.4", "port": 8080},
+            "acknowledged": ["account_risk"],
+        })
+        .to_string();
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/proxied/honeygain/1/deploy",
+            TOK,
+            Some(&deploy_body),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "deploy {kind}: {body}");
+        assert_eq!(body["detail"], format!("Unknown proxy type \x27{kind}\x27"));
+
+        let start_body = json!({
+            "proxy": {"kind": kind, "host": "1.2.3.4", "port": 8080},
+        })
+        .to_string();
+        for path in [
+            "/api/proxied/honeygain/1/start",
+            "/api/proxied/honeygain/1/start-checked",
+        ] {
+            let (st, body) = send(&h.app, Method::POST, path, TOK, Some(&start_body)).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{path} {kind}: {body}");
+            assert_eq!(body["detail"], format!("Unknown proxy type \x27{kind}\x27"));
+        }
+    }
+
+    // 2. Validation order on deploy: runtime_choice is refused before proxy validation.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","runtime_choice":"gvisor"},"proxy":{"kind":"https","host":"1.2.3.4","port":8080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_ne!(body["detail"], "Unknown proxy type \x27https\x27", "{body}");
+
+    // 3. Validation order on start and start-checked: invalid group_approval (409) precedes
+    //    proxy type validation (400).
+    for path in [
+        "/api/proxied/honeygain/1/start",
+        "/api/proxied/honeygain/1/start-checked",
+    ] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            path,
+            TOK,
+            Some(r#"{"expected_containers":{"earner":"cid-1"},"group_approval":"bad","proxy":{"kind":"https","host":"1.2.3.4","port":8080}}"#),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "{path}: {body}");
+        assert_eq!(body["detail"]["error"], "invalid_proxy_start_approval");
+    }
+
+    // 4. Tailscale/WireGuard validation runs via the shared 3.x validator on deploy/start/start-checked.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/1/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"tailscale"},"acknowledged":["account_risk"]}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .is_some_and(|s| s.contains("Tailscale")),
+        "{body}"
+    );
+}
+
+async fn spawn_streaming_pull_docker(
+    mode: Arc<std::sync::atomic::AtomicU8>,
+) -> cashpilot_worker_runtime::DockerClient {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let img_id = format!("sha256:{}", "2".repeat(64));
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let container_list = serde_json::to_string(&json!([{
+            "Id": "cid-stream-1",
+            "Names": ["/cashpilot-honeygain"],
+            "Image": "honeygain/honeygain:latest",
+            "ImageID": format!("sha256:{}", "1".repeat(64)),
+            "State": "running",
+            "Status": "Up 1 minute",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.service": "honeygain",
+                "cashpilot.instance": "1"
+            }
+        }]))
+        .unwrap();
+        let img_json = serde_json::to_string(&json!({
+            "Id": img_id,
+            "RepoDigests": [format!("honeygain/honeygain@{digest}")]
+        }))
+        .unwrap();
+        let container_inspect = serde_json::to_string(&json!({
+            "Id": "cid-stream-1",
+            "Name": "/cashpilot-honeygain",
+            "Image": format!("sha256:{}", "1".repeat(64)),
+            "Config": {
+                "Image": "honeygain/honeygain:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "honeygain",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true}
+        }))
+        .unwrap();
+
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else {
+                break;
+            };
+            let mode = mode.clone();
+            let container_list = container_list.clone();
+            let img_json = img_json.clone();
+            let container_inspect = container_inspect.clone();
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 8192];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                if method == "POST" && path.starts_with("/images/create") {
+                    let m = mode.load(std::sync::atomic::Ordering::SeqCst);
+                    let hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n";
+                    if sock.write_all(hdr.as_bytes()).is_err() {
+                        return;
+                    }
+                    let send_chunk = |line: &str| format!("{:x}\r\n{line}\r\n", line.len());
+                    if m == 0 {
+                        let pad = "p".repeat(1024);
+                        for i in 0..80 {
+                            let line = format!(
+                                "{{\"status\":\"Downloading\",\"id\":\"{i}\",\"progress\":\"{pad}\"}}\n"
+                            );
+                            if sock.write_all(send_chunk(&line).as_bytes()).is_err() {
+                                return;
+                            }
+                            if i % 10 == 0 {
+                                std::thread::sleep(std::time::Duration::from_millis(400));
+                            }
+                        }
+                        let _ = sock.write_all(b"0\r\n\r\n");
+                    } else if m == 1 {
+                        let _ = sock.write_all(send_chunk("{\"status\":\"Pulling\"}\n").as_bytes());
+                        let _ = sock
+                            .write_all(send_chunk("{\"error\":\"manifest unknown\"}\n").as_bytes());
+                        let _ = sock.write_all(b"0\r\n\r\n");
+                    } else {
+                        let _ = sock.write_all(send_chunk("{\"status\":\"Pulling\"}\n").as_bytes());
+                        std::thread::sleep(std::time::Duration::from_secs(5));
+                        let _ = sock.write_all(b"0\r\n\r\n");
+                    }
+                    return;
+                }
+
+                let body = if path.starts_with("/containers/json") {
+                    container_list
+                } else if path.starts_with("/containers/") && path.ends_with("/json") {
+                    container_inspect
+                } else if path.starts_with("/images/") {
+                    img_json
+                } else {
+                    "{}".to_owned()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+            });
+        }
+    });
+    cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(2))
+        .with_max_response_bytes(32 * 1024)
+}
+
+#[tokio::test]
+async fn image_check_streams_pull_progress_uses_deadline_and_reports_stream_errors() {
+    let mode = Arc::new(std::sync::atomic::AtomicU8::new(0));
+    let docker = spawn_streaming_pull_docker(mode.clone()).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    assert_eq!(ws.image_check_timeout, std::time::Duration::from_secs(900));
+    ws.data_dir = tmp.path().to_path_buf();
+    let app = build_worker_router_with_state(Arc::new(ws));
+
+    // Mode 0: streaming pull > 64 KiB over 3.2 s must succeed despite 2 s request timeout & 32 KiB cap.
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["floating"], true, "{body}");
+
+    // Mode 1: error inside pull stream -> 502 image_check_failed with stream error text.
+    mode.store(1, std::sync::atomic::Ordering::SeqCst);
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["detail"]["error"], "image_check_failed", "{body}");
+    assert_eq!(
+        body["detail"]["message"], "Could not check honeygain/honeygain:latest: manifest unknown",
+        "{body}"
+    );
+
+    // Mode 2: pull stalling past image_check_timeout -> 502 with 3.x deadline message.
+    mode.store(2, std::sync::atomic::Ordering::SeqCst);
+    let docker2 = spawn_streaming_pull_docker(mode.clone()).await;
+    let mut ws2 = WorkerState::new(default_auth(), docker2);
+    ws2.data_dir = tmp.path().to_path_buf();
+    ws2.image_check_timeout = std::time::Duration::from_millis(120);
+    let app2 = build_worker_router_with_state(Arc::new(ws2));
+    let (st, body) = send(
+        &app2,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["detail"]["error"], "image_check_failed", "{body}");
+    assert_eq!(
+        body["detail"]["message"],
+        "Could not check honeygain/honeygain:latest: the pull took longer than 0 s",
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn image_check_reads_inspected_config_image_on_moved_tag_copy_selection_and_failed_inspect() {
+    let old_id = format!("sha256:{}", "1".repeat(64));
+    let new_id = format!("sha256:{}", "2".repeat(64));
+
+    // 1. Moved tag + copy selection:
+    //    - Primary copy has list Image = old sha256 (tag moved!), but inspected Config.Image = honeygain/honeygain:latest.
+    //    - Stopped set-aside copy has a different Config.Image and must be excluded.
+    //    - Proxied copy has a different Config.Image and must be excluded.
+    let mut fake = FakeDockerState::default();
+    let mut primary = managed(
+        "honeygain",
+        "cashpilot-honeygain",
+        "id-hg-moved",
+        json!({}),
+        json!({}),
+    );
+    primary["Image"] = json!(old_id);
+    primary["ImageID"] = json!(old_id);
+    primary["Config"] = json!({
+        "Image": "honeygain/honeygain:latest",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+    });
+    let mut stopped_aside = managed(
+        "honeygain",
+        "cashpilot-honeygain-replaced",
+        "id-hg-aside",
+        json!({}),
+        json!({}),
+    );
+    stopped_aside["State"] = json!("exited");
+    stopped_aside["Image"] = json!("honeygain/honeygain:0.9");
+    stopped_aside["Config"] = json!({
+        "Image": "honeygain/honeygain:0.9",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+    });
+    let mut proxied = managed(
+        "honeygain",
+        "cashpilot-honeygain-p1",
+        "id-hg-proxied",
+        json!({"cashpilot.proxy": "1"}),
+        json!({"NetworkMode": "container:cashpilot-tunnel-p1"}),
+    );
+    proxied["Image"] = json!("honeygain/honeygain:other");
+    proxied["Config"] = json!({
+        "Image": "honeygain/honeygain:other",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain", "cashpilot.proxy": "1"}
+    });
+
+    fake.containers
+        .insert("cashpilot-honeygain".into(), primary);
+    fake.containers
+        .insert("cashpilot-honeygain-replaced".into(), stopped_aside);
+    fake.containers
+        .insert("cashpilot-honeygain-p1".into(), proxied);
+    fake.images.insert(
+        "honeygain/honeygain:latest".into(),
+        json!({"Id": new_id, "RepoDigests": []}),
+    );
+    fake.images
+        .insert(old_id.clone(), json!({"Id": old_id, "RepoDigests": []}));
+
+    let h = harness(fake, |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["floating"], true, "{body}");
+    assert_eq!(body["ref"], "honeygain/honeygain:latest", "{body}");
+    assert_eq!(body["latest"]["id"], new_id, "{body}");
+    assert_eq!(
+        body["containers"].as_array().map(Vec::len),
+        Some(1),
+        "{body}"
+    );
+    assert!(
+        h.fake
+            .lock()
+            .unwrap()
+            .pulled_images
+            .iter()
+            .any(|p| p.contains("honeygain")),
+        "must pull Config.Image ref"
+    );
+
+    // 2. Two copies with different inspected Config.Image (even with matching list Image) -> not floating, no pull.
+    let mut second = managed(
+        "honeygain",
+        "cashpilot-honeygain-2",
+        "id-hg-2",
+        json!({"cashpilot.instance": "2"}),
+        json!({}),
+    );
+    second["Image"] = json!(old_id);
+    second["Config"] = json!({
+        "Image": "honeygain/honeygain:beta",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain", "cashpilot.instance": "2"}
+    });
+    h.fake.lock().unwrap().pulled_images.clear();
+    h.fake
+        .lock()
+        .unwrap()
+        .containers
+        .insert("cashpilot-honeygain-2".into(), second);
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["floating"], false, "{body}");
+    assert_eq!(body["reason"], "its copies run different images", "{body}");
+    assert!(h.fake.lock().unwrap().pulled_images.is_empty());
+
+    // 3. Failed container inspection -> 503 docker_did_not_answer, no pull.
+    h.fake
+        .lock()
+        .unwrap()
+        .containers
+        .remove("cashpilot-honeygain-2");
+    h.fake.lock().unwrap().replies.insert(
+        "GET /containers/id-hg-moved/json".into(),
+        (StatusCode::INTERNAL_SERVER_ERROR, b"inspect boom".to_vec()),
+    );
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(h.fake.lock().unwrap().pulled_images.is_empty());
+}
+
+async fn spawn_cancel_backup_docker() -> (
+    cashpilot_worker_runtime::DockerClient,
+    Arc<Mutex<Vec<String>>>,
+    tokio::sync::mpsc::UnboundedReceiver<()>,
+    tokio::sync::mpsc::UnboundedReceiver<()>,
+    tokio::sync::watch::Sender<bool>,
+) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let (archive_tx, archive_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (unpause_tx, unpause_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (unpause_release_tx, unpause_release_rx) = tokio::sync::watch::channel(false);
+    let events_bg = events.clone();
+
+    std::thread::spawn(move || {
+        let inspect = serde_json::to_string(&json!({
+            "Id": "id-myst-cancel",
+            "Name": "/cashpilot-mysterium",
+            "Config": {
+                "Image": "mysteriumnetwork/myst:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "mysterium",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true},
+            "Mounts": [{
+                "Type": "volume",
+                "Name": "mysterium-data",
+                "Destination": "/var/lib/mysterium-node"
+            }]
+        }))
+        .unwrap();
+
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else {
+                break;
+            };
+            let events = events_bg.clone();
+            let archive_tx = archive_tx.clone();
+            let unpause_tx = unpause_tx.clone();
+            let unpause_release_rx = unpause_release_rx.clone();
+            let inspect = inspect.clone();
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 8192];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                if method == "POST" && path == "/containers/id-myst-cancel/pause" {
+                    events.lock().unwrap().push("pause".into());
+                    let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                }
+                if method == "POST" && path == "/containers/id-myst-cancel/unpause" {
+                    events.lock().unwrap().push("unpause".into());
+                    let _ = unpause_tx.send(());
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    while !*unpause_release_rx.borrow() && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    let _ = sock.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                }
+                if method == "GET" && path.starts_with("/containers/id-myst-cancel/archive") {
+                    events.lock().unwrap().push("archive".into());
+                    let _ = archive_tx.send(());
+                    // Hold the archive response open so the client can cancel mid-read. Longer than
+                    // the test waits for the unpause, so only the cancellation can cause it.
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    return;
+                }
+                if method == "GET" && path == "/containers/cashpilot-mysterium/json" {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{inspect}",
+                        inspect.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                if method == "GET" && path.starts_with("/containers/json") {
+                    let body = "[]";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                let _ = sock.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 23\r\n\r\n{\"message\":\"not found\"}",
+                );
+            });
+        }
+    });
+    let client = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(20));
+    (client, events, archive_rx, unpause_rx, unpause_release_tx)
+}
+
+#[tokio::test]
+async fn cancelled_backup_and_verify_requests_always_unpause_and_keep_guards() {
+    use base64::Engine as _;
+    // Minimal header that passes `looks_like_bundle` so `/backup/verify` reaches `read_critical_state`.
+    let pass_val = format!("pass-{}-123456", "cancel-test");
+    let fake_bundle = cashpilot_backup::seal(
+        b"placeholder",
+        cashpilot_backup::SealTarget::Passphrase(&pass_val),
+        serde_json::Map::new(),
+    )
+    .unwrap();
+    let fake_bundle_b64 = base64::engine::general_purpose::STANDARD.encode(&fake_bundle);
+
+    for (route, payload) in [
+        (
+            "/api/containers/mysterium/backup",
+            json!({"passphrase": pass_val}),
+        ),
+        (
+            "/api/containers/mysterium/backup/verify",
+            json!({"passphrase": pass_val, "bundle_b64": fake_bundle_b64}),
+        ),
+    ] {
+        let (docker, events, mut archive_rx, mut unpause_rx, unpause_release_tx) =
+            spawn_cancel_backup_docker().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ws = WorkerState::new(default_auth(), docker);
+        ws.data_dir = tmp.path().to_path_buf();
+        let state = Arc::new(ws);
+        let app = build_worker_router_with_state(state.clone());
+
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(route)
+            .header(header::AUTHORIZATION, format!("Bearer {}", TOK.unwrap()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(payload.to_string()))
+            .unwrap();
+
+        let mut fut = Box::pin(app.clone().oneshot(req));
+        // Drive the handler until `get_archive` has been reached (container is paused), then drop it!
+        tokio::select! {
+            _ = &mut fut => panic!("{route}: request unexpectedly finished before archive read"),
+            got = archive_rx.recv() => {
+                assert!(got.is_some(), "{route}: archive channel closed");
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {
+                panic!("{route}: timed out waiting for archive read; events={:?}", events.lock().unwrap());
+            }
+        }
+        // Dropping `fut` simulates client disconnect / cancellation.
+        drop(fut);
+
+        // Container MUST be unpaused even though the request future was dropped.
+        let unpaused =
+            tokio::time::timeout(std::time::Duration::from_secs(10), unpause_rx.recv()).await;
+        assert!(
+            unpaused.is_ok_and(|v| v.is_some()),
+            "{route}: container remained PAUSED after request cancellation; events={:?}",
+            events.lock().unwrap()
+        );
+        // While unpause is still in flight, BOTH guards (route_guard and slug operating)
+        // must still be held: a second backup AND a removal must both get 409 Conflict.
+        let (st_dup, body_dup) = send(
+            &app,
+            Method::POST,
+            "/api/containers/mysterium/backup",
+            TOK,
+            Some(&json!({"passphrase": pass_val}).to_string()),
+        )
+        .await;
+        assert_eq!(
+            st_dup,
+            StatusCode::CONFLICT,
+            "{route}: route guard was released before unpause finished: {body_dup}"
+        );
+        let (st_rm, body_rm) =
+            send(&app, Method::DELETE, "/api/containers/mysterium", TOK, None).await;
+        assert_eq!(
+            st_rm,
+            StatusCode::CONFLICT,
+            "{route}: slug operating guard was released before unpause finished: {body_rm}"
+        );
+        let _ = unpause_release_tx.send(true);
+        // Guards must be released once cleanup completes. Wait for the state, not for a
+        // fixed time: a busy machine needs longer than a few milliseconds.
+        let released = || {
+            state
+                .slug_work
+                .lock()
+                .unwrap()
+                .operating
+                .get("mysterium")
+                .copied()
+                .unwrap_or(0)
+                == 0
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !released() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(released(), "{route}: slug operating guard leaked");
+    }
+}
+
+#[tokio::test]
+async fn gvisor_pre_cleanup_warns_post_cleanup_reports_leftovers_and_never_removes_foreign() {
+    // 1. Post-cleanup removal error reports leftovers separately without vetoing a green result.
+    let mut fake = gvisor_engine();
+    let id = "a".repeat(64);
+    fake.replies.insert(
+        format!("DELETE /containers/{id}"),
+        (StatusCode::INTERNAL_SERVER_ERROR, b"cannot remove".to_vec()),
+    );
+    let (app, _engine) = probe_app(fake).await;
+    let (st, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "green", "{body}");
+    assert_eq!(body["runtimes"][0]["kernel"], true, "{body}");
+    assert_eq!(body["runtimes"][0]["dns"], true, "{body}");
+    assert_eq!(body["leftovers"], json!([probe_name()]), "{body}");
+
+    // 2. Foreign container at probe name: pre-cleanup warns (does not stop before create)
+    //    and NEVER removes the foreign container; post-cleanup reports it as a leftover without removing it.
+    let mut fake = gvisor_engine();
+    let pname = probe_name();
+    let foreign_id = "f".repeat(64);
+    fake.containers.insert(
+        pname.clone(),
+        json!({
+            "Id": foreign_id,
+            "Name": format!("/{pname}"),
+            "Names": [format!("/{pname}")],
+            "Config": {"Labels": {"cashpilot.probe": "someone-else"}},
+            "Labels": {"cashpilot.probe": "someone-else"},
+            "State": "running",
+            "HostConfig": {"NetworkMode": "bridge"},
+            "NetworkSettings": {"Networks": {"bridge": {}}},
+            "Mounts": []
+        }),
+    );
+    fake.replies.insert(
+        "POST /containers/create".into(),
+        (
+            StatusCode::CONFLICT,
+            br#"{"message":"Conflict. The container name is already in use"}"#.to_vec(),
+        ),
+    );
+    let (app, engine) = probe_app(fake).await;
+    let (st, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "red", "{body}");
+    assert_eq!(body["leftovers"], json!([pname.clone()]), "{body}");
+    let engine = engine.lock().unwrap();
+    // Pre-cleanup did not abort before attempting create.
+    assert!(
+        engine
+            .requests
+            .iter()
+            .any(|r| r.starts_with("POST /containers/create?")),
+        "pre-cleanup must warn and still attempt create; requests={:?}",
+        engine.requests
+    );
+    // Foreign container was NEVER deleted.
+    assert!(engine.removed.is_empty(), "removed={:?}", engine.removed);
+    assert!(engine.containers.contains_key(&pname));
+}
+
+#[tokio::test]
+async fn gvisor_create_warnings_do_not_fail_probe() {
+    let mut fake = gvisor_engine();
+    fake.create_warnings = vec![
+        "Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.".into(),
+    ];
+    let (app, engine) = probe_app(fake).await;
+    let (st, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "green", "{body}");
+    assert_probe_cleaned(&engine.lock().unwrap());
+}
+
+#[tokio::test]
+async fn deploy_route_keeps_expected_container_and_replace_existing() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    for (field, expected_type) in [
+        ("expected_container", "string_type"),
+        ("replace_existing", "bool_type"),
+    ] {
+        let payload = format!(r#"{{"image":"honeygain/honeygain:latest","{field}":NaN}}"#);
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/deploy",
+            TOK,
+            Some(&payload),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {body}");
+        assert_eq!(body["detail"][0]["type"], expected_type, "{field}: {body}");
+        assert_eq!(
+            body["detail"][0]["loc"],
+            json!(["body", field]),
+            "{field}: {body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn proxied_deploy_checks_in_3x_order_before_proxy() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Published ports must be refused before unknown proxy type (`https`).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","ports":{"80/tcp":8080}},"proxy":{"kind":"https","host":"1.2.3.4","port":443}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("cannot publish ports"),
+        "expected ports refusal before proxy check, got: {body}"
+    );
+
+    // 2. UDP service (Mysterium) must report UDP/Tailscale/WireGuard refusal before unknown proxy type (`https`).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/mysterium/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"mysteriumnetwork/myst:latest"},"proxy":{"kind":"https","host":"1.2.3.4","port":443}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("UDP") || detail.contains("Tailscale") || detail.contains("WireGuard"),
+        "expected UDP refusal before proxy check, got: {body}"
+    );
+}
+
+#[tokio::test]
+async fn wrong_types_in_consumed_fields_return_422_like_3x() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Proxied start: kind: 5, missing kind, {}, [], expected_containers: 5 -> all 422.
+    for (payload, expected_type) in [
+        (r#"{"proxy":{"kind":5}}"#, "string_type"),
+        (r#"{"proxy":{}}"#, "missing"),
+        (r#"{}"#, "missing"),
+        (r#"[]"#, "model_attributes_type"),
+        (
+            r#"{"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"expected_containers":5}"#,
+            "dict_type",
+        ),
+    ] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/proxied/honeygain/7/start",
+            TOK,
+            Some(payload),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{payload}: {body}");
+        assert_eq!(
+            body["detail"][0]["type"], expected_type,
+            "{payload}: {body}"
+        );
+    }
+
+    // 2. Deploy: env: 5 -> 422 dict_type, expect_image: "zzz" -> 422 string_pattern_mismatch.
+    for (payload, expected_type) in [
+        (
+            r#"{"image":"honeygain/honeygain:latest","env":5}"#,
+            "dict_type",
+        ),
+        (
+            r#"{"image":"honeygain/honeygain:latest","expect_image":"zzz"}"#,
+            "string_pattern_mismatch",
+        ),
+    ] {
+        let (st, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/deploy",
+            TOK,
+            Some(payload),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{payload}: {body}");
+        assert_eq!(
+            body["detail"][0]["type"], expected_type,
+            "{payload}: {body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn restore_returns_400_for_invalid_json_or_bad_fields() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. Invalid JSON `{bad` -> 400 with 3.x text, not 422.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some("{bad"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"], "Expected a JSON object", "{body}");
+
+    // 2. Non-object JSON `[]` -> 400.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some("[]"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"], "Expected a JSON object", "{body}");
+
+    // 3. `passphrase: NaN` -> 400 with 3.x text, not 422.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some(r#"{"bundle_b64":"YWJj","passphrase":NaN,"approval":"ok","image":"honeygain/honeygain:latest"}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"].as_str().unwrap_or("").contains("passphrase"),
+        "expected 3.x restore 400 text, got: {body}"
+    );
+
+    // 4. Malformed DeploySpec field -> 400 with 3.x text, not 422.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some(r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":5}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"].as_str().unwrap_or("").contains("malformed"),
+        "expected 3.x malformed deploy spec 400 text, got: {body}"
+    );
+}
+
+#[tokio::test]
+async fn image_check_pull_continues_in_background_and_joins_across_checks_and_stops_on_shutdown() {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let pull_count = Arc::new(AtomicUsize::new(0));
+    let pull_count_bg = pull_count.clone();
+    let (pull_started_tx, mut pull_started_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (pull_closed_tx, mut pull_closed_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (release_tx, release_rx) = tokio::sync::watch::channel(0usize);
+    let release_rx_bg = release_rx.clone();
+
+    std::thread::spawn(move || {
+        let list_body = json!([{
+            "Id": "cid-hg-join",
+            "Names": ["/cashpilot-honeygain"],
+            "Image": "sha256:old-id",
+            "ImageID": "sha256:old-id",
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.service": "honeygain",
+                "cashpilot.instance": "1"
+            }
+        }])
+        .to_string();
+        let inspect_container = json!({
+            "Id": "cid-hg-join",
+            "Name": "/cashpilot-honeygain",
+            "Image": "sha256:old-id",
+            "Config": {
+                "Image": "honeygain/honeygain:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "honeygain",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true}
+        })
+        .to_string();
+        let inspect_image = json!({
+            "Id": "sha256:new-id",
+            "RepoDigests": ["honeygain/honeygain@sha256:newdigest"]
+        })
+        .to_string();
+
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else {
+                break;
+            };
+            let pull_count = pull_count_bg.clone();
+            let pull_started_tx = pull_started_tx.clone();
+            let pull_closed_tx = pull_closed_tx.clone();
+            let release_rx = release_rx_bg.clone();
+            let list_body = list_body.clone();
+            let inspect_container = inspect_container.clone();
+            let inspect_image = inspect_image.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                if method == "GET" && path.starts_with("/containers/json") {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list_body}",
+                        list_body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                if method == "GET" && path == "/containers/cid-hg-join/json" {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect_container}",
+                        inspect_container.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                if method == "POST" && path.starts_with("/images/create") {
+                    let seq = pull_count.fetch_add(1, Ordering::SeqCst) + 1;
+                    let _ = pull_started_tx.send(());
+                    let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n");
+                    let line1 = b"{\"status\":\"Pulling\"}\n";
+                    let _ = sock.write_all(format!("{:x}\r\n", line1.len()).as_bytes());
+                    let _ = sock.write_all(line1);
+                    let _ = sock.write_all(b"\r\n");
+                    let _ = sock.flush();
+                    // Hold stream until release_rx >= seq, or detect peer close via periodic keepalive chunk.
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                    while *release_rx.borrow() < seq && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                        let ping = b"{\"status\":\"Waiting\"}\n";
+                        if sock
+                            .write_all(format!("{:x}\r\n", ping.len()).as_bytes())
+                            .is_err()
+                            || sock.write_all(ping).is_err()
+                            || sock.write_all(b"\r\n").is_err()
+                            || sock.flush().is_err()
+                        {
+                            let _ = pull_closed_tx.send(());
+                            return;
+                        }
+                    }
+                    let line2 = b"{\"status\":\"Downloaded\"}\n";
+                    let _ = sock.write_all(format!("{:x}\r\n", line2.len()).as_bytes());
+                    let _ = sock.write_all(line2);
+                    let _ = sock.write_all(b"\r\n0\r\n\r\n");
+                    let _ = sock.flush();
+                    return;
+                }
+                if method == "GET" && path.starts_with("/images/") && path.ends_with("/json") {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect_image}",
+                        inspect_image.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    return;
+                }
+                let _ = sock.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                );
+            });
+        }
+    });
+
+    let docker = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(5));
+    let mut ws = WorkerState::new(default_auth(), docker);
+    // Long enough for a joined check to finish on a busy machine, shorter than the mock's hold.
+    ws.image_check_timeout = std::time::Duration::from_secs(3);
+    let state = Arc::new(ws);
+    let app = build_worker_router_with_state(state.clone());
+
+    // 1. First check hits deadline (502), but the pull continues in the background.
+    let (st1, body1) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st1, StatusCode::BAD_GATEWAY, "{body1}");
+    assert_eq!(pull_count.load(Ordering::SeqCst), 1);
+
+    // 2. Second check joins the same in-flight pull rather than starting a second pull.
+    let app2 = app.clone();
+    let check2 = tokio::spawn(async move {
+        send(
+            &app2,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await
+    });
+    // No signal shows the join, so give it a second; the check itself allows 3 s.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let _ = release_tx.send(1);
+    let (st2, body2) = check2.await.unwrap();
+    assert_eq!(st2, StatusCode::OK, "{body2}");
+    assert_eq!(
+        pull_count.load(Ordering::SeqCst),
+        1,
+        "second check must join the in-flight pull instead of pulling twice"
+    );
+
+    // 3. Caller disconnects mid-pull, next check joins it and succeeds with only 1 new pull (total 2).
+    let _ = pull_started_rx.try_recv();
+    let req3 = Request::builder()
+        .method(Method::POST)
+        .uri("/api/containers/honeygain/image-check")
+        .header(header::AUTHORIZATION, format!("Bearer {}", TOK.unwrap()))
+        .body(Body::empty())
+        .unwrap();
+    let mut fut3 = Box::pin(app.clone().oneshot(req3));
+    tokio::select! {
+        _ = &mut fut3 => panic!("check3 finished unexpectedly before pull started"),
+        _ = pull_started_rx.recv() => {}
+        _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("timed out waiting for pull 2"),
+    }
+    drop(fut3);
+    let app4 = app.clone();
+    let check4 = tokio::spawn(async move {
+        send(
+            &app4,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let _ = release_tx.send(2);
+    let (st4, body4) = check4.await.unwrap();
+    assert_eq!(st4, StatusCode::OK, "{body4}");
+    assert_eq!(
+        pull_count.load(Ordering::SeqCst),
+        2,
+        "check after caller disconnect must join the background pull"
+    );
+
+    // 4. Shutdown stops an in-flight pull cleanly and closes the Docker pull connection.
+    let _ = pull_started_rx.try_recv();
+    while pull_closed_rx.try_recv().is_ok() {}
+    let docker5 = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(5));
+    let mut ws5 = WorkerState::new(default_auth(), docker5);
+    // Longer than the waits below, so only the shutdown can end this check in time.
+    ws5.image_check_timeout = std::time::Duration::from_secs(60);
+    let state5 = Arc::new(ws5);
+    let app5 = build_worker_router_with_state(state5.clone());
+    let check5 = tokio::spawn(async move {
+        send(
+            &app5,
+            Method::POST,
+            "/api/containers/honeygain/image-check",
+            TOK,
+            None,
+        )
+        .await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), pull_started_rx.recv())
+        .await
+        .expect("pull 3 started");
+    state5.request_shutdown();
+    let _ = state5
+        .drain_cleanup_tasks(std::time::Duration::from_secs(2))
+        .await;
+    let (st5, _body5) = tokio::time::timeout(std::time::Duration::from_secs(10), check5)
+        .await
+        .expect("check5 ended on shutdown")
+        .unwrap();
+    assert_ne!(st5, StatusCode::OK);
+    tokio::time::timeout(std::time::Duration::from_secs(10), pull_closed_rx.recv())
+        .await
+        .expect("shutdown must close the in-flight Docker pull connection")
+        .expect("pull_closed channel open");
+}
+
+#[tokio::test]
+async fn image_check_preserves_404_registry_reason_and_returns_503_when_image_gone() {
+    // 1. 404 on pull preserves registry's JSON message ("manifest unknown").
+    let mut fake = FakeDockerState::default();
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "cid-hg-404",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    fake.replies.insert(
+        "POST /images/create".into(),
+        (
+            StatusCode::NOT_FOUND,
+            br#"{"message":"manifest for honeygain/honeygain:latest not found: manifest unknown"}"#
+                .to_vec(),
+        ),
+    );
+    let h = harness(fake, |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(
+        body["detail"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("manifest unknown"),
+        "expected registry reason in 502 message, got: {body}"
+    );
+
+    // 2. Image missing on inspect right after pull returns 503 (matching 3.x), not 502.
+    let mut fake2 = FakeDockerState::default();
+    fake2.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "cid-hg-gone",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h2 = harness(fake2, |_| {}).await;
+    let (st2, body2) = send(
+        &h2.app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st2, StatusCode::SERVICE_UNAVAILABLE, "{body2}");
+}
+
+#[tokio::test]
+async fn proxied_restart_accepts_null_body_like_3x() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/restart",
+        TOK,
+        Some("null"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+}
+
+#[tokio::test]
+async fn restore_refuses_non_first_instance_with_400() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/containers/honeygain/restore",
+        TOK,
+        Some(r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":"honeygain/honeygain:latest","instance":2}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"].as_str().unwrap_or("").contains("first copy"),
+        "expected first-copy 400 refusal, got: {body}"
+    );
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn image_check_returns_503_when_docker_unreachable_during_pull() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let list_body = json!([{
+            "Id": "cid-hg-conn",
+            "Names": ["/cashpilot-honeygain"],
+            "Image": "honeygain/honeygain:latest",
+            "ImageID": "sha256:old",
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.service": "honeygain",
+                "cashpilot.instance": "1"
+            }
+        }])
+        .to_string();
+        let inspect_body = json!({
+            "Id": "cid-hg-conn",
+            "Name": "/cashpilot-honeygain",
+            "Image": "sha256:old",
+            "Config": {
+                "Image": "honeygain/honeygain:latest",
+                "Labels": {
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "honeygain",
+                    "cashpilot.instance": "1"
+                }
+            },
+            "State": {"Status": "running", "Running": true}
+        })
+        .to_string();
+        let mut served = 0;
+        for stream in listener.incoming() {
+            let Ok(mut sock) = stream else { break };
+            let mut buf = [0u8; 4096];
+            let n = sock.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first = req.lines().next().unwrap_or("");
+            if first.starts_with("GET /containers/json") {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list_body}",
+                    list_body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                served += 1;
+            } else if first.starts_with("GET /containers/cid-hg-conn/json") {
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect_body}",
+                    inspect_body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                served += 1;
+            }
+            if served >= 2 {
+                break;
+            }
+        }
+        drop(listener);
+    });
+    let docker = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+        .unwrap()
+        .with_timeout(std::time::Duration::from_secs(5));
+    let state = Arc::new(WorkerState::new(default_auth(), docker));
+    let app = build_worker_router_with_state(state);
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/api/containers/honeygain/image-check",
+        TOK,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn proxied_deploy_enforces_cap_ack_account_risk_and_deploy_spec() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+
+    // 1. NET_ADMIN capability without acknowledgement -> 400 acknowledge_reduced_isolation (net_admin).
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","cap_add":["NET_ADMIN"]},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"]["error"], "acknowledge_reduced_isolation", "{body}");
+    assert_eq!(body["detail"]["needs"], json!(["net_admin"]), "{body}");
+
+    // 2. proxy_risk service (honeygain) without account_risk acknowledgement -> 400 acknowledge_reduced_isolation.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["detail"]["error"], "acknowledge_reduced_isolation", "{body}");
+    assert_eq!(body["detail"]["needs"], json!(["account_risk"]), "{body}");
+
+    // 3. Deploy spec check (privileged: true) runs before proxy validation -> 403.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        TOK,
+        Some(r#"{"earner":{"image":"honeygain/honeygain:latest","privileged":true},"proxy":{"kind":"https","host":"1.2.3.4","port":443},"acknowledged":["account_risk"]}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{body}");
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for (mode, expect_unpause) in [
+            ("409_paused", 0usize),
+            ("409_stopped", 0usize),
+            ("500_server_error", 1usize),
+            ("dropped_connection", 1usize),
+            ("timeout", 1usize),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let unpause_count = Arc::new(AtomicUsize::new(0));
+            let unpause_bg = unpause_count.clone();
+            let mode_str = mode.to_owned();
+
+            std::thread::spawn(move || {
+                let inspect = json!({
+                    "Id": "id-myst-p409",
+                    "Name": "/cashpilot-mysterium",
+                    "Config": {
+                        "Image": "mysteriumnetwork/myst:latest",
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.service": "mysterium",
+                            "cashpilot.instance": "1"
+                        }
+                    },
+                    "State": {"Status": "running", "Running": true},
+                    "Mounts": [{
+                        "Type": "volume",
+                        "Name": "mysterium-data",
+                        "Destination": "/var/lib/mysterium-node"
+                    }]
+                })
+                .to_string();
+
+                for stream in listener.incoming() {
+                    let Ok(mut sock) = stream else {
+                        break;
+                    };
+                    let unpause_bg = unpause_bg.clone();
+                    let mode_str = mode_str.clone();
+                    let inspect = inspect.clone();
+                    std::thread::spawn(move || {
+                        let mut buf = [0u8; 4096];
+                        let n = sock.read(&mut buf).unwrap_or(0);
+                        if n == 0 {
+                            return;
+                        }
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let first = req.lines().next().unwrap_or("");
+                        if first.starts_with("GET /containers/cashpilot-mysterium/json") {
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{inspect}",
+                                inspect.len()
+                            );
+                            let _ = sock.write_all(resp.as_bytes());
+                        } else if first.starts_with("GET /containers/json") {
+                            let _ = sock.write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]",
+                            );
+                        } else if first.starts_with("POST /containers/id-myst-p409/pause") {
+                            match mode_str.as_str() {
+                                "409_paused" => {
+                                    let b = r#"{"message":"Container id-myst-p409 is already paused"}"#;
+                                    let r = format!(
+                                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                                        b.len()
+                                    );
+                                    let _ = sock.write_all(r.as_bytes());
+                                }
+                                "409_stopped" => {
+                                    let b = r#"{"message":"Container id-myst-p409 is not running"}"#;
+                                    let r = format!(
+                                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                                        b.len()
+                                    );
+                                    let _ = sock.write_all(r.as_bytes());
+                                }
+                                "500_server_error" => {
+                                    let b = r#"{"message":"daemon internal error"}"#;
+                                    let r = format!(
+                                        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                                        b.len()
+                                    );
+                                    let _ = sock.write_all(r.as_bytes());
+                                }
+                                "dropped_connection" => {
+                                    drop(sock);
+                                }
+                                "timeout" => {
+                                    // Longer than the whole test, so only the client timeout ends it.
+                                    std::thread::sleep(std::time::Duration::from_secs(40));
+                                }
+                                _ => {}
+                            }
+                        } else if first.starts_with("POST /containers/id-myst-p409/unpause") {
+                            unpause_bg.fetch_add(1, Ordering::SeqCst);
+                            let _ = sock.write_all(
+                                b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            );
+                        } else {
+                            let _ = sock.write_all(
+                                b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                            );
+                        }
+                    });
+                }
+            });
+
+            let docker = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
+                .unwrap()
+                .with_timeout(std::time::Duration::from_secs(2));
+            let tmp = tempfile::tempdir().unwrap();
+            let mut ws = WorkerState::new(default_auth(), docker);
+            ws.data_dir = tmp.path().to_path_buf();
+            let app = build_worker_router_with_state(Arc::new(ws));
+
+            let pass_val = format!("pause-test-{mode}-123456");
+            let (st, body) = send(
+                &app,
+                Method::POST,
+                "/api/containers/mysterium/backup",
+                TOK,
+                Some(&json!({"passphrase": pass_val}).to_string()),
+            )
+            .await;
+            assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{mode}: {body}");
+            assert_eq!(
+                unpause_count.load(Ordering::SeqCst),
+                expect_unpause,
+                "{mode}: unexpected unpause count"
+            );
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn restore_refuses_missing_or_empty_approval_with_400() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let h = harness(FakeDockerState::default(), |_| {}).await;
+        for payload in [
+            r#"{"bundle_b64":"YWJj","passphrase":"pw","image":"honeygain/honeygain:latest"}"#,
+            r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":"","image":"honeygain/honeygain:latest"}"#,
+            r#"{"bundle_b64":"YWJj","passphrase":"pw","approval":123,"image":"honeygain/honeygain:latest"}"#,
+        ] {
+            let (st, body) = send(
+                &h.app,
+                Method::POST,
+                "/api/containers/honeygain/restore",
+                TOK,
+                Some(payload),
+            )
+            .await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{payload}: {body}");
+            assert!(
+                body["detail"].as_str().unwrap_or("").contains("approval"),
+                "expected missing-approval 400 message, got: {body}"
+            );
+        }
+    })
+    .await
+    .expect("test timed out");
 }

@@ -1102,7 +1102,30 @@ fn b09_values_of_two_accounts_are_never_combined() {
     let bob_json = r#"{"apps":{"honeygain":{"enabled":true,"email":"bob@example.invalid"}}}"#;
     let half_json =
         r#"{"apps":{"honeygain":{"enabled":true,"email":"alice@example.invalid","password":""}}}"#;
-    let cases: [(&str, Vec<&str>, &str); 10] = [
+    let unread_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":{"invalid":1},"password":"alphaphrase"}}}"#;
+    let false_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":false,"password":"alphaphrase"}}}"#;
+    let empty_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":{},"password":"alphaphrase"}}}"#;
+    let cases: [(&str, Vec<&str>, &str); 15] = [
+        ("a json email that is false", vec![false_json, bob], "Email"),
+        (
+            "a json email that is an empty object",
+            vec![empty_json, bob],
+            "Email",
+        ),
+        (
+            "a json email that cannot be read",
+            vec![unread_json, bob],
+            "Email",
+        ),
+        ("the env file first", vec![bob, unread_json], "Email"),
+        (
+            "an email only the other json file has",
+            vec![unread_json, bob_json],
+            "Email",
+        ),
         ("a second env file", vec![ALICE, bob], "Email"),
         ("the other order", vec![bob, ALICE], "Email"),
         ("json then env", vec![ALICE_JSON, bob], "Email"),
@@ -1193,6 +1216,9 @@ fn b09_the_same_account_in_two_files_is_still_imported() {
         r#"{"apps":{"honeygain":{"enabled":true,"email":"<your-email>","password":""}}}"#;
     let email_json =
         r#"{"apps":{"honeygain":{"enabled":true,"email":"alice@example.invalid","password":""}}}"#;
+    // Null is as good as absent.
+    let no_email_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":null,"password":"alphaphrase"}}}"#;
     let other = "EARNAPP_UUID=sdk-node-abc123\nHONEYGAIN_EMAIL=bob@example.invalid\n";
     let host = FakeImportHost::sample();
     let run = |contents: &[&str]| {
@@ -1220,6 +1246,7 @@ fn b09_the_same_account_in_two_files_is_still_imported() {
         vec![ALICE, template_json],
         vec![template_json, ALICE_JSON],
         vec![ALICE_JSON, template_json],
+        vec![no_email_json, "HONEYGAIN_EMAIL=alice@example.invalid\n"],
         vec![email_json, "HONEYGAIN_PASSWD=alphaphrase\n"],
         vec![email_json, ALICE_JSON],
     ] {

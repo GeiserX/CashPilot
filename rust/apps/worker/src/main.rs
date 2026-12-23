@@ -537,6 +537,7 @@ where
     // shutdown request drives the drain: the SIGTERM stream installed before startup keeps a
     // signal that arrived while nothing polled it, so a SIGTERM during the handoff from startup
     // to HTTP is never lost. Ctrl-C stops it too.
+    let worker_state = bound.state();
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     let http = bound.serve(async move {
         let _ = stop_rx.wait_for(|stop| *stop).await;
@@ -559,13 +560,19 @@ where
     let served = tokio::select! {
         res = &mut http => res,
         () = requested => {
-            let _ = stop_tx.send(true);
+            worker_state.log_active_paused_containers();
+            worker_state.request_shutdown();
+            let _ = stop_tx.send_replace(true);
             match tokio::time::timeout(std::time::Duration::from_secs(15), &mut http).await {
                 Ok(res) => res,
                 Err(_) => Ok(()),
             }
         }
     };
+    worker_state.request_shutdown();
+    let _ = worker_state
+        .drain_cleanup_tasks(worker_state.cleanup_drain_timeout)
+        .await;
     drop(worker_rt);
     match served {
         Ok(()) => ExitCode::SUCCESS,

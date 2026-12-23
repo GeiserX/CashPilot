@@ -422,13 +422,25 @@ async fn state_id(state: &WorkerState, container: &Value, targets: &[String]) ->
     Some(hex::encode(Sha256::digest(parts.join("\n").as_bytes()))[..16].to_owned())
 }
 
+struct CancelOnDrop(Option<tokio::sync::oneshot::Sender<()>>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(tx) = self.0.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
 /// `orchestrator.read_critical_state`: `(tar bytes, targets, state_id)`, the container paused
-/// while it is read and unpaused on every path.
+/// while it is read and unpaused on every path — including when the HTTP client disconnects
+/// mid-read. The slug claim and route lock stay held inside the spawned task until unpause
+/// completes.
 async fn read_critical_state(
     state: &Arc<WorkerState>,
     slug: &str,
 ) -> Result<(Vec<u8>, Vec<String>, Option<String>), Refusal> {
-    let _held = guards::claim_slug(state, slug, Work::Operating, "backup")?;
+    let held = guards::claim_slug(state, slug, Work::Operating, "backup")?;
     let targets: Vec<String> = guards::critical_volume_targets(state, slug)
         .map(|found| found.into_keys().collect())
         .unwrap_or_default();
@@ -442,7 +454,7 @@ async fn read_critical_state(
     }
     refuse_mid_restore(state, slug).await?;
     let route = guards::route_lock(state, slug);
-    let Ok(_route) = route.try_lock() else {
+    let Ok(route_guard) = route.try_lock_owned() else {
         return Err(refusal(
             StatusCode::CONFLICT,
             format!(
@@ -450,73 +462,159 @@ async fn read_critical_state(
             ),
         ));
     };
-    let container = match guards::find_container(state, slug, 1).await {
-        Ok(c) => c,
-        Err(Lookup::Missing(msg)) => return Err(refusal(StatusCode::BAD_REQUEST, msg)),
-        Err(Lookup::Docker(_)) => {
-            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
-        }
-    };
-    let cid = guards::id_of(&container).to_owned();
-    let was_running = guards::status_of(&container) == "running";
-    if was_running && state.docker.pause_container(&cid).await.is_err() {
+
+    if state.is_shutting_down() {
         return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
     }
-    let mut payload = Vec::new();
-    let mut read = Vec::new();
-    let mut failure: Option<Refusal> = None;
-    for target in &targets {
-        let left = MAX_BACKUP_BYTES.saturating_sub(payload.len());
-        match state.docker.get_archive(&cid, target, left).await {
-            Ok(bytes) => {
-                payload.extend_from_slice(&bytes);
-                read.push(target.clone());
+    let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut cancel_guard = CancelOnDrop(Some(cancel_tx));
+    let cleanup_guard = state.register_cleanup_task(slug);
+    let mut shutdown_rx = state.shutdown_rx();
+    let state = state.clone();
+    let slug = slug.to_owned();
+
+    let handle = tokio::spawn(async move {
+        let _cleanup = cleanup_guard;
+        let _held = held;
+        let _route = route_guard;
+        if cancel_rx.try_recv().is_ok() || *shutdown_rx.borrow() {
+            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        }
+        let container = match guards::find_container(&state, &slug, 1).await {
+            Ok(c) => c,
+            Err(Lookup::Missing(msg)) => return Err(refusal(StatusCode::BAD_REQUEST, msg)),
+            Err(Lookup::Docker(_)) => {
+                return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
             }
-            Err(DockerError::ResponseTooLarge { .. }) => {
-                failure = Some(refusal(
-                    StatusCode::BAD_REQUEST,
-                    format!(
-                        "{slug}'s state is larger than {} MB, too big to export here. That is a data folder, not an identity: Storj and Sia keep their whole storage folder there. Back up {target} at the disk level with your own tools, then use I have a backup.",
-                        MAX_BACKUP_BYTES / (1024 * 1024)
-                    ),
-                ));
-                break;
-            }
-            Err(err) => {
-                eprintln!("Backup read failed for {slug}: {err}");
-                failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
-                break;
+        };
+        _cleanup.set_container_name(&guards::name_of(&container));
+        if cancel_rx.try_recv().is_ok() || *shutdown_rx.borrow() {
+            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        }
+        let cid = guards::id_of(&container).to_owned();
+        let was_running = guards::status_of(&container) == "running";
+        if was_running {
+            let cname = guards::name_of(&container);
+            _cleanup.set_pause_active(true);
+            if let Err(err) = state.docker.pause_container(&cid).await {
+                if matches!(
+                    err,
+                    DockerError::NotFound(_)
+                        | DockerError::Api {
+                            status: 400..=499,
+                            ..
+                        }
+                ) {
+                    _cleanup.set_pause_active(false);
+                } else {
+                    eprintln!(
+                        "WARNING: pause of {cname} had an unknown outcome ({err}); attempting unpause in case Docker paused it"
+                    );
+                    if let Err(uerr) = state.docker.unpause_container(&cid).await {
+                        eprintln!(
+                            "CRITICAL: {slug} may still be PAUSED after pause failure ({err}) and unpause failed ({uerr}): docker unpause {cname}"
+                        );
+                    } else {
+                        _cleanup.set_pause_active(false);
+                    }
+                }
+                return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
             }
         }
-    }
-    let fingerprint = if failure.is_none() {
-        state_id(state, &container, &targets).await
-    } else {
-        None
-    };
-    if was_running && let Err(err) = state.docker.unpause_container(&cid).await {
-        eprintln!(
-            "CRITICAL: {slug} is still PAUSED — unpause failed ({err}). It is earning NOTHING until it is unpaused by hand: docker unpause {}",
-            guards::name_of(&container)
-        );
-        if failure.is_none() {
-            failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        let mut payload = Vec::new();
+        let mut read = Vec::new();
+        let mut failure: Option<Refusal> = None;
+        let mut cancelled = false;
+        for target in &targets {
+            let left = MAX_BACKUP_BYTES.saturating_sub(payload.len());
+            let read_res = tokio::select! {
+                biased;
+                _ = &mut cancel_rx => {
+                    cancelled = true;
+                    break;
+                }
+                _ = shutdown_rx.wait_for(|stop| *stop) => {
+                    cancelled = true;
+                    break;
+                }
+                res = state.docker.get_archive(&cid, target, left) => res,
+            };
+            match read_res {
+                Ok(bytes) => {
+                    payload.extend_from_slice(&bytes);
+                    read.push(target.clone());
+                }
+                Err(DockerError::ResponseTooLarge { .. }) => {
+                    failure = Some(refusal(
+                        StatusCode::BAD_REQUEST,
+                        format!(
+                            "{slug}'s state is larger than {} MB, too big to export here. That is a data folder, not an identity: Storj and Sia keep their whole storage folder there. Back up {target} at the disk level with your own tools, then use I have a backup.",
+                            MAX_BACKUP_BYTES / (1024 * 1024)
+                        ),
+                    ));
+                    break;
+                }
+                Err(err) => {
+                    eprintln!("Backup read failed for {slug}: {err}");
+                    failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+                    break;
+                }
+            }
         }
-    }
-    match failure {
-        Some(refusal) => Err(refusal),
-        None => Ok((payload, read, fingerprint)),
-    }
+        let fingerprint = if !cancelled && failure.is_none() {
+            tokio::select! {
+                biased;
+                _ = &mut cancel_rx => {
+                    cancelled = true;
+                    None
+                }
+                _ = shutdown_rx.wait_for(|stop| *stop) => {
+                    cancelled = true;
+                    None
+                }
+                fp = state_id(&state, &container, &targets) => fp,
+            }
+        } else {
+            None
+        };
+        if was_running {
+            if let Err(err) = state.docker.unpause_container(&cid).await {
+                eprintln!(
+                    "CRITICAL: {slug} is still PAUSED — unpause failed ({err}). It is earning NOTHING until it is unpaused by hand: docker unpause {}",
+                    guards::name_of(&container)
+                );
+                if failure.is_none() {
+                    failure = Some(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+                }
+            } else {
+                _cleanup.set_pause_active(false);
+            }
+        }
+        if cancelled {
+            return Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ));
+        }
+        match failure {
+            Some(refusal) => Err(refusal),
+            None => Ok((payload, read, fingerprint)),
+        }
+    });
+
+    let outcome = handle
+        .await
+        .unwrap_or_else(|_| Err(refusal(StatusCode::INTERNAL_SERVER_ERROR, COULD_NOT_READ)));
+    cancel_guard.0.take();
+    outcome
 }
 
-fn body_object(body: &[u8], string_fields: &[&str]) -> Result<Map<String, Value>, Response> {
+fn body_object(body: &[u8], shape: &lenient::JsonShape) -> Result<Map<String, Value>, Response> {
     if body.trim_ascii().is_empty() {
         return Err(
             lenient::validation_error(json!(["body"]), "missing", "Field required").into_response(),
         );
     }
     let parsed = lenient::parse_body(body).map_err(IntoResponse::into_response)?;
-    let value = lenient::pyjson_to_value_strict(&parsed).map_err(IntoResponse::into_response)?;
+    let value =
+        lenient::pyjson_to_value_for_shape(&parsed, shape).map_err(IntoResponse::into_response)?;
     let Value::Object(obj) = value else {
         let (kind, msg) = if value.is_null() {
             ("missing", "Field required")
@@ -528,23 +626,6 @@ fn body_object(body: &[u8], string_fields: &[&str]) -> Result<Map<String, Value>
         };
         return Err(lenient::validation_error(json!(["body"]), kind, msg).into_response());
     };
-    let issues: Vec<Value> = string_fields
-        .iter()
-        .filter(|key| {
-            obj.get(**key)
-                .is_some_and(|v| !v.is_string() && (**key == "bundle_b64" || !v.is_null()))
-        })
-        .map(|key| {
-            json!({"loc": ["body", key], "type": "string_type", "msg": "Input should be a valid string"})
-        })
-        .collect();
-    if !issues.is_empty() {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"detail": issues})),
-        )
-            .into_response());
-    }
     Ok(obj)
 }
 
@@ -559,7 +640,7 @@ pub async fn api_backup(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    let obj = match body_object(&body, &["passphrase", "recipient_public_key"]) {
+    let obj = match body_object(&body, &lenient::BACKUP_SHAPE) {
         Ok(obj) => obj,
         Err(resp) => return resp,
     };
@@ -652,15 +733,7 @@ pub async fn api_backup_verify(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    let obj = match body_object(
-        &body,
-        &[
-            "passphrase",
-            "recipient_public_key",
-            "bundle_b64",
-            "recipient_private_key",
-        ],
-    ) {
+    let obj = match body_object(&body, &lenient::VERIFY_SHAPE) {
         Ok(obj) => obj,
         Err(resp) => return resp,
     };

@@ -420,9 +420,31 @@ async fn docker_health_adapter_covers_all_six_traits_and_catalog_lookup() {
         .last_run_logs("proxybase", 20, cancel.clone())
         .await
         .unwrap();
-    // The bounded raw buffer may retain the eight-byte Docker framing header when
-    // the cap cuts through a frame. The payload itself is still capped at 8 MiB.
-    assert!(capped.len() <= MAX_LAST_RUN_LOG_BYTES + 8);
+    // The cap cuts through the frame: its text stays, its header does not.
+    assert_eq!(capped.len(), MAX_LAST_RUN_LOG_BYTES - 8);
+    assert!(capped.bytes().all(|b| b == b'x'));
+
+    // The cap cuts through the header of the second frame.
+    let mut cut = docker_mux_frame(1, &vec![b'x'; MAX_LAST_RUN_LOG_BYTES - 12]);
+    cut.extend_from_slice(&docker_mux_frame(1, b"second"));
+    // Without frames, also when it is shorter than a header.
+    let plain: [(&[u8], &str); 3] = [
+        (b"plain text of a terminal\n", "plain text of a terminal\n"),
+        (b"short", "short"),
+        (b"", ""),
+    ];
+    for (payload, want) in plain {
+        state.lock().unwrap().log_payload = payload.to_vec();
+        let text = adapter.last_run_logs("proxybase", 20, cancel.clone()).await;
+        assert_eq!(text.as_deref(), Ok(want));
+    }
+    state.lock().unwrap().log_payload = cut;
+    let text = adapter
+        .last_run_logs("proxybase", 20, cancel.clone())
+        .await
+        .unwrap();
+    assert_eq!(text.len(), MAX_LAST_RUN_LOG_BYTES - 12);
+    assert!(text.bytes().all(|b| b == b'x'));
 
     let large_lines = (0..200_000)
         .map(|i| format!("2026-12-20T18:00:00Z match-{i}\n"))
@@ -822,6 +844,41 @@ async fn a_broken_log_stream_is_an_error() {
         .await
         .unwrap_err();
     assert!(err.contains("unreadable"), "{err}");
+    handle.abort();
+}
+
+/// The daemon reports a log it cannot read in a frame of its own, which may be
+/// the first one. That is no window without matches, and no log of a run.
+#[tokio::test]
+async fn a_log_the_daemon_cannot_read_is_an_error() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let broken = docker_mux_frame(3, b"error from daemon in stream: no such file\n");
+    let mut later = docker_mux_frame(1, b"relay dead 1\n");
+    later.extend_from_slice(&broken);
+    // The run before this start is what `last_run_logs` reads.
+    let now = UNIX_EPOCH + Duration::from_secs(1_797_789_660);
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+        .with_clock(Arc::new(move || now));
+    let dead = Regex::new("relay dead").unwrap();
+    for payload in [broken, later] {
+        state.lock().unwrap().log_payload = payload;
+        let window = adapter
+            .logs_matching(
+                "proxybase",
+                Duration::from_secs(3600),
+                &dead,
+                5,
+                CancellationToken::new(),
+            )
+            .await;
+        let run = adapter
+            .last_run_logs("proxybase", 20, CancellationToken::new())
+            .await;
+        for answer in [window, run] {
+            let error = answer.unwrap_err();
+            assert!(error.contains("unreadable"), "{error}");
+        }
+    }
     handle.abort();
 }
 

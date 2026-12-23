@@ -189,6 +189,23 @@ impl SweepRecord {
         all != self.owed.len() + self.late.len()
     }
 
+    /// Owe a look at the engine `copy` stays on. `late` has the service only,
+    /// and a list that skips that engine shows no copy of it. An engine that
+    /// neither list could tell for sure can never be read clean.
+    fn leave_copy(&mut self, copy: &HostCopy, lists: [&Listed; 2]) {
+        let known = lists.iter().any(|l| l.scan.checked(&copy.engine));
+        let owed = self.owed.iter().any(|o| {
+            o.slug == copy.slug && o.generation == LEFT_COPY && o.engine.same(&copy.engine)
+        });
+        if known && !owed {
+            self.owed.push(SweepOwed {
+                slug: copy.slug.clone(),
+                engine: copy.engine.clone(),
+                generation: LEFT_COPY.into(),
+            });
+        }
+    }
+
     // Only explicit settlements may erase what another writer recorded.
     fn merge(&mut self, prev: Option<Self>) {
         if let Some(old) = prev {
@@ -482,6 +499,11 @@ impl SqliteSweepStore {
         .map_err(|e| format!("sqlite get_sweep: {e}"))
     }
 }
+
+/// The generation of an entry that stands for a copy left behind, not for a
+/// row. No row has it, so the entry removes none. It keeps the sweep open
+/// until the engine the copy was on reads clean.
+const LEFT_COPY: &str = "late";
 
 /// Key of what a removal before any install left to do.
 const NO_INSTALL: &str = "";
@@ -822,6 +844,9 @@ impl HostCopySweeper {
 
     /// Remember work that is in the record of `install_id`.
     fn saw(&self, install_id: &str, owed: &[SweepOwed], late: &[String]) -> Result<(), String> {
+        if owed.is_empty() && late.is_empty() {
+            return Ok(());
+        }
         let mut seen = self.seen_work.lock().map_err(|_| "lock poisoned")?;
         seen.entry(install_id.into())
             .or_default()
@@ -859,6 +884,8 @@ impl HostCopySweeper {
             }
         }
         pending.retain(|_, l| l.is_open());
+        // Without work there is nothing another sweeper could settle.
+        seen.retain(|_, was| !was.owed.is_empty() || !was.late.is_empty());
         Ok(rec)
     }
 
@@ -918,9 +945,13 @@ impl HostCopySweeper {
         let first = self.read(ctx)?;
         self.gate_check(&rec.install_id)?;
         let mut by_id = Vec::new();
+        let mut left = Vec::new();
         for copy in first.scan.copies.iter().filter(|c| c.managed) {
             if !held.slugs.contains(&copy.slug) {
                 rec.late.push(copy.slug.clone());
+                // At once: this run may stop before its last list.
+                rec.leave_copy(copy, [&first, &first]);
+                left.push(copy);
             } else if let Some(o) = self.debt(copy, &first)? {
                 rec.owed.push(o);
             } else {
@@ -963,6 +994,10 @@ impl HostCopySweeper {
         }
         rec.unskipped = earlier;
         rec.unskipped.retain(|s| !rec.skipped.contains(s));
+        // Not held, so this run does not remove them, but it knows where they were.
+        for c in left {
+            rec.leave_copy(c, [&first, &last]);
+        }
         // A copy only the first list read gets its removal too.
         by_id.retain(|c| {
             !last.scan.copies.iter().any(|l| {
@@ -1001,6 +1036,7 @@ impl HostCopySweeper {
                 Err(e) => {
                     errors.push(format!("{}: {e}", c.slug));
                     rec.late.push(c.slug.clone());
+                    rec.leave_copy(c, [&first, &last]);
                     kept.push(c);
                 }
             }
@@ -1040,9 +1076,10 @@ impl HostCopySweeper {
                 }
             }
             let listed = &first.scan.copies;
-            if listed
-                .iter()
-                .any(|c| c.managed && c.slug == o.slug && c.engine.same(&o.engine))
+            if o.generation != LEFT_COPY
+                && listed
+                    .iter()
+                    .any(|c| c.managed && c.slug == o.slug && c.engine.same(&o.engine))
             {
                 rec.removed.push(o.slug.clone());
             }
@@ -1050,7 +1087,8 @@ impl HostCopySweeper {
         }
         rec.owed.retain(|o| !rec.settled.contains(o));
         // A service is late only while the run could not hold it or left a
-        // copy of it. A skipped socket is reported, it keeps nothing late.
+        // copy of it. A skipped socket is reported, it keeps nothing late: the
+        // entry of a copy left on that engine does.
         let (late, cleared) = std::mem::take(&mut rec.late)
             .into_iter()
             .partition(|s| !held.slugs.contains(s) || kept.iter().any(|c| c.slug == *s));
@@ -1181,6 +1219,48 @@ impl HostCopySweeper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A process that lives through many installs keeps nothing of the ones
+    /// that have no work.
+    #[test]
+    fn b10_only_records_with_work_are_remembered() {
+        let store = Arc::new(InMemorySweepStore::default());
+        let sweeper = HostCopySweeper::new(
+            Box::new(|_| {
+                Ok(HostScan {
+                    engines_checked: vec![EngineRef::default()],
+                    ..HostScan::default()
+                })
+            }),
+            Box::new(|_, _, _, _| panic!("nothing to remove")),
+            Box::new(|_, _| panic!("nothing to remove")),
+            store.clone(),
+            Box::new(|_| SweepGate::Closed),
+            Box::new(String::new),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
+        let owed = SweepOwed {
+            slug: "earnfm".into(),
+            generation: "g".into(),
+            engine: EngineRef {
+                addr: "unix:///away".into(),
+                engine_id: "away".into(),
+                ..EngineRef::default()
+            },
+        };
+        store.owe_sweep("owing", &[owed]).unwrap();
+        let ctx = Ctx::background();
+        for id in ["one", "owing", "two"] {
+            sweeper.sweep_once(&ctx, id).unwrap();
+        }
+        let seen = || {
+            let seen = sweeper.seen_work.lock().unwrap();
+            seen.keys().cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(seen(), ["owing"]);
+        sweeper.reread("three").unwrap();
+        assert_eq!(seen(), ["owing"]);
+    }
 
     #[test]
     fn b10_socket_and_daemon_pins_follow_the_checked_engine() {

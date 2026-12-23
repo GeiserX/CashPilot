@@ -412,18 +412,34 @@ impl StreamingDockerDemux {
                         self.header[7],
                     ]) as usize;
                     self.header_len = 0;
-                } else if !self.started {
+                } else if !self.started && self.header[..4] != [3, 0, 0, 0] {
                     // Non-multiplexed TTY stream fallback.
                     self.raw_mode = true;
                     sink(&self.header);
                     self.header_len = 0;
                 } else {
-                    // No frame starts here: Go's StdCopy fails on it.
+                    // The daemon's own error frame, or no frame starts here:
+                    // Go's StdCopy fails on both.
                     self.malformed = true;
                 }
             }
         }
     }
+}
+
+/// The text of a log that may stop inside a frame, without any frame header.
+fn log_text(name: &str, raw: &[u8]) -> Result<String, String> {
+    let mut demux = StreamingDockerDemux::new();
+    let mut text = Vec::with_capacity(raw.len());
+    demux.push(raw, |part| text.extend_from_slice(part));
+    if demux.malformed {
+        return Err(format!("unreadable docker log stream of {name}"));
+    }
+    if !demux.started && !demux.raw_mode {
+        // Shorter than one header, so it is plain text.
+        text.extend_from_slice(raw);
+    }
+    Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
 /// Live Docker adapter implementing [`LogReader`], [`RunLogReader`], [`WindowReader`],
@@ -946,7 +962,8 @@ impl RunLogReader for DockerHealthAdapter {
                 .await;
 
             session.close().await;
-            streamed.map(|()| demux_docker_logs(&raw_buf))
+            streamed?;
+            log_text(&name, &raw_buf)
         })
     }
 }

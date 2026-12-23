@@ -417,7 +417,8 @@ async fn stop_container_defaults_to_self_timeout_plus_t_and_migrator_can_request
         .route(
             "/_ping",
             get(|| async {
-                tokio::time::sleep(Duration::from_millis(300)).await;
+                // Far past the 100 ms client timeout, so a late timer still sees no answer.
+                tokio::time::sleep(Duration::from_secs(30)).await;
                 "OK"
             }),
         )
@@ -487,12 +488,12 @@ async fn stop_container_defaults_to_self_timeout_plus_t_and_migrator_can_request
     // Regular request hits the 100 ms custom timeout.
     assert!(matches!(client.ping().await, Err(DockerError::Timeout)));
 
-    // Stop request with t=1 uses self.timeout + 1s (1.1s > 300ms) and succeeds.
-    client.stop_container("storj", Some(1)).await.unwrap();
+    // Stop request with t=5 uses self.timeout + 5s (5.1s > 300ms) and succeeds.
+    client.stop_container("storj", Some(5)).await.unwrap();
     // Stop request with default 60s timeout + the implicit 10s also succeeds.
     migrator_client.stop_container("storj", None).await.unwrap();
 
-    assert_eq!(*seen_t.lock().unwrap(), vec![Some("t=1".to_owned()), None]);
+    assert_eq!(*seen_t.lock().unwrap(), vec![Some("t=5".to_owned()), None]);
 }
 
 #[tokio::test]

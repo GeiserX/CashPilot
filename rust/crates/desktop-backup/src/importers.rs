@@ -1488,16 +1488,21 @@ fn conflicting_fields<'a>(files: &[FileSettings], app: &FoundApp<'a>, mixed: boo
     let mut out = Vec::new();
     for (key, field) in &app.spec.fields {
         let mut texts: BTreeSet<String> = BTreeSet::new();
-        let (mut env_text, mut env_unread) = (false, false);
+        let (mut env_text, mut env_unread, mut json_unread) = (false, false, false);
         for fs in files {
             let conf = fs
                 .json
                 .as_ref()
                 .and_then(|data| data.get("apps")?.get(&app.name)?.as_object());
-            if let Some(text) = conf.and_then(|c| json_leaf(c.get(&field.json)))
-                && !is_placeholder(&text)
-            {
-                texts.insert(text);
+            let value = conf.and_then(|c| c.get(&field.json));
+            match json_leaf(value) {
+                Some(text) if !is_placeholder(&text) => {
+                    texts.insert(text);
+                }
+                Some(_) => {}
+                None if matches!(value, None | Some(JsonValue::Null)) => {}
+                // The file does say something here.
+                None => json_unread = true,
             }
             for value in field.env.iter().filter_map(|alias| fs.env.get(alias)) {
                 if value.retype {
@@ -1510,7 +1515,10 @@ fn conflicting_fields<'a>(files: &[FileSettings], app: &FoundApp<'a>, mixed: boo
         }
         // A value that cannot be read beside one that can is not known to be the same.
         // A JSON value counts here only where the row takes values of other files too.
-        if texts.len() > 1 || (env_unread && (env_text || (mixed && !texts.is_empty()))) {
+        if texts.len() > 1
+            || (json_unread && !texts.is_empty())
+            || (env_unread && (env_text || (mixed && !texts.is_empty())))
+        {
             out.push(key.as_str());
         }
     }

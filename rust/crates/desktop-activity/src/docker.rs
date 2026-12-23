@@ -293,22 +293,30 @@ fn append_bounded(raw: &mut Vec<u8>, chunk: &[u8], limit: usize) -> bool {
     raw.len() < limit
 }
 
+/// `Ok(None)`: Docker has no such container. Any other failure is an error.
 async fn inspect_raw_on_session(
     session: &EngineSession,
     id_or_name: &str,
     timeout: Duration,
     cancel: &CancellationToken,
-) -> Option<DockerInspectPayload> {
+) -> Result<Option<DockerInspectPayload>, String> {
     let path = format!("/containers/{}/json", percent_encode(id_or_name));
     let resp = tokio::select! {
         biased;
-        () = cancel.cancelled() => return None,
-        r = session.request(Method::GET, &path, None, None, timeout) => r.ok()?,
+        () = cancel.cancelled() => return Err("cancelled".to_owned()),
+        r = session.request(Method::GET, &path, None, None, timeout) => {
+            r.map_err(|e| e.to_string())?
+        }
     };
-    if !resp.status.is_success() {
-        return None;
+    if resp.status == StatusCode::NOT_FOUND {
+        return Ok(None);
     }
-    serde_json::from_slice(&resp.body).ok()
+    if !resp.status.is_success() {
+        return Err(format!("docker inspect returned {}", resp.status));
+    }
+    serde_json::from_slice(&resp.body)
+        .map(Some)
+        .map_err(|e| format!("decode inspect: {e}"))
 }
 
 async fn remove_on_session(
@@ -437,15 +445,21 @@ impl ActivityEngine for DockerActivityEngine {
                 }
             };
             let mut out = Vec::with_capacity(summaries.len());
+            let mut failed = None;
             for s in summaries {
-                if let Some(raw) =
-                    inspect_raw_on_session(&session, &s.id, INSPECT_TIMEOUT, &cancel).await
-                {
-                    out.push(to_inspected_container(raw));
+                match inspect_raw_on_session(&session, &s.id, INSPECT_TIMEOUT, &cancel).await {
+                    Ok(Some(raw)) => out.push(to_inspected_container(raw)),
+                    // Gone since the list.
+                    Ok(None) => {}
+                    Err(e) => failed = Some(e),
                 }
             }
             session.close().await;
-            Ok(out)
+            match failed {
+                // Running earners that could not be read are not "no earners".
+                Some(e) if out.is_empty() || cancel.is_cancelled() => Err(e),
+                _ => Ok(out),
+            }
         })
     }
 
@@ -461,7 +475,7 @@ impl ActivityEngine for DockerActivityEngine {
             let session = self.engine.open_engine_session().await.ok()?;
             let raw = inspect_raw_on_session(&session, id_or_name, INSPECT_TIMEOUT, &cancel).await;
             session.close().await;
-            raw.map(to_inspected_container)
+            raw.ok().flatten().map(to_inspected_container)
         })
     }
 
@@ -626,11 +640,18 @@ impl ActivityEngine for DockerActivityEngine {
                         }
                     }
                     "exited" | "dead" => {
-                        if let Some(raw) =
-                            inspect_raw_on_session(&session, &s.id, INSPECT_TIMEOUT, &cancel).await
-                            && let Some(st) = raw.state
+                        match inspect_raw_on_session(&session, &s.id, INSPECT_TIMEOUT, &cancel)
+                            .await
                         {
-                            pref.since = parse_finished_at(&st.finished_at);
+                            Ok(Some(raw)) => {
+                                pref.since =
+                                    raw.state.and_then(|st| parse_finished_at(&st.finished_at));
+                            }
+                            // Gone since the list.
+                            Ok(None) => continue,
+                            // It may have ended just now, with its owner about to
+                            // read its log: a later sweep looks again.
+                            Err(_) => pref.since = Some(SystemTime::now()),
                         }
                     }
                     _ => {}

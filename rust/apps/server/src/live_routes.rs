@@ -30,7 +30,7 @@ fn catalog_dir() -> Option<PathBuf> {
 /// The catalog and the directory it was loaded from (`None` for the bundled services), so
 /// the translations come from the same source as the services (3.x reads both from
 /// `SERVICES_DIR`, `app/catalog.py:33` and `:1530`).
-fn loaded_catalog() -> &'static (Catalog, Option<PathBuf>) {
+pub(crate) fn loaded_catalog() -> &'static (Catalog, Option<PathBuf>) {
     static CATALOG: OnceLock<(Catalog, Option<PathBuf>)> = OnceLock::new();
     CATALOG.get_or_init(|| {
         if let Some(dir) = catalog_dir()
@@ -58,7 +58,7 @@ pub(crate) fn catalog_overlay_for(locale: &str) -> Overlay {
 }
 
 /// The translation overlay for `locale` from the catalog's own source.
-fn catalog_overlay(source: Option<&Path>, locale: &str) -> Overlay {
+pub(crate) fn catalog_overlay(source: Option<&Path>, locale: &str) -> Overlay {
     let bundled = || {
         Overlay::from_bytes(
             locale,
