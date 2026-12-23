@@ -9,8 +9,8 @@
 
 pub mod fleet_state;
 pub mod jobs;
+pub mod network_state;
 pub mod notify;
-pub mod part2_state;
 pub mod stamps;
 pub mod startup;
 
@@ -28,8 +28,10 @@ use cashpilot_store_server::ServerStore;
 pub use fleet_state::{CopyKey, FleetHealthState};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
 pub use jobs::windowed_signals::{WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
+pub use network_state::{
+    ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState, is_newer_release,
+};
 pub use notify::NotifyConfig;
-pub use part2_state::{ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState};
 pub use stamps::ServerStoreStamps;
 
 /// Jobs faithfully ported from 3.x and registered with the scheduler.

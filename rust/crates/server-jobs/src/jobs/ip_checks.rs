@@ -2,7 +2,7 @@
 //! SQLite builders for the 8 local IP-quality blocklists (`ipq-<id>.sqlite`)
 //! and the `ipgeo.sqlite` ASN table.
 //!
-//! Port of `app/main.py:_run_ip_checks_hourly` (`:15670-15702`),
+//! Port of `app/main.py:_run_ip_checks_hourly`,
 //! `app/ip_quality.py:73-381, 1168-1198`, and `app/ipgeo.py:44-245`.
 
 use std::collections::BTreeSet;
@@ -190,14 +190,11 @@ pub fn resolve_mode(jobs: &ServerJobs, db_value: Option<&str>) -> String {
     }
 }
 
-/// Startup step `ReadIpConfig` (`app/main.py:3696-3699`, `ip_quality.py:1168-1173`).
+/// Startup step `ReadIpConfig` (`app/ip_quality.py:read_config`).
 pub fn read_ip_config(jobs: &ServerJobs) -> Result<String, String> {
-    let ver = jobs.ip_checks.config_version();
     let config = jobs.store.get_all_config().map_err(|e| e.to_string())?;
     let mode = resolve_mode(jobs, config.get("ip_checks").map(String::as_str));
-    let remote_possible = mode == "online";
-    jobs.ip_checks
-        .note_config(mode.clone(), remote_possible, ver);
+    jobs.ip_checks.set_mode(mode.clone());
     Ok(mode)
 }
 

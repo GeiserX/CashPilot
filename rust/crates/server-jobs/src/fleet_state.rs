@@ -82,7 +82,6 @@ pub struct FleetInner {
     pub container_first_seen_down: BTreeMap<(i64, String), DateTime<Utc>>,
     pub deployment_first_missing: BTreeMap<(String, Option<i64>), DateTime<Utc>>,
     pub missing_bell: BTreeMap<String, MissingBellEntry>,
-    pub retention_bell: BTreeMap<String, String>,
     pub proxied_first_seen: BTreeMap<String, DateTime<Utc>>,
     pub docker_first_seen: BTreeMap<String, DateTime<Utc>>,
     pub proxy_start_needs_approval: BTreeSet<(i64, i64, String)>,

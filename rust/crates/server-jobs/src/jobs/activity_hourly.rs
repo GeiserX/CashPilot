@@ -5,7 +5,7 @@
 //! 3. Refresh `ipgeo.sqlite` when due and at least one worker is opted in.
 //! 4. Refresh the live 24-hour Activity bell cache.
 //!
-//! Port of `app/main.py:_refresh_activity_bell` (`:15564-15587`),
+//! Port of `app/main.py:_refresh_activity_bell`,
 //! `_activity_spikes` (`:15589-15631`), `_run_activity_hourly` (`:15643-15668`),
 //! and `app/activity_ui.py:53-58, 223-271`.
 
@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use crate::ServerJobs;
 use crate::jobs::ip_checks::refresh_ipgeo_if_due;
 use crate::jobs::stale_workers::is_android_info;
+use crate::network_state::ActivityBellEntry;
 use crate::notify::{background_locale, device_masks, translate};
-use crate::part2_state::ActivityBellEntry;
 
 pub const SPIKE_COOLDOWN_HOURS: u32 = 12;
 pub const SPIKE_MIN_HOURS: usize = 72;

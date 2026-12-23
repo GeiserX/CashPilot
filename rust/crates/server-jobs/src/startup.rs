@@ -179,13 +179,6 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
                 .entry(alert.subject.clone())
                 .or_insert_with(MissingBellEntry::default);
         }
-        if alert.kind == "retention"
-            && let Ok(mut g) = jobs.fleet.inner.lock()
-        {
-            g.retention_bell
-                .entry(alert.subject.clone())
-                .or_insert_with(|| alert.message.clone());
-        }
         restored_count += 1;
     }
 
@@ -245,7 +238,7 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
                 .map_err(|_| Failed)
         }
         Step::Startup(StartupStep::ReadIpConfig) => {
-            // Port of `app/main.py:3696-3699`: best-effort IP-check config read at boot.
+            // Port of `app/ip_quality.py:read_config`: best-effort IP-check config read at boot.
             if crate::jobs::ip_checks::read_ip_config(jobs).is_err() {
                 eprintln!("IP checks could not read the config at startup");
             }

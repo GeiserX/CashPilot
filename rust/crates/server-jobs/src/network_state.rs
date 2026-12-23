@@ -1,7 +1,6 @@
-//! Shared in-memory runtime state for jobs and startup steps:
+//! Shared in-memory runtime state for network, update, and activity jobs:
 //! - `UpdateCheckState`: cached latest server tag, Android tag, and security release tags
-//! - `IpChecksState`: resolved IP-check mode (`off` / `local` / `online`), remote gate,
-//!   and single-flight download locks
+//! - `IpChecksState`: resolved IP-check mode (`off` / `local` / `online`) and list download lock
 //! - `ActivityBellState`: cached last-24h Activity bell entries
 
 use std::sync::{Arc, Mutex};
@@ -99,13 +98,20 @@ impl UpdateCheckState {
     }
 }
 
+fn is_ascii_digits(part: &str) -> bool {
+    !part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub(crate) fn parse_release(text: &str) -> Option<Vec<u32>> {
     let trimmed = text.trim();
     let stripped = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    if matches!(stripped, "" | "dev" | "latest") {
+        return None;
+    }
     stripped
         .split('.')
         .map(|part| {
-            if part.is_empty() || part.len() > 9 || !part.bytes().all(|b| b.is_ascii_digit()) {
+            if !is_ascii_digits(part) {
                 return None;
             }
             part.parse::<u32>().ok()
@@ -113,13 +119,21 @@ pub(crate) fn parse_release(text: &str) -> Option<Vec<u32>> {
         .collect()
 }
 
+/// Parse `MAJOR.MINOR` series (`app/version.py:series`): checks only the first two parts,
+/// so pre-release builds such as `4.0.0-rc1` still yield `Some((4, 0))`.
 pub(crate) fn parse_series(text: &str) -> Option<(u32, u32)> {
-    let parts = parse_release(text)?;
-    if parts.len() >= 2 {
-        Some((parts[0], parts[1]))
-    } else {
-        None
+    let trimmed = text.trim();
+    let stripped = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    if matches!(stripped, "" | "dev" | "latest") {
+        return None;
     }
+    let mut parts = stripped.split('.');
+    let major = parts.next()?;
+    let minor = parts.next()?;
+    if !is_ascii_digits(major) || !is_ascii_digits(minor) {
+        return None;
+    }
+    Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
 pub(crate) fn is_newer(candidate: &str, running: &str) -> bool {
@@ -134,21 +148,22 @@ pub(crate) fn is_newer(candidate: &str, running: &str) -> bool {
     aa > bb
 }
 
-/// Cached IP-check configuration gate (`app/ip_quality.py:read_config` / `online`).
+/// Public release comparison matching `app/version.py:is_newer`.
+pub fn is_newer_release(candidate: &str, running: &str) -> bool {
+    is_newer(candidate, running)
+}
+
+/// Cached IP-check configuration gate (`app/ip_quality.py:read_config`).
 #[derive(Debug, Default)]
 pub struct IpChecksInner {
     pub mode: Option<String>,
-    pub remote_possible: Option<bool>,
-    pub config_version: u64,
 }
 
 #[derive(Clone, Default, Debug)]
 pub struct IpChecksState {
     pub inner: Arc<Mutex<IpChecksInner>>,
-    /// Single-flight lock for blocklist downloads (`ip_quality._download_lock`).
+    /// Single-flight lock for blocklist downloads (`app/ip_quality.py:_download_lock`).
     pub lists_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Single-flight lock for `ipgeo.sqlite` downloads (`ipgeo._lock`).
-    pub ipgeo_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl IpChecksState {
@@ -160,26 +175,9 @@ impl IpChecksState {
         self.inner.lock().ok().and_then(|g| g.mode.clone())
     }
 
-    pub fn remote_possible(&self) -> Option<bool> {
-        self.inner.lock().ok().and_then(|g| g.remote_possible)
-    }
-
-    pub fn config_version(&self) -> u64 {
-        self.inner.lock().map(|g| g.config_version).unwrap_or(0)
-    }
-
-    pub fn note_config(&self, resolved_mode: String, remote_possible: bool, expected_version: u64) {
-        if let Ok(mut g) = self.inner.lock()
-            && g.config_version == expected_version
-        {
-            g.mode = Some(resolved_mode);
-            g.remote_possible = Some(remote_possible);
-        }
-    }
-
-    pub fn bump_version(&self) {
+    pub fn set_mode(&self, resolved_mode: String) {
         if let Ok(mut g) = self.inner.lock() {
-            g.config_version = g.config_version.saturating_add(1);
+            g.mode = Some(resolved_mode);
         }
     }
 }

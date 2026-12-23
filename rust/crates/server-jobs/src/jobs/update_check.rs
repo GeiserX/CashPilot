@@ -13,7 +13,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::ServerJobs;
-use crate::part2_state::{is_newer, parse_release};
+use crate::network_state::{is_newer, parse_release};
 
 pub const LATEST_URL: &str = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest";
 pub const ANDROID_LATEST_URL: &str =

@@ -632,7 +632,7 @@ async fn activity_hourly_purges_raw_records_localized_spikes_and_refreshes_bell(
 }
 
 #[tokio::test]
-async fn part2_schedule_order_hanging_update_and_shutdown_between_writes() {
+async fn network_schedule_order_hanging_update_and_shutdown_between_writes() {
     // 1. Verify IMPLEMENTED_STARTUP_STEPS is a strict subsequence of BEFORE_START.
     let mut prev_idx = 0usize;
     for step in IMPLEMENTED_STARTUP_STEPS {
