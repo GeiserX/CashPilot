@@ -2,12 +2,13 @@
 
 use cashpilot_desktop_activity::{
     ActivityEngine, ActivityRunner, Deltas, DockerActivityEngine, HELPER_IMAGE, ProbeSpec,
+    should_sweep,
 };
 use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -23,6 +24,10 @@ struct MockDockerState {
     removed_ids: Vec<String>,
     created_bodies: Vec<serde_json::Value>,
     probe_stdout: Vec<u8>,
+    /// List an earner that is gone when it is looked at.
+    second_earner: bool,
+    /// A container, and how looking at it is answered instead.
+    inspect_answer: Option<(&'static str, &'static str, &'static str)>,
 }
 
 fn docker_mux_frame(stream_type: u8, payload: &[u8]) -> Vec<u8> {
@@ -126,6 +131,8 @@ async fn start_mock_docker() -> (
         removed_ids: Vec::new(),
         created_bodies: Vec::new(),
         probe_stdout: muxed,
+        second_earner: false,
+        inspect_answer: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -151,8 +158,21 @@ async fn start_mock_docker() -> (
                         break;
                     }
 
+                    let instead = st.lock().unwrap().inspect_answer;
                     let (status, extra_headers, resp_body): (&str, &str, Vec<u8>) =
                         match (method.as_str(), stripped) {
+                            ("GET", p)
+                                if instead.is_some_and(|(id, ..)| {
+                                    p == format!("/containers/{id}/json")
+                                }) =>
+                            {
+                                let (_, status, body) = instead.unwrap();
+                                (
+                                    status,
+                                    "Content-Type: application/json\r\n",
+                                    body.as_bytes().to_vec(),
+                                )
+                            }
                             ("GET", "/_ping") => {
                                 ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec())
                             }
@@ -200,23 +220,27 @@ async fn start_mock_docker() -> (
                                         .into_bytes(),
                                     )
                                 } else {
+                                    let mut listed = serde_json::json!([
+                                        {
+                                            "Id": "earner-aaa111222333",
+                                            "Names": ["/cashpilot-honeygain"],
+                                            "State": "running",
+                                            "Labels": {
+                                                "cashpilot.managed": "true",
+                                                "cashpilot.runtime": "existing-docker",
+                                                "cashpilot.service": "honeygain"
+                                            }
+                                        }
+                                    ]);
+                                    if st.lock().unwrap().second_earner {
+                                        let mut second = listed[0].clone();
+                                        second["Id"] = "earner-bbb".into();
+                                        listed.as_array_mut().unwrap().push(second);
+                                    }
                                     (
                                         "200 OK",
                                         "Content-Type: application/json\r\n",
-                                        serde_json::json!([
-                                            {
-                                                "Id": "earner-aaa111222333",
-                                                "Names": ["/cashpilot-honeygain"],
-                                                "State": "running",
-                                                "Labels": {
-                                                    "cashpilot.managed": "true",
-                                                    "cashpilot.runtime": "existing-docker",
-                                                    "cashpilot.service": "honeygain"
-                                                }
-                                            }
-                                        ])
-                                        .to_string()
-                                        .into_bytes(),
+                                        listed.to_string().into_bytes(),
                                     )
                                 }
                             }
@@ -415,6 +439,59 @@ async fn start_mock_docker() -> (
         state,
         handle,
     )
+}
+
+/// An earner that is gone is no earner. One that Docker lists and fails to
+/// describe is not "no earners", and it does not hide the ones that can be read.
+#[tokio::test]
+async fn earners_that_cannot_be_read_are_not_an_empty_success() {
+    let (docker, state, handle) = start_mock_docker().await;
+    let engine = DockerActivityEngine::new(docker);
+    let count = async || {
+        let earners = engine.earners(CancellationToken::new()).await;
+        earners.map(|found| found.len())
+    };
+    let answer = |id, status, body| state.lock().unwrap().inspect_answer = Some((id, status, body));
+    let first = "earner-aaa111222333";
+
+    answer(first, "404 Not Found", "{}");
+    assert_eq!(count().await, Ok(0));
+    answer(first, "500 Internal Server Error", "{}");
+    let error = count().await.unwrap_err();
+    assert!(error.contains("500"), "{error}");
+    answer(first, "200 OK", "not json");
+    assert!(count().await.is_err());
+
+    state.lock().unwrap().second_earner = true;
+    for status in ["500 Internal Server Error", "404 Not Found"] {
+        answer("earner-bbb", status, "{}");
+        assert_eq!(count().await, Ok(1), "{status}");
+    }
+    handle.abort();
+}
+
+/// The owner of a helper reads its log right after it ends. While Docker does
+/// not say when that was, nobody else removes the helper.
+#[tokio::test]
+async fn a_helper_that_cannot_be_looked_at_is_left_to_its_owner() {
+    let (docker, state, handle) = start_mock_docker().await;
+    let engine = DockerActivityEngine::new(docker);
+    let removes = async |worker: &str| {
+        let probes = engine.probes(CancellationToken::new()).await.unwrap();
+        let stale = probes.iter().find(|p| p.id == "stale-probe-1");
+        stale.map(|p| should_sweep(p, worker, SystemTime::now()))
+    };
+    assert_eq!(removes("another").await, Some(true), "it ended long ago");
+
+    let answer = |status| {
+        state.lock().unwrap().inspect_answer = Some(("stale-probe-1", status, "{}"));
+    };
+    answer("500 Internal Server Error");
+    assert_eq!(removes("another").await, Some(false));
+    assert_eq!(removes("desktop-test").await, Some(true), "its own");
+    answer("404 Not Found");
+    assert_eq!(removes("another").await, None, "already gone");
+    handle.abort();
 }
 
 #[tokio::test]
