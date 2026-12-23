@@ -211,11 +211,7 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
                 .ok()
                 .flatten();
             if let Some(alert_id) = alert_id {
-                let title = translate(
-                    &locale,
-                    "alert.title.device",
-                    &[("name", json!(svc_name))],
-                );
+                let title = translate(&locale, "alert.title.device", &[("name", json!(svc_name))]);
                 let _ = push_alert(
                     jobs, "notice", &row.slug, &title, &message, alert_id, None, now,
                 )

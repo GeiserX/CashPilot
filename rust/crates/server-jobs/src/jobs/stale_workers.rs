@@ -16,9 +16,7 @@ use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde_json::{Value, json};
 
 use crate::ServerJobs;
-use crate::fleet_state::{
-    STREAK_CLEARED, SUSTAINED_RECOVERY_SWEEPS, WORKER_OFFLINE_PUSH_COOLDOWN,
-};
+use crate::fleet_state::{STREAK_CLEARED, SUSTAINED_RECOVERY_SWEEPS, WORKER_OFFLINE_PUSH_COOLDOWN};
 use crate::notify::{background_locale, device_masks, push_alert, translate};
 use crate::startup::parse_timestamp;
 
@@ -105,15 +103,10 @@ async fn raise_worker_offline_alert(
     let cid = worker_id_now(jobs, w.id, &initial_cid);
     if let Some(alert_id) = alert_id {
         let allow_push = {
-            let mut g = jobs
-                .fleet
-                .inner
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let allowed = g
-                .worker_last_offline_push
-                .get(&cid)
-                .is_none_or(|last| now_mono.saturating_duration_since(*last) >= WORKER_OFFLINE_PUSH_COOLDOWN);
+            let mut g = jobs.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let allowed = g.worker_last_offline_push.get(&cid).is_none_or(|last| {
+                now_mono.saturating_duration_since(*last) >= WORKER_OFFLINE_PUSH_COOLDOWN
+            });
             if allowed {
                 g.worker_last_offline_push.insert(cid.clone(), now_mono);
             }
@@ -180,11 +173,7 @@ pub async fn run_stale_workers_at(
             }
         } else if w.status == "online" {
             let should_clear = {
-                let mut g = jobs
-                    .fleet
-                    .inner
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut g = jobs.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
                 let streak = *g.worker_online_streak.get(&cid).unwrap_or(&0);
                 if streak == STREAK_CLEARED {
                     false

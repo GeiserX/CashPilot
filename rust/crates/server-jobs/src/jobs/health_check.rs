@@ -12,14 +12,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationStore};
 use cashpilot_scheduler::Outcome;
-use cashpilot_store_server::{
-    DeploymentPlacement, DeploymentRow, UsageHourlyRow, WorkerFullRow,
-};
+use cashpilot_store_server::{DeploymentPlacement, DeploymentRow, UsageHourlyRow, WorkerFullRow};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde_json::{Map, Value, json};
 
 use crate::ServerJobs;
-use crate::fleet_state::{MissingBellEntry, RefusingCopy};
+use crate::fleet_state::{LogRefusalMap, MissingBellEntry, RefusingCopy};
 use crate::jobs::stale_workers::{STALE_WORKER_SECONDS, is_android_info};
 use crate::notify::{
     background_locale, device_masks, push_account_disabled_alert, push_alert, translate,
@@ -75,7 +73,8 @@ impl ParsedWorker {
             .ok()
             .filter(Value::is_object)
             .unwrap_or_else(|| json!({}));
-        let containers = serde_json::from_str::<Vec<Value>>(&row.containers_json).unwrap_or_default();
+        let containers =
+            serde_json::from_str::<Vec<Value>>(&row.containers_json).unwrap_or_default();
         let apps = serde_json::from_str::<Vec<Value>>(&row.apps_json).unwrap_or_default();
         Self {
             row,
@@ -223,13 +222,21 @@ fn parse_copy_number(val: Option<&Value>) -> Option<i64> {
                 None
             }
         }
-        Some(Value::String(s)) => s.trim().parse::<i64>().ok().map(|i| if i == 0 { 1 } else { i }),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .map(|i| if i == 0 { 1 } else { i }),
         _ => None,
     }
 }
 
 pub(crate) fn collect_worker_statuses(workers: &[WorkerFullRow]) -> Vec<WorkerStatus> {
-    let parsed: Vec<ParsedWorker> = workers.iter().cloned().map(ParsedWorker::from_row).collect();
+    let parsed: Vec<ParsedWorker> = workers
+        .iter()
+        .cloned()
+        .map(ParsedWorker::from_row)
+        .collect();
     collect_parsed_statuses(&parsed)
 }
 
@@ -271,8 +278,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     .unwrap_or(&node)
                     .to_owned();
                 let route_obj = c.get("route").and_then(Value::as_object);
-                let route_held =
-                    route_obj.and_then(|r| r.get("held")) == Some(&Value::Bool(true));
+                let route_held = route_obj.and_then(|r| r.get("held")) == Some(&Value::Bool(true));
                 let route_proxy_id = route_obj
                     .and_then(|r| r.get("proxy_id"))
                     .and_then(Value::as_i64);
@@ -423,7 +429,14 @@ async fn account_disabled_check(
     now: DateTime<Utc>,
 ) -> BTreeSet<String> {
     let recent = now - ChronoDuration::seconds(STALE_WORKER_SECONDS);
-    let (mut refusals, collected_ok, already_alerting, from_other_sources, prev_disabled, clear_failed) = {
+    let (
+        mut refusals,
+        collected_ok,
+        already_alerting,
+        from_other_sources,
+        prev_disabled,
+        clear_failed,
+    ) = {
         let g = jobs.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
         let already: BTreeSet<String> = g
             .account_disabled
@@ -483,8 +496,7 @@ async fn account_disabled_check(
         }
     }
 
-    let mut from_logs: BTreeMap<String, BTreeMap<RefusingCopy, (Option<DateTime<Utc>>, bool)>> =
-        BTreeMap::new();
+    let mut from_logs: BTreeMap<String, LogRefusalMap> = BTreeMap::new();
     for (slug, copies) in refusals {
         let read_at = if copies.values().any(|(at, _)| at.is_some()) {
             balance_read_at(jobs, &slug)
@@ -665,7 +677,12 @@ fn container_down_message(
     if fence_gated {
         let held: Vec<String> = copies
             .iter()
-            .filter_map(|(c, _)| c.held.as_deref().filter(|h| !h.is_empty()).map(str::to_owned))
+            .filter_map(|(c, _)| {
+                c.held
+                    .as_deref()
+                    .filter(|h| !h.is_empty())
+                    .map(str::to_owned)
+            })
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -747,14 +764,17 @@ async fn container_down_check(
             continue;
         }
         let mut stopped_on: BTreeSet<(i64, i64)> = BTreeSet::new();
-        let unique_copies: BTreeSet<(i64, Option<i64>)> =
-            copies.iter().map(|(c, _)| (c.worker_id, c.instance)).collect();
+        let unique_copies: BTreeSet<(i64, Option<i64>)> = copies
+            .iter()
+            .map(|(c, _)| (c.worker_id, c.instance))
+            .collect();
         for (wid, copy_opt) in unique_copies {
             let Some(copy_num) = copy_opt else {
                 continue;
             };
             if let Ok(Some((event, _))) =
-                jobs.store.get_last_lifecycle_event(slug, Some(wid), copy_num)
+                jobs.store
+                    .get_last_lifecycle_event(slug, Some(wid), copy_num)
                 && matches!(event.as_str(), "stop" | "remove")
             {
                 stopped_on.insert((wid, copy_num));
@@ -793,7 +813,9 @@ async fn container_down_check(
         .unwrap_or_default();
 
     for slug in existing {
-        if account_disabled.contains(&slug) || stopped_here.contains(&slug) || !down.contains_key(&slug)
+        if account_disabled.contains(&slug)
+            || stopped_here.contains(&slug)
+            || !down.contains_key(&slug)
         {
             let _ = jobs.store.with_connection_mut(|conn| {
                 let ns = NotificationStore::new(conn, &masks)?;
@@ -814,7 +836,14 @@ async fn container_down_check(
         if let Some(alert_id) = alert_id {
             let title = translate(&locale, "alert.title.stopped", &[("name", json!(slug))]);
             let _ = push_alert(
-                jobs, "container", &slug, &title, &message, alert_id, None, now,
+                jobs,
+                "container",
+                &slug,
+                &title,
+                &message,
+                alert_id,
+                None,
+                now,
             )
             .await;
         }
@@ -827,7 +856,10 @@ fn reported_by_worker(workers: &[ParsedWorker]) -> BTreeMap<String, Vec<(i64, St
         let label = w.label();
         if is_android_info(&w.info) {
             for a in w.apps.iter().filter_map(Value::as_object) {
-                let Some(slug) = a.get("slug").and_then(Value::as_str).filter(|s| !s.is_empty())
+                let Some(slug) = a
+                    .get("slug")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
                 else {
                     continue;
                 };
@@ -837,14 +869,21 @@ fn reported_by_worker(workers: &[ParsedWorker]) -> BTreeMap<String, Vec<(i64, St
                     Some(_) => "stopped",
                 };
                 let entry = by_slug.entry(slug.to_owned()).or_default();
-                if entry.get(&w.row.id).is_none_or(|(_, s)| s != "running" && st == "running") {
+                if entry
+                    .get(&w.row.id)
+                    .is_none_or(|(_, s)| s != "running" && st == "running")
+                {
                     entry.insert(w.row.id, (label.clone(), st.to_owned()));
                 }
             }
             continue;
         }
         for c in w.containers.iter().filter_map(Value::as_object) {
-            let Some(slug) = c.get("slug").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            let Some(slug) = c
+                .get("slug")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
                 continue;
             };
             let st = c.get("status").and_then(Value::as_str).unwrap_or("unknown");
@@ -852,7 +891,10 @@ fn reported_by_worker(workers: &[ParsedWorker]) -> BTreeMap<String, Vec<(i64, St
                 continue;
             }
             let entry = by_slug.entry(slug.to_owned()).or_default();
-            if entry.get(&w.row.id).is_none_or(|(_, s)| s != "running" && st == "running") {
+            if entry
+                .get(&w.row.id)
+                .is_none_or(|(_, s)| s != "running" && st == "running")
+            {
                 entry.insert(w.row.id, (label.clone(), st.to_owned()));
             }
         }
@@ -866,7 +908,10 @@ fn reported_by_worker(workers: &[ParsedWorker]) -> BTreeMap<String, Vec<(i64, St
                 continue;
             }
             let entry = by_slug.entry(slug).or_default();
-            if entry.get(&w.row.id).is_none_or(|(_, s)| s != "running" && st == "running") {
+            if entry
+                .get(&w.row.id)
+                .is_none_or(|(_, s)| s != "running" && st == "running")
+            {
                 entry.insert(w.row.id, (label.clone(), st.to_owned()));
             }
         }
@@ -878,7 +923,7 @@ fn reported_by_worker(workers: &[ParsedWorker]) -> BTreeMap<String, Vec<(i64, St
                 .into_iter()
                 .map(|(wid, (name, st))| (wid, name, st))
                 .collect();
-            rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+            rows.sort_by_key(|a| a.1.to_lowercase());
             (slug, rows)
         })
         .collect()
@@ -1122,11 +1167,7 @@ async fn missing_deployment_check(
                     &[("name", json!(name))],
                 )
             } else {
-                translate(
-                    &locale,
-                    "alert.title.missing_box",
-                    &[("name", json!(name))],
-                )
+                translate(&locale, "alert.title.missing_box", &[("name", json!(name))])
             };
             let _ = push_alert(
                 jobs, "missing", &slug, &title, &message, alert_id, None, now,
@@ -1136,7 +1177,9 @@ async fn missing_deployment_check(
     }
 }
 
-fn proxied_reportable(worker: Option<&&ParsedWorker>) -> Option<Vec<&Map<String, Value>>> {
+fn proxied_reportable<'a>(
+    worker: Option<&'a &'a ParsedWorker>,
+) -> Option<Vec<&'a Map<String, Value>>> {
     let w = worker?;
     if !w.online() || !can_see_docker(&w.info) {
         return None;
@@ -1167,7 +1210,11 @@ struct ProxiedFault {
     copies: Vec<String>,
 }
 
-fn proxied_alert_text(locale: &str, fault: &ProxiedFault, since: DateTime<Utc>) -> (String, String) {
+fn proxied_alert_text(
+    locale: &str,
+    fault: &ProxiedFault,
+    since: DateTime<Utc>,
+) -> (String, String) {
     let svc = &fault.svc;
     let box_name = &fault.box_name;
     let proxy = &fault.proxy;
@@ -1225,7 +1272,11 @@ fn proxied_alert_text(locale: &str, fault: &ProxiedFault, since: DateTime<Utc>) 
                     &[("h", json!(minutes / 60)), ("m", json!(minutes % 60))],
                 )
             } else {
-                translate(locale, "alert.proxied.age_minutes", &[("m", json!(minutes))])
+                translate(
+                    locale,
+                    "alert.proxied.age_minutes",
+                    &[("m", json!(minutes))],
+                )
             };
             let reason = fault.reason.trim().trim_end_matches('.');
             let reason = if reason.is_empty() {
@@ -1440,7 +1491,8 @@ async fn proxied_copy_check(
             );
             continue;
         }
-        let Some(entry) = entry.filter(|e| e.get("status").and_then(Value::as_str) != Some("missing"))
+        let Some(entry) =
+            entry.filter(|e| e.get("status").and_then(Value::as_str) != Some("missing"))
         else {
             faults.insert(
                 format!("{earner}@{}", copy.worker_id),
@@ -1504,7 +1556,10 @@ async fn proxied_copy_check(
             f.copies.push(earner);
             continue;
         }
-        let copy_status = entry.get("status").and_then(Value::as_str).unwrap_or_default();
+        let copy_status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if held == Some(false) && !matches!(copy_status, "running" | "restarting") {
             faults.insert(
                 format!("{earner}@{}", copy.worker_id),
@@ -1535,7 +1590,8 @@ async fn proxied_copy_check(
             } else {
                 first
             };
-            if !stored.contains(subject) && (now - start).num_seconds() < CONTAINER_DOWN_GRACE_SECS {
+            if !stored.contains(subject) && (now - start).num_seconds() < CONTAINER_DOWN_GRACE_SECS
+            {
                 continue;
             }
             alerting.insert(subject.clone(), proxied_alert_text(&locale, fault, first));
@@ -1580,10 +1636,7 @@ struct StallSpec {
 
 fn stall_spec_of(data: &Value) -> Option<StallSpec> {
     let raw = data.get("docker")?.get("traffic_stall")?.as_object()?;
-    let share = raw
-        .get("share")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.05);
+    let share = raw.get("share").and_then(Value::as_f64).unwrap_or(0.05);
     let peer_min = raw
         .get("peer_min_mb_per_hour")
         .and_then(Value::as_f64)
@@ -1612,12 +1665,11 @@ fn median_f64(mut vals: Vec<f64>) -> Option<f64> {
     }
 }
 
+type StallCopyKey = (i64, String);
+type StallJudgement = (BTreeMap<StallCopyKey, (f64, f64)>, BTreeSet<StallCopyKey>);
+
 /// Port of `oracle/app/traffic_stall.py:judge`.
-fn judge_stalls(
-    rows: &[&UsageHourlyRow],
-    spec: StallSpec,
-    now_unix: i64,
-) -> (BTreeMap<(i64, String), (f64, f64)>, BTreeSet<(i64, String)>) {
+fn judge_stalls(rows: &[&UsageHourlyRow], spec: StallSpec, now_unix: i64) -> StallJudgement {
     let last = (now_unix.div_euclid(3600)) * 3600 - 3600;
     let window: Vec<i64> = (0..spec.hours).map(|i| last - 3600 * i).collect();
     let mut sent: BTreeMap<(i64, String), BTreeMap<i64, f64>> = BTreeMap::new();
@@ -1670,8 +1722,7 @@ fn judge_stalls(
             medians.push(med);
         }
         if all_stalled && let Some(peers) = median_f64(medians) {
-            let mean_sent =
-                window.iter().map(|h| mine[h]).sum::<f64>() / (window.len() as f64);
+            let mean_sent = window.iter().map(|h| mine[h]).sum::<f64>() / (window.len() as f64);
             stalled.insert(copy.clone(), (mean_sent, peers));
         }
     }
@@ -1689,7 +1740,7 @@ async fn traffic_stall_check(
         .catalog
         .services()
         .iter()
-        .filter_map(|s| stall_spec_of(s.data()).map(|spec| (s.slug.clone(), spec)))
+        .filter_map(|s| stall_spec_of(s.data()).map(|spec| (s.slug().to_owned(), spec)))
         .collect();
 
     let mut stalled: BTreeMap<(i64, String), (String, f64, f64, i64)> = BTreeMap::new();
@@ -1805,7 +1856,8 @@ async fn traffic_stall_check(
                 continue;
             }
             let copy = (w.row.id, container.to_owned());
-            if running.get(&copy).is_some_and(|s| specs.contains_key(s)) && !carrying.contains(&copy)
+            if running.get(&copy).is_some_and(|s| specs.contains_key(s))
+                && !carrying.contains(&copy)
             {
                 continue;
             }
@@ -1834,13 +1886,19 @@ async fn traffic_stall_check(
             .ok()
             .flatten();
         if let Some(alert_id) = alert_id {
-            let _ = push_alert(jobs, "stall", &subject, &title, &message, alert_id, None, now).await;
+            let _ = push_alert(
+                jobs, "stall", &subject, &title, &message, alert_id, None, now,
+            )
+            .await;
         }
     }
 }
 
 fn docker_reported_start(w: &ParsedWorker) -> Option<DateTime<Utc>> {
-    let secs = w.info.get("docker_unreachable_for").and_then(Value::as_i64)?;
+    let secs = w
+        .info
+        .get("docker_unreachable_for")
+        .and_then(Value::as_i64)?;
     if secs < 0 {
         return None;
     }
@@ -1856,7 +1914,10 @@ fn docker_alert_text(
 ) -> (String, String) {
     let access = w.info.get("docker_access").and_then(Value::as_str);
     let (fix, cause) = match access {
-        Some("socket") => (translate(locale, "alert.docker.fix_socket", &[]), String::new()),
+        Some("socket") => (
+            translate(locale, "alert.docker.fix_socket", &[]),
+            String::new(),
+        ),
         Some("proxy" | "proxy_and_socket") => (
             translate(locale, "alert.docker.fix_proxy", &[]),
             format!(" {}", translate(locale, "alert.docker.cause", &[])),
@@ -1914,7 +1975,9 @@ async fn worker_docker_check(jobs: &ServerJobs, workers: &[ParsedWorker], now: D
                     stored_at
                         .get(cid)
                         .and_then(|s| parse_timestamp(Some(s)))
-                        .map_or(now, |at| at - ChronoDuration::seconds(CONTAINER_DOWN_GRACE_SECS))
+                        .map_or(now, |at| {
+                            at - ChronoDuration::seconds(CONTAINER_DOWN_GRACE_SECS)
+                        })
                 });
             }
         }
@@ -1969,8 +2032,10 @@ pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outco
         let Ok(raw_workers) = jobs.store.list_workers_full() else {
             return Outcome::Failed;
         };
-        let parsed: Vec<ParsedWorker> =
-            raw_workers.into_iter().map(ParsedWorker::from_row).collect();
+        let parsed: Vec<ParsedWorker> = raw_workers
+            .into_iter()
+            .map(ParsedWorker::from_row)
+            .collect();
         let statuses = collect_parsed_statuses(&parsed);
         let disabled = account_disabled_check(jobs, &statuses, now).await;
         container_down_check(jobs, &statuses, &disabled, now).await;

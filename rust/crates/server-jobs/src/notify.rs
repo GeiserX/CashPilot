@@ -34,6 +34,8 @@ pub struct NotifyConfig {
     telegram_chat_id: Option<String>,
     /// Override for Telegram API base URL (used only in local tests, never in production).
     telegram_base: Option<String>,
+    /// Optional per-request timeout override (defaults to `NOTIFY_TIMEOUT` = 10 s).
+    timeout: Option<Duration>,
 }
 
 impl std::fmt::Debug for NotifyConfig {
@@ -62,7 +64,13 @@ impl NotifyConfig {
             telegram_bot_token: non_empty("CASHPILOT_TELEGRAM_BOT_TOKEN"),
             telegram_chat_id: non_empty("CASHPILOT_TELEGRAM_CHAT_ID"),
             telegram_base: None,
+            timeout: None,
         }
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
     }
 
     pub fn with_ntfy(mut self, url: impl Into<String>) -> Self {
@@ -128,15 +136,12 @@ pub fn translate(locale: &str, key: &str, params: &[(&str, Value)]) -> String {
     for (k, v) in params {
         map.insert((*k).to_owned(), v.clone());
     }
-    cat.translate(key, &Value::Object(map))
+    cat.t(key, &Value::Object(map))
 }
 
 /// Build `DeviceMasks` from the loaded catalog (`slug = None` covers all unique shapes + claim links).
 pub fn device_masks(catalog: &Catalog, slug: Option<&str>) -> DeviceMasks {
-    DeviceMasks::from_catalog(
-        catalog.services().iter().map(|s| (s.slug.as_str(), s.data())),
-        slug,
-    )
+    DeviceMasks::from_catalog(catalog.services().iter().map(|s| s.data()), slug)
 }
 
 /// Active background locale from `ServerJobs::health`.
@@ -159,7 +164,7 @@ pub fn owner_local_time(jobs: &ServerJobs, now: DateTime<Utc>) -> Option<LocalTi
     if let Ok(ts) = jiff::Timestamp::from_second(now.timestamp())
         && let Ok(tz) = jiff::tz::TimeZone::get(tz_name.trim())
     {
-        let zoned = ts.to_zoned(tz);
+        let zoned = ts.to_zoned_datetime(tz);
         let day = zoned.weekday().to_monday_zero_offset() as u8;
         let hour = zoned.hour() as u8;
         let minute = zoned.minute() as u8;
@@ -181,7 +186,7 @@ async fn deliver_payloads(
 ) -> usize {
     let http = client
         .clone()
-        .with_timeout(NOTIFY_TIMEOUT)
+        .with_timeout(config.timeout.unwrap_or(NOTIFY_TIMEOUT))
         .with_max_body(NOTIFY_MAX_BODY);
     let mut delivered = 0usize;
     for payload in payloads {
@@ -206,10 +211,7 @@ async fn deliver_payloads(
                     config.telegram_bot_token.as_deref(),
                     config.telegram_chat_id.as_deref(),
                 ) {
-                    let base = config
-                        .telegram_base
-                        .as_deref()
-                        .unwrap_or(TELEGRAM_API_BASE);
+                    let base = config.telegram_base.as_deref().unwrap_or(TELEGRAM_API_BASE);
                     let mut obj = body.as_object().cloned().unwrap_or_default();
                     obj.insert("chat_id".to_owned(), Value::String(chat_id.to_owned()));
                     let url = format!("{base}/bot{token}/sendMessage");
@@ -236,6 +238,7 @@ async fn deliver_payloads(
 
 /// Port of `oracle/app/main.py:_push_alert`.
 /// Returns `true` when settled (no retry needed) and `false` when the next cycle should retry.
+#[allow(clippy::too_many_arguments)]
 pub async fn push_alert(
     jobs: &ServerJobs,
     kind: &str,

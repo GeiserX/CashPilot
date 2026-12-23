@@ -19,7 +19,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::ServerJobs;
-use crate::fleet_state::{AUTO_RESTART_COOLDOWN_SECS, CopyKey, PROBE_STALE_SECONDS};
+use crate::fleet_state::{
+    AUTO_RESTART_COOLDOWN_SECS, CopyKey, PROBE_STALE_SECONDS, ProbeCheckMap, ProbeCopyState,
+};
 use crate::jobs::health_check::{WorkerStatus, collect_worker_statuses, entry_slug};
 
 /// Key offset separating proxied copies from service copies (`main.py:3433`).
@@ -169,10 +171,10 @@ pub fn probe_spec_valid(spec: &Value) -> bool {
         {
             return false;
         }
-        if let Some(mm) = cobj.get("min_matches") {
-            if !mm.as_i64().is_some_and(|n| n >= 1) {
-                return false;
-            }
+        if let Some(mm) = cobj.get("min_matches")
+            && !mm.as_i64().is_some_and(|n| n >= 1)
+        {
+            return false;
         }
     }
     true
@@ -301,9 +303,7 @@ fn render_signal_means(
     var_re
         .replace_all(&text, |caps: &regex::Captures<'_>| {
             let key = &caps[1];
-            env.get(key)
-                .cloned()
-                .unwrap_or_else(|| caps[0].to_owned())
+            env.get(key).cloned().unwrap_or_else(|| caps[0].to_owned())
         })
         .into_owned()
 }
@@ -312,9 +312,9 @@ fn render_signal_means(
 fn probe_step(
     spec: &Value,
     mine: &[&Value],
-    last: &BTreeMap<usize, (bool, f64)>,
+    last: &ProbeCheckMap,
     now: f64,
-) -> (BTreeMap<usize, (bool, f64)>, Vec<usize>, Option<String>) {
+) -> (ProbeCheckMap, Vec<usize>, Option<String>) {
     let checks = spec
         .get("checks")
         .and_then(Value::as_array)
@@ -404,7 +404,7 @@ fn kept_probe(
     key: &CopyKey,
     spec: Option<&Value>,
     now: f64,
-) -> (Option<(String, BTreeMap<usize, (bool, f64)>)>, Vec<String>) {
+) -> (Option<ProbeCopyState>, Vec<String>) {
     let Some(spec) = spec else {
         return (None, Vec::new());
     };
@@ -472,13 +472,9 @@ async fn auto_restart(
             }
         }
         Err(504) if proxy_id.is_some() && *instance < PROXIED_COPY_KEY => {
-            let _ = jobs.store.record_health_event(
-                slug,
-                "restart",
-                "",
-                Some(*wid),
-                Some(*instance),
-            );
+            let _ =
+                jobs.store
+                    .record_health_event(slug, "restart", "", Some(*wid), Some(*instance));
         }
         Err(_) => {}
     }
@@ -572,8 +568,7 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
     let mut hints: BTreeMap<CopyKey, Vec<String>> = BTreeMap::new();
     let mut signal_hints: BTreeMap<CopyKey, Vec<String>> = BTreeMap::new();
     let mut probe_hints: BTreeMap<CopyKey, Vec<String>> = BTreeMap::new();
-    let mut probe_state: BTreeMap<CopyKey, (String, BTreeMap<usize, (bool, f64)>)> =
-        BTreeMap::new();
+    let mut probe_state: BTreeMap<CopyKey, ProbeCopyState> = BTreeMap::new();
     let mut probe_cache: BTreeMap<i64, Option<Vec<Value>>> = BTreeMap::new();
 
     for (c, proxy_id, instance) in copies {

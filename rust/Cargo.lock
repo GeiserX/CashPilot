@@ -2554,6 +2554,7 @@ name = "cashpilot-server-jobs"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bytes",
  "cashpilot-account-history",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
@@ -2561,16 +2562,29 @@ dependencies = [
  "cashpilot-config",
  "cashpilot-earnings",
  "cashpilot-i18n",
+ "cashpilot-notification-store",
  "cashpilot-notifications",
  "cashpilot-pricing",
  "cashpilot-scheduler",
  "cashpilot-scheduler-runtime",
  "cashpilot-store-server",
  "chrono",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff 1.1.1",
+ "rcgen",
+ "regex",
  "rusqlite",
+ "rustls",
+ "rustls-pki-types",
  "serde_json",
+ "sha2 0.10.9",
+ "shake",
  "tempfile",
  "tokio",
+ "tokio-rustls",
+ "url",
 ]
 
 [[package]]

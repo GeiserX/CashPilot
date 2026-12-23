@@ -45,6 +45,7 @@ struct TlsCaptureServer {
     hits: Arc<AtomicUsize>,
 }
 
+#[allow(deprecated)]
 async fn spawn_tls_server(
     handler: impl Fn(String, Value) -> (StatusCode, Value) + Send + Sync + 'static,
     hang: bool,
@@ -54,12 +55,13 @@ async fn spawn_tls_server(
     let cert_der = CertificateDer::from(cert.cert.der().to_vec());
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
 
-    let tls_cfg = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert_der], key_der)
-        .unwrap();
+    let tls_cfg =
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert_der], key_der)
+            .unwrap();
     let acceptor = TlsAcceptor::from(Arc::new(tls_cfg));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -103,9 +105,10 @@ async fn spawn_tls_server(
                             .await
                             .map(|c| c.to_bytes())
                             .unwrap_or_default();
-                        let body_val = serde_json::from_slice::<Value>(&body_bytes).unwrap_or_else(
-                            |_| Value::String(String::from_utf8_lossy(&body_bytes).into_owned()),
-                        );
+                        let body_val =
+                            serde_json::from_slice::<Value>(&body_bytes).unwrap_or_else(|_| {
+                                Value::String(String::from_utf8_lossy(&body_bytes).into_owned())
+                            });
                         captured
                             .lock()
                             .unwrap()
@@ -153,6 +156,7 @@ fn fixed_now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert_worker(
     store: &ServerStore,
     client_id: &str,
@@ -170,7 +174,7 @@ fn insert_worker(
                  VALUES (?1, ?2, 'http://192.168.1.50:8081', ?3, ?4, '[]', ?5, ?6, ?7)",
                 params![client_id, name, status, containers, system_info, last_heartbeat, api_key_enc],
             )?;
-            Ok(c.last_insert_rowid())
+            Ok::<_, rusqlite::Error>(c.last_insert_rowid())
         })
         .unwrap()
 }
@@ -181,11 +185,20 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
     let tls = spawn_tls_server(|_, _| (StatusCode::OK, json!({"ok": true})), false).await;
     let client = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &tls.ca_pem).unwrap();
     let notify = NotifyConfig::default().with_webhook(format!("{}/hook", tls.base_url));
-    let (store, jobs) = open_test_jobs(dir.path(), client.clone(), EndpointOverrides::new(), notify.clone());
+    let (store, jobs) = open_test_jobs(
+        dir.path(),
+        client.clone(),
+        EndpointOverrides::new(),
+        notify.clone(),
+    );
 
     // Set owner's background locale to Spanish and restore it via startup steps.
     store.set_config("_background_locale", "es").unwrap();
-    assert!(jobs.step(Step::Startup(StartupStep::RestoreLocale)).await.is_ok());
+    assert!(
+        jobs.step(Step::Startup(StartupStep::RestoreLocale))
+            .await
+            .is_ok()
+    );
     assert!(
         jobs.step(Step::Startup(StartupStep::LoadNotificationPreferences))
             .await
@@ -213,6 +226,8 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
 
+    let enc_key = store.fernet().encrypt_value("worker-secret").unwrap();
+
     // 1. Stale Docker worker (enrolled)
     let w_docker = insert_worker(
         &store,
@@ -222,7 +237,7 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
         &stale_hb,
         "[]",
         r#"{"docker_available":true}"#,
-        Some("enc:key"),
+        Some(&enc_key),
     );
     // 2. Android worker silent for 10 min (< 45 min threshold -> stays online!)
     let w_phone = insert_worker(
@@ -233,7 +248,7 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
         &android_recent_hb,
         "[]",
         r#"{"device_type":"android"}"#,
-        Some("enc:key"),
+        Some(&enc_key),
     );
     // 3. Offline unenrolled worker > 1h -> purged; offline enrolled worker > 1h -> kept!
     let w_unenrolled = insert_worker(
@@ -254,7 +269,7 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
         &old_unenrolled_hb,
         "[]",
         "{}",
-        Some("enc:key"),
+        Some(&enc_key),
     );
 
     let t0 = Instant::now();
@@ -286,8 +301,10 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
     );
     let hits_before_restart = tls.hits.load(Ordering::SeqCst);
 
-    // Simulate server restart in the middle of the outage: brand-new ServerJobs on same store.
-    let (_, jobs_after_restart) =
+    // Simulate server restart in the middle of the outage: drop old store/jobs and reopen on same DB.
+    drop(jobs);
+    drop(store);
+    let (store, jobs_after_restart) =
         open_test_jobs(dir.path(), client, EndpointOverrides::new(), notify);
     assert!(
         jobs_after_restart
@@ -373,21 +390,13 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
 #[tokio::test]
 async fn hanging_notify_server_times_out_and_releases_alert_for_retry() {
     let dir = tempfile::tempdir().unwrap();
-    // Server hangs for 60 s; our client timeout is overridden to 200 ms via a short test server
-    // or wait: deliver_payloads uses NOTIFY_TIMEOUT (10s), so let's verify unreachable/refused
-    // immediately fails AND verify hanging server is bounded by NOTIFY_TIMEOUT (we test refused
-    // here fast and test hanging HTTP timeout in a dedicated test below).
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead_port = listener.local_addr().unwrap().port();
-    drop(listener); // Port closed -> connection refused immediately.
-
-    let notify = NotifyConfig::default().with_webhook(format!("http://127.0.0.1:{dead_port}/hook"));
-    let (store, jobs) = open_test_jobs(
-        dir.path(),
-        HttpClient::new(Duration::from_millis(200)),
-        EndpointOverrides::new(),
-        notify,
-    );
+    // Real TLS server that accepts the connection and hangs for 60 s without responding.
+    let tls = spawn_tls_server(|_, _| (StatusCode::OK, json!({})), true).await;
+    let client = HttpClient::with_extra_pem_ca(Duration::from_millis(250), &tls.ca_pem).unwrap();
+    let notify = NotifyConfig::default()
+        .with_webhook(format!("{}/hook", tls.base_url))
+        .with_timeout(Duration::from_millis(250));
+    let (store, jobs) = open_test_jobs(dir.path(), client, EndpointOverrides::new(), notify);
 
     let now = fixed_now();
     let stale_hb = (now - ChronoDuration::seconds(300))
@@ -404,11 +413,21 @@ async fn hanging_notify_server_times_out_and_releases_alert_for_retry() {
         Some("enc:k"),
     );
 
+    let started = Instant::now();
     assert_eq!(
         run_stale_workers_at(&jobs, now, Instant::now()).await,
         Outcome::Success
     );
-    // Because all configured targets failed, the dedupe row must be deleted so the next cycle retries!
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "hanging TLS server must be bounded by timeout"
+    );
+    assert_eq!(
+        tls.hits.load(Ordering::SeqCst),
+        1,
+        "request must have reached the hanging TLS server"
+    );
+    // Because all configured targets timed out, the dedupe row must be deleted so the next cycle retries!
     let alerts = store.list_alerts_by_kind("worker", 10).unwrap();
     assert!(
         alerts.is_empty(),
@@ -453,7 +472,16 @@ async fn health_check_events_container_down_account_disabled_missing_proxied_sta
         "proxied": []
     })
     .to_string();
-    let wid = insert_worker(&store, "cid-hc-1", "hc-box", "online", &hb, &containers, &sys_info, Some("enc:k"));
+    let wid = insert_worker(
+        &store,
+        "cid-hc-1",
+        "hc-box",
+        "online",
+        &hb,
+        &containers,
+        &sys_info,
+        Some("enc:k"),
+    );
 
     // Record owner Stop for repocket on wid copy 1.
     store
@@ -481,7 +509,7 @@ async fn health_check_events_container_down_account_disabled_missing_proxied_sta
         .with_connection(|c| {
             let mut st = c.prepare("SELECT slug, event, detail FROM health_events WHERE event IN ('check_ok','check_down')")?;
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            rows.collect()
+            rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .unwrap();
     assert!(events.contains(&("earnapp".into(), "check_ok".into(), String::new())));
@@ -569,10 +597,21 @@ async fn retry_device_links_tls_success_backoff_and_masked_give_up() {
     let overrides = EndpointOverrides::new().with_base("proxyrack", &tls.base_url);
     let (store, jobs) = open_test_jobs(dir.path(), client, overrides, NotifyConfig::default());
 
-    store.set_config("proxyrack_api_key", "secret-pr-key").unwrap();
+    store
+        .set_config("proxyrack_api_key", "secret-pr-key")
+        .unwrap();
     let now = fixed_now();
     let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
-    let wid = insert_worker(&store, "cid-pr", "pr-box", "online", &hb, "[]", "{}", Some("enc:k"));
+    let wid = insert_worker(
+        &store,
+        "cid-pr",
+        "pr-box",
+        "online",
+        &hb,
+        "[]",
+        "{}",
+        Some("enc:k"),
+    );
 
     let orig_uuid = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
     let derived_uuid = copy_device_id(orig_uuid, 7).unwrap();
@@ -581,7 +620,7 @@ async fn retry_device_links_tls_success_backoff_and_masked_give_up() {
 
     // Save deployment_spec with UUID and a proxied_copies row for proxy 7.
     let spec_enc = store
-        .fernet_key()
+        .fernet()
         .encrypt_value(&json!({"env": {"UUID": orig_uuid}}).to_string())
         .unwrap();
     store
@@ -611,16 +650,20 @@ async fn retry_device_links_tls_success_backoff_and_masked_give_up() {
         })
         .unwrap();
 
-    assert_eq!(run_retry_device_links_at(&jobs, now).await, Outcome::Success);
-    let row = store
-        .with_connection(|c| {
-            c.query_row(
+    assert_eq!(
+        run_retry_device_links_at(&jobs, now).await,
+        Outcome::Success
+    );
+    let row =
+        store
+            .with_connection(|c| {
+                c.query_row(
                 "SELECT attempts, gave_up, next_at FROM pending_device_links WHERE device_id = ?1",
                 [&derived_uuid],
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
             )
-        })
-        .unwrap();
+            })
+            .unwrap();
     assert_eq!(row.0, 1);
     assert_eq!(row.1, 0);
     assert_eq!(
@@ -667,7 +710,10 @@ async fn retry_device_links_tls_success_backoff_and_masked_give_up() {
             )
         })
         .unwrap();
-    assert_eq!(run_retry_device_links_at(&jobs, now).await, Outcome::Success);
+    assert_eq!(
+        run_retry_device_links_at(&jobs, now).await,
+        Outcome::Success
+    );
     let notice = store.list_alerts_by_kind("notice", 5).unwrap();
     assert_eq!(notice.len(), 1);
     assert!(
@@ -682,10 +728,12 @@ async fn retry_device_links_tls_success_backoff_and_masked_give_up() {
     );
 }
 
+type RestartRecord = (i64, String, i64, Option<i64>);
+
 struct MockWorkerCaller {
     logs_resp: Mutex<Value>,
     probes_resp: Mutex<Value>,
-    restarts: Mutex<Vec<(i64, String, i64, Option<i64>)>>,
+    restarts: Mutex<Vec<RestartRecord>>,
 }
 
 impl WorkerCaller for MockWorkerCaller {
@@ -831,7 +879,10 @@ async fn scheduler_schedule_order_isolation_and_bounded_shutdown() {
             .iter()
             .position(|s| s == step)
             .expect("step must exist in BEFORE_START");
-        assert!(idx >= prev_idx, "startup step {step:?} out of BEFORE_START order");
+        assert!(
+            idx >= prev_idx,
+            "startup step {step:?} out of BEFORE_START order"
+        );
         prev_idx = idx + 1;
     }
 
@@ -841,10 +892,22 @@ async fn scheduler_schedule_order_isolation_and_bounded_shutdown() {
         .into_iter()
         .map(|s| (s.job, (s.interval, s.first)))
         .collect();
-    assert_eq!(specs[&Job::StaleWorkers], (Duration::from_secs(120), Duration::from_secs(120)));
-    assert_eq!(specs[&Job::RetryDeviceLinks], (Duration::from_secs(180), Duration::from_secs(180)));
-    assert_eq!(specs[&Job::HealthCheck], (Duration::from_secs(300), Duration::from_secs(330)));
-    assert_eq!(specs[&Job::WindowedSignals], (Duration::from_secs(1800), Duration::from_secs(1800)));
+    assert_eq!(
+        specs[&Job::StaleWorkers],
+        (Duration::from_secs(120), Duration::from_secs(120))
+    );
+    assert_eq!(
+        specs[&Job::RetryDeviceLinks],
+        (Duration::from_secs(180), Duration::from_secs(180))
+    );
+    assert_eq!(
+        specs[&Job::HealthCheck],
+        (Duration::from_secs(300), Duration::from_secs(330))
+    );
+    assert_eq!(
+        specs[&Job::WindowedSignals],
+        (Duration::from_secs(1800), Duration::from_secs(1800))
+    );
 
     // Verify full driver startup + bounded shutdown with IMPLEMENTED_JOBS and IMPLEMENTED_STARTUP_STEPS.
     let dir = tempfile::tempdir().unwrap();
@@ -860,7 +923,8 @@ async fn scheduler_schedule_order_isolation_and_bounded_shutdown() {
         updates_enabled: false,
         ..SchedulerConfig::default()
     };
-    let (handle, owner) = driver_with_steps(cfg, IMPLEMENTED_STARTUP_STEPS, jobs, stamps, system_clock());
+    let (handle, owner) =
+        driver_with_steps(cfg, IMPLEMENTED_STARTUP_STEPS, jobs, stamps, system_clock());
     let task = tokio::spawn(owner);
     let snap = handle.snapshot().await.unwrap();
     assert!(snap.next_at.contains_key(&Job::StaleWorkers));
@@ -895,7 +959,7 @@ async fn proxied_copy_and_traffic_stall_alert_and_clear_on_recovery() {
 
     // Insert proxy 5
     let def_enc = store
-        .fernet_key()
+        .fernet()
         .encrypt_value(&json!({"name": "nl-proxy"}).to_string())
         .unwrap();
     store
@@ -923,8 +987,26 @@ async fn proxied_copy_and_traffic_stall_alert_and_clear_on_recovery() {
         "proxied": []
     })
     .to_string();
-    let w1 = insert_worker(&store, "cid-st-1", "box-1", "online", &hb, &c1, &info1, Some("enc:k"));
-    let w2 = insert_worker(&store, "cid-st-2", "box-2", "online", &hb, &c1, &info1, Some("enc:k"));
+    let w1 = insert_worker(
+        &store,
+        "cid-st-1",
+        "box-1",
+        "online",
+        &hb,
+        &c1,
+        &info1,
+        Some("enc:k"),
+    );
+    let w2 = insert_worker(
+        &store,
+        "cid-st-2",
+        "box-2",
+        "online",
+        &hb,
+        &c1,
+        &info1,
+        Some("enc:k"),
+    );
 
     // Proxied copy row for earnapp on w1 through proxy 5 (missing from w1's proxied list!)
     store
@@ -954,14 +1036,18 @@ async fn proxied_copy_and_traffic_stall_alert_and_clear_on_recovery() {
                     params![w2, h],
                 )?;
             }
-            Ok(())
+            Ok::<_, rusqlite::Error>(())
         })
         .unwrap();
 
     // Sweep 1: triggers stall immediately (24h history), seeds proxied first_seen.
     assert_eq!(run_health_check_at(&jobs, now).await, Outcome::Success);
     let stall_alerts = store.list_alerts_by_kind("stall", 10).unwrap();
-    assert_eq!(stall_alerts.len(), 1, "expected stall alert for w1 honeygain");
+    assert_eq!(
+        stall_alerts.len(),
+        1,
+        "expected stall alert for w1 honeygain"
+    );
     assert_eq!(stall_alerts[0].subject, format!("cashpilot-honeygain@{w1}"));
 
     // Sweep 2 at +15 min: proxied copy past 10 min grace -> proxied alert!
@@ -969,7 +1055,10 @@ async fn proxied_copy_and_traffic_stall_alert_and_clear_on_recovery() {
     assert_eq!(run_health_check_at(&jobs, t2).await, Outcome::Success);
     let proxied_alerts = store.list_alerts_by_kind("proxied", 10).unwrap();
     assert_eq!(proxied_alerts.len(), 1);
-    assert_eq!(proxied_alerts[0].subject, format!("cashpilot-earnapp-p5@{w1}"));
+    assert_eq!(
+        proxied_alerts[0].subject,
+        format!("cashpilot-earnapp-p5@{w1}")
+    );
 
     // Recovery: w1 carries 30 MB in the last whole hour AND reports proxied copy running!
     let info1_ok = json!({
@@ -1046,7 +1135,10 @@ async fn panic_in_one_job_does_not_stop_scheduler_or_other_jobs() {
     let task = tokio::spawn(owner);
     // Both WindowedSignals (panics) and ExchangeRates (runs) are in BACKGROUND startup jobs.
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let snap = handle.snapshot().await.expect("scheduler must stay alive after panic");
+    let snap = handle
+        .snapshot()
+        .await
+        .expect("scheduler must stay alive after panic");
     assert!(snap.next_at.contains_key(&Job::WindowedSignals));
     assert!(
         other_ran.load(Ordering::SeqCst) >= 1,

@@ -235,7 +235,9 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
                 .store
                 .get_config(NOTIFY_PREFS_KEY)
                 .unwrap_or_else(|err| {
-                    eprintln!("Could not read the notification settings, using the defaults: {err}");
+                    eprintln!(
+                        "Could not read the notification settings, using the defaults: {err}"
+                    );
                     None
                 });
             jobs.fleet

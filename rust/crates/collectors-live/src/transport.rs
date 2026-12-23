@@ -404,6 +404,7 @@ impl HttpClient {
     }
 
     /// Build an `HttpClient` trusting an additional PEM root CA certificate (for local TLS tests).
+    #[allow(deprecated)]
     pub fn with_extra_pem_ca(req_timeout: Duration, pem: &[u8]) -> Result<Self, HttpError> {
         let mut roots = load_roots(false);
         let mut cursor = pem;
@@ -555,8 +556,15 @@ impl HttpClient {
         headers: &[(&str, &str)],
         body: Vec<u8>,
     ) -> Result<HttpResponse, HttpError> {
-        self.send(Method::POST, url, headers, Some(Bytes::from(body)), None, false)
-            .await
+        self.send(
+            Method::POST,
+            url,
+            headers,
+            Some(Bytes::from(body)),
+            None,
+            false,
+        )
+        .await
     }
 
     pub async fn post_form(

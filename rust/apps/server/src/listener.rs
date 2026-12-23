@@ -382,7 +382,7 @@ pub async fn prepare_with_store(
         },
     };
 
-    let fleet_key_for_jobs = bearer.fleet_key.clone();
+    let fleet_key_for_jobs = bearer.fleet.clone();
     let store_for_jobs = store.clone();
     let routers = build_routers_with_setup_token(
         ServerRouterConfig {

@@ -1482,7 +1482,10 @@ impl ServerStore {
     }
 
     /// Port of `app/database.py:get_usage_hourly(since_hour)`.
-    pub fn get_usage_hourly_since(&self, since_hour: i64) -> Result<Vec<UsageHourlyRow>, StoreError> {
+    pub fn get_usage_hourly_since(
+        &self,
+        since_hour: i64,
+    ) -> Result<Vec<UsageHourlyRow>, StoreError> {
         let db = self.connection_lock();
         let mut stmt = db.prepare(
             "SELECT worker_id, container, hour, slug, tx_bytes, net_seconds
@@ -1586,7 +1589,8 @@ impl ServerStore {
     /// Whether any row exists in `earnings`.
     pub fn has_any_earnings(&self) -> Result<bool, StoreError> {
         let db = self.connection_lock();
-        let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM earnings)", [], |r| r.get(0))?;
+        let exists: bool =
+            db.query_row("SELECT EXISTS(SELECT 1 FROM earnings)", [], |r| r.get(0))?;
         Ok(exists)
     }
 

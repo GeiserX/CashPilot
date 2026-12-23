@@ -29,6 +29,12 @@ pub type CopyKey = (String, i64, i64);
 
 /// Key for per-copy account-disabled log refusal evidence: `(worker_id, container_name)`.
 pub type RefusingCopy = (Option<i64>, String);
+/// Per-service map of refusing copies to `(last_refusal_time, renewing)`.
+pub type LogRefusalMap = BTreeMap<RefusingCopy, (Option<DateTime<Utc>>, bool)>;
+/// Per-check probe state: `check_index -> (hit, last_read_unix)`.
+pub type ProbeCheckMap = BTreeMap<usize, (bool, f64)>;
+/// Stored probe definition fingerprint + per-check state.
+pub type ProbeCopyState = (String, ProbeCheckMap);
 
 /// Missing-deployment bell scope for a single service.
 #[derive(Debug, Clone, Default)]
@@ -61,7 +67,7 @@ pub struct FleetInner {
     pub account_disabled: BTreeMap<String, String>,
     pub account_disabled_clear_failed: BTreeSet<String>,
     pub collector_says_disabled: BTreeMap<String, Option<DateTime<Utc>>>,
-    pub disabled_by_logs: BTreeMap<String, BTreeMap<RefusingCopy, (Option<DateTime<Utc>>, bool)>>,
+    pub disabled_by_logs: BTreeMap<String, LogRefusalMap>,
     pub restored_account_disabled: BTreeSet<String>,
     pub collected_ok_last_run: BTreeSet<String>,
     pub balance_reads: BTreeMap<String, DateTime<Utc>>,
@@ -72,7 +78,7 @@ pub struct FleetInner {
     pub windowed_hints: BTreeMap<CopyKey, Vec<String>>,
     pub signal_hints: BTreeMap<CopyKey, Vec<String>>,
     pub probe_hints: BTreeMap<CopyKey, Vec<String>>,
-    pub probe_state: BTreeMap<CopyKey, (String, BTreeMap<usize, (bool, f64)>)>,
+    pub probe_state: BTreeMap<CopyKey, ProbeCopyState>,
     pub auto_restarted_at: BTreeMap<CopyKey, f64>,
     pub owner_stopped_at: BTreeMap<CopyKey, f64>,
 }

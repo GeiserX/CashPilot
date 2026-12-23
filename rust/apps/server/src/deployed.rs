@@ -995,7 +995,7 @@ pub(crate) async fn get_services_deployed(
             );
             let hints = fleet
                 .as_ref()
-                .map(|Extension(f)| f.windowed_hints_for(&slug, inst.worker_id, inst.instance))
+                .map(|Extension(f)| f.windowed_hints_for(slug, inst.worker_id, inst.instance))
                 .unwrap_or_default();
             detail.insert("hints".to_owned(), json!(hints));
             detail.insert("fatal".to_owned(), json!(inst.fatal));
