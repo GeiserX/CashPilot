@@ -718,12 +718,22 @@ fn best_effort_local_ip(fallback_hostname: &str) -> String {
 }
 
 /// Truthful feature list advertised by this Rust worker today.
-/// Every feature whose backing route still refuses (deploy 501, fence 409/503,
-/// restore 503, proxied 501/500, activity/miner unported) stays out of the list.
+/// Advertises direct deploy features now that `deploy_raw`, `wallet_seed`, `secret_env`,
+/// `gpu_grant`, `image_updates`, and `runtime_choice` are live; every still-unported feature
+/// (fence/isolation, restore, proxied copies, activity/miner) stays out of the list.
 pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static str> {
-    let mut features = Vec::new();
+    let mut features = vec![
+        "instances",
+        "deploy_deadline",
+        "expected_container",
+        "copy_volumes",
+        crate::wallet_seed::FEATURE,
+    ];
     if docker_ok {
         features.push("state_backup");
+        features.push("image_updates");
+        features.push("gpu_grant");
+        features.push("runtime_choice");
         features.push("gvisor_check");
     }
     if has_secure_vm {
@@ -825,8 +835,16 @@ pub async fn build_heartbeat_payload(
         sys.insert("docker_unreachable_for".into(), json!(down_secs));
     }
     if docker_ok {
-        sys.insert("earner_secrets".into(), json!("unavailable"));
-        sys.insert("gpu_grants".into(), json!({}));
+        let earner_secrets = if crate::secret_env::shim_available(&state.shim_binary) {
+            state.earner_secrets_mode.as_str()
+        } else {
+            "unavailable"
+        };
+        sys.insert("earner_secrets".into(), json!(earner_secrets));
+        sys.insert(
+            "gpu_grants".into(),
+            Value::Object(crate::gpu::catalog_grants(state)),
+        );
         if let Some(unfinished) = unfinished_restores(state).await {
             sys.insert("restore_unfinished".into(), json!(unfinished));
         }

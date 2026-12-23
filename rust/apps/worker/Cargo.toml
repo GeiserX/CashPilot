@@ -18,8 +18,10 @@ cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-server-auth = { path = "../../crates/server-auth" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-worker = { path = "../../crates/store-worker" }
+cashpilot-wallet-seed = { path = "../../crates/wallet-seed" }
 cashpilot-worker-api = { path = "../../crates/worker-api" }
 cashpilot-worker-runtime = { path = "../../crates/worker-runtime" }
+bytes = "1"
 chrono = "0.4"
 fs2 = "0.4"
 gethostname = "1.1"

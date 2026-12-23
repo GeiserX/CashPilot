@@ -383,28 +383,35 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
     assert!(features.contains(&"state_backup"));
     assert!(features.contains(&"gvisor_check"));
     assert!(features.contains(&"upgrade_lock"));
-
-    // Every unported feature MUST stay out of the list.
-    for unported in [
+    for deploy_feature in [
         "instances",
-        "isolation_check",
-        "activity",
-        "proxy_tunnel",
         "deploy_deadline",
         "expected_container",
         "copy_volumes",
-        "image_updates",
-        "proxy_wireguard",
         "wallet_seed_file",
+        "image_updates",
+        "gpu_grant",
+        "runtime_choice",
+    ] {
+        assert!(
+            features.contains(&deploy_feature),
+            "working deploy feature {deploy_feature:?} must be advertised"
+        );
+    }
+
+    // Every still-unported feature MUST stay out of the list.
+    for unported in [
+        "isolation_check",
+        "activity",
+        "proxy_tunnel",
+        "proxy_wireguard",
         "miner_read",
         "isolation_default",
         "fence_gated",
         "route_at_deploy",
         "proxied_if_running",
         "state_restore",
-        "gpu_grant",
         "proxied_isolation",
-        "runtime_choice",
     ] {
         assert!(
             !features.contains(&unported),
@@ -412,21 +419,8 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         );
     }
 
-    // Verify the refusing routes really do refuse on this worker router.
+    // Verify still-unported routes really do refuse on this worker router.
     let router = build_worker_router_with_state(state.clone());
-    let deploy_resp = router
-        .clone()
-        .oneshot(
-            Request::post("/api/containers/honeygain/deploy")
-                .header(header::AUTHORIZATION, "Bearer own-key-123")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(r#"{"image":"honeygain/honeygain"}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(deploy_resp.status(), StatusCode::NOT_IMPLEMENTED);
-
     let iso_check_resp = router
         .clone()
         .oneshot(

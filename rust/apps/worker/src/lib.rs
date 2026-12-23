@@ -4,7 +4,9 @@
 
 pub mod catalog;
 pub mod container_routes;
+pub mod deploy;
 pub mod docs;
+pub mod gpu;
 pub mod guards;
 mod gvisor;
 pub mod health;
@@ -19,6 +21,7 @@ pub mod loops;
 pub mod node_reads;
 pub mod proxied_routes;
 pub mod read_routes;
+pub mod secret_env;
 pub mod state;
 pub mod state_backup;
 pub mod step_up;
@@ -500,6 +503,38 @@ pub async fn bind(
         .filter(|s| !s.is_empty())
     {
         state.secure_vm_of = Some(vm.chars().take(64).collect());
+    }
+    state.earner_secrets_mode =
+        secret_env::mode_from(env.raw(secret_env::MODE_ENV)).to_owned();
+    if let Some(shim) = env
+        .raw("CASHPILOT_SHIM_BINARY")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.shim_binary = std::path::PathBuf::from(shim);
+    }
+    if let Some(raw_pids) = env.raw("CASHPILOT_PIDS_LIMIT").map(str::trim)
+        && let Ok(v) = raw_pids.parse::<i64>()
+        && v > 0
+    {
+        state.pids_limit = v;
+    }
+    if let Some(raw_ov) = env
+        .raw("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        for pair in raw_ov.split(',') {
+            if let Some((k, v)) = pair.split_once('=') {
+                let k = k.trim();
+                let v = v.trim();
+                if !k.is_empty() && !v.is_empty() {
+                    state
+                        .container_runtime_overrides
+                        .insert(k.to_owned(), v.to_owned());
+                }
+            }
+        }
     }
     let state = Arc::new(state);
     let router = build_worker_router_with_state(state.clone());

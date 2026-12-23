@@ -1,0 +1,575 @@
+//! Earner credentials outside Docker's container config (`CASHPILOT_EARNER_SECRETS=file`),
+//! ported from `oracle/app/secret_env.py`.
+//!
+//! Seam for `cashpilot-secret-shim`: the `shim_format` submodule isolates the env-file
+//! path/name constants and NUL-delimited `NAME=value\0` wire format expected by
+//! `cashpilot-env`, so switching to `cashpilot-secret-shim` once it lands on main is a
+//! one-line import replacement.
+
+use std::{
+    collections::BTreeMap,
+    fmt,
+    io::Write,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use bytes::Bytes;
+use cashpilot_worker_runtime::DockerClient;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::tar::{FileEntry, write_files};
+
+/// Seam matching `cashpilot-secret-shim` (`rust/crates/secret-shim`, `oracle/app/shim/cashpilot-env.c`).
+pub mod shim_format {
+    /// Directory inside the earner where the secret volume is mounted.
+    pub const SECRET_DIR: &str = "/run/cashpilot-secret";
+    /// Executable shim binary name inside `SECRET_DIR`.
+    pub const SHIM_NAME: &str = "cashpilot-env";
+    /// Full path to the shim entrypoint inside the earner.
+    pub const SHIM_PATH: &str = "/run/cashpilot-secret/cashpilot-env";
+    /// Secret environment file name inside `SECRET_DIR`.
+    pub const ENV_NAME: &str = "env";
+
+    /// Encode `(key, value)` pairs as `NAME=value\0` records for `cashpilot-env`.
+    pub fn encode_env_records<'a>(records: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (key, value) in records {
+            out.extend_from_slice(key.as_bytes());
+            out.push(b'=');
+            out.extend_from_slice(value.as_bytes());
+            out.push(0);
+        }
+        out
+    }
+}
+
+pub use shim_format::{ENV_NAME, SECRET_DIR, SHIM_NAME, SHIM_PATH};
+
+pub const MODE_ENV: &str = "CASHPILOT_EARNER_SECRETS";
+pub const MODE_FILE: &str = "file";
+pub const MODE_ENV_VALUE: &str = "env";
+pub const DEFAULT_SHIM_BINARY: &str = "/usr/local/lib/cashpilot/cashpilot-env";
+
+pub const LABEL_KEYS: &str = "cashpilot.secret-env";
+pub const LABEL_ENTRYPOINT_LEN: &str = "cashpilot.secret-env-entrypoint";
+pub const VOLUME_LABEL: &str = "cashpilot.secret-env-for";
+pub const VOLUME_PREFIX: &str = "cashpilot-secret-";
+
+/// Effective mode for `CASHPILOT_EARNER_SECRETS` (`secret_env.mode`).
+pub fn mode_from(raw: Option<&str>) -> &'static str {
+    if raw
+        .map(str::trim)
+        .is_some_and(|v| v.eq_ignore_ascii_case(MODE_FILE))
+    {
+        MODE_FILE
+    } else {
+        MODE_ENV_VALUE
+    }
+}
+
+pub fn default_shim_path() -> PathBuf {
+    std::env::var("CASHPILOT_SHIM_BINARY")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_SHIM_BINARY))
+}
+
+pub fn shim_available(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// How one earner is created with its secrets in the file (`secret_env.Plan`).
+/// Custom `Debug` ensures no secret bytes ever appear in debug output.
+pub struct Plan {
+    pub env: BTreeMap<String, String>,
+    pub entrypoint: Vec<String>,
+    pub command: Vec<String>,
+    pub keys: Vec<String>,
+    pub entrypoint_len: usize,
+    shim_bytes: Vec<u8>,
+    env_bytes: Vec<u8>,
+    pub uid: u64,
+    pub mode: u32,
+    pub volume: String,
+}
+
+impl fmt::Debug for Plan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretEnvPlan")
+            .field("keys", &self.keys)
+            .field("entrypoint_len", &self.entrypoint_len)
+            .field("uid", &self.uid)
+            .field("mode", &format_args!("{:#o}", self.mode))
+            .field("volume", &self.volume)
+            .finish()
+    }
+}
+
+impl Plan {
+    pub fn labels(&self) -> Vec<(String, String)> {
+        vec![
+            (LABEL_KEYS.to_owned(), self.keys.join(",")),
+            (
+                LABEL_ENTRYPOINT_LEN.to_owned(),
+                self.entrypoint_len.to_string(),
+            ),
+        ]
+    }
+
+    pub fn mount_json(&self) -> Value {
+        json!({
+            "Type": "volume",
+            "Source": self.volume,
+            "Target": SECRET_DIR,
+            "ReadOnly": false,
+        })
+    }
+
+    /// The two files as a tar for `put_archive` (`secret_env.archive`).
+    pub fn archive(&self) -> Vec<u8> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        write_files(&[
+            FileEntry {
+                name: SHIM_NAME,
+                data: &self.shim_bytes,
+                mode: 0o555,
+                uid: 0,
+                gid: 0,
+                mtime: now,
+            },
+            FileEntry {
+                name: ENV_NAME,
+                data: &self.env_bytes,
+                mode: self.mode,
+                uid: self.uid,
+                gid: self.uid,
+                mtime: now,
+            },
+        ])
+    }
+}
+
+/// The catalog's secret variables of a service, in catalog order (`secret_env.secret_keys`).
+pub fn secret_keys(service: Option<&Value>) -> Vec<String> {
+    service
+        .and_then(|s| s.get("docker"))
+        .and_then(|d| d.get("env"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .filter(|var| var.get("secret").and_then(Value::as_bool) == Some(true))
+        .filter_map(|var| var.get("key").and_then(Value::as_str))
+        .filter(|k| !k.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// Whether file-mode secrets apply to this service (`secret_env.covers`).
+pub fn covers(service: Option<&Value>, slug: &str) -> bool {
+    let Some(svc) = service else {
+        return false;
+    };
+    if slug.starts_with("custom-") {
+        return false;
+    }
+    if svc
+        .pointer("/docker/secrets_in_file")
+        .and_then(Value::as_bool)
+        == Some(false)
+    {
+        return false;
+    }
+    !secret_keys(Some(svc)).is_empty()
+}
+
+fn owner(user: &str) -> (u64, u32) {
+    let name = user.split(':').next().unwrap_or("").trim();
+    if matches!(name, "" | "root" | "0") {
+        return (0, 0o400);
+    }
+    if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+        if let Ok(uid) = name.parse::<u64>() {
+            return (uid, 0o400);
+        }
+    }
+    (0, 0o444)
+}
+
+/// Replace each secret value with `${NAME}` in one pass, longest value first (`secret_env._hide`).
+fn hide(token: &str, values: &BTreeMap<String, String>) -> String {
+    let mut ordered: Vec<(&str, &str)> = values
+        .iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (v.as_str(), k.as_str()))
+        .collect();
+    ordered.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.1.cmp(b.1)));
+
+    let mut out = String::with_capacity(token.len());
+    let mut i = 0;
+    while i < token.len() {
+        let rest = &token[i..];
+        let mut matched = false;
+        for &(val, key) in &ordered {
+            if rest.starts_with(val) {
+                out.push_str("${");
+                out.push_str(key);
+                out.push('}');
+                i += val.len();
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            if let Some(ch) = rest.chars().next() {
+                out.push(ch);
+                i += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// POSIX shell-style command split matching Python `shlex.split`.
+pub fn shlex_split(input: &str) -> Result<Vec<String>, ()> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            c if c.is_whitespace() => {
+                if in_token {
+                    out.push(std::mem::take(&mut cur));
+                    in_token = false;
+                }
+            }
+            '\'' => {
+                in_token = true;
+                let mut closed = false;
+                for c in chars.by_ref() {
+                    if c == '\'' {
+                        closed = true;
+                        break;
+                    }
+                    cur.push(c);
+                }
+                if !closed {
+                    return Err(());
+                }
+            }
+            '"' => {
+                in_token = true;
+                let mut closed = false;
+                while let Some(c) = chars.next() {
+                    if c == '"' {
+                        closed = true;
+                        break;
+                    }
+                    if c == '\\' {
+                        if let Some(&next) = chars.peek() {
+                            if matches!(next, '"' | '\\' | '$' | '`' | '\n') {
+                                chars.next();
+                                if next != '\n' {
+                                    cur.push(next);
+                                }
+                                continue;
+                            }
+                        }
+                        cur.push('\\');
+                    } else {
+                        cur.push(c);
+                    }
+                }
+                if !closed {
+                    return Err(());
+                }
+            }
+            '\\' => {
+                in_token = true;
+                if let Some(next) = chars.next() {
+                    if next != '\n' {
+                        cur.push(next);
+                    }
+                } else {
+                    return Err(());
+                }
+            }
+            other => {
+                in_token = true;
+                cur.push(other);
+            }
+        }
+    }
+    if in_token {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
+/// Build a file-mode secret plan, or `None` to keep the plain environment (`secret_env.plan`).
+/// Never panics or errors: a fallback logs a warning without any secret value.
+#[allow(clippy::too_many_arguments)]
+pub fn plan(
+    mode: &str,
+    shim_path: &Path,
+    slug: &str,
+    service: Option<&Value>,
+    env: &BTreeMap<String, String>,
+    command: Option<&str>,
+    entrypoint: Option<&[String]>,
+    image_config: &Value,
+    user: Option<&str>,
+) -> Option<Plan> {
+    if mode != MODE_FILE || !covers(service, slug) {
+        return None;
+    }
+    let keys: Vec<String> = secret_keys(service)
+        .into_iter()
+        .filter(|k| env.get(k).is_some_and(|v| !v.is_empty()))
+        .collect();
+    if keys.is_empty() {
+        return None;
+    }
+    if !shim_available(shim_path) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: {MODE_ENV}=file is set, but {} is missing from this worker image; {slug} keeps its credentials in its environment",
+            shim_path.display()
+        );
+        return None;
+    }
+    let shim_bytes = match std::fs::read(shim_path) {
+        Ok(b) => b,
+        Err(exc) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: {} could not be read ({exc}); {slug} keeps its credentials in its environment",
+                shim_path.display()
+            );
+            return None;
+        }
+    };
+    let mut values: BTreeMap<String, String> = BTreeMap::new();
+    for k in &keys {
+        if let Some(v) = env.get(k) {
+            if v.contains('\0') {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: A credential of {slug} holds a NUL byte; it keeps its credentials in its environment"
+                );
+                return None;
+            }
+            values.insert(k.clone(), v.clone());
+        }
+    }
+    for (k, other) in env {
+        if !values.contains_key(k) && values.values().any(|v| !v.is_empty() && other.contains(v)) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: A variable of {slug} holds a credential; it keeps its credentials in its environment"
+            );
+            return None;
+        }
+    }
+
+    let mut base: Vec<String> = match entrypoint {
+        Some(ep) if !ep.is_empty() => ep.to_vec(),
+        _ => image_config
+            .get("Entrypoint")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToOwned::to_owned).collect())
+            .unwrap_or_default(),
+    };
+    if entrypoint.is_some() && base == [""] {
+        base.clear();
+    }
+    let image_cmd: Vec<String> = if entrypoint.is_some() {
+        Vec::new()
+    } else {
+        image_config
+            .get("Cmd")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToOwned::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let tokens = match command.filter(|c| !c.is_empty()) {
+        Some(cmd) => match shlex_split(cmd) {
+            Ok(t) => t,
+            Err(()) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: The command of {slug} cannot be split; it keeps its credentials in its environment"
+                );
+                return None;
+            }
+        },
+        None => image_cmd,
+    };
+    for token in base.iter().chain(tokens.iter()) {
+        if keys.iter().any(|k| token.contains(&format!("${{{k}}}"))) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: The command of {slug} already holds a placeholder for a credential; it keeps its credentials in its environment"
+            );
+            return None;
+        }
+    }
+    if base
+        .iter()
+        .any(|token| values.values().any(|v| token.contains(v.as_str())))
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: The entrypoint of {slug} holds a credential; it keeps its credentials in its environment"
+        );
+        return None;
+    }
+    let hidden_tokens: Vec<String> = tokens.iter().map(|t| hide(t, &values)).collect();
+    let mut argv = Vec::with_capacity(base.len() + hidden_tokens.len());
+    let entrypoint_len = base.len();
+    argv.extend(base);
+    argv.extend(hidden_tokens);
+    if argv.is_empty() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: {slug} has no entrypoint or command to start; it keeps its credentials in its environment"
+        );
+        return None;
+    }
+
+    let eff_user = user
+        .or_else(|| image_config.get("User").and_then(Value::as_str))
+        .unwrap_or("");
+    let (uid, file_mode) = owner(eff_user);
+    let env_bytes = shim_format::encode_env_records(
+        keys.iter()
+            .filter_map(|k| values.get(k).map(|v| (k.as_str(), v.as_str()))),
+    );
+    let clean_env: BTreeMap<String, String> = env
+        .iter()
+        .filter(|(k, _)| !values.contains_key(*k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let hex_id = Uuid::new_v4().simple().to_string();
+    Some(Plan {
+        env: clean_env,
+        entrypoint: vec![SHIM_PATH.to_owned()],
+        command: argv,
+        keys,
+        entrypoint_len,
+        shim_bytes,
+        env_bytes,
+        uid,
+        mode: file_mode,
+        volume: format!("{VOLUME_PREFIX}{}", &hex_id[..16]),
+    })
+}
+
+pub async fn create_volume(
+    docker: &DockerClient,
+    p: &Plan,
+    container_name: &str,
+) -> Result<(), cashpilot_worker_runtime::DockerError> {
+    let labels = json!({ VOLUME_LABEL: container_name });
+    docker.create_volume(&p.volume, &labels).await?;
+    Ok(())
+}
+
+/// Write the shim and env file into the created, unstarted earner (`secret_env.provision`).
+pub async fn provision(docker: &DockerClient, container_id: &str, p: &Plan) -> Result<(), String> {
+    let tar = Bytes::from(p.archive());
+    docker
+        .put_archive(container_id, SECRET_DIR, tar)
+        .await
+        .map_err(|_| "Docker did not take the credentials file".to_owned())
+}
+
+pub async fn remove_volume(docker: &DockerClient, name: Option<&str>) {
+    if let Some(name) = name.filter(|n| !n.is_empty()) {
+        let _ = docker.remove_volume_strict(name).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tar;
+
+    #[test]
+    fn hides_secrets_from_env_and_command_and_packs_tar() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("cashpilot-env");
+        std::fs::write(&shim, b"\x7fELFshim").unwrap();
+
+        let svc = json!({
+            "docker": {
+                "env": [
+                    {"key": "EMAIL", "secret": false},
+                    {"key": "PASS", "secret": true},
+                    {"key": "TOKEN", "secret": true}
+                ]
+            }
+        });
+        let mut env = BTreeMap::new();
+        env.insert("EMAIL".into(), "a@example.com".into());
+        env.insert("PASS".into(), "super-secret-pass".into());
+        env.insert("TOKEN".into(), "super".into());
+
+        let img = json!({"Entrypoint": ["/bin/earner"], "User": "1000:1000"});
+        let p = plan(
+            MODE_FILE,
+            &shim,
+            "honeygain",
+            Some(&svc),
+            &env,
+            Some("-email a@example.com -pass super-secret-pass -tok super"),
+            None,
+            &img,
+            None,
+        )
+        .expect("plan should build");
+
+        assert_eq!(p.env.get("EMAIL").map(String::as_str), Some("a@example.com"));
+        assert!(!p.env.contains_key("PASS"));
+        assert!(!p.env.contains_key("TOKEN"));
+        assert_eq!(p.entrypoint, vec![SHIM_PATH]);
+        assert_eq!(
+            p.command,
+            vec![
+                "/bin/earner",
+                "-email",
+                "a@example.com",
+                "-pass",
+                "${PASS}",
+                "-tok",
+                "${TOKEN}"
+            ]
+        );
+        assert_eq!(p.uid, 1000);
+        assert_eq!(p.mode, 0o400);
+
+        let archive = p.archive();
+        let members = tar::members(&archive, false).unwrap();
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0].name, SHIM_NAME);
+        assert_eq!(members[0].mode, 0o555);
+        assert_eq!(tar::data(&archive, &members[0]).unwrap(), b"\x7fELFshim");
+        assert_eq!(members[1].name, ENV_NAME);
+        assert_eq!(members[1].mode, 0o400);
+        assert_eq!(members[1].uid, 1000);
+        assert_eq!(
+            tar::data(&archive, &members[1]).unwrap(),
+            b"PASS=super-secret-pass\0TOKEN=super\0"
+        );
+    }
+}

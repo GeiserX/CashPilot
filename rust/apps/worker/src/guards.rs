@@ -748,6 +748,30 @@ pub async fn route_check(
     }
 }
 
+/// `route_gate.release`: forget the route of `slug` after a confirmed direct deploy.
+/// Best effort: a mark that stays only means the next switch to direct asks for the password again.
+pub fn route_release(data_dir: &Path, slug: &str) {
+    let Ok(mut lock) = routed(data_dir) else {
+        return;
+    };
+    if lock.remove(slug).is_none() {
+        return;
+    }
+    let Ok(bytes) = serde_json::to_vec(&lock) else {
+        return;
+    };
+    let path = data_dir.join(".routed");
+    let tmp = data_dir.join(".routed.tmp");
+    if let Ok(mut file) = std::fs::File::create(&tmp) {
+        use std::io::Write;
+        if file.write_all(&bytes).is_ok() && file.sync_all().is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Fence-gated services
 // ---------------------------------------------------------------------------

@@ -1493,41 +1493,9 @@ fn own_copy_spec(
     got == want
 }
 
-/// `POST /api/containers/{slug}/deploy[-checked]`: the request is checked as 3.x checks it, then
-/// refused, because `deploy_raw` (pull, keep mounts, replace, roll back) is not ported. Nothing
-/// on the box changes.
+/// `POST /api/containers/{slug}/deploy[-checked]`: delegates to `crate::deploy::handle_deploy`.
 pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes) -> Response {
-    if body.is_empty() || body.trim_ascii() == b"null" {
-        return lenient::validation_error(json!(["body"]), "missing", "Field required")
-            .into_response();
-    }
-    let parsed = match lenient::parse_body(&body) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::CHECKED_DEPLOY_SHAPE) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let Some(spec) = val.as_object() else {
-        return lenient::validation_error(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-        )
-        .into_response();
-    };
-    if !spec.get("image").is_some_and(Value::is_string) {
-        return lenient::validation_error(json!(["body", "image"]), "missing", "Field required")
-            .into_response();
-    }
-    if let Err(resp) = validate_deploy_spec(&state, &slug, spec).await {
-        return resp;
-    }
-    not_ported(format!(
-        "This worker cannot deploy {slug} yet: its deploy (pull, keep the data mounts, replace the \
-         container and roll back on failure) is not ported. Nothing was changed."
-    ))
+    crate::deploy::handle_deploy(state, slug, body, false).await
 }
 
 #[cfg(test)]

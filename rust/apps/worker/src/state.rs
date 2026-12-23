@@ -178,6 +178,24 @@ pub struct WorkerState {
     pub clock_override_ns: Option<i128>,
     /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
     image_pulls: Mutex<HashMap<String, SharedImagePull>>,
+    /// `CASHPILOT_EARNER_SECRETS` (`"file"` or `"env"`).
+    pub earner_secrets_mode: String,
+    /// Path to the `cashpilot-env` static shim binary (`CASHPILOT_SHIM_BINARY`).
+    pub shim_binary: PathBuf,
+    /// `CASHPILOT_PIDS_LIMIT` (default 512).
+    pub pids_limit: i64,
+    /// `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` (`slug -> runtime`).
+    pub container_runtime_overrides: std::collections::BTreeMap<String, String>,
+    /// `constants.DEPLOY_DEADLINE_SECONDS` (900 s).
+    pub deploy_deadline: Duration,
+    /// `constants.START_SETTLE_SECONDS` (120 s).
+    pub start_settle_timeout: Duration,
+    /// Poll interval during `_settle` (5 s).
+    pub settle_poll_interval: Duration,
+    /// Grace period at the end of `_settle` (30 s).
+    pub settle_grace: Duration,
+    /// Delay between `_stays_running` looks after an image-update rollback (2.5 s).
+    pub restart_look_step: Duration,
 }
 
 struct SharedImagePull {
@@ -317,6 +335,15 @@ impl WorkerState {
             cleanup_drain_timeout: Duration::from_secs(120),
             clock_override_ns: None,
             image_pulls: Mutex::new(HashMap::new()),
+            earner_secrets_mode: crate::secret_env::MODE_ENV_VALUE.to_owned(),
+            shim_binary: crate::secret_env::default_shim_path(),
+            pids_limit: 512,
+            container_runtime_overrides: std::collections::BTreeMap::new(),
+            deploy_deadline: Duration::from_secs(900),
+            start_settle_timeout: Duration::from_secs(120),
+            settle_poll_interval: Duration::from_secs(5),
+            settle_grace: Duration::from_secs(30),
+            restart_look_step: Duration::from_millis(2500),
         }
     }
 
