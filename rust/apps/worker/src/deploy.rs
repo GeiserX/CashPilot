@@ -1998,18 +1998,18 @@ async fn start_again(
             true,
         );
     }
-    if gated && !guards::predates_fence(old) {
-        if let Some(fence) =
+    if gated
+        && !guards::predates_fence(old)
+        && let Some(fence) =
             crate::lan_fence::fence_problem(state, &guards::service_name(state, slug)).await
-        {
-            eprintln!("WARNING: Not starting {name} again yet: {fence}");
-            return (
-                format!(
-                    "is kept stopped until the LAN fence is complete again ({fence}); the worker starts it then."
-                ),
-                true,
-            );
-        }
+    {
+        eprintln!("WARNING: Not starting {name} again yet: {fence}");
+        return (
+            format!(
+                "is kept stopped until the LAN fence is complete again ({fence}); the worker starts it then."
+            ),
+            true,
+        );
     }
     let old_id = guards::id_of(old);
     if let Err(exc) = state.docker.start_container(old_id).await {
