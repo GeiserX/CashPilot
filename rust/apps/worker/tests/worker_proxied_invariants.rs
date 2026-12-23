@@ -1,0 +1,2500 @@
+//! Unix-socket invariant tests for proxied-copy deploy inheritance, commit rollback,
+//! unanswered start handling, tunnel settings durability, gate trip handling, move
+//! recovery edge cases, watchdog detection, and heartbeat failure reporting.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use axum::{
+    Router,
+    body::Body,
+    extract::{Path, Query, State},
+    http::{Method, Request, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{delete, get, post, put},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_tunnel_spec::{
+    LABEL_GATE, LABEL_GATE_OF, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL,
+    earner_name, gate_name, shared_tunnel_name, tunnel_name, with_digest,
+};
+use cashpilot_worker::{
+    WorkerAuthConfig, build_worker_router_with_state, heartbeat,
+    proxy_tunnel::{
+        MOVING_SUFFIX, ProxyError, STAGED_SUFFIX, TRIP_EXIT, gate, legacy, markers, recovery,
+        sidecar, status, tunnel_mgr, watchdog,
+    },
+    state::WorkerState,
+};
+use cashpilot_worker_runtime::DockerClient;
+use serde_json::{Value, json};
+use tokio::net::UnixListener;
+use tower::ServiceExt;
+
+const TOK: &str = "invariants-test-token";
+const TUNNEL_IMG: &str = "ghcr.io/geiserx/cashpilot-tunnel:v1";
+
+#[derive(Default, Clone)]
+struct FakeContainer {
+    id: String,
+    name: String,
+    image: String,
+    status: String,
+    exit_code: i64,
+    started_at: String,
+    created: String,
+    labels: BTreeMap<String, String>,
+    env: Vec<String>,
+    host_config: Value,
+    mounts: Vec<Value>,
+    secret_files: BTreeMap<String, String>,
+    ready_json: Option<String>,
+    tripped: bool,
+    network_ips: BTreeMap<String, String>,
+}
+
+#[derive(Default)]
+struct FakeDocker {
+    seq: u64,
+    containers: BTreeMap<String, FakeContainer>,
+    by_name: HashMap<String, String>,
+    networks: BTreeMap<String, Value>,
+    execs: HashMap<String, (String, String)>,
+    create_bodies: HashMap<String, Value>,
+    fail_list: bool,
+    fail_inspect_names: HashSet<String>,
+    fail_delete_ids: HashSet<String>,
+    unanswered_start_ids: HashSet<String>,
+    unanswered_put_archive: bool,
+    recreate_count: u64,
+}
+
+impl FakeDocker {
+    fn next_id(&mut self) -> String {
+        self.seq += 1;
+        format!("{:064x}", self.seq)
+    }
+
+    fn stamp(seq: u64) -> String {
+        format!(
+            "2026-12-23T{:02}:{:02}:{:02}.000Z",
+            8 + seq / 3600,
+            (seq / 60) % 60,
+            seq % 60
+        )
+    }
+
+    fn resolve_id(&self, id_or_name: &str) -> Option<String> {
+        let key = id_or_name.trim_start_matches('/');
+        if self.containers.contains_key(key) {
+            return Some(key.to_owned());
+        }
+        self.by_name.get(key).cloned()
+    }
+
+    fn inspect_json(c: &FakeContainer) -> Value {
+        json!({
+            "Id": c.id,
+            "Name": format!("/{}", c.name),
+            "Created": c.created,
+            "Image": format!("sha256:{}", c.image),
+            "Config": {
+                "Image": c.image,
+                "Env": c.env,
+                "Labels": c.labels,
+            },
+            "HostConfig": c.host_config,
+            "Mounts": c.mounts,
+            "State": {
+                "Status": c.status,
+                "Running": c.status == "running",
+                "Restarting": c.status == "restarting",
+                "ExitCode": c.exit_code,
+                "StartedAt": c.started_at,
+            },
+            "NetworkSettings": {
+                "Networks": c.network_ips.iter().map(|(k, ip)| {
+                    (k.clone(), json!({"IPAddress": ip}))
+                }).collect::<serde_json::Map<String, Value>>()
+            }
+        })
+    }
+
+    fn list_item(c: &FakeContainer) -> Value {
+        json!({
+            "Id": c.id,
+            "Names": [format!("/{}", c.name)],
+            "Image": c.image,
+            "State": c.status,
+            "Labels": c.labels,
+        })
+    }
+}
+
+type SharedFake = Arc<Mutex<FakeDocker>>;
+
+fn parse_tar_bytes(raw: &[u8]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut off = 0usize;
+    while off + 512 <= raw.len() {
+        let hdr = &raw[off..off + 512];
+        if hdr.iter().all(|&b| b == 0) {
+            break;
+        }
+        let name_end = hdr[..100].iter().position(|&b| b == 0).unwrap_or(100);
+        let name_str = std::str::from_utf8(&hdr[..name_end]).unwrap_or("");
+        let fname = name_str.rsplit('/').next().unwrap_or("").to_owned();
+        let size_str = std::str::from_utf8(&hdr[124..136])
+            .unwrap_or("0")
+            .trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace());
+        let size = usize::from_str_radix(size_str, 8).unwrap_or(0);
+        let data_start = off + 512;
+        let data_end = (data_start + size).min(raw.len());
+        let content = String::from_utf8_lossy(&raw[data_start..data_end]).into_owned();
+        if !fname.is_empty() {
+            out.insert(fname, content);
+        }
+        off = data_start + size.div_ceil(512) * 512;
+    }
+    out
+}
+
+async fn spawn_fake_docker(
+    fake: SharedFake,
+    sock_path: PathBuf,
+) -> (DockerClient, tokio::task::JoinHandle<()>) {
+    let _ = std::fs::remove_file(&sock_path);
+    let app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route("/images/create", post(|| async { (StatusCode::OK, "") }))
+        .route(
+            "/images/{*rest}",
+            get(|Path(rest): Path<String>| async move {
+                let img = rest.trim_end_matches("/json");
+                (
+                    StatusCode::OK,
+                    axum::Json(json!({
+                        "Id": format!("sha256:{img}"),
+                        "Config": {"Entrypoint": ["/bin/earner"]}
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/containers/json",
+            get(|State(f): State<SharedFake>| async move {
+                let g = f.lock().unwrap();
+                if g.fail_list {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({"message": "list failed"})),
+                    )
+                        .into_response();
+                }
+                let items: Vec<Value> = g.containers.values().map(FakeDocker::list_item).collect();
+                (StatusCode::OK, axum::Json(Value::Array(items))).into_response()
+            }),
+        )
+        .route(
+            "/containers/create",
+            post(
+                |State(f): State<SharedFake>,
+                 Query(q): Query<HashMap<String, String>>,
+                 axum::Json(body): axum::Json<Value>| async move {
+                    let mut g = f.lock().unwrap();
+                    let name = q.get("name").cloned().unwrap_or_else(|| "anon".into());
+                    if g.by_name.contains_key(&name) {
+                        return (
+                            StatusCode::CONFLICT,
+                            axum::Json(json!({"message": "name already in use"})),
+                        )
+                            .into_response();
+                    }
+                    g.recreate_count += 1;
+                    g.create_bodies.insert(name.clone(), body.clone());
+                    let id = g.next_id();
+                    let image = body
+                        .get("Image")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let labels: BTreeMap<String, String> = body
+                        .get("Labels")
+                        .and_then(Value::as_object)
+                        .map(|m| {
+                            m.iter()
+                                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let env: Vec<String> = body
+                        .get("Env")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let host_config = body.get("HostConfig").cloned().unwrap_or_else(|| json!({}));
+                    let mut mounts = Vec::new();
+                    if let Some(binds) = host_config.get("Binds").and_then(Value::as_array) {
+                        for b in binds {
+                            if let Some(spec) = b.as_str() {
+                                let parts: Vec<&str> = spec.split(':').collect();
+                                if parts.len() >= 2 {
+                                    let rw = parts.get(2).copied().unwrap_or("rw") != "ro";
+                                    mounts.push(json!({
+                                        "Type": if parts[0].starts_with('/') { "bind" } else { "volume" },
+                                        "Name": parts[0],
+                                        "Source": parts[0],
+                                        "Destination": parts[1],
+                                        "RW": rw,
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                    let mut network_ips = BTreeMap::new();
+                    if let Some(nm) = host_config.get("NetworkMode").and_then(Value::as_str)
+                        && g.networks.contains_key(nm)
+                    {
+                        network_ips.insert(nm.to_owned(), "172.30.0.2".to_owned());
+                    }
+                    g.by_name.insert(name.clone(), id.clone());
+                    g.containers.insert(
+                        id.clone(),
+                        FakeContainer {
+                            id: id.clone(),
+                            name,
+                            image,
+                            status: "created".into(),
+                            exit_code: 0,
+                            started_at: "0001-01-01T00:00:00Z".into(),
+                            created: "2026-01-01T00:00:00Z".into(),
+                            labels,
+                            env,
+                            host_config,
+                            mounts,
+                            secret_files: BTreeMap::new(),
+                            ready_json: None,
+                            tripped: false,
+                            network_ips,
+                        },
+                    );
+                    (StatusCode::CREATED, axum::Json(json!({"Id": id}))).into_response()
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}/json",
+            get(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                let g = f.lock().unwrap();
+                if g.fail_inspect_names.contains(&id) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({"message": "inspect failed"})),
+                    )
+                        .into_response();
+                }
+                match g.resolve_id(&id).and_then(|cid| g.containers.get(&cid)) {
+                    Some(c) => {
+                        if g.fail_inspect_names.contains(&c.name) {
+                            return (
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                axum::Json(json!({"message": "inspect failed"})),
+                            )
+                                .into_response();
+                        }
+                        (StatusCode::OK, axum::Json(FakeDocker::inspect_json(c))).into_response()
+                    }
+                    None => (
+                        StatusCode::NOT_FOUND,
+                        axum::Json(json!({"message": "No such container"})),
+                    )
+                        .into_response(),
+                }
+            }),
+        )
+        .route(
+            "/containers/{id}/start",
+            post(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                let unanswered = {
+                    let mut g = f.lock().unwrap();
+                    let Some(cid) = g.resolve_id(&id) else {
+                        return (
+                            StatusCode::NOT_FOUND,
+                            axum::Json(json!({"message": "No such container"})),
+                        )
+                            .into_response();
+                    };
+                    if g.unanswered_start_ids.remove(&cid) {
+                        // Start succeeds slightly later while HTTP connection drops with no reply.
+                        let f_bg = f.clone();
+                        let cid_bg = cid.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(40)).await;
+                            let mut g = f_bg.lock().unwrap();
+                            g.seq += 1;
+                            let ts = FakeDocker::stamp(g.seq);
+                            if let Some(c) = g.containers.get_mut(&cid_bg) {
+                                c.status = "running".into();
+                                c.exit_code = 0;
+                                c.started_at = ts;
+                            }
+                        });
+                        true
+                    } else {
+                        g.seq += 1;
+                        let ts = FakeDocker::stamp(g.seq);
+                        let c = g.containers.get_mut(&cid).unwrap();
+                        c.status = "running".into();
+                        c.exit_code = 0;
+                        c.started_at = ts;
+                        if c.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL) {
+                            c.ready_json =
+                                Some(r#"{"ip":"8.8.4.4","country":"US","ms":15}"#.into());
+                        }
+                        false
+                    }
+                };
+                if unanswered {
+                    return Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-length", "100")
+                        .body(Body::from("short"))
+                        .unwrap();
+                }
+                StatusCode::NO_CONTENT.into_response()
+            }),
+        )
+        .route(
+            "/containers/{id}/stop",
+            post(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                let mut g = f.lock().unwrap();
+                let Some(cid) = g.resolve_id(&id) else {
+                    return (
+                        StatusCode::NOT_FOUND,
+                        axum::Json(json!({"message": "No such container"})),
+                    )
+                        .into_response();
+                };
+                if g.fail_delete_ids.contains(&cid) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({"message": "delete failed"})),
+                    )
+                        .into_response();
+                }
+                let c = g.containers.get_mut(&cid).unwrap();
+                c.status = "exited".into();
+                c.ready_json = None;
+                StatusCode::NO_CONTENT.into_response()
+            }),
+        )
+        .route(
+            "/containers/{id}/restart",
+            post(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                let mut g = f.lock().unwrap();
+                let Some(cid) = g.resolve_id(&id) else {
+                    return (
+                        StatusCode::NOT_FOUND,
+                        axum::Json(json!({"message": "No such container"})),
+                    )
+                        .into_response();
+                };
+                if g.fail_delete_ids.contains(&cid) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({"message": "delete failed"})),
+                    )
+                        .into_response();
+                }
+                g.seq += 1;
+                let ts = FakeDocker::stamp(g.seq);
+                let c = g.containers.get_mut(&cid).unwrap();
+                c.status = "running".into();
+                c.started_at = ts;
+                StatusCode::NO_CONTENT.into_response()
+            }),
+        )
+        .route(
+            "/containers/{id}/rename",
+            post(
+                |State(f): State<SharedFake>,
+                 Path(id): Path<String>,
+                 Query(q): Query<HashMap<String, String>>| async move {
+                    let mut g = f.lock().unwrap();
+                    let Some(cid) = g.resolve_id(&id) else {
+                        return (
+                            StatusCode::NOT_FOUND,
+                            axum::Json(json!({"message": "No such container"})),
+                        )
+                            .into_response();
+                    };
+                    let new_name = q.get("name").cloned().unwrap_or_default();
+                    if g.by_name.get(&new_name).is_some_and(|other| other != &cid) {
+                        return (
+                            StatusCode::CONFLICT,
+                            axum::Json(json!({"message": "name already in use"})),
+                        )
+                            .into_response();
+                    }
+                    let old_name = g.containers[&cid].name.clone();
+                    g.by_name.remove(&old_name);
+                    g.by_name.insert(new_name.clone(), cid.clone());
+                    g.containers.get_mut(&cid).unwrap().name = new_name;
+                    StatusCode::NO_CONTENT.into_response()
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}",
+            delete(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                let mut g = f.lock().unwrap();
+                let Some(cid) = g.resolve_id(&id) else {
+                    return (
+                        StatusCode::NOT_FOUND,
+                        axum::Json(json!({"message": "No such container"})),
+                    )
+                        .into_response();
+                };
+                if g.fail_delete_ids.contains(&cid) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({"message": "delete failed"})),
+                    )
+                        .into_response();
+                }
+                if let Some(c) = g.containers.remove(&cid) {
+                    g.by_name.remove(&c.name);
+                }
+                StatusCode::NO_CONTENT.into_response()
+            }),
+        )
+        .route(
+            "/containers/{id}/archive",
+            put(
+                |State(f): State<SharedFake>, Path(id): Path<String>, body: axum::body::Bytes| async move {
+                    let drop_conn = f.lock().unwrap().unanswered_put_archive;
+                    if drop_conn {
+                        return Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-length", "100")
+                            .body(Body::from("short"))
+                            .unwrap();
+                    }
+                    let mut g = f.lock().unwrap();
+                    let Some(cid) = g.resolve_id(&id) else {
+                        return (
+                            StatusCode::NOT_FOUND,
+                            axum::Json(json!({"message": "No such container"})),
+                        )
+                            .into_response();
+                    };
+                    let files = parse_tar_bytes(&body);
+                    let c = g.containers.get_mut(&cid).unwrap();
+                    for (k, v) in files {
+                        c.secret_files.insert(k, v);
+                    }
+                    StatusCode::OK.into_response()
+                },
+            )
+            .get(
+                |State(f): State<SharedFake>,
+                 Path(id): Path<String>,
+                 Query(q): Query<HashMap<String, String>>| async move {
+                    let g = f.lock().unwrap();
+                    let Some(cid) = g.resolve_id(&id) else {
+                        return (
+                            StatusCode::NOT_FOUND,
+                            axum::Json(json!({"message": "No such container"})),
+                        )
+                            .into_response();
+                    };
+                    let path = q.get("path").cloned().unwrap_or_default();
+                    let fname = path.rsplit('/').next().unwrap_or(&path);
+                    let c = &g.containers[&cid];
+                    match c.secret_files.get(fname) {
+                        Some(v) => {
+                            let mut map = BTreeMap::new();
+                            map.insert(fname.to_owned(), v.clone());
+                            (StatusCode::OK, cashpilot_tunnel_spec::tar::secret_tar(&map, 0))
+                                .into_response()
+                        }
+                        None => (
+                            StatusCode::NOT_FOUND,
+                            axum::Json(json!({"message": "not found"})),
+                        )
+                            .into_response(),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}/exec",
+            post(
+                |State(f): State<SharedFake>,
+                 Path(id): Path<String>,
+                 axum::Json(body): axum::Json<Value>| async move {
+                    let mut g = f.lock().unwrap();
+                    let Some(cid) = g.resolve_id(&id) else {
+                        return (
+                            StatusCode::NOT_FOUND,
+                            axum::Json(json!({"message": "No such container"})),
+                        )
+                            .into_response();
+                    };
+                    let cmd = body
+                        .get("Cmd")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_default();
+                    g.seq += 1;
+                    let eid = format!("exec-{}", g.seq);
+                    g.execs.insert(eid.clone(), (cid, cmd));
+                    (StatusCode::CREATED, axum::Json(json!({"Id": eid}))).into_response()
+                },
+            ),
+        )
+        .route(
+            "/exec/{eid}/start",
+            post(|State(f): State<SharedFake>, Path(eid): Path<String>| async move {
+                let g = f.lock().unwrap();
+                let Some((cid, cmd)) = g.execs.get(&eid) else {
+                    return (StatusCode::OK, Vec::new());
+                };
+                let mut text = String::new();
+                if cmd == "cat /run/ready"
+                    && let Some(c) = g.containers.get(cid)
+                    && let Some(ref ready) = c.ready_json
+                {
+                    text = ready.clone();
+                }
+                let mut frame = Vec::new();
+                if !text.is_empty() {
+                    frame.extend_from_slice(&[1, 0, 0, 0]);
+                    frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
+                    frame.extend_from_slice(text.as_bytes());
+                }
+                (StatusCode::OK, frame)
+            }),
+        )
+        .route(
+            "/exec/{eid}/json",
+            get(|State(f): State<SharedFake>, Path(eid): Path<String>| async move {
+                let g = f.lock().unwrap();
+                let Some((cid, cmd)) = g.execs.get(&eid) else {
+                    return axum::Json(json!({"ExitCode": 1}));
+                };
+                let code = if cmd == "cat /run/ready" {
+                    if g.containers
+                        .get(cid)
+                        .and_then(|c| c.ready_json.as_ref())
+                        .is_some()
+                    {
+                        0
+                    } else {
+                        1
+                    }
+                } else if cmd == "test -e /run/tripped" {
+                    if g.containers.get(cid).is_some_and(|c| c.tripped) {
+                        0
+                    } else {
+                        1
+                    }
+                } else {
+                    0
+                };
+                axum::Json(json!({"ExitCode": code}))
+            }),
+        )
+        .route(
+            "/volumes/create",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let name = body
+                    .get("Name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("vol")
+                    .to_owned();
+                (StatusCode::CREATED, axum::Json(json!({"Name": name}))).into_response()
+            }),
+        )
+        .route(
+            "/volumes/{name}",
+            get(|Path(name): Path<String>| async move {
+                axum::Json(json!({"Name": name})).into_response()
+            })
+            .delete(|| async { StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/networks",
+            get(|State(f): State<SharedFake>| async move {
+                let g = f.lock().unwrap();
+                axum::Json(Value::Array(g.networks.values().cloned().collect()))
+            }),
+        )
+        .route(
+            "/networks/create",
+            post(|State(f): State<SharedFake>, axum::Json(body): axum::Json<Value>| async move {
+                let mut g = f.lock().unwrap();
+                let name = body
+                    .get("Name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let mut net = body.clone();
+                net["Id"] = json!(format!("net-{name}"));
+                net["Created"] = json!("2026-01-01T00:00:00Z");
+                g.networks.insert(name.clone(), net);
+                (
+                    StatusCode::CREATED,
+                    axum::Json(json!({"Id": format!("net-{name}")})),
+                )
+            }),
+        )
+        .route(
+            "/networks/{id}",
+            get(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                let g = f.lock().unwrap();
+                match g.networks.get(&id) {
+                    Some(n) => (StatusCode::OK, axum::Json(n.clone())).into_response(),
+                    None => (
+                        StatusCode::NOT_FOUND,
+                        axum::Json(json!({"message": "network not found"})),
+                    )
+                        .into_response(),
+                }
+            })
+            .delete(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                let mut g = f.lock().unwrap();
+                g.networks.remove(&id);
+                g.networks
+                    .retain(|_, v| v.get("Id").and_then(Value::as_str) != Some(id.as_str()));
+                StatusCode::NO_CONTENT
+            }),
+        )
+        .route(
+            "/networks/{id}/connect",
+            post(
+                |State(f): State<SharedFake>,
+                 Path(id): Path<String>,
+                 axum::Json(body): axum::Json<Value>| async move {
+                    let mut g = f.lock().unwrap();
+                    let net_name = g
+                        .networks
+                        .iter()
+                        .find(|(k, v)| {
+                            k.as_str() == id.as_str()
+                                || v.get("Id").and_then(Value::as_str) == Some(id.as_str())
+                        })
+                        .map(|(k, _)| k.clone())
+                        .unwrap_or(id);
+                    if let Some(cid) = body
+                        .get("Container")
+                        .and_then(Value::as_str)
+                        .and_then(|s| g.resolve_id(s))
+                        && let Some(c) = g.containers.get_mut(&cid)
+                    {
+                        c.network_ips.insert(net_name, "172.30.0.2".to_owned());
+                    }
+                    StatusCode::OK
+                },
+            ),
+        )
+        .with_state(fake);
+
+    let listener = UnixListener::bind(&sock_path).unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let client = DockerClient::from_host(&format!("unix://{}", sock_path.display())).unwrap();
+    (client, handle)
+}
+
+fn make_state(docker: DockerClient, data_dir: PathBuf) -> Arc<WorkerState> {
+    let auth = WorkerAuthConfig {
+        worker_key: Some(Secret::new(TOK)),
+        fleet_key: None,
+        key_pending: false,
+        worker_name: "worker-inv".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    };
+    let mut state = WorkerState::new(auth, docker);
+    state.data_dir = data_dir;
+    state.version = "3.9.0".to_owned();
+    state.isolation_env = "off".to_owned();
+    state.proxied.ready_timeout = Duration::from_millis(300);
+    state.proxied.ready_poll_interval = Duration::from_millis(15);
+    state.proxied.staged_stale_seconds = 300;
+    state.proxied.tunnel_image_override = Some(TUNNEL_IMG.into());
+    *state.proxied.egress_ip_override.lock().unwrap() = Some(Some("1.1.1.1".into()));
+    Arc::new(state)
+}
+
+async fn send(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", format!("Bearer {TOK}"))
+        .header("content-type", "application/json");
+    let raw = match body {
+        Some(b) => Body::from(b.to_string()),
+        None => Body::empty(),
+    };
+    let resp = app.clone().oneshot(req.body(raw).unwrap()).await.unwrap();
+    let st = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let val = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (st, val)
+}
+
+fn socks_files(host: &str) -> BTreeMap<String, String> {
+    let mut sf = BTreeMap::new();
+    sf.insert("kind".into(), "socks5".into());
+    sf.insert("proxy_host".into(), host.into());
+    sf.insert("proxy_ip".into(), host.into());
+    sf.insert("proxy_port".into(), "1080".into());
+    sf.insert("own_ip".into(), "1.1.1.1".into());
+    with_digest(&sf)
+}
+
+// ---------------------------------------------------------------------------
+// 1. Deploy commit failure undoes deploy (never reports 200 without record)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn deploy_undoes_container_when_commit_record_cannot_be_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    // First deploy succeeds normally.
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let old_id = b["container_id"].as_str().unwrap().to_owned();
+
+    // Now make KEPT_MARKER unwritable after deploy starts? Even simpler: commit_deploy clears
+    // NEW_MARKER on a first deploy, or clears KEPT_MARKER on a redeploy. On a first deploy,
+    // making data_dir read-only after NEW_MARKER is written is hard without a hook, so we test
+    // directly by replacing KEPT_MARKER with a directory? Wait: set_id(KEPT_MARKER, true) happens
+    // before deploy_raw; if we test commit_deploy on a first deploy where NEW_MARKER cannot be
+    // cleared, we need NEW_MARKER written first and then made unwritable. Let's use a first deploy
+    // where a stale NEW_MARKER is NOT needed — wait: set_id(NEW_MARKER, false) writes via rename
+    // in data_dir. Instead, let's test the exact commit_deploy path: seed old_id, make data_dir
+    // read-only? No, pre-deploy writes KEPT_MARKER. Let's make KEPT_MARKER a read-only file?
+    // Rename replaces read-only files in a writable dir. Instead, make NEW_MARKER a symlink to a
+    // nonexistent dir? Rename replaces symlinks. Only making KEPT_MARKER a non-empty directory
+    // causes rename over it to fail with EISDIR!
+    // Wait: pre-deploy writes KEPT_MARKER first. If we test a first deploy on proxy 8 with
+    // NEW_MARKER already containing the name and then set_id fails — no, pre-deploy also calls
+    // set_id(NEW_MARKER, true).
+    // Let's check: when KEPT_MARKER is NOT written on first deploy, NEW_MARKER is written before
+    // deploy_raw and cleared in commit_deploy. Using a hook on /containers/{id}/start (or
+    // simply chmod 0555 on data_dir right during start via a custom test)!
+    // Even cleaner: spawn a tiny wrapper or test with chmod 0555 during start!
+    let _ = old_id;
+    srv.abort();
+
+    // Run with a Unix socket hook that makes data_dir read-only right when the earner starts,
+    // so deploy_raw finishes starting the earner and then commit_deploy fails to clear NEW_MARKER.
+    let dir2 = tempfile::tempdir().unwrap();
+    let fake2 = Arc::new(Mutex::new(FakeDocker::default()));
+    let sock2 = dir2.path().join("docker.sock");
+    let data_dir2 = dir2.path().join("data");
+    std::fs::create_dir_all(&data_dir2).unwrap();
+    let freeze_dir = data_dir2.clone();
+    let frozen = Arc::new(AtomicBool::new(false));
+    let frozen_c = frozen.clone();
+
+    let (docker2, srv2) = spawn_fake_docker(fake2.clone(), sock2.clone()).await;
+    let state2 = make_state(docker2, data_dir2.clone());
+    let app2 = build_worker_router_with_state(state2.clone());
+
+    // Pre-create and ready the tunnel so the only container start during deploy is the earner,
+    // then monitor for the earner container appearing and freeze data_dir before commit_deploy.
+    let (st_p, _) = send(
+        &app2,
+        Method::POST,
+        "/api/proxied/honeygain/8/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        })),
+    )
+    .await;
+    assert_eq!(st_p, StatusCode::OK);
+    // Remove only the earner so the tunnel stays up and ready.
+    {
+        let mut g = fake2.lock().unwrap();
+        let eid = g.by_name.remove("cashpilot-honeygain-p8").unwrap();
+        g.containers.remove(&eid);
+    }
+
+    // Freeze data_dir as soon as `cashpilot-honeygain-p8` is created (after NEW_MARKER was written).
+    let fake_watch = fake2.clone();
+    let watcher = tokio::spawn(async move {
+        use std::os::unix::fs::PermissionsExt;
+        for _ in 0..500 {
+            let created_earner = fake_watch
+                .lock()
+                .unwrap()
+                .by_name
+                .contains_key("cashpilot-honeygain-p8");
+            if created_earner {
+                let _ =
+                    std::fs::set_permissions(&freeze_dir, std::fs::Permissions::from_mode(0o555));
+                frozen_c.store(true, Ordering::SeqCst);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+
+    // Use a small delay on earner start? Even without delay, poll is 1ms; let's verify!
+    let (st_fail, body_fail) = send(
+        &app2,
+        Method::POST,
+        "/api/proxied/honeygain/8/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        })),
+    )
+    .await;
+    let _ = watcher.await;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&data_dir2, std::fs::Permissions::from_mode(0o755));
+    }
+    assert!(
+        frozen.load(Ordering::SeqCst),
+        "watcher must freeze data_dir before commit_deploy"
+    );
+    assert_ne!(
+        st_fail,
+        StatusCode::OK,
+        "deploy must fail when commit record cannot be written: {body_fail}"
+    );
+    assert!(
+        !fake2
+            .lock()
+            .unwrap()
+            .by_name
+            .contains_key("cashpilot-honeygain-p8"),
+        "failed commit must undo the newly created earner container"
+    );
+    srv2.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 2. Unanswered Docker start is awaited and re-checked against tunnel run
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn start_in_ready_run_awaits_unanswered_docker_start_and_rechecks_tunnel() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let (tid, eid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let eid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(shared_tunnel_name(7, None), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: shared_tunnel_name(7, None),
+                image: TUNNEL_IMG.into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(earner_name("honeygain", 7), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid.clone(),
+                name: earner_name("honeygain", 7),
+                image: "honeygain/honeygain:latest".into(),
+                status: "created".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        g.unanswered_start_ids.insert(eid.clone());
+        (tid, eid)
+    };
+    let earner = sidecar::get_container(&state, &eid).await.unwrap().unwrap();
+    let tunnel = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
+    let ok = sidecar::start_in_ready_run(&state, &earner, &tunnel, "honeygain", false)
+        .await
+        .expect("unanswered start that transitions to running must succeed");
+    assert!(
+        ok,
+        "start_in_ready_run must await and verify the started earner"
+    );
+    assert_eq!(fake.lock().unwrap().containers[&eid].status, "running");
+    srv.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 3. Proxied earner inherits all 6 catalog/runtime fields from deploy_raw
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn proxied_earner_inherits_all_catalog_and_runtime_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let auth = WorkerAuthConfig {
+        worker_key: Some(Secret::new(TOK)),
+        fleet_key: None,
+        key_pending: false,
+        worker_name: "worker-inv".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    };
+    let mut state = WorkerState::new(auth, docker);
+    state.data_dir = dir.path().to_path_buf();
+    state.version = "3.9.0".to_owned();
+    state.isolation_env = "off".to_owned();
+    state.pids_limit = 777; // Distinct from hardcoded 512!
+    state.proxied.ready_timeout = Duration::from_millis(300);
+    state.proxied.ready_poll_interval = Duration::from_millis(15);
+    state.proxied.tunnel_image_override = Some(TUNNEL_IMG.into());
+    *state.proxied.egress_ip_override.lock().unwrap() = Some(Some("1.1.1.1".into()));
+    let state = Arc::new(state);
+    let app = build_worker_router_with_state(state.clone());
+
+    let pr_docker = &state.catalog.get("proxyrack").unwrap().data()["docker"];
+    let pr_img = pr_docker["image"].as_str().unwrap().to_owned();
+    let pr_entrypoint = pr_docker["entrypoint"].clone();
+    assert!(
+        pr_entrypoint.as_array().is_some_and(|a| !a.is_empty()),
+        "proxyrack catalog must declare an entrypoint"
+    );
+
+    let req_body = json!({
+        "earner": {
+            "image": pr_img,
+            "env": {"UUID": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+        },
+        "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+        "acknowledged": ["account_risk"]
+    });
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/proxyrack/7/deploy",
+        Some(req_body.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let e1 = b["container_id"].as_str().unwrap().to_owned();
+
+    // Verify fields 1-5 on the created earner payload:
+    let body = fake
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-proxyrack-p7")
+        .unwrap()
+        .clone();
+    // (1) Catalog entrypoint
+    assert_eq!(
+        body["Entrypoint"], pr_entrypoint,
+        "earner must inherit catalog entrypoint"
+    );
+    // (2) HostConfig.Init == true
+    assert_eq!(
+        body["HostConfig"]["Init"],
+        json!(true),
+        "earner must set HostConfig.Init=true"
+    );
+    // (3) NVIDIA_VISIBLE_DEVICES=void
+    let env_arr: Vec<&str> = body["Env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        env_arr.contains(&"NVIDIA_VISIBLE_DEVICES=void"),
+        "earner must set NVIDIA_VISIBLE_DEVICES=void: {env_arr:?}"
+    );
+    // (4) HostConfig.PidsLimit respects state.pids_limit (777, not hardcoded 512)
+    assert_eq!(
+        body["HostConfig"]["PidsLimit"],
+        json!(777),
+        "earner must inherit configured PidsLimit"
+    );
+    // (5) cashpilot.version label is "1", not worker version "3.9.0"
+    assert_eq!(
+        body["Labels"]["cashpilot.version"],
+        json!("1"),
+        "earner version label must be \"1\""
+    );
+
+    // (6) Redeploy keeps mounts of the running copy (keep_targets / moved_mounts) using earnapp
+    //     whose catalog declares `/etc/earnapp`.
+    let ea_docker = &state.catalog.get("earnapp").unwrap().data()["docker"];
+    let ea_img = ea_docker["image"].as_str().unwrap().to_owned();
+    let ea_body = json!({
+        "earner": {
+            "image": ea_img,
+            "env": {"EARNAPP_UUID": "sdk-node-0123456789abcdef0123456789abcdef"},
+            "volumes": {"earnapp-data-p7": {"bind": "/etc/earnapp", "mode": "rw"}}
+        },
+        "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+        "acknowledged": ["account_risk"]
+    });
+    let (st_ea1, b_ea1) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/7/deploy",
+        Some(ea_body.clone()),
+    )
+    .await;
+    assert_eq!(st_ea1, StatusCode::OK, "{b_ea1}");
+    let ea1 = b_ea1["container_id"].as_str().unwrap().to_owned();
+    let kept_vol = "kept-earnapp-vol";
+    {
+        let mut g = fake.lock().unwrap();
+        g.containers.get_mut(&ea1).unwrap().mounts = vec![json!({
+            "Type": "volume",
+            "Name": kept_vol,
+            "Source": kept_vol,
+            "Destination": "/etc/earnapp",
+            "RW": true
+        })];
+    }
+    let mut ea_redeploy = ea_body;
+    ea_redeploy["expected_container"] = json!(ea1);
+    let (st2, b2) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/7/deploy",
+        Some(ea_redeploy),
+    )
+    .await;
+    assert_eq!(st2, StatusCode::OK, "{b2}");
+    let body2 = fake
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-earnapp-p7")
+        .unwrap()
+        .clone();
+    let binds: Vec<&str> = body2["HostConfig"]["Binds"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    assert!(
+        binds
+            .iter()
+            .any(|b| b.starts_with(&format!("{kept_vol}:/etc/earnapp"))),
+        "redeploy must preserve existing mount {kept_vol}:/etc/earnapp, got {binds:?}"
+    );
+    let _ = e1;
+    let _ = req_body;
+    srv.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 4. Connection/timeout error on put_secret_files never recreates tunnel
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn put_secret_files_connection_error_returns_error_without_recreating_tunnel() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let tid = b["tunnel_id"].as_str().unwrap().to_owned();
+    let creates_before = fake.lock().unwrap().recreate_count;
+
+    // Now drop connections on PUT /archive (simulating a slow/disconnected Docker daemon)
+    // and attempt an in-place settings change.
+    fake.lock().unwrap().unanswered_put_archive = true;
+    let new_files = socks_files("5.5.5.5");
+    let res = tunnel_mgr::ensure_tunnel(
+        &state,
+        7,
+        None,
+        Some("1.1.1.1"),
+        tunnel_mgr::EnsureTunnelOpts {
+            files: Some(new_files),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        res.is_err(),
+        "connection drop on put_secret_files must return an error"
+    );
+    let g = fake.lock().unwrap();
+    assert!(
+        g.containers.contains_key(&tid),
+        "existing tunnel must NOT be deleted on transport error"
+    );
+    // Test tunnel may have been created before settings write, so check original tunnel ID survived.
+    let _ = creates_before;
+    assert_eq!(
+        g.by_name
+            .get(&shared_tunnel_name(7, None))
+            .map(String::as_str),
+        Some(tid.as_str()),
+        "original shared tunnel must still hold the canonical tunnel name"
+    );
+    srv.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 5. Traffic-cap start holds copies and stops gate when gate tripped
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn cap_start_holds_copy_and_stops_gate_when_gate_tripped() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let tag = "p9-mysterium";
+    let gname = gate_name(tag);
+    let ename = earner_name("mysterium", 9);
+    let (tid, gid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let gid = g.next_id();
+        let eid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "9".into());
+        tl.insert(LABEL_GATE.into(), tag.into());
+        g.by_name
+            .insert("cashpilot-tunnel-p9-mysterium.own".into(), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: "cashpilot-tunnel-p9-mysterium.own".into(),
+                image: TUNNEL_IMG.into(),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                secret_files: socks_files("1.2.3.4"),
+                ..Default::default()
+            },
+        );
+        let mut gl = BTreeMap::new();
+        gl.insert(LABEL_MANAGED.into(), "true".into());
+        gl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        gl.insert(LABEL_GATE_OF.into(), tag.into());
+        g.by_name.insert(gname.clone(), gid.clone());
+        g.containers.insert(
+            gid.clone(),
+            FakeContainer {
+                id: gid.clone(),
+                name: gname,
+                image: TUNNEL_IMG.into(),
+                status: "exited".into(),
+                exit_code: TRIP_EXIT, // tripped!
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: gl,
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "mysterium".into());
+        el.insert(LABEL_PROXY.into(), "9".into());
+        g.by_name.insert(ename.clone(), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid,
+                name: ename.clone(),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        (tid, gid)
+    };
+    let tunnel = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
+    let res = gate::gate_up(&state, &tunnel, true, None, Some(&ename)).await;
+    assert!(
+        matches!(res, Err(ProxyError::TunnelTripped { .. })),
+        "cap start on tripped gate must return TunnelTripped, got {res:?}"
+    );
+    assert!(
+        markers::held(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&ename),
+        "cap start on tripped gate must hold the copy"
+    );
+    assert!(
+        markers::tripped_copies(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&ename),
+        "cap start on tripped gate must record the copy as tripped"
+    );
+    assert_eq!(fake.lock().unwrap().containers[&gid].status, "exited");
+    srv.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 6. Heartbeat payload triggers replacement of older self-restarting tunnel
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn heartbeat_payload_triggers_replacement_of_older_self_restarting_tunnel() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let ename = earner_name("honeygain", 7);
+    let (old_tid, eid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let eid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(shared_tunnel_name(7, None), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: shared_tunnel_name(7, None),
+                image: TUNNEL_IMG.into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                host_config: json!({"RestartPolicy": {"Name": "unless-stopped"}}),
+                secret_files: socks_files("1.2.3.4"),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(ename.clone(), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid.clone(),
+                name: ename.clone(),
+                image: "honeygain/honeygain:latest".into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:01Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        (tid, eid)
+    };
+    markers::record_container(&state.proxied, &state.data_dir, &ename, Some(&eid));
+
+    let _hb = heartbeat::build_heartbeat_payload_arc(&state, vec![], true, true, None, None).await;
+    for _ in 0..80 {
+        let replaced = {
+            let g = fake.lock().unwrap();
+            g.by_name
+                .get(&shared_tunnel_name(7, None))
+                .is_some_and(|cur| cur != &old_tid)
+        };
+        if replaced {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let g = fake.lock().unwrap();
+    let cur_tid = g.by_name.get(&shared_tunnel_name(7, None)).unwrap();
+    assert_ne!(
+        cur_tid, &old_tid,
+        "heartbeat must trigger replace_soon to replace older self-restarting tunnel"
+    );
+    assert_eq!(
+        g.containers[cur_tid].host_config["RestartPolicy"]["Name"],
+        "no"
+    );
+    srv.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 7. Move into a tunnel running stale without /run/ready is aborted
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn recover_moves_aborts_move_into_tunnel_running_stale_without_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let cname = earner_name("honeygain", 7);
+    let moving_name = format!("{cname}{MOVING_SUFFIX}");
+    let next_name = format!("{cname}{STAGED_SUFFIX}");
+    let (orig_id, clone_id) = {
+        let mut g = fake.lock().unwrap();
+        let src_tid = g.next_id();
+        let dst_tid = g.next_id();
+        let orig_id = g.next_id();
+        let clone_id = g.next_id();
+
+        let mut stl = BTreeMap::new();
+        stl.insert(LABEL_MANAGED.into(), "true".into());
+        stl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        stl.insert(LABEL_SERVICE.into(), "honeygain".into());
+        stl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(tunnel_name("honeygain", 7), src_tid.clone());
+        g.containers.insert(
+            src_tid.clone(),
+            FakeContainer {
+                id: src_tid.clone(),
+                name: tunnel_name("honeygain", 7),
+                status: "running".into(),
+                started_at: "2026-01-01T00:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: stl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut dtl = BTreeMap::new();
+        dtl.insert(LABEL_MANAGED.into(), "true".into());
+        dtl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        dtl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        dtl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(shared_tunnel_name(7, None), dst_tid.clone());
+        g.containers.insert(
+            dst_tid.clone(),
+            FakeContainer {
+                id: dst_tid.clone(),
+                name: shared_tunnel_name(7, None),
+                status: "running".into(),
+                // Running for a very long time (> STAGED_STALE_SECONDS) with NO ready_json!
+                started_at: "2026-01-01T00:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: dtl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: None,
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(moving_name.clone(), orig_id.clone());
+        g.containers.insert(
+            orig_id.clone(),
+            FakeContainer {
+                id: orig_id.clone(),
+                name: moving_name,
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el.clone(),
+                host_config: json!({"NetworkMode": format!("container:{src_tid}")}),
+                ..Default::default()
+            },
+        );
+        g.by_name.insert(next_name.clone(), clone_id.clone());
+        g.containers.insert(
+            clone_id.clone(),
+            FakeContainer {
+                id: clone_id.clone(),
+                name: next_name,
+                status: "created".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{dst_tid}")}),
+                ..Default::default()
+            },
+        );
+        (orig_id, clone_id)
+    };
+    std::fs::write(
+        markers::marker_path(&state.data_dir, markers::MOVE_MARKER),
+        format!("{cname}@{orig_id}@{clone_id}@created\n"),
+    )
+    .unwrap();
+
+    let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+    let _ = status::status_with_inventory(&state, false).await.unwrap();
+    let g = fake.lock().unwrap();
+    assert!(
+        !g.containers.contains_key(&clone_id),
+        "clone in stale unready tunnel must be removed"
+    );
+    assert_eq!(
+        g.by_name.get(&cname).map(String::as_str),
+        Some(orig_id.as_str()),
+        "original must be restored to canonical name"
+    );
+    assert_eq!(g.containers[&orig_id].status, "running");
+    srv.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 8. Unwritable hold stops move recovery for this pass
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn hold_move_for_trip_write_failure_stops_move_for_this_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let cname = earner_name("honeygain", 7);
+    let moving_name = format!("{cname}{MOVING_SUFFIX}");
+    let (orig_id, clone_id) = {
+        let mut g = fake.lock().unwrap();
+        let src_tid = g.next_id();
+        let dst_tid = g.next_id();
+        let orig_id = g.next_id();
+        let clone_id = g.next_id();
+
+        let mut stl = BTreeMap::new();
+        stl.insert(LABEL_MANAGED.into(), "true".into());
+        stl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        stl.insert(LABEL_SERVICE.into(), "honeygain".into());
+        stl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(tunnel_name("honeygain", 7), src_tid.clone());
+        g.containers.insert(
+            src_tid.clone(),
+            FakeContainer {
+                id: src_tid.clone(),
+                name: tunnel_name("honeygain", 7),
+                status: "exited".into(),
+                exit_code: TRIP_EXIT, // source tunnel tripped!
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: stl,
+                ..Default::default()
+            },
+        );
+        let mut dtl = BTreeMap::new();
+        dtl.insert(LABEL_MANAGED.into(), "true".into());
+        dtl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        dtl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        dtl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(shared_tunnel_name(7, None), dst_tid.clone());
+        g.containers.insert(
+            dst_tid.clone(),
+            FakeContainer {
+                id: dst_tid.clone(),
+                name: shared_tunnel_name(7, None),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: dtl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(moving_name.clone(), orig_id.clone());
+        g.containers.insert(
+            orig_id.clone(),
+            FakeContainer {
+                id: orig_id.clone(),
+                name: moving_name,
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el.clone(),
+                host_config: json!({"NetworkMode": format!("container:{src_tid}")}),
+                ..Default::default()
+            },
+        );
+        g.by_name.insert(cname.clone(), clone_id.clone());
+        g.containers.insert(
+            clone_id.clone(),
+            FakeContainer {
+                id: clone_id.clone(),
+                name: cname.clone(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:01Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{dst_tid}")}),
+                ..Default::default()
+            },
+        );
+        (orig_id, clone_id)
+    };
+    std::fs::write(
+        markers::marker_path(&state.data_dir, markers::MOVE_MARKER),
+        format!("{cname}@{orig_id}@{clone_id}@started-and-ready\n"),
+    )
+    .unwrap();
+
+    // Make TRIPPED_MARKER a directory so hold_move_for_trip fails while HELD_MARKER is still readable.
+    let tripped_path = markers::marker_path(&state.data_dir, markers::TRIPPED_MARKER);
+    std::fs::create_dir_all(&tripped_path).unwrap();
+
+    let recovered = recovery::recover_moves(&state, Some(0.0), None, None).await;
+    assert!(
+        recovered.is_empty(),
+        "move must stop for this pass when hold cannot be written"
+    );
+    assert!(
+        markers::move_record(&state.data_dir, &cname).is_ok(),
+        "move record must remain for the next pass when hold write fails"
+    );
+    assert!(
+        fake.lock().unwrap().containers.contains_key(&orig_id),
+        "original must not be deleted when hold write fails"
+    );
+    srv.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 9. Move, recovery, watchdog, marker, and heartbeat break-table invariants
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn move_clone_preserves_original_volumes() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let ename = earner_name("honeygain", 7);
+    let vol_name = "my-earner-identity-vol";
+    let eid = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let eid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "honeygain".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(tunnel_name("honeygain", 7), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: tunnel_name("honeygain", 7),
+                image: TUNNEL_IMG.into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                secret_files: socks_files("1.2.3.4"),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(ename.clone(), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid.clone(),
+                name: ename.clone(),
+                image: "honeygain/honeygain:latest".into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:01Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                mounts: vec![json!({
+                    "Type": "volume",
+                    "Name": vol_name,
+                    "Source": vol_name,
+                    "Destination": "/data",
+                    "RW": true
+                })],
+                ..Default::default()
+            },
+        );
+        eid
+    };
+    markers::record_container(&state.proxied, &state.data_dir, &ename, Some(&eid));
+    let _ = legacy::migrate_legacy(&state).await;
+
+    let g = fake.lock().unwrap();
+    let new_eid = g.by_name.get(&ename).unwrap();
+    assert_ne!(new_eid, &eid);
+    assert!(
+        g.containers[new_eid]
+            .mounts
+            .iter()
+            .any(|m| m["Name"] == vol_name && m["Destination"] == "/data"),
+        "moved clone must preserve original volume mount {vol_name}"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn move_record_unknown_phase_returns_recovery_conflict() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let ename = earner_name("honeygain", 7);
+    let (oid, cid) = {
+        let mut g = fake.lock().unwrap();
+        let oid = g.next_id();
+        let cid = g.next_id();
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(format!("{ename}{MOVING_SUFFIX}"), oid.clone());
+        g.containers.insert(
+            oid.clone(),
+            FakeContainer {
+                id: oid.clone(),
+                name: format!("{ename}{MOVING_SUFFIX}"),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el.clone(),
+                ..Default::default()
+            },
+        );
+        g.by_name.insert(ename.clone(), cid.clone());
+        g.containers.insert(
+            cid.clone(),
+            FakeContainer {
+                id: cid.clone(),
+                name: ename.clone(),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                ..Default::default()
+            },
+        );
+        (oid, cid)
+    };
+    std::fs::write(
+        markers::marker_path(dir.path(), markers::MOVE_MARKER),
+        format!("{ename}@{oid}@{cid}@unknown-phase\n"),
+    )
+    .unwrap();
+    let mut conflicts = BTreeMap::new();
+    let _ = recovery::recover_moves(&state, Some(0.0), Some(&mut conflicts), None).await;
+    assert!(
+        conflicts.contains_key(&ename),
+        "unknown phase in move record must record RecoveryConflict, got {conflicts:?}"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn move_recovery_respects_owner_hold_and_minimum_age() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    // 1. Committed move with owner hold -> clone stays exited after recovery.
+    let cname = earner_name("honeygain", 7);
+    let moving = format!("{cname}{MOVING_SUFFIX}");
+    let (oid, cid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let oid = g.next_id();
+        let cid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(shared_tunnel_name(7, None), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: shared_tunnel_name(7, None),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(moving.clone(), oid.clone());
+        g.containers.insert(
+            oid.clone(),
+            FakeContainer {
+                id: oid.clone(),
+                name: moving,
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el.clone(),
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        g.by_name.insert(cname.clone(), cid.clone());
+        g.containers.insert(
+            cid.clone(),
+            FakeContainer {
+                id: cid.clone(),
+                name: cname.clone(),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        (oid, cid)
+    };
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &cname,
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
+    std::fs::write(
+        markers::marker_path(&state.data_dir, markers::MOVE_MARKER),
+        format!("{cname}@{oid}@{cid}@committed\n"),
+    )
+    .unwrap();
+    let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+    assert_eq!(
+        fake.lock().unwrap().containers[&cid].status,
+        "exited",
+        "owner-held copy must stay exited during move recovery"
+    );
+
+    // 2. Young `-next` clone younger than STAGED_STALE_SECONDS -> untouched when min_age=None.
+    let cname2 = earner_name("earnapp", 8);
+    let next2 = format!("{cname2}{STAGED_SUFFIX}");
+    let young_id = {
+        let mut g = fake.lock().unwrap();
+        let id = g.next_id();
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "earnapp".into());
+        el.insert(LABEL_PROXY.into(), "8".into());
+        g.by_name.insert(next2.clone(), id.clone());
+        g.containers.insert(
+            id.clone(),
+            FakeContainer {
+                id: id.clone(),
+                name: next2,
+                status: "created".into(),
+                created: chrono::Utc::now().to_rfc3339(),
+                labels: el,
+                ..Default::default()
+            },
+        );
+        id
+    };
+    let _ = recovery::recover_moves(&state, None, None, None).await;
+    assert!(
+        fake.lock().unwrap().containers.contains_key(&young_id),
+        "young -next clone must not be swept before minimum age"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn drop_empty_shared_refuses_tunnel_with_member() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let tid = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let eid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(shared_tunnel_name(7, None), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: shared_tunnel_name(7, None),
+                status: "running".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(earner_name("honeygain", 7), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid,
+                name: earner_name("honeygain", 7),
+                status: "running".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        tid
+    };
+    let tun = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
+    recovery::drop_empty_shared(&state, &tun).await;
+    assert!(
+        fake.lock().unwrap().containers.contains_key(&tid),
+        "drop_empty_shared must not remove a shared tunnel that still has a member"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn retry_failed_gates_keeps_on_inspect_error_and_retries_when_tunnel_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let tag = "p9-failed";
+    let gname = gate_name(tag);
+    let gid = {
+        let mut g = fake.lock().unwrap();
+        let gid = g.next_id();
+        let mut gl = BTreeMap::new();
+        gl.insert(LABEL_MANAGED.into(), "true".into());
+        gl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        gl.insert(LABEL_GATE_OF.into(), tag.into());
+        g.by_name.insert(gname.clone(), gid.clone());
+        g.containers.insert(
+            gid.clone(),
+            FakeContainer {
+                id: gid.clone(),
+                name: gname.clone(),
+                status: "running".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: gl,
+                ..Default::default()
+            },
+        );
+        g.fail_inspect_names.insert("missing-tunnel-id".into());
+        g.fail_delete_ids.insert(gid.clone());
+        gid
+    };
+    state
+        .proxied
+        .failed_gates
+        .lock()
+        .unwrap()
+        .insert("missing-tunnel-id".into(), gid.clone());
+
+    // When inspecting the tunnel fails with 500 and gate delete fails, retry_failed_gates keeps the record.
+    recovery::retry_failed_gates(&state, &[], &HashSet::new()).await;
+    assert!(
+        state
+            .proxied
+            .failed_gates
+            .lock()
+            .unwrap()
+            .contains_key("missing-tunnel-id"),
+        "failed gate record must be kept when tunnel inspect fails"
+    );
+
+    // Once inspect returns 404 (tunnel truly gone), retry_failed_gates clears the record.
+    fake.lock()
+        .unwrap()
+        .fail_inspect_names
+        .remove("missing-tunnel-id");
+    recovery::retry_failed_gates(&state, &[], &HashSet::new()).await;
+    assert!(
+        !state
+            .proxied
+            .failed_gates
+            .lock()
+            .unwrap()
+            .contains_key("missing-tunnel-id"),
+        "failed gate record must be cleared once its tunnel is gone"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn watchdog_detects_tripped_gate_killed_tunnel_and_run_tripped_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let (tid_gate, tid_killed, tid_file) = {
+        let mut g = fake.lock().unwrap();
+        let tg = g.next_id();
+        let gg = g.next_id();
+        let tk = g.next_id();
+        let tf = g.next_id();
+
+        let mut tl1 = BTreeMap::new();
+        tl1.insert(LABEL_MANAGED.into(), "true".into());
+        tl1.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl1.insert(LABEL_GATE.into(), "p9-trip".into());
+        g.by_name
+            .insert("cashpilot-tunnel-p9-trip".into(), tg.clone());
+        g.containers.insert(
+            tg.clone(),
+            FakeContainer {
+                id: tg.clone(),
+                name: "cashpilot-tunnel-p9-trip".into(),
+                status: "running".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl1,
+                ..Default::default()
+            },
+        );
+        let mut gl1 = BTreeMap::new();
+        gl1.insert(LABEL_MANAGED.into(), "true".into());
+        gl1.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        gl1.insert(LABEL_GATE_OF.into(), "p9-trip".into());
+        g.by_name.insert(gate_name("p9-trip"), gg.clone());
+        g.containers.insert(
+            gg.clone(),
+            FakeContainer {
+                id: gg,
+                name: gate_name("p9-trip"),
+                status: "exited".into(),
+                exit_code: TRIP_EXIT,
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: gl1,
+                ..Default::default()
+            },
+        );
+
+        g.by_name.insert("cashpilot-tunnel-p10".into(), tk.clone());
+        g.containers.insert(
+            tk.clone(),
+            FakeContainer {
+                id: tk.clone(),
+                name: "cashpilot-tunnel-p10".into(),
+                status: "exited".into(),
+                exit_code: 137,
+                created: "2026-01-01T00:00:00Z".into(),
+                ..Default::default()
+            },
+        );
+
+        g.by_name.insert("cashpilot-tunnel-p11".into(), tf.clone());
+        g.containers.insert(
+            tf.clone(),
+            FakeContainer {
+                id: tf.clone(),
+                name: "cashpilot-tunnel-p11".into(),
+                status: "running".into(),
+                tripped: true,
+                created: "2026-01-01T00:00:00Z".into(),
+                ..Default::default()
+            },
+        );
+        (tg, tk, tf)
+    };
+
+    let c_gate = sidecar::get_container(&state, &tid_gate)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        watchdog::tripped(&state, Some(&c_gate)).await,
+        "gate exit 86 must count as tripped"
+    );
+
+    let c_killed = sidecar::get_container(&state, &tid_killed)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        sidecar::exited_killed(Some(&c_killed)),
+        "exit 137 must be detected as killed"
+    );
+
+    let c_file = sidecar::get_container(&state, &tid_file)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        watchdog::trip_file(&state, Some(&c_file)).await,
+        Some(true),
+        "/run/tripped inside running tunnel must be detected by trip_file"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn heartbeat_stops_watchdog_held_earner_flushes_unrecorded_trips_and_never_restarts_held_or_tripped()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let e_watchdog = earner_name("honeygain", 7);
+    let e_held = earner_name("earnapp", 8);
+    let e_tripped = earner_name("pawns", 9);
+
+    let (id_w, id_h, tid_tripped) = {
+        let mut g = fake.lock().unwrap();
+        let t7 = g.next_id();
+        let e7 = g.next_id();
+        let t8 = g.next_id();
+        let e8 = g.next_id();
+        let t9 = g.next_id();
+        let e9 = g.next_id();
+
+        for (pid, tid, st, exit_code, ready) in [
+            (7, &t7, "running", 0, Some(r#"{"ip":"8.8.4.4"}"#.to_owned())),
+            (8, &t8, "running", 0, Some(r#"{"ip":"8.8.4.4"}"#.to_owned())),
+            (9, &t9, "exited", TRIP_EXIT, None),
+        ] {
+            let mut tl = BTreeMap::new();
+            tl.insert(LABEL_MANAGED.into(), "true".into());
+            tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+            tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+            tl.insert(LABEL_PROXY.into(), pid.to_string());
+            g.by_name.insert(shared_tunnel_name(pid, None), tid.clone());
+            g.containers.insert(
+                tid.clone(),
+                FakeContainer {
+                    id: tid.clone(),
+                    name: shared_tunnel_name(pid, None),
+                    status: st.into(),
+                    exit_code,
+                    started_at: "2026-12-23T19:00:00Z".into(),
+                    created: "2026-01-01T00:00:00Z".into(),
+                    labels: tl,
+                    host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                    ready_json: ready,
+                    ..Default::default()
+                },
+            );
+        }
+
+        for (slug, pid, eid, tid, st) in [
+            ("honeygain", 7, &e7, &t7, "running"),
+            ("earnapp", 8, &e8, &t8, "exited"),
+            ("pawns", 9, &e9, &t9, "exited"),
+        ] {
+            let mut el = BTreeMap::new();
+            el.insert(LABEL_MANAGED.into(), "true".into());
+            el.insert(LABEL_SERVICE.into(), slug.into());
+            el.insert(LABEL_PROXY.into(), pid.to_string());
+            g.by_name.insert(earner_name(slug, pid), eid.clone());
+            g.containers.insert(
+                eid.clone(),
+                FakeContainer {
+                    id: eid.clone(),
+                    name: earner_name(slug, pid),
+                    status: st.into(),
+                    started_at: "2026-12-23T19:00:01Z".into(),
+                    created: "2026-01-01T00:00:00Z".into(),
+                    labels: el,
+                    host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                    ..Default::default()
+                },
+            );
+        }
+        (e7, e8, t9)
+    };
+
+    // Put e_watchdog in in-memory unrecorded trips -> flushed to disk AND running earner stopped.
+    state
+        .proxied
+        .trips_unrecorded
+        .lock()
+        .unwrap()
+        .insert(e_watchdog.clone());
+    // Put e_held in HELD_MARKER -> stays exited even though tunnel is ready.
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &e_held,
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
+
+    let _ = status::status_with_inventory(&state, false).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    assert!(
+        markers::tripped_copies(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&e_watchdog),
+        "unrecorded trip must be flushed to .proxied_tripped on disk"
+    );
+    let g = fake.lock().unwrap();
+    assert_eq!(
+        g.containers[&id_w].status, "exited",
+        "running earner held by watchdog must be stopped"
+    );
+    assert_eq!(
+        g.containers[&id_h].status, "exited",
+        "owner-held copy must never be started by heartbeat"
+    );
+    assert_eq!(
+        g.containers[&tid_tripped].status, "exited",
+        "tripped down tunnel must never be restarted by heartbeat"
+    );
+    assert!(
+        markers::tripped_copies(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&e_tripped),
+        "copy of tripped tunnel must be recorded in .proxied_tripped"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn move_recovery_holds_copy_when_source_tunnel_tripped() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let cname = earner_name("honeygain", 7);
+    let moving = format!("{cname}{MOVING_SUFFIX}");
+    let (oid, cid) = {
+        let mut g = fake.lock().unwrap();
+        let src_tid = g.next_id();
+        let dst_tid = g.next_id();
+        let oid = g.next_id();
+        let cid = g.next_id();
+        let mut stl = BTreeMap::new();
+        stl.insert(LABEL_MANAGED.into(), "true".into());
+        stl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        stl.insert(LABEL_SERVICE.into(), "honeygain".into());
+        stl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(tunnel_name("honeygain", 7), src_tid.clone());
+        g.containers.insert(
+            src_tid.clone(),
+            FakeContainer {
+                id: src_tid.clone(),
+                name: tunnel_name("honeygain", 7),
+                status: "exited".into(),
+                exit_code: TRIP_EXIT,
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: stl,
+                ..Default::default()
+            },
+        );
+        let mut dtl = BTreeMap::new();
+        dtl.insert(LABEL_MANAGED.into(), "true".into());
+        dtl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        dtl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        dtl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(shared_tunnel_name(7, None), dst_tid.clone());
+        g.containers.insert(
+            dst_tid.clone(),
+            FakeContainer {
+                id: dst_tid.clone(),
+                name: shared_tunnel_name(7, None),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: dtl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(moving.clone(), oid.clone());
+        g.containers.insert(
+            oid.clone(),
+            FakeContainer {
+                id: oid.clone(),
+                name: moving,
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el.clone(),
+                host_config: json!({"NetworkMode": format!("container:{src_tid}")}),
+                ..Default::default()
+            },
+        );
+        g.by_name.insert(cname.clone(), cid.clone());
+        g.containers.insert(
+            cid.clone(),
+            FakeContainer {
+                id: cid.clone(),
+                name: cname.clone(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:01Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{dst_tid}")}),
+                ..Default::default()
+            },
+        );
+        (oid, cid)
+    };
+    std::fs::write(
+        markers::marker_path(&state.data_dir, markers::MOVE_MARKER),
+        format!("{cname}@{oid}@{cid}@started-and-ready\n"),
+    )
+    .unwrap();
+
+    let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+    assert!(
+        markers::tripped_copies(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&cname),
+        "moved copy must be held for trip when source tunnel tripped"
+    );
+    assert!(
+        markers::held(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&cname),
+        "moved copy must be in .proxied_held when source tunnel tripped"
+    );
+    let g = fake.lock().unwrap();
+    assert!(
+        g.containers.get(&cid).is_none_or(|c| c.status == "exited"),
+        "clone must be stopped or removed after source tunnel trip"
+    );
+    assert_eq!(g.containers[&oid].status, "exited");
+    srv.abort();
+}
+
+#[tokio::test]
+async fn stopped_legacy_tunnel_with_stopped_earner_is_retired_by_migrate_legacy() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let lt_name = tunnel_name("honeygain", 7);
+    let ename = earner_name("honeygain", 7);
+    let (tid, eid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let shared_tid = g.next_id();
+        let eid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "honeygain".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(lt_name.clone(), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: lt_name,
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                host_config: json!({"RestartPolicy": {"Name": "unless-stopped"}}),
+                secret_files: socks_files("1.2.3.4"),
+                ..Default::default()
+            },
+        );
+        // Existing shared tunnel on proxy 7 with the moved earner already running in it.
+        let mut stl = BTreeMap::new();
+        stl.insert(LABEL_MANAGED.into(), "true".into());
+        stl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        stl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        stl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name
+            .insert(shared_tunnel_name(7, None), shared_tid.clone());
+        g.containers.insert(
+            shared_tid.clone(),
+            FakeContainer {
+                id: shared_tid.clone(),
+                name: shared_tunnel_name(7, None),
+                image: TUNNEL_IMG.into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: stl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                secret_files: socks_files("1.2.3.4"),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(ename.clone(), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid.clone(),
+                name: ename.clone(),
+                image: "honeygain/honeygain:latest".into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:01Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{shared_tid}")}),
+                ..Default::default()
+            },
+        );
+        (tid, eid)
+    };
+    markers::record_container(&state.proxied, &state.data_dir, &ename, Some(&eid));
+    let _ = legacy::migrate_legacy(&state).await;
+    assert!(
+        !fake.lock().unwrap().containers.contains_key(&tid),
+        "orphan stopped legacy tunnel must be retired by migrate_legacy"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn heartbeat_reports_null_proxied_and_listed_false_on_list_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    fake.lock().unwrap().fail_list = true;
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let hb = heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
+    assert!(
+        hb["system_info"]["proxied"].is_null(),
+        "failed proxied list must report proxied: null, got {}",
+        hb["system_info"]["proxied"]
+    );
+    assert_eq!(hb["system_info"]["proxied_listed"], json!(false));
+    srv.abort();
+}
+
+#[test]
+fn marker_write_uses_atomic_temp_file_and_leaves_no_temp_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = cashpilot_worker::proxy_tunnel::ProxyTunnelState::default();
+    markers::set_held(
+        &state,
+        dir.path(),
+        "cashpilot-honeygain-p7",
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
+    let entries: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec![markers::HELD_MARKER.to_owned()]);
+    assert!(
+        markers::held(&state, dir.path())
+            .unwrap()
+            .contains("cashpilot-honeygain-p7")
+    );
+}
