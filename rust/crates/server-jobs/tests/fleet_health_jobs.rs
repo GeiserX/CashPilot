@@ -433,11 +433,17 @@ async fn hanging_notify_server_times_out_and_releases_alert_for_retry() {
         1,
         "request must have reached the hanging TLS server"
     );
-    // Because all configured targets timed out, the dedupe row must be deleted so the next cycle retries!
+    // Because all configured targets timed out, the worker row stays in the bell with
+    // `push_pending = true` so the next cycle retries delivery.
     let alerts = store.list_alerts_by_kind("worker", 10).unwrap();
+    assert_eq!(
+        alerts.len(),
+        1,
+        "failed delivery must retain worker alert in bell, got: {alerts:?}"
+    );
     assert!(
-        alerts.is_empty(),
-        "failed delivery must release dedupe row for retry, got: {alerts:?}"
+        alerts[0].push_pending,
+        "failed delivery must keep push_pending=true for retry, got: {alerts:?}"
     );
 }
 
