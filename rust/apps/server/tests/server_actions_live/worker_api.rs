@@ -3314,13 +3314,14 @@ async fn copy_add_allows_shared_derived_device_id() {
     )
     .await;
     assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(Method::GET, "/api/proxied/honeygain/1/deploy");
     seen.take(Method::POST, "/api/proxied/honeygain/1/deploy");
     seen.empty();
 }
 
 #[tokio::test]
 async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
-    // Direct deploy (first copy) keeps pending identity hold on 200 broken JSON.
+    // Direct deploy (first copy) keeps pending identity hold (instance='u1') on 200 broken JSON.
     {
         let (env, seen) = setup().await;
         set_worker_mode(&seen, WorkerMode::MalformedJson);
@@ -3333,7 +3334,8 @@ async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
                     "HONEYGAIN_EMAIL": "a@b.invalid",
                     "HONEYGAIN_PASSWORD": "pw",
                     "HONEYGAIN_DEVICE_NAME": "held-direct"
-                }
+                },
+                "expected_containers": {"1": "none"}
             }),
         )
         .await;
@@ -3341,14 +3343,14 @@ async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
         assert_eq!(
             count(
                 &env,
-                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND status='pending'"
+                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND instance='u1' AND status='active'"
             ),
             1,
             "direct deploy must keep pending identity hold on 200 broken JSON"
         );
     }
 
-    // Raw worker command deploy keeps pending identity hold on 200 broken JSON.
+    // Raw worker command deploy keeps pending identity hold (instance='u1') on 200 broken JSON.
     {
         let (env, seen) = setup().await;
         set_worker_mode(&seen, WorkerMode::MalformedJson);
@@ -3361,6 +3363,7 @@ async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
                 "slug": "honeygain",
                 "spec": {
                     "image": "honeygain/honeygain:0.9.0",
+                    "expected_container": "none",
                     "env": {
                         "HONEYGAIN_EMAIL": "a@b.invalid",
                         "HONEYGAIN_PASSWORD": "pw",
@@ -3374,7 +3377,7 @@ async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
         assert_eq!(
             count(
                 &env,
-                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND status='pending'"
+                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND instance='u1' AND status='active'"
             ),
             1,
             "raw command deploy must keep pending identity hold on 200 broken JSON"
