@@ -43,7 +43,7 @@ async fn status(State(auth): State<Arc<AuthState>>) -> Answer {
     Ok(Json(json!({
         "source":s.source.as_str(), "file":s.file, "file_inside":s.file_inside,
         "data_file":s.data_file, "data_copy":copy, "env_same":s.env_same,
-        "outside":s.outside, "removable":s.removable && s.data_copy==DataKeyCopy::Same
+        "outside":s.outside, "removable":s.removable
     }))
     .into_response())
 }
@@ -187,11 +187,7 @@ async fn remove(
     req: Request,
 ) -> Answer {
     let key = auth.store.resolved_key().ok_or_else(unavailable)?;
-    let can_remove = || {
-        let s = encryption_key_status(key);
-        s.data_copy == DataKeyCopy::Same && s.removable
-    };
-    if !can_remove() {
+    if !encryption_key_status(key).removable {
         return Err(conflict());
     }
     let input = parse_step_up(
@@ -206,8 +202,7 @@ async fn remove(
         verify_step_up(&auth, &user, input, "remove-key-copy").await?;
         let key = auth.store.resolved_key().ok_or_else(unavailable)?;
         // Password verification can take hundreds of milliseconds. Re-read both files.
-        let s = encryption_key_status(key);
-        if !(s.data_copy == DataKeyCopy::Same && s.removable) {
+        if !encryption_key_status(key).removable {
             return Err(conflict());
         }
         remove_data_folder_key(key).map_err(|e| match e {
