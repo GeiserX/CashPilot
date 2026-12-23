@@ -726,6 +726,7 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
     ];
     if docker_ok {
         features.push("state_backup");
+        features.push("state_restore");
         features.push("image_updates");
         features.push("gpu_grant");
         features.push("runtime_choice");
