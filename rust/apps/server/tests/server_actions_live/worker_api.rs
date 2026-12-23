@@ -104,13 +104,16 @@ async fn observe(
         "/api/containers/honeygain/start" | "/api/containers/honeygain/restart" => {
             return (StatusCode::NOT_FOUND, Json(json!({"detail":"Container not found"}))).into_response();
         }
-        "/api/containers/custom-cmd/image-check" | "/api/containers/custom-nocmd/image-check" => {
+        "/api/containers/custom-cmd/image-check" | "/api/containers/custom-nocmd/image-check" | "/api/containers/custom-badjson/image-check" | "/api/containers/custom-hn/image-check" => {
             json!({"latest":{"id":"new","digest":"new-digest"},"ref":"nginx:1.27","floating":true,"containers":[{"image_id":"old","digest":"old-digest","container_id":"a".repeat(64),"status":"running"}]})
         }
-        "/api/containers/custom-cmd/deploy-checked" | "/api/containers/custom-nocmd/deploy-checked" if uri.query().is_some() => {
+        "/api/containers/custom-cmd/deploy-checked" | "/api/containers/custom-nocmd/deploy-checked" | "/api/containers/custom-badjson/deploy-checked" | "/api/containers/custom-hn/deploy-checked" if uri.query().is_some() => {
             json!({"expected_container":"a".repeat(64)})
         }
-        "/api/containers/custom-cmd/deploy-checked" | "/api/containers/custom-nocmd/deploy-checked" => {
+        "/api/containers/custom-badjson/deploy-checked" => {
+            return (StatusCode::OK, "<html>broken json").into_response();
+        }
+        "/api/containers/custom-cmd/deploy-checked" | "/api/containers/custom-nocmd/deploy-checked" | "/api/containers/custom-hn/deploy-checked" => {
             json!({"container_id":"b".repeat(64)})
         }
         "/api/proxied/honeygain/1/deploy" if bytes.is_empty()=>json!({"expected_container":"a".repeat(64)}),
@@ -2781,6 +2784,14 @@ async fn routed_deploy_preserves_record_on_200_broken_json() {
         1,
         "200 broken JSON on routed deploy must preserve the copy row"
     );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM deployments WHERE slug='honeygain' AND container_id='remote'"
+        ),
+        1,
+        "200 broken JSON on new routed deploy must save the remote deployment record"
+    );
     seen.empty();
 }
 
@@ -2993,4 +3004,377 @@ async fn auto_image_update_records_updated_even_when_server_bookkeeping_fails() 
     );
     seen.take(Method::POST, "/api/containers/custom-nocmd/deploy-checked");
     seen.empty();
+}
+
+#[tokio::test]
+async fn deploy_rejects_unclosed_quote_command_with_400_before_sending() {
+    let (env, seen) = setup().await;
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Bad Quote",
+                "image": "nginx:1.27",
+                "command": "run \"unclosed ${TOKEN}",
+                "env": [{"key": "TOKEN", "value": "abc", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-badquote',?)",
+            [def],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/custom-badquote?worker_id=1",
+        json!({}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .contains("command"),
+        "expected invalid command error, got: {body}"
+    );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM deployment_specs WHERE slug='custom-badquote'"
+        ),
+        0
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn auto_image_update_broken_2xx_json_returns_error_without_history_or_bell() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"name":"Bad Json","image":"nginx:1.27","env":[]}).to_string())
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-badjson',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-badjson',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([{"slug":"custom-badjson","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}]).to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            let (_, st) = call(&env, Method::GET, "/api/image-updates", Value::Null).await;
+            if st["running"] == json!(false) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM image_updates WHERE worker_id=1 AND slug='custom-badjson'"
+        ),
+        0,
+        "broken 2xx JSON on image update must not write a history row"
+    );
+    assert_eq!(
+        count(&env, "SELECT count(*) FROM alerts WHERE kind='image_update'"),
+        0,
+        "broken 2xx JSON on image update must not write a bell alert"
+    );
+    seen.take(Method::POST, "/api/containers/custom-badjson/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-badjson/deploy-checked?instance=1",
+    );
+    seen.take(
+        Method::POST,
+        "/api/containers/custom-badjson/deploy-checked",
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn worker_dropped_error_body_returns_504_and_keeps_copy_record() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let lan_ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("192.0.2.1:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+
+    let listener = tokio::net::TcpListener::bind((lan_ip, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let Ok(n) = sock.read(&mut buf).await else {
+                    return;
+                };
+                let req_head = String::from_utf8_lossy(&buf[..n]);
+                if req_head.starts_with("GET ") {
+                    let body = r#"{"expected_container":"none"}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                } else {
+                    let broken_err = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"detail\":\"tr";
+                    let _ = sock.write_all(broken_err.as_bytes()).await;
+                }
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+
+    let (env, _seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET url=? WHERE id=1",
+            [format!("http://{addr}")],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO proxies(id,definition_encrypted,state) SELECT 5,definition_encrypted,state FROM proxies WHERE id=1",
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/5/copies",
+        json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+    )
+    .await;
+    server_task.abort();
+    assert_eq!(code, StatusCode::GATEWAY_TIMEOUT, "{body}");
+    assert_eq!(
+        count(&env, "SELECT count(*) FROM proxied_copies WHERE proxy_id=5"),
+        1,
+        "dropped error body must count as no answer and preserve the new copy row"
+    );
+}
+
+#[tokio::test]
+async fn custom_service_legacy_hostname_default_passes_auto_update() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{"DEV":"cashpilot"}}).to_string())
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([{"slug":"custom-hn","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27","env_keys":["DEV"]}}]).to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while count(
+            &env,
+            "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-hn'",
+        ) == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let result: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-hn'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        result, "updated",
+        "legacy shared hostname prefix must be accepted for custom {{hostname}} defaults"
+    );
+    seen.take(Method::POST, "/api/containers/custom-hn/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    seen.take(Method::POST, "/api/containers/custom-hn/deploy-checked");
+    seen.empty();
+}
+
+#[tokio::test]
+async fn copy_add_allows_shared_derived_device_id() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    let enc = env.store.fernet().encrypt_value("new-box-p1").unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO workers(id,name,url,client_id,api_key_enc,key_confirmed,status,system_info) VALUES(2,'Box2','http://10.0.0.2:8081','box-2',?,1,'online','{}')",
+            [&enc],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source,status) VALUES('honeygain',2,'1','env','HONEYGAIN_DEVICE_NAME',?,'deploy','active')",
+            [&enc],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/1/copies",
+        json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"],"expected_containers":{"p1":"a".repeat(64)}}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(Method::POST, "/api/proxied/honeygain/1/deploy");
+    seen.empty();
+}
+
+#[tokio::test]
+async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
+    // Direct deploy (first copy) keeps pending identity hold on 200 broken JSON.
+    {
+        let (env, seen) = setup().await;
+        set_worker_mode(&seen, WorkerMode::MalformedJson);
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            json!({
+                "env": {
+                    "HONEYGAIN_EMAIL": "a@b.invalid",
+                    "HONEYGAIN_PASSWORD": "pw",
+                    "HONEYGAIN_DEVICE_NAME": "held-direct"
+                }
+            }),
+        )
+        .await;
+        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        assert_eq!(
+            count(
+                &env,
+                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND status='pending'"
+            ),
+            1,
+            "direct deploy must keep pending identity hold on 200 broken JSON"
+        );
+    }
+
+    // Raw worker command deploy keeps pending identity hold on 200 broken JSON.
+    {
+        let (env, seen) = setup().await;
+        set_worker_mode(&seen, WorkerMode::MalformedJson);
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/workers/1/command",
+            json!({
+                "command": "deploy",
+                "slug": "honeygain",
+                "spec": {
+                    "image": "honeygain/honeygain:0.9.0",
+                    "env": {
+                        "HONEYGAIN_EMAIL": "a@b.invalid",
+                        "HONEYGAIN_PASSWORD": "pw",
+                        "HONEYGAIN_DEVICE_NAME": "held-raw"
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        assert_eq!(
+            count(
+                &env,
+                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND status='pending'"
+            ),
+            1,
+            "raw command deploy must keep pending identity hold on 200 broken JSON"
+        );
+    }
 }

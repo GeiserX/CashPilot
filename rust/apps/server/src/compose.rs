@@ -866,5 +866,25 @@ mod gpu_render_node_tests {
                 ystr("abc"),
             ])
         );
+        let quoted_svc = serde_json::json!({
+            "slug": "quoted-svc",
+            "docker": {
+                "image": "img:1",
+                "command": "--name \"two words\" --token ${TOKEN}",
+                "env": [{"key": "TOKEN", "default": "abc"}]
+            }
+        });
+        let (_, qmap, _) = service_to_compose(&quoted_svc, None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            qmap[&ystr("command")],
+            YamlValue::Sequence(vec![
+                ystr("--name"),
+                ystr("two words"),
+                ystr("--token"),
+                ystr("abc"),
+            ])
+        );
     }
 }
