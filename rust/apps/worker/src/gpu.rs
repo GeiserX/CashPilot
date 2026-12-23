@@ -135,8 +135,18 @@ pub fn local_endpoint(docker_host: &str) -> bool {
             .is_some_and(|rest| rest.trim_start_matches('/').starts_with("./pipe/"))
 }
 
+/// True when the Linux kernel release string indicates WSL2 (`"microsoft"`).
+pub fn is_wsl_release(osrelease: &Path) -> bool {
+    std::fs::read_to_string(osrelease).is_ok_and(|s| s.to_ascii_lowercase().contains("microsoft"))
+}
+
 /// Probe host GPUs from Linux sysfs (`gpu.host_gpus`).
 pub fn host_gpus(sysfs: &Path, docker_host: &str) -> HostGpus {
+    host_gpus_with_osrelease(sysfs, docker_host, Path::new("/proc/sys/kernel/osrelease"))
+}
+
+/// Probe host GPUs with an explicit `osrelease` path (used for WSL2 detection and testing).
+pub fn host_gpus_with_osrelease(sysfs: &Path, docker_host: &str, osrelease: &Path) -> HostGpus {
     if !cfg!(target_os = "linux") {
         return HostGpus {
             conclusive: false,
@@ -151,7 +161,16 @@ pub fn host_gpus(sysfs: &Path, docker_host: &str) -> HostGpus {
         return HostGpus {
             conclusive: false,
             reason: Some(
-                "the worker reaches Docker through a network endpoint, so Docker may run on another machine, whose GPUs CashPilot cannot read".to_owned(),
+                "the worker reaches Docker through a network endpoint, so Docker may run on another machine, whose GPUs CashPilotClub cannot read".to_owned(),
+            ),
+            ..Default::default()
+        };
+    }
+    if is_wsl_release(osrelease) {
+        return HostGpus {
+            conclusive: false,
+            reason: Some(
+                "Docker Desktop on WSL2 forwards the host's GPU through a virtual adapter that sysfs does not list; this says nothing about whether one exists".to_owned(),
             ),
             ..Default::default()
         };

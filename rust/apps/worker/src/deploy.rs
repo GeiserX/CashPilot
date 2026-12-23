@@ -634,14 +634,18 @@ pub fn catalog_image_matches(state: &WorkerState, slug: &str, image: &str) -> bo
         }
     }
     let (repo, tag, digest) = split_image(image);
+    let before_at = image.split('@').next().unwrap_or("");
     for cand in candidates {
         if cand.trim().is_empty() {
             continue;
         }
         let (c_repo, c_tag, c_digest) = split_image(cand);
-        if repo == c_repo
-            && (c_tag.is_empty() || tag == c_tag)
-            && (c_digest.is_empty() || digest == c_digest)
+        if repo != c_repo || (!c_digest.is_empty() && digest != c_digest) {
+            continue;
+        }
+        if c_tag.is_empty()
+            || tag == c_tag
+            || (tag.is_empty() && !c_digest.is_empty() && !before_at.ends_with(':'))
         {
             return true;
         }
@@ -679,10 +683,58 @@ fn gpu_grant_for_deploy(
     Ok(Some(grant))
 }
 
+fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
+    if !state.docker_proxied {
+        return None;
+    }
+    let expected = cashpilot_socket_policy::digest().ok();
+    let actual = std::fs::read_to_string(&state.proxy_digest_path)
+        .ok()
+        .map(|s| s.trim().to_owned());
+    let current = match (expected, actual) {
+        (Some(exp), Some(act)) if !act.is_empty() && act == exp => true,
+        _ => false,
+    };
+    if current {
+        return None;
+    }
+    let ver = state.version.trim();
+    let parts: Vec<&str> = ver.split('.').collect();
+    let release = parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let reference = if release {
+        format!("v{ver}")
+    } else {
+        "main".to_owned()
+    };
+    let display = if release {
+        format!("v{ver}")
+    } else if ver.is_empty() {
+        "dev".to_owned()
+    } else {
+        ver.to_owned()
+    };
+    let url = format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docker-compose.yml");
+    Some(format!(
+        "its policy is not the one this worker image ({display}) expects, so some calls may be refused. Replace the whole cashpilot-socket-proxy service in your compose file with the one in {url}: a 3.x definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount line) cannot start on the new image; UPGRADING.md has the steps. Then run `docker compose pull cashpilot-socket-proxy cashpilot-worker` and `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker` (with your -f if you use one)."
+    ))
+}
+
 fn validate_gpu(state: &WorkerState, slug: &str, spec: &DeploySpec) -> Result<(), DeployError> {
     let Some(grant) = gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)? else {
         return Ok(());
     };
+    if let Some(fix) = proxy_policy_outdated_fix_text(state) {
+        return Err(DeployError::Runtime {
+            status: StatusCode::CONFLICT,
+            message: t(
+                "worker.needs_machine_s_gpu_docker",
+                json!({"name": guards::service_name(state, slug), "fix": fix}),
+            ),
+        });
+    }
     let host = gpu::host_gpus(Path::new("/sys"), &state.docker_host);
     if let Some(problem) = gpu::missing(&grant, &host) {
         return Err(DeployError::Runtime {

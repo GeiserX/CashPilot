@@ -2646,3 +2646,86 @@ async fn serial_devices_for_onocoy_match_3x_rules() {
     );
     handle.abort();
 }
+
+#[tokio::test]
+async fn catalog_image_digest_without_tag_and_gpu_proxy_policy_and_wsl2() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let state = make_worker_state(docker, tmp.path());
+
+    // 1. Digest-only ref (omitted tag) matches pinned catalog image; trailing ':' is refused.
+    let storj_pin = state
+        .catalog
+        .get("storj")
+        .unwrap()
+        .data()
+        .pointer("/docker/image")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+    let (before_at, digest_part) = storj_pin.split_once('@').unwrap();
+    let repo_only = before_at.rsplit_once(':').map_or(before_at, |(r, _)| r);
+    let untagged_digest = format!("{repo_only}@{digest_part}");
+    let trailing_colon = format!("{repo_only}:@{digest_part}");
+    assert!(
+        deploy::catalog_image_matches(&state, "storj", &untagged_digest),
+        "digest without tag should match catalog pin: {untagged_digest}"
+    );
+    assert!(
+        !deploy::catalog_image_matches(&state, "storj", &trailing_colon),
+        "trailing colon before @ must be refused: {trailing_colon}"
+    );
+
+    // 2. GPU service (kryptex-ergo) with digest-only ref is recognized as catalog image,
+    //    and refused 409 when socket proxy runs an outdated policy.
+    let gpu_pin = state
+        .catalog
+        .get("kryptex-ergo")
+        .unwrap()
+        .data()
+        .pointer("/docker/image")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+    let (g_before, g_digest) = gpu_pin.split_once('@').unwrap();
+    let g_repo = g_before.rsplit_once(':').map_or(g_before, |(r, _)| r);
+    let gpu_untagged = format!("{g_repo}@{g_digest}");
+    assert!(deploy::catalog_image_matches(
+        &state,
+        "kryptex-ergo",
+        &gpu_untagged
+    ));
+
+    let mut proxied_st = Arc::try_unwrap(state).ok().unwrap();
+    proxied_st.docker_proxied = true;
+    proxied_st.proxy_digest_path = tmp.path().join("missing-proxy-digest");
+    let router = build_worker_router_with_state(Arc::new(proxied_st));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/kryptex-ergo/deploy-checked",
+        json!({"image": gpu_untagged}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "GPU deploy behind outdated proxy policy must refuse 409: {body}"
+    );
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("cashpilot-socket-proxy"),
+        "expected proxy policy fix text: {body}"
+    );
+
+    // 3. WSL2 osrelease detection returns true for Microsoft kernels and false for standard Linux.
+    let wsl_file = tmp.path().join("osrelease-wsl");
+    std::fs::write(&wsl_file, "5.15.146.1-microsoft-standard-WSL2\n").unwrap();
+    assert!(cashpilot_worker::gpu::is_wsl_release(&wsl_file));
+    let linux_file = tmp.path().join("osrelease-linux");
+    std::fs::write(&linux_file, "6.8.0-45-generic\n").unwrap();
+    assert!(!cashpilot_worker::gpu::is_wsl_release(&linux_file));
+    handle.abort();
+}
