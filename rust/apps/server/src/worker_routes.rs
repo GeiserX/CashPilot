@@ -192,13 +192,18 @@ fn object(bytes: &Bytes, lang: &str) -> Result<Value, ApiError> {
 }
 pub(crate) enum Field {
     RequiredInteger(&'static str),
+    OptionalInteger(&'static str),
     RequiredString(&'static str),
     NonNullString(&'static str),
     Strings(&'static str),
+    OptionalStrings(&'static str),
     String(&'static str),
     StringMap(&'static str),
+    NonNullStringMap(&'static str),
     Object(&'static str),
     Bool(&'static str),
+    StrictBool(&'static str),
+    WalletSeed(&'static str),
 }
 
 fn model_bool(value: &Value) -> Option<bool> {
@@ -352,6 +357,64 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                     )
                 }
             }
+            Field::OptionalInteger(k) if body.get(k).is_some() && !body[k].is_null() => {
+                let v = &body[k];
+                if let Some(n) = v
+                    .as_i64()
+                    .or_else(|| v.as_bool().map(i64::from))
+                    .or_else(|| {
+                        v.as_f64()
+                            .filter(|f| {
+                                f.is_finite()
+                                    && f.fract() == 0.0
+                                    && *f >= -9_223_372_036_854_775_808.0
+                                    && *f < 9_223_372_036_854_775_808.0
+                            })
+                            .map(|f| f as i64)
+                    })
+                {
+                    body[k] = json!(n)
+                } else if let Some(s) = v.as_str() {
+                    match crate::s6a_support::parse_query_int_checked(s) {
+                        crate::s6a_support::QueryInt::InRange(n) => body[k] = json!(n),
+                        crate::s6a_support::QueryInt::Overflow => push(
+                            "int_parsing_size",
+                            json!(["body", k]),
+                            "Unable to parse input string as an integer, exceeded maximum size",
+                            v,
+                        ),
+                        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
+                            push(kind, json!(["body", k]), msg, v)
+                        }
+                    }
+                } else if v.is_number() {
+                    if v.as_u64().is_some()
+                        || v.as_f64()
+                            .is_some_and(|f| f.is_finite() && f.fract() == 0.0)
+                    {
+                        push(
+                            "int_parsing_size",
+                            json!(["body", k]),
+                            "Unable to parse input string as an integer, exceeded maximum size",
+                            v,
+                        )
+                    } else {
+                        push(
+                            "int_from_float",
+                            json!(["body", k]),
+                            "Input should be a valid integer, got a number with a fractional part",
+                            v,
+                        )
+                    }
+                } else {
+                    push(
+                        "int_type",
+                        json!(["body", k]),
+                        "Input should be a valid integer",
+                        v,
+                    )
+                }
+            }
             Field::RequiredString(k) if !body[k].is_string() => push(
                 "string_type",
                 json!(["body", k]),
@@ -377,6 +440,74 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                         "Input should be a valid list",
                         &body[k],
                     )
+                }
+            }
+            Field::OptionalStrings(k) if body.get(k).is_some() && !body[k].is_null() => {
+                if let Some(values) = body[k].as_array() {
+                    for (i, v) in values.iter().enumerate() {
+                        if !v.is_string() {
+                            push(
+                                "string_type",
+                                json!(["body", k, i]),
+                                "Input should be a valid string",
+                                v,
+                            )
+                        }
+                    }
+                } else {
+                    push(
+                        "list_type",
+                        json!(["body", k]),
+                        "Input should be a valid list",
+                        &body[k],
+                    )
+                }
+            }
+            Field::StrictBool(k) if body.get(k).is_some() => {
+                if !body[k].is_boolean() {
+                    push(
+                        "bool_type",
+                        json!(["body", k]),
+                        "Input should be a valid boolean",
+                        &body[k],
+                    );
+                }
+            }
+            Field::WalletSeed(k) if body.get(k).is_some() && !body[k].is_null() => {
+                if let Some(obj) = body[k].as_object() {
+                    match obj.get("mode") {
+                        None => push(
+                            "missing",
+                            json!(["body", k, "mode"]),
+                            "Field required",
+                            &body[k],
+                        ),
+                        Some(v) if matches!(v.as_str(), Some("generate" | "import")) => {}
+                        Some(v) => push(
+                            "literal_error",
+                            json!(["body", k, "mode"]),
+                            "Input should be 'generate' or 'import'",
+                            v,
+                        ),
+                    }
+                    if let Some(phrase) = obj.get("phrase")
+                        && !phrase.is_null()
+                        && !phrase.is_string()
+                    {
+                        push(
+                            "string_type",
+                            json!(["body", k, "phrase"]),
+                            "Input should be a valid string",
+                            phrase,
+                        );
+                    }
+                } else {
+                    push(
+                        "model_attributes_type",
+                        json!(["body", k]),
+                        "Input should be a valid dictionary or object to extract fields from",
+                        &body[k],
+                    );
                 }
             }
             Field::Bool(k) if body.get(k).is_some() => {
@@ -427,6 +558,27 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                 );
             }
             Field::StringMap(k) if !body[k].is_null() => {
+                if let Some(map) = body[k].as_object() {
+                    for (id, val) in map {
+                        if !val.is_string() {
+                            push(
+                                "string_type",
+                                json!(["body", k, id]),
+                                "Input should be a valid string",
+                                val,
+                            );
+                        }
+                    }
+                } else {
+                    push(
+                        "dict_type",
+                        json!(["body", k]),
+                        "Input should be a valid dictionary",
+                        &body[k],
+                    );
+                }
+            }
+            Field::NonNullStringMap(k) if body.get(k).is_some() => {
                 if let Some(map) = body[k].as_object() {
                     for (id, val) in map {
                         if !val.is_string() {
