@@ -815,6 +815,30 @@ pub async fn remove_original(
     clear_hold_name: Option<&str>,
     committed: bool,
 ) -> Result<bool, FinishMoveError> {
+    remove_original_with_cap(
+        state,
+        original,
+        replacement,
+        move_ids,
+        recovery_source_id,
+        clear_hold_name,
+        committed,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn remove_original_with_cap(
+    state: &WorkerState,
+    original: &Value,
+    replacement: &Value,
+    move_ids: Option<(&str, &str, &str)>,
+    recovery_source_id: &str,
+    clear_hold_name: Option<&str>,
+    committed: bool,
+    cap_tunnel_id: Option<&str>,
+) -> Result<bool, FinishMoveError> {
     let replacing_tunnel = is_tunnel(Some(original), None);
     let remaining = match successor_ready(
         state,
@@ -952,6 +976,18 @@ pub async fn remove_original(
         if let Some(hold_name) = clear_hold_name
             && recovery_source_id.is_empty()
         {
+            if let Some(tid) = cap_tunnel_id {
+                check_move_tunnel_trip(state, tid, hold_name, true)
+                    .await
+                    .map_err(|err| match err {
+                        ProxyError::TunnelTripped { message } => {
+                            ProxyError::TunnelTripped { message }
+                        }
+                        _ => ProxyError::TunnelTripped {
+                            message: format!("{hold_name}: {}", t("fleet.copy.tripped", json!({}))),
+                        },
+                    })?;
+            }
             markers::clear_held_for_start(&state.proxied, &state.data_dir, hold_name, true)?;
         }
         Ok(())
@@ -1101,8 +1137,9 @@ pub async fn finish_copy_move(
     recovery_source_id: &str,
     clear_hold_name: Option<&str>,
     committed: bool,
+    cap_tunnel_id: Option<&str>,
 ) -> Result<bool, FinishMoveError> {
-    match remove_original(
+    match remove_original_with_cap(
         state,
         original,
         clone,
@@ -1110,6 +1147,7 @@ pub async fn finish_copy_move(
         recovery_source_id,
         clear_hold_name,
         committed,
+        cap_tunnel_id,
     )
     .await
     {
@@ -1471,6 +1509,7 @@ pub async fn clone_into(
         &recovery_source_id,
         clear_hold_name,
         false,
+        None,
     )
     .await
     {
