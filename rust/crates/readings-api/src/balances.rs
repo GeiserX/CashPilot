@@ -43,12 +43,38 @@ pub fn latest(earnings: &[Value]) -> Value {
 /// window or mapping boundary, keeps separate accounts separate, and requires
 /// at least two merged `(date, currency)` entries inside the 7-day window.
 pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool> {
+    movement_with_history(earnings, None, slug, today)
+}
+
+pub fn movement_with_history(
+    earnings: &[Value],
+    balance_history: Option<&[Value]>,
+    slug: &str,
+    today: NaiveDate,
+) -> Option<bool> {
     type Prev = (String, f64, Option<f64>);
+
+    if let Some(hist) = balance_history {
+        let mut first: BTreeMap<(&str, &str), bool> = BTreeMap::new();
+        for row in hist {
+            let date = row["date"].as_str()?;
+            let currency = row["currency"].as_str().unwrap_or("USD");
+            let ok = currency.eq_ignore_ascii_case("USD")
+                || row["fx_rate_usd"].as_f64().is_some_and(|r| r != 0.0);
+            first.entry((date, currency)).or_insert(ok);
+        }
+        if first.len() < 2 || !first.values().all(|&ok| ok) {
+            return None;
+        }
+    }
 
     let mut rows: Vec<(NaiveDate, &str, &Value)> = Vec::new();
     for row in earnings.iter().filter(|r| r["platform"] == slug) {
         let date_str = row["date"].as_str()?;
         let date = date_str.parse::<NaiveDate>().ok()?;
+        if (date - today).num_days() < -7 {
+            continue;
+        }
         rows.push((date, date_str, row));
     }
     rows.sort_by_key(|a| a.0);
@@ -57,13 +83,10 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
     let mut pending: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut opening: BTreeMap<(String, String), Option<Prev>> = BTreeMap::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut merged_days: BTreeSet<(NaiveDate, String)> = BTreeSet::new();
+    let mut fallback_first: BTreeMap<(&str, &str), bool> = BTreeMap::new();
     let mut earned_usd = 0.0_f64;
 
-    for (date, date_str, row) in rows {
-        let day = (date - today).num_days();
-        let in_window = day >= -7;
-
+    for (_date, date_str, row) in rows {
         let source = row["source"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -100,22 +123,21 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
         }
         seen.insert(series.to_owned());
 
-        let currency = row["currency"]
+        let currency_raw = row["currency"]
             .as_str()
             .filter(|s| !s.is_empty())
-            .unwrap_or("USD")
-            .to_ascii_uppercase();
+            .unwrap_or("USD");
+        let currency = currency_raw.to_ascii_uppercase();
         let fx_rate_usd = row["fx_rate_usd"].as_f64();
+        if balance_history.is_none() {
+            let ok = currency == "USD" || fx_rate_usd.is_some_and(|r| r != 0.0);
+            fallback_first.entry((date_str, currency_raw)).or_insert(ok);
+        }
         let rate = if currency == "USD" {
             Some(1.0)
         } else {
             fx_rate_usd.filter(|&r| r.is_finite() && r > 0.0)
         };
-
-        if in_window {
-            merged_days.insert((date, currency.clone()));
-            rate?;
-        }
         let Some(rate) = rate else {
             previous.remove(series);
             continue;
@@ -135,8 +157,7 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
         };
         previous.insert(series.to_owned(), (currency.clone(), balance, counter));
 
-        if in_window
-            && let Some((bc, bb, be)) = before
+        if let Some((bc, bb, be)) = before
             && bc == currency
         {
             let delta = match (be, earned) {
@@ -148,7 +169,13 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
         }
     }
 
-    (merged_days.len() >= 2).then_some(earned_usd > 0.0)
+    if balance_history.is_none()
+        && (fallback_first.len() < 2 || !fallback_first.values().all(|&ok| ok))
+    {
+        return None;
+    }
+
+    Some(earned_usd > 0.0)
 }
 
 pub fn exchange_rates(cache: &Value, now: f64) -> Value {

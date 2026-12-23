@@ -3542,7 +3542,7 @@ async fn producer_state_movement_matches_3x_four_states_and_merged_days() {
         "two accounts with one reading each on the same day must be unknown"
     );
 
-    // Pre-window baseline: balance 5 on day -10, then 9 on day -2 and 9 today -> producing.
+    // Pre-window reading dropped: balance 5 on day -10, then 9 on day -2 and 9 today -> idle.
     env.store.with_connection(|conn| {
         conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
             .unwrap();
@@ -3557,8 +3557,119 @@ async fn producer_state_movement_matches_3x_four_states_and_merged_days() {
     });
     assert_eq!(
         query_state(env.app.clone()).await,
+        "idle",
+        "readings before the 7-day window must be dropped so flat in-window balances are idle"
+    );
+
+    // Balance-history price check: first series on a day has a price, second series on the same
+    // day lacks a price, and the first series grows -> producing (not unknown).
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute("DELETE FROM source_accounts WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) VALUES
+             ('s0', 'honeygain', 'server', 'acc-p1', 0),
+             ('s1', 'honeygain', 'server', 'acc-p2', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency, fx_rate_usd) VALUES
+             ('honeygain', 'server', 'acc-p1', ?1, 10.0, 'MYST', 0.3),
+             ('honeygain', 'server', 'acc-p2', ?1, 5.0, 'MYST', NULL),
+             ('honeygain', 'server', 'acc-p1', ?2, 15.0, 'MYST', 0.3)",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
         "producing",
-        "balance growth from before the 7-day window into the window must be producing"
+        "unpriced second series on a day whose first series is priced must not force unknown"
+    );
+
+    // Group split frozen opening balance: s0 maps to g1 at day -5 (bal 10), splits to g2 at day -2
+    // while s1 (still in g1) drops to bal 5 on day -2, and s0 in g2 posts bal 8 on day -1.
+    // g2 must open from g1's frozen balance before the split (10 -> 8, delta 0 -> idle), not
+    // g1's post-split 5 (which would falsely produce 5 -> 8 -> producing).
+    let d_minus_5 = (today - chrono::Duration::days(5)).to_string();
+    let d_minus_3 = (today - chrono::Duration::days(3)).to_string();
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "DELETE FROM source_accounts WHERE platform = 'honeygain'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) VALUES
+             ('sp0', 'honeygain', 'server', 'acc-sp0', 0),
+             ('sp1', 'honeygain', 'server', 'acc-sp1', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) VALUES
+             ('sp0', ?1, 'g1'),
+             ('sp1', ?1, 'g1'),
+             ('sp0', ?2, 'g2')",
+            rusqlite::params![d_minus_5, d_minus_2],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-sp0', ?1, 10.0, 'USD'),
+             ('honeygain', 'server', 'acc-sp1', ?2, 5.0, 'USD'),
+             ('honeygain', 'server', 'acc-sp0', ?3, 8.0, 'USD')",
+            rusqlite::params![d_minus_5, d_minus_2, yesterday],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "idle",
+        "split group must open from the frozen pre-split balance (10 -> 8), not post-split 5"
+    );
+
+    // Running cumulative counter across a mapping: day -3 has earned=100, bal=10; day -2 maps to g1
+    // with balance-only (bal=10, earned=NULL); day -1 has earned=105, bal=5 (payout dropped balance).
+    // Propagating the counter across the mapped balance-only row sees 100 -> 105 -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute("DELETE FROM source_accounts WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) VALUES
+             ('sc0', 'honeygain', 'server', 'acc-sc0', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) VALUES
+             ('sc0', ?1, 'gm')",
+            rusqlite::params![d_minus_2],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency, earned) VALUES
+             ('honeygain', 'server', 'acc-sc0', ?1, 10.0, 'USD', 100.0),
+             ('honeygain', 'server', 'acc-sc0', ?2, 10.0, 'USD', NULL),
+             ('honeygain', 'server', 'acc-sc0', ?3, 5.0, 'USD', 105.0)",
+            rusqlite::params![d_minus_3, d_minus_2, yesterday],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "mapped balance-only day must carry the running cumulative counter so 100 -> 105 is producing"
     );
 }
 

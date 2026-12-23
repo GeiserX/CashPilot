@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use regex::RegexBuilder;
 use serde_json::{Value, json};
 
-use crate::{address, movement, now, rows, today};
+use crate::{address, movement_with_history, now, rows, today};
 
 #[derive(Default)]
 pub struct Baselines(BTreeMap<(Option<i64>, String), (u64, f64)>);
@@ -202,7 +202,11 @@ pub fn producer_state(
     }
     let collector = service["has_collector"] == true;
     let earned = if collector {
-        movement(rows(&data["earnings"]), slug, today(data))
+        let history = data
+            .get("balance_history")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice);
+        movement_with_history(rows(&data["earnings"]), history, slug, today(data))
     } else {
         None
     };

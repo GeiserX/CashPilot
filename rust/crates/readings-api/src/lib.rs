@@ -3,7 +3,7 @@ mod address;
 mod balances;
 mod producer;
 
-pub use balances::{exchange_rates, latest, movement, per_node};
+pub use balances::{exchange_rates, latest, movement, movement_with_history, per_node};
 pub use producer::{Baselines, producer_state};
 
 use std::sync::{Arc, Mutex};

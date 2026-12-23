@@ -48,7 +48,7 @@ pub(super) async fn producer(
                             ORDER BY date DESC, (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
                             FROM registered) \
                  SELECT platform, source, series, prior_series, boundary, split_dates, mapped, date, balance, currency, fx_rate_usd, earned \
-                 FROM ranked WHERE rn = 1 ORDER BY date, series"
+                 FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series"
             )?;
             stmt.query_map([&slug],|r|Ok(json!({
                 "platform":r.get::<_,String>(0)?,
@@ -65,7 +65,32 @@ pub(super) async fn producer(
                 "earned":r.get::<_,Option<f64>>(11)?
             })))?.collect()
         }).map_err(internal)?;
+        let balance_history = api.store().with_connection(|c| -> rusqlite::Result<Vec<_>> {
+            let mut stmt = c.prepare(
+                "WITH intervals AS (SELECT *, LEAD(effective) OVER (PARTITION BY stream ORDER BY effective) AS until \
+                                    FROM account_rules), \
+                 registered AS (SELECT e.*, COALESCE(r.canonical, CASE WHEN e.account_id = '' THEN 'legacy' ELSE a.id END) AS series \
+                                FROM earnings e JOIN source_accounts a USING(platform, source, account_id) \
+                                LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date AND (r.until IS NULL OR r.until > e.date) \
+                                WHERE e.platform = ?), \
+                 ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY platform, series, date \
+                            ORDER BY date DESC, CASE WHEN series = 'legacy' THEN id END DESC, \
+                                     (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
+                            FROM registered) \
+                 SELECT date, currency, fx_rate_usd \
+                 FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series",
+            )?;
+            stmt.query_map([&slug], |r| {
+                Ok(json!({
+                    "date": r.get::<_, String>(0)?,
+                    "currency": r.get::<_, String>(1)?,
+                    "fx_rate_usd": r.get::<_, Option<f64>>(2)?
+                }))
+            })?
+            .collect()
+        }).map_err(internal)?;
         data["earnings"] = json!(earnings);
+        data["balance_history"] = json!(balance_history);
     }
     let docker = &svc["docker"];
     if containers.iter().any(running)
