@@ -354,7 +354,9 @@ pub(super) fn apply_recorded(
     body_env: &HashMap<String, String>,
     catalog_env: &BTreeMap<String, String>,
 ) -> (Value, Vec<String>) {
+    let is_mining = data.get("mining").is_some_and(Value::is_object);
     let mut catalog_defaults: BTreeMap<String, String> = BTreeMap::new();
+    let mut miner_defaults: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for var in rows(&docker_conf["env"]) {
         if let Some(k) = var.get("key").and_then(Value::as_str) {
             let def = var
@@ -365,6 +367,15 @@ pub(super) fn apply_recorded(
                     other => other.to_string(),
                 })
                 .unwrap_or_default();
+            if is_mining
+                && var.get("default").is_some_and(is_truthy_json)
+                && !def.contains("{hostname}")
+                && !(var.get("secret").is_some_and(is_truthy_json)
+                    || var.get("identifier").is_some_and(is_truthy_json)
+                    || var.get("per_device").is_some_and(is_truthy_json))
+            {
+                miner_defaults.insert(k.to_owned());
+            }
             catalog_defaults.insert(k.to_owned(), def);
         }
     }
@@ -376,7 +387,8 @@ pub(super) fn apply_recorded(
                 return None;
             }
             let default_val = catalog_defaults.get(k).map(String::as_str).unwrap_or("");
-            (trimmed != default_val).then(|| (k.clone(), trimmed.to_owned()))
+            (miner_defaults.contains(k) || trimmed != default_val)
+                .then(|| (k.clone(), trimmed.to_owned()))
         })
         .collect();
     let keys_by_target = volume_env_keys_by_target(docker_conf);
