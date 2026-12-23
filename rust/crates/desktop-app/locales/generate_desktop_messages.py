@@ -4,8 +4,8 @@
 The locale files of the Desktop screens (rust/apps/desktop/frontend/src/locales) are the
 one source. A translation whose English changed since is left out, so the app shows the
 English for it: the first 12 hex digits of the SHA-256 of the English text must equal the
-stored source hash (rust/apps/desktop/i18n/source-hashes), the rule of the Go Desktop
-(internal/i18n/i18n.go:97-133). Two sets of texts that only Rust uses are added: the 13
+stored source hash (rust/apps/desktop/i18n/source-hashes), the same rule
+the screens use. Two sets of texts that only Rust uses are added: the 13
 Desktop 4.0 settings keys and the older texts in RUST_ONLY.
 
 Run it after every change to a locale file. tests/test_desktop_screens.py runs --check.
@@ -347,7 +347,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
 }
 
 
-# Texts the Go Desktop no longer has and Rust code still shows. A key without a translation
+# Texts the screens no longer have and Rust code still shows. A key without a translation
 # shows its English. Remove a key here together with its last use in Rust.
 RUST_ONLY: dict[str, dict[str, str]] = {
     "go.collectors.notPorted": {
