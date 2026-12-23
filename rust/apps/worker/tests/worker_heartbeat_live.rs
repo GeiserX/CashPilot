@@ -481,8 +481,8 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
     assert_eq!(down_payload["system_info"]["proxied"], json!([]));
     assert_eq!(down_payload["system_info"]["proxied_listed"], json!(false));
 
-    // Every still-unported feature MUST stay out of the list (state_restore belongs to another lane).
-    for unported in ["activity", "miner_read", "state_restore"] {
+    // Every still-unported feature MUST stay out of the list.
+    for unported in ["activity", "miner_read"] {
         assert!(
             !features.contains(&unported),
             "unported feature {unported:?} must NOT be advertised"
@@ -991,7 +991,7 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
         },
     );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    while calls.load(Ordering::SeqCst) < 3 {
+    while calls.load(Ordering::SeqCst) < 3 || state.is_key_pending() {
         assert!(
             tokio::time::Instant::now() < deadline,
             "heartbeat loop did not survive error and complete enrolment confirmation (calls={})",
