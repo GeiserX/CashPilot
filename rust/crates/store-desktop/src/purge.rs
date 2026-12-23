@@ -2,18 +2,20 @@
 //!
 //! Direct port of Go `internal/store/purge.go:18-275`:
 //! - `PURGE_BUDGET = 20s` (strictly below `RETRY_BUDGET = 30s`).
-//! - In-process purge gate (`hold_for_purge` / `wait_purge`) so writers wait for
-//!   an active purge instead of exhausting retry budget.
+//! - In-process purge gate (`hold_for_purge` / `wait_purge`) shared between the
+//!   purge's own connection and every `Store::write` in the process.
 //! - One `BEGIN IMMEDIATE` transaction that snapshots expired platforms,
 //!   computes `expected_delete` keeping `MAX(id)` per `(platform, account_id)`,
 //!   executes `DELETE ... RETURNING id`, and proves exact ID equality before
 //!   pruning `runtime_events` and committing outside the budget.
 
-use crate::{Error, RETRY_PAUSE_NS, Store};
-use rusqlite::{Connection, ErrorCode, params};
+use crate::{BUSY_TIMEOUT, Error, RETRY_PAUSE_NS, Store};
+use rusqlite::{Connection, ErrorCode, OpenFlags, params};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Condvar, Mutex};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Bounds how long `purge_old_data` may hold the write lock before rolling back
@@ -22,14 +24,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// without failing on `SQLITE_BUSY`.
 pub const PURGE_BUDGET: Duration = Duration::from_secs(20);
 
-/// Error returned by [`Store::purge_old_data`].
+/// Error returned by [`Store::purge_old_data`] and [`PurgeHandle::purge_old_data`].
 #[derive(Debug)]
 pub enum PurgeError {
     /// Purge exceeded [`PURGE_BUDGET`]; transaction rolled back, nothing was
     /// deleted, and any prior `retention_warning` was preserved.
     Deferred(String),
-    /// In-transaction deleted-ID proof failed; transaction rolled back, nothing
-    /// was deleted, and `retention_warning` was updated.
+    /// In-transaction deleted-ID proof or schema check failed; transaction rolled
+    /// back, nothing was deleted, and `retention_warning` was updated.
     Refused(String),
     /// Underlying SQLite or store error.
     Store(Error),
@@ -65,7 +67,7 @@ impl From<rusqlite::Error> for PurgeError {
     }
 }
 
-/// In-process gate coordinating `Store::purge_old_data` and `Store::write`
+/// In-process gate coordinating retention purge and `Store::write`
 /// (Go `holdForPurge` / `waitPurge`, `internal/store/purge.go:43-72`).
 #[derive(Default)]
 pub(crate) struct PurgeGate {
@@ -140,6 +142,71 @@ pub(crate) struct PurgeHooks {
     pub(crate) after_delete: Option<PurgeAfterDeleteHook>,
 }
 
+/// Interrupts a SQLite connection when `deadline` arrives, and joins its timer
+/// thread cleanly before `COMMIT` or `ROLLBACK` so no late interrupt can hit
+/// a subsequent statement.
+struct DeadlineInterrupt {
+    disarmed: Arc<(Mutex<bool>, Condvar)>,
+    triggered: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl DeadlineInterrupt {
+    fn start(conn: &Connection, deadline: Instant) -> Self {
+        let interrupt = conn.get_interrupt_handle();
+        let disarmed = Arc::new((Mutex::new(false), Condvar::new()));
+        let triggered = Arc::new(AtomicBool::new(false));
+        let d = Arc::clone(&disarmed);
+        let t = Arc::clone(&triggered);
+        let thread = std::thread::spawn(move || {
+            let (lock, cv) = &*d;
+            let mut is_disarmed = lock.lock().unwrap_or_else(|p| p.into_inner());
+            while !*is_disarmed {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    t.store(true, Ordering::SeqCst);
+                    interrupt.interrupt();
+                    break;
+                }
+                let (guard, _) = cv
+                    .wait_timeout(is_disarmed, remaining)
+                    .unwrap_or_else(|p| p.into_inner());
+                is_disarmed = guard;
+            }
+        });
+        Self {
+            disarmed,
+            triggered,
+            thread: Some(thread),
+        }
+    }
+
+    fn triggered(&self) -> bool {
+        self.triggered.load(Ordering::SeqCst)
+    }
+
+    /// Switch off the deadline interrupt and wait for the timer thread to exit.
+    /// Returns `true` if the deadline had already fired.
+    fn disarm(&mut self) -> bool {
+        {
+            let (lock, cv) = &*self.disarmed;
+            let mut is_disarmed = lock.lock().unwrap_or_else(|p| p.into_inner());
+            *is_disarmed = true;
+            cv.notify_all();
+        }
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+        self.triggered()
+    }
+}
+
+impl Drop for DeadlineInterrupt {
+    fn drop(&mut self) {
+        let _ = self.disarm();
+    }
+}
+
 struct RollbackGuard<'a> {
     conn: &'a Connection,
     committed: bool,
@@ -151,6 +218,13 @@ impl Drop for RollbackGuard<'_> {
             let _ = self.conn.execute_batch("ROLLBACK");
         }
     }
+}
+
+/// Drops `watchdog` (disarming and joining the timer thread) before `tx` runs
+/// `ROLLBACK`, so rollback is never interrupted by a firing deadline.
+struct PurgeTx<'a> {
+    watchdog: DeadlineInterrupt,
+    tx: RollbackGuard<'a>,
 }
 
 struct EarningsKey {
@@ -166,17 +240,42 @@ fn deferred_err(budget: Duration) -> PurgeError {
     ))
 }
 
+fn map_sql_err(err: rusqlite::Error, budget: Duration, watchdog: &DeadlineInterrupt) -> PurgeError {
+    if err.sqlite_error_code() == Some(ErrorCode::OperationInterrupted) || watchdog.triggered() {
+        deferred_err(budget)
+    } else {
+        PurgeError::Store(Error::Sqlite(err))
+    }
+}
+
 fn begin_immediate(
     conn: &Connection,
     budget: Duration,
     deadline: Instant,
+    watchdog: &DeadlineInterrupt,
 ) -> Result<(), PurgeError> {
     loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if watchdog.triggered() || remaining.is_zero() {
+            return Err(deferred_err(budget));
+        }
+        // Cap SQLite's busy_timeout to the remaining purge budget so the begin
+        // wait itself cannot outlast the budget.
+        conn.busy_timeout(BUSY_TIMEOUT.min(remaining))?;
         match conn.execute_batch("BEGIN IMMEDIATE") {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                conn.busy_timeout(BUSY_TIMEOUT)?;
+                return Ok(());
+            }
+            Err(err)
+                if err.sqlite_error_code() == Some(ErrorCode::OperationInterrupted)
+                    || watchdog.triggered() =>
+            {
+                return Err(deferred_err(budget));
+            }
             Err(err) if err.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
+                if remaining.is_zero() || watchdog.triggered() {
                     return Err(deferred_err(budget));
                 }
                 let pause = Duration::from_nanos(fastrand::u64(..RETRY_PAUSE_NS));
@@ -235,38 +334,36 @@ pub(crate) fn format_cutoff_rfc3339_nano(now: SystemTime, retention_days: i32) -
 fn snapshot_expired_earnings_keys(
     conn: &Connection,
     cutoff: &str,
-    has_accounts: bool,
     budget: Duration,
     deadline: Instant,
+    watchdog: &DeadlineInterrupt,
 ) -> Result<Vec<EarningsKey>, PurgeError> {
-    let sql = if has_accounts {
-        "SELECT id, platform, account_id \
+    // Deliberate safety difference from Go: a platform with any unreadable
+    // `created_at` (strftime IS NULL) counts as active so malformed timestamps
+    // can never cause history loss.
+    const SQL: &str = "SELECT id, platform, account_id \
          FROM earnings \
          WHERE platform NOT IN ( \
              SELECT DISTINCT platform FROM earnings \
-             WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?1) \
+             WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) IS NULL \
+                OR strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?1) \
          ) \
-         ORDER BY id ASC"
-    } else {
-        "SELECT id, platform, '' \
-         FROM earnings \
-         WHERE platform NOT IN ( \
-             SELECT DISTINCT platform FROM earnings \
-             WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?1) \
-         ) \
-         ORDER BY id ASC"
-    };
-    let mut stmt = conn.prepare(sql)?;
-    let mut rows = stmt.query(params![cutoff])?;
+         ORDER BY id ASC";
+    let mut stmt = conn
+        .prepare(SQL)
+        .map_err(|e| map_sql_err(e, budget, watchdog))?;
+    let mut rows = stmt
+        .query(params![cutoff])
+        .map_err(|e| map_sql_err(e, budget, watchdog))?;
     let mut out = Vec::new();
-    while let Some(row) = rows.next()? {
-        if Instant::now() >= deadline {
+    while let Some(row) = rows.next().map_err(|e| map_sql_err(e, budget, watchdog))? {
+        if watchdog.triggered() || Instant::now() >= deadline {
             return Err(deferred_err(budget));
         }
         out.push(EarningsKey {
-            id: row.get(0)?,
-            platform: row.get(1)?,
-            account_id: row.get(2)?,
+            id: row.get(0).map_err(|e| map_sql_err(e, budget, watchdog))?,
+            platform: row.get(1).map_err(|e| map_sql_err(e, budget, watchdog))?,
+            account_id: row.get(2).map_err(|e| map_sql_err(e, budget, watchdog))?,
         });
     }
     Ok(out)
@@ -275,48 +372,47 @@ fn snapshot_expired_earnings_keys(
 fn delete_expired_earnings(
     conn: &Connection,
     cutoff: &str,
-    has_accounts: bool,
     budget: Duration,
     deadline: Instant,
+    watchdog: &DeadlineInterrupt,
 ) -> Result<Vec<i64>, PurgeError> {
-    let sql = if has_accounts {
-        "DELETE FROM earnings \
+    const SQL: &str = "DELETE FROM earnings \
          WHERE platform NOT IN ( \
              SELECT DISTINCT platform FROM earnings \
-             WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?1) \
+             WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) IS NULL \
+                OR strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?1) \
          ) \
            AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id) \
-         RETURNING id"
-    } else {
-        "DELETE FROM earnings \
-         WHERE platform NOT IN ( \
-             SELECT DISTINCT platform FROM earnings \
-             WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?1) \
-         ) \
-           AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform) \
-         RETURNING id"
-    };
-    let mut stmt = conn.prepare(sql)?;
-    let mut rows = stmt.query(params![cutoff])?;
+         RETURNING id";
+    let mut stmt = conn
+        .prepare(SQL)
+        .map_err(|e| map_sql_err(e, budget, watchdog))?;
+    let mut rows = stmt
+        .query(params![cutoff])
+        .map_err(|e| map_sql_err(e, budget, watchdog))?;
     let mut ids = Vec::new();
-    while let Some(row) = rows.next()? {
-        if Instant::now() >= deadline {
+    while let Some(row) = rows.next().map_err(|e| map_sql_err(e, budget, watchdog))? {
+        if watchdog.triggered() || Instant::now() >= deadline {
             return Err(deferred_err(budget));
         }
-        ids.push(row.get(0)?);
+        ids.push(row.get(0).map_err(|e| map_sql_err(e, budget, watchdog))?);
     }
     Ok(ids)
 }
 
-impl Store {
-    /// Return the last retention refusal message, or `""` when no warning is active.
-    pub fn retention_warning(&self) -> String {
-        self.retention_warning
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .clone()
-    }
+/// Handle for running retention purge on its own SQLite connection without
+/// holding the caller's [`Store`] lock, while still sharing the in-process
+/// purge gate and `retention_warning` with that [`Store`].
+#[derive(Clone)]
+pub struct PurgeHandle {
+    path: PathBuf,
+    purge_gate: Arc<PurgeGate>,
+    retention_warning: Arc<Mutex<String>>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    purge_hooks: Arc<Mutex<PurgeHooks>>,
+}
 
+impl PurgeHandle {
     fn set_retention_warning(&self, msg: String) {
         let mut slot = self
             .retention_warning
@@ -325,74 +421,99 @@ impl Store {
         *slot = msg;
     }
 
-    #[cfg(any(test, feature = "test-hooks"))]
-    pub fn set_purge_budget(&mut self, budget: Option<Duration>) {
-        self.purge_hooks.budget = budget;
-    }
-
-    #[cfg(any(test, feature = "test-hooks"))]
-    pub fn set_purge_now(&mut self, now: Option<PurgeNowFn>) {
-        self.purge_hooks.now = now;
-    }
-
-    #[cfg(any(test, feature = "test-hooks"))]
-    pub fn set_purge_after_delete_hook(&mut self, hook: Option<PurgeAfterDeleteHook>) {
-        self.purge_hooks.after_delete = hook;
-    }
-
     /// Delete expired `earnings` and `runtime_events` rows in one `BEGIN IMMEDIATE`
-    /// transaction. Direct port of Go `Store.PurgeOldData` (`internal/store/purge.go:84-148`).
+    /// transaction on a dedicated SQLite connection. Direct port of Go
+    /// `Store.PurgeOldData` (`internal/store/purge.go:84-148`).
     ///
     /// Platform is the retention unit: any platform with at least one `earnings`
-    /// row inside the window keeps all of its rows; a silent platform keeps its
-    /// latest row per `(platform, account_id)`. Account registry and all other
-    /// tables are never touched.
-    pub fn purge_old_data(&mut self, retention_days: i32) -> Result<u64, PurgeError> {
+    /// row inside the window (or with an unreadable timestamp) keeps all of its
+    /// rows; a silent platform keeps its latest row per `(platform, account_id)`.
+    /// Account registry and all other tables are never touched.
+    pub fn purge_old_data(&self, retention_days: i32) -> Result<u64, PurgeError> {
         if retention_days <= 0 {
             return Ok(0);
         }
         let _guard = self.purge_gate.hold();
 
-        let budget = {
+        let (budget, now) = {
             #[cfg(any(test, feature = "test-hooks"))]
             {
-                self.purge_hooks
+                let hooks = self
+                    .purge_hooks
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner());
+                let budget = hooks
                     .budget
                     .filter(|b| !b.is_zero())
-                    .unwrap_or(PURGE_BUDGET)
-            }
-            #[cfg(not(any(test, feature = "test-hooks")))]
-            {
-                PURGE_BUDGET
-            }
-        };
-        let deadline = Instant::now() + budget;
-
-        begin_immediate(&self.db, budget, deadline)?;
-        let mut tx = RollbackGuard {
-            conn: &self.db,
-            committed: false,
-        };
-
-        let now = {
-            #[cfg(any(test, feature = "test-hooks"))]
-            {
-                self.purge_hooks
+                    .unwrap_or(PURGE_BUDGET);
+                let now = hooks
                     .now
                     .as_ref()
                     .map(|f| f())
-                    .unwrap_or_else(SystemTime::now)
+                    .unwrap_or_else(SystemTime::now);
+                (budget, now)
             }
             #[cfg(not(any(test, feature = "test-hooks")))]
             {
-                SystemTime::now()
+                (PURGE_BUDGET, SystemTime::now())
             }
         };
+
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(&self.path, flags)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+
+        let deadline = Instant::now() + budget;
+        let mut watchdog = DeadlineInterrupt::start(&conn, deadline);
+        if let Err(err) = begin_immediate(&conn, budget, deadline, &watchdog) {
+            watchdog.disarm();
+            return Err(err);
+        }
+        let mut ptx = PurgeTx {
+            watchdog,
+            tx: RollbackGuard {
+                conn: &conn,
+                committed: false,
+            },
+        };
+
+        let has_accounts: bool = ptx
+            .tx
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('earnings') WHERE name = 'account_id')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| map_sql_err(e, budget, &ptx.watchdog))?;
+        if !has_accounts {
+            let msg =
+                "retention refused: earnings table has no account_id column; nothing was deleted"
+                    .to_owned();
+            self.set_retention_warning(msg.clone());
+            return Err(PurgeError::Refused(msg));
+        }
+
         let cutoff = format_cutoff_rfc3339_nano(now, retention_days);
-        let has_accounts = self.has_accounts();
+        let events_window = format!("-{retention_days} days");
+
+        let cutoff_readable: bool = ptx
+            .tx
+            .conn
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%f', ?1) IS NOT NULL \
+                 AND strftime('%Y-%m-%dT%H:%M:%f', datetime('now', ?2)) IS NOT NULL",
+                params![cutoff, events_window],
+                |r| r.get(0),
+            )
+            .map_err(|e| map_sql_err(e, budget, &ptx.watchdog))?;
+        if !cutoff_readable {
+            return Ok(0);
+        }
 
         let keys =
-            snapshot_expired_earnings_keys(tx.conn, &cutoff, has_accounts, budget, deadline)?;
+            snapshot_expired_earnings_keys(ptx.tx.conn, &cutoff, budget, deadline, &ptx.watchdog)?;
         let mut latest_by_account: BTreeMap<(String, String), i64> = BTreeMap::new();
         for k in &keys {
             latest_by_account.insert((k.platform.clone(), k.account_id.clone()), k.id);
@@ -405,16 +526,22 @@ impl Store {
         }
 
         let mut deleted_ids =
-            delete_expired_earnings(tx.conn, &cutoff, has_accounts, budget, deadline)?;
+            delete_expired_earnings(ptx.tx.conn, &cutoff, budget, deadline, &ptx.watchdog)?;
 
         #[cfg(any(test, feature = "test-hooks"))]
-        if let Some(hook) = self.purge_hooks.after_delete.as_mut()
-            && let Err(err) = hook(tx.conn, &mut deleted_ids, deadline)
         {
-            if Instant::now() >= deadline {
-                return Err(deferred_err(budget));
+            let mut hooks = self
+                .purge_hooks
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some(hook) = hooks.after_delete.as_mut()
+                && let Err(err) = hook(ptx.tx.conn, &mut deleted_ids, deadline)
+            {
+                if ptx.watchdog.triggered() || Instant::now() >= deadline {
+                    return Err(deferred_err(budget));
+                }
+                return Err(err);
             }
-            return Err(err);
         }
 
         deleted_ids.sort_unstable();
@@ -428,29 +555,85 @@ impl Store {
             return Err(PurgeError::Refused(msg));
         }
 
-        if Instant::now() >= deadline {
+        if ptx.watchdog.triggered() || Instant::now() >= deadline {
             return Err(deferred_err(budget));
         }
 
         // runtime_events.created_at is written as datetime('now') ("YYYY-MM-DD HH:MM:SS", UTC).
-        let events_deleted = tx.conn.execute(
-            "DELETE FROM runtime_events \
-             WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) < strftime('%Y-%m-%dT%H:%M:%f', datetime('now', ?1))",
-            params![format!("-{retention_days} days")],
-        )?;
+        let events_deleted = ptx
+            .tx
+            .conn
+            .execute(
+                "DELETE FROM runtime_events \
+                 WHERE strftime('%Y-%m-%dT%H:%M:%f', created_at) < strftime('%Y-%m-%dT%H:%M:%f', datetime('now', ?1))",
+                params![events_window],
+            )
+            .map_err(|e| map_sql_err(e, budget, &ptx.watchdog))?;
 
-        if Instant::now() >= deadline {
+        // Switch off the interrupt before COMMIT so a finished purge is never called
+        // deferred and a late interrupt never hits COMMIT or the next statement.
+        if ptx.watchdog.disarm() || Instant::now() >= deadline {
             return Err(deferred_err(budget));
         }
 
-        // Commit runs outside the budget so a timeout during commit cannot report
-        // Deferred for a purge that already deleted rows.
-        tx.conn.execute_batch("COMMIT")?;
-        tx.committed = true;
-        drop(tx);
+        ptx.tx.conn.execute_batch("COMMIT")?;
+        ptx.tx.committed = true;
+        drop(ptx);
 
         self.set_retention_warning(String::new());
         Ok(deleted_ids.len() as u64 + events_deleted as u64)
+    }
+}
+
+impl Store {
+    /// Return a handle that can run retention purge on its own SQLite connection
+    /// without holding a lock on this [`Store`].
+    pub fn purge_handle(&self) -> PurgeHandle {
+        PurgeHandle {
+            path: self.path.clone(),
+            purge_gate: Arc::clone(&self.purge_gate),
+            retention_warning: Arc::clone(&self.retention_warning),
+            #[cfg(any(test, feature = "test-hooks"))]
+            purge_hooks: Arc::clone(&self.purge_hooks),
+        }
+    }
+
+    /// Return the last retention refusal message, or `""` when no warning is active.
+    pub fn retention_warning(&self) -> String {
+        self.retention_warning
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_purge_budget(&mut self, budget: Option<Duration>) {
+        self.purge_hooks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .budget = budget;
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_purge_now(&mut self, now: Option<PurgeNowFn>) {
+        self.purge_hooks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .now = now;
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_purge_after_delete_hook(&mut self, hook: Option<PurgeAfterDeleteHook>) {
+        self.purge_hooks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .after_delete = hook;
+    }
+
+    /// Delete expired `earnings` and `runtime_events` rows in one `BEGIN IMMEDIATE`
+    /// transaction. Delegates to [`PurgeHandle::purge_old_data`].
+    pub fn purge_old_data(&mut self, retention_days: i32) -> Result<u64, PurgeError> {
+        self.purge_handle().purge_old_data(retention_days)
     }
 }
 

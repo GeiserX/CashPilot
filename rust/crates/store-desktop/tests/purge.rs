@@ -1,5 +1,4 @@
-//! Retention purge tests, porting Go `internal/store/purge_test.go` and
-//! covering rules R1–R6 of `RULE-6B.md`.
+//! Retention purge tests, porting Go `internal/store/purge_test.go`.
 
 use cashpilot_store_desktop::{DATABASE_NAME, PURGE_BUDGET, PurgeError, Store};
 use rusqlite::{Connection, params};
@@ -296,10 +295,16 @@ fn deferred_when_begin_immediate_busy_past_budget() {
     peer.execute_batch("BEGIN IMMEDIATE").unwrap();
 
     store.set_purge_budget(Some(Duration::from_millis(50)));
+    let started = std::time::Instant::now();
     let err = store.purge_old_data(400).unwrap_err();
+    let elapsed = started.elapsed();
     assert!(
         matches!(err, PurgeError::Deferred(ref msg) if msg.contains("nothing was deleted")),
         "expected Deferred when write lock held past budget, got {err:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(180),
+        "BEGIN IMMEDIATE busy wait must be interrupted near 50ms budget, took {elapsed:?}"
     );
 
     peer.execute_batch("ROLLBACK").unwrap();
@@ -525,4 +530,198 @@ fn purge_never_touches_non_retention_tables() {
         removed_old, 1,
         "retention must never delete removed_services"
     );
+}
+
+#[test]
+fn unreadable_cutoff_keeps_all_fresh_rows() {
+    for days in [741_000, 999_999, 2_470_000, i32::MAX] {
+        let (_dir, mut store) = open_accounts_store();
+        for offset in ["-3 hours", "-2 hours", "-1 hours", "-0 hours"] {
+            let ts: String = store
+                .connection()
+                .query_row(
+                    "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)",
+                    [offset],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            insert_earning(&mut store, "live", "acct-1", 1.0, &ts);
+        }
+        store
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO runtime_events(slug, event, detail, created_at) \
+                     VALUES('live', 'health_up', '', datetime('now', '-1 hours'))",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO runtime_events(slug, event, detail, created_at) \
+                     VALUES('live', 'health_up', '', datetime('now'))",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let deleted = store.purge_old_data(days).unwrap();
+        assert_eq!(deleted, 0, "days={days} must not delete any rows");
+        assert_eq!(
+            count_rows(store.connection(), "earnings"),
+            4,
+            "days={days} must keep all 4 fresh earnings rows"
+        );
+        assert_eq!(
+            count_rows(store.connection(), "runtime_events"),
+            2,
+            "days={days} must keep all fresh runtime_events rows"
+        );
+    }
+}
+
+#[test]
+fn budget_interrupts_long_running_delete_promptly() {
+    let (_dir, mut store) = open_accounts_store();
+    store
+        .write(|tx| {
+            tx.execute(
+                "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i < 1500000) \
+                 INSERT INTO runtime_events(slug, event, detail, created_at) \
+                 SELECT 'old', 'health_up', '', '2020-01-01 00:00:00' FROM c",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    store.set_purge_budget(Some(Duration::from_millis(100)));
+    let started = std::time::Instant::now();
+    let err = store.purge_old_data(400).unwrap_err();
+    let elapsed = started.elapsed();
+
+    assert!(
+        matches!(err, PurgeError::Deferred(_)),
+        "expected Deferred, got {err:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(600),
+        "expected SQLite interrupt near 100ms budget, took {elapsed:?}"
+    );
+    assert_eq!(
+        count_rows(store.connection(), "runtime_events"),
+        1_500_000,
+        "interrupted purge must roll back all rows"
+    );
+}
+
+#[test]
+fn refuses_purge_without_accounts_column() {
+    let dir = TempDir::new().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO earnings(platform, balance, currency, created_at) \
+                 VALUES('expired', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                [],
+            )?;
+            tx.execute(
+                "INSERT INTO earnings(platform, balance, currency, created_at) \
+                 VALUES('expired', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let err = store.purge_old_data(400).unwrap_err();
+    assert!(
+        matches!(err, PurgeError::Refused(_)),
+        "expected Refused without account_id column, got {err:?}"
+    );
+    assert!(!store.retention_warning().is_empty());
+    assert_eq!(count_rows(store.connection(), "earnings"), 2);
+}
+
+#[test]
+fn baseline_handle_after_peer_accounts_upgrade_keeps_per_account_latest() {
+    let dir = TempDir::new().unwrap();
+    let mut baseline = Store::open(dir.path()).unwrap();
+    let mut upgraded = Store::open_with_accounts(dir.path()).unwrap();
+    for acct in ["acct-1", "acct-2", "acct-3"] {
+        insert_earning(&mut upgraded, "expired", acct, 1.0, "2020-01-01T00:00:00Z");
+    }
+
+    let deleted = baseline.purge_old_data(400).unwrap();
+    assert_eq!(deleted, 0);
+    assert_eq!(count_rows(upgraded.connection(), "earnings"), 3);
+}
+
+#[test]
+fn unreadable_created_at_counts_as_active() {
+    for bad_ts in [
+        "",
+        "then",
+        "2026-12-23T10:00:00+0200",
+        "2026-12-23T10:00:00,5Z",
+        "1766480000",
+    ] {
+        let (_dir, mut store) = open_accounts_store();
+        for _ in 0..3 {
+            insert_earning(&mut store, "odd", "acct-1", 1.0, bad_ts);
+        }
+        let deleted = store.purge_old_data(400).unwrap();
+        assert_eq!(
+            deleted, 0,
+            "unreadable created_at={bad_ts:?} must count as active"
+        );
+        assert_eq!(
+            count_rows(store.connection(), "earnings"),
+            3,
+            "unreadable created_at={bad_ts:?} must keep all 3 rows"
+        );
+    }
+}
+
+#[test]
+fn store_write_waits_for_shared_purge_gate_and_restarts_retry_budget() {
+    let (_dir, mut store) = open_accounts_store();
+    insert_earning(&mut store, "expired", "acct-1", 1.0, "2020-01-01T00:00:00Z");
+    insert_earning(&mut store, "expired", "acct-1", 2.0, "2020-02-01T00:00:00Z");
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    store.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+        let _ = entered_tx.send(());
+        thread::sleep(Duration::from_millis(260));
+        Ok(())
+    })));
+    // Shorter than the 260ms purge hold: without the shared purge gate, write
+    // would exhaust its retry budget and fail with SQLITE_BUSY.
+    store.set_write_retry_budget(Some(Duration::from_millis(120)));
+
+    let handle = store.purge_handle();
+    let purge_thread = thread::spawn(move || handle.purge_old_data(400));
+
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("purge reached hook");
+
+    let started = std::time::Instant::now();
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO runtime_events(slug, event, detail, created_at) \
+                 VALUES('after-purge', 'ok', '', datetime('now'))",
+                [],
+            )?;
+            Ok(())
+        })
+        .expect("write must wait on shared purge gate and succeed after purge finishes");
+    assert!(
+        started.elapsed() >= Duration::from_millis(180),
+        "write should have waited for the active purge gate"
+    );
+
+    assert_eq!(purge_thread.join().unwrap().unwrap(), 1);
+    assert_eq!(count_rows(store.connection(), "earnings"), 1);
+    assert_eq!(count_rows(store.connection(), "runtime_events"), 1);
 }
