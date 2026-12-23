@@ -299,65 +299,10 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
             Field::RequiredInteger(k) | Field::RequiredString(k) if body.get(k).is_none() => {
                 push("missing", json!(["body", k]), "Field required", &body)
             }
-            Field::RequiredInteger(k) => {
-                let v = &body[k];
-                if let Some(n) = v
-                    .as_i64()
-                    .or_else(|| v.as_bool().map(i64::from))
-                    .or_else(|| {
-                        v.as_f64()
-                            .filter(|f| {
-                                f.is_finite()
-                                    && f.fract() == 0.0
-                                    && *f >= -9_223_372_036_854_775_808.0
-                                    && *f < 9_223_372_036_854_775_808.0
-                            })
-                            .map(|f| f as i64)
-                    })
-                {
-                    body[k] = json!(n)
-                } else if let Some(s) = v.as_str() {
-                    match crate::s6a_support::parse_query_int_checked(s) {
-                        crate::s6a_support::QueryInt::InRange(n) => body[k] = json!(n),
-                        crate::s6a_support::QueryInt::Overflow => push(
-                            "int_parsing_size",
-                            json!(["body", k]),
-                            "Unable to parse input string as an integer, exceeded maximum size",
-                            v,
-                        ),
-                        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
-                            push(kind, json!(["body", k]), msg, v)
-                        }
-                    }
-                } else if v.is_number() {
-                    if v.as_u64().is_some()
-                        || v.as_f64()
-                            .is_some_and(|f| f.is_finite() && f.fract() == 0.0)
-                    {
-                        push(
-                            "int_parsing_size",
-                            json!(["body", k]),
-                            "Unable to parse input string as an integer, exceeded maximum size",
-                            v,
-                        )
-                    } else {
-                        push(
-                            "int_from_float",
-                            json!(["body", k]),
-                            "Input should be a valid integer, got a number with a fractional part",
-                            v,
-                        )
-                    }
-                } else {
-                    push(
-                        "int_type",
-                        json!(["body", k]),
-                        "Input should be a valid integer",
-                        v,
-                    )
-                }
-            }
-            Field::OptionalInteger(k) if body.get(k).is_some() && !body[k].is_null() => {
+            Field::RequiredInteger(k) | Field::OptionalInteger(k)
+                if matches!(*field, Field::RequiredInteger(_))
+                    || (body.get(k).is_some() && !body[k].is_null()) =>
+            {
                 let v = &body[k];
                 if let Some(n) = v
                     .as_i64()
@@ -421,28 +366,10 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                 "Input should be a valid string",
                 &body[k],
             ),
-            Field::Strings(k) if body.get(k).is_some() => {
-                if let Some(values) = body[k].as_array() {
-                    for (i, v) in values.iter().enumerate() {
-                        if !v.is_string() {
-                            push(
-                                "string_type",
-                                json!(["body", k, i]),
-                                "Input should be a valid string",
-                                v,
-                            )
-                        }
-                    }
-                } else {
-                    push(
-                        "list_type",
-                        json!(["body", k]),
-                        "Input should be a valid list",
-                        &body[k],
-                    )
-                }
-            }
-            Field::OptionalStrings(k) if body.get(k).is_some() && !body[k].is_null() => {
+            Field::Strings(k) | Field::OptionalStrings(k)
+                if body.get(k).is_some()
+                    && (matches!(*field, Field::Strings(_)) || !body[k].is_null()) =>
+            {
                 if let Some(values) = body[k].as_array() {
                     for (i, v) in values.iter().enumerate() {
                         if !v.is_string() {
@@ -557,28 +484,10 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                     &body[k],
                 );
             }
-            Field::StringMap(k) if !body[k].is_null() => {
-                if let Some(map) = body[k].as_object() {
-                    for (id, val) in map {
-                        if !val.is_string() {
-                            push(
-                                "string_type",
-                                json!(["body", k, id]),
-                                "Input should be a valid string",
-                                val,
-                            );
-                        }
-                    }
-                } else {
-                    push(
-                        "dict_type",
-                        json!(["body", k]),
-                        "Input should be a valid dictionary",
-                        &body[k],
-                    );
-                }
-            }
-            Field::NonNullStringMap(k) if body.get(k).is_some() => {
+            Field::StringMap(k) | Field::NonNullStringMap(k)
+                if (matches!(*field, Field::NonNullStringMap(_)) && body.get(k).is_some())
+                    || !body[k].is_null() =>
+            {
                 if let Some(map) = body[k].as_object() {
                     for (id, val) in map {
                         if !val.is_string() {
