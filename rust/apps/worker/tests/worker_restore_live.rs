@@ -54,6 +54,7 @@ struct FakeDockerInner {
     fail_delete_volume_names: HashSet<String>,
     fail_delete_container_names: HashSet<String>,
     fail_create_container_504: bool,
+    create_container_then_504: bool,
     fail_put_archive: bool,
     fail_start: bool,
     mutate_readback_bytes: bool,
@@ -339,6 +340,12 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                         "Mounts": mounts,
                     });
                     st.containers.insert(id.clone(), container);
+                    if !name.ends_with(".restore") && st.create_container_then_504 {
+                        return JsonResp(
+                            StatusCode::GATEWAY_TIMEOUT,
+                            json!({"message": "gateway timeout after create"}),
+                        );
+                    }
                     if !name.ends_with(".restore") {
                         if let Some((vol_name, new_nonce)) =
                             st.swap_nonce_on_container_create.clone()
@@ -2534,6 +2541,12 @@ async fn running_restore_blocks_other_claims_and_is_excluded_from_heartbeat() {
     )
     .await;
     assert_eq!(st_del, StatusCode::CONFLICT, "delete: {got_del}");
+    assert!(
+        got_del["detail"]
+            .as_str()
+            .is_some_and(|s| s.contains("restore")),
+        "delete during running restore must be refused by claim_removal: {got_del}"
+    );
 
     // Heartbeat must exclude a slug that is currently restoring.
     let hb = cashpilot_worker::heartbeat::build_heartbeat_payload(
@@ -2955,6 +2968,40 @@ async fn failed_container_removal_during_undo_reports_container_in_left() {
         "left must include the container that could not be removed: {got}"
     );
     assert!(left.contains(&PB_VOL.to_owned()), "{got}");
+
+    // 2. Container created in Docker before create call returned 504 (unknown outcome):
+    //    undo does not know its ID, so container_present must detect it under its name and report it in left.
+    let docker2 = FakeDocker::default();
+    docker2.inner.lock().unwrap().create_container_then_504 = true;
+    let host2 = start_fake_docker(docker2.clone()).await;
+    let dir2 = tempfile::tempdir().unwrap();
+    let (state2, app2) = make_worker(&host2, dir2.path()).await;
+
+    let approval2 = sign_restore(&state2, "proxybase-xyz", &bundle, "n-left-c-504");
+    let mut body2 = proxybase_catalog_spec(&state2);
+    body2["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body2["passphrase"] = json!(PASS);
+    body2["approval"] = json!(approval2);
+
+    let (st2, got2) = req(
+        &app2,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body2),
+        &[],
+    )
+    .await;
+    assert_eq!(st2, StatusCode::CONFLICT, "{got2}");
+    let left2: Vec<String> = got2["left"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+        .collect();
+    assert!(
+        left2.contains(&"cashpilot-proxybase-xyz".to_owned()),
+        "left must include container found under its name after unknown create outcome: {got2}"
+    );
 }
 
 #[cfg(unix)]
