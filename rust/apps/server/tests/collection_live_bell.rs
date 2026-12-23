@@ -52,7 +52,7 @@ fn build_live_app(
             secure_cookie: SecureCookiePolicy::Never,
             base_path_proxies: Vec::new(),
             session_epoch: 0.0,
-            metrics_enabled: false,
+            metrics_enabled: true,
             fleet_tls_enabled: false,
             collect_interval_minutes: 60,
             trusted_proxy: false,
@@ -1200,4 +1200,375 @@ async fn pending_payout_bell_uses_format_amount_rebuilds_from_table_and_handles_
             .any(|a| a["kind"] == "payout" && a["platform"] == "grass"),
         "confirmed payout must not appear in bell: {alerts:?}"
     );
+}
+
+#[tokio::test]
+async fn device_ids_and_links_respect_role_and_eligibility_and_disabled_hides_collector() {
+    use cashpilot_server_auth::{Role, SessionManager};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, _admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (1, 'owner1', 'unused', 'owner')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (2, 'viewer1', 'unused', 'viewer')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('account_disabled', 'traffmonetizer', 'Account disabled', datetime('now'))",
+                [],
+            )
+        })
+        .unwrap();
+
+    let mut notice = LiveBellEntry::simple(
+        "notice",
+        "earnapp",
+        "A deployed device is not on your EarnApp account: ...9999.",
+    );
+    notice.devices.push(UnlinkedDeviceInfo {
+        id: "sdk-node-0123456789abcdef0123456789ab9999".to_owned(),
+        masked: "...9999".to_owned(),
+        url: "https://earnapp.com/r/sdk-node-0123456789abcdef0123456789ab9999".to_owned(),
+    });
+    notice.device_steps = Some("Open EarnApp and add the device.".to_owned());
+
+    let col_disabled = LiveBellEntry::simple("collector", "traffmonetizer", "401 Unauthorized");
+
+    jobs.fleet.mark_collection_finished();
+    jobs.fleet
+        .set_collector_alerts_with_disabled(vec![notice, col_disabled], &jobs.catalog);
+
+    let mgr = SessionManager::new(
+        &Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+        0.0,
+        SecureCookiePolicy::Never,
+    );
+    let owner_cookie = format!(
+        "cashpilot_session={}",
+        mgr.create_token(1, "owner1", Role::Owner)
+    );
+    let viewer_cookie = format!(
+        "cashpilot_session={}",
+        mgr.create_token(2, "viewer1", Role::Viewer)
+    );
+
+    let fetch = |cookie: String| {
+        let router = app.clone();
+        async move {
+            let resp = router
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/api/collector-alerts")
+                        .header(header::COOKIE, cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let body: Value = serde_json::from_slice(
+                &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            body["alerts"].as_array().unwrap().clone()
+        }
+    };
+
+    // Viewer session: must NOT receive devices list.
+    let viewer_alerts = fetch(viewer_cookie).await;
+    let viewer_ea = viewer_alerts
+        .iter()
+        .find(|a| a["kind"] == "notice" && a["platform"] == "earnapp")
+        .unwrap();
+    assert!(
+        viewer_ea.get("devices").is_none(),
+        "viewer session must not receive device ids: {viewer_ea:?}"
+    );
+
+    // Owner session BEFORE earnapp is in_use (link_shown == false):
+    // receives devices list with id, but url must be empty "".
+    let owner_alerts_before = fetch(owner_cookie.clone()).await;
+    let owner_ea_before = owner_alerts_before
+        .iter()
+        .find(|a| a["kind"] == "notice" && a["platform"] == "earnapp")
+        .unwrap();
+    let devs_before = owner_ea_before["devices"].as_array().unwrap();
+    assert_eq!(devs_before.len(), 1);
+    assert_eq!(
+        devs_before[0]["id"],
+        json!("sdk-node-0123456789abcdef0123456789ab9999")
+    );
+    assert_eq!(
+        devs_before[0]["url"],
+        json!(""),
+        "device link must stay hidden when service is not eligible"
+    );
+
+    // Disabled account must hide collector entry for traffmonetizer.
+    assert!(
+        owner_alerts_before
+            .iter()
+            .any(|a| a["kind"] == "account_disabled" && a["platform"] == "traffmonetizer"),
+        "account_disabled must appear: {owner_alerts_before:?}"
+    );
+    assert!(
+        !owner_alerts_before
+            .iter()
+            .any(|a| a["kind"] == "collector" && a["platform"] == "traffmonetizer"),
+        "collector entry must be hidden beside account_disabled: {owner_alerts_before:?}"
+    );
+
+    // Owner session AFTER earnapp is deployed (link_shown == true): url is shown.
+    store.save_deployment("earnapp", "running", "{}").unwrap();
+    let owner_alerts_after = fetch(owner_cookie).await;
+    let owner_ea_after = owner_alerts_after
+        .iter()
+        .find(|a| a["kind"] == "notice" && a["platform"] == "earnapp")
+        .unwrap();
+    let devs_after = owner_ea_after["devices"].as_array().unwrap();
+    assert_eq!(
+        devs_after[0]["url"],
+        json!("https://earnapp.com/r/sdk-node-0123456789abcdef0123456789ab9999")
+    );
+}
+
+#[tokio::test]
+async fn scheduler_skip_and_timeout_surface_in_bell_and_metrics() {
+    use cashpilot_scheduler::{CollectionAlert, Config as SchedulerConfig, Job};
+    use cashpilot_scheduler_runtime::{driver_with_steps, system_clock};
+    use cashpilot_server_jobs::ServerStoreStamps;
+    use std::num::NonZeroU32;
+
+    let dir = tempfile::tempdir().unwrap();
+    let entered = Arc::new(Notify::new());
+    let never = Arc::new(Notify::new());
+    let entered_c = entered.clone();
+    let never_c = never.clone();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let fake_provider = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let e = entered_c.clone();
+            let n = never_c.clone();
+            async move {
+                e.notify_one();
+                n.notified().await;
+                Json(json!({"data": {"balance": 1.0}}))
+            }
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, fake_provider).await;
+    });
+
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-hang")
+        .unwrap();
+
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", format!("http://{addr}"));
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings,
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        overrides,
+    );
+    let sched_cfg = SchedulerConfig {
+        collection_interval_minutes: NonZeroU32::new(60).unwrap(),
+        collection_timeout: Some(Duration::from_millis(250)),
+        updates_enabled: false,
+        enabled_jobs: Some(&[Job::Collect]),
+    };
+    let (handle, owner) = driver_with_steps(
+        sched_cfg,
+        &[],
+        jobs.clone(),
+        ServerStoreStamps::new((*store).clone()),
+        system_clock(),
+    );
+    let owner_task = tokio::spawn(owner);
+    assert!(handle.snapshot().await.is_ok());
+
+    let admin_key = "test-owner-admin-key-1234567890";
+    let app = build_routers_with_live_state(
+        ServerRouterConfig {
+            store: store.clone(),
+            secret_key: Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+            bearer: BearerKeys {
+                admin: Some(Secret::new(admin_key)),
+                readonly: None,
+                fleet: None,
+                metrics: None,
+            },
+            secure_cookie: SecureCookiePolicy::Never,
+            base_path_proxies: Vec::new(),
+            session_epoch: 0.0,
+            metrics_enabled: true,
+            fleet_tls_enabled: false,
+            collect_interval_minutes: 60,
+            trusted_proxy: false,
+            scheduler: Some(handle.clone()),
+            rates: Some(jobs.rates.clone()),
+            fixed_now: None,
+        },
+        false,
+        Some(jobs.fleet.clone()),
+        Some(jobs.network_stats.clone()),
+    )
+    .unwrap()
+    .ui;
+
+    let get_bell = || {
+        let router = app.clone();
+        async move {
+            let resp = router
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/api/collector-alerts")
+                        .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            serde_json::from_slice::<Value>(
+                &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap()
+        }
+    };
+
+    let scrape_metrics = || {
+        let router = app.clone();
+        async move {
+            let resp = router
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/metrics")
+                        .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            String::from_utf8(
+                axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap()
+        }
+    };
+
+    let metric_val = |text: &str, name: &str| -> f64 {
+        text.lines()
+            .find(|l| l.starts_with(name))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+
+    let before_metrics = scrape_metrics().await;
+    let skips_before = metric_val(&before_metrics, "cashpilot_collection_lock_skips_total ");
+    let timeouts_before = metric_val(&before_metrics, "cashpilot_collection_timeouts_total ");
+
+    // Start hanging collection, then trigger 2 overlapping runs to produce RepeatedSkips(2).
+    handle.collect_now().await.unwrap();
+    entered.notified().await;
+    handle.collect_now().await.unwrap();
+    handle.collect_now().await.unwrap();
+
+    for _ in 0..50 {
+        if matches!(
+            handle.snapshot().await.unwrap().health.alert,
+            Some(CollectionAlert::RepeatedSkips(_))
+        ) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    let skip_bell = get_bell().await;
+    let skip_alerts = skip_bell["alerts"].as_array().unwrap();
+    assert!(
+        skip_alerts.iter().any(|a| {
+            a["platform"] == "collection"
+                && a["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("Collection skipped 2 times in a row")
+        }),
+        "2 consecutive skips must appear in bell: {skip_alerts:?}"
+    );
+    let skips_after = metric_val(
+        &scrape_metrics().await,
+        "cashpilot_collection_lock_skips_total ",
+    );
+    assert!(
+        skips_after >= skips_before + 2.0,
+        "collection_lock_skips_total must increment: before={skips_before} after={skips_after}"
+    );
+
+    // Wait for the 250ms timeout to fire.
+    for _ in 0..100 {
+        if handle.snapshot().await.unwrap().health.alert == Some(CollectionAlert::TimedOut) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    let timeout_bell = get_bell().await;
+    let timeout_alerts = timeout_bell["alerts"].as_array().unwrap();
+    assert!(
+        timeout_alerts.iter().any(|a| {
+            a["platform"] == "collection"
+                && a["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("Collection run timed out")
+        }),
+        "timeout must appear in bell: {timeout_alerts:?}"
+    );
+    assert_eq!(
+        timeout_bell["collection_stale"],
+        json!(false),
+        "timed-out run must mark collection finished so bell is not stale"
+    );
+    let rendered = scrape_metrics().await;
+    let timeouts_after = metric_val(&rendered, "cashpilot_collection_timeouts_total ");
+    assert!(
+        timeouts_after >= timeouts_before + 1.0,
+        "collection_timeouts_total must increment: before={timeouts_before} after={timeouts_after}"
+    );
+    assert!(
+        rendered.contains("cashpilot_collection_duration_seconds_count "),
+        "timed-out run must observe collection_duration_seconds"
+    );
+
+    handle.shutdown();
+    owner_task.abort();
 }

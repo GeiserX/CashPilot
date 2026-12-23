@@ -823,6 +823,31 @@ struct CollectedItem {
     observed_on: String,
 }
 
+async fn collect_handles(
+    mut handles: AbortNamedOnDrop<CollectedItem>,
+) -> Option<Vec<CollectedItem>> {
+    let mut collected = Vec::with_capacity(handles.0.len());
+    for i in 0..handles.0.len() {
+        let slug = handles.0[i].0.clone();
+        match (&mut handles.0[i].1).await {
+            Ok(item) => collected.push(item),
+            Err(join_err) if join_err.is_panic() => {
+                eprintln!("Collector {slug} panicked");
+                let observed_at = Utc::now();
+                let observed_on = observed_at.format("%Y-%m-%d").to_string();
+                collected.push(CollectedItem {
+                    slug,
+                    output: Output::unclassified("collector panicked"),
+                    observed_at,
+                    observed_on,
+                });
+            }
+            Err(_) => return None,
+        }
+    }
+    Some(collected)
+}
+
 enum CollectInnerResult {
     Completed {
         configured: usize,
@@ -1069,27 +1094,9 @@ async fn run_collect_inner(
         handles.0.push((slug_key, handle));
     }
 
-    let mut collected = Vec::with_capacity(handles.0.len());
-    for i in 0..handles.0.len() {
-        let slug = handles.0[i].0.clone();
-        match (&mut handles.0[i].1).await {
-            Ok(item) => collected.push(item),
-            Err(join_err) if join_err.is_panic() => {
-                eprintln!("Collector {slug} panicked");
-                let observed_at = Utc::now();
-                let observed_on = observed_at.format("%Y-%m-%d").to_string();
-                collected.push(CollectedItem {
-                    slug,
-                    output: Output::unclassified("collector panicked"),
-                    observed_at,
-                    observed_on,
-                });
-            }
-            Err(_) => {
-                return Ok(CollectInnerResult::Superseded);
-            }
-        }
-    }
+    let Some(collected) = collect_handles(handles).await else {
+        return Ok(CollectInnerResult::Superseded);
+    };
 
     if !jobs.fleet.is_current_collection_run(run_id) {
         return Ok(CollectInnerResult::Superseded);
@@ -1822,5 +1829,35 @@ mod tests {
         assert!(!en.is_empty());
         assert!(!es.is_empty());
         assert_ne!(en, es, "Spanish steps should come from the es overlay");
+    }
+
+    #[tokio::test]
+    async fn collect_handles_turns_panicked_collector_into_error_item() {
+        let mut handles = AbortNamedOnDrop(Vec::new());
+        handles.0.push((
+            "earnapp".to_owned(),
+            tokio::spawn(async move {
+                panic!("simulated collector panic");
+            }),
+        ));
+        handles.0.push((
+            "traffmonetizer".to_owned(),
+            tokio::spawn(async move {
+                let now = Utc::now();
+                CollectedItem {
+                    slug: "traffmonetizer".to_owned(),
+                    output: Output::reading(12.5),
+                    observed_at: now,
+                    observed_on: now.format("%Y-%m-%d").to_string(),
+                }
+            }),
+        ));
+        let items = collect_handles(handles).await.expect("must not supersede");
+        assert_eq!(items.len(), 2);
+        let panicked = items.iter().find(|i| i.slug == "earnapp").unwrap();
+        assert_eq!(panicked.output.state, State::Error);
+        assert_eq!(panicked.output.error, "collector panicked");
+        let ok = items.iter().find(|i| i.slug == "traffmonetizer").unwrap();
+        assert_eq!(ok.output.state, State::Reading);
     }
 }

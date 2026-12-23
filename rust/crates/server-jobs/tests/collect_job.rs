@@ -1556,6 +1556,7 @@ async fn device_link_substitutes_placeholder_and_localizes_steps() {
         EndpointOverrides::new().with_base("earnapp", &ea_base),
         None,
     );
+    jobs.health.lock().unwrap().background_locale = "es".to_owned();
     run_collect(&jobs, None).await;
 
     let bell = jobs.fleet.collector_alerts_snapshot();
@@ -1576,9 +1577,11 @@ async fn device_link_substitutes_placeholder_and_localizes_steps() {
     );
     let steps = notice.device_steps.as_deref().expect("device steps");
     assert!(!steps.is_empty());
-    assert!(
-        !steps.contains("Click Link Device"),
-        "expected Spanish localized steps, got: {steps}"
+    let en_steps =
+        cashpilot_server_jobs::jobs::collect::device_link_steps(&jobs.catalog, "earnapp", "en");
+    assert_ne!(
+        steps, en_steps,
+        "expected Spanish localized steps instead of English: {steps}"
     );
 }
 
@@ -1691,6 +1694,13 @@ async fn db_error_fails_run_unread_category_and_long_flatline_preserved_and_netw
     ns.set_endpoint_override(Some(big_base));
     let res_big = ns.bitcoin(&client, "en").await;
     assert_eq!(res_big["state"], json!("known"));
+    let reward_btc = res_big["reward_btc_per_block"]
+        .as_f64()
+        .expect("reward_btc_per_block must be present");
+    assert!(
+        reward_btc > 0.0 && reward_btc < 1e-15,
+        "huge block span must compute exact tiny reward without wrapping: {reward_btc}"
+    );
 }
 
 #[tokio::test]
@@ -1913,14 +1923,16 @@ async fn node_validation_timeout_unreached_known_settling_and_no_node_payout() {
                     ),
                     // Mode 1: worker unreachable.
                     1 => Err("worker unreachable".to_owned()),
-                    // Mode 2: valid high balance (stringified numbers -> Minor 10).
+                    // Mode 2: valid high balance (stringified numbers).
                     2 => Ok(
                         json!({"nodes": [{"slug": "mysterium", "node": "0xnode1", "balance": "50.0", "lifetime": "50.0", "settled_net": "0.0", "settled_fees": "0.0"}]}),
                     ),
                     // Mode 3: sharp balance drop on node service -> must NOT record a payout.
-                    _ => Ok(
+                    3 => Ok(
                         json!({"nodes": [{"slug": "mysterium", "node": "0xnode1", "balance": 1.0, "lifetime": 51.0}]}),
                     ),
+                    // Mode 4: empty nodes response after known node recorded.
+                    _ => Ok(json!({"nodes": []})),
                 }
             })
         }
@@ -1965,9 +1977,23 @@ async fn node_validation_timeout_unreached_known_settling_and_no_node_payout() {
         "unreached worker name must appear in mystnodes explanation"
     );
 
-    // Mode 2 -> Mode 3: stringified numbers accepted, then large drop must NOT create a payout.
+    // Mode 2 -> Mode 3: stringified numbers accepted, node identity recorded, and drop creates no payout.
     mode.store(2, Ordering::SeqCst);
     run_collect(&jobs, None).await;
+    let recorded_id: String = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT value_encrypted FROM device_identities WHERE slug = 'mysterium' AND kind = 'node' AND status = 'active'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .expect("collection run must record node identity in device_identities");
+    assert_eq!(
+        store.fernet().decrypt_value(&recorded_id).unwrap(),
+        "0xnode1"
+    );
+
     mode.store(3, Ordering::SeqCst);
     run_collect(&jobs, None).await;
     let node_payouts: i64 = store
@@ -1980,6 +2006,17 @@ async fn node_validation_timeout_unreached_known_settling_and_no_node_payout() {
         })
         .unwrap();
     assert_eq!(node_payouts, 0, "node services must never detect payouts");
+
+    // Mode 4: worker returns empty nodes after a node was already known -> known_nodes explanation.
+    mode.store(4, Ordering::SeqCst);
+    run_collect(&jobs, None).await;
+    let bell_after_empty = jobs.fleet.collector_alerts_snapshot();
+    assert!(
+        bell_after_empty
+            .iter()
+            .any(|a| a.platform == "mysterium" && a.error.contains("0xnode1")),
+        "known node id must appear when worker stops reporting it: {bell_after_empty:?}"
+    );
 }
 
 #[tokio::test]
@@ -2056,8 +2093,18 @@ async fn notice_kept_on_incomplete_device_check_retrying_excluded_and_notice_red
         None,
     );
 
-    // 1. Incomplete device check (HTTP 500 on /devices) keeps existing notice alert.
+    // Warm the live bell so `prev_bell` holds the prior notice before the incomplete device check.
+    warm_collector_alerts(&jobs);
+
+    // 1. Incomplete device check (HTTP 500 on /devices) keeps existing notice alert in both DB and live bell.
     run_collect(&jobs, None).await;
+    assert!(
+        jobs.fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "notice" && a.platform == "earnapp" && a.error == "existing notice"),
+        "incomplete device check must keep prior notice in live bell"
+    );
     let kept: i64 = store
         .with_connection(|c| {
             c.query_row(
@@ -2446,4 +2493,818 @@ async fn alert_write_failure_fails_run_but_flatline_alert_failure_becomes_check_
         }),
         "refused flatline alert write must emit flatline check failure entry: {bell:?}"
     );
+}
+
+#[tokio::test]
+async fn isolated_db_errors_fail_run_for_save_node_and_previous_balance() {
+    // save_earning error fails the run (get_latest_balance succeeds first).
+    {
+        let (_dir, store) = open_temp_store();
+        store
+            .save_deployment("traffmonetizer", "external", "{}")
+            .unwrap();
+        store
+            .set_config("traffmonetizer_token", "tok-save-err")
+            .unwrap();
+        let base = spawn_http(Router::new().route(
+            "/api/app_user/get_balance",
+            get(|| async { Json(json!({"data": {"balance": 9.5}})) }),
+        ))
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("traffmonetizer", &base),
+            None,
+        );
+        store
+            .with_connection_mut(|c| {
+                c.execute_batch(
+                    "CREATE TRIGGER refuse_earnings_ins BEFORE INSERT ON earnings \
+                     BEGIN SELECT RAISE(ABORT, 'save_earning refused'); END;",
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            run_collect(&jobs, None).await,
+            Outcome::Failed,
+            "save_earning error must fail the collection run"
+        );
+    }
+
+    // record_node_figures error fails the run.
+    {
+        let (_dir, store) = open_temp_store();
+        store.save_deployment("mysterium", "running", "{}").unwrap();
+        store.set_config("mysterium_email", "a@b.c").unwrap();
+        store.set_config("mysterium_password", "pw").unwrap();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                     VALUES (1, 'box-1', 'cid-1', 'http://box1', 'online',
+                             '[{\"slug\":\"mysterium\",\"status\":\"running\"}]', '{}', '2099-01-01 00:00:00')",
+                    [],
+                )
+            })
+            .unwrap();
+        struct NodeWorker;
+        impl WorkerCaller for NodeWorker {
+            fn get_json(
+                &self,
+                _worker_id: i64,
+                _path: String,
+                _query: Vec<(String, String)>,
+                _timeout: Duration,
+            ) -> WorkerJsonFuture {
+                Box::pin(async {
+                    Ok(
+                        json!({"nodes": [{"slug": "mysterium", "node": "0xnode1", "balance": 10.0, "lifetime": 10.0}]}),
+                    )
+                })
+            }
+            fn restart_copy(
+                &self,
+                _worker_id: i64,
+                _slug: String,
+                _instance: i64,
+                _proxy_id: Option<i64>,
+            ) -> WorkerRestartFuture {
+                Box::pin(async { Ok(()) })
+            }
+        }
+        let base = spawn_http(Router::new().route(
+            "/auth/login",
+            post(|| async { Json(json!({"accessToken": "tok"})) }),
+        ))
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("mysterium", &base),
+            None,
+        );
+        let _ = jobs.worker_caller.set(Arc::new(NodeWorker));
+        store
+            .with_connection_mut(|c| {
+                c.execute_batch(
+                    "CREATE TRIGGER refuse_node_earnings BEFORE INSERT ON node_earnings \
+                     BEGIN SELECT RAISE(ABORT, 'node figures refused'); END;",
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            run_collect(&jobs, None).await,
+            Outcome::Failed,
+            "record_node_figures error must fail the collection run"
+        );
+    }
+
+    // step-4 get_latest_balance error fails the run (drop earnings during HTTP fetch, after step 2).
+    {
+        let (_dir, store) = open_temp_store();
+        store
+            .save_deployment("traffmonetizer", "external", "{}")
+            .unwrap();
+        store
+            .set_config("traffmonetizer_token", "tok-prev-err")
+            .unwrap();
+        let store_c = store.clone();
+        let base = spawn_http(Router::new().route(
+            "/api/app_user/get_balance",
+            get(move || {
+                let s = store_c.clone();
+                async move {
+                    // Drop earnings AFTER step 2's get_latest_balance already succeeded.
+                    let _ = s.with_connection_mut(|c| c.execute_batch("DROP TABLE earnings;"));
+                    Json(json!({"data": {"balance": 7.0}}))
+                }
+            }),
+        ))
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("traffmonetizer", &base),
+            None,
+        );
+        assert_eq!(
+            run_collect(&jobs, None).await,
+            Outcome::Failed,
+            "step-4 get_latest_balance error must fail the collection run"
+        );
+    }
+}
+
+#[tokio::test]
+async fn collection_guards_for_missing_accounts_bytelixir_run_id_login_clear_and_flatlines() {
+    // 1. Bytelixir previous_balance is scoped to the active account stream (not another account).
+    {
+        let (_dir, store) = open_temp_store();
+        store
+            .save_deployment("bytelixir", "external", "{}")
+            .unwrap();
+        store
+            .set_config("bytelixir_session_cookie", "sess-b")
+            .unwrap();
+        let stream_b = store
+            .collector_account("bytelixir", "bytelixir_session_cookie", "sess-b")
+            .unwrap()
+            .expect("stream b");
+        let yesterday = (chrono::Utc::now().date_naive() - chrono::Duration::days(1)).to_string();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                     VALUES ('bytelixir', 'server', 'other-account-stream', ?1, 99.0, 'USD'),
+                            ('bytelixir', 'server', ?2, ?1, 3.25, 'USD')",
+                    rusqlite::params![yesterday, stream_b],
+                )
+            })
+            .unwrap();
+        let base = spawn_http(
+            Router::new()
+                .route(
+                    "/",
+                    get(|| async { "<html><body>no split span</body></html>" }),
+                )
+                .route(
+                    "/api/v1/user",
+                    get(|| async { Json(json!({"data": {"balance": 5.0}})) }),
+                ),
+        )
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("bytelixir", &base),
+            None,
+        );
+        let out = run_collect(&jobs, None).await;
+        assert_eq!(
+            out,
+            Outcome::Collection {
+                configured: 1,
+                platforms_ok: 1,
+            },
+            "bytelixir must accept 5.0 when active stream previous_balance is 3.25 (not other stream's 99.0)"
+        );
+        let today = chrono::Utc::now().date_naive().to_string();
+        let saved: f64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT balance FROM earnings WHERE platform = 'bytelixir' AND date = ?1",
+                    [&today],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert!(
+            (saved - 5.0).abs() < 1e-6,
+            "bytelixir must save 5.0 (got {saved})"
+        );
+    }
+
+    // 2. Bumping collection run id mid-flight causes the older run to return Cancelled and save nothing.
+    {
+        let (_dir, store) = open_temp_store();
+        store
+            .save_deployment("traffmonetizer", "external", "{}")
+            .unwrap();
+        store
+            .set_config("traffmonetizer_token", "tok-run-id")
+            .unwrap();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let e_c = entered.clone();
+        let g_c = gate.clone();
+        let base = spawn_http(Router::new().route(
+            "/api/app_user/get_balance",
+            get(move || {
+                let e = e_c.clone();
+                let g = g_c.clone();
+                async move {
+                    e.notify_one();
+                    g.notified().await;
+                    Json(json!({"data": {"balance": 42.0}}))
+                }
+            }),
+        ))
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("traffmonetizer", &base),
+            None,
+        );
+        let jobs_bg = jobs.clone();
+        let task = tokio::spawn(async move { run_collect(&jobs_bg, None).await });
+        entered.notified().await;
+        // Start a newer run id while the old one is in flight.
+        jobs.fleet.begin_collection_run();
+        gate.notify_one();
+        assert_eq!(task.await.unwrap(), Outcome::Cancelled);
+        let count: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM earnings WHERE platform = 'traffmonetizer'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(count, 0, "superseded run must not save earnings");
+    }
+
+    // 3. Login cleared during a failing collector leaves 0 DB alerts and 0 live bell entries.
+    {
+        let (_dir, store) = open_temp_store();
+        store
+            .save_deployment("traffmonetizer", "external", "{}")
+            .unwrap();
+        store
+            .set_config("traffmonetizer_token", "tok-login-clr")
+            .unwrap();
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new(),
+            None,
+        );
+        let fleet_c = jobs.fleet.clone();
+        let base = spawn_http(Router::new().route(
+            "/api/app_user/get_balance",
+            get(move || {
+                fleet_c.bump_login_clear("traffmonetizer");
+                async move { (StatusCode::UNAUTHORIZED, Json(json!({"error": "invalid"}))) }
+            }),
+        ))
+        .await;
+        let mut jobs = jobs;
+        jobs.overrides = EndpointOverrides::new().with_base("traffmonetizer", &base);
+        run_collect(&jobs, None).await;
+        let db_alerts: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM alerts WHERE subject = 'traffmonetizer'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(db_alerts, 0, "cleared login must not leave DB alert");
+        assert!(
+            !jobs
+                .fleet
+                .collector_alerts_snapshot()
+                .iter()
+                .any(|a| a.platform == "traffmonetizer"),
+            "cleared login must not leave live bell entry"
+        );
+    }
+
+    // 4. 32-hex device id redacted in notice and gave-up device checked.
+    {
+        let (_dir, store) = open_temp_store();
+        store.save_deployment("earnapp", "running", "{}").unwrap();
+        store
+            .set_config("earnapp_oauth_token", "tok-dev-redact")
+            .unwrap();
+        let base_id = "sdk-node-0123456789abcdef0123456789ab9999";
+        let enc_spec = store
+            .fernet()
+            .encrypt_value(&format!(r#"{{"env":{{"EARNAPP_UUID":"{base_id}"}}}}"#))
+            .unwrap();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                     VALUES (1, 'box-1', 'cid-1', 'http://box1', 'online', '[]', '{}', '2099-01-01 00:00:00')",
+                    [],
+                )?;
+                c.execute(
+                    "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
+                     VALUES ('earnapp', 1, ?1)",
+                    [&enc_spec],
+                )?;
+                c.execute(
+                    "INSERT INTO pending_device_links (slug, device_id, name, attempts, first_at, next_at, gave_up)
+                     VALUES ('earnapp', ?1, 'box-1', 10, datetime('now', '-2 days'), datetime('now', '-1 day'), 1)",
+                    [base_id],
+                )?;
+                Ok::<(), rusqlite::Error>(())
+            })
+            .unwrap();
+        let ea_base = spawn_http(
+            Router::new()
+                .route(
+                    "/dashboard/api/sec/rotate_xsrf",
+                    get(|| async { Json(json!({"ok": true})) }),
+                )
+                .route(
+                    "/dashboard/api/money",
+                    get(|| async { Json(json!({"balance": 4.0})) }),
+                )
+                .route("/dashboard/api/devices", get(|| async { Json(json!([])) })),
+        )
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("earnapp", &ea_base),
+            None,
+        );
+        run_collect(&jobs, None).await;
+        let bell = jobs.fleet.collector_alerts_snapshot();
+        let notice = bell
+            .iter()
+            .find(|a| a.kind == "notice" && a.platform == "earnapp")
+            .expect("gave-up device must be checked and emit notice");
+        assert!(
+            !notice
+                .error
+                .contains("sdk-node-0123456789abcdef0123456789ab9999"),
+            "full device id must be redacted in notice: {}",
+            notice.error
+        );
+    }
+
+    // 5. Payout below min_amount ignored and already-disabled suppresses collector push.
+    {
+        let (_dir, store) = open_temp_store();
+        let (hook, pushes) = spawn_webhook_capture().await;
+        store
+            .save_deployment("honeygain", "external", "{}")
+            .unwrap();
+        store
+            .set_config("honeygain_email", "h@example.com")
+            .unwrap();
+        store.set_config("honeygain_password", "pw").unwrap();
+        let stream = store
+            .collector_account("honeygain", "honeygain_email", "h@example.com")
+            .unwrap()
+            .expect("hg stream");
+        let yesterday = (chrono::Utc::now().date_naive() - chrono::Duration::days(1)).to_string();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                     VALUES ('honeygain', 'server', ?1, ?2, 10.0, 'USD')",
+                    rusqlite::params![stream, yesterday],
+                )
+            })
+            .unwrap();
+        let fail_hg = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let fail_c = fail_hg.clone();
+        let hg_base = spawn_http(
+            Router::new()
+                .route(
+                    "/api/v1/users/tokens",
+                    post(|| async { Json(json!({"data": {"access_token": "tok"}})) }),
+                )
+                .route(
+                    "/api/v1/users/balances",
+                    get(move || {
+                        let f = fail_c.load(Ordering::SeqCst);
+                        async move {
+                            if f {
+                                (
+                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    Json(json!({"error": "upstream err"})),
+                                )
+                            } else {
+                                // Drop of $5 (10.0 -> 5.0), below honeygain's $20 min payout.
+                                (
+                                    StatusCode::OK,
+                                    Json(json!({"data": {"payout": {"usd_cents": 500}}})),
+                                )
+                            }
+                        }
+                    }),
+                ),
+        )
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("honeygain", &hg_base),
+            Some(hook),
+        );
+        run_collect(&jobs, None).await;
+        let payouts: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM payouts WHERE platform = 'honeygain'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            payouts, 0,
+            "drop below honeygain $20 min must not create payout"
+        );
+
+        // Mark honeygain already disabled, then fail with a normal 500 -> no collector push.
+        {
+            let mut g = jobs.fleet.inner.lock().unwrap();
+            g.account_disabled
+                .insert("honeygain".to_owned(), "disabled".to_owned());
+        }
+        fail_hg.store(true, Ordering::SeqCst);
+        run_collect(&jobs, None).await;
+        jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+        assert!(
+            pushes.lock().unwrap().is_empty(),
+            "already-disabled service must suppress normal collector push"
+        );
+    }
+
+    // 6. Phones never asked for node figures and unread category reaches live bell.
+    {
+        let (_dir, store) = open_temp_store();
+        store.save_deployment("mysterium", "running", "{}").unwrap();
+        store.set_config("mysterium_email", "p@b.c").unwrap();
+        store.set_config("mysterium_password", "pw").unwrap();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                     VALUES (2, 'phone-1', 'cid-p', 'http://phone1', 'online',
+                             '[{\"slug\":\"mysterium\",\"status\":\"running\"}]',
+                             '{\"os\":\"android\"}', '2099-01-01 00:00:00')",
+                    [],
+                )
+            })
+            .unwrap();
+        let called_phone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let called_c = called_phone.clone();
+        struct PhoneGuardWorker(Arc<std::sync::atomic::AtomicBool>);
+        impl WorkerCaller for PhoneGuardWorker {
+            fn get_json(
+                &self,
+                worker_id: i64,
+                _path: String,
+                _query: Vec<(String, String)>,
+                _timeout: Duration,
+            ) -> WorkerJsonFuture {
+                if worker_id == 2 {
+                    self.0.store(true, Ordering::SeqCst);
+                }
+                Box::pin(async { Ok(json!({"nodes": []})) })
+            }
+            fn restart_copy(
+                &self,
+                _worker_id: i64,
+                _slug: String,
+                _instance: i64,
+                _proxy_id: Option<i64>,
+            ) -> WorkerRestartFuture {
+                Box::pin(async { Ok(()) })
+            }
+        }
+        let base = spawn_http(Router::new().route(
+            "/auth/login",
+            post(|| async { Json(json!({"accessToken": "tok"})) }),
+        ))
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("mysterium", &base),
+            None,
+        );
+        let _ = jobs.worker_caller.set(Arc::new(PhoneGuardWorker(called_c)));
+        run_collect(&jobs, None).await;
+        assert!(
+            !called_phone.load(Ordering::SeqCst),
+            "Android phone workers must never be queried for node figures"
+        );
+        // Mystnodes with no nodes/workers returns ErrorKind::Unread -> category "unread" in live bell.
+        let myst_entry = jobs
+            .fleet
+            .collector_alerts_snapshot()
+            .into_iter()
+            .find(|a| a.kind == "collector" && a.platform == "mysterium")
+            .expect("mysterium unread entry");
+        assert_eq!(
+            myst_entry.category.as_deref(),
+            Some("unread"),
+            "unread error kind must reach live bell category"
+        );
+    }
+
+    // 7. Flatline suppressed on failed collector and for stopped container.
+    {
+        let (_dir, store) = open_temp_store();
+        store
+            .save_deployment("traffmonetizer", "running", "{}")
+            .unwrap();
+        store
+            .set_config("traffmonetizer_token", "tok-flat-guard")
+            .unwrap();
+        let fail_tm = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let fail_c = fail_tm.clone();
+        let base = spawn_http(Router::new().route(
+            "/api/app_user/get_balance",
+            get(move || {
+                let f = fail_c.load(Ordering::SeqCst);
+                async move {
+                    if f {
+                        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})))
+                    } else {
+                        (StatusCode::OK, Json(json!({"data": {"balance": 5.0}})))
+                    }
+                }
+            }),
+        ))
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("traffmonetizer", &base),
+            None,
+        );
+        run_collect(&jobs, None).await;
+        let today = chrono::Utc::now().date_naive();
+        let d15 = today - chrono::Duration::days(15);
+        let (source, account_id): (String, String) = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT source, account_id FROM earnings WHERE platform = 'traffmonetizer' LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+            })
+            .unwrap();
+        store
+            .with_connection_mut(|c| {
+                c.execute(
+                    "UPDATE deployments SET deployed_at = ?1, status = 'running' WHERE slug = 'traffmonetizer'",
+                    rusqlite::params![format!("{d15}T00:00:00+00:00")],
+                )?;
+                for days_ago in 1..=12 {
+                    let d = today - chrono::Duration::days(days_ago);
+                    c.execute(
+                        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                         VALUES ('traffmonetizer', ?1, ?2, ?3, 5.0, 'USD')",
+                        rusqlite::params![source, account_id, d.to_string()],
+                    )?;
+                }
+                Ok::<(), rusqlite::Error>(())
+            })
+            .unwrap();
+
+        // Status is 'running' (has_container) but no online worker reports it running -> no flatline.
+        run_collect(&jobs, None).await;
+        assert!(
+            !jobs
+                .fleet
+                .collector_alerts_snapshot()
+                .iter()
+                .any(|a| a.kind == "flatline"),
+            "flatline must be suppressed when container is not running on an online worker"
+        );
+
+        // Mark external so container check passes, but fail collector -> no flatline.
+        store
+            .with_connection_mut(|c| {
+                c.execute(
+                    "UPDATE deployments SET status = 'external' WHERE slug = 'traffmonetizer'",
+                    [],
+                )
+            })
+            .unwrap();
+        fail_tm.store(true, Ordering::SeqCst);
+        run_collect(&jobs, None).await;
+        assert!(
+            !jobs
+                .fleet
+                .collector_alerts_snapshot()
+                .iter()
+                .any(|a| a.kind == "flatline"),
+            "flatline must be suppressed when collector did not succeed this run"
+        );
+    }
+
+    // 8. Successful balance read persists _balance_read_at for services declaring account_disabled (iproyal).
+    {
+        let (_dir, store) = open_temp_store();
+        store.save_deployment("iproyal", "external", "{}").unwrap();
+        store.set_config("iproyal_email", "ip@example.com").unwrap();
+        store.set_config("iproyal_password", "pw").unwrap();
+        let base = spawn_http(
+            Router::new()
+                .route(
+                    "/api/v1/users/tokens",
+                    post(|| async { Json(json!({"access_token": "tok"})) }),
+                )
+                .route(
+                    "/api/v1/users/me/balance-dashboard",
+                    get(|| async { Json(json!({"balance": 4.25})) }),
+                ),
+        )
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("iproyal", &base),
+            None,
+        );
+        run_collect(&jobs, None).await;
+        assert!(
+            store
+                .get_config("_balance_read_at:iproyal")
+                .unwrap()
+                .is_some(),
+            "successful iproyal read must persist _balance_read_at:iproyal"
+        );
+    }
+
+    // 9. Missing payout account keeps prior live collector alert instead of dropping it.
+    {
+        let (_dir, store) = open_temp_store();
+        store.save_deployment("repocket", "external", "{}").unwrap();
+        store
+            .set_config("repocket_email", "rp@example.com")
+            .unwrap();
+        store.set_config("repocket_password", "pw").unwrap();
+        // Delete repocket_email from config AFTER seeding payout_account mismatch? No:
+        // payout_account("repocket_email") returns Ok(None) when config row has empty/deleted value,
+        // or we simulate a mismatch by updating config during the HTTP fetch so payout_accounts is None
+        // or by having payout_account return None when repocket_email is absent from config_history.
+        // Here we delete repocket_email during the login call so post-collection payout_account is None,
+        // and verify the prior live collector alert is kept!
+        let store_c = store.clone();
+        let base = spawn_http(
+            Router::new()
+                .route(
+                    "/v1/accounts:signInWithPassword",
+                    post(move || {
+                        let s = store_c.clone();
+                        async move {
+                            let _ = s.delete_config("repocket_email");
+                            Json(json!({"idToken": "id-tok", "refreshToken": "ref-tok"}))
+                        }
+                    }),
+                )
+                .route(
+                    "/api/reports/current",
+                    get(|| async { Json(json!({"centsCredited": 500})) }),
+                ),
+        )
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new()
+                .with_base("repocket_firebase", &base)
+                .with_base("repocket", &base),
+            None,
+        );
+        jobs.fleet.set_collector_alerts_with_disabled(
+            vec![cashpilot_server_jobs::LiveBellEntry::simple(
+                "collector",
+                "repocket",
+                "prior repocket error",
+            )],
+            &jobs.catalog,
+        );
+        run_collect(&jobs, None).await;
+        assert!(
+            jobs.fleet
+                .collector_alerts_snapshot()
+                .iter()
+                .any(|a| a.kind == "collector"
+                    && a.platform == "repocket"
+                    && a.error == "prior repocket error"),
+            "missing/changed payout account must keep prior live collector alert"
+        );
+    }
+
+    // 10. Flatline is suppressed when the same service has an unlinked deployed device.
+    {
+        let (_dir, store) = open_temp_store();
+        store.save_deployment("earnapp", "external", "{}").unwrap();
+        store
+            .set_config("earnapp_oauth_token", "tok-flat-unlinked")
+            .unwrap();
+        let dev_id = "sdk-node-11111111111111111111111111111111";
+        let enc_spec = store
+            .fernet()
+            .encrypt_value(&format!(r#"{{"env":{{"EARNAPP_UUID":"{dev_id}"}}}}"#))
+            .unwrap();
+        let ea_base = spawn_http(
+            Router::new()
+                .route(
+                    "/dashboard/api/sec/rotate_xsrf",
+                    get(|| async { Json(json!({"ok": true})) }),
+                )
+                .route(
+                    "/dashboard/api/money",
+                    get(|| async { Json(json!({"balance": 5.0})) }),
+                )
+                .route("/dashboard/api/devices", get(|| async { Json(json!([])) })),
+        )
+        .await;
+        let jobs = make_jobs(
+            store.clone(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new().with_base("earnapp", &ea_base),
+            None,
+        );
+        // First run registers account_id and saves today's 5.0 reading.
+        run_collect(&jobs, None).await;
+        let today = chrono::Utc::now().date_naive();
+        let d15 = today - chrono::Duration::days(15);
+        let (source, account_id): (String, String) = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT source, account_id FROM earnings WHERE platform = 'earnapp' LIMIT 1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+            })
+            .unwrap();
+        store
+            .with_connection_mut(|c| {
+                c.execute(
+                    "UPDATE deployments SET deployed_at = ?1, status = 'external' WHERE slug = 'earnapp'",
+                    rusqlite::params![format!("{d15}T00:00:00+00:00")],
+                )?;
+                c.execute(
+                    "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                     VALUES (1, 'box-1', 'cid-1', 'http://box1', 'online', '[]', '{}', '2099-01-01 00:00:00')",
+                    [],
+                )?;
+                c.execute(
+                    "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
+                     VALUES ('earnapp', 1, ?1)",
+                    [&enc_spec],
+                )?;
+                for days_ago in 1..=12 {
+                    let d = today - chrono::Duration::days(days_ago);
+                    c.execute(
+                        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                         VALUES ('earnapp', ?1, ?2, ?3, 5.0, 'USD')",
+                        rusqlite::params![source, account_id, d.to_string()],
+                    )?;
+                }
+                Ok::<(), rusqlite::Error>(())
+            })
+            .unwrap();
+        run_collect(&jobs, None).await;
+        let bell = jobs.fleet.collector_alerts_snapshot();
+        assert!(
+            bell.iter()
+                .any(|a| a.kind == "notice" && a.platform == "earnapp"),
+            "unlinked device notice must be present: {bell:?}"
+        );
+        assert!(
+            !bell
+                .iter()
+                .any(|a| a.kind == "flatline" && a.platform == "earnapp"),
+            "flatline must be suppressed beside an unlinked device notice: {bell:?}"
+        );
+    }
 }
