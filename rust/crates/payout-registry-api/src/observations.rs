@@ -189,7 +189,7 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn candidate(f: &Value, slug: &str, chain: &str, address: &str) -> Option<Value> {
+pub fn candidate(f: &Value, slug: &str, chain: &str, address: &str) -> Option<Value> {
     let service = rows(&f["services"]).iter().find(|s| s["slug"] == slug)?;
     let terms = &service["cashout"];
     let minimum = number(&terms["min_amount"])?;

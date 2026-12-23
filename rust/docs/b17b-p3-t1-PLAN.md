@@ -117,7 +117,7 @@ Rule: any job or startup step that does not faithfully match Python 3.x is remov
 | `proxy_cap_resets` | CUT / CARRIED | `app/main.py:_reset_proxy_caps`, `app/proxies.py:reset_due` |
 | `obligations` | CUT / CARRIED | `app/main.py:_check_obligations`, `app/obligations.py` |
 | `exchange_rates` | CUT / CARRIED | `app/main.py:_refresh_exchange_rates`, `app/exchange_rates.py:refresh` (~20 coins + Frankfurter fiat) |
-| `image_updates` | CUT / CARRIED | `app/main.py:_check_image_updates` |
+| `image_updates` | IMPLEMENTED | `app/main.py:_image_update_tick`, `_run_image_updates`. The server binds the HTTP image runner to `Job::ImageUpdates` for the same per-server lock and owner clock. |
 | `restore_sweep` | CUT / CARRIED | `app/main.py:_restore_sweep` |
 
 #### Remaining `collect` Divergences (CARRIED)
@@ -127,7 +127,6 @@ The following 3.x `app/main.py:_collect_all` behaviours are not yet ported and a
 - `_detect_payout` (automatic payout detection and payout-prompt alerts);
 - unlinked-device and warning notices (including `device_ids` / `_gave_up_device_ids` / `_retrying_device_ids` wiring and owner bell notice entries);
 - suppressing `"collector"` alerts for disabled accounts (`credential_test.ACCOUNT_DISABLED` / `_account_disabled`);
-- `notify.redact` scrubbing of collector error strings before logging and alert storage;
 - `observed_on` per-reading date override (currently uses UTC today);
 - live `fx_rate_usd` population for non-USD readings while the `exchange_rates` job is carried (historical gaps are filled by `rate_backfill`);
 - bounded concurrent execution (`_collect_bounded` / `asyncio.gather`; currently sequential);

@@ -160,7 +160,6 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
         Job::UpdateCheckSecurity,
         Job::ProxyCapResets,
         Job::Obligations,
-        Job::ImageUpdates,
         Job::RestoreSweep,
     ] {
         assert!(!IMPLEMENTED_JOBS.contains(&cut_job));
