@@ -1,7 +1,10 @@
 //! app/base_path.py trusts the direct peer only. The proxy can strip its prefix
 //! or forward it intact. Strip it once, before axum chooses a route.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+};
 
 use axum::{
     Router,
@@ -142,6 +145,35 @@ pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
     }
 }
 
+/// Match 3.x: with `CASHPILOT_TRUSTED_PROXY` enabled, trust `X-Forwarded-Proto`
+/// from any peer; otherwise trust it only from uvicorn's default proxy peer
+/// (`127.0.0.1`, checked strictly on the direct socket peer, never headers).
+fn is_https(request: &Request, trust_proxy: bool) -> bool {
+    let forwarded_proto = || {
+        request
+            .headers()
+            .get_all("x-forwarded-proto")
+            .into_iter()
+            .next_back()
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+    };
+    if trust_proxy {
+        return forwarded_proto() == Some("https");
+    }
+    let peer_is_local_proxy = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|info| info.0.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST));
+    if peer_is_local_proxy
+        && let Some(proto) = forwarded_proto()
+        && matches!(proto, "http" | "https")
+    {
+        return proto == "https";
+    }
+    request.uri().scheme_str() == Some("https")
+}
+
 async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: Next) -> Response {
     let prefix = policy.prefix(&request).map(str::to_owned);
     if let Some(prefix) = &prefix {
@@ -164,15 +196,7 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
             *request.uri_mut() = Uri::from_parts(parts).expect("unchanged scheme and authority");
         }
     }
-    let is_https = if policy.trust_proxy {
-        request
-            .headers()
-            .get("x-forwarded-proto")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|p| p == "https")
-    } else {
-        request.uri().scheme_str() == Some("https")
-    };
+    let is_https = is_https(&request, policy.trust_proxy);
     let mut response = next.run(request).await;
     let (frame, ancestors) = if let Some(prefix) = prefix {
         prefix_location(&mut response, &prefix);
@@ -415,5 +439,87 @@ mod tests {
         );
         prefix_location(&mut response, "/cashpilot");
         assert_eq!(response.headers()[header::LOCATION], "/cashpilot/login");
+    }
+
+    #[tokio::test]
+    async fn hsts_trusts_only_loopback_v4_by_default_and_never_headers_or_missing_peer() {
+        let untrusted = app("");
+
+        // Default uvicorn proxy peer (127.0.0.1) with X-Forwarded-Proto: https sets HSTS.
+        let mut local_req = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "https")
+            .body(Body::empty())
+            .unwrap();
+        local_req.extensions_mut().insert(ConnectInfo(
+            "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+        ));
+        let local_resp = untrusted.clone().oneshot(local_req).await.unwrap();
+        assert_eq!(
+            local_resp
+                .headers()
+                .get(header::STRICT_TRANSPORT_SECURITY)
+                .and_then(|v| v.to_str().ok()),
+            Some("max-age=63072000; includeSubDomains"),
+            "127.0.0.1 proxy with X-Forwarded-Proto: https must set HSTS"
+        );
+
+        // Non-127.0.0.1 peers (including ::1 and remote peers spoofing X-Forwarded-For) get no HSTS.
+        for peer in ["192.168.1.50:50000", "172.30.32.2:50000", "[::1]:50000"] {
+            let mut req = axum::http::Request::builder()
+                .uri("/api/health")
+                .header("x-forwarded-proto", "https")
+                .header("x-forwarded-for", "127.0.0.1")
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+            let resp = untrusted.clone().oneshot(req).await.unwrap();
+            assert!(
+                !resp
+                    .headers()
+                    .contains_key(header::STRICT_TRANSPORT_SECURITY),
+                "untrusted peer {peer} must not trigger HSTS when trusted_proxy is off"
+            );
+        }
+
+        // Missing peer address (no ConnectInfo) must never trigger HSTS.
+        let no_peer_req = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "https")
+            .header("x-forwarded-for", "127.0.0.1")
+            .body(Body::empty())
+            .unwrap();
+        let no_peer_resp = untrusted.clone().oneshot(no_peer_req).await.unwrap();
+        assert!(
+            !no_peer_resp
+                .headers()
+                .contains_key(header::STRICT_TRANSPORT_SECURITY),
+            "missing peer address must not trigger HSTS"
+        );
+
+        // With trusted_proxy enabled, remote X-Forwarded-Proto: https sets HSTS.
+        let trusted = apply_with_trust(
+            routes(|| async { None::<(Server, _)> }),
+            Vec::new(),
+            false,
+            true,
+        );
+        let mut remote_req = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "https")
+            .body(Body::empty())
+            .unwrap();
+        remote_req.extensions_mut().insert(ConnectInfo(
+            "192.168.1.50:50000".parse::<SocketAddr>().unwrap(),
+        ));
+        let remote_resp = trusted.oneshot(remote_req).await.unwrap();
+        assert_eq!(
+            remote_resp
+                .headers()
+                .get(header::STRICT_TRANSPORT_SECURITY)
+                .and_then(|v| v.to_str().ok()),
+            Some("max-age=63072000; includeSubDomains")
+        );
     }
 }
