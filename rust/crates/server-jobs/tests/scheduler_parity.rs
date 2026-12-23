@@ -145,15 +145,19 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
     );
 
     assert!(IMPLEMENTED_JOBS.contains(&Job::ExchangeRates));
+    for part1_job in [
+        Job::RetryDeviceLinks,
+        Job::HealthCheck,
+        Job::StaleWorkers,
+        Job::WindowedSignals,
+    ] {
+        assert!(IMPLEMENTED_JOBS.contains(&part1_job));
+    }
 
     // Every cut job (including claims_tick) must return Outcome::Failed (never Success) if dispatched directly.
     for cut_job in [
         Job::ClaimsTick,
         Job::ActivityHourly,
-        Job::RetryDeviceLinks,
-        Job::HealthCheck,
-        Job::StaleWorkers,
-        Job::WindowedSignals,
         Job::IpChecksHourly,
         Job::UpdateCheck,
         Job::UpdateCheckAndroid,
