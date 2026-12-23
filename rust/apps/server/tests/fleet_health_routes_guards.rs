@@ -659,4 +659,174 @@ async fn bind_worker_caller_attaches_live_caller_and_worker_calls_ignore_http_pr
         jobs.worker_caller.get().is_some(),
         "bind_worker_caller must bind ServerWorkerCaller onto ServerJobs"
     );
+
+    // Prove real worker calls bypass HTTP_PROXY even when a trap proxy is configured.
+    let trap_hits = Arc::new(AtomicUsize::new(0));
+    let trap_bg = trap_hits.clone();
+    let trap_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let trap_addr = trap_listener.local_addr().unwrap();
+    let trap_srv = tokio::spawn(async move {
+        while let Ok((mut s, _)) = trap_listener.accept().await {
+            trap_bg.fetch_add(1, Ordering::SeqCst);
+            let _ = tokio::io::AsyncWriteExt::write_all(
+                &mut s,
+                b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n",
+            )
+            .await;
+        }
+    });
+
+    let worker_hits = Arc::new(AtomicUsize::new(0));
+    let wh_bg = worker_hits.clone();
+    let worker_app = Router::new().route(
+        "/api/containers/proxybase/stop",
+        post(move || {
+            let h = wh_bg.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"status": "stopped"}))
+            }
+        }),
+    );
+    let w_listener = TcpListener::bind((non_loopback_local_ip(), 0))
+        .await
+        .unwrap();
+    let w_addr = w_listener.local_addr().unwrap();
+    let w_srv = tokio::spawn(async move {
+        let _ = axum::serve(w_listener, worker_app).await;
+    });
+
+    let dir2 = tempfile::tempdir().unwrap();
+    let (store2, _jobs2, app2, admin_key2) = build_test_app(dir2.path(), None);
+    let api_key_enc = store2.fernet().encrypt_value("wk-noproxy-key").unwrap();
+    let hb = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let wid: i64 = store2
+        .with_connection(|c| -> rusqlite::Result<i64> {
+            c.execute(
+                "INSERT INTO workers (client_id, name, url, status, last_heartbeat, containers, apps, system_info, api_key_enc, key_confirmed)
+                 VALUES ('cid-np', 'box-np', ?1, 'online', ?2, '[]', '[]', '{\"docker_available\":true}', ?3, 1)",
+                params![format!("http://{w_addr}"), hb, api_key_enc],
+            )?;
+            Ok(c.last_insert_rowid())
+        })
+        .unwrap();
+
+    // Set HTTP_PROXY to our trap proxy for the duration of this worker call.
+    let prev_http = std::env::var_os("HTTP_PROXY");
+    let prev_http_lo = std::env::var_os("http_proxy");
+    unsafe {
+        std::env::set_var("HTTP_PROXY", format!("http://{trap_addr}"));
+        std::env::set_var("http_proxy", format!("http://{trap_addr}"));
+    }
+    let resp = app2
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/services/proxybase/stop?worker_id={wid}"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key2}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    unsafe {
+        match prev_http {
+            Some(v) => std::env::set_var("HTTP_PROXY", v),
+            None => std::env::remove_var("HTTP_PROXY"),
+        }
+        match prev_http_lo {
+            Some(v) => std::env::set_var("http_proxy", v),
+            None => std::env::remove_var("http_proxy"),
+        }
+    }
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        trap_hits.load(Ordering::SeqCst),
+        0,
+        "worker calls must never use HTTP_PROXY"
+    );
+    assert_eq!(worker_hits.load(Ordering::SeqCst), 1);
+    trap_srv.abort();
+    w_srv.abort();
+}
+
+#[tokio::test]
+async fn delete_worker_preserves_own_legacy_identity_and_ignores_other_box_legacy_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _jobs, app, admin_key) = build_test_app(dir.path(), None);
+    let enc_own = store
+        .fernet()
+        .encrypt_value(&json!({"env": {"SPIDE_MACHINE_ID": "spide-box1"}}).to_string())
+        .unwrap();
+    let enc_other = store
+        .fernet()
+        .encrypt_value(&json!({"env": {"HONEYGAIN_DEVICE_NAME": "hg-box2"}}).to_string())
+        .unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers)
+                 VALUES (1, 'cid-1', 'box-1', '', 'offline', '[{\"slug\":\"spide\",\"container_id\":\"111111111111\"}]')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers)
+                 VALUES (2, 'cid-2', 'box-2', '', 'online', '[{\"slug\":\"honeygain\",\"container_id\":\"222222222222\"}]')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, spec_encrypted)
+                 VALUES ('spide', '111111111111aaaaaaaaaaaaaaaaaaaa', ?1)",
+                params![enc_own],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, spec_encrypted)
+                 VALUES ('honeygain', '222222222222bbbbbbbbbbbbbbbbbbbb', ?1)",
+                params![enc_other],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/workers/1")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let rows: Vec<(String, String, String)> = store
+        .with_connection(|c| -> rusqlite::Result<Vec<_>> {
+            let mut stmt = c.prepare(
+                "SELECT slug, name, value_encrypted FROM device_identities WHERE worker_id = 1",
+            )?;
+            let mut out = Vec::new();
+            for r in stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })? {
+                let (s, n, v) = r?;
+                out.push((s, n, store.fernet().decrypt_value(&v).unwrap()));
+            }
+            Ok(out)
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![(
+            "spide".to_owned(),
+            "SPIDE_MACHINE_ID".to_owned(),
+            "spide-box1".to_owned()
+        )],
+        "deleting worker 1 must save worker 1's own legacy identity and never take worker 2's legacy row"
+    );
 }

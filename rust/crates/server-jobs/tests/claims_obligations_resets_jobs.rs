@@ -2297,13 +2297,18 @@ async fn backfill_identities_matches_reference_rows_across_all_scenarios_and_14_
             add_worker(9, true, json!([{"slug": "honeygain", "instance": 2}]), json!([]))?;
             add_spec("honeygain", 9, &hg_spec, None)?;
 
+            // 10 wrong digest (both extra copy 2 and proxied copy p9 must NOT be recorded)
             add_worker(
                 10,
                 true,
                 json!([{"slug": "honeygain", "instance": 2, "identity_digest": "0000000000000000"}]),
-                json!([]),
+                json!([{"slug": "honeygain", "proxy_id": 9, "identity_digest": "0000000000000000"}]),
             )?;
             add_spec("honeygain", 10, &hg_spec, None)?;
+            c.execute(
+                "INSERT INTO proxied_copies(proxy_id, worker_id, slug) VALUES(9, 10, 'honeygain')",
+                [],
+            )?;
 
             add_worker(11, true, json!([]), json!([]))?;
             add_spec(
@@ -2536,4 +2541,393 @@ async fn backfill_identities_matches_reference_rows_across_all_scenarios_and_14_
         actual, expected,
         "backfill rows must match 3.x row-for-row (22 rows, 0 diff)"
     );
+}
+
+#[tokio::test]
+async fn claims_tick_aborts_post_when_state_changes_during_status_and_pauses_at_post_limit() {
+    type StatusHook = Box<dyn Fn(&ServerStore) + Send + Sync>;
+
+    struct HookRunner {
+        status_hits: AtomicUsize,
+        post_hits: AtomicUsize,
+        claim_result: &'static str,
+        on_status: StatusHook,
+        store: ServerStore,
+    }
+
+    impl ClaimAdapterRunner for HookRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _creds: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                self.status_hits.fetch_add(1, Ordering::SeqCst);
+                (self.on_status)(&self.store);
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "due".to_owned(),
+                        amount: None,
+                        currency: None,
+                        detail: String::new(),
+                        posts: Some(0),
+                        retry_after_secs: None,
+                    }
+                })
+            } else {
+                self.post_hits.fetch_add(1, Ordering::SeqCst);
+                let res = self.claim_result.to_owned();
+                Box::pin(async move {
+                    ClaimStepOutcome {
+                        result: res,
+                        amount: Some(1.0),
+                        currency: Some("MYST".to_owned()),
+                        detail: String::new(),
+                        posts: Some(1),
+                        retry_after_secs: None,
+                    }
+                })
+            }
+        }
+    }
+
+    let seed_consent = |store: &ServerStore| {
+        store
+            .set_config("mysterium_email", "o@example.com")
+            .unwrap();
+        store.set_config("mysterium_password", "pw").unwrap();
+        let fp = login_fingerprint("mysterium", &store.get_all_config().unwrap()).unwrap();
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT OR REPLACE INTO claim_state(slug, auto_enabled, enabled_at, login_fp)
+                     VALUES('mysterium', 1, '2026-06-01T00:00:00+00:00', ?1)",
+                    params![fp],
+                )?;
+                c.execute(
+                    "INSERT INTO deployments(slug, container_id, status)
+                     VALUES('mysterium', 'mysterium', 'running')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    };
+
+    let t = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+
+    // 1. Service leaves box, manual claim lands, or hold is set during status read -> 0 POSTs.
+    for (label, sql_stmt) in [
+        ("undeployed_mid_status", "DELETE FROM deployments"),
+        (
+            "manual_claim_mid_status",
+            "INSERT INTO claim_log(slug, at, trigger, result)
+             VALUES('mysterium', '2026-06-15T11:59:00+00:00', 'manual', 'claimed')",
+        ),
+        (
+            "hold_set_mid_status",
+            "UPDATE claim_state SET hold_until = '2026-06-15T12:04:00+00:00'",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path());
+        seed_consent(&store);
+        let stmt_owned = sql_stmt.to_owned();
+        let runner = HookRunner {
+            status_hits: AtomicUsize::new(0),
+            post_hits: AtomicUsize::new(0),
+            claim_result: "claimed",
+            on_status: Box::new(move |s| {
+                s.with_connection(|c| c.execute_batch(&stmt_owned)).unwrap();
+            }),
+            store: store.clone(),
+        };
+        run_claims_tick_with(&jobs, t, &runner).await;
+        assert_eq!(runner.status_hits.load(Ordering::SeqCst), 1, "{label}");
+        assert_eq!(
+            runner.post_hits.load(Ordering::SeqCst),
+            0,
+            "{label}: must NOT send POST when state changed during status read"
+        );
+    }
+
+    // 2. Three failed POSTs in one window pause auto-claim with `post_limit`.
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path());
+        seed_consent(&store);
+        let runner = HookRunner {
+            status_hits: AtomicUsize::new(0),
+            post_hits: AtomicUsize::new(0),
+            claim_result: "error",
+            on_status: Box::new(|_| {}),
+            store: store.clone(),
+        };
+        let mut at = Utc.with_ymd_and_hms(2026, 6, 5, 0, 0, 0).unwrap();
+        let end = Utc.with_ymd_and_hms(2026, 6, 20, 0, 0, 0).unwrap();
+        while at < end {
+            run_claims_tick_with(&jobs, at, &runner).await;
+            at += chrono::Duration::hours(12);
+        }
+        assert_eq!(runner.post_hits.load(Ordering::SeqCst), 3);
+        let paused: Option<String> = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT paused FROM claim_state WHERE slug = 'mysterium'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            paused.as_deref(),
+            Some("post_limit"),
+            "3rd POST in a window must pause with post_limit"
+        );
+    }
+
+    // 3. Unreadable encrypted credential sends 0 POSTs and keeps auto_enabled = 1.
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path());
+        seed_consent(&store);
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "UPDATE config SET value = 'enc:not-valid-fernet' WHERE key = 'mysterium_password'",
+                    [],
+                )
+            })
+            .unwrap();
+        let runner = HookRunner {
+            status_hits: AtomicUsize::new(0),
+            post_hits: AtomicUsize::new(0),
+            claim_result: "claimed",
+            on_status: Box::new(|_| {}),
+            store: store.clone(),
+        };
+        run_claims_tick_with(&jobs, t, &runner).await;
+        assert_eq!(runner.post_hits.load(Ordering::SeqCst), 0);
+        let enabled: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT auto_enabled FROM claim_state WHERE slug = 'mysterium'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(enabled, 1, "unreadable login must NOT end consent");
+    }
+}
+
+#[tokio::test]
+async fn obligations_local_day_tax_summary_rollback_minimum_and_overdue_text() {
+    use axum::{Router, http::StatusCode, routing::post};
+
+    // 1. Tax reminder uses owner's local day (Los Angeles: 2026-01-01T02:00Z is still 2025-12-31 -> no reminder).
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path());
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute_batch(
+                    "INSERT INTO users(id, username, password, role) VALUES(1, 'o', 'h', 'owner');
+                     INSERT INTO user_preferences(user_id, timezone) VALUES(1, 'America/Los_Angeles');
+                     INSERT INTO earnings(platform, balance, currency, date)
+                     VALUES('honeygain', 5.0, 'USD', '2025-07-01');",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let jan1_utc = Utc.with_ymd_and_hms(2026, 1, 1, 2, 0, 0).unwrap();
+        assert_eq!(run_obligations_at(&jobs, jan1_utc).await, Outcome::Success);
+        let count_before: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM alerts WHERE kind = 'reminder'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            count_before, 0,
+            "2026-01-01 02:00 UTC is still 2025-12-31 in America/Los_Angeles; tax reminder must wait"
+        );
+
+        // At 2026-01-01 10:00 UTC (02:00 LA local = Jan 1) -> reminder fires.
+        let jan1_la = Utc.with_ymd_and_hms(2026, 1, 1, 10, 0, 0).unwrap();
+        assert_eq!(run_obligations_at(&jobs, jan1_la).await, Outcome::Success);
+        let count_after: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM alerts WHERE kind = 'reminder'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(count_after, 1);
+
+        // Dismissed tax reminder: unreadable config table must fail closed (Outcome::Failed, no new alert).
+        store
+            .set_config("tax_export_reminder_done", "2026-01-05")
+            .unwrap();
+        store
+            .with_connection(|c| c.execute("ALTER TABLE config RENAME TO config_gone", []))
+            .unwrap();
+        assert_eq!(
+            run_obligations_at(&jobs, Utc.with_ymd_and_hms(2026, 1, 10, 12, 0, 0).unwrap()).await,
+            Outcome::Failed
+        );
+    }
+
+    // 2. Catalog obligations use owner's local day (not UTC):
+    //    Mysterium monthly claim window closes at end of month; at 2027-01-01 02:00 UTC
+    //    LA local date is still 2026-12-31 (so Dec occurrence is still d0, not Jan).
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path());
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute_batch(
+                    "INSERT INTO users(id, username, password, role) VALUES(1, 'o', 'h', 'owner');
+                     INSERT INTO user_preferences(user_id, timezone) VALUES(1, 'America/Los_Angeles');
+                     INSERT INTO deployments(slug, container_id, status) VALUES('mysterium', 'm1', 'running');
+                     INSERT INTO earnings(platform, balance, currency, date, fx_rate_usd)
+                     VALUES('mysterium', 12.0, 'MYST', '2026-12-20', 0.3);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let utc_jan1_la_dec31 = Utc.with_ymd_and_hms(2027, 1, 1, 2, 0, 0).unwrap();
+        assert_eq!(
+            run_obligations_at(&jobs, utc_jan1_la_dec31).await,
+            Outcome::Success
+        );
+        let subjects: Vec<String> = store
+            .with_connection(|c| -> rusqlite::Result<Vec<String>> {
+                let mut stmt = c.prepare("SELECT subject FROM alerts WHERE kind = 'obligation'")?;
+                stmt.query_map([], |r| r.get(0))?.collect()
+            })
+            .unwrap();
+        assert!(
+            subjects
+                .iter()
+                .any(|s| s.contains("2026-12") && s.ends_with(":d0")),
+            "2027-01-01 02:00 UTC is still 2026-12-31 in Los Angeles; expected 2026-12 d0 alert, got: {subjects:?}"
+        );
+    }
+
+    // 3. Summary push (>3 due reminders): when webhook fails, all recorded obligation alerts
+    //    are rolled back; when webhook succeeds, 1 summary push is sent, overdue text includes
+    //    "written off", and service cashout minimum from scene.prepare() is evaluated.
+    let seed_many_obligations = |store: &ServerStore| {
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute_batch(
+                    "INSERT INTO users(id, username, password, role) VALUES(1, 'o', 'h', 'owner');
+                     INSERT INTO user_preferences(user_id, timezone) VALUES(1, 'America/Los_Angeles');
+                     INSERT INTO workers(id, client_id, name, url, status, containers, system_info, last_heartbeat)
+                     VALUES(1, 'c1', 'b1', '', 'online', '[{\"slug\":\"salad\",\"status\":\"running\",\"container_id\":\"0123456789ab\"}]', '{\"docker_available\":true,\"containers_listed\":true}', datetime('now'));
+                     INSERT INTO deployments(slug, container_id, status) VALUES
+                       ('mysterium','a','running'),('honeygain','b','running'),('repocket','c','running'),
+                       ('bitping','d','running'),('grass','e','running'),('earnapp','f','running'),
+                       ('iproyal','g','running'),('traffmonetizer','h','running');
+                     INSERT INTO config(key, value) VALUES('honeygain_email', 'x@example.com');
+                     INSERT INTO earnings(platform, balance, currency, date, fx_rate_usd) VALUES
+                       ('mysterium',12,'MYST','2026-12-20',0.3),
+                       ('honeygain',5,'USD','2025-12-10',1),('honeygain',5,'USD','2026-12-22',1),
+                       ('repocket',5,'USD','2025-12-10',1),('repocket',6,'USD','2025-12-11',1),('repocket',6,'USD','2026-12-22',1),
+                       ('bitping',1,'USD','2025-12-12',1),('bitping',1,'USD','2026-12-22',1),
+                       ('grass',50,'GRASS','2026-01-01',1),('grass',50,'GRASS','2026-12-22',1),
+                       ('earnapp',60,'USD','2026-12-22',1),('iproyal',40,'USD','2026-12-22',1),
+                       ('traffmonetizer',30,'USD','2026-12-22',1),
+                       ('salad',9,'USD','2025-12-14',1),('salad',9,'USD','2026-12-22',1);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    };
+
+    for (status, expect_alerts, expect_pushes) in [
+        (StatusCode::INTERNAL_SERVER_ERROR, 0i64, 1usize),
+        (StatusCode::OK, 4i64, 1usize),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let pushes = Arc::new(Mutex::new(Vec::<String>::new()));
+        let p_bg = pushes.clone();
+        let app = Router::new().route(
+            "/hook",
+            post(move |body: String| {
+                let p = p_bg.clone();
+                async move {
+                    p.lock().unwrap().push(body);
+                    status
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let (store, jobs) = open_jobs(dir.path());
+        let jobs =
+            jobs.with_notify(NotifyConfig::default().with_webhook(format!("http://{addr}/hook")));
+        seed_many_obligations(&store);
+        let eval_at = Utc.with_ymd_and_hms(2026, 12, 23, 20, 0, 0).unwrap();
+        assert_eq!(run_obligations_at(&jobs, eval_at).await, Outcome::Success);
+
+        let rows: Vec<(String, String)> = store
+            .with_connection(|c| -> rusqlite::Result<Vec<(String, String)>> {
+                let mut stmt =
+                    c.prepare("SELECT subject, message FROM alerts WHERE kind = 'obligation'")?;
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect()
+            })
+            .unwrap();
+        if status == StatusCode::INTERNAL_SERVER_ERROR {
+            assert_eq!(
+                rows.len() as i64,
+                expect_alerts,
+                "failed summary push must roll back all recorded obligation alerts"
+            );
+        } else {
+            assert!(
+                rows.len() as i64 >= expect_alerts,
+                "expected at least {expect_alerts} obligation alerts, got {}",
+                rows.len()
+            );
+            assert!(
+                rows.iter()
+                    .any(|(_, m)| m.to_lowercase().contains("written off")),
+                "overdue obligation alert must include 'written off' text, got: {rows:?}"
+            );
+            // Honeygain cashout minimum ($20) is populated by scene.prepare(); balance $5 is below it
+            // so the message reflects the service minimum rather than skipping prepare().
+            assert!(
+                rows.iter().any(|(s, _)| s.starts_with("honeygain:")),
+                "expected honeygain obligation alert, got: {rows:?}"
+            );
+            let hg_msg = &rows
+                .iter()
+                .find(|(s, _)| s.starts_with("honeygain:"))
+                .unwrap()
+                .1;
+            assert!(
+                hg_msg.contains("$20") || hg_msg.contains("20"),
+                "honeygain obligation must reflect cashout minimum from scene.prepare(), got: {hg_msg}"
+            );
+        }
+        assert_eq!(
+            pushes.lock().unwrap().len(),
+            expect_pushes,
+            "more than 3 due obligations must send exactly 1 summary push"
+        );
+        srv.abort();
+    }
 }
