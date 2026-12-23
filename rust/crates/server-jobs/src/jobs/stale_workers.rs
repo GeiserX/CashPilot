@@ -189,17 +189,15 @@ fn run_stale_workers_sync(jobs: &ServerJobs, now_utc: DateTime<Utc>, now_mono: I
                         if var.get("secret") == Some(&Value::Bool(true)) {
                             continue;
                         }
-                        if var.get("per_device") == Some(&Value::Bool(true))
-                            || var.get("identifier") == Some(&Value::Bool(true))
-                        {
-                            if let Some(k) = var
+                        if (var.get("per_device") == Some(&Value::Bool(true))
+                            || var.get("identifier") == Some(&Value::Bool(true)))
+                            && let Some(k) = var
                                 .get("key")
                                 .and_then(Value::as_str)
                                 .filter(|s| !s.is_empty())
-                                && !keys.iter().any(|existing: &String| existing == k)
-                            {
-                                keys.push(k.to_owned());
-                            }
+                            && !keys.iter().any(|existing: &String| existing == k)
+                        {
+                            keys.push(k.to_owned());
                         }
                     }
                     if !keys.is_empty() {
