@@ -632,7 +632,7 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
 /// deadline check and that attempt) releases it again, so no lock is taken after the
 /// deadline. `Ok(false)` when the deadline passed without the lock. `now` and `sleep`
 /// are the clock and the pause between attempts.
-fn try_lock_until(
+pub(crate) fn try_lock_until(
     lock_file: &fs::File,
     wait: Duration,
     now: &dyn Fn() -> std::time::Instant,
@@ -3763,7 +3763,12 @@ where
     let lock_path = reload_marker_path.with_file_name(lock_name);
     let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
-    crate::helper::lock_waiting(&lock_file, &lock_path, on_contention)?;
+    crate::helper::lock_waiting(
+        &lock_file,
+        &lock_path,
+        crate::helper::UNIT_LOCK_WAIT,
+        on_contention,
+    )?;
     let res = rewrite_systemd_unit_with_reload_marker_locked(
         unit_path,
         reload_marker_path,

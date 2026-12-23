@@ -1013,14 +1013,19 @@ pub fn signal_pid(pid: u32, kill: bool) -> Result<(), String> {
 // macOS: proc_pidpath + proc_pidinfo (PROC_PIDTBSDINFO)
 // ---------------------------------------------------------------------------
 
+/// The list is read while the locks of a takeover are held, so `ps` has a limit.
+#[cfg(target_os = "macos")]
+fn run_ps(args: &[&str]) -> Result<std::process::Output, String> {
+    let mut cmd = std::process::Command::new("ps");
+    cmd.args(args);
+    crate::helper::run_command_with_timeout(cmd, std::time::Duration::from_secs(10), "ps")
+}
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 fn macos_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
     let uid = unsafe { libc::getuid() };
-    let out = std::process::Command::new("ps")
-        .args(["-u", &uid.to_string(), "-o", "pid="])
-        .output()
-        .map_err(|e| format!("failed to enumerate user processes: {e}"))?;
+    let out = run_ps(&["-u", &uid.to_string(), "-o", "pid="])?;
     if !out.status.success() {
         return Err(format!(
             "ps -u failed: {}",
@@ -1263,9 +1268,7 @@ pub fn programs_of_other_accounts(wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, St
     let mut found = {
         // SAFETY: the call has no arguments and cannot fail.
         let uid = unsafe { libc::getuid() };
-        std::process::Command::new("ps")
-            .args(["-axo", "pid=,uid=,comm="])
-            .output()
+        run_ps(&["-axo", "pid=,uid=,comm="])
             .map(|out| of_other_accounts(&String::from_utf8_lossy(&out.stdout), uid))
             .unwrap_or_default()
     };

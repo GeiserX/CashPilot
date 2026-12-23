@@ -361,23 +361,35 @@ pub fn systemd_uninstall_with(
     systemd_uninstall_observed(unit, systemctl, &|| {})
 }
 
-/// Take `lock` (opened at `path`), waiting while another holder has it. `on_contention`
+/// How long a change of the systemd unit waits for another one. A holder reloads systemd
+/// under this lock, and that has the same limit.
+pub(crate) const UNIT_LOCK_WAIT: Duration = Duration::from_secs(30);
+
+/// Take `lock` (opened at `path`), waiting up to `wait` while another holder has it: the
+/// caller may hold the locks of a whole takeover. `on_contention`
 /// runs when the first attempt finds the lock held, just before the wait, so a test can
 /// see that the operation itself met the lock.
 pub(crate) fn lock_waiting(
     lock: &fs::File,
     path: &Path,
+    wait: Duration,
     on_contention: &dyn Fn(),
 ) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("failed to lock {}: {e}", path.display());
     match lock.try_lock() {
         Ok(()) => return Ok(()),
         Err(fs::TryLockError::WouldBlock) => on_contention(),
-        Err(fs::TryLockError::Error(e)) => {
-            return Err(format!("failed to lock {}: {e}", path.display()));
-        }
+        Err(fs::TryLockError::Error(e)) => return Err(failed(e)),
     }
-    lock.lock()
-        .map_err(|e| format!("failed to lock {}: {e}", path.display()))
+    let taken = crate::takeover::try_lock_until(lock, wait, &Instant::now, &std::thread::sleep);
+    match taken.map_err(failed)? {
+        true => Ok(()),
+        false => Err(format!(
+            "another program has held {} for {} seconds",
+            path.display(),
+            wait.as_secs()
+        )),
+    }
 }
 
 /// [`systemd_uninstall_with`], with `on_contention` run when the unit's lock is found
@@ -397,7 +409,7 @@ pub fn systemd_uninstall_observed(
     }
     let lock = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
-    lock_waiting(&lock, &lock_path, on_contention)?;
+    lock_waiting(&lock, &lock_path, UNIT_LOCK_WAIT, on_contention)?;
     let res = systemd_uninstall_locked(unit, &marker, systemctl);
     let _ = lock.unlock();
     res
@@ -2311,6 +2323,30 @@ pub(crate) fn query_windows_task_state(
 
 #[cfg(test)]
 mod tests {
+    /// The caller holds the locks of a takeover, so a holder that never lets go must not
+    /// keep it waiting without end.
+    #[test]
+    fn a_held_unit_lock_is_given_up_after_its_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("unit.lock");
+        let held = fs::File::create(&path).unwrap();
+        held.lock().unwrap();
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let lock = fs::File::options().write(true).open(&path).unwrap();
+            let _ = tell.send(lock_waiting(
+                &lock,
+                &path,
+                Duration::from_millis(100),
+                &|| {},
+            ));
+        });
+        let answer = told.recv_timeout(Duration::from_secs(20));
+        drop(held);
+        let why = answer.expect("it waits without end").unwrap_err();
+        assert!(why.contains("unit.lock"), "{why}");
+    }
+
     use super::*;
 
     /// CodeRabbit #1446 4949085539: a command that writes more than one pipe buffer
