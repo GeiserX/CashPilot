@@ -19,7 +19,7 @@ use cashpilot_server_jobs::{
     jobs::{
         claims_tick::{
             ClaimAction, ClaimAdapterFuture, ClaimAdapterRunner, ClaimStepOutcome,
-            run_claims_tick_with,
+            run_claims_tick_with, run_claims_tick_with_jitter,
         },
         obligations::{TAX_REMINDER_KEY, account_url, run_obligations_at},
         proxy_cap_resets::run_proxy_cap_resets_on,
@@ -3069,8 +3069,6 @@ async fn claims_tick_sets_hold_on_status_error_saves_status_after_claim_and_hono
 
 #[tokio::test]
 async fn proxy_cap_resets_clears_alert_records_needs_approval_and_uses_copy_lock() {
-    use cashpilot_server_jobs::worker_caller::{ProxiedStartError, WorkerCaller, WorkerFuture};
-
     struct NeedsApprovalCaller {
         entered: Arc<tokio::sync::Notify>,
         release: Arc<tokio::sync::Notify>,
@@ -3083,7 +3081,7 @@ async fn proxy_cap_resets_clears_alert_records_needs_approval_and_uses_copy_lock
             _slug: String,
             _proxy_id: i64,
             _definition: Value,
-        ) -> WorkerFuture<Result<(), ProxiedStartError>> {
+        ) -> WorkerProxiedStartFuture {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let entered = self.entered.clone();
             let release = self.release.clone();
