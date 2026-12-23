@@ -423,7 +423,7 @@ async fn post_deploy_device_names(
         &slug,
         &docker_env,
         hostname,
-        &posted_env,
+        |k| posted_env.get(k).map(String::as_str),
         worker.as_ref().map(|w| w.1.as_str()),
         worker.as_ref().map(|w| w.2.as_str()),
         worker_id,

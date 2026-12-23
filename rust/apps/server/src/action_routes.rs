@@ -2698,7 +2698,7 @@ async fn deploy_locked(
         &slug,
         rows(&docker_conf["env"]),
         body.hostname.as_deref().filter(|s| !s.trim().is_empty()),
-        &body.env,
+        |k| body.env.get(k).map(String::as_str),
         worker.as_ref().map(|w| w.client_id.as_str()),
         worker.as_ref().map(|w| w.containers_raw.as_str()),
         worker_id,

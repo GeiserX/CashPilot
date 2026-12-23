@@ -133,11 +133,11 @@ fn var_default_text(var: &Value) -> String {
 /// Port of `app/main.py:_device_names` (`main.py:5466-5522`).
 /// Shared by both `POST /api/deploy/{slug}/device-names` preview and `deploy_locked`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn device_renames(
+pub(crate) fn device_renames<'a>(
     slug: &str,
     docker_env: &[Value],
     hostname: Option<&str>,
-    posted_env: &HashMap<String, String>,
+    posted_env: impl Fn(&str) -> Option<&'a str>,
     worker_client_id: Option<&str>,
     worker_containers_raw: Option<&str>,
     worker_id: i64,
@@ -169,9 +169,13 @@ pub(crate) fn device_renames(
     let prefix = raw_hostname_prefix();
     let mut renames = Vec::new();
     for var in templated {
-        let key = crate::placement::py_str(var.get("key"));
+        let key = var
+            .get("key")
+            .filter(|v| !v.is_null())
+            .map(crate::placement::py_str)
+            .unwrap_or_default();
         let template = var_default_text(var);
-        let posted = posted_env.get(&key).map_or("", |v| v.trim());
+        let posted = posted_env(&key).map_or("", str::trim);
         if !posted.is_empty() && posted != template {
             continue;
         }
@@ -188,7 +192,12 @@ pub(crate) fn device_renames(
         };
         let new = template.replace("{hostname}", &own);
         if old != new {
-            let label = match crate::placement::py_str(var.get("label")) {
+            let label = match var
+                .get("label")
+                .filter(|v| !v.is_null())
+                .map(crate::placement::py_str)
+                .unwrap_or_default()
+            {
                 l if l.is_empty() => key.clone(),
                 l => l,
             };
