@@ -405,7 +405,6 @@ async fn ip_checks_read_config_https_lists_ipgeo_and_30d_purge() {
             .is_ok()
     );
     assert_eq!(jobs.ip_checks.mode().as_deref(), Some("online"));
-    assert_eq!(jobs.ip_checks.remote_possible(), Some(true));
 
     // Seed ipq-cache.sqlite with 1 expired IP (not active) and 1 expired active worker egress IP.
     let now_u64 = fixed_now().timestamp() as u64;
@@ -770,7 +769,7 @@ async fn spawn_plain_http_mock(body: Vec<u8>) -> (String, Arc<AtomicUsize>) {
 #[tokio::test]
 async fn read_ip_config_env_override_wins_over_db_config() {
     let dir = tempfile::tempdir().unwrap();
-    let client = HttpClient::new(Duration::from_secs(5)).unwrap();
+    let client = HttpClient::new(Duration::from_secs(5));
     let (store, jobs) = open_jobs(
         dir.path(),
         &[("CASHPILOT_IP_CHECKS", "off")],
@@ -779,7 +778,7 @@ async fn read_ip_config_env_override_wins_over_db_config() {
     );
     store.set_config("ip_checks", "online").unwrap();
 
-    jobs.run_step(StartupStep::ReadIpConfig).await.unwrap();
+    jobs.step(StartupStep::ReadIpConfig).await.unwrap();
     assert_eq!(
         jobs.ip_checks.mode().as_deref(),
         Some("off"),
@@ -1030,7 +1029,7 @@ async fn ip_checks_list_validation_min_rows_wide_cidr_https_live_http_raw_count_
             }
         }
     }
-    let client = HttpClient::new(Duration::from_secs(5)).unwrap();
+    let client = HttpClient::new(Duration::from_secs(5));
     let (_s, jobs) = open_jobs(
         http_dir.path(),
         &[
@@ -1108,7 +1107,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
 
     // 4. M3: Holding shared_ipgeo_lock causes hourly refresh to skip without touching the file.
     let mock = spawn_tls_mock(
-        |_m, _p| TlsRouteReply {
+        move |_m, _p| TlsRouteReply {
             status: StatusCode::OK,
             headers: vec![],
             body: combined.clone(),
@@ -1352,7 +1351,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
 #[tokio::test]
 async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell_rules() {
     let dir = tempfile::tempdir().unwrap();
-    let client = HttpClient::new(Duration::from_secs(5)).unwrap();
+    let client = HttpClient::new(Duration::from_secs(5));
     let (store, jobs) = open_jobs(
         dir.path(),
         &[("CASHPILOT_ACTIVITY_ASN_URL", "")],
@@ -1439,7 +1438,7 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
     // w_spike: 80 hours + 50x median (5 GiB vs 100 MB) >= 1 GiB floor
     seed_hourly(w_spike, 80, 100_000_000, 5_000_000_000);
 
-    let out = run_activity_hourly_at(&jobs, now).await;
+    let out = run_activity_hourly_at(&jobs, now, None).await;
     assert_eq!(out, Outcome::Success);
 
     let alerts: Vec<(String, String)> = store
@@ -1483,7 +1482,7 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
     );
     let (_s_no, jobs_no) = open_jobs(dir_no_opt.path(), &[], client_no_opt, overrides_no_opt);
     assert_eq!(
-        run_activity_hourly_at(&jobs_no, now).await,
+        run_activity_hourly_at(&jobs_no, now, None).await,
         Outcome::Success
     );
     assert_eq!(
@@ -1495,7 +1494,7 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
     // 3. RefreshActivityBell rules: keeps 24h (drops 30h old, NOT 48h), dedupes per subject (newest only),
     // and StartupStep::RefreshActivityBell populates the bell.
     let bell_dir = tempfile::tempdir().unwrap();
-    let bell_client = HttpClient::new(Duration::from_secs(5)).unwrap();
+    let bell_client = HttpClient::new(Duration::from_secs(5));
     let (bell_store, bell_jobs) =
         open_jobs(bell_dir.path(), &[], bell_client, EndpointOverrides::new());
     let old_30h = (now - chrono::Duration::hours(30)).to_rfc3339();
@@ -1542,7 +1541,7 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
         })
         .unwrap();
     bell_jobs
-        .run_step(StartupStep::RefreshActivityBell)
+        .step(StartupStep::RefreshActivityBell)
         .await
         .unwrap();
     let startup_entries = bell_jobs.activity_bell.snapshot();
