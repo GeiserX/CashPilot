@@ -816,6 +816,52 @@ fn uninstall_forgets_a_failure_it_could_repair() {
     assert!(!dir.path().join("native/state.json").exists());
 }
 
+/// Another process starts an earner again that cleanup has already removed, and is not done
+/// when cleanup is. The registry must stay until that start is in it.
+#[test]
+fn uninstall_keeps_the_registry_while_a_removed_earner_changes() {
+    let (dir, _locks) = setup();
+    let registry = dir.path().join("native/state.json");
+    let mut one = Peer::start(dir.path());
+    let mut two = Peer::start(dir.path());
+    write_registry(dir.path(), &[("alpha", 0), ("beta", 0)]);
+    assert_eq!(one.ask("try beta"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(one.ask("waited-for beta"), "ok");
+    assert_eq!(two.ask("try alpha"), "ok");
+    assert_eq!(one.ask("unlock beta"), "ok");
+    let early = removal.recv_timeout(Duration::from_millis(500));
+    assert!(
+        matches!(early, Err(RecvTimeoutError::Timeout)),
+        "cleanup ended during a change of an earner it had removed"
+    );
+    assert_eq!(two.ask("waited-for alpha"), "ok");
+    assert!(registry.exists());
+
+    write_registry(dir.path(), &[("alpha", 9999), ("beta", 0)]);
+    assert_eq!(two.ask("unlock alpha"), "ok");
+    let summary = removal.recv_timeout(LONG).unwrap().unwrap();
+    assert!(
+        summary.notes.iter().any(|note| note.contains("9999")),
+        "the new process was never looked at: {:?}",
+        summary.notes
+    );
+    assert!(!dir.path().join("native/alpha").exists());
+    assert!(!registry.exists());
+
+    // A change that does not end in time keeps the registry.
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("alpha", 0), ("beta", 0)]);
+    assert_eq!(one.ask("try beta"), "ok");
+    let removal = uninstall_in_background(dir.path(), Duration::from_secs(3));
+    assert_eq!(one.ask("waited-for beta"), "ok");
+    assert_eq!(other.ask("try alpha"), "ok");
+    assert_eq!(one.ask("unlock beta"), "ok");
+    let error = removal.recv_timeout(LONG).unwrap().err().unwrap();
+    assert!(error.contains("alpha is still running"), "{error}");
+    assert!(registry.exists());
+}
+
 #[test]
 fn uninstall_ends_although_an_earner_keeps_coming_back() {
     let (dir, _locks) = setup();

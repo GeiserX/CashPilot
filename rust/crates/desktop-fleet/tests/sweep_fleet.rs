@@ -1,8 +1,10 @@
 //! Fleet offline/reap threshold and `sweep_stale_fleet_devices` tests.
 
 use cashpilot_desktop_fleet::{
-    FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS, FleetDevice,
-    fleet_offline_after_secs, list_fleet_devices, sweep_stale_fleet_devices, upsert_fleet_device,
+    FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
+    FleetAuthAction, FleetDevice, classify_fleet_auth, confirm_fleet_device_key, fleet_command_key,
+    fleet_device_key_state, fleet_offline_after_secs, list_fleet_devices,
+    set_fleet_device_issued_key, sweep_stale_fleet_devices, upsert_fleet_device,
 };
 use cashpilot_store_desktop::Store;
 use chrono::{DateTime, Duration, TimeZone, Utc};
@@ -225,4 +227,54 @@ fn sweep_handles_offset_and_fractional_timestamps() {
         now,
     );
     assert_eq!((offlined, reaped), (1, 0));
+}
+
+/// A device with a key stays however long it is silent, and comes back with that key. One
+/// that never got a key goes.
+#[test]
+fn sweep_keeps_devices_that_have_a_key() {
+    const MASTER: [u8; 32] = [7; 32];
+    let (_dir, mut store) = open_test_store();
+    let now = Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap();
+    let seen = rfc3339(now - Duration::days(9));
+    let conn = store.connection();
+    for kind in ["worker", "mobile"] {
+        for name in ["confirmed", "issued", "no-key"] {
+            upsert_fleet_device(conn, dev(name, kind, "online", seen.clone())).unwrap();
+        }
+        for name in ["confirmed", "issued"] {
+            set_fleet_device_issued_key(conn, &MASTER, kind, name, &format!("{kind}-{name}"))
+                .unwrap();
+        }
+        confirm_fleet_device_key(conn, kind, "confirmed").unwrap();
+    }
+
+    let swept = sweep_in_write(
+        &mut store,
+        FLEET_OFFLINE_AFTER_SECS,
+        FLEET_OFFLINE_AFTER_MOBILE_SECS,
+        FLEET_REAP_AFTER_SECS,
+        now,
+    );
+    assert_eq!(swept, (6, 2), "only the two devices without a key go");
+
+    let conn = store.connection();
+    let left = list_fleet_devices(conn).unwrap();
+    assert_eq!(left.len(), 4);
+    for device in left {
+        let (kind, name) = (device.kind.as_str(), device.name.as_str());
+        assert_ne!(name, "no-key");
+        assert_eq!(device.status, "offline");
+        let key = format!("{kind}-{name}");
+        let (hash, confirmed) = fleet_device_key_state(conn, kind, name).unwrap();
+        assert_eq!(
+            classify_fleet_auth(&hash, confirmed, &key, "shared"),
+            FleetAuthAction::Ok,
+            "{kind} {name} is refused with its own key"
+        );
+        assert_eq!(
+            fleet_command_key(conn, &MASTER, device.id).unwrap(),
+            (key, name == "confirmed")
+        );
+    }
 }

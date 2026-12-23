@@ -8,7 +8,7 @@ pub const FLEET_OFFLINE_AFTER_SECS: i64 = 180;
 /// WorkManager periods).
 pub const FLEET_OFFLINE_AFTER_MOBILE_SECS: i64 = 45 * 60;
 
-/// Time after which an already-offline fleet device is reaped: 1 hour.
+/// Time after which an already-offline fleet device without a key is reaped: 1 hour.
 pub const FLEET_REAP_AFTER_SECS: i64 = 60 * 60;
 
 /// Return the offline grace duration in seconds for `kind`.

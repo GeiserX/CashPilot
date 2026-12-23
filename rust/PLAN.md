@@ -121,6 +121,7 @@ This plan describes how B17b (scheduler, collector runtime, startup lifecycle) a
 | Fleet page gVisor probe leftover display | CARRIED | The worker reports post-cleanup gVisor probe removal failures in `leftovers`, but the Fleet page does not display them yet. Required before 4.0. |
 | Linux Secure VM: engines the host-copy clean-up could not read | CARRIED | An engine whose socket is skipped is reported and does not keep the install or the finished sweep record from going ahead, so decide how a copy on such an engine is ruled out. Required before activation. |
 | Linux Secure VM: restart during the clean-up before an install | CARRIED | The deployment row that is still owed after its container was removed is kept in memory only, so store it before the removal and settle it after a restart. Required before activation. |
+| Desktop native services: one lock for the app and the uninstaller | CARRIED | Only the uninstaller's clean-up takes `ServiceLocks` so far (`crates/desktop-runtime/src/uninstall.rs`). Native start, deploy, remove and the automatic restart must hold the same entry for the whole change. The last registry check and the removal of `state.json` run under the locks of the removed earners, which does not cover an earner that is new to the registry, so that step also needs a lock every registry writer takes. Required before native services are switched on. |
 
 ## 8. S6a-1 Deliberate Deviations
 

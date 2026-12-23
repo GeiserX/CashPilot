@@ -141,6 +141,7 @@ impl FleetSweeper for StoreBackedSweeper {
                     let reaped = tx.execute(
                         "DELETE FROM fleet_devices \
                          WHERE status = 'offline' \
+                           AND api_key_hash = '' AND key_confirmed = 0 \
                            AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?1)",
                         params![reap_cutoff],
                     )? as u64;
@@ -1208,4 +1209,60 @@ async fn with_store_read_returns_immediately_while_delete_credentials_waits_for_
 
     let count = read_res.expect("with_store read must not block behind delete_credentials");
     assert_eq!(count, 2);
+}
+
+/// The app owns the hook and the hook points back at the app. Once nobody else holds them,
+/// both go, and with them the open store.
+#[tokio::test]
+async fn an_installed_post_cycle_does_not_keep_the_apps_alive() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![svc("honeygain")], NOW_MS, &[], &[]);
+    let sweeper = StoreBackedSweeper {
+        desktop: Arc::clone(&h.desktop),
+    };
+    h.earnings.set_post_cycle(Arc::new(DesktopPostCycle::new(
+        Arc::clone(&h.earnings),
+        None,
+        Some(Arc::new(sweeper)),
+        None,
+    )));
+    h.earnings.collect_all(CancellationToken::new()).await;
+    let earnings = Arc::downgrade(&h.earnings);
+    let desktop = Arc::downgrade(&h.desktop);
+    drop(h);
+    assert!(
+        earnings.upgrade().is_none(),
+        "the earnings app is still there"
+    );
+    assert!(
+        desktop.upgrade().is_none(),
+        "the desktop app is still there"
+    );
+}
+
+/// A hook that outlives its app ends without a listing, a sweep or an error.
+#[tokio::test]
+async fn a_post_cycle_without_its_app_does_nothing() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![svc("honeygain")], NOW_MS, &[], &[]);
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let hook = DesktopPostCycle::new(
+        Arc::clone(&h.earnings),
+        Some(Arc::new(StubContainers {
+            result: Mutex::new(Err("no listing".into())),
+            order: Some(Arc::clone(&order)),
+        })),
+        Some(Arc::new(StubFleet {
+            result: Mutex::new(Err("no sweep".into())),
+            order: Some(Arc::clone(&order)),
+            thresholds: Mutex::default(),
+        })),
+        None,
+    );
+    let sink = Arc::clone(&h.sink);
+    drop(h);
+    let before = sink.events().len();
+    hook.after_collect(CancellationToken::new()).await;
+    assert!(order.lock().unwrap().is_empty());
+    assert_eq!(sink.events().len(), before);
 }

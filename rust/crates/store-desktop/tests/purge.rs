@@ -864,3 +864,111 @@ fn deferred_when_deadline_expires_after_events_delete_before_commit() {
     assert_eq!(count_rows(store.connection(), "earnings"), 2);
     assert_eq!(count_rows(store.connection(), "runtime_events"), 1);
 }
+
+fn store_with_an_expired_row(dir: &std::path::Path) -> Store {
+    let mut store = Store::open_with_accounts(dir).unwrap();
+    insert_earning(&mut store, "expired", "acct-1", 1.0, "2020-01-01T00:00:00Z");
+    insert_earning(&mut store, "expired", "acct-1", 2.0, "2020-01-02T00:00:00Z");
+    store
+}
+
+/// A handle never outlives its store, however the store ends and whatever is at its path
+/// afterwards. The handle of the next store on that path works.
+#[test]
+fn a_handle_deletes_nothing_once_its_store_is_gone() {
+    type End = fn(Store, &std::path::Path) -> Store;
+    let ends: [(&str, End); 4] = [
+        ("closed", |store, dir| {
+            store.close().unwrap();
+            Store::open_with_accounts(dir).unwrap()
+        }),
+        ("dropped", |store, dir| {
+            drop(store);
+            Store::open_with_accounts(dir).unwrap()
+        }),
+        ("closed beside a second store", |store, dir| {
+            let second = Store::open_with_accounts(dir).unwrap();
+            store.close().unwrap();
+            second
+        }),
+        ("replaced by a restored file", |store, dir| {
+            store.close().unwrap();
+            let backup = TempDir::new().unwrap();
+            store_with_an_expired_row(backup.path()).close().unwrap();
+            std::fs::copy(backup.path().join(DATABASE_NAME), dir.join(DATABASE_NAME)).unwrap();
+            Store::open_with_accounts(dir).unwrap()
+        }),
+    ];
+    for (how, end) in ends {
+        let dir = TempDir::new().unwrap();
+        let store = store_with_an_expired_row(dir.path());
+        let old = store.purge_handle();
+        let next = end(store, dir.path());
+
+        let result = old.purge_old_data(400);
+        assert!(
+            matches!(result, Err(PurgeError::Closed)),
+            "{how}: {result:?}"
+        );
+        assert_eq!(count_rows(next.connection(), "earnings"), 2, "{how}");
+        assert_eq!(next.purge_handle().purge_old_data(400).unwrap(), 1, "{how}");
+    }
+}
+
+/// A purge that still waits for a writer ends when the store does, not after its budget.
+#[test]
+fn closing_the_store_ends_a_waiting_purge() {
+    let dir = TempDir::new().unwrap();
+    let store = store_with_an_expired_row(dir.path());
+    let permit = store.write_gate().acquire();
+    let handle = store.purge_handle();
+    let (done, result) = mpsc::channel();
+    let purge = thread::spawn(move || done.send(handle.purge_old_data(400)).unwrap());
+    assert!(
+        result.recv_timeout(Duration::from_millis(200)).is_err(),
+        "the purge did not wait for the writer"
+    );
+    store.close().unwrap();
+    let result = result
+        .recv_timeout(PURGE_BUDGET / 2)
+        .expect("the purge still waits for the writer of a closed store");
+    assert!(matches!(result, Err(PurgeError::Closed)), "{result:?}");
+    drop(permit);
+    purge.join().unwrap();
+}
+
+/// A store that ends while its purge runs waits for it, so nothing is deleted at its path
+/// afterwards.
+#[test]
+fn a_store_ends_after_its_running_purge() {
+    type End = fn(Store);
+    let ends: [(&str, End); 2] = [("close", |store| store.close().unwrap()), ("drop", drop)];
+    for (how, end) in ends {
+        let dir = TempDir::new().unwrap();
+        let mut store = store_with_an_expired_row(dir.path());
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        store.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+            entered_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            Ok(())
+        })));
+        let handle = store.purge_handle();
+        let purge = thread::spawn(move || handle.purge_old_data(400));
+        entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+        let (ended_tx, ended_rx) = mpsc::channel();
+        let ending = thread::spawn(move || {
+            end(store);
+            ended_tx.send(()).unwrap();
+        });
+        assert!(
+            ended_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+            "{how}: the store ended while its purge was still deleting"
+        );
+        release_tx.send(()).unwrap();
+        assert_eq!(purge.join().unwrap().unwrap(), 1, "{how}");
+        ended_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        ending.join().unwrap();
+    }
+}

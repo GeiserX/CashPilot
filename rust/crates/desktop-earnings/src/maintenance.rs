@@ -11,7 +11,7 @@ use cashpilot_desktop_runtime::fleet_times::{
 };
 use cashpilot_store_desktop::PurgeError;
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use tokio_util::sync::CancellationToken;
 
 /// Lists service slugs whose copy 1 (`instance <= 1`) is currently running
@@ -51,8 +51,11 @@ pub type AnnounceDeploymentsFn = Arc<dyn Fn() + Send + Sync>;
 ///
 /// A failure in one step is surfaced (or logged for deferred retention) and
 /// never aborts subsequent steps.
+///
+/// [`EarningsApp`] owns this hook, so the hook holds it weakly. Once the app is gone,
+/// every step ends without doing anything.
 pub struct DesktopPostCycle {
-    earnings: Arc<EarningsApp>,
+    earnings: Weak<EarningsApp>,
     containers: Option<Arc<dyn ContainerLister>>,
     fleet: Option<Arc<dyn FleetSweeper>>,
     announce_deployments: Option<AnnounceDeploymentsFn>,
@@ -66,7 +69,7 @@ impl DesktopPostCycle {
         announce_deployments: Option<AnnounceDeploymentsFn>,
     ) -> Self {
         Self {
-            earnings,
+            earnings: Arc::downgrade(&earnings),
             containers,
             fleet,
             announce_deployments,
@@ -78,8 +81,10 @@ impl DesktopPostCycle {
         let Some(containers) = &self.containers else {
             return;
         };
-        let deployments = match self
-            .earnings
+        let Some(earnings) = self.earnings.upgrade() else {
+            return;
+        };
+        let deployments = match earnings
             .app()
             .with_store(|s| store::list_deployment_slugs_lenient(s.connection()))
         {
@@ -99,7 +104,7 @@ impl DesktopPostCycle {
         let running = match containers.list_running_copy1_slugs(cancel).await {
             Ok(slugs) => slugs,
             Err(err) => {
-                self.earnings.app().emit_error("health", &err);
+                earnings.app().emit_error("health", &err);
                 return;
             }
         };
@@ -109,7 +114,7 @@ impl DesktopPostCycle {
             } else {
                 "health_down"
             };
-            match self.earnings.app().with_store_mut(|s| {
+            match earnings.app().with_store_mut(|s| {
                 s.write(|tx| {
                     store::record_event(tx, slug, event, "")?;
                     Ok(())
@@ -128,14 +133,17 @@ impl DesktopPostCycle {
 
     /// Prune expired earnings and runtime events on a dedicated SQLite
     /// connection off the async thread without holding the app store lock.
-    /// Deferred runs log only; refusals and other store errors emit
-    /// `app:error("store", ...)`.
+    /// Deferred runs, and runs the store was closed for, log only; refusals and other
+    /// store errors emit `app:error("store", ...)`.
     pub async fn purge_old_data(&self) {
-        let days = self.earnings.retention_days();
-        let handle = match self.earnings.app().with_store(|s| s.purge_handle()) {
+        let Some(earnings) = self.earnings.upgrade() else {
+            return;
+        };
+        let days = earnings.retention_days();
+        let handle = match earnings.app().with_store(|s| s.purge_handle()) {
             Ok(handle) => handle,
             Err(err) => {
-                self.earnings.app().emit_error("store", &err);
+                earnings.app().emit_error("store", &err);
                 return;
             }
         };
@@ -144,21 +152,23 @@ impl DesktopPostCycle {
             Ok(Err(PurgeError::Deferred(msg))) => {
                 eprintln!("store: data retention deferred: {msg}");
             }
+            Ok(Err(err @ PurgeError::Closed)) => eprintln!("store: {err}"),
             Ok(Err(err)) => {
-                self.earnings.app().emit_error("store", &err.to_string());
+                earnings.app().emit_error("store", &err.to_string());
             }
             Err(join_err) => {
-                self.earnings
-                    .app()
-                    .emit_error("store", &join_err.to_string());
+                earnings.app().emit_error("store", &join_err.to_string());
             }
         }
     }
 
-    /// Offline silent devices and reap long-dead ones; emit `deployment:changed`
-    /// only when state changed.
+    /// Offline silent devices and reap long-dead ones that have no key; emit
+    /// `deployment:changed` only when state changed.
     pub fn sweep_fleet(&self) {
         let Some(fleet) = &self.fleet else {
+            return;
+        };
+        let Some(earnings) = self.earnings.upgrade() else {
             return;
         };
         match fleet.sweep_stale_fleet_devices(
@@ -174,7 +184,7 @@ impl DesktopPostCycle {
                 }
             }
             Err(err) => {
-                self.earnings.app().emit_error("fleet", &err);
+                earnings.app().emit_error("fleet", &err);
             }
         }
     }

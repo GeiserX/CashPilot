@@ -32,6 +32,9 @@ pub enum PurgeError {
     /// In-transaction deleted-ID proof or schema check failed; transaction rolled
     /// back, nothing was deleted, and `retention_warning` was updated.
     Refused(String),
+    /// The [`Store`] this purge belongs to was closed first; nothing was deleted. The
+    /// file at its path may belong to another store by now.
+    Closed,
     /// Underlying SQLite or store error.
     Store(Error),
 }
@@ -40,6 +43,9 @@ impl fmt::Display for PurgeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Deferred(msg) | Self::Refused(msg) => f.write_str(msg),
+            Self::Closed => {
+                f.write_str("retention skipped: the store was closed; nothing was deleted")
+            }
             Self::Store(err) => err.fmt(f),
         }
     }
@@ -49,7 +55,7 @@ impl std::error::Error for PurgeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(err) => Some(err),
-            Self::Deferred(_) | Self::Refused(_) => None,
+            Self::Deferred(_) | Self::Refused(_) | Self::Closed => None,
         }
     }
 }
@@ -72,6 +78,8 @@ impl From<rusqlite::Error> for PurgeError {
 /// Lock order everywhere: writer permit first, then the app's store lock.
 #[derive(Default)]
 struct GateState {
+    /// The store is gone. No purge starts any more.
+    closed: bool,
     purge_active: bool,
     permits: usize,
 }
@@ -80,6 +88,31 @@ struct GateState {
 pub(crate) struct PurgeGate {
     state: Mutex<GateState>,
     cv: Condvar,
+}
+
+/// The [`Store`]'s own hold on its gate. Dropping it closes the gate, so a store that is
+/// dropped without [`Store::close`] ends its purges too.
+#[derive(Default)]
+pub(crate) struct StoreGate(Arc<PurgeGate>);
+
+impl std::ops::Deref for StoreGate {
+    type Target = Arc<PurgeGate>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for StoreGate {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// Why a purge did not get the gate.
+pub(crate) enum NotHeld {
+    Closed,
+    TimeOver,
 }
 
 pub(crate) struct PurgeGuard<'a> {
@@ -100,16 +133,22 @@ impl Drop for PurgeGuard<'_> {
 
 impl PurgeGate {
     /// Wait until no purge is active and no writer permit is out, bounded by
-    /// `deadline`. Returns `None` if `deadline` expires first.
-    pub(crate) fn hold_until(&self, deadline: Instant) -> Option<PurgeGuard<'_>> {
+    /// `deadline`. A closed gate is never held, and closing it ends the wait.
+    pub(crate) fn hold_until(&self, deadline: Instant) -> Result<PurgeGuard<'_>, NotHeld> {
         let mut st = self
             .state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        while st.purge_active || st.permits > 0 {
+        loop {
+            if st.closed {
+                return Err(NotHeld::Closed);
+            }
+            if !st.purge_active && st.permits == 0 {
+                break;
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return None;
+                return Err(NotHeld::TimeOver);
             }
             let (guard, _) = self
                 .cv
@@ -118,7 +157,25 @@ impl PurgeGate {
             st = guard;
         }
         st.purge_active = true;
-        Some(PurgeGuard { gate: self })
+        Ok(PurgeGuard { gate: self })
+    }
+
+    /// Let no purge start any more, and wait for one that already runs. Afterwards no
+    /// handle of this store touches the file at its path. The wait is about as long as
+    /// [`PURGE_BUDGET`] at most.
+    pub(crate) fn close(&self) {
+        let mut st = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        st.closed = true;
+        self.cv.notify_all();
+        while st.purge_active {
+            st = self
+                .cv
+                .wait(st)
+                .unwrap_or_else(|poison| poison.into_inner());
+        }
     }
 
     /// Block until any active retention purge releases its hold; returns
@@ -468,7 +525,8 @@ fn delete_expired_earnings(
 
 /// Handle for running retention purge on its own SQLite connection without
 /// holding the caller's [`Store`] lock, while still sharing the in-process
-/// purge gate and `retention_warning` with that [`Store`].
+/// purge gate and `retention_warning` with that [`Store`]. Once that [`Store`] is closed or
+/// dropped, the handle deletes nothing and returns [`PurgeError::Closed`].
 #[derive(Clone)]
 pub struct PurgeHandle {
     path: PathBuf,
@@ -524,9 +582,13 @@ impl PurgeHandle {
         };
 
         let deadline = Instant::now() + budget;
-        let Some(_guard) = self.purge_gate.hold_until(deadline) else {
-            return Err(deferred_err(budget));
-        };
+        let _guard = self
+            .purge_gate
+            .hold_until(deadline)
+            .map_err(|why| match why {
+                NotHeld::Closed => PurgeError::Closed,
+                NotHeld::TimeOver => deferred_err(budget),
+            })?;
 
         #[cfg(any(test, feature = "test-hooks"))]
         {
@@ -745,6 +807,12 @@ impl Store {
 
     /// Delete expired `earnings` and `runtime_events` rows in one `BEGIN IMMEDIATE`
     /// transaction. Delegates to [`PurgeHandle::purge_old_data`].
+    ///
+    /// Do not call this while holding a writer permit, such as inside
+    /// `DesktopApp::with_store_mut`. The purge waits until every permit is released, so it
+    /// would wait for its own caller, delete nothing and return [`PurgeError::Deferred`]
+    /// after [`PURGE_BUDGET`]. Take a [`Store::purge_handle`] there and run it outside the
+    /// closure.
     pub fn purge_old_data(&mut self, retention_days: i32) -> Result<u64, PurgeError> {
         self.purge_handle().purge_old_data(retention_days)
     }

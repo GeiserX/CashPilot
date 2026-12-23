@@ -1,9 +1,12 @@
 //! One lock per service, shared by every Desktop process on one data folder.
 //!
-//! The window and the background helper run the same services. Whoever changes a
-//! service's containers, native process or stored rows holds its lock for the whole
-//! change. A lock has two halves: a name in this process, and an exclusive system lock
-//! on `<app folder>/data/locks/<slug>.lock`. The system frees the second one when its
+//! The window and the background helper run the same services. The lock is for whoever
+//! changes a service's containers, native process or stored rows, for the whole change.
+//! It keeps out only those who take it too. So far that is the clean-up of the
+//! uninstaller; the changes the app makes itself follow.
+//!
+//! A lock has two halves: a name in this process, and an exclusive system lock on
+//! `<app folder>/data/locks/<slug>.lock`. The system frees the second one when its
 //! process ends, so a crash never leaves a service locked. Lock files are never deleted:
 //! two processes that lock two different files would both hold the service.
 //!

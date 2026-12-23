@@ -25,7 +25,7 @@ use crate::service_lock::{LockError, ServiceLock, ServiceLocks, USER_WAIT};
 use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -699,7 +699,9 @@ pub struct NativeRemovalSummary {
 /// Stop every native earner listed in `<appDir>/native/state.json` whose PID passes
 /// `entry_is_ours`, remove its firewall rule if any (recording any missing rule in
 /// `notes`), and THEN remove its folder and `state.json`. Each removal holds the
-/// earner's service lock, so it never runs beside a change the app is still making.
+/// earner's service lock, and `state.json` goes while the locks of all removed earners
+/// are held. That keeps out only a change that takes the same lock, which the app's own
+/// native changes do not do yet.
 pub fn remove_native_earners_with_hooks(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
@@ -737,11 +739,14 @@ pub fn remove_native_earners_with_hooks(
     let mut handled: BTreeMap<String, NativeRegistryEntry> = BTreeMap::new();
     let mut failed: BTreeMap<String, String> = BTreeMap::new();
     let mut last_round = false;
+    let mut all_held: Option<Vec<ServiceLock>> = None;
     // The app may add or start an earner while cleanup waits for another one, and
     // `state.json` goes at the end and would take that entry along. So cleanup repeats
     // until the registry holds only entries it has handled as they are now. The first
     // round after the deadline is the last one, or an earner that keeps changing would
-    // keep cleanup going.
+    // keep cleanup going. The check that ends it, and the removal of `state.json`, happen
+    // under the locks of all removed earners, so no change that takes the lock of one of
+    // them falls in between.
     loop {
         let reg = match load_native_registry(app_dir) {
             Ok(reg) => reg.unwrap_or_default(),
@@ -756,8 +761,24 @@ pub fn remove_native_earners_with_hooks(
             .filter(|(slug, entry)| handled.get(slug) != Some(entry))
             .collect();
         if changed.is_empty() {
-            break;
+            if all_held.is_some() || !failed.is_empty() {
+                break;
+            }
+            let slugs: BTreeSet<&String> = removed.iter().collect();
+            match slugs
+                .into_iter()
+                .map(|slug| lock_native_earner(&locks, slug, deadline, hooks))
+                .collect()
+            {
+                Ok(held) => all_held = Some(held),
+                Err(e) => {
+                    errors.push(format!("{e}; keeping state.json"));
+                    break;
+                }
+            }
+            continue;
         }
+        all_held = None;
         if last_round {
             let slugs: Vec<_> = changed.into_iter().map(|(slug, _)| slug).collect();
             errors.push(format!(

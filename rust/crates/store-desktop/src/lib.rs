@@ -80,7 +80,7 @@ pub struct Store {
     db: Connection,
     pub(crate) path: PathBuf,
     layout: Layout,
-    pub(crate) purge_gate: Arc<purge::PurgeGate>,
+    pub(crate) purge_gate: purge::StoreGate,
     pub(crate) retention_warning: Arc<Mutex<String>>,
     #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) purge_hooks: Arc<Mutex<purge::PurgeHooks>>,
@@ -247,7 +247,7 @@ impl Store {
             db,
             path: path.to_path_buf(),
             layout,
-            purge_gate: Arc::new(purge::PurgeGate::default()),
+            purge_gate: purge::StoreGate::default(),
             retention_warning: Arc::new(Mutex::new(String::new())),
             #[cfg(any(test, feature = "test-hooks"))]
             purge_hooks: Arc::new(Mutex::new(purge::PurgeHooks::default())),
@@ -319,7 +319,11 @@ impl Store {
         }
     }
 
+    /// Close the connection. No [`PurgeHandle`] of this store deletes anything afterwards:
+    /// a purge that already runs ends first, and a later one returns [`PurgeError::Closed`].
+    /// Dropping the store does the same.
     pub fn close(self) -> Result<()> {
+        self.purge_gate.close();
         self.db.close().map_err(|(_, err)| Error::Sqlite(err))
     }
 }

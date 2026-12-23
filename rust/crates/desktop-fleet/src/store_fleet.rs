@@ -242,8 +242,12 @@ pub fn delete_fleet_device(conn: &Connection, id: i64) -> Result<(), String> {
 }
 
 /// Flip non-offline fleet devices past their offline cutoff to `'offline'` and
-/// delete `'offline'` devices past `reap_after_secs`, inside the caller's write
-/// transaction (e.g. `Store::write`).
+/// delete `'offline'` devices past `reap_after_secs` that have no key, inside the
+/// caller's write transaction (e.g. `Store::write`).
+///
+/// A device with a key stays, however long it is silent. Its key is stored only in this
+/// row, so without the row the device would be refused when it comes back. Only
+/// [`delete_fleet_device`] removes it.
 ///
 /// `last_seen` is compared in fixed-width UTC via `strftime('%Y-%m-%dT%H:%M:%f', ...)`,
 /// so non-timestamp placeholders such as `"not connected yet"` yield `NULL` and are
@@ -276,6 +280,7 @@ pub fn sweep_stale_fleet_devices(
         .execute(
             "DELETE FROM fleet_devices \
              WHERE status = 'offline' \
+               AND api_key_hash = '' AND key_confirmed = 0 \
                AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?1)",
             params![reap_cutoff],
         )
