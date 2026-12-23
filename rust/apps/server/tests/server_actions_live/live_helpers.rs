@@ -777,8 +777,8 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
         (
             Method::POST,
             "/api/workers/1_0/command",
-            json!({"command": "status"}),
-            StatusCode::BAD_REQUEST,
+            json!({"command": "start", "slug": "honeygain"}),
+            StatusCode::NOT_FOUND,
             None,
         ),
         (
