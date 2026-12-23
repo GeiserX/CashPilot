@@ -1206,25 +1206,6 @@ pub(crate) fn worker_directory_routes(
         .with_state(WorkerDirectoryState { store, fixed_now })
 }
 
-fn strip_miner_pool_user(system_info: &mut Value, show_pool_user: bool) {
-    if show_pool_user {
-        return;
-    }
-    if let Some(devices) = system_info
-        .as_object_mut()
-        .and_then(|si| si.get_mut("miners"))
-        .and_then(Value::as_object_mut)
-        .and_then(|m| m.get_mut("devices"))
-        .and_then(Value::as_array_mut)
-    {
-        for dev in devices {
-            if let Some(obj) = dev.as_object_mut() {
-                obj.insert("pool_user".to_owned(), Value::Null);
-            }
-        }
-    }
-}
-
 fn is_android_info(si: &Value) -> bool {
     crate::fleet_bridge::is_phone_system_info(Some(si))
 }
@@ -1434,6 +1415,33 @@ struct WorkerRow {
     registered_at: Option<String>,
 }
 
+fn default_rent_currency(config: &BTreeMap<String, String>) -> Option<String> {
+    if let Some(raw) = config.get("power_currency").map(|v| v.trim())
+        && !raw.is_empty()
+    {
+        let code = match raw {
+            "€" => "EUR".to_owned(),
+            "£" => "GBP".to_owned(),
+            other => other.to_ascii_uppercase(),
+        };
+        return Some(code);
+    }
+    let price_raw = config
+        .get("power_price_per_kwh")
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            config
+                .get("electricity_price_per_kwh")
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty())
+        });
+    let has_price = price_raw
+        .and_then(|v| v.parse::<f64>().ok())
+        .is_some_and(|n| n.is_finite() && n > 0.0);
+    has_price.then(|| "EUR".to_owned())
+}
+
 fn build_worker_json(
     row: WorkerRow,
     config: &BTreeMap<String, String>,
@@ -1444,7 +1452,7 @@ fn build_worker_json(
     let containers: Value = serde_json::from_str(&row.containers_raw).unwrap_or(json!([]));
     let apps: Value = serde_json::from_str(&row.apps_raw).unwrap_or(json!([]));
     let mut system_info: Value = serde_json::from_str(&row.system_info_raw).unwrap_or(json!({}));
-    strip_miner_pool_user(&mut system_info, show_pool_user);
+    cashpilot_fleet_summary_api::miners::public_worker_miners(&mut system_info, show_pool_user);
 
     let android = is_android_info(&system_info);
     let (container_count, running_count) = if android {
@@ -1536,7 +1544,8 @@ fn build_worker_json(
             .get(&format!("worker_{}_rent_currency", row.client_id))
             .or_else(|| config.get(&format!("worker_{}_rent_currency", row.id)))
             .map(|v| v.trim().to_ascii_uppercase())
-            .filter(|v| !v.is_empty());
+            .filter(|v| !v.is_empty())
+            .or_else(|| default_rent_currency(config));
         let url_refused = if row.url.is_empty() {
             None
         } else {

@@ -1,73 +1,12 @@
-//! Client-disconnect persistence, slug validation, shutdown drain, and routed cap tests.
+//! Client-disconnect persistence, slug validation, and routed cap tests.
 use super::live_helpers::{count, local_ip};
 use super::*;
-use axum::body::Bytes;
+use crate::common::{
+    CID, DisconnectLog as Log, boxed_disconnect as boxed, fake_disconnect_worker as fake,
+};
+use axum::extract::ConnectInfo;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-type Log = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
-const CID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
-async fn fake(delay: u64) -> (Log, u16) {
-    let log: Log = Default::default();
-    let l = log.clone();
-    let app = Router::new().fallback(
-        move |m: Method, uri: axum::http::Uri, h: HeaderMap, _b: Bytes| {
-            let l = l.clone();
-            async move {
-                let auth = h
-                    .get(header::AUTHORIZATION)
-                    .map(|v| v.to_str().unwrap().to_owned());
-                l.lock()
-                    .unwrap()
-                    .push((m.to_string(), uri.path().to_owned(), auth));
-                if m != Method::GET && delay > 0 {
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
-                }
-                if m == Method::GET && uri.path().ends_with("deploy-checked") {
-                    return Json(json!({"expected_container": "none"}));
-                }
-                Json(json!({
-                    "status":"ok",
-                    "container_id":CID,
-                    "containers":["earner"],
-                    "exit_ip":"1.1.1.1",
-                    "country":"AU",
-                    "ms":5,
-                    "logs":"x",
-                    "phrase": format!("{} {}", ["abandon"; 11].join(" "), "about"),
-                    "address": "addr:test"
-                }))
-            }
-        },
-    );
-    let listener = TcpListener::bind(("0.0.0.0", 0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (log, port)
-}
-
-async fn boxed(delay: u64) -> (TestEnv, Log) {
-    let env = setup_server();
-    let (log, port) = fake(delay).await;
-    insert_worker(
-        &env.store,
-        "box-id",
-        "Box",
-        &format!("http://{}:{port}", local_ip()),
-        "online",
-        Some(&runtime_secret("wk", 88)),
-        "[]",
-    );
-    env.store.with_connection(|c| {
-        c.execute(
-            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","wallet_seed_file"]}'"#,
-            [],
-        )
-        .unwrap();
-    });
-    (env, log)
-}
 
 fn seed_proxy(env: &TestEnv, capped: bool) {
     let def = env
@@ -500,70 +439,6 @@ async fn wallet_seed_reveal_persists_after_disconnect() {
         "SELECT count(*) FROM audit_events WHERE action='wallet_seed_reveal' AND target='sia-hostd' AND outcome='revealed'",
     )
     .await;
-}
-
-#[tokio::test]
-async fn shutdown_waits_for_detached_deploy() {
-    let (env, log) = boxed(500).await;
-    let body =
-        json!({"env":{"HONEYGAIN_EMAIL":"a@b.invalid","HONEYGAIN_PASSWORD":"pw"}}).to_string();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let app = env.app.clone();
-    let scope = cashpilot_server::detached::Scope::new();
-    let server_scope = scope.clone();
-    tokio::spawn(async move {
-        let (stream, peer) = listener.accept().await.unwrap();
-        let svc = hyper::service::service_fn(move |mut r: Request<hyper::body::Incoming>| {
-            let app = app.clone();
-            let scope = server_scope.clone();
-            async move {
-                r.extensions_mut().insert(ConnectInfo(peer));
-                scope.run(app.oneshot(r.map(Body::new))).await
-            }
-        });
-        let _ = hyper::server::conn::http1::Builder::new()
-            .serve_connection(hyper_util::rt::TokioIo::new(stream), svc)
-            .await;
-    });
-    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-    s.write_all(
-        format!(
-            "POST /api/deploy/honeygain?worker_id=1 HTTP/1.1
-Host: localhost:8080
-Origin: http://localhost:8080
-Cookie: {}
-Content-Type: application/json
-Content-Length: {}
-
-{body}",
-            env.owner_cookie,
-            body.len()
-        )
-        .as_bytes(),
-    )
-    .await
-    .unwrap();
-    for _ in 0..3000 {
-        if log.lock().unwrap().iter().any(|r| r.0 == "POST") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    // Browser disconnects mid-deploy, then shutdown drain runs immediately:
-    drop(s);
-    assert!(
-        scope.drain(Duration::from_secs(5)).await,
-        "shutdown drain timed out before detached deploy finished"
-    );
-    assert_eq!(
-        count(
-            &env,
-            "SELECT count(*) FROM deployment_specs WHERE slug='honeygain'"
-        ),
-        1,
-        "record missing after shutdown drained detached deploy"
-    );
 }
 
 #[tokio::test]

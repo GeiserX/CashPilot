@@ -949,11 +949,13 @@ async fn onboarding_links_to_prefix_aware_registration() {
         ));
     let body = to_bytes(
         env.app.oneshot(request).await.unwrap().into_body(),
-        16 * 1024,
+        1024 * 1024,
     )
     .await
     .unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("href=\"/cashpilot/register\""));
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("href=\"/cashpilot/setup\""));
+    assert!(html.contains("href=\"/cashpilot/static/css/style.css\""));
 }
 
 #[tokio::test]
@@ -1427,7 +1429,7 @@ async fn blockers_6_7_8_9_config_and_workers_parity() {
         conn.execute(
             "INSERT INTO workers (id, name, url, client_id, key_confirmed, key_issued_at, system_info) \
              VALUES (42, 'rig-1', 'http://10.0.0.42:8081', 'rig-1', 1, '2026-04-01T00:00:00Z', \
-             '{\"version\":\"0.0.1\",\"miners\":{\"devices\":[{\"name\":\"bitaxe\",\"pool_user\":\"wallet.rig1\"}]}}')",
+             '{\"version\":\"0.0.1\",\"miners\":{\"devices\":[{\"target\":\"axeos://192.168.1.42\",\"protocol\":\"axeos\",\"ok\":true,\"watts\":15.0,\"read_at\":\"2026-04-01T00:00:00Z\",\"pool_user\":\"wallet.rig1\"}]}}')",
             [],
         )
         .unwrap();

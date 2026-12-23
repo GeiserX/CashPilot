@@ -717,12 +717,12 @@ fn client_ip_ignores_xff_unless_trusted_proxy_and_uses_rightmost_entry() {
         "x-forwarded-for",
         "1.1.1.1, 198.51.100.7, 10.0.0.50".parse().unwrap(),
     );
-    let peer: std::net::SocketAddr = "127.0.0.1:54321".parse().unwrap();
+    let peer: std::net::SocketAddr = "192.0.2.99:54321".parse().unwrap();
 
-    // Untrusted: ignores X-Forwarded-For, uses direct TCP peer.
+    // Untrusted non-local peer: ignores X-Forwarded-For, uses direct TCP peer.
     assert_eq!(
         cashpilot_server_auth::client_ip(&headers, Some(peer), false).as_deref(),
-        Some("127.0.0.1")
+        Some("192.0.2.99")
     );
     // Trusted proxy: uses RIGHT-MOST X-Forwarded-For entry (not left-most 1.1.1.1!).
     assert_eq!(

@@ -538,7 +538,12 @@ pub fn build_routers_with_clients(
         authenticated_ui =
             authenticated_ui.layer(middleware::from_fn(crate::metrics_bridge::track));
     }
-    let ui = base_path::apply(authenticated_ui, cfg.base_path_proxies, cfg.metrics_enabled);
+    let ui = base_path::apply_with_trust(
+        authenticated_ui,
+        cfg.base_path_proxies,
+        cfg.metrics_enabled,
+        cfg.trusted_proxy,
+    );
     // Test hook: shutdown tests wait for this line, so the signal never races the accept.
     // It is read once at startup and adds no layer unless the variable is set, so it also
     // works under `cargo test --release`.

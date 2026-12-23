@@ -4,6 +4,7 @@
 mod economics;
 pub mod egress;
 mod isolation;
+pub mod miners;
 mod usage;
 
 use axum::{
