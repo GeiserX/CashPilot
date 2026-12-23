@@ -37,7 +37,6 @@ use crate::{
 
 const FENCE_NETWORK: &str = "cashpilot-isolated";
 const ACCOUNT_DISABLED: &str = "account_disabled";
-const REASON_PREFIX: &str = "reason.";
 
 fn message_tables() -> &'static HashMap<&'static str, Value> {
     static TABLES: OnceLock<HashMap<&'static str, Value>> = OnceLock::new();
@@ -59,46 +58,6 @@ pub(crate) fn messages_for(locale: &'static str) -> Messages<'static> {
     let en = tables.get("en").unwrap_or(&Value::Null);
     let active = tables.get(locale).unwrap_or(&Value::Null);
     Messages::web(locale, en, active)
-}
-
-/// Port of `app/i18n/__init__.py:623-645` (`reword`).
-fn i18n_reword(text: Option<&Value>, wired: Option<&Value>, locale: &'static str) -> Value {
-    let fallback = text.cloned().unwrap_or(Value::Null);
-    let Some(obj) = wired.and_then(Value::as_object) else {
-        return fallback;
-    };
-    let Some(key) = obj.get("code").and_then(Value::as_str) else {
-        return fallback;
-    };
-    if !key.starts_with(REASON_PREFIX) {
-        return fallback;
-    }
-    let en = message_tables().get("en").unwrap_or(&Value::Null);
-    let Some(template) = en.get(key).and_then(Value::as_str) else {
-        return fallback;
-    };
-    let Some(params_obj) = obj.get("params").and_then(Value::as_object) else {
-        return fallback;
-    };
-    let params_valid = params_obj.values().all(|v| v.is_string() || v.is_number());
-    if !params_valid {
-        return fallback;
-    }
-    // Verify all `{arg}` placeholders in the English source are provided.
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        rest = &rest[open + 1..];
-        let Some(close) = rest.find(['}', ',']) else {
-            break;
-        };
-        let name = rest[..close].trim();
-        if !name.is_empty() && name != "#" && !params_obj.contains_key(name) {
-            return fallback;
-        }
-        rest = &rest[close + 1..];
-    }
-    let m = messages_for(locale);
-    Value::String(m.t(key, &Value::Object(params_obj.clone())))
 }
 
 /// Port of `app/layers_ui.py:90-101` (`kind`).
@@ -441,7 +400,11 @@ fn parse_worker_containers(workers: &[WorkerRecord], locale: &'static str) -> Ve
                     instance,
                     fatal: c.get("fatal").and_then(Value::as_str).map(str::to_owned),
                     fatal_at: c.get("fatal_at").and_then(Value::as_str).map(str::to_owned),
-                    held: i18n_reword(c.get("held"), c.get("held_reason"), locale),
+                    held: cashpilot_server_jobs::notify::reword_reason_value(
+                        c.get("held"),
+                        c.get("held_reason"),
+                        locale,
+                    ),
                     shape: c.get("shape").cloned(),
                     route: None,
                     arch: arch.clone(),

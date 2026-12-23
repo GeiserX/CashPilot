@@ -139,6 +139,72 @@ pub fn translate(locale: &str, key: &str, params: &[(&str, Value)]) -> String {
     cat.t(key, &Value::Object(map))
 }
 
+/// Only keys starting with `reason.` may be selected by worker-supplied wire payloads
+/// (`app/i18n/__init__.py:reword`).
+pub const REASON_PREFIX: &str = "reason.";
+
+/// Translate a worker-supplied `{"code": "reason....", "params": {...}}` payload into `locale`,
+/// falling back to `text` whenever `wired` is missing, malformed, lacks the `reason.` prefix,
+/// has non-scalar params, or omits any `{arg}` placeholder in the English template.
+///
+/// Port of `app/i18n/__init__.py:reword`.
+pub fn reword_reason(text: Option<&str>, wired: Option<&Value>, locale: &str) -> Option<String> {
+    let fallback = text.map(str::to_owned);
+    let Some(obj) = wired.and_then(Value::as_object) else {
+        return fallback;
+    };
+    let Some(key) = obj.get("code").and_then(Value::as_str) else {
+        return fallback;
+    };
+    if !key.starts_with(REASON_PREFIX) {
+        return fallback;
+    }
+    let en = LOCALE_TABLES.get("en").unwrap_or(&Value::Null);
+    let Some(template) = en.get(key).and_then(Value::as_str) else {
+        return fallback;
+    };
+    let Some(params_obj) = obj.get("params").and_then(Value::as_object) else {
+        return fallback;
+    };
+    if !params_obj.values().all(|v| v.is_string() || v.is_number()) {
+        return fallback;
+    }
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rest = &rest[open + 1..];
+        let Some(close) = rest.find(['}', ',']) else {
+            break;
+        };
+        let name = rest[..close].trim();
+        if !name.is_empty() && name != "#" && !params_obj.contains_key(name) {
+            return fallback;
+        }
+        rest = &rest[close + 1..];
+    }
+    let resolved = cashpilot_i18n::supported(locale).unwrap_or("en");
+    let translated = if resolved == "en" {
+        &Value::Null
+    } else {
+        LOCALE_TABLES.get(resolved).unwrap_or(&Value::Null)
+    };
+    let cat = Messages::web(resolved, en, translated);
+    Some(cat.t(key, &Value::Object(params_obj.clone())))
+}
+
+/// JSON-value wrapper around [`reword_reason`] for route responses (`app/i18n/__init__.py:reword`).
+pub fn reword_reason_value(text: Option<&Value>, wired: Option<&Value>, locale: &str) -> Value {
+    match reword_reason(text.and_then(Value::as_str), wired, locale) {
+        Some(rendered) if wired.is_some() => {
+            if text.and_then(Value::as_str) == Some(rendered.as_str()) {
+                text.cloned().unwrap_or(Value::Null)
+            } else {
+                Value::String(rendered)
+            }
+        }
+        _ => text.cloned().unwrap_or(Value::Null),
+    }
+}
+
 /// Build `DeviceMasks` from the loaded catalog (`slug = None` covers all unique shapes + claim links).
 pub fn device_masks(catalog: &Catalog, slug: Option<&str>) -> DeviceMasks {
     DeviceMasks::from_catalog(catalog.services().iter().map(|s| s.data()), slug)
@@ -434,4 +500,34 @@ pub fn spawn_push_account_disabled_alert(
         push_account_disabled_alert(&jobs_cloned, &subject, &title, &message, alert_id, now).await;
     });
     jobs.fleet.track_push_task(handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reword_reason_translates_worker_code_params_in_spanish() {
+        let wired = json!({"code": "reason.fence.incomplete", "params": {}});
+        let out = reword_reason(Some("English fallback"), Some(&wired), "es").unwrap();
+        assert!(
+            out.contains("barrera de la LAN"),
+            "expected Spanish translation for reason.fence.incomplete, got: {out}"
+        );
+    }
+
+    #[test]
+    fn reword_reason_rejects_non_reason_prefix_and_missing_placeholders() {
+        let non_reason = json!({"code": "alert.title.missing_everywhere", "params": {"name": "X"}});
+        assert_eq!(
+            reword_reason(Some("raw English text"), Some(&non_reason), "es").as_deref(),
+            Some("raw English text")
+        );
+        let missing_param = json!({"code": "reason.fence.mode_unread", "params": {}});
+        assert_eq!(
+            reword_reason(Some("raw English text"), Some(&missing_param), "es").as_deref(),
+            Some("raw English text")
+        );
+    }
 }

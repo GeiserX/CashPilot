@@ -52,6 +52,7 @@ pub(crate) struct WorkerStatus {
     pub fatal: Option<String>,
     pub fatal_at: Option<String>,
     pub held: Option<String>,
+    pub held_reason: Option<Value>,
     pub route_held: bool,
     pub route_proxy_id: Option<i64>,
     pub node: String,
@@ -177,28 +178,6 @@ pub(crate) fn entry_slug(e: &Map<String, Value>) -> String {
         .unwrap_or_default()
 }
 
-/// Reword a worker-supplied English message when a structured `*_wire` `{key, params}`
-/// object is present (`app/i18n.py:reword`).
-fn reword_wire(locale: &str, raw: &str, wire: Option<&Value>) -> String {
-    if let Some(obj) = wire.and_then(Value::as_object)
-        && let Some(key) = obj
-            .get("key")
-            .and_then(Value::as_str)
-            .filter(|k| !k.is_empty())
-    {
-        let params: Vec<(&str, Value)> = obj
-            .get("params")
-            .and_then(Value::as_object)
-            .map(|m| m.iter().map(|(k, v)| (k.as_str(), v.clone())).collect())
-            .unwrap_or_default();
-        let rendered = translate(locale, key, &params);
-        if !rendered.is_empty() && rendered != key {
-            return rendered;
-        }
-    }
-    raw.to_owned()
-}
-
 fn fleet_inventory(workers: &[ParsedWorker]) -> (bool, Vec<&ParsedWorker>, Vec<&ParsedWorker>) {
     let mut docker_online = 0usize;
     let mut blind = Vec::new();
@@ -321,6 +300,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     fatal: c.get("fatal").and_then(Value::as_str).map(str::to_owned),
                     fatal_at: c.get("fatal_at").and_then(Value::as_str).map(str::to_owned),
                     held: c.get("held").and_then(Value::as_str).map(str::to_owned),
+                    held_reason: c.get("held_reason").cloned(),
                     route_held,
                     route_proxy_id,
                     node: node.clone(),
@@ -367,6 +347,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     fatal: e.get("fatal").and_then(Value::as_str).map(str::to_owned),
                     fatal_at: e.get("fatal_at").and_then(Value::as_str).map(str::to_owned),
                     held: None,
+                    held_reason: None,
                     route_held: e.get("held") == Some(&Value::Bool(true)),
                     route_proxy_id: proxy_id,
                     node: node.clone(),
@@ -401,6 +382,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     fatal: None,
                     fatal_at: None,
                     held: None,
+                    held_reason: None,
                     route_held: false,
                     route_proxy_id: None,
                     node: node.clone(),
@@ -701,10 +683,8 @@ fn container_down_message(
         let held: Vec<String> = copies
             .iter()
             .filter_map(|(c, _)| {
-                c.held
-                    .as_deref()
+                crate::notify::reword_reason(c.held.as_deref(), c.held_reason.as_ref(), locale)
                     .filter(|h| !h.is_empty())
-                    .map(str::to_owned)
             })
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -1560,10 +1540,15 @@ fn proxied_copy_check(
             .filter(|s| !s.is_empty())
         {
             let mut f = make_base("recovery_skipped");
-            f.reason = reword_wire(&locale, reason, entry.get("recovery_skipped_wire"))
-                .chars()
-                .take(300)
-                .collect();
+            f.reason = crate::notify::reword_reason(
+                Some(reason),
+                entry.get("recovery_skipped_wire"),
+                &locale,
+            )
+            .unwrap_or_else(|| reason.to_owned())
+            .chars()
+            .take(300)
+            .collect();
             faults.insert(format!("{earner}@{}", copy.worker_id), f);
             continue;
         }
@@ -1585,10 +1570,15 @@ fn proxied_copy_check(
                     .get("reason")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                f.reason = reword_wire(&locale, raw_reason, change.get("reason_wire"))
-                    .chars()
-                    .take(300)
-                    .collect();
+                f.reason = crate::notify::reword_reason(
+                    Some(raw_reason),
+                    change.get("reason_wire"),
+                    &locale,
+                )
+                .unwrap_or_else(|| raw_reason.to_owned())
+                .chars()
+                .take(300)
+                .collect();
                 f
             });
             f.copies.push(earner);
