@@ -366,10 +366,17 @@ async fn an_old_address_is_shown_without_its_password_and_stays_stored() {
 #[test]
 fn a_pairing_key_that_cannot_be_read_is_not_called_missing() {
     let desk = desk_with(old_follower);
-    let locked = KeychainError::LockedOrDenied("locked".into());
-    desk.keychain.set_get_error(Some(locked));
-    let state = desk.app.get_settings_state().unwrap();
-    assert_eq!(row(&state, "upstreamKey"), (String::new(), None));
+    // The reader stops at a locked keychain, and it takes one that is not there for empty.
+    let mut state = desk.app.get_settings_state().unwrap();
+    for error in [
+        KeychainError::LockedOrDenied("locked".into()),
+        KeychainError::Unavailable("no answer".into()),
+    ] {
+        desk.keychain.set_get_error(Some(error.clone()));
+        state = desk.app.get_settings_state().unwrap();
+        let shown = row(&state, "upstreamKey");
+        assert_eq!(shown, (String::new(), None), "{error:?}");
+    }
     let sent = serde_json::to_value(&state).unwrap();
     let rows = sent["environment"].as_array().unwrap();
     let sent_row = |key: &str| rows.iter().find(|r| r["key"] == key).unwrap();

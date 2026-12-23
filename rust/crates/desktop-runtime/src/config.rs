@@ -2017,3 +2017,31 @@ mod pairing_shape {
         );
     }
 }
+
+#[cfg(test)]
+mod broken_pairing_tests {
+    use super::*;
+
+    /// serde's own text repeats the value it does not like, and that can be a password.
+    #[test]
+    fn an_error_names_the_line_and_repeats_no_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let word = format!("example-{}", std::process::id());
+        let broken = format!("{{\n  \"revision\": \"r\",\n  \"suspended\": \"{word}\"\n}}");
+        assert!(
+            serde_json::from_str::<Pairing>(&broken)
+                .unwrap_err()
+                .to_string()
+                .contains(&word)
+        );
+        std::fs::write(dir.path().join(PAIRING_FILE), broken).unwrap();
+        // The file fails first, so the keychain is never asked.
+        let backend = crate::keychain::OsKeychain;
+        for error in [
+            live_pairing_file(dir.path()).unwrap_err(),
+            read_pairing(dir.path(), &backend).unwrap_err(),
+        ] {
+            assert!(error.contains("line 3") && !error.contains(&word));
+        }
+    }
+}
