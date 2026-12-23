@@ -31,6 +31,7 @@ const BODY_FIRST_S4: &[(&str, &str)] = &[
     ("POST", "/api/claims/honeygain/mark"),
     ("PUT", "/api/claims/honeygain/auto"),
     ("POST", "/api/workers/1/runtime-choice"),
+    ("POST", "/api/workers/1/command"),
 ];
 
 /// Valid-input routes whose handler performs the GuardDeferred check after
@@ -53,6 +54,16 @@ const GUARD_DEFERRED_S4: &[(&str, &str)] = &[
     ("GET", "/api/workers/1/secure-vm/commands"),
     ("POST", "/api/identities/1/reveal"),
     ("DELETE", "/api/identities/1"),
+    ("DELETE", "/api/remove/honeygain"),
+    ("DELETE", "/api/services/honeygain"),
+    ("GET", "/api/compose"),
+    ("GET", "/api/compose/honeygain"),
+    ("GET", "/api/services/honeygain/logs"),
+    ("POST", "/api/stop/honeygain"),
+    ("POST", "/api/restart/honeygain"),
+    ("POST", "/api/services/honeygain/start"),
+    ("POST", "/api/services/honeygain/stop"),
+    ("POST", "/api/services/honeygain/restart"),
 ];
 
 fn test_strong_pw() -> String {
@@ -295,6 +306,7 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 "/api/claims/honeygain/mark" => json!({"result":"claimed"}),
                 "/api/claims/honeygain/auto" => json!({"enabled":true}),
                 "/api/workers/1/runtime-choice" => json!({"choice":null}),
+                "/api/workers/1/command" => json!({"command":"start","slug":"honeygain"}),
                 _ => unreachable!(),
             };
             let valid_request = |auth: Option<&str>, cookie: Option<&str>| {
@@ -342,7 +354,7 @@ async fn role_by_route_matrix_from_compat_jsonl() {
         }
 
         if GUARD_DEFERRED_S4.contains(&route) {
-            let allowed = if path == "/api/deployments/honeygain" {
+            let allowed = if class == AccessClass::Writer {
                 &env.writer_cookie
             } else {
                 &env.owner2_cookie
@@ -584,6 +596,17 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 | ("GET", "/api/workers/1/secure-vm/commands")
                 | ("POST", "/api/identities/1/reveal")
                 | ("DELETE", "/api/identities/1")
+                | ("POST", "/api/workers/1/command")
+                | ("DELETE", "/api/remove/honeygain")
+                | ("DELETE", "/api/services/honeygain")
+                | ("GET", "/api/compose")
+                | ("GET", "/api/compose/honeygain")
+                | ("GET", "/api/services/honeygain/logs")
+                | ("POST", "/api/stop/honeygain")
+                | ("POST", "/api/restart/honeygain")
+                | ("POST", "/api/services/honeygain/start")
+                | ("POST", "/api/services/honeygain/stop")
+                | ("POST", "/api/services/honeygain/restart")
         ) {
             assert!(
                 !matches!(
