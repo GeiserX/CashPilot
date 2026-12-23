@@ -54,22 +54,13 @@ pub fn ct_eq_secret(candidate: &str, expected: &str) -> bool {
     bool::from(a.as_ref().ct_eq(b.as_ref()))
 }
 
-/// Extract a Bearer token from an `Authorization` header value.
-/// Matches `Bearer <token>` (case-insensitive scheme, single space, non-empty token with
-/// no surrounding whitespace or control characters).
+/// Extract a Bearer token from an `Authorization` header value, matching 3.x `app/bearer.py:token`.
+/// Accepts a case-insensitive `Bearer` scheme with leading or repeated whitespace and tokens
+/// containing internal spaces, returning `None` for missing/other schemes or empty tokens.
 pub fn parse_bearer(header_value: &str) -> Option<&str> {
-    let (scheme, rest) = header_value.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("bearer") {
-        return None;
-    }
-    if rest.is_empty()
-        || rest
-            .bytes()
-            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
-    {
-        return None;
-    }
-    Some(rest)
+    let raw = raw_bearer_token(header_value)?;
+    let trimmed = raw.trim_matches(py_space);
+    (!trimmed.is_empty()).then_some(trimmed)
 }
 
 impl BearerKeys {
@@ -236,5 +227,13 @@ mod metrics_token_tests {
         assert!(!keys("   ").authorize_metrics(&HeaderMap::new()));
         assert!(!keys("   ").authorize_metrics(&with_auth("Bearer x")));
         assert!(keys("").authorize_metrics(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn parse_bearer_matches_3x_spaces_and_double_space() {
+        assert_eq!(parse_bearer("Bearer my secret key"), Some("my secret key"));
+        assert_eq!(parse_bearer("Bearer  my-key"), Some("my-key"));
+        assert_eq!(parse_bearer("  bearer   spaced key  "), Some("spaced key"));
+        assert_eq!(parse_bearer("Bearer   "), None);
     }
 }
