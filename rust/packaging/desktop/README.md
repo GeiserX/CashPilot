@@ -25,6 +25,25 @@ from the runner pool still needs its own validation before cutover.
 The Windows job also builds the [per-user setup](windows/README.md#rust-installer)
 and runs its install and uninstall check.
 
+## Files for users
+
+The [desktop build](../../../.github/workflows/desktop-build.yml) makes the
+files a user downloads, in the release profile. Start it by hand, or push a
+commit to a `desktop-trial/<name>` branch. It has read permission only, holds
+no credentials and publishes nothing. Its files are unsigned and stay one day
+as artifacts of the run. Their version is `0.0.<run number>`.
+
+| Step | What must pass |
+| --- | --- |
+| `cashpilot-env` | [start_program.sh](linux/start_program.sh): static for amd64 and arm64, and it starts in an empty root folder. |
+| Each system | Release build and Desktop tests, then the package checks above with `--out`, which keeps the checked archive. |
+| Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. |
+| Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. |
+| All files | Exactly the five Desktop files, one `SHA256SUMS`, and a dry run of the package manifests. |
+
+[version.sh](version.sh) sets the version. `tests/test_desktop_build.py` lists
+what the workflow may contain, so a new action or permission needs a change there.
+
 No check here exercises signing, notarization or service installation. Keep
 current release workflows and installed clients in place while those upgrade
 paths remain open.

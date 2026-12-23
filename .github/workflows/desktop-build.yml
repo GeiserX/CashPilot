@@ -1,0 +1,205 @@
+# Builds and checks every Desktop file, and publishes none of them. It has no write
+# permission and no credentials; tests/test_desktop_build.py keeps it that way.
+# A push to desktop-trial/** is a trial: its files are unsigned and kept for one day.
+name: Desktop build
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  push:
+    branches: ["desktop-trial/**"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+env:
+  CARGO_INCREMENTAL: "0"
+  VERSION: ${{ inputs.version || format('0.0.{0}', github.run_number) }}
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build one offline client for every system
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+          sh apps/web/build.sh desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/web/dist-desktop/
+          if-no-files-found: error
+          retention-days: 1
+
+  # cashpilot-env runs inside containers that may have no C library at all.
+  start-program:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test the start program
+        run: |
+          rustup target add "$TARGET"
+          cargo test --locked --release -p cashpilot-secret-shim --target "$TARGET"
+          cargo build --locked --release -p cashpilot-secret-shim --target "$TARGET"
+      - name: Check that it is static and starts in an empty root
+        run: bash packaging/desktop/linux/start_program.sh "target/$TARGET/release/cashpilot-env" "${TARGET%%-*}"
+
+  native:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: darwin-arm64
+          - os: macos-26-intel
+            name: darwin-amd64
+          - os: windows-latest
+            name: windows-amd64
+          - os: ubuntu-24.04 # The oldest glibc a user needs is this system's.
+            name: linux-amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/web/dist-desktop
+      - name: Install WebKitGTK and a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 xdotool
+      - name: Set the version
+        run: bash packaging/desktop/version.sh "$VERSION"
+      - name: Build the application
+        run: cargo build --locked --release -p cashpilot-desktop --features gui
+      - name: Test the application
+        run: cargo test --locked --release -p cashpilot-desktop --features gui
+      - name: Find the version in the application
+        run: |
+          mkdir "$RUNNER_TEMP/desktop"
+          binary=target/release/cashpilot-desktop
+          if [ "$RUNNER_OS" = Windows ]; then binary=$binary.exe; fi
+          grep -aqF "v$VERSION" "$binary" || { echo "::error::the application does not hold v$VERSION"; exit 1; }
+          if grep -aqF "v$VERSION-other" "$binary"; then echo "::error::the version search matches anything"; exit 1; fi
+      - name: Pack and check the macOS application
+        if: runner.os == 'macOS'
+        run: |
+          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP/desktop" target/release/cashpilot-desktop
+          bash packaging/desktop/open.sh "$RUNNER_TEMP/desktop/CashPilot-Desktop-$NAME.zip"
+      - name: Pack and check the Linux application
+        if: runner.os == 'Linux'
+        run: |
+          python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP/desktop" target/release/cashpilot-desktop
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP/desktop/CashPilot-Desktop-$NAME.tar.gz"
+      - name: Check the portable Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DESKTOP_RUNNER: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'desktop\CashPilot-Desktop-windows-amd64.exe'
+          Copy-Item -LiteralPath target/release/cashpilot-desktop.exe -Destination $exe
+          ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $env:VERSION
+          ./packaging/desktop/windows/open.ps1 -Application $exe
+      - name: Build and check the Windows setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo run --locked --release -q -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check
+          if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
+          $makensis = ./packaging/desktop/windows/nsis.ps1
+          $out = Join-Path $env:RUNNER_TEMP desktop
+          $setup = Join-Path $out 'CashPilot-Desktop-windows-amd64-setup.exe'
+          $portable = Join-Path $out 'CashPilot-Desktop-windows-amd64.exe'
+          # makensis moves into the script's folder, so every path is absolute.
+          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
+          & $makensis -V2 "-DARG_BINARY=$portable" "-DINFO_PRODUCTVERSION=$env:VERSION" "-DOUTFILE=$setup" $script
+          if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
+          $found = (Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim()
+          if ($found -cne $env:VERSION) { throw "the setup has version $found, expected $env:VERSION" }
+          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-file-${{ matrix.name }}
+          path: ${{ runner.temp }}/desktop/
+          if-no-files-found: error
+          retention-days: 1
+
+  collect:
+    needs: [start-program, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-file-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/files
+      - name: Require the exact files and write one SHA256SUMS
+        working-directory: .
+        run: |
+          bash .github/scripts/release-assets.sh render "v$VERSION" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/files"
+          bash .github/scripts/release-assets.sh check "$RUNNER_TEMP/assets" desktop
+      - name: Fill the package manifests from these files
+        env:
+          DESKTOP_RENDER_ASSETS: ${{ runner.temp }}/manifest-input
+        run: |
+          cp -R "$RUNNER_TEMP/assets" "$DESKTOP_RENDER_ASSETS"
+          cp apps/desktop/icons/icon.png "$DESKTOP_RENDER_ASSETS/"
+          bash packaging/desktop/manifests/render.sh "v$VERSION" "$RUNNER_TEMP/manifests"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-files
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          retention-days: 1

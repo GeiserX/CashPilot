@@ -4,7 +4,11 @@
 #   release-assets.sh render <tag> <dir>   write the three compose files, pinned
 #                                          to the tag's MAJOR.MINOR series as main
 #                                          pins them after the release, and SHA256SUMS
-#   release-assets.sh check <dir>          SHA256SUMS must match every file, and a
+#   release-assets.sh render <tag> <dir> <desktop-dir>
+#                                          the same, plus the Desktop files, which
+#                                          must be exactly the ones in <desktop-dir>
+#   release-assets.sh check <dir> [desktop]
+#                                          SHA256SUMS must match every file, and a
 #                                          tampered copy must not
 #   release-assets.sh find <tag>                   find the single release for a tag
 #   release-assets.sh remote-tag <tag>             resolve the tag to a commit on origin
@@ -16,9 +20,16 @@
 set -euo pipefail
 
 FILES=(docker-compose.yml docker-compose.worker.yml)
+DESKTOP_FILES=(
+	CashPilot-Desktop-darwin-amd64.zip
+	CashPilot-Desktop-darwin-arm64.zip
+	CashPilot-Desktop-linux-amd64.tar.gz
+	CashPilot-Desktop-windows-amd64-setup.exe
+	CashPilot-Desktop-windows-amd64.exe
+)
 
 render() {
-	local tag=$1 dir=$2 series
+	local tag=$1 dir=$2 desktop=${3:-} series found files=("${FILES[@]}")
 	series=${tag#v}
 	series=${series%.*} # v3.2.1 -> 3.2
 	[[ "$series" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read a MAJOR.MINOR series from '$tag'"; exit 1; }
@@ -30,17 +41,34 @@ render() {
 			echo "::error::$f has a cashpilot pin that is not on $series"; exit 1
 		fi
 	done
-	(cd "$dir" && sha256sum "${FILES[@]}" > SHA256SUMS)
+	if [[ -n "$desktop" ]]; then
+		found=$(cd "$desktop" && find . -mindepth 1 | sed 's#^\./##' | LC_ALL=C sort)
+		if [[ "$found" != "$(printf '%s\n' "${DESKTOP_FILES[@]}" | LC_ALL=C sort)" ]]; then
+			echo "::error::$desktop must hold exactly ${DESKTOP_FILES[*]}; it holds: ${found//$'\n'/ }"
+			exit 1
+		fi
+		for f in "${DESKTOP_FILES[@]}"; do
+			[[ -f "$desktop/$f" && -s "$desktop/$f" ]] || { echo "::error::$f is empty or not a file"; exit 1; }
+			cp "$desktop/$f" "$dir/$f"
+		done
+		files+=("${DESKTOP_FILES[@]}")
+	fi
+	(cd "$dir" && sha256sum "${files[@]}" > SHA256SUMS)
 	cat "$dir/SHA256SUMS"
 }
 
 check() {
-	local dir=$1 tmp listed
-	# Exactly one line per compose file: a manifest that lists only some of
-	# them would pass sha256sum -c while the others went unchecked.
+	local dir=$1 tmp listed files=("${FILES[@]}")
+	case "${2:-}" in
+	"") ;;
+	desktop) files+=("${DESKTOP_FILES[@]}") ;;
+	*) echo "::error::unknown file set '$2'"; exit 2 ;;
+	esac
+	# Exactly one line per file: a manifest that lists only some of them
+	# would pass sha256sum -c while the others went unchecked.
 	listed=$(awk '{ sub(/^\*/, "", $2); print $2 }' "$dir/SHA256SUMS" | LC_ALL=C sort)
-	if [[ "$listed" != "$(printf '%s\n' "${FILES[@]}" | LC_ALL=C sort)" ]]; then
-		echo "::error::SHA256SUMS must list exactly ${FILES[*]}, one line each"
+	if [[ "$listed" != "$(printf '%s\n' "${files[@]}" | LC_ALL=C sort)" ]]; then
+		echo "::error::SHA256SUMS must list exactly ${files[*]}, one line each"
 		exit 1
 	fi
 	(cd "$dir" && sha256sum -c SHA256SUMS)
@@ -194,11 +222,11 @@ ship() {
 }
 
 case "${1:-}" in
-render) render "$2" "$3" ;;
-check) check "$2" ;;
+render) render "$2" "$3" "${4:-}" ;;
+check) check "$2" "${3:-}" ;;
 find) release_list | matching_release "$2" ;;
 remote-tag) remote_tag_commit "$2" ;;
 latest) release_list | is_latest "$2" ;;
 ship) ship "$2" "$3" "$4" "$5" ;;
-*) echo "usage: $0 render <tag> <dir> | check <dir> | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
+*) echo "usage: $0 render <tag> <dir> [desktop-dir] | check <dir> [desktop] | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
 esac

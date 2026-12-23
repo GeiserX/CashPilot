@@ -39,5 +39,6 @@ The linkage check cannot establish build provenance. The temporary directory
 does not sandbox the executable.
 
 Both commands discard the archive and restored copy on normal exit or
-handled failure. The script has no build, installation, signing, upload
-or publication step. There is no release workflow integration or retained artifact.
+handled failure. Pass `--out DIR` to keep the checked archive in an existing
+folder. The script has no build, installation, signing, upload or
+publication step.

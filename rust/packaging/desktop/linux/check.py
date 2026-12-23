@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble, verify and discard the Linux x64 desktop archive in CI."""
+"""Assemble and verify the Linux x64 desktop archive in CI."""
 
 import argparse
 import hashlib
@@ -119,6 +119,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("gui", type=Path, help="trusted prebuilt Linux x64 GUI")
     parser.add_argument("--smoke", action="store_true", help="execute the restored CLI guard")
+    parser.add_argument("--out", type=Path, help="existing folder that gets the checked archive")
     args = parser.parse_args()
     if sys.platform != "linux" or platform.machine() != "x86_64":
         parser.error("run on Linux x86_64")
@@ -130,7 +131,9 @@ def main():
         size, digest = assemble(args.gui, archive)
         restored = verify(archive, size, digest)
         check_gui(restored, args.smoke)
-    print(f"Verified and discarded {ARCHIVE} ({MEMBER}, 0755, {size} bytes)")
+        if args.out:
+            shutil.copyfile(archive, args.out.resolve(strict=True) / ARCHIVE)
+    print(f"Verified and {'kept' if args.out else 'discarded'} {ARCHIVE} ({MEMBER}, 0755, {size} bytes)")
     if args.smoke:
         print("Headless launch guard passed")
 

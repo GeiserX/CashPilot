@@ -628,6 +628,71 @@ def test_a_manifest_that_skips_a_compose_file_is_refused(tmp_path, dropped):
     assert "must list exactly" in bad.stdout
 
 
+DESKTOP_FILES = (
+    "CashPilot-Desktop-darwin-amd64.zip",
+    "CashPilot-Desktop-darwin-arm64.zip",
+    "CashPilot-Desktop-linux-amd64.tar.gz",
+    "CashPilot-Desktop-windows-amd64-setup.exe",
+    "CashPilot-Desktop-windows-amd64.exe",
+)
+
+
+def _assets(*args):
+    script = ROOT / ".github/scripts/release-assets.sh"
+    result = subprocess.run(["bash", script, *args], cwd=ROOT, capture_output=True, text=True)
+    print(result.stdout, result.stderr)
+    return result
+
+
+@pytest.fixture
+def desktop_files(tmp_path):
+    folder = tmp_path / "desktop"
+    folder.mkdir()
+    for name in DESKTOP_FILES:
+        (folder / name).write_text(name)
+    return folder
+
+
+def test_desktop_files_share_the_one_manifest(tmp_path, desktop_files):
+    out = tmp_path / "out"
+    assert _assets("render", "v0.0.1", out, desktop_files).returncode == 0
+    listed = [line.split()[1] for line in (out / "SHA256SUMS").read_text().splitlines()]
+    assert sorted(listed) == sorted(["docker-compose.yml", "docker-compose.worker.yml", *DESKTOP_FILES])
+    assert _assets("check", out, "desktop").returncode == 0
+    # Without the Desktop files the manifest is not the one a check for them accepts, and
+    # the other way round.
+    assert _assets("check", out).returncode != 0
+
+
+@pytest.mark.parametrize("name", DESKTOP_FILES)
+@pytest.mark.parametrize("fault", ["missing", "empty"])
+def test_a_missing_desktop_file_stops_the_run(tmp_path, desktop_files, name, fault):
+    if fault == "missing":
+        (desktop_files / name).unlink()
+    else:
+        (desktop_files / name).write_text("")
+    result = _assets("render", "v0.0.1", tmp_path / "out", desktop_files)
+    assert result.returncode != 0 and name in result.stdout
+    assert not (tmp_path / "out/SHA256SUMS").exists()
+
+
+def test_an_extra_desktop_file_stops_the_run(tmp_path, desktop_files):
+    (desktop_files / "extra.zip").write_text("x")
+    result = _assets("render", "v0.0.1", tmp_path / "out", desktop_files)
+    assert result.returncode != 0 and "extra.zip" in result.stdout
+
+
+@pytest.mark.parametrize("name", DESKTOP_FILES)
+def test_a_changed_byte_in_a_desktop_file_stops_the_run(tmp_path, desktop_files, name):
+    out = tmp_path / "out"
+    assert _assets("render", "v0.0.1", out, desktop_files).returncode == 0
+    data = bytearray((out / name).read_bytes())
+    data[0] ^= 1
+    (out / name).write_bytes(data)
+    result = _assets("check", out, "desktop")
+    assert result.returncode != 0 and f"{name}: FAILED" in result.stdout
+
+
 def test_a_leading_zero_tag_never_counts_as_a_release(release):
     """v99.1.01 is not a version CashPilot's semver accepts, so a descendant
     with that tag must not make the release think this commit already shipped."""
