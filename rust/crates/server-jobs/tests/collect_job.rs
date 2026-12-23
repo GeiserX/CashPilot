@@ -4325,3 +4325,127 @@ async fn flatline_halfway_failure_preserves_prior_entries_and_appends_error() {
         "flatline check failure entry must be appended: {bell:?}"
     );
 }
+
+#[tokio::test]
+async fn timed_out_collection_run_stops_saving_and_pushing() {
+    use cashpilot_scheduler::{Action, Clock, Config, Job, Restored, Scheduler};
+    use cashpilot_scheduler_runtime::Jobs as _;
+
+    let (_dir, store) = open_temp_store();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-timeout-cancel")
+        .unwrap();
+
+    // Seed a prior balance so a balance drop would also try to push a payout alert if saved.
+    let yesterday = (chrono::Utc::now().date_naive() - chrono::Duration::days(1)).to_string();
+    let cfg = store.get_all_config().unwrap();
+    let stream = cashpilot_collectors_live::login_fingerprint("traffmonetizer", &cfg)
+        .unwrap_or_else(|| "legacy".to_owned());
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT OR IGNORE INTO source_accounts (platform, source, account_id)
+                 VALUES ('traffmonetizer', 'server', ?1)",
+                [&stream],
+            )?;
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('traffmonetizer', 'server', ?1, ?2, 25.0, 'USD')",
+                rusqlite::params![&stream, &yesterday],
+            )
+        })
+        .unwrap();
+
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let e_c = entered.clone();
+    let r_c = release.clone();
+    let base = spawn_http(Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let e = e_c.clone();
+            let r = r_c.clone();
+            async move {
+                e.notify_one();
+                r.notified().await;
+                Json(json!({"data": {"balance": 1.0}}))
+            }
+        }),
+    ))
+    .await;
+
+    let push_hits = Arc::new(AtomicUsize::new(0));
+    let ph = push_hits.clone();
+    let ntfy_base = spawn_http(Router::new().fallback(move || {
+        let ph = ph.clone();
+        async move {
+            ph.fetch_add(1, Ordering::SeqCst);
+            StatusCode::OK
+        }
+    }))
+    .await;
+
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("traffmonetizer", &base),
+        Some(format!("{ntfy_base}/alerts")),
+    );
+
+    let jobs_run = jobs.clone();
+    let handle = tokio::spawn(async move { run_collect(&jobs_run, None).await });
+    entered.notified().await;
+
+    // Produce a real scheduler timeout cancel action and deliver it to `ServerJobs::observe`.
+    let t0 = Clock {
+        wall: Duration::from_secs(1_700_000_000),
+        monotonic: Duration::ZERO,
+    };
+    let (mut sched, _) = Scheduler::start(Config::default(), t0, t0, Restored::default());
+    let start_actions = sched.collect_now(t0);
+    let run = start_actions
+        .into_iter()
+        .find_map(|a| match a {
+            Action::BeginCollection(r) if r.job == Job::Collect => Some(r),
+            _ => None,
+        })
+        .expect("scheduler must start collection run");
+    let _ = sched.collection_started(run, t0, true);
+    let cancel_action = sched
+        .tick(Clock {
+            wall: t0.wall + Duration::from_secs(3600),
+            monotonic: Duration::from_secs(3600),
+        })
+        .into_iter()
+        .find(|a| matches!(a, Action::Cancel(r) if r.job == Job::Collect))
+        .expect("scheduler must emit Action::Cancel for timed-out collection");
+    jobs.observe(cancel_action);
+
+    // Release the provider answer after cancel: step 4 must see the raised run ID and save nothing.
+    release.notify_one();
+    let _ = handle.await.unwrap();
+    jobs.fleet.drain_pushes(Duration::from_secs(5)).await;
+
+    let today = chrono::Utc::now().date_naive().to_string();
+    let saved_today: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM earnings WHERE platform = 'traffmonetizer' AND date = ?1",
+                [&today],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        saved_today, 0,
+        "timed-out collection run must not save earnings after Action::Cancel"
+    );
+    assert_eq!(
+        push_hits.load(Ordering::SeqCst),
+        0,
+        "timed-out collection run must not push alerts after Action::Cancel"
+    );
+}
