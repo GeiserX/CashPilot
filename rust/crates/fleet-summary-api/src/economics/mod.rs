@@ -12,19 +12,31 @@ fn money(v: f64) -> f64 {
     round(v, 4)
 }
 
-struct Tariff<'a> {
-    currency: &'a str,
+struct Tariff {
+    currency: String,
     local: Option<f64>,
     rate: Option<f64>,
     today: NaiveDate,
 }
 
-impl Tariff<'_> {
+fn tariff_currency(raw: &str) -> String {
+    match raw.trim() {
+        "" => "EUR".to_owned(),
+        "€" => "EUR".to_owned(),
+        "£" => "GBP".to_owned(),
+        other => other.to_ascii_uppercase(),
+    }
+}
+
+impl Tariff {
     fn price(&self) -> Option<f64> {
         self.local
             .zip(self.rate)
             .map(|(n, r)| n * r)
             .filter(|p| p.is_finite() && *p > 0.0)
+    }
+    fn price_unpriced(&self) -> bool {
+        self.local.is_some() && self.rate.is_none()
     }
     fn local_price(&self, usd: &Value) -> Value {
         let Some(price) = usd.as_f64() else {
@@ -38,7 +50,7 @@ impl Tariff<'_> {
     }
     fn assess(&self, machine: Machine, cfg: &Value, prefix: &str) -> Value {
         let heat = Heat::read(cfg, prefix, self.rate, self.today);
-        let mut row = machine.assess(self.price(), &heat);
+        let mut row = machine.assess(self.price(), self.price_unpriced(), &heat);
         row["heat_settings"] = heat.settings;
         row["heat_prefix"] = json!(prefix);
         row["break_even_tariff"] = self.local_price(&row["break_even_price_per_kwh"]);
@@ -70,12 +82,9 @@ impl Snapshot {
         }
     }
 
-    fn tariff(&self) -> Tariff<'_> {
+    fn tariff(&self) -> Tariff {
         let cfg = &self.raw["config"];
-        let currency = cfg["power_currency"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("EUR");
+        let currency = tariff_currency(text(&cfg["power_currency"]));
         let canonical = &cfg["power_price_per_kwh"];
         let local = number(
             if configured(canonical) && canonical.as_f64() != Some(0.0) {
@@ -90,10 +99,11 @@ impl Snapshot {
                 .unwrap()
                 .date_naive()
         });
+        let rate = self.usd_rate(&currency);
         Tariff {
             currency,
             local,
-            rate: self.usd_rate(currency),
+            rate,
             today,
         }
     }
@@ -199,7 +209,7 @@ impl Snapshot {
         estimates
     }
 
-    fn worker_row(&self, w: &Worker, tariff: &Tariff<'_>, gross: f64, measured: bool) -> Value {
+    fn worker_row(&self, w: &Worker, tariff: &Tariff, gross: f64, measured: bool) -> Value {
         let cfg = &self.raw["config"];
         let client = w.row["client_id"]
             .as_str()
@@ -225,7 +235,7 @@ impl Snapshot {
         let currency = text(setting("rent_currency")).trim().to_uppercase();
         let rent = local
             .zip(self.usd_rate(if currency.is_empty() {
-                tariff.currency
+                tariff.currency.as_str()
             } else {
                 &currency
             }))

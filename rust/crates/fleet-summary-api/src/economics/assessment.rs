@@ -44,7 +44,7 @@ fn amount(value: f64) -> Value {
 }
 
 impl Machine {
-    pub fn assess(&self, price: Option<f64>, heat: &Heat) -> Value {
+    pub fn assess(&self, price: Option<f64>, price_unpriced: bool, heat: &Heat) -> Value {
         let name = &self.name;
         let mut row = json!({"machine":name,"verdict":"unknown","monthly_gross":self.gross.map(money),
             "monthly_cost":null,"monthly_net":null,"break_even_watts":null,"watts":self.watts});
@@ -68,12 +68,14 @@ impl Machine {
             row["heat"] = heat.parsed.clone();
             row["heat_credit"] = Value::Null;
         }
-        let missing = if price.is_none() {
+        let draw = self.watts.filter(|w| *w > 0.0);
+        let missing = if price_unpriced {
+            if draw.is_some() { "rate" } else { "power_draw" }
+        } else if price.is_none() {
             "price"
         } else {
             "power_draw"
         };
-        let draw = self.watts.filter(|w| *w > 0.0);
         let power = draw.zip(price).filter(|_| self.metered);
         if rent.is_none() && !self.metered {
             row["verdict"] = json!("not_metered");
@@ -111,7 +113,7 @@ impl Machine {
                     &mut row,
                     "earned_last_month_without_cashpilot",
                     json!({"name":name,"gross":gross,"missing":missing}),
-                    false,
+                    true,
                 );
             }
             return row;
@@ -194,13 +196,12 @@ impl Machine {
                 describe(&mut row, &format!("rent_{key}"), params, true);
             }
         } else {
-            describe(
-                &mut row,
-                key,
-                json!({"name":name,"gross":gross,"cost":cost,"net":net.abs(),
-                "dedicated":yes_no(self.dedicated),"heat":amount(credit)}),
-                false,
-            );
+            let mut params = json!({"name":name,"gross":gross,"cost":cost,"heat":amount(credit)});
+            if net < 0.0 {
+                params["net"] = json!(net.abs());
+                params["dedicated"] = json!(yes_no(self.dedicated));
+            }
+            describe(&mut row, key, params, true);
         }
         if heating && power.is_some() {
             row["summary"] = json!(format!(

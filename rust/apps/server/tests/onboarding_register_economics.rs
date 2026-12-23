@@ -8,9 +8,14 @@ use axum::{
 };
 use cashpilot_config::secrets::Secret;
 use cashpilot_i18n::LANGUAGES;
+use cashpilot_pricing::Rates;
 use cashpilot_server::router::{ServerRouterConfig, build_routers};
-use cashpilot_server_auth::{BearerKeys, RequestBasePath, SecureCookiePolicy};
+use cashpilot_server_auth::{BearerKeys, RequestBasePath, Role, SecureCookiePolicy};
+use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::{OpenOptions, ServerStore};
+use chrono::{TimeZone, Utc};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use tower::ServiceExt;
 
 struct Env {
@@ -313,4 +318,172 @@ async fn onboarding_renders_in_all_20_languages_with_translated_bonus_and_base_p
         .unwrap();
     assert_eq!(redirect_resp.status(), StatusCode::SEE_OTHER);
     assert_eq!(redirect_resp.headers()[header::LOCATION], "/login");
+}
+
+fn setup_economics_env(
+    rates: LiveRates,
+) -> (tempfile::TempDir, Arc<ServerStore>, axum::Router, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap();
+
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('alice', 'hash', 'owner')",
+            [],
+        )
+        .unwrap();
+        // Worker 1 is named "zeta" (offline), Worker 2 is named "alpha" (online):
+        // 3.x orders workers by name, so "alpha" must come before "zeta".
+        conn.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, containers, system_info) \
+             VALUES (1, 'zeta-id', 'zeta', 'http://127.0.0.1:9001', 'offline', '[]', '{}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, containers, system_info) \
+             VALUES (2, 'alpha-id', 'alpha', 'http://127.0.0.1:9002', 'online', \
+                     '[{\"slug\":\"honeygain\",\"status\":\"running\"}]', \
+                     '{\"docker_available\":true}')",
+            [],
+        )
+        .unwrap();
+        for (k, v) in [
+            ("power_price_per_kwh", "0.20"),
+            ("power_currency", "€"),
+            ("worker_alpha-id_watts", "100"),
+            ("worker_alpha-id_dedicated", "true"),
+            ("worker_alpha-id_heat", "resistive"),
+            ("worker_alpha-id_heat_months", "12"),
+        ] {
+            conn.execute(
+                "INSERT INTO config (key, value) VALUES (?1, ?2)",
+                rusqlite::params![k, v],
+            )
+            .unwrap();
+        }
+        // Two priced readings inside the trailing 30 days -> $15.00 earned on honeygain.
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id) \
+             VALUES ('honeygain', '2026-12-01', 10.0, 'USD', 1.0, 'server', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id) \
+             VALUES ('honeygain', '2026-12-19', 25.0, 'USD', 1.0, 'server', '')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-economics-test-0001"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new("ro-key-111111")),
+            admin: Some(Secret::new("adm-key-222222")),
+            fleet: Some(Secret::new("flt-key-333333")),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: Some(rates),
+        fixed_now: Some(fixed_now),
+    })
+    .unwrap();
+    let token = routers.auth.sessions.create_token(1, "alice", Role::Owner);
+    let cookie = format!("cashpilot_session={token}");
+    (dir, store, routers.ui, cookie)
+}
+
+#[tokio::test]
+async fn fleet_economics_attributes_live_earnings_normalizes_euro_symbol_and_names_missing_rate() {
+    // 1. With EUR rate available (0.5 EUR per USD => 2.0 USD per EUR):
+    let mut fiat = BTreeMap::new();
+    fiat.insert("EUR".to_owned(), 0.5);
+    let rates = LiveRates::from_rates(Rates {
+        fiat,
+        crypto_usd: BTreeMap::new(),
+    });
+    let (_dir, _store, app, cookie) = setup_economics_env(rates);
+    let resp = app
+        .oneshot(
+            Request::get("/api/fleet/economics")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let eco: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+
+    assert_eq!(eco["currency"], "USD");
+    assert_eq!(eco["tariff_currency"], "EUR");
+    assert_eq!(eco["tariff_price_per_kwh"], 0.2);
+    assert_eq!(eco["cost_known_for"], 1);
+    assert_eq!(eco["cost_unknown_for"], 1);
+    assert_eq!(eco["gross_unknown_for"], 1);
+
+    let machines = eco["machines"].as_array().unwrap();
+    assert_eq!(machines.len(), 2);
+    // Ordered by name ("alpha" before "zeta").
+    assert_eq!(machines[0]["machine"], "alpha");
+    assert_eq!(machines[0]["monthly_gross"], 15.0);
+    assert_eq!(machines[0]["monthly_cost"], 29.2);
+    assert_eq!(machines[0]["heat_prefix"], "worker_alpha-id");
+    assert_eq!(machines[0]["heat_covers_all_in_season"], true);
+    assert!(
+        machines[0]["summary_i18n"].is_object(),
+        "non-rent row must carry summary_i18n: {eco}"
+    );
+    assert_eq!(machines[1]["machine"], "zeta");
+    assert!(
+        machines[1]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("CashPilotClub"),
+        "offline machine summary must say CashPilotClub: {}",
+        machines[1]["summary"]
+    );
+
+    // 2. Without a EUR exchange rate: tariff_currency is still EUR, and the summary
+    // names the missing exchange rate rather than a missing electricity price.
+    let (_dir2, _store2, app2, cookie2) = setup_economics_env(LiveRates::new());
+    let resp2 = app2
+        .oneshot(
+            Request::get("/api/fleet/economics")
+                .header(header::COOKIE, &cookie2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), StatusCode::OK);
+    let eco2: Value =
+        serde_json::from_slice(&to_bytes(resp2.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    assert_eq!(eco2["tariff_currency"], "EUR");
+    assert_eq!(eco2["fx_unavailable"], true);
+    assert_eq!(
+        eco2["machines"][0]["summary_i18n"]["params"]["missing"],
+        "rate"
+    );
+    assert!(
+        eco2["machines"][0]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("an exchange rate for your tariff currency"),
+        "expected missing-rate wording, got: {}",
+        eco2["machines"][0]["summary"]
+    );
 }

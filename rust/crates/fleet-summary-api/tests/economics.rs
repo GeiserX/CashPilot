@@ -183,3 +183,75 @@ async fn overflowing_rent_conversion_matches_oracle_without_losing_money() {
     assert_eq!(result["losing_money"], json!([]));
     assert_eq!(result["cost_unknown_for"], 0);
 }
+
+#[tokio::test]
+async fn currency_symbols_and_missing_rate_vs_missing_draw_match_3x() {
+    // Saved "€" normalizes to EUR and uses the EUR exchange rate.
+    let priced = economics(json!({
+        "rates_usd": {"EUR": 2.0},
+        "config": {"power_currency": "€", "power_price_per_kwh": "0.10", "worker_1_watts": "100"},
+        "workers": [{"id": 1, "name": "box", "status": "online", "containers": [{"slug": "a"}]}],
+        "earned": {"a": 10},
+        "measured": ["a"]
+    }))
+    .await;
+    assert_eq!(priced["tariff_currency"], "EUR");
+    assert_eq!(priced["machines"][0]["monthly_cost"], 14.6);
+    assert_eq!(
+        priced["machines"][0]["summary_i18n"]["key"],
+        "machine_economics.losing_money"
+    );
+
+    // Saved price with no rate names the missing rate when draw is known,
+    // and still names power_draw first when draw is absent.
+    let unpriced = economics(json!({
+        "config": {
+            "power_currency": "£",
+            "power_price_per_kwh": "0.20",
+            "worker_1_watts": "20",
+            "worker_3_watts": "20",
+            "worker_3_rent": "5",
+            "worker_3_rent_currency": "USD"
+        },
+        "workers": [
+            {"id": 1, "name": "with-draw", "status": "online", "containers": [{"slug": "a"}]},
+            {"id": 2, "name": "no-draw", "status": "online", "containers": [{"slug": "a"}]},
+            {"id": 3, "name": "vps", "status": "online", "containers": [{"slug": "a"}]}
+        ],
+        "earned": {"a": 9},
+        "measured": ["a"]
+    }))
+    .await;
+    assert_eq!(unpriced["tariff_currency"], "GBP");
+    assert_eq!(unpriced["fx_unavailable"], true);
+    assert_eq!(
+        unpriced["machines"][0]["summary_i18n"]["params"]["missing"],
+        "rate"
+    );
+    assert!(
+        unpriced["machines"][0]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("an exchange rate for your tariff currency")
+    );
+    assert_eq!(
+        unpriced["machines"][1]["summary_i18n"]["params"]["missing"],
+        "power_draw"
+    );
+    assert!(
+        unpriced["machines"][1]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("this machine's power draw")
+    );
+    assert_eq!(
+        unpriced["machines"][2]["summary_i18n"]["params"]["missing"],
+        "rate"
+    );
+    assert!(
+        unpriced["machines"][2]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("an exchange rate for your tariff currency")
+    );
+}
