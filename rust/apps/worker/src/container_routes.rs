@@ -721,7 +721,7 @@ async fn api_restore(
         if meta_slug.and_then(Value::as_str) != Some(slug_for_open.as_str()) {
             return Err(format!("WRONG_SLUG:{}", py_repr_value(meta_slug)));
         }
-        crate::state_backup::check_archives(&payload)?;
+        let mut checked = crate::state_backup::check_archives(&payload)?;
         let archives = cashpilot_backup::split_archives(&payload).map_err(|err| {
             let trimmed = err.strip_prefix("backup: ").unwrap_or(&err);
             let mut chars = trimmed.chars();
@@ -734,6 +734,27 @@ async fn api_restore(
             }
             sentence
         })?;
+        let mut split_entries: Vec<(String, char, u64)> = Vec::new();
+        for archive_bytes in archives.values() {
+            let parsed_entries = cashpilot_backup::read_entries(archive_bytes)
+                .map_err(|err| format!("The backup's archive is damaged: {err}"))?;
+            for entry in parsed_entries {
+                let norm = entry.name.trim_end_matches('/').to_owned();
+                let sz = if entry.kind == '0' {
+                    entry.data.len() as u64
+                } else {
+                    0
+                };
+                split_entries.push((norm, entry.kind, sz));
+            }
+        }
+        checked.sort();
+        split_entries.sort();
+        if checked != split_entries {
+            return Err(
+                "The backup's archive is damaged: inconsistent archive entries.".to_owned(),
+            );
+        }
         drop(payload);
         Ok(archives)
     })
@@ -826,13 +847,9 @@ async fn api_restore(
             // - After Docker was touched before start: keep unfinished mark, name kept volumes in note & `left`.
             // - Before Docker was touched: nothing touched, report `restored: false`.
             if started_ok.load(std::sync::atomic::Ordering::Acquire) {
-                let detail = t(
-                    "err.orchestrator.restore_failed_undone",
-                    json!({"note": ""}),
-                );
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"detail": detail, "left": target_volumes})),
+                    Json(json!({"detail": "Internal server error", "left": target_volumes})),
                 )
                     .into_response()
             } else if docker_touched.load(std::sync::atomic::Ordering::Acquire) {

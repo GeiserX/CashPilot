@@ -1170,6 +1170,18 @@ async fn restore_locked(
                     ))
                 }
                 InternalError::Docker(exc) => {
+                    let is_api = matches!(exc, DockerError::Api { .. } | DockerError::NotFound(_));
+                    if !is_api {
+                        eprintln!("WARN: Restore of {slug}: lost Docker answer: {exc}");
+                        return Err(RestoreError::with_left(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            t(
+                                "err.orchestrator.restore_failed_undone",
+                                json!({"note": note}),
+                            ),
+                            left,
+                        ));
+                    }
                     let refusal = deploy::proxy_refusal(&exc);
                     if refusal.is_none() {
                         eprintln!("WARN: Restore of {slug}: Docker refused it: {exc}");
