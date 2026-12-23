@@ -21,11 +21,15 @@ use crate::helper::{HelperManager, RegistrationBinding};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::PidLiveness;
+use crate::service_lock::{LockError, ServiceLock, ServiceLocks, USER_WAIT};
 use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker ps -aq --filter label^=cashpilot.runtime^=existing-docker') do docker rm -f %i"#;
@@ -326,6 +330,12 @@ pub trait UninstallHooks {
     fn installation_lock_wait(&self) -> std::time::Duration {
         std::time::Duration::from_secs(30)
     }
+    /// How long cleanup waits for other changes of native earners, all earners together.
+    fn service_lock_wait(&self) -> std::time::Duration {
+        USER_WAIT
+    }
+    /// Tell the user something now, while cleanup still runs, not in the report at its end.
+    fn say_now(&self, _line: &str) {}
     fn user_home(&self) -> Option<PathBuf> {
         user_home_dir()
     }
@@ -451,6 +461,12 @@ pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
 pub struct LiveUninstallHooks;
 
 impl UninstallHooks for LiveUninstallHooks {
+    fn say_now(&self, line: &str) {
+        let mut out = std::io::stdout().lock();
+        // Nobody may be reading, which is no reason to stop half way.
+        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+    }
+
     fn disarm_run_once(&self) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
@@ -682,7 +698,8 @@ pub struct NativeRemovalSummary {
 
 /// Stop every native earner listed in `<appDir>/native/state.json` whose PID passes
 /// `entry_is_ours`, remove its firewall rule if any (recording any missing rule in
-/// `notes`), and THEN remove its folder and `state.json` (M6).
+/// `notes`), and THEN remove its folder and `state.json`. Each removal holds the
+/// earner's service lock, so it never runs beside a change the app is still making.
 pub fn remove_native_earners_with_hooks(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
@@ -715,78 +732,65 @@ pub fn remove_native_earners_with_hooks(
     let mut notes = Vec::new();
     let mut errors = Vec::new();
 
-    let reg = load_native_registry(app_dir)?.unwrap_or_default();
-    for (slug, entry) in &reg.entries {
-        if !is_valid_earner_slug(slug) {
-            errors.push(format!(
-                "refusing invalid native earner slug {slug:?}; keeping earner folders and state.json"
-            ));
-            continue;
-        }
-        if entry.pid > 0 {
-            match check_entry_ownership(entry, hooks) {
-                EntryOwnership::Ours => {
-                    if let Err(e) = hooks.stop_verified_native_process(
-                        slug,
-                        entry.pid,
-                        &entry.exe_path,
-                        entry.create_time,
-                    ) {
-                        errors.push(format!("{slug} (stop): {e}"));
-                        continue;
-                    }
-                }
-                EntryOwnership::NotOurs => {
-                    notes.push(format!(
-                        "Skipped PID {} for native earner {slug} (process exited or identity did not match).",
-                        entry.pid
-                    ));
-                }
-                EntryOwnership::Unknown(reason) => {
-                    errors.push(format!(
-                        "{slug} (pid {}): cannot verify process identity ({reason}); keeping earner folder and state.json",
-                        entry.pid
-                    ));
-                    continue;
-                }
-            }
-        }
-        if !entry.firewall_block.is_empty() {
-            match hooks.remove_native_firewall(slug, &entry.bin_path) {
-                Ok(FirewallRemoval::Removed(_)) => {}
-                Ok(FirewallRemoval::NotFound(rule)) => {
-                    notes.push(format!(
-                        "Expected firewall rule was not found (no rules matched): {rule}"
-                    ));
-                }
-                Err(e) => {
-                    errors.push(format!("{slug} (firewall): {e}"));
-                    continue;
-                }
-            }
-        }
-        let slug_dir = native_dir.join(slug);
-        match fs::symlink_metadata(&slug_dir) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+    let locks = ServiceLocks::new(app_dir);
+    let deadline = Instant::now() + hooks.service_lock_wait();
+    let mut handled: BTreeMap<String, NativeRegistryEntry> = BTreeMap::new();
+    let mut failed: BTreeMap<String, String> = BTreeMap::new();
+    let mut last_round = false;
+    // The app may add or start an earner while cleanup waits for another one, and
+    // `state.json` goes at the end and would take that entry along. So cleanup repeats
+    // until the registry holds only entries it has handled as they are now. The first
+    // round after the deadline is the last one, or an earner that keeps changing would
+    // keep cleanup going.
+    loop {
+        let reg = match load_native_registry(app_dir) {
+            Ok(reg) => reg.unwrap_or_default(),
             Err(e) => {
-                errors.push(format!("{slug} (inspect): {e}"));
-                continue;
+                errors.push(e);
+                break;
             }
-            Ok(meta) if meta.file_type().is_symlink() => {
-                errors.push(format!(
-                    "{slug} (delete): refusing a symlinked earner folder"
-                ));
-                continue;
-            }
-            Ok(_) => {
-                if let Err(e) = hooks.remove_dir_all(&slug_dir) {
-                    errors.push(format!("{slug} (delete): {e}"));
-                    continue;
+        };
+        let changed: Vec<_> = reg
+            .entries
+            .into_iter()
+            .filter(|(slug, entry)| handled.get(slug) != Some(entry))
+            .collect();
+        if changed.is_empty() {
+            break;
+        }
+        if last_round {
+            let slugs: Vec<_> = changed.into_iter().map(|(slug, _)| slug).collect();
+            errors.push(format!(
+                "native earners were still changing: {}; keeping state.json",
+                slugs.join(", ")
+            ));
+            break;
+        }
+        last_round = Instant::now() >= deadline;
+        for (slug, entry) in changed {
+            handled.insert(slug.clone(), entry);
+            failed.remove(&slug);
+            let result = if is_valid_earner_slug(&slug) {
+                lock_native_earner(&locks, &slug, deadline, hooks)
+                    .map_err(|e| format!("{e}; keeping its folder and state.json"))
+                    .and_then(|_held| {
+                        remove_native_earner(app_dir, &slug, hooks, &mut handled, &mut notes)
+                    })
+            } else {
+                Err(format!(
+                    "refusing invalid native earner slug {slug:?}; keeping earner folders and state.json"
+                ))
+            };
+            match result {
+                Ok(()) if removed.contains(&slug) => {}
+                Ok(()) => removed.push(slug),
+                Err(e) => {
+                    failed.insert(slug, e);
                 }
             }
         }
-        removed.push(slug.clone());
     }
+    errors.extend(failed.into_values());
 
     if errors.is_empty() {
         let state_path = native_dir.join("state.json");
@@ -800,6 +804,89 @@ pub fn remove_native_earners_with_hooks(
         Ok(NativeRemovalSummary { removed, notes })
     } else {
         Err(errors.join("; "))
+    }
+}
+
+/// Take the lock of one native earner, waiting until `deadline`. After a second of waiting
+/// the user is told for which one. Once the deadline is over this is one try.
+fn lock_native_earner(
+    locks: &ServiceLocks,
+    slug: &str,
+    deadline: Instant,
+    hooks: &dyn UninstallHooks,
+) -> Result<ServiceLock, LockError> {
+    let left = || deadline.saturating_duration_since(Instant::now());
+    match locks.lock(slug, left().min(Duration::from_secs(1)), &|| false) {
+        Err(LockError::TimeOver { .. }) if !left().is_zero() => {}
+        result => return result,
+    }
+    hooks.say_now(&format!("Waiting for another change of {slug}."));
+    locks.lock(slug, left(), &|| false)
+}
+
+/// Remove one native earner. The caller holds its service lock. The registry is read
+/// again, because what it said before the wait may no longer be true, and `handled` gets
+/// the entry this removal is for. An earner that has left the registry may still have a
+/// folder, which goes too.
+fn remove_native_earner(
+    app_dir: &Path,
+    slug: &str,
+    hooks: &dyn UninstallHooks,
+    handled: &mut BTreeMap<String, NativeRegistryEntry>,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
+    let entry = load_native_registry(app_dir)
+        .map_err(|e| format!("{slug}: {e}"))?
+        .unwrap_or_default()
+        .entries
+        .remove(slug);
+    match &entry {
+        Some(entry) => handled.insert(slug.to_owned(), entry.clone()),
+        None => handled.remove(slug),
+    };
+    if let Some(entry) = entry {
+        if entry.pid > 0 {
+            match check_entry_ownership(&entry, hooks) {
+                EntryOwnership::Ours => hooks
+                    .stop_verified_native_process(
+                        slug,
+                        entry.pid,
+                        &entry.exe_path,
+                        entry.create_time,
+                    )
+                    .map_err(|e| format!("{slug} (stop): {e}"))?,
+                EntryOwnership::NotOurs => notes.push(format!(
+                    "Skipped PID {} for native earner {slug} (process exited or identity did not match).",
+                    entry.pid
+                )),
+                EntryOwnership::Unknown(reason) => {
+                    return Err(format!(
+                        "{slug} (pid {}): cannot verify process identity ({reason}); keeping earner folder and state.json",
+                        entry.pid
+                    ));
+                }
+            }
+        }
+        if !entry.firewall_block.is_empty() {
+            match hooks.remove_native_firewall(slug, &entry.bin_path) {
+                Ok(FirewallRemoval::Removed(_)) => {}
+                Ok(FirewallRemoval::NotFound(rule)) => notes.push(format!(
+                    "Expected firewall rule was not found (no rules matched): {rule}"
+                )),
+                Err(e) => return Err(format!("{slug} (firewall): {e}")),
+            }
+        }
+    }
+    let slug_dir = app_dir.join("native").join(slug);
+    match fs::symlink_metadata(&slug_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{slug} (inspect): {e}")),
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+            "{slug} (delete): refusing a symlinked earner folder"
+        )),
+        Ok(_) => hooks
+            .remove_dir_all(&slug_dir)
+            .map_err(|e| format!("{slug} (delete): {e}")),
     }
 }
 

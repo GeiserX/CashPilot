@@ -15,6 +15,7 @@ pub mod credentials;
 pub mod exchange;
 pub mod fields;
 pub mod history;
+pub mod maintenance;
 pub mod noderead;
 pub mod payouts;
 pub mod reminders;
@@ -42,6 +43,7 @@ pub use collect::{FakeCollectorRegistry, RecordingEarningsEvents};
 pub use credentials::FakeCredentialChecker;
 pub use credentials::{CheckResult, CredentialChecker, CredentialView};
 pub use exchange::{Exchange, HttpRateSource, RateSource, RatesSnapshot};
+pub use maintenance::{AnnounceDeploymentsFn, ContainerLister, DesktopPostCycle, FleetSweeper};
 pub use reminders::RemindersView;
 pub use store::{Payout, StoredEarnings};
 pub use summary::{

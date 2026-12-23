@@ -1,0 +1,941 @@
+//! The service lock between real processes. The second process is this test binary,
+//! started again as [`peer`]. It answers one line for each command, so no test guesses
+//! with a sleep what the other process has done.
+
+use cashpilot_desktop_runtime::process_probe::PidLiveness;
+use cashpilot_desktop_runtime::service_lock::{LockError, ServiceLock, ServiceLocks};
+use cashpilot_desktop_runtime::uninstall::{
+    FirewallRemoval, LiveUninstallHooks, NativeRemovalSummary, ProcessProbe, UninstallHooks,
+    remove_native_earners_with_hooks,
+};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const PEER: &str = "CASHPILOT_LOCK_PEER";
+/// Longer than any wait that works, so only a wait that never ends reaches it.
+const LONG: Duration = Duration::from_secs(20);
+
+struct Peer {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+impl Peer {
+    fn start(app_dir: &Path) -> Self {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "peer", "--nocapture"])
+            .env(PEER, app_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            child,
+            input,
+            output,
+        }
+    }
+
+    fn send(&mut self, command: &str) {
+        writeln!(self.input, "{command}").unwrap();
+    }
+
+    fn answer(&mut self) -> String {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            assert_ne!(
+                self.output.read_line(&mut line).unwrap(),
+                0,
+                "the other process ended"
+            );
+            if let Some(answer) = line.trim_end().strip_prefix("@@") {
+                return answer.to_owned();
+            }
+        }
+    }
+
+    fn ask(&mut self, command: &str) -> String {
+        self.send(command);
+        self.answer()
+    }
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The second process. Does nothing in a normal test run.
+#[test]
+fn peer() {
+    let Some(app_dir) = std::env::var_os(PEER) else {
+        return;
+    };
+    let locks = ServiceLocks::new(Path::new(&app_dir));
+    let mut held: BTreeMap<String, ServiceLock> = BTreeMap::new();
+    let mut other = None;
+    let mut child = None;
+    let say = |result: Result<(), LockError>| match result {
+        Ok(()) => "ok",
+        Err(LockError::Busy { .. }) => "busy",
+        Err(LockError::TimeOver { .. }) => "time over",
+        Err(LockError::Cancelled { .. }) => "cancelled",
+        Err(LockError::Failed { .. }) => "failed",
+    };
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        let words: Vec<&str> = line.split(' ').collect();
+        let answer = match words[..] {
+            ["try", slug] => say(locks.try_lock(slug).map(|lock| {
+                held.insert(slug.to_owned(), lock);
+            })),
+            // Answers once someone waits for a lock this process holds.
+            ["waited-for", slug] => {
+                until(|| held[slug].someone_waits());
+                "ok"
+            }
+            ["unlock", slug] => {
+                drop(held.remove(slug).unwrap());
+                "ok"
+            }
+            // Take two services together, `rounds` times.
+            ["both", first, second, rounds] => {
+                let mut result = Ok(());
+                for _ in 0..rounds.parse().unwrap() {
+                    result = locks.lock_all(&[first, second], LONG, &|| false).map(drop);
+                    if result.is_err() {
+                        break;
+                    }
+                }
+                say(result)
+            }
+            // Start a process that inherits the lock file, and keep it running.
+            ["child"] => {
+                inherit_open_files();
+                child = Some(Peer::start(Path::new(&app_dir)));
+                "ok"
+            }
+            ["child-try", slug] => {
+                let answer = child.as_mut().unwrap().ask(&format!("try {slug}"));
+                if answer == "ok" { "ok" } else { "busy" }
+            }
+            // The lock with the plain system call, on a file named by hand.
+            ["system-try", file] => {
+                let file = File::options()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(Path::new(&app_dir).join("data").join("locks").join(file))
+                    .unwrap();
+                if system_try_lock(&file) {
+                    other = Some(file);
+                    "ok"
+                } else {
+                    "busy"
+                }
+            }
+            ["system-unlock"] => {
+                drop(other.take().unwrap());
+                "ok"
+            }
+            // The real cleanup of native earners, with the output it has in the app.
+            ["uninstall"] => {
+                match remove_native_earners_with_hooks(Path::new(&app_dir), &LiveUninstallHooks) {
+                    Ok(_) => "ok",
+                    Err(_) => "failed",
+                }
+            }
+            _ => panic!("unknown command {line:?}"),
+        };
+        // The test harness writes to the same line, so begin a new one.
+        println!("\n@@{answer}");
+    }
+    // Nobody reads the summary of the test harness any more.
+    std::process::exit(0);
+}
+
+fn until(mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < LONG, "nothing happened in {LONG:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// `flock` on the file, the call every other program on this lock makes.
+#[cfg(unix)]
+fn system_try_lock(file: &File) -> bool {
+    use std::os::fd::AsRawFd;
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return true;
+    }
+    let error = std::io::Error::last_os_error();
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock, "{error}");
+    false
+}
+
+/// `LockFileEx` on the first byte only, the call every other program on this lock makes.
+#[cfg(windows)]
+fn system_try_lock(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
+    use windows_sys::Win32::Storage::FileSystem::{
+        LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
+    };
+    let mut overlapped = unsafe { std::mem::zeroed() };
+    let flags = LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY;
+    if unsafe { LockFileEx(file.as_raw_handle() as _, flags, 0, 1, 0, &mut overlapped) } != 0 {
+        return true;
+    }
+    let error = std::io::Error::last_os_error();
+    assert_eq!(
+        error.raw_os_error(),
+        Some(ERROR_LOCK_VIOLATION as i32),
+        "{error}"
+    );
+    false
+}
+
+/// Let the next child process inherit every regular file this process has open.
+#[cfg(unix)]
+fn inherit_open_files() {
+    let mut files = 0;
+    for fd in 3..256 {
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(fd, &mut stat) } == 0
+            && stat.st_mode & libc::S_IFMT == libc::S_IFREG
+        {
+            assert_eq!(unsafe { libc::fcntl(fd, libc::F_SETFD, 0) }, 0);
+            files += 1;
+        }
+    }
+    assert!(files > 0, "the lock file is not open");
+}
+
+#[cfg(windows)]
+fn inherit_open_files() {
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, GetFileType};
+    let mut files = 0;
+    for value in (4..4096usize).step_by(4) {
+        let handle = value as windows_sys::Win32::Foundation::HANDLE;
+        if unsafe { GetFileType(handle) } == FILE_TYPE_DISK
+            && unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) }
+                != 0
+        {
+            files += 1;
+        }
+    }
+    assert!(files > 0, "the lock file is not open");
+}
+
+fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
+    let (done, result) = channel();
+    std::thread::spawn(move || done.send(work()));
+    result
+}
+
+fn lock_in_background(
+    locks: &ServiceLocks,
+    slug: &'static str,
+) -> Receiver<Result<ServiceLock, LockError>> {
+    let locks = locks.clone();
+    in_background(move || locks.lock(slug, LONG, &|| false))
+}
+
+fn setup() -> (tempfile::TempDir, ServiceLocks) {
+    let dir = tempfile::tempdir().unwrap();
+    let locks = ServiceLocks::new(dir.path());
+    (dir, locks)
+}
+
+fn is_busy<T>(result: &Result<T, LockError>) -> bool {
+    matches!(result, Err(LockError::Busy { .. }))
+}
+
+#[test]
+fn another_process_excludes_us_until_it_lets_go() {
+    let (dir, locks) = setup();
+    let mut other = Peer::start(dir.path());
+    assert_eq!(other.ask("try demo"), "ok");
+    assert!(
+        is_busy(&locks.try_lock("demo")),
+        "two processes hold one service"
+    );
+    drop(locks.try_lock("elsewhere").unwrap());
+
+    let waiting = lock_in_background(&locks, "demo");
+    assert_eq!(other.ask("waited-for demo"), "ok");
+    assert!(waiting.try_recv().is_err(), "the wait ended too early");
+    assert_eq!(other.ask("unlock demo"), "ok");
+    let ours = waiting.recv_timeout(LONG).unwrap().unwrap();
+    assert_eq!(other.ask("try demo"), "busy");
+    assert!(!ours.someone_waits(), "the ended wait still shows");
+    drop(ours);
+    assert_eq!(other.ask("try demo"), "ok");
+}
+
+#[test]
+fn one_process_excludes_itself() {
+    let (dir, locks) = setup();
+    let held = locks.try_lock("demo").unwrap();
+    assert!(is_busy(&locks.clone().try_lock("demo")));
+    assert!(is_busy(&ServiceLocks::new(dir.path()).try_lock("demo")));
+    assert!(!held.someone_waits());
+    let waiting = lock_in_background(&locks, "demo");
+    until(|| held.someone_waits());
+    drop(held);
+    drop(waiting.recv_timeout(LONG).unwrap().unwrap());
+    drop(locks.try_lock("demo").unwrap());
+}
+
+/// A caller that polls by itself: the mark is there as long as the wait and no longer.
+#[test]
+fn a_wait_shows_until_it_gets_the_lock() {
+    let (_dir, locks) = setup();
+    let held = locks.try_lock("demo").unwrap();
+    let mut waiter = locks.waiter("demo");
+    assert!(waiter.poll().unwrap().is_none());
+    assert!(held.someone_waits());
+    drop(held);
+    let held = waiter.poll().unwrap().unwrap();
+    assert!(!held.someone_waits(), "the ended wait still shows");
+
+    let mut given_up = locks.waiter("demo");
+    assert!(given_up.poll().unwrap().is_none());
+    assert!(held.someone_waits());
+    drop(given_up);
+    assert!(!held.someone_waits(), "the given up wait still shows");
+}
+
+/// Without its file the lock no longer reaches the other process, but it still counts here.
+#[cfg(unix)]
+#[test]
+fn a_deleted_lock_file_does_not_let_this_process_in_twice() {
+    let (_dir, locks) = setup();
+    let held = locks.try_lock("demo").unwrap();
+    fs::remove_file(locks.path("demo")).unwrap();
+    assert!(
+        is_busy(&locks.try_lock("demo")),
+        "one process holds the service twice"
+    );
+    drop(held);
+    drop(locks.try_lock("demo").unwrap());
+}
+
+#[test]
+fn a_killed_holder_frees_the_service() {
+    let (dir, locks) = setup();
+    let mut other = Peer::start(dir.path());
+    assert_eq!(other.ask("try demo"), "ok");
+    let waiting = lock_in_background(&locks, "demo");
+    assert_eq!(other.ask("waited-for demo"), "ok");
+    other.child.kill().unwrap();
+    drop(waiting.recv_timeout(LONG).unwrap().unwrap());
+}
+
+#[test]
+fn a_release_counts_while_a_child_has_the_file() {
+    let (dir, locks) = setup();
+    let mut other = Peer::start(dir.path());
+    assert_eq!(other.ask("try demo"), "ok");
+    assert_eq!(other.ask("child"), "ok");
+    assert_eq!(other.ask("child-try demo"), "busy");
+    assert_eq!(other.ask("unlock demo"), "ok");
+    assert!(
+        locks.try_lock("demo").is_ok(),
+        "the child of the last holder still blocks the service"
+    );
+}
+
+#[test]
+fn a_wait_ends_at_its_limit_and_on_cancel_and_holds_nothing() {
+    let (dir, locks) = setup();
+    let mut holder = Peer::start(dir.path());
+    let mut third = Peer::start(dir.path());
+    assert_eq!(holder.ask("try demo"), "ok");
+
+    let limit = Duration::from_millis(300);
+    let started = Instant::now();
+    let limited = {
+        let locks = locks.clone();
+        in_background(move || locks.lock("demo", limit, &|| false).map(drop))
+    };
+    let result = limited
+        .recv_timeout(LONG)
+        .expect("the wait did not end at its limit");
+    assert_eq!(
+        result,
+        Err(LockError::TimeOver {
+            slug: "demo".into()
+        })
+    );
+    assert!(started.elapsed() >= limit);
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancelled = {
+        let (locks, cancel) = (locks.clone(), Arc::clone(&cancel));
+        in_background(move || {
+            locks
+                .lock("demo", LONG * 10, &|| cancel.load(Ordering::SeqCst))
+                .map(drop)
+        })
+    };
+    assert_eq!(holder.ask("waited-for demo"), "ok");
+    cancel.store(true, Ordering::SeqCst);
+    let started = Instant::now();
+    let result = cancelled
+        .recv_timeout(LONG)
+        .expect("the wait did not end on cancel");
+    assert_eq!(
+        result,
+        Err(LockError::Cancelled {
+            slug: "demo".into()
+        })
+    );
+    // One poll is 100 ms. The rest is room for a busy machine.
+    assert!(started.elapsed() < Duration::from_secs(10));
+
+    assert_eq!(holder.ask("unlock demo"), "ok");
+    assert_eq!(third.ask("try demo"), "ok");
+    assert_eq!(third.ask("unlock demo"), "ok");
+    drop(locks.try_lock("demo").unwrap());
+}
+
+fn assert_refused(locks: &ServiceLocks, what: &str) {
+    // Each result is gone before the next call, which would else wait for it.
+    let check = |result: Result<ServiceLock, LockError>| {
+        assert!(
+            matches!(result, Err(LockError::Failed { .. })),
+            "{what} was answered with {result:?}"
+        );
+    };
+    check(locks.try_lock("demo"));
+    check(locks.lock("demo", LONG, &|| false));
+    check(
+        locks
+            .lock_all(&["demo"], LONG, &|| false)
+            .map(|mut held| held.remove(0)),
+    );
+}
+
+#[test]
+fn a_lock_that_cannot_be_taken_refuses_the_change() {
+    let (dir, locks) = setup();
+    fs::write(dir.path().join("data"), b"").unwrap();
+    assert_refused(&locks, "a file in place of the folder");
+
+    let (_dir, locks) = setup();
+    fs::create_dir_all(locks.path("demo")).unwrap();
+    assert_refused(&locks, "a folder in place of the file");
+
+    // Two services on one file would wait for each other.
+    let (_dir, locks) = setup();
+    drop(locks.try_lock("other").unwrap());
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(locks.path("other"), locks.path("demo")).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(locks.path("other"), locks.path("demo"))
+        .expect("this test needs the right to make links: an administrator or developer mode");
+    assert_refused(&locks, "a link");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_without_rights_or_a_fifo_refuses_the_change() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, locks) = setup();
+    drop(locks.try_lock("demo").unwrap());
+    // Root may open every file.
+    if unsafe { libc::geteuid() } != 0 {
+        fs::set_permissions(locks.path("demo"), fs::Permissions::from_mode(0o000)).unwrap();
+        assert_refused(&locks, "a file without rights");
+    }
+
+    fs::remove_file(locks.path("demo")).unwrap();
+    let fifo = std::ffi::CString::new(locks.path("demo").as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let result = in_background(move || locks.try_lock("demo"))
+        .recv_timeout(LONG)
+        .expect("opening a FIFO never came back");
+    // Some systems cannot lock a FIFO, others can. It is refused before that.
+    assert!(
+        matches!(&result, Err(LockError::Failed { reason, .. }) if reason == "not a regular file"),
+        "a FIFO was answered with {result:?}"
+    );
+}
+
+/// Someone deletes the lock file during a wait, and a third process locks the new one.
+#[cfg(unix)]
+#[test]
+fn a_waiter_moves_on_to_the_new_file() {
+    let (dir, locks) = setup();
+    let mut first = Peer::start(dir.path());
+    let mut second = Peer::start(dir.path());
+    assert_eq!(first.ask("try demo"), "ok");
+    let waiting = lock_in_background(&locks, "demo");
+    assert_eq!(first.ask("waited-for demo"), "ok");
+    fs::remove_file(locks.path("demo")).unwrap();
+    assert_eq!(second.ask("try demo"), "ok");
+
+    assert_eq!(first.ask("unlock demo"), "ok");
+    let early = waiting.recv_timeout(Duration::from_millis(500));
+    assert!(
+        matches!(early, Err(RecvTimeoutError::Timeout)),
+        "the lock of the deleted file was taken for the lock of the service"
+    );
+    assert_eq!(second.ask("unlock demo"), "ok");
+    let ours = waiting.recv_timeout(LONG).unwrap().unwrap();
+    assert_eq!(second.ask("try demo"), "busy");
+    drop(ours);
+}
+
+/// Windows keeps the file in place instead.
+#[cfg(windows)]
+#[test]
+fn a_held_lock_file_cannot_be_deleted() {
+    let (_dir, locks) = setup();
+    let held = locks.try_lock("demo").unwrap();
+    assert!(fs::remove_file(locks.path("demo")).is_err());
+    assert!(locks.path("demo").exists());
+    drop(held);
+}
+
+#[test]
+fn lock_files_have_the_names_every_version_uses() {
+    let (dir, locks) = setup();
+    for (slug, file) in [
+        ("honeygain", "honeygain.lock"),
+        ("earn_app-2", "earn_app-2.lock"),
+        ("1up", "1up.lock"),
+        ("x", "x.lock"),
+        ("xray", "xray.lock"),
+        ("x-ray", "x-782d726179.lock"),
+        ("Demo", "x-44656d6f.lock"),
+        ("-demo", "x-2d64656d6f.lock"),
+        ("_demo", "x-5f64656d6f.lock"),
+        ("a.b", "x-612e62.lock"),
+        ("../up", "x-2e2e2f7570.lock"),
+        ("a\n", "x-610a.lock"),
+        ("\u{e9}", "x-c3a9.lock"),
+        ("", "x-.lock"),
+    ] {
+        let expected = dir.path().join("data").join("locks").join(file);
+        assert_eq!(locks.path(slug), expected, "{slug:?}");
+        drop(locks.try_lock(slug).unwrap());
+        assert!(expected.is_file(), "{slug:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, locks) = setup();
+    let held = locks.try_lock("demo").unwrap();
+    let waiting = lock_in_background(&locks, "demo");
+    until(|| held.someone_waits());
+    // Whoever may read a lock file can block the service.
+    let folder = dir.path().join("data").join("locks");
+    for (entry, mode) in [
+        (folder.clone(), 0o700),
+        (folder.join("demo.lock"), 0o600),
+        (folder.join("demo.wait"), 0o600),
+    ] {
+        let found = fs::metadata(&entry).unwrap().permissions().mode() & 0o777;
+        assert_eq!(found, mode, "{entry:?} has rights {found:o}");
+    }
+    drop(held);
+    drop(waiting.recv_timeout(LONG).unwrap().unwrap());
+}
+
+#[test]
+fn several_services_are_taken_in_one_order() {
+    let (dir, locks) = setup();
+    let mut one = Peer::start(dir.path());
+    let mut two = Peer::start(dir.path());
+
+    // Whoever waits for the first service does not hold the second one yet.
+    let first = locks.try_lock("a").unwrap();
+    one.send("both b a 1");
+    until(|| first.someone_waits());
+    assert_eq!(
+        two.ask("try b"),
+        "ok",
+        "the second service was taken before the first one"
+    );
+    assert_eq!(two.ask("unlock b"), "ok");
+    drop(first);
+    assert_eq!(one.answer(), "ok");
+
+    one.send("both a b 25");
+    two.send("both b a 25");
+    assert_eq!(one.answer(), "ok");
+    assert_eq!(two.answer(), "ok");
+
+    let twice = locks
+        .lock_all(&["b", "a", "b"], Duration::ZERO, &|| false)
+        .unwrap();
+    let taken: Vec<_> = twice.iter().map(ServiceLock::slug).collect();
+    assert_eq!(taken, ["a", "b"]);
+    drop(twice);
+}
+
+#[test]
+fn several_services_are_taken_together_or_not_at_all() {
+    let (dir, locks) = setup();
+    let mut other = Peer::start(dir.path());
+    assert_eq!(other.ask("try b"), "ok");
+    let result =
+        in_background(move || locks.lock_all(&["a", "b"], Duration::from_millis(50), &|| false))
+            .recv_timeout(LONG)
+            .expect("the wait did not end at its limit");
+    assert_eq!(
+        result.unwrap_err(),
+        LockError::TimeOver { slug: "b".into() }
+    );
+    assert_eq!(other.ask("try a"), "ok", "the first service was kept");
+}
+
+/// Other programs lock the same file with the plain system call.
+#[test]
+fn a_plain_system_lock_on_the_file_counts() {
+    let (dir, locks) = setup();
+    let mut other = Peer::start(dir.path());
+    let ours = locks.try_lock("demo").unwrap();
+    assert_eq!(other.ask("system-try demo.lock"), "busy");
+    drop(ours);
+    assert_eq!(other.ask("system-try demo.lock"), "ok");
+    assert!(is_busy(&locks.try_lock("demo")));
+    let waiting = lock_in_background(&locks, "demo");
+    assert_eq!(other.ask("system-unlock"), "ok");
+    drop(waiting.recv_timeout(LONG).unwrap().unwrap());
+}
+
+#[derive(Default)]
+struct Hooks {
+    wait: Duration,
+    said: Arc<Mutex<Vec<String>>>,
+    /// The app starts `demo` again, with a new process id, each time cleanup looks.
+    restarts_in: Option<PathBuf>,
+    /// Must still exist when cleanup looks at a process: stop first, then delete.
+    folder: Option<PathBuf>,
+}
+
+impl UninstallHooks for Hooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn say_now(&self, line: &str) {
+        self.said.lock().unwrap().push(line.to_owned());
+    }
+    fn process_identity(&self, _pid: i32) -> ProcessProbe {
+        ProcessProbe::NotFound
+    }
+    fn process_alive(&self, _pid: i32) -> bool {
+        false
+    }
+    fn process_liveness(&self, pid: i32) -> PidLiveness {
+        if let Some(folder) = &self.folder {
+            assert!(folder.exists(), "the folder went before its process");
+        }
+        if let Some(app_dir) = &self.restarts_in {
+            write_registry(app_dir, &[("demo", pid + 1)]);
+        }
+        PidLiveness::NotFound
+    }
+    fn stop_native_process(&self, _slug: &str, _pid: i32) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+        Ok(FirewallRemoval::Removed(String::new()))
+    }
+    fn service_lock_wait(&self) -> Duration {
+        self.wait
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+fn write_registry(app_dir: &Path, earners: &[(&str, i32)]) {
+    let entries: serde_json::Map<String, serde_json::Value> = earners
+        .iter()
+        .map(|(slug, pid)| {
+            fs::create_dir_all(app_dir.join("native").join(slug)).unwrap();
+            let entry = serde_json::json!({ "slug": slug, "pid": pid });
+            ((*slug).to_owned(), entry)
+        })
+        .collect();
+    let json = serde_json::json!({ "entries": entries });
+    fs::write(app_dir.join("native/state.json"), json.to_string()).unwrap();
+}
+
+fn uninstall_in_background(
+    app_dir: &Path,
+    wait: Duration,
+) -> Receiver<Result<NativeRemovalSummary, String>> {
+    let hooks = Hooks {
+        wait,
+        ..Hooks::default()
+    };
+    uninstall_with(app_dir, hooks)
+}
+
+fn uninstall_with(app_dir: &Path, hooks: Hooks) -> Receiver<Result<NativeRemovalSummary, String>> {
+    let app_dir = app_dir.to_owned();
+    in_background(move || remove_native_earners_with_hooks(&app_dir, &hooks))
+}
+
+#[test]
+fn uninstall_waits_for_a_change_in_another_process() {
+    let (dir, _locks) = setup();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("demo", 0)]);
+    assert_eq!(other.ask("try demo"), "ok");
+    let hooks = Hooks {
+        wait: LONG,
+        folder: Some(dir.path().join("native/demo")),
+        ..Hooks::default()
+    };
+    let removal = uninstall_with(dir.path(), hooks);
+    let early = removal.recv_timeout(Duration::from_millis(300));
+    assert!(
+        matches!(early, Err(RecvTimeoutError::Timeout)),
+        "the earner was removed during a change of it"
+    );
+    assert_eq!(other.ask("waited-for demo"), "ok");
+    assert!(dir.path().join("native/demo").exists());
+
+    // The change ends with another process id, and a new earner was added meanwhile.
+    write_registry(dir.path(), &[("another", 0), ("demo", 4242)]);
+    assert_eq!(other.ask("unlock demo"), "ok");
+    let summary = removal.recv_timeout(LONG).unwrap().unwrap();
+    assert_eq!(summary.removed, ["demo", "another"]);
+    assert!(
+        summary.notes.iter().any(|note| note.contains("4242")),
+        "cleanup used what the registry said before the wait: {:?}",
+        summary.notes
+    );
+    assert!(!dir.path().join("native/another").exists());
+    assert!(!dir.path().join("native/state.json").exists());
+}
+
+#[test]
+fn uninstall_keeps_an_earner_whose_lock_it_does_not_get() {
+    let (dir, _locks) = setup();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("demo", 0), ("free", 0)]);
+    assert_eq!(other.ask("try demo"), "ok");
+    let result = uninstall_in_background(dir.path(), Duration::from_millis(50))
+        .recv_timeout(LONG)
+        .unwrap();
+    let error = result.err().expect("a busy earner was reported as removed");
+    assert!(error.contains("demo is still running"), "{error}");
+    assert!(dir.path().join("native/demo").exists());
+    assert!(!dir.path().join("native/free").exists());
+    assert!(dir.path().join("native/state.json").exists());
+
+    // A lock that does not work is no permission either.
+    let (dir, _locks) = setup();
+    write_registry(dir.path(), &[("demo", 0)]);
+    fs::write(dir.path().join("data"), b"").unwrap();
+    let result = uninstall_in_background(dir.path(), LONG)
+        .recv_timeout(LONG)
+        .unwrap();
+    let error = result.err().expect("the earner was removed without a lock");
+    assert!(
+        error.contains("the lock of demo cannot be taken"),
+        "{error}"
+    );
+    assert!(dir.path().join("native/demo").exists());
+}
+
+#[test]
+fn uninstall_removes_an_earner_that_was_added_again() {
+    let (dir, _locks) = setup();
+    let alpha = dir.path().join("native/alpha");
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("alpha", 0), ("beta", 0)]);
+    assert_eq!(other.ask("try beta"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(other.ask("waited-for beta"), "ok");
+    assert!(!alpha.exists());
+
+    write_registry(dir.path(), &[("alpha", 9999), ("beta", 0)]);
+    assert_eq!(other.ask("unlock beta"), "ok");
+    let summary = removal.recv_timeout(LONG).unwrap().unwrap();
+    assert!(
+        summary.notes.iter().any(|note| note.contains("9999")),
+        "the new process was never looked at: {:?}",
+        summary.notes
+    );
+    assert!(!alpha.exists());
+    assert_eq!(summary.removed, ["alpha", "beta"]);
+}
+
+/// The change cleanup waited for may be the start of the earner. Then the entry it could
+/// not handle is a new one afterwards, and nothing is left to report.
+#[test]
+fn uninstall_forgets_a_failure_it_could_repair() {
+    let (dir, _locks) = setup();
+    let mut one = Peer::start(dir.path());
+    let mut two = Peer::start(dir.path());
+    // Without a lock file cleanup cannot take `alpha`.
+    let lock_file = dir.path().join("data/locks/alpha.lock");
+    fs::create_dir_all(&lock_file).unwrap();
+    write_registry(dir.path(), &[("alpha", 0), ("beta", 0)]);
+    assert_eq!(one.ask("try beta"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(one.ask("waited-for beta"), "ok");
+    fs::remove_dir(&lock_file).unwrap();
+    assert_eq!(two.ask("try alpha"), "ok");
+    write_registry(dir.path(), &[("alpha", 9999), ("beta", 0)]);
+    assert_eq!(two.ask("unlock alpha"), "ok");
+    assert_eq!(one.ask("unlock beta"), "ok");
+    let result = removal.recv_timeout(LONG).unwrap();
+    assert_eq!(result.map(|done| done.removed).unwrap(), ["beta", "alpha"]);
+    assert!(!dir.path().join("native/state.json").exists());
+}
+
+#[test]
+fn uninstall_ends_although_an_earner_keeps_coming_back() {
+    let (dir, _locks) = setup();
+    write_registry(dir.path(), &[("demo", 1)]);
+    let hooks = Hooks {
+        wait: Duration::from_millis(200),
+        restarts_in: Some(dir.path().to_owned()),
+        ..Hooks::default()
+    };
+    let error = uninstall_with(dir.path(), hooks)
+        .recv_timeout(LONG)
+        .expect("cleanup never ended")
+        .err()
+        .expect("an earner that is still there was reported as removed");
+    assert!(error.contains("still changing: demo"), "{error}");
+    assert!(dir.path().join("native/state.json").exists());
+}
+
+#[test]
+fn uninstall_removes_the_folder_of_an_earner_that_left_the_registry() {
+    let (dir, _locks) = setup();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("demo", 0)]);
+    assert_eq!(other.ask("try demo"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(other.ask("waited-for demo"), "ok");
+    write_registry(dir.path(), &[]);
+    assert_eq!(other.ask("unlock demo"), "ok");
+    let summary = removal.recv_timeout(LONG).unwrap().unwrap();
+    assert!(
+        !dir.path().join("native/demo").exists(),
+        "the folder stayed although cleanup reported success"
+    );
+    assert_eq!(summary.removed, ["demo"]);
+}
+
+/// The folder of an earner without an entry gets the same check as any other.
+#[cfg(unix)]
+#[test]
+fn uninstall_follows_no_link_of_an_earner_that_left_the_registry() {
+    let (dir, _locks) = setup();
+    let victim = dir.path().join("victim");
+    fs::create_dir(&victim).unwrap();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("demo", 0)]);
+    assert_eq!(other.ask("try demo"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(other.ask("waited-for demo"), "ok");
+    write_registry(dir.path(), &[]);
+    fs::remove_dir(dir.path().join("native/demo")).unwrap();
+    std::os::unix::fs::symlink(&victim, dir.path().join("native/demo")).unwrap();
+    assert_eq!(other.ask("unlock demo"), "ok");
+    let error = removal
+        .recv_timeout(LONG)
+        .unwrap()
+        .err()
+        .expect("a link in place of the folder was accepted");
+    assert!(error.contains("symlinked"), "{error}");
+    assert!(victim.exists());
+}
+
+/// One limit for all earners together. After it a free earner still goes.
+#[test]
+fn uninstall_waits_once_for_all_earners_together() {
+    let (dir, _locks) = setup();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("a", 0), ("b", 0), ("c", 0), ("free", 0)]);
+    for slug in ["a", "b", "c"] {
+        assert_eq!(other.ask(&format!("try {slug}")), "ok");
+    }
+    let said = Arc::default();
+    let hooks = Hooks {
+        wait: Duration::from_millis(1500),
+        said: Arc::clone(&said),
+        ..Hooks::default()
+    };
+    let error = uninstall_with(dir.path(), hooks)
+        .recv_timeout(LONG)
+        .unwrap()
+        .err()
+        .expect("busy earners were reported as removed");
+    // A line comes after one second, so only the first wait was long enough for one.
+    assert_eq!(
+        *said.lock().unwrap(),
+        ["Waiting for another change of a."],
+        "every earner got a wait of its own"
+    );
+    for slug in ["a", "b", "c"] {
+        assert!(
+            error.contains(&format!("another change of {slug} is still running")),
+            "{error}"
+        );
+        assert!(dir.path().join("native").join(slug).exists());
+    }
+    assert!(!dir.path().join("native/free").exists());
+    assert!(dir.path().join("native/state.json").exists());
+}
+
+/// Whoever reads the output of the cleanup, such as an installer, sees at once why
+/// nothing happens.
+#[test]
+fn uninstall_says_what_it_waits_for_while_it_waits() {
+    let (dir, locks) = setup();
+    write_registry(dir.path(), &[("demo", 0)]);
+    let held = locks.try_lock("demo").unwrap();
+    let mut cleanup = Peer::start(dir.path());
+    assert_eq!(cleanup.ask("try other"), "ok");
+    cleanup.send("uninstall");
+    let (mut cleanup, line) = in_background(move || {
+        let mut line = String::new();
+        while line.trim().is_empty() {
+            line.clear();
+            assert_ne!(cleanup.output.read_line(&mut line).unwrap(), 0);
+        }
+        (cleanup, line)
+    })
+    .recv_timeout(LONG)
+    .expect("cleanup waits without a word");
+    assert_eq!(line.trim_end(), "Waiting for another change of demo.");
+    assert!(dir.path().join("native/demo").exists());
+    drop(held);
+    assert_eq!(cleanup.answer(), "ok");
+}

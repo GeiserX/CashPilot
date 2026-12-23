@@ -2,13 +2,19 @@
 //! The caller supplies a private scratch directory. No keyring, crypto or service
 //! initialization occurs here. Opaque encrypted fields are never decoded.
 
+mod purge;
 mod schema;
+
+pub use purge::{PURGE_BUDGET, PurgeError, PurgeHandle, WriteGate, WritePermit};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use purge::{PurgeAfterDeleteHook, PurgeNowFn};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 use schema::Layout;
 use std::fmt;
 use std::fs::DirBuilder;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const DATABASE_NAME: &str = "cashpilot-desktop.db";
@@ -72,7 +78,14 @@ fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut() -> Result<T>) -> Re
 /// One connection per handle, shared by neither a pool nor a background task.
 pub struct Store {
     db: Connection,
+    pub(crate) path: PathBuf,
     layout: Layout,
+    pub(crate) purge_gate: Arc<purge::PurgeGate>,
+    pub(crate) retention_warning: Arc<Mutex<String>>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) purge_hooks: Arc<Mutex<purge::PurgeHooks>>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    write_retry_budget: Option<Duration>,
 }
 
 impl Store {
@@ -230,7 +243,17 @@ impl Store {
             Ok(())
         })?;
 
-        let mut store = Self { db, layout };
+        let mut store = Self {
+            db,
+            path: path.to_path_buf(),
+            layout,
+            purge_gate: Arc::new(purge::PurgeGate::default()),
+            retention_warning: Arc::new(Mutex::new(String::new())),
+            #[cfg(any(test, feature = "test-hooks"))]
+            purge_hooks: Arc::new(Mutex::new(purge::PurgeHooks::default())),
+            #[cfg(any(test, feature = "test-hooks"))]
+            write_retry_budget: None,
+        };
         store.write(|tx| {
             expected.validate(tx)?;
             layout.upgrade(tx, seed)?;
@@ -244,17 +267,56 @@ impl Store {
         &self.db
     }
 
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_write_retry_budget(&mut self, budget: Option<Duration>) {
+        self.write_retry_budget = budget;
+    }
+
     /// Acquire the writer lock before reading mutable state. A busy error can
     /// replay the whole transaction, so keep external side effects out of `op`.
     pub fn write<T>(&mut self, mut op: impl FnMut(&Transaction<'_>) -> Result<T>) -> Result<T> {
-        retry_busy(RETRY_BUDGET, || {
-            let tx = self
-                .db
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let value = op(&tx)?;
-            tx.commit()?;
-            Ok(value)
-        })
+        let budget = {
+            #[cfg(any(test, feature = "test-hooks"))]
+            {
+                self.write_retry_budget
+                    .filter(|b| !b.is_zero())
+                    .unwrap_or(RETRY_BUDGET)
+            }
+            #[cfg(not(any(test, feature = "test-hooks")))]
+            {
+                RETRY_BUDGET
+            }
+        };
+        self.purge_gate.wait();
+        let mut deadline = Instant::now() + budget;
+        loop {
+            let attempt = (|| {
+                let tx = self
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let value = op(&tx)?;
+                tx.commit()?;
+                Ok(value)
+            })();
+            match attempt {
+                Err(Error::Sqlite(err))
+                    if err.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) =>
+                {
+                    if self.purge_gate.wait() {
+                        deadline = Instant::now() + budget;
+                        continue;
+                    }
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(Error::Sqlite(err));
+                    }
+                    // Restart SQLite's short busy handler at a different phase from a peer.
+                    let pause = Duration::from_nanos(fastrand::u64(..RETRY_PAUSE_NS));
+                    std::thread::sleep(pause.min(remaining));
+                }
+                other => return other,
+            }
+        }
     }
 
     pub fn close(self) -> Result<()> {
