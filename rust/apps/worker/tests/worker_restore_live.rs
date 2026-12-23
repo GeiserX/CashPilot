@@ -2262,8 +2262,9 @@ async fn lan_fence_guard_holds_gated_container_when_restore_mark_is_only_in_memo
 
     let held = cashpilot_worker::lan_fence::guard(&state).await;
     assert!(
-        held.contains_key("cashpilot-mysterium"),
-        "guard must hold gated container when restore mark is only in memory: {held:?}"
+        held.get("cashpilot-mysterium")
+            .is_some_and(|reason| reason.contains("restore")),
+        "guard must hold gated container specifically for the in-memory restore mark: {held:?}"
     );
     assert_eq!(
         docker
