@@ -970,75 +970,223 @@ fn past_deadline(deadline: Instant, image: &str, state: &WorkerState) -> Result<
     Ok(())
 }
 
-fn lan_fence_remembered_on(data_dir: &Path) -> bool {
-    std::fs::read_to_string(data_dir.join(".lan_fence"))
-        .map(|s| s.trim().eq_ignore_ascii_case("on") || s.trim() == "1" || s.trim() == "true")
-        .unwrap_or(false)
+const ISOLATION_ON_MARKER: &str = ".isolation_on";
+const ISOLATION_NETWORK_LABEL: &str = "cashpilot.isolation=managed";
+
+fn isolation_refusal_message(slug: &str, problem: &str) -> String {
+    t(
+        "err.orchestrator.not_deployed_running_container_not",
+        json!({"slug": slug, "problem": problem}),
+    )
+}
+
+fn is_podman_version(version: &Value) -> bool {
+    let platform_match = version
+        .pointer("/Platform/Name")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.to_ascii_lowercase().contains("podman"));
+    let component_match = version
+        .get("Components")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.get("Name").and_then(Value::as_str))
+        .any(|s| s.to_ascii_lowercase().contains("podman"));
+    platform_match || component_match
+}
+
+fn on_default_bridge(container: &Value) -> bool {
+    let mode = container
+        .pointer("/HostConfig/NetworkMode")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if matches!(mode, "bridge" | "default") {
+        return true;
+    }
+    container
+        .pointer("/NetworkSettings/Networks")
+        .and_then(Value::as_object)
+        .is_some_and(|nets| nets.contains_key("bridge"))
+}
+
+/// Single replaceable isolation-mode gate for direct deploys (`lan_fence.resolve_mode` +
+/// `lan_fence.network_for_deploy`). Until the LAN fence helper lands, refuses before pulling
+/// or stopping anything unless one of these is certain: `CASHPILOT_ISOLATION=off`, an operator
+/// network is configured, Podman in `auto` mode, or the 3.x `legacy` case (existing managed
+/// default-bridge earners with no `.isolation_on`, no managed isolated network, and no earner
+/// bound to a removed isolated network). Fails closed if Docker cannot answer.
+async fn resolve_isolation_network_for_deploy(
+    state: &WorkerState,
+    slug: &str,
+) -> Result<Option<String>, DeployError> {
+    if let Some(op_net) = state
+        .container_network
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let res = state.docker.inspect_network(op_net).await;
+        state.record_docker_result(&res);
+        let net = match res {
+            Ok(n) => n,
+            Err(DockerError::NotFound(_)) => {
+                return Err(DeployError::Network(t(
+                    "err.orchestrator.cashpilot_container_network_no_network",
+                    json!({
+                        "container_network": py_repr(op_net),
+                        "container_network2": op_net,
+                    }),
+                )));
+            }
+            Err(err) => return Err(DeployError::Docker(err)),
+        };
+        let name = net.get("Name").and_then(Value::as_str).unwrap_or("");
+        let default_bridge = net
+            .pointer("/Options/com.docker.network.bridge.default_bridge")
+            .and_then(Value::as_str)
+            == Some("true");
+        if name == "bridge" || default_bridge {
+            return Err(DeployError::Network(t(
+                "err.orchestrator.cashpilot_container_network_names_docker",
+                json!({}),
+            )));
+        }
+        let driver = net.get("Driver").and_then(Value::as_str).unwrap_or("");
+        if driver != "bridge" {
+            return Err(DeployError::Network(t(
+                "err.orchestrator.cashpilot_container_network_network_only",
+                json!({
+                    "container_network": py_repr(op_net),
+                    "driver": py_repr(driver),
+                }),
+            )));
+        }
+        return Ok(Some(op_net.to_owned()));
+    }
+
+    let chosen = match state.isolation_env.trim().to_ascii_lowercase().as_str() {
+        "on" => "on",
+        "off" => "off",
+        _ => "auto",
+    };
+    if chosen == "off" {
+        return Ok(None);
+    }
+
+    let version_res = state.docker.version_info().await;
+    state.record_docker_result(&version_res);
+    let version = match version_res {
+        Ok(v) => v,
+        Err(err) => {
+            return Err(DeployError::Network(isolation_refusal_message(
+                slug,
+                &t("reason.fence.unread", json!({"error": err.to_string()})),
+            )));
+        }
+    };
+    if is_podman_version(&version) {
+        if chosen == "on" {
+            return Err(DeployError::Network(isolation_refusal_message(
+                slug,
+                "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on",
+            )));
+        }
+        return Ok(None);
+    }
+
+    let fence_unavailable = || {
+        isolation_refusal_message(
+            slug,
+            &t(
+                "reason.fence.unread",
+                json!({"error": "this worker cannot apply or verify the LAN fence yet"}),
+            ),
+        )
+    };
+
+    if chosen == "on" {
+        return Err(DeployError::Network(fence_unavailable()));
+    }
+    if state.data_dir.join(ISOLATION_ON_MARKER).is_file() {
+        return Err(DeployError::Network(fence_unavailable()));
+    }
+
+    let net_filters = json!({"label": [ISOLATION_NETWORK_LABEL]});
+    let nets_res = state.docker.list_networks_with_filters(&net_filters).await;
+    state.record_docker_result(&nets_res);
+    let nets = match nets_res {
+        Ok(n) => n,
+        Err(err) => {
+            return Err(DeployError::Network(isolation_refusal_message(
+                slug,
+                &t("reason.fence.unread", json!({"error": err.to_string()})),
+            )));
+        }
+    };
+    if nets
+        .iter()
+        .any(|n| n.get("Name").and_then(Value::as_str) == Some(crate::state::ISOLATION_NETWORK))
+    {
+        return Err(DeployError::Network(fence_unavailable()));
+    }
+
+    let managed_filters = json!({"label": [format!("{MANAGED_LABEL}=true")]});
+    let managed_res = state
+        .docker
+        .list_containers_with_filters(true, Some(&managed_filters))
+        .await;
+    state.record_docker_result(&managed_res);
+    let managed = match managed_res {
+        Ok(c) => c,
+        Err(err) => {
+            return Err(DeployError::Network(isolation_refusal_message(
+                slug,
+                &t("reason.fence.unread", json!({"error": err.to_string()})),
+            )));
+        }
+    };
+
+    match state
+        .docker
+        .inspect_network(crate::state::ISOLATION_NETWORK)
+        .await
+    {
+        Ok(_) => {}
+        Err(DockerError::NotFound(_)) => {
+            let bound_to_removed = managed.iter().any(|c| {
+                c.pointer("/NetworkSettings/Networks")
+                    .and_then(Value::as_object)
+                    .is_some_and(|m| m.contains_key(crate::state::ISOLATION_NETWORK))
+            });
+            if bound_to_removed {
+                return Err(DeployError::Network(fence_unavailable()));
+            }
+        }
+        Err(err) => {
+            return Err(DeployError::Network(isolation_refusal_message(
+                slug,
+                &t("reason.fence.unread", json!({"error": err.to_string()})),
+            )));
+        }
+    }
+
+    if !managed.iter().any(on_default_bridge) {
+        return Err(DeployError::Network(fence_unavailable()));
+    }
+
+    Ok(None)
 }
 
 async fn resolve_container_network(
     state: &WorkerState,
+    slug: &str,
     network_mode: Option<&str>,
 ) -> Result<Option<String>, DeployError> {
     let mode = network_mode.filter(|m| !m.is_empty()).unwrap_or("bridge");
     if !matches!(mode, "bridge" | "default") {
         return Ok(None);
     }
-    let Some(op_net) = state
-        .container_network
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    else {
-        // LAN fence (PR 3) is not ported yet. Refuse before touching anything whenever the
-        // operator explicitly requested isolation (`CASHPILOT_ISOLATION=on`) or the box had
-        // LAN fence turned on (`.lan_fence`).
-        if state.isolation_env.eq_ignore_ascii_case("on")
-            || lan_fence_remembered_on(&state.data_dir)
-        {
-            return Err(DeployError::Network(
-                "LAN isolation (fence) is not ported on this worker yet, so the container was not deployed without its fence. The running container was not touched.".to_owned(),
-            ));
-        }
-        return Ok(None);
-    };
-    let res = state.docker.inspect_network(op_net).await;
-    state.record_docker_result(&res);
-    let net = match res {
-        Ok(n) => n,
-        Err(DockerError::NotFound(_)) => {
-            return Err(DeployError::Network(t(
-                "err.orchestrator.cashpilot_container_network_no_network",
-                json!({
-                    "container_network": py_repr(op_net),
-                    "container_network2": op_net,
-                }),
-            )));
-        }
-        Err(err) => return Err(DeployError::Docker(err)),
-    };
-    let name = net.get("Name").and_then(Value::as_str).unwrap_or("");
-    let default_bridge = net
-        .pointer("/Options/com.docker.network.bridge.default_bridge")
-        .and_then(Value::as_str)
-        == Some("true");
-    if name == "bridge" || default_bridge {
-        return Err(DeployError::Network(t(
-            "err.orchestrator.cashpilot_container_network_names_docker",
-            json!({}),
-        )));
-    }
-    let driver = net.get("Driver").and_then(Value::as_str).unwrap_or("");
-    if driver != "bridge" {
-        return Err(DeployError::Network(t(
-            "err.orchestrator.cashpilot_container_network_network_only",
-            json!({
-                "container_network": py_repr(op_net),
-                "driver": py_repr(driver),
-            }),
-        )));
-    }
-    Ok(Some(op_net.to_owned()))
+    resolve_isolation_network_for_deploy(state, slug).await
 }
 
 fn resolve_container_dns(
@@ -2410,14 +2558,14 @@ async fn deploy_raw(
         });
     }
 
-    // Refuse fence-gated services (e.g. mysterium) BEFORE touching anything until PR 3 lands.
+    // Refuse fence-gated services before touching anything until the LAN fence helper is wired.
     if guards::fence_gated(state, slug) {
-        return Err(DeployError::Network(t(
-            "err.orchestrator.not_deployed_running_container_not",
-            json!({
-                "slug": slug,
-                "problem": "this worker cannot confirm the LAN fence yet (PR 3)"
-            }),
+        return Err(DeployError::Network(isolation_refusal_message(
+            slug,
+            &t(
+                "reason.fence.unread",
+                json!({"error": "this worker cannot confirm the LAN fence yet"}),
+            ),
         )));
     }
 
@@ -2429,7 +2577,7 @@ async fn deploy_raw(
         .await
         .map_err(DeployError::Response)?;
 
-    let network = resolve_container_network(state, spec.network_mode.as_deref()).await?;
+    let network = resolve_container_network(state, slug, spec.network_mode.as_deref()).await?;
     let runtime = resolve_container_runtime(
         state,
         slug,

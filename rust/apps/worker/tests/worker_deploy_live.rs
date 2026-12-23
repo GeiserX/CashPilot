@@ -52,6 +52,8 @@ struct FakeDockerState {
     start_delay: Option<Duration>,
     /// Optional wait exit code for helper containers.
     wait_status_code: i64,
+    /// Docker `/version` payload returned to callers.
+    version_info: Value,
     next_id: u64,
 }
 
@@ -59,6 +61,10 @@ impl FakeDockerState {
     fn new() -> Self {
         let mut s = Self {
             wait_status_code: 0,
+            version_info: json!({
+                "Platform": {"Name": "Docker Engine - Community"},
+                "Components": [{"Name": "Engine", "Version": "27.0.0"}]
+            }),
             ..Default::default()
         };
         s.images.insert(
@@ -147,6 +153,17 @@ async fn spawn_fake_docker(
 ) -> (DockerClient, tokio::task::JoinHandle<()>) {
     let app = Router::new()
         .route("/_ping", get(|| async { "OK" }))
+        .route(
+            "/version",
+            get(|State(st): State<Arc<Mutex<FakeDockerState>>>| async move {
+                let mut g = st.lock().unwrap();
+                g.calls.push(("GET".into(), "/version".into()));
+                if let Some((code, msg)) = g.take_fault("version") {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                Json(g.version_info.clone()).into_response()
+            }),
+        )
         .route(
             "/info",
             get(|State(st): State<Arc<Mutex<FakeDockerState>>>| async move {
@@ -237,6 +254,40 @@ async fn spawn_fake_docker(
                 } else {
                     (StatusCode::NOT_FOUND, Json(json!({"message": "No such volume"}))).into_response()
                 }
+            }),
+        )
+        .route(
+            "/networks",
+            get(|State(st): State<Arc<Mutex<FakeDockerState>>>, Query(q): Query<HashMap<String, String>>| async move {
+                let mut g = st.lock().unwrap();
+                g.calls.push(("GET".into(), "/networks".into()));
+                if let Some((code, msg)) = g.take_fault("list_networks") {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                let filter_labels: Vec<String> = q
+                    .get("filters")
+                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                    .and_then(|v| v.get("label").and_then(Value::as_array).cloned())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect();
+                let list: Vec<Value> = g
+                    .networks
+                    .values()
+                    .filter(|n| {
+                        let labels = n.get("Labels").and_then(Value::as_object);
+                        filter_labels.iter().all(|fl| {
+                            if let Some((k, v)) = fl.split_once('=') {
+                                labels.and_then(|m| m.get(k)).and_then(Value::as_str) == Some(v)
+                            } else {
+                                labels.is_some_and(|m| m.contains_key(fl))
+                            }
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                Json(Value::Array(list)).into_response()
             }),
         )
         .route(
@@ -535,6 +586,14 @@ async fn spawn_fake_docker(
 }
 
 fn make_worker_state(docker: DockerClient, data_dir: &std::path::Path) -> Arc<WorkerState> {
+    make_worker_state_with_isolation(docker, data_dir, "off")
+}
+
+fn make_worker_state_with_isolation(
+    docker: DockerClient,
+    data_dir: &std::path::Path,
+    isolation_env: &str,
+) -> Arc<WorkerState> {
     let auth = WorkerAuthConfig {
         worker_key: Some(Secret::new("worker-own-key-test")),
         fleet_key: Some(Secret::new("fleet-shared-key-test")),
@@ -545,6 +604,7 @@ fn make_worker_state(docker: DockerClient, data_dir: &std::path::Path) -> Arc<Wo
     let mut state = WorkerState::new(auth, docker);
     state.data_dir = data_dir.to_path_buf();
     state.client_id = "test-worker-id".into();
+    state.isolation_env = isolation_env.into();
     state.settle_poll_interval = Duration::from_millis(20);
     state.settle_grace = Duration::from_millis(200);
     state.restart_look_step = Duration::from_millis(10);
@@ -776,6 +836,7 @@ async fn secret_env_keeps_passwords_out_of_container_config_and_uses_put_archive
         docker,
     );
     raw_state.data_dir = tmp.path().to_path_buf();
+    raw_state.isolation_env = "off".into();
     raw_state.earner_secrets_mode = secret_env::MODE_FILE.into();
     raw_state.shim_binary = shim;
     let router = build_worker_router_with_state(Arc::new(raw_state));
@@ -1636,4 +1697,255 @@ async fn live_docker_deploy_replace_and_put_archive() {
     let _ = docker
         .remove_container(&format!("{cname}-replaced"), true)
         .await;
+}
+
+// ---------------------------------------------------------------------------
+// 12. LAN isolation mode gate matches 3.x lan_fence.resolve_mode
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn isolation_mode_gate_matches_3x_lan_fence() {
+    let body_req = json!({
+        "image": "honeygain/honeygain:latest",
+        "expected_container": "none"
+    });
+
+    // 1. Fresh box (auto, no containers, no marker, no isolated network) -> refused before pull.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "fresh box must be refused: {body}"
+        );
+        let g = docker_state.lock().unwrap();
+        assert!(g.create_bodies.is_empty(), "must not create on fresh box");
+        assert!(
+            !g.calls.iter().any(|(_, p)| p.starts_with("/images/create")),
+            "must not pull on fresh box: {:?}",
+            g.calls
+        );
+        handle.abort();
+    }
+
+    // 2. .isolation_on marker present -> refused even when a bridge container exists.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(".isolation_on"), "1\n").unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "old-p2p",
+            "cashpilot-pawns",
+            "pawns",
+            "running",
+            json!([]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            ".isolation_on must refuse: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+
+    // 3. Managed cashpilot-isolated network present -> refused even when a bridge container exists.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container("old-p2p", "cashpilot-pawns", "pawns", "running", json!([]));
+            g.networks.insert(
+                "cashpilot-isolated".into(),
+                json!({
+                    "Name": "cashpilot-isolated",
+                    "Driver": "bridge",
+                    "Labels": {"cashpilot.isolation": "managed"}
+                }),
+            );
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "managed isolated net must refuse: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+
+    // 4. Container bound to removed cashpilot-isolated network -> refused even with a bridge earner.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container("old-p2p", "cashpilot-pawns", "pawns", "running", json!([]));
+            g.add_container(
+                "old-iso",
+                "cashpilot-earnapp",
+                "earnapp",
+                "exited",
+                json!([]),
+            );
+            if let Some(c) = g.containers.get_mut("old-iso") {
+                c["HostConfig"]["NetworkMode"] = json!("cashpilot-isolated");
+                c["NetworkSettings"] = json!({"Networks": {"cashpilot-isolated": {}}});
+            }
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "removed isolated net binding must refuse: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+
+    // 5. Legacy box (existing managed container on default bridge, no isolation state) -> allowed.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "old-p2p",
+            "cashpilot-pawns",
+            "pawns",
+            "running",
+            json!([]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "legacy box should deploy: {body}");
+        assert_eq!(body["status"], "deployed");
+        handle.abort();
+    }
+
+    // 6. Operator network configured -> allowed and attaches to operator network.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().networks.insert(
+            "op-earners".into(),
+            json!({"Name": "op-earners", "Driver": "bridge", "Options": {}}),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut state =
+            Arc::try_unwrap(make_worker_state_with_isolation(docker, tmp.path(), "auto"))
+                .ok()
+                .unwrap();
+        state.container_network = Some("op-earners".into());
+        let router = build_worker_router_with_state(Arc::new(state));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "operator network should deploy: {body}"
+        );
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-honeygain")
+            .cloned()
+            .unwrap();
+        assert_eq!(created["HostConfig"]["NetworkMode"], "op-earners");
+        handle.abort();
+    }
+
+    // 7. CASHPILOT_ISOLATION=off on fresh box -> allowed.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "off");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "isolation=off should deploy: {body}"
+        );
+        handle.abort();
+    }
+
+    // 8. Docker error during isolation check -> fails closed, nothing pulled or created.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state
+            .lock()
+            .unwrap()
+            .faults
+            .insert("version".into(), (500, "daemon busy".into()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "docker error must fail closed: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
 }
