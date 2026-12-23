@@ -162,6 +162,22 @@ async fn spawn_fake_docker_b(fake: SharedFake) -> DockerClient {
                         )
                             .into_response();
                     }
+                    let joined = body
+                        .pointer("/HostConfig/NetworkMode")
+                        .and_then(Value::as_str)
+                        .is_some_and(|m| m.starts_with("container:"));
+                    if joined
+                        && body
+                            .get("Hostname")
+                            .and_then(Value::as_str)
+                            .is_some_and(|h| !h.is_empty())
+                    {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            axum::Json(json!({"message": "conflicting options: hostname and the network mode"})),
+                        )
+                            .into_response();
+                    }
                     let id = g.next_id();
                     let image = body
                         .get("Image")
@@ -511,7 +527,24 @@ async fn spawn_fake_docker_b(fake: SharedFake) -> DockerClient {
                 axum::Json(json!({"ExitCode": code}))
             }),
         )
-        .route("/volumes/{name}", delete(|| async { StatusCode::NO_CONTENT }))
+        .route(
+            "/volumes/create",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let name = body
+                    .get("Name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("vol")
+                    .to_owned();
+                (StatusCode::CREATED, axum::Json(json!({"Name": name}))).into_response()
+            }),
+        )
+        .route(
+            "/volumes/{name}",
+            get(|Path(name): Path<String>| async move {
+                axum::Json(json!({"Name": name})).into_response()
+            })
+            .delete(|| async { StatusCode::NO_CONTENT }),
+        )
         .route("/networks/{id}", delete(|| async { StatusCode::NO_CONTENT }))
         .with_state(fake);
 

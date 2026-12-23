@@ -171,7 +171,22 @@ async fn spawn_fake_docker(state: SharedDocker) -> String {
             get(fake_inspect_network).delete(fake_remove_network),
         )
         .route("/networks/{id}/connect", post(fake_connect_network))
-        .route("/volumes/{id}", delete(|| async { StatusCode::NO_CONTENT }))
+        .route(
+            "/volumes/create",
+            post(|Json(body): Json<Value>| async move {
+                let name = body
+                    .get("Name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("vol")
+                    .to_owned();
+                (StatusCode::CREATED, Json(json!({"Name": name}))).into_response()
+            }),
+        )
+        .route(
+            "/volumes/{id}",
+            get(|Path(id): Path<String>| async move { Json(json!({"Name": id})).into_response() })
+                .delete(|| async { StatusCode::NO_CONTENT }),
+        )
         .with_state(state);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -187,16 +202,25 @@ async fn fake_pull_image(
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     let img = q.get("fromImage").cloned().unwrap_or_default();
+    let full = match q.get("tag").filter(|t| !t.is_empty()) {
+        Some(tag) if !img.contains(':') => format!("{img}:{tag}"),
+        _ => img.clone(),
+    };
     let mut s = st.lock().unwrap();
-    s.call_log.push(format!("POST /images/create {img}"));
-    s.images.insert(img, json!({"Id": "sha256:1111"}));
+    s.call_log.push(format!("POST /images/create {full}"));
+    s.images.insert(full, json!({"Id": "sha256:1111", "Config": {}}));
+    s.images.insert(img, json!({"Id": "sha256:1111", "Config": {}}));
     (StatusCode::OK, "{\"status\":\"Pull complete\"}\n").into_response()
 }
 
 async fn fake_inspect_image(State(st): State<SharedDocker>, Path(rest): Path<String>) -> Response {
     let name = rest.trim_end_matches("/json");
     let s = st.lock().unwrap();
-    if let Some(v) = s.images.get(name) {
+    if let Some(v) = s
+        .images
+        .get(name)
+        .or_else(|| name.strip_suffix(":latest").and_then(|n| s.images.get(n)))
+    {
         Json(v.clone()).into_response()
     } else {
         (
@@ -260,6 +284,22 @@ async fn fake_create_container(
         return (
             StatusCode::CONFLICT,
             Json(json!({"message": format!("Conflict. The container name \"/{name}\" is already in use")})),
+        )
+            .into_response();
+    }
+    let joined = body
+        .pointer("/HostConfig/NetworkMode")
+        .and_then(Value::as_str)
+        .is_some_and(|m| m.starts_with("container:"));
+    if joined
+        && body
+            .get("Hostname")
+            .and_then(Value::as_str)
+            .is_some_and(|h| !h.is_empty())
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"message": "conflicting options: hostname and the network mode"})),
         )
             .into_response();
     }

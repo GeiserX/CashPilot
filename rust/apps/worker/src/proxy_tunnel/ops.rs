@@ -6,6 +6,7 @@ use super::RETIRED_SUFFIX;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -18,10 +19,10 @@ use cashpilot_worker_runtime::{DockerError, MANAGED_LABEL};
 use serde_json::{Map, Value, json};
 
 use crate::{
-    deploy::{REPLACED_SUFFIX, ResourcesSpec, build_create_payload},
+    deploy::{REPLACED_SUFFIX, ResourcesSpec},
     guards::{
-        self, LABEL_VERSION, id_of, is_managed, label, name_of, route_lock, route_mark,
-        route_release_restore, routed, status_of, stop_timeout,
+        id_of, is_managed, label, name_of, route_lock, route_mark, route_release_restore, routed,
+        status_of, stop_timeout,
     },
     i18n::t,
     proxy_tunnel::{
@@ -35,8 +36,7 @@ use crate::{
             start_sidecar, started_at, started_or_raise, tripped, tunnel_id_of, tunnel_of,
         },
     },
-    secret_env,
-    state::{LABEL_CATEGORY, LABEL_DEPLOYED_BY, WorkerState},
+    state::{LABEL_CATEGORY, WorkerState},
 };
 
 /// `proxy_tunnel.test`: start a throwaway tunnel, read its exit IP, and remove it on every path.
@@ -305,7 +305,7 @@ async fn require_running(state: &WorkerState, slug: &str, proxy_id: i64) -> Resu
 /// Routed deploy entrypoint (`worker_api._deploy_routed`).
 #[allow(clippy::too_many_arguments)]
 pub async fn deploy_routed(
-    state: &WorkerState,
+    state: &Arc<WorkerState>,
     slug: &str,
     proxy_id: i64,
     earner: &Map<String, Value>,
@@ -453,9 +453,10 @@ pub async fn deploy_routed(
 }
 
 /// Non-routed deploy entrypoint (`proxy_tunnel.deploy`).
+/// Lock order: `route_lock(slug)` -> `proxied.proxy_lock(proxy_id)` -> `claim_slug(slug)` (inside `deploy_raw_proxied`).
 #[allow(clippy::too_many_arguments)]
 pub async fn deploy(
-    state: &WorkerState,
+    state: &Arc<WorkerState>,
     slug: &str,
     proxy_id: i64,
     earner: &Map<String, Value>,
@@ -491,7 +492,7 @@ pub async fn deploy(
 
 #[allow(clippy::too_many_arguments)]
 async fn deploy_inner(
-    state: &WorkerState,
+    state: &Arc<WorkerState>,
     slug: &str,
     proxy_id: i64,
     earner: &Map<String, Value>,
@@ -707,24 +708,92 @@ async fn deploy_inner(
         return Err(err);
     }
 
-    // Deploy earner inside `container:<tunnel_id>` with restart_policy=no.
-    let earner_res = deploy_earner_in_tunnel(
-        state,
-        slug,
-        proxy_id,
-        &name,
+    // Deploy earner inside `container:<tunnel_id>` through `deploy::deploy_raw_proxied`.
+    let created_id_cell: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let deploy_spec = build_proxied_deploy_spec(
         earner,
-        &tunnel,
-        previous.as_ref(),
-        &previous_id,
-        first,
-        deadline,
-    )
-    .await;
+        &format!("container:{}", id_of(&tunnel)),
+        expected_container,
+    );
+    let switched = previous
+        .as_ref()
+        .is_some_and(|p| tunnel_id_of(p) != id_of(&tunnel));
+    let on_created_state = state.clone();
+    let on_created_name = name.clone();
+    let on_created_prev = previous_id.clone();
+    let on_created_cell = created_id_cell.clone();
+    let start_state = state.clone();
+    let start_tunnel = tunnel.clone();
+    let start_slug = slug.to_owned();
+    let retire_state = state.clone();
+
+    let opts = crate::deploy::ProxiedDeployOpts {
+        name: name.clone(),
+        proxy_id,
+        pulled: true,
+        keep_targets: if switched {
+            Some(BTreeSet::new())
+        } else {
+            None
+        },
+        on_created: Box::new(move |cid: &str| {
+            *on_created_cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(cid.to_owned());
+            markers::record_created(
+                &on_created_state.proxied,
+                &on_created_state.data_dir,
+                &on_created_name,
+                &on_created_prev,
+                cid,
+            )
+            .map_err(proxy_err_to_deploy_err)
+        }),
+        start_created: Box::new(move |container: Value| {
+            Box::pin(async move {
+                started_or_raise(&start_state, &container, &start_tunnel, &start_slug, false)
+                    .await
+                    .map_err(proxy_err_to_deploy_err)
+            })
+        }),
+        retire_replaced: Box::new(move |original: Value, replacement: Value| {
+            Box::pin(async move {
+                match super::move_engine::remove_original(
+                    &retire_state,
+                    &original,
+                    &replacement,
+                    None,
+                    "",
+                    None,
+                    false,
+                )
+                .await
+                {
+                    Ok(_) => Ok(()),
+                    Err(super::move_engine::FinishMoveError::Proxy(ProxyError::Docker(err))) => {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "WARNING: Could not remove {} after deployment: {}",
+                            name_of(&original),
+                            redact::redact(&err.to_string(), &[])
+                        );
+                        Ok(())
+                    }
+                    Err(other) => Err(proxy_err_to_deploy_err(other.into_proxy_error())),
+                }
+            })
+        }),
+    };
+
+    let earner_res =
+        crate::deploy::deploy_raw_proxied(state, slug, deploy_spec, deadline, opts).await;
 
     let container_id = match earner_res {
-        Ok(cid) => cid,
-        Err((err, created_id)) => {
+        Ok(outcome) => outcome.container_id,
+        Err(deploy_err) => {
+            let err = deploy_err_to_proxy_err(deploy_err);
+            let created_id = created_id_cell
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
             if let Ok(Some(left)) = get_container(state, &name).await
                 && created_id.as_deref() == Some(id_of(&left))
             {
@@ -844,157 +913,136 @@ async fn deploy_inner(
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn deploy_earner_in_tunnel(
-    state: &WorkerState,
-    slug: &str,
-    proxy_id: i64,
-    name: &str,
+fn build_proxied_deploy_spec(
     earner: &Map<String, Value>,
-    tunnel: &Value,
-    previous: Option<&Value>,
-    previous_id: &str,
-    first: bool,
-    deadline: Instant,
-) -> Result<String, (ProxyError, Option<String>)> {
-    let tunnel_id = id_of(tunnel);
-    let network_mode = format!("container:{tunnel_id}");
-    if let Err(_resp) = guards::route_check(state, slug, &network_mode, false).await {
-        return Err((
-            ProxyError::tunnel_status(
-                StatusCode::FORBIDDEN,
-                t("err.route_gate.not_tunnel", json!({"slug": slug})),
-            ),
-            None,
-        ));
-    }
-
+    network_mode: &str,
+    expected_container: Option<&str>,
+) -> crate::deploy::DeploySpec {
     let image = earner
         .get("image")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    let env_map = extract_string_map(earner.get("env"));
+    let env = extract_string_map(earner.get("env"));
     let cap_add = extract_string_list(earner.get("cap_add"));
     let devices = extract_string_list(earner.get("devices"));
-    let volumes = extract_volumes(earner.get("volumes"));
+    let moved_mounts = extract_string_list(earner.get("moved_mounts"));
+    let mut volumes: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for (src, bind, mode) in extract_volumes(earner.get("volumes")) {
+        let mut entry = BTreeMap::new();
+        entry.insert("bind".to_owned(), bind);
+        entry.insert("mode".to_owned(), mode);
+        volumes.insert(src, entry);
+    }
     let resources: ResourcesSpec = earner
         .get("resources")
         .and_then(Value::as_object)
         .map(parse_resources_map)
         .unwrap_or_default();
-    let command: Option<Vec<String>> = match earner.get("command") {
-        Some(Value::String(s)) if !s.trim().is_empty() => {
-            Some(secret_env::shlex_split(s).ok_or_else(|| {
-                (
-                    ProxyError::tunnel_status(
-                        StatusCode::BAD_REQUEST,
-                        "Command has an unclosed quote or trailing escape.",
-                    ),
-                    None,
-                )
-            })?)
-        }
+    let command = match earner.get("command") {
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
         Some(Value::Array(arr)) => {
-            let v: Vec<String> = arr
+            let parts: Vec<String> = arr
                 .iter()
                 .filter_map(Value::as_str)
-                .map(ToOwned::to_owned)
+                .map(|tok| {
+                    if tok.contains([' ', '\t', '"', '\'']) {
+                        format!("\"{}\"", tok.replace('\\', "\\\\").replace('"', "\\\""))
+                    } else {
+                        tok.to_owned()
+                    }
+                })
                 .collect();
-            if v.is_empty() { None } else { Some(v) }
+            if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join(" "))
+            }
         }
         _ => None,
     };
-
-    let mut labels = extract_string_map(earner.get("labels"));
+    let labels = extract_string_map(earner.get("labels"));
     let category = labels
         .get(LABEL_CATEGORY)
         .cloned()
         .unwrap_or_else(|| "bandwidth".to_owned());
-    labels.insert(MANAGED_LABEL.to_owned(), "true".to_owned());
-    labels.insert(LABEL_SERVICE.to_owned(), slug.to_owned());
-    labels.insert(LABEL_VERSION.to_owned(), state.version.clone());
-    labels.insert(LABEL_DEPLOYED_BY.to_owned(), "worker".to_owned());
-    labels.insert(LABEL_CATEGORY.to_owned(), category);
-    labels.insert(LABEL_PROXY.to_owned(), proxy_id.to_string());
+    let approval = earner
+        .get("approval")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
 
-    let stop_secs = stop_timeout(state, slug);
+    crate::deploy::DeploySpec {
+        image,
+        env,
+        ports: BTreeMap::new(),
+        volumes,
+        network_mode: Some(network_mode.to_owned()),
+        cap_add,
+        devices,
+        command,
+        hostname: None,
+        labels,
+        resources,
+        category,
+        runtime: earner
+            .get("runtime")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        runtime_choice: earner
+            .get("runtime_choice")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        moved_mounts,
+        instance: 1,
+        expected_container: expected_container.map(str::to_owned),
+        expected_container_explicit: expected_container.is_some(),
+        replace_existing: true,
+        approval,
+        route_approval: None,
+        wallet_seed: earner.get("wallet_seed").cloned(),
+        settle_seconds: 0.0,
+        expect_image: String::new(),
+    }
+}
 
-    // Move previous container aside if replacing.
-    let aside_name = format!("{name}{REPLACED_SUFFIX}");
-    if !first && let Some(prev) = previous {
-        let prev_id = id_of(prev);
-        let _ = state.docker.stop_container(prev_id, Some(stop_secs)).await;
-        if let Err(err) = refuse_past(deadline, &image) {
-            return Err((err, None));
+fn proxy_err_to_deploy_err(err: ProxyError) -> crate::deploy::DeployError {
+    match err {
+        ProxyError::DeployTargetChanged { actual, .. } => {
+            crate::deploy::DeployError::TargetChanged { actual }
         }
-        if let Ok(Some(stale_aside)) = get_container(state, &aside_name).await {
-            let _ = remove_quietly(state, &stale_aside, 2, false, true).await;
+        ProxyError::Docker(e) => crate::deploy::DeployError::Docker(e),
+        ProxyError::Tunnel { status, message } => {
+            crate::deploy::DeployError::Runtime { status, message }
         }
-        if let Err(err) = state.docker.rename_container(prev_id, &aside_name).await {
-            return Err((ProxyError::Docker(err), None));
+        other => crate::deploy::DeployError::Runtime {
+            status: StatusCode::CONFLICT,
+            message: other.message(),
+        },
+    }
+}
+
+fn deploy_err_to_proxy_err(err: crate::deploy::DeployError) -> ProxyError {
+    match err {
+        crate::deploy::DeployError::TargetChanged { actual } => ProxyError::DeployTargetChanged {
+            actual,
+            message: t("worker.container_changed_reload_and_try_again", json!({})),
+        },
+        crate::deploy::DeployError::Network(msg)
+        | crate::deploy::DeployError::CriticalMount(msg) => ProxyError::tunnel(msg),
+        crate::deploy::DeployError::Wallet(w) => {
+            ProxyError::tunnel_status(StatusCode::CONFLICT, w.message)
+        }
+        crate::deploy::DeployError::ImageUpdateFailed { message, .. } => {
+            ProxyError::tunnel(message)
+        }
+        crate::deploy::DeployError::Runtime { status, message } => {
+            ProxyError::tunnel_status(status, message)
+        }
+        crate::deploy::DeployError::Docker(e) => ProxyError::Docker(e),
+        crate::deploy::DeployError::Response(_) => {
+            ProxyError::tunnel_status(StatusCode::CONFLICT, "The deploy was refused.")
         }
     }
-
-    let mut payload = build_create_payload(
-        &image,
-        name,
-        &env_map,
-        &BTreeMap::new(),
-        &volumes,
-        Some(&network_mode),
-        None,
-        None,
-        &cap_add,
-        &devices,
-        &[],
-        None,
-        command.as_deref(),
-        None,
-        &labels,
-        &resources,
-        None,
-        false,
-        stop_secs,
-        512,
-        None,
-    );
-    // Proxied earners NEVER get Docker's restart policy: only the worker starts them
-    // into a proven-ready tunnel run.
-    if let Some(hc) = payload.get_mut("HostConfig").and_then(Value::as_object_mut) {
-        hc.insert("RestartPolicy".to_owned(), json!({"Name": "no"}));
-    }
-
-    let cid = state
-        .docker
-        .create_container(name, &payload)
-        .await
-        .map_err(|err| (ProxyError::Docker(err), None))?;
-    if let Err(err) =
-        markers::record_created(&state.proxied, &state.data_dir, name, previous_id, &cid)
-    {
-        return Err((err, Some(cid)));
-    }
-    let created = get_container(state, &cid)
-        .await
-        .map_err(|err| (ProxyError::Docker(err), Some(cid.clone())))?
-        .ok_or_else(|| {
-            (
-                ProxyError::tunnel("The created earner disappeared before start."),
-                Some(cid.clone()),
-            )
-        })?;
-
-    if let Err(err) = started_or_raise(state, &created, tunnel, slug, false).await {
-        return Err((err, Some(cid)));
-    }
-
-    // Retire the moved-aside original container once the new one is running in a ready tunnel.
-    if !first && let Ok(Some(aside)) = get_container(state, &aside_name).await {
-        let _ = remove_quietly(state, &aside, 2, false, false).await;
-    }
-
-    Ok(cid)
 }
 
 /// `proxy_tunnel.stop`: record held marker first, stop earner + halves + unused shared tunnel.
