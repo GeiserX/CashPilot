@@ -615,7 +615,10 @@ fn normalize(id: &str, ip: &str, v: &Value) -> Option<Value> {
                 if !v["is_mobile"].is_boolean() && data.as_object()?.values().all(Value::is_null) {
                     return None;
                 }
-                v["asn"]["type"].as_str().or(v["company"]["type"].as_str())
+                v["asn"]["type"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| v["company"]["type"].as_str().filter(|s| !s.is_empty()))
             }
         }
         "abuseipdb" => {
@@ -798,5 +801,16 @@ mod tests {
         .unwrap();
         assert!(custom["type"].is_null());
         assert_eq!(custom["proxy"], true);
+    }
+
+    #[test]
+    fn ipapi_empty_asn_type_falls_back_to_company_type() {
+        let out = normalize(
+            "ipapi_is",
+            "",
+            &json!({"is_proxy": false, "asn": {"type": ""}, "company": {"type": "isp"}}),
+        )
+        .unwrap();
+        assert_eq!(out["type"], "residential");
     }
 }
