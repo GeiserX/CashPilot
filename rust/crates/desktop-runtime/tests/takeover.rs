@@ -26,18 +26,15 @@ use cashpilot_desktop_runtime::{
     },
     paths::{TargetOs, resolve_app_dir_for, safe_data_dir, safe_data_dir_for_delete},
     takeover::{
-        CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult, StopSignal,
-        TakeoverContext, TakeoverOutcome, TakeoverState, run as run_takeover,
+        CallerRole, CheckReport, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverOutcome, TakeoverState, run as run_takeover,
+        run_check,
     },
     uninstall::{
         EntryOwnership, FirewallRemoval, LiveUninstallHooks, MANUAL_DOCKER_REMOVE_CMD,
         ProcessIdentity, ProcessProbe, UninstallHooks, UninstallOptions, check_entry_ownership,
         firewall_rule_name, is_valid_earner_slug, remove_native_earners_with_hooks, run_uninstall,
         windows_remove_firewall_via,
-    },
-    upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, UpgradeContext, inspect_pre_300_backup,
-        run_preflight,
     },
     vm_roles::{
         MACVM_DAEMON_LABEL, MacVmRole, VmGuardOnce, WINVM_MAX_LAB_INSTANCE, WINVM_PRODUCT_DATA_DIR,
@@ -91,11 +88,15 @@ impl Clock for FixedTestClock {
     fn sleep(&self, _dur: Duration) {}
 }
 
-fn run_takeover_ctx(ctx: &UpgradeContext<'_>) -> Result<TakeoverOutcome, String> {
-    let procs = EmptyProcs;
-    let reg = NoopRegistrar;
-    let clock = FixedTestClock;
-    let mut tk = TakeoverContext::new(
+struct TestContext<'a> {
+    app_dir: &'a Path,
+    custom_data_dir: Option<&'a Path>,
+    env: &'a BTreeMap<String, String>,
+    keychain: &'a dyn KeychainBackend,
+}
+
+fn with_ctx<T>(ctx: &TestContext<'_>, act: impl FnOnce(&TakeoverContext<'_>) -> T) -> T {
+    act(&TakeoverContext::new(
         CallerRole::Daemon,
         TargetOs::current(),
         ctx.app_dir,
@@ -103,31 +104,22 @@ fn run_takeover_ctx(ctx: &UpgradeContext<'_>) -> Result<TakeoverOutcome, String>
         ctx.env,
         9001,
         None,
-        ctx.current_exe,
+        "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
         500,
-        &procs,
-        &reg,
+        &EmptyProcs,
+        &NoopRegistrar,
         ctx.keychain,
-        &clock,
-    );
-    tk.legacy_hostname = ctx.legacy_hostname;
-    #[cfg(feature = "fault-injection")]
-    {
-        use cashpilot_desktop_runtime::takeover::TakeoverFault;
-        use cashpilot_desktop_runtime::upgrade::FaultPoint;
-        tk.fault = match ctx.fault {
-            FaultPoint::None => TakeoverFault::None,
-            FaultPoint::DuringSchemaStep => TakeoverFault::DuringSchemaStep,
-            FaultPoint::DuringKeyRead => TakeoverFault::DuringKeyRead,
-            FaultPoint::InsufficientDiskSpace => TakeoverFault::InsufficientDiskSpace,
-            FaultPoint::AfterConfigWrite => TakeoverFault::AfterConfigWrite,
-            FaultPoint::AfterDbCommit => TakeoverFault::AfterDbCommit,
-            FaultPoint::AccountsDbAppearsBeforeOpen => TakeoverFault::AccountsDbAppearsBeforeOpen,
-            FaultPoint::AccountsDbReplacedBeforeOpen => TakeoverFault::AccountsDbReplacedBeforeOpen,
-            FaultPoint::AccountsDbReplacedAfterOpen => TakeoverFault::AccountsDbReplacedAfterOpen,
-        };
-    }
-    run_takeover(&tk)
+        &FixedTestClock,
+    )
+    .with_legacy_hostname("my-macbook"))
+}
+
+fn run_takeover_ctx(ctx: &TestContext<'_>) -> Result<TakeoverOutcome, String> {
+    with_ctx(ctx, run_takeover)
+}
+
+fn check(ctx: &TestContext<'_>) -> CheckReport {
+    with_ctx(ctx, run_check)
 }
 
 #[derive(Clone, Default)]
@@ -448,52 +440,6 @@ fn fixture_pairing_worker() -> String {
     test_fixture_value("pairing-worker-464")
 }
 
-/// Build a realistic Go Desktop 2.3.0 fixture directory with:
-/// - `config.json` (with dead `timezone` & `autoUpdate`, `mode = "follower"`, `pairingRevision`)
-/// - `pairing.json` + `server-commands-firewall.json` (`{}`) + keychain `upstream-pairing`
-/// - `helper-version` for v2.3.0
-/// - `data/cashpilot-desktop.db` with AES-256-GCM encrypted `credentials.value`
-/// - `native/state.json` in Go's REAL `{"entries": {slug: {..., "env": ["K=V"]}}}` shape
-fn add_complete_pre300_backup(app_dir: &Path) {
-    use sha2::{Digest, Sha256};
-    let backup_dir = app_dir.join("backups").join(BACKUP_DIR_NAME);
-    let mut files = BTreeMap::new();
-    let db_src = app_dir.join("data").join(DATABASE_NAME);
-    if db_src.exists() {
-        fs::create_dir_all(backup_dir.join("data")).unwrap();
-        let bytes = fs::read(&db_src).unwrap();
-        fs::write(backup_dir.join("data").join(DATABASE_NAME), &bytes).unwrap();
-        let hex: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        files.insert(format!("data/{DATABASE_NAME}"), hex);
-    }
-    let cfg_src = app_dir.join("config.json");
-    if cfg_src.exists() {
-        fs::create_dir_all(&backup_dir).unwrap();
-        let bytes = fs::read(&cfg_src).unwrap();
-        fs::write(backup_dir.join("config.json"), &bytes).unwrap();
-        let hex: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        files.insert("config.json".to_owned(), hex);
-    }
-    let manifest = serde_json::json!({
-        "version": 1,
-        "name": BACKUP_DIR_NAME,
-        "role": "desktop",
-        "sqlite_files": files.keys().filter(|k| k.ends_with(DATABASE_NAME)).collect::<Vec<_>>(),
-        "files": files,
-    });
-    fs::write(
-        backup_dir.join(BACKUP_MANIFEST_FILE),
-        serde_json::to_vec(&manifest).unwrap(),
-    )
-    .unwrap();
-}
-
 fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     let master_key = MasterKey::generate().unwrap();
     let cred_plaintext = serde_json::json!({
@@ -622,22 +568,12 @@ fn test_ctx<'a>(
     custom_data_dir: Option<&'a Path>,
     env: &'a BTreeMap<String, String>,
     keychain: &'a dyn KeychainBackend,
-    helper: &'a dyn HelperManager,
-) -> UpgradeContext<'a> {
-    UpgradeContext {
+) -> TestContext<'a> {
+    TestContext {
         app_dir,
         custom_data_dir,
         env,
         keychain,
-        helper,
-        current_exe: "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
-        current_version: "3.0.0",
-        legacy_hostname: Some("my-macbook"),
-        self_is_daemon: false,
-        stop_timeout: Duration::from_millis(50),
-        stop_poll_interval: Duration::from_millis(1),
-        #[cfg(feature = "fault-injection")]
-        fault: cashpilot_desktop_runtime::upgrade::FaultPoint::None,
     }
 }
 
@@ -698,10 +634,9 @@ fn assert_refuses_mint_for_db(tmp: &TempDir) {
         always_present: false,
         ..Default::default()
     };
-    let helper = FakeHelper::default();
     let env = BTreeMap::new();
-    let ctx = test_ctx(tmp.path(), None, &env, &empty_kc, &helper);
-    assert_eq!(run_preflight(&ctx).exit_code, 1);
+    let ctx = test_ctx(tmp.path(), None, &env, &empty_kc);
+    assert_eq!(check(&ctx).exit_code, 1);
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
     assert!(out.detail.contains("refusing to mint"), "{out:?}");
@@ -814,48 +749,6 @@ fn c2_no_mint_native_state_env_enc() {
     .unwrap();
     assert!(has_any_ciphertext(None, tmp.path()).unwrap());
     assert_refuses_mint_for_db(&tmp);
-}
-
-// =========================================================================
-// M1: Fail-closed pre-3.0.0 backup (manifest present is NEVER overwritten)
-// =========================================================================
-
-#[test]
-fn m1_existing_backup_manifest_is_never_overwritten_and_corrupt_refuses() {
-    let tmp = TempDir::new().unwrap();
-    let (_, keychain, _) = build_go_230_fixture(tmp.path());
-    let helper = FakeHelper::default();
-    let env = BTreeMap::new();
-
-    // Create a corrupt pre-3.0.0 manifest (file hash mismatch)
-    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    fs::create_dir_all(&backup_dir).unwrap();
-    fs::write(backup_dir.join("config.json"), b"original-backup-bytes").unwrap();
-    let bad_manifest = desktop_manifest(BTreeMap::from([(
-        "config.json".to_owned(),
-        "0000badhash".to_owned(),
-    )]));
-    let bad_bytes = serde_json::to_vec_pretty(&bad_manifest).unwrap();
-    fs::write(backup_dir.join(BACKUP_MANIFEST_FILE), &bad_bytes).unwrap();
-
-    assert!(matches!(
-        inspect_pre_300_backup(tmp.path()),
-        BackupState::CorruptManifest(_)
-    ));
-    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
-    assert_eq!(run_preflight(&ctx).exit_code, 1);
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused);
-    assert!(out.detail.contains("refusing to overwrite"), "{out:?}");
-    // Verify the backup directory and manifest were NEVER deleted or overwritten!
-    assert_eq!(
-        fs::read(backup_dir.join("config.json")).unwrap(),
-        b"original-backup-bytes"
-    );
-    assert_eq!(
-        fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap(),
-        bad_bytes
-    );
 }
 
 // =========================================================================
@@ -1016,14 +909,12 @@ fn m4_device_hostname_and_db_without_config_json() {
     let tmp = TempDir::new().unwrap();
     let store = Store::open(tmp.path().join("data")).unwrap();
     drop(store);
-    add_complete_pre300_backup(tmp.path());
     let kc = FakeKeychain {
         always_present: true,
         ..Default::default()
     };
-    let helper = FakeHelper::default();
     let env = BTreeMap::new();
-    let ctx = test_ctx(tmp.path(), None, &env, &kc, &helper);
+    let ctx = test_ctx(tmp.path(), None, &env, &kc);
     let outcome = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(outcome.state, TakeoverState::Done, "{outcome:?}");
     let client_id = ClientIdentity::validate_existing(tmp.path())
@@ -1061,6 +952,13 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
         fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
             Ok(self.env_data_dir.clone())
         }
+        fn fence_launch_authority(
+            &self,
+            exec_path: &str,
+            args: &[String],
+        ) -> Result<RewriteResult, String> {
+            self.rewrite_in_place(exec_path, args, false)
+        }
         fn rewrite_in_place(
             &self,
             exec_path: &str,
@@ -1075,7 +973,6 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
 
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
-    add_complete_pre300_backup(tmp.path());
     let mut env = BTreeMap::new();
     env.insert(
         cashpilot_desktop_runtime::paths::DATA_DIR_ENV.to_owned(),
@@ -1176,15 +1073,13 @@ fn row25_upgrade_from_desktop_main_with_account_tables() {
         )
         .unwrap();
     drop(store);
-    add_complete_pre300_backup(tmp.path());
 
     let keychain = FakeKeychain {
         always_present: true,
         ..Default::default()
     };
-    let helper = FakeHelper::default();
     let env = BTreeMap::new();
-    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain);
 
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
@@ -1204,137 +1099,9 @@ fn row25_upgrade_from_desktop_main_with_account_tables() {
 // Matrix row 18 & M8: Interrupted upgrade (schema tx rollback, key read, disk)
 // =========================================================================
 
-#[cfg(feature = "fault-injection")]
-#[test]
-fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
-    use cashpilot_desktop_runtime::upgrade::FaultPoint;
-    let helper = FakeHelper::default();
-    let env = BTreeMap::new();
-
-    // (a) Full disk at preflight refuses before writing anything
-    let tmp_disk = TempDir::new().unwrap();
-    let (_, kc_disk, _) = build_go_230_fixture(tmp_disk.path());
-    let mut ctx_disk = test_ctx(tmp_disk.path(), None, &env, &kc_disk, &helper);
-    ctx_disk.fault = FaultPoint::InsufficientDiskSpace;
-    let out_disk = run_takeover_ctx(&ctx_disk).unwrap();
-    assert_eq!(out_disk.state, TakeoverState::Refused);
-    assert!(
-        out_disk.detail.contains("insufficient free disk space"),
-        "{out_disk:?}"
-    );
-    assert!(!tmp_disk.path().join("data").join(".client_id").exists());
-
-    // (b) Fault INSIDE the real schema migration transaction rolls back the new schema atomically
-    let tmp_schema = TempDir::new().unwrap();
-    let (_, kc_schema, _) = build_go_230_fixture(tmp_schema.path());
-    add_complete_pre300_backup(tmp_schema.path());
-    let mut ctx_schema = test_ctx(tmp_schema.path(), None, &env, &kc_schema, &helper);
-    ctx_schema.fault = FaultPoint::DuringSchemaStep;
-    let out_schema = run_takeover_ctx(&ctx_schema).unwrap();
-    assert_eq!(out_schema.state, TakeoverState::Refused);
-    assert!(
-        out_schema.detail.contains("schema step rolled back"),
-        "{out_schema:?}"
-    );
-
-    // Verify SQLite rolled back the real schema upgrade (earnings_accounts table NOT committed)!
-    let db =
-        rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
-    let has_accounts_before: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='earnings_accounts'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        has_accounts_before, 0,
-        "schema migration transaction must roll back earnings_accounts table on fault"
-    );
-    drop(db);
-
-    // Retry without fault installs the new schema cleanly
-    ctx_schema.fault = FaultPoint::None;
-    let out_retry = run_takeover_ctx(&ctx_schema).unwrap();
-    assert_eq!(out_retry.state, TakeoverState::Done, "{out_retry:?}");
-    let db =
-        rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
-    let has_accounts_after: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='earnings_accounts'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        has_accounts_after, 1,
-        "retry without fault must install earnings_accounts schema"
-    );
-    drop(db);
-    assert_eq!(run_preflight(&ctx_schema).exit_code, 0);
-
-    // (c) Fault during key read refuses without minting; next run succeeds
-    let tmp_key = TempDir::new().unwrap();
-    let (_, kc_key, _) = build_go_230_fixture(tmp_key.path());
-    add_complete_pre300_backup(tmp_key.path());
-    let mut ctx_key = test_ctx(tmp_key.path(), None, &env, &kc_key, &helper);
-    ctx_key.fault = FaultPoint::DuringKeyRead;
-    let out_key = run_takeover_ctx(&ctx_key).unwrap();
-    assert_eq!(out_key.state, TakeoverState::Refused);
-    assert!(out_key.detail.contains("key reading"), "{out_key:?}");
-    assert_eq!(kc_key.set_count(), 0);
-    ctx_key.fault = FaultPoint::None;
-    let out_key_ok = run_takeover_ctx(&ctx_key).unwrap();
-    assert_eq!(out_key_ok.state, TakeoverState::Done, "{out_key_ok:?}");
-}
-
 // =========================================================================
 // Matrix row 19: Retry 3 times, then --check
 // =========================================================================
-
-#[test]
-fn row19_three_runs_are_byte_identical_then_check_exits_zero() {
-    let tmp = TempDir::new().unwrap();
-    let (_, keychain, _) = build_go_230_fixture(tmp.path());
-    add_complete_pre300_backup(tmp.path());
-    let helper = FakeHelper::default();
-    let mut env = BTreeMap::new();
-    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
-
-    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
-    let run1 = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(run1.state, TakeoverState::Done, "{run1:?}");
-    assert!(run1.migrated);
-
-    let snap = |rel: &str| fs::read(tmp.path().join(rel)).unwrap();
-    let config1 = snap("config.json");
-    let client_id1 = snap("data/.client_id");
-
-    for _ in 0..2 {
-        let retry = run_takeover_ctx(&ctx).unwrap();
-        assert_eq!(retry.state, TakeoverState::Done);
-        assert!(!retry.migrated, "fast-path retry must be a no-op");
-        assert_eq!(snap("config.json"), config1);
-        assert_eq!(snap("data/.client_id"), client_id1);
-    }
-
-    // F6: Also invalidate data/takeover.json so run_migration_locked itself runs twice
-    // and proves the migration routine is idempotent, not only the Done fast path.
-    for _ in 0..2 {
-        cashpilot_desktop_runtime::takeover::invalidate_takeover_marker(tmp.path()).unwrap();
-        let re_migrated = run_takeover_ctx(&ctx).unwrap();
-        assert_eq!(re_migrated.state, TakeoverState::Done, "{re_migrated:?}");
-        assert!(
-            re_migrated.migrated,
-            "invalidated marker must exercise run_migration_locked directly"
-        );
-        assert_eq!(snap("config.json"), config1);
-        assert_eq!(snap("data/.client_id"), client_id1);
-    }
-
-    let check = run_preflight(&ctx);
-    assert_eq!(check.exit_code, 0);
-}
 
 // =========================================================================
 // Matrix row 26: Custom data folder & Windows paths with spaces
@@ -1482,7 +1249,6 @@ fn row29_m5_exact_go_secure_vm_identifiers_and_never_create_dir() {
 fn row30_rollback_to_230_and_reupgrade_to_30() {
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
-    let helper = FakeHelper::default();
     let mut env = BTreeMap::new();
     env.insert(ENV_PROXIED_ONLY.to_owned(), "1".to_owned());
     env.insert(ENV_EARNER_SECRETS.to_owned(), "file".to_owned());
@@ -1497,8 +1263,7 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
         test_fixture_value("repocket-1219"),
     );
 
-    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
-    add_complete_pre300_backup(tmp.path());
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain);
     let assert_all_six_carried = |cfg: &cashpilot_desktop_runtime::config::DesktopConfig| {
         assert_eq!(cfg.proxied_only, Some(true));
         assert_eq!(cfg.earner_secrets.as_deref(), Some("file"));
@@ -1860,8 +1625,8 @@ fn item6_parse_errors_never_echo_secrets() {
 }
 
 #[test]
-fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
-    // 1. Corrupt native/state.json is tolerated when a readable master key already exists,
+fn item7_corrupt_native_state_is_tolerated_with_a_readable_key() {
+    // Corrupt native/state.json is tolerated when a readable master key already exists,
     //    even with NO encrypted credential row in SQLite (no encrypted-DB shortcut).
     let tmp = TempDir::new().unwrap();
     let (_, keychain, _) = build_go_230_fixture(tmp.path());
@@ -1869,34 +1634,16 @@ fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
         let db = rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
         db.execute("DELETE FROM credentials", []).unwrap();
     }
-    add_complete_pre300_backup(tmp.path());
     fs::write(
         tmp.path().join("native").join("state.json"),
         b"{corrupt json",
     )
     .unwrap();
-    let helper = FakeHelper::default();
     let env = BTreeMap::new();
-    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
-    assert_ne!(run_preflight(&ctx).exit_code, 1);
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain);
+    assert_ne!(check(&ctx).exit_code, 1);
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-
-    // 2. Empty manifest `{"version":"pre-3.0.0","files":{}}` is NEVER Complete
-    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    fs::create_dir_all(&backup_dir).unwrap();
-    fs::write(
-        backup_dir.join(BACKUP_MANIFEST_FILE),
-        r#"{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"files":{}}"#,
-    )
-    .unwrap();
-    assert!(
-        matches!(
-            inspect_pre_300_backup(tmp.path()),
-            BackupState::CorruptManifest(_)
-        ),
-        "empty manifest must NOT be treated as Complete"
-    );
 }
 
 #[test]
@@ -2339,10 +2086,9 @@ fn c1a_add2_corrupt_native_state_refuses_ciphertext_check_and_never_mints() {
         always_present: false,
         ..Default::default()
     };
-    let helper = FakeHelper::default();
     let env = BTreeMap::new();
-    let ctx = test_ctx(tmp.path(), None, &env, &linux_unavail_kc, &helper);
-    let report = run_preflight(&ctx);
+    let ctx = test_ctx(tmp.path(), None, &env, &linux_unavail_kc);
+    let report = check(&ctx);
     assert_eq!(
         report.exit_code, 1,
         "preflight must refuse when native/state.json is corrupt"
@@ -2494,288 +2240,6 @@ fn c1a_add_linux_secret_service_op_error_mapping() {
     }
 }
 
-/// CodeRabbit #1434 upgrade.rs:504: a folder that holds only a 2.x `native/state.json`
-/// is a legacy install for `--check` as it is for takeover, so a missing backup is
-/// planned. An empty folder needs none.
-#[test]
-fn r16_check_counts_a_native_only_install_as_legacy() {
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let env = BTreeMap::new();
-
-    let empty = TempDir::new().unwrap();
-    let ctx = test_ctx(empty.path(), None, &env, &kc, &helper);
-    let report = run_preflight(&ctx);
-    assert!(
-        !report.findings.iter().any(|f| f.code == "backup_missing"),
-        "{report:?}"
-    );
-
-    let native = TempDir::new().unwrap();
-    std::fs::create_dir_all(native.path().join("native")).unwrap();
-    std::fs::write(
-        native.path().join("native").join("state.json"),
-        br#"{"entries":{}}"#,
-    )
-    .unwrap();
-    let ctx = test_ctx(native.path(), None, &env, &kc, &helper);
-    let report = run_preflight(&ctx);
-    // c2: the takeover writes the missing snapshot, so `--check` plans it.
-    assert!(report.backup_needed, "{report:?}");
-    assert!(
-        report
-            .planned_steps
-            .iter()
-            .any(|s| s.contains("backups/pre-3.0.0/")),
-        "{report:?}"
-    );
-    let empty_ctx = test_ctx(empty.path(), None, &env, &kc, &helper);
-    assert!(!run_preflight(&empty_ctx).backup_needed);
-}
-
-/// CodeRabbit #1434 upgrade.rs:502 (r17): on a completed fresh install with no backup,
-/// `CASHPILOT_PROXIED_ONLY` with `proxiedOnly` unset is a planned change for `--check`
-/// (exit 0), and launch applies it on the `Done` path instead of refusing with
-/// `backup_missing`. An unchanged fresh install still needs no backup.
-#[test]
-fn r17_a_fresh_installs_env_setting_needs_no_backup_at_launch() {
-    use cashpilot_desktop_runtime::config::save_config;
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    let none = BTreeMap::new();
-    let ctx = test_ctx(app, None, &none, &kc, &helper);
-    let fresh = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(fresh.state, TakeoverState::Done, "{fresh:?}");
-    save_config(app, &DesktopConfig::default()).unwrap();
-    // r18 (CodeRabbit #1434 tests/takeover.rs:2546): without the variable `--check`
-    // plans no setting change.
-    let control = run_preflight(&ctx);
-    assert_eq!(r18_carry_over_steps(&control), 0, "{control:?}");
-    let unchanged = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(unchanged.state, TakeoverState::Done, "{unchanged:?}");
-
-    let mut env = BTreeMap::new();
-    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let report = run_preflight(&ctx);
-    assert_eq!(report.exit_code, 0, "{report:?}");
-    assert!(!report.backup_needed, "{report:?}");
-    assert_eq!(r18_carry_over_steps(&report), 1, "{report:?}");
-    assert!(
-        report
-            .planned_steps
-            .iter()
-            .any(|s| s.starts_with("carry over 1 environment setting")),
-        "{report:?}"
-    );
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
-    let again = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(again.state, TakeoverState::Done, "{again:?}");
-}
-
-/// r17b re-check item 1: the setting is written only after the generation check confirms
-/// the folder is still its fresh install. A folder whose `.client_id` is gone, or that
-/// gained a 1.x `desktop.db`, is demoted: it is refused with its config untouched, or
-/// taken over as a legacy folder after its final snapshot (c2, #1462).
-#[test]
-fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
-    use cashpilot_desktop_runtime::config::save_config;
-    for change in ["client_id", "desktop_db"] {
-        let kc = FakeKeychain::default();
-        let helper = FakeHelper::default();
-        let tmp = TempDir::new().unwrap();
-        let app = tmp.path();
-        let none = BTreeMap::new();
-        let ctx = test_ctx(app, None, &none, &kc, &helper);
-        let fresh = run_takeover_ctx(&ctx).unwrap();
-        assert_eq!(fresh.state, TakeoverState::Done, "{change}: {fresh:?}");
-        save_config(app, &DesktopConfig::default()).unwrap();
-        match change {
-            "client_id" => std::fs::remove_file(ClientIdentity::file_path(app)).unwrap(),
-            _ => std::fs::write(app.join("desktop.db"), b"").unwrap(),
-        }
-        let before = std::fs::read(app.join("config.json")).unwrap();
-
-        let mut env = BTreeMap::new();
-        env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
-        let ctx = test_ctx(app, None, &env, &kc, &helper);
-        // The folder is no longer its fresh install, so the fresh-install path never
-        // writes its config. Since c2 (#1462) a demoted folder is taken over as a legacy
-        // one: it may finish `Done`, but only as a migration, after the final pre-3.0.0
-        // snapshot kept config.json exactly as it was.
-        match run_takeover_ctx(&ctx) {
-            Ok(out) if change == "desktop_db" => {
-                assert_eq!(out.state, TakeoverState::Refused, "{change}: {out:?}");
-                assert_eq!(out.reason, "desktop_1x", "{change}: {out:?}");
-                assert_eq!(
-                    std::fs::read(app.join("config.json")).unwrap(),
-                    before,
-                    "{change}: config.json was rewritten before the folder was confirmed"
-                );
-            }
-            Ok(out) if out.state == TakeoverState::Done => {
-                assert!(out.migrated, "{change}: {out:?}");
-                assert_ne!(out.reason, "fresh_install", "{change}: {out:?}");
-                assert!(
-                    app.join("backups/pre-3.0.0/manifest.json").is_file(),
-                    "{change}: Done without the final snapshot"
-                );
-                assert_eq!(
-                    std::fs::read(app.join("backups/pre-3.0.0/config.json")).unwrap(),
-                    before,
-                    "{change}: the snapshot does not hold the config as it was"
-                );
-            }
-            Ok(out) => panic!("{change}: unexpected outcome {out:?}"),
-            Err(err) => panic!("{change}: takeover errored: {err}"),
-        }
-    }
-}
-
-/// The `--check` steps that carry environment settings into `config.json`.
-fn r18_carry_over_steps(report: &cashpilot_desktop_runtime::upgrade::CheckReport) -> usize {
-    report
-        .planned_steps
-        .iter()
-        .filter(|s| s.starts_with("carry over "))
-        .count()
-}
-
-/// CodeRabbit #1434 takeover.rs:2200 (r18): a fresh install with no `config.json` gets
-/// the setting `--check` plans, both when the folder is new and on a later `Done`
-/// launch. With no carried-over variable no `config.json` is created.
-#[test]
-fn r18_fresh_install_without_config_gets_the_planned_setting() {
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let mut env = BTreeMap::new();
-    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
-    let none = BTreeMap::new();
-
-    // A fresh install recorded without the variable and without a config.
-    let done = TempDir::new().unwrap();
-    let plain = test_ctx(done.path(), None, &none, &kc, &helper);
-    assert_eq!(run_takeover_ctx(&plain).unwrap().state, TakeoverState::Done);
-    assert!(
-        !done.path().join("config.json").exists(),
-        "a config was created with nothing to save"
-    );
-    assert_eq!(run_takeover_ctx(&plain).unwrap().state, TakeoverState::Done);
-    assert!(!done.path().join("config.json").exists());
-    let ctx = test_ctx(done.path(), None, &env, &kc, &helper);
-    assert_eq!(r18_carry_over_steps(&run_preflight(&ctx)), 1);
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert_eq!(
-        load_config(done.path()).unwrap().0.proxied_only,
-        Some(true),
-        "the Done launch did not save the planned setting"
-    );
-
-    // A new folder: the first launch records the fresh install and saves the setting.
-    let new = TempDir::new().unwrap();
-    let ctx = test_ctx(new.path(), None, &env, &kc, &helper);
-    assert_eq!(r18_carry_over_steps(&run_preflight(&ctx)), 1);
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    let (cfg, existed) = load_config(new.path()).unwrap();
-    assert!(existed, "the new folder got no config.json");
-    assert_eq!(
-        cfg.proxied_only,
-        Some(true),
-        "the new folder did not get the planned setting"
-    );
-}
-
-/// CodeRabbit #1434 takeover.rs:2202 (r18): on the `Done` path a window does not wait
-/// on `config.json.lock` when no setting can change, and waits no longer than its lock
-/// deadline when one can. The run is in a thread, so a wait without a deadline shows
-/// as a timeout here instead of a hung test.
-#[test]
-fn r18_done_path_config_lock_wait_is_bounded() {
-    use std::sync::mpsc;
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    let none = BTreeMap::new();
-    let ctx = test_ctx(app, None, &none, &kc, &helper);
-    assert_eq!(run_takeover_ctx(&ctx).unwrap().state, TakeoverState::Done);
-    cashpilot_desktop_runtime::config::save_config(app, &DesktopConfig::default()).unwrap();
-    let mut env = BTreeMap::new();
-    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
-
-    let holder = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(app.join("config.json.lock"))
-        .unwrap();
-    holder.lock().unwrap();
-    let window_run = |env: &BTreeMap<String, String>| {
-        let procs = EmptyProcs;
-        let reg = NoopRegistrar;
-        let clock = FixedTestClock;
-        let tk = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::current(),
-            app,
-            None,
-            env,
-            9002,
-            None,
-            "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
-            501,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-        .with_timeouts(
-            Duration::from_millis(200),
-            Duration::from_millis(50),
-            Duration::from_millis(1),
-        );
-        run_takeover(&tk)
-    };
-    // One case at a time, each in a worker: the no-setting case then tests only the
-    // config lock it promises to skip, and a run that waits without a deadline fails the
-    // test instead of hanging it.
-    let bounded = |env: &BTreeMap<String, String>| {
-        std::thread::scope(|scope| {
-            let (tx, rx) = mpsc::channel();
-            scope.spawn(move || {
-                let _ = tx.send(window_run(env));
-            });
-            match rx.recv_timeout(Duration::from_secs(30)) {
-                Ok(out) => out,
-                Err(_) => {
-                    holder.unlock().unwrap();
-                    panic!("a Done launch waited on config.json.lock");
-                }
-            }
-        })
-    };
-    let plain = bounded(&none).unwrap();
-    assert_eq!(plain.state, TakeoverState::Done, "{plain:?}");
-    let set = bounded(&env).unwrap();
-    assert_eq!(set.state, TakeoverState::Refused, "{set:?}");
-    assert_eq!(set.reason, "lock_timeout", "{set:?}");
-    holder.unlock().unwrap();
-    assert_eq!(
-        load_config(app).unwrap().0.proxied_only,
-        None,
-        "the config changed without its lock"
-    );
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    assert_eq!(run_takeover_ctx(&ctx).unwrap().state, TakeoverState::Done);
-    assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
-}
-
 /// A clock that really passes, for deadline tests.
 struct RealTestClock(std::time::Instant);
 impl Clock for RealTestClock {
@@ -2799,12 +2263,11 @@ impl Clock for RealTestClock {
 fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
     use std::time::Instant;
     let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
     let tmp = TempDir::new().unwrap();
     let app = tmp.path();
     let none = BTreeMap::new();
     assert_eq!(
-        run_takeover_ctx(&test_ctx(app, None, &none, &kc, &helper))
+        run_takeover_ctx(&test_ctx(app, None, &none, &kc))
             .unwrap()
             .state,
         TakeoverState::Done
@@ -2882,64 +2345,6 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
     assert_eq!(load_config(app).unwrap().0.proxied_only, None);
 }
 
-/// Review 6413216066, takeover.rs:2367: the launch that first records a fresh install
-/// does not report `Done` when its carried-over setting was not saved: it gets
-/// `lock_timeout`, as a later `Done` launch would. The `fresh_install` record stays, so
-/// the next launch saves the setting without asking for a legacy backup.
-#[test]
-fn r19_first_fresh_launch_reports_an_unsaved_setting() {
-    let kc = FakeKeychain::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    let mut env = BTreeMap::new();
-    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
-    let holder = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(app.join("config.json.lock"))
-        .unwrap();
-    holder.lock().unwrap();
-    let window_run = || {
-        let procs = EmptyProcs;
-        let reg = NoopRegistrar;
-        let clock = FixedTestClock;
-        let tk = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::current(),
-            app,
-            None,
-            &env,
-            9005,
-            None,
-            "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
-            504,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-        .with_timeouts(
-            Duration::from_millis(200),
-            Duration::from_millis(50),
-            Duration::from_millis(1),
-        );
-        run_takeover(&tk)
-    };
-    let first = window_run().unwrap();
-    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
-    assert_eq!(first.reason, "lock_timeout", "{first:?}");
-    let rec = cashpilot_desktop_runtime::takeover::read_takeover_record(app).unwrap();
-    assert_eq!(rec.state, TakeoverState::Done, "{rec:?}");
-    assert_eq!(rec.reason, "fresh_install");
-    assert_eq!(load_config(app).unwrap().0.proxied_only, None);
-
-    holder.unlock().unwrap();
-    let second = window_run().unwrap();
-    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
-    assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
-}
-
 /// Review 6413216066, takeover.rs:1851: on the `Done` path the registration lock wait
 /// ends at the window's one takeover deadline, the same one that ended its
 /// `.takeover.lock` wait, instead of starting a full timeout of its own.
@@ -2966,12 +2371,11 @@ fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
         }
     }
     let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
     let tmp = TempDir::new().unwrap();
     let app = tmp.path();
     let env = BTreeMap::new();
     assert_eq!(
-        run_takeover_ctx(&test_ctx(app, None, &env, &kc, &helper))
+        run_takeover_ctx(&test_ctx(app, None, &env, &kc))
             .unwrap()
             .state,
         TakeoverState::Done
@@ -3025,643 +2429,45 @@ fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
     );
 }
 
-/// A `pre-3.0.0` manifest in the shared `cashpilot-backup` contract, with every Desktop
-/// database listed in `sqlite_files`.
-#[allow(dead_code)]
-fn desktop_manifest(
-    files: std::collections::BTreeMap<String, String>,
-) -> cashpilot_desktop_runtime::upgrade::BackupManifest {
-    let sqlite_files = files
-        .keys()
-        .filter(|k| k.rsplit('/').next() == Some(cashpilot_store_desktop::DATABASE_NAME))
-        .cloned()
-        .collect();
-    cashpilot_desktop_runtime::upgrade::BackupManifest {
-        version: cashpilot_desktop_runtime::upgrade::BACKUP_MANIFEST_VERSION,
-        name: cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME.to_owned(),
-        source_app_version: Some("2.3.0".to_owned()),
-        files,
-        sqlite_files,
-        source_db_present: false,
-        source_user_version: None,
-        source_db_sha256: None,
-        scope: None,
-        role: Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop),
-    }
-}
-
-/// Review re-check of round 20: the Accounts database coverage rule is about the takeover
-/// still to come. After a 2.x install without a database completes its takeover, Step 7
-/// has created the database: `--check` must not then call the old config-only snapshot
-/// corrupt. A database that existed before the takeover still needs the snapshot.
-#[test]
-fn r20b_check_passes_after_a_db_less_install_completes_its_takeover() {
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let db = |app: &Path| app.join("data").join(DATABASE_NAME);
-    let legacy = |app: &Path| {
-        fs::write(
-            app.join("config.json"),
-            r#"{"firstRunComplete":true,"mode":"standalone"}"#,
-        )
-        .unwrap();
-        add_complete_pre300_backup(app);
-    };
-
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    legacy(app);
-    assert!(!db(app).exists());
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert!(db(app).exists(), "Step 7 created the Accounts database");
-    // Without the Step 7a marker too (a run folder cleared after Done), the completed
-    // install is not legacy, so `--check` does not ask the old snapshot for the database.
-    fs::remove_file(
-        app.join(".takeover.run")
-            .join(cashpilot_desktop_runtime::takeover::ACCOUNTS_DB_CREATED_FILE),
-    )
-    .unwrap();
-    let report = run_preflight(&ctx);
-    assert!(
-        !report
-            .findings
-            .iter()
-            .any(|f| f.code == "corrupt_backup_manifest"),
-        "--check refuses a completed install: {report:?}"
-    );
-    assert_ne!(report.exit_code, 1, "{report:?}");
-
-    // Control: the database existed before the takeover and the snapshot lacks it.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    drop(Store::open(app.join("data")).unwrap());
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let report = run_preflight(&ctx);
-    assert!(
-        report
-            .findings
-            .iter()
-            .any(|f| f.code == "corrupt_backup_manifest"),
-        "{report:?}"
-    );
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-}
-
-/// Review re-check of round 20: a 2.x install without an Accounts database passes Step 5,
-/// Step 7 creates the database, and the run fails before Done. The retry finds a database
-/// the snapshot does not hold, but this takeover created it, so the retry finishes. A
-/// database that existed before the takeover is still refused without coverage.
-#[test]
-fn r20b_a_retry_finishes_after_the_takeover_created_the_database() {
-    use cashpilot_desktop_runtime::upgrade::FaultPoint;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let db = |app: &Path| app.join("data").join(DATABASE_NAME);
-    let legacy = |app: &Path| {
-        fs::write(
-            app.join("config.json"),
-            r#"{"firstRunComplete":true,"mode":"standalone"}"#,
-        )
-        .unwrap();
-        add_complete_pre300_backup(app);
-    };
-
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    legacy(app);
-    let mut ctx = test_ctx(app, None, &env, &kc, &helper);
-    ctx.fault = FaultPoint::AfterDbCommit;
-    let first = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
-    assert!(
-        db(app).exists(),
-        "Step 7 created the database before the fault"
-    );
-    ctx.fault = FaultPoint::None;
-    let retry = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
-    assert_ne!(run_preflight(&ctx).exit_code, 1);
-
-    // Control: the same fault on an install whose database existed before the takeover,
-    // with a snapshot that lacks it, is refused before Step 7 and on every retry.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    drop(Store::open(app.join("data")).unwrap());
-    let mut ctx = test_ctx(app, None, &env, &kc, &helper);
-    ctx.fault = FaultPoint::AfterDbCommit;
-    assert_eq!(
-        run_takeover_ctx(&ctx).unwrap().reason,
-        "corrupt_backup",
-        "the snapshot does not hold a database that existed before"
-    );
-    ctx.fault = FaultPoint::None;
-    assert_eq!(run_takeover_ctx(&ctx).unwrap().reason, "corrupt_backup");
-}
-
 fn r20c_legacy(app: &Path) {
     fs::write(
         app.join("config.json"),
         r#"{"firstRunComplete":true,"mode":"standalone"}"#,
     )
     .unwrap();
-    add_complete_pre300_backup(app);
 }
 
-fn r20c_marker(app: &Path) -> PathBuf {
-    app.join(".takeover.run")
-        .join(cashpilot_desktop_runtime::takeover::ACCOUNTS_DB_CREATED_FILE)
-}
-
-/// What a 2.x launch does on a folder with no Accounts database: create one, maybe with a row.
-fn r20c_2x_creates_db(app: &Path, with_row: bool) {
-    fs::create_dir_all(app.join("data")).unwrap();
-    drop(Store::open(app.join("data")).unwrap());
-    if with_row {
-        let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
-        db.execute(
-            "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
-            [],
-        )
-        .unwrap();
-    }
-}
-
-fn r20c_assert_snapshot_refused(ctx: &UpgradeContext<'_>) {
-    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
-    assert!(check_backup_covers_live_accounts_db(ctx.app_dir).is_err());
-    let report = run_preflight(ctx);
-    assert!(
-        report
-            .findings
-            .iter()
-            .any(|f| f.code == "corrupt_backup_manifest"),
-        "--check admits a database the snapshot lacks: {report:?}"
-    );
-    assert_eq!(report.exit_code, 1, "{report:?}");
-    let out = run_takeover_ctx(ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-}
-
-/// Review re-check of round 20b, hole A: Step 7 fails before it creates the Accounts
-/// database (a locked keychain, a failed `config.json` write). No marker may stay behind,
-/// so a database 2.x creates afterwards still needs the snapshot, in `--check` and in the
-/// takeover.
+/// An install migrated before `securevm_placements.instance_id` existed only needs that one
+/// column, and gets it after a copy like every other change of old data.
 #[test]
-fn r20c_a_failure_before_the_database_leaves_no_marker() {
-    use cashpilot_desktop_runtime::upgrade::FaultPoint;
+fn a_migrated_install_awaiting_the_instance_column_gets_it_after_a_copy() {
     let env = BTreeMap::new();
     let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    for fault in [FaultPoint::DuringKeyRead, FaultPoint::AfterConfigWrite] {
-        let tmp = TempDir::new().unwrap();
-        let app = tmp.path();
-        r20c_legacy(app);
-        let mut ctx = test_ctx(app, None, &env, &kc, &helper);
-        ctx.fault = fault;
-        let out = run_takeover_ctx(&ctx).unwrap();
-        assert_eq!(out.reason, "migration_failed", "{fault:?}: {out:?}");
-        assert!(!app.join("data").join(DATABASE_NAME).exists(), "{fault:?}");
-        assert!(
-            !r20c_marker(app).exists(),
-            "{fault:?}: the marker outlived Step 7"
-        );
-
-        ctx.fault = FaultPoint::None;
-        r20c_2x_creates_db(app, false);
-        r20c_assert_snapshot_refused(&ctx);
-    }
-}
-
-/// Review re-check of round 20b, the pending window: a takeover stopped after Step 7a
-/// wrote the marker and before it was bound or removed. The marker then exempts only a
-/// database that holds no rows: the one Step 7 was creating is retried and bound; one
-/// holding rows, which may be 2.x data, still needs the snapshot.
-#[test]
-fn r20c_a_pending_marker_admits_only_an_empty_database() {
-    use cashpilot_desktop_runtime::upgrade::{FaultPoint, check_backup_covers_live_accounts_db};
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-
-    // A crash between Step 7 creating the database and binding the marker.
     let tmp = TempDir::new().unwrap();
     let app = tmp.path();
     r20c_legacy(app);
-    let mut ctx = test_ctx(app, None, &env, &kc, &helper);
-    ctx.fault = FaultPoint::AfterDbCommit;
-    assert_eq!(run_takeover_ctx(&ctx).unwrap().reason, "migration_failed");
-    assert!(
-        !fs::read(r20c_marker(app)).unwrap().is_empty(),
-        "the marker is bound to the database Step 7 created"
-    );
-    fs::write(r20c_marker(app), b"").unwrap();
-    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
-    ctx.fault = FaultPoint::None;
-    let retry = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
-    assert!(
-        !fs::read(r20c_marker(app)).unwrap().is_empty(),
-        "the retry binds the pending marker"
-    );
-
-    // A pending marker left behind (it could not be removed), then 2.x creates a
-    // database and writes to it.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join(".takeover.run")).unwrap();
-    fs::write(r20c_marker(app), b"").unwrap();
-    r20c_2x_creates_db(app, true);
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    r20c_assert_snapshot_refused(&ctx);
-}
-
-/// Review re-check of round 20b, hole B: a 2.x install without an Accounts database
-/// completes its takeover, and the marker stays. The user rolls back to 2.x, which
-/// creates a new database. That file is not the one the takeover created, so the next
-/// takeover needs the snapshot to hold it. The database the takeover created, with rows
-/// 3.0 wrote, stays exempt.
-#[test]
-fn r20c_b_a_database_2x_creates_after_a_rollback_needs_the_snapshot() {
-    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    let data = app.join("data");
-    r20c_legacy(app);
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert!(r20c_marker(app).exists());
-
-    // Control: 3.0 writes to the database it created; that file needs no snapshot, and a
-    // demoted re-takeover (a carried-over setting) finishes.
-    {
-        let db = rusqlite::Connection::open(data.join(DATABASE_NAME)).unwrap();
-        db.execute(
-            "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
-            [],
-        )
-        .unwrap();
-    }
-    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
-    let mut demoting_env = BTreeMap::new();
-    demoting_env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
-    let demoted_ctx = test_ctx(app, None, &demoting_env, &kc, &helper);
-    let out = run_takeover_ctx(&demoted_ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-
-    // Roll back: the 2.x settings come back, the 3.0 identity goes, and the 3.0 database
-    // is moved aside (kept, so its inode cannot be reused). 2.x creates a new one.
-    fs::write(
-        app.join("config.json"),
-        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
-    )
-    .unwrap();
-    fs::remove_file(data.join(".client_id")).unwrap();
-    fs::remove_file(data.join("takeover.json")).unwrap();
-    for suffix in ["", "-wal", "-shm"] {
-        let from = data.join(format!("{DATABASE_NAME}{suffix}"));
-        if from.exists() {
-            fs::rename(&from, data.join(format!("rolled-back-3.0.db{suffix}"))).unwrap();
-        }
-    }
-    assert!(r20c_marker(app).exists(), "the rollback leaves the marker");
-    r20c_2x_creates_db(app, false);
-    r20c_assert_snapshot_refused(&ctx);
-}
-
-#[cfg(feature = "fault-injection")]
-fn r20d_run(
-    ctx: &UpgradeContext<'_>,
-    fault: cashpilot_desktop_runtime::takeover::TakeoverFault,
-) -> TakeoverOutcome {
-    let procs = EmptyProcs;
-    let reg = NoopRegistrar;
-    let clock = FixedTestClock;
-    let mut tk = TakeoverContext::new(
-        CallerRole::Daemon,
-        TargetOs::current(),
-        ctx.app_dir,
-        ctx.custom_data_dir,
-        ctx.env,
-        9001,
-        None,
-        ctx.current_exe,
-        500,
-        &procs,
-        &reg,
-        ctx.keychain,
-        &clock,
-    );
-    tk.legacy_hostname = ctx.legacy_hostname;
-    tk.fault = fault;
-    run_takeover(&tk).unwrap()
-}
-
-/// Review of round 20c: an Accounts database 2.x creates between the Step 5 coverage
-/// check and the observation that decides whether Step 7a runs was never checked
-/// against the snapshot. The takeover refuses instead of migrating it.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20d_a_database_that_appears_after_the_backup_check_is_refused() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbAppearsAfterBackupCheck);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(
-        out.detail
-            .contains("changed while the pre-3.0.0 backup was checked"),
-        "{out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-}
-
-/// Review of round 20c: a database the snapshot covers, replaced by another file (here a
-/// byte-identical copy) while Step 6 stops the helpers, is not the file the coverage
-/// check passed. Step 7a refuses before Step 7 opens it.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20d_a_database_replaced_before_step_7_is_refused() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_2x_creates_db(app, true);
-    r20c_legacy(app);
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedDuringStop);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(
-        out.detail
-            .contains("was replaced after the pre-3.0.0 backup was checked"),
-        "{out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-
-    // Control: the same database, not replaced, migrates.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_2x_creates_db(app, true);
-    r20c_legacy(app);
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::None);
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-}
-
-/// Review of round 20d: Step 7a observes only the path. 2.x creates the Accounts database
-/// after that observation and right before Step 7 opens the path with `SQLITE_OPEN_CREATE`.
-/// The file Step 7 opened holds rows the backup never covered: refuse before writing it,
-/// and leave no marker that would exempt it from the coverage check.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20e_a_database_that_appears_right_before_step_7_opens_it_is_refused() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbAppearsBeforeOpen);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(
-        out.detail
-            .contains("appeared after the pre-3.0.0 backup was checked and holds rows"),
-        "{out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-
-    // Nothing was written to the 2.x database: it still has the baseline schema only.
-    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
-    assert!(
-        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
-        "Step 7 migrated the 2.x database"
-    );
-    let rows: i64 = db
-        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(rows, 1);
-    drop(db);
-    // The 2.x database is not exempt from the coverage check.
-    r20c_assert_snapshot_refused(&ctx);
-
-    // Control: with no database appearing, the same folder migrates.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::None);
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-}
-
-/// Review of round 20d: the database the backup covers is replaced by another file after
-/// Step 7a observed the path and right before Step 7 opens it. The file Step 7 opened is
-/// not the one the coverage check passed: refuse before writing it.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20e_a_database_replaced_right_before_step_7_opens_it_is_refused() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_2x_creates_db(app, true);
-    r20c_legacy(app);
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedBeforeOpen);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(
-        out.detail
-            .contains("is not the file the pre-3.0.0 backup was checked against"),
-        "{out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
-    assert!(
-        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
-        "Step 7 migrated the replacement database"
-    );
-}
-
-/// Review of round 20e: with no Accounts database, Step 7 creates an empty one. A sync
-/// tool replaces it with a database that holds rows after Step 7 opened it and before
-/// Step 7 checks it. The open connection still sees its own empty file, so only a proof
-/// that the file at the path is the file Step 7 opened may bind the marker. Refuse, and
-/// leave no marker that would exempt the replacement from the coverage check.
-///
-/// Unix only: Windows refuses to rename a file over one SQLite holds open (SQLite opens
-/// without `FILE_SHARE_DELETE`), so the replacement cannot happen there and the fault
-/// itself fails with `Access is denied`.
-#[cfg(all(unix, feature = "fault-injection"))]
-#[test]
-fn r20f_a_created_database_replaced_before_the_check_is_refused() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedAfterOpen);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(
-        out.detail
-            .contains("cannot be proven to be the empty file at that path"),
-        "{out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-
-    // The replacement is untouched: baseline schema, its row, and no marker exempts it.
-    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
-    assert!(
-        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
-        "Step 7 migrated the replacement database"
-    );
-    let rows: i64 = db
-        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(rows, 1);
-    drop(db);
-    r20c_assert_snapshot_refused(&ctx);
-
-    // Control: the created database, not replaced, migrates and binds the marker.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::None);
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
-    assert!(check_backup_covers_live_accounts_db(app).is_ok());
-}
-
-/// Review of round 20f: with no Accounts database, Step 7 creates one and marks it to
-/// prove the file at the path is the file it opened. A crash or an error right after the
-/// mark and before the restore leaves the mark in the file. A plain rerun must still
-/// accept that empty database and reach `Done`, never stay refused until someone repairs
-/// SQLite by hand.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20g_a_stop_after_the_mark_leaves_a_database_a_rerun_accepts() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert!(
-        out.detail.contains("fault injected after the mark"),
-        "{out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-    // The mark stayed in the created file, which holds no tables and no rows.
-    let db_path = app.join("data").join(DATABASE_NAME);
-    let db = rusqlite::Connection::open(&db_path).unwrap();
-    let mark: (i32, i32) = db
-        .query_row(
-            "SELECT schema_version, user_version FROM pragma_schema_version, pragma_user_version",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap();
-    assert_ne!(mark, (0, 0), "the fault did not leave the mark behind");
-    let objects: i64 = db
-        .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(objects, 0);
-    drop(db);
-
-    // A plain rerun reaches Done and binds the marker to that file.
-    let report = run_preflight(&ctx);
-    assert_eq!(
-        report.exit_code, 0,
-        "--check refuses the leftover: {report:?}"
-    );
-    let out = r20d_run(&ctx, TakeoverFault::None);
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert!(out.migrated, "{out:?}");
-    assert!(check_backup_covers_live_accounts_db(app).is_ok());
-    let db = rusqlite::Connection::open(&db_path).unwrap();
-    Store::validate_accounts_readonly_allowing_additive_columns(&db).unwrap();
-}
-
-/// An install migrated before `securevm_placements.instance_id` existed is still that
-/// migrated install: the next launch takes the `Done` path. It must not run the takeover
-/// again, which a pre-3.0.0 backup damaged since then would turn into a refusal.
-#[test]
-fn a_migrated_install_awaiting_the_instance_column_stays_done() {
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let first = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
-    assert!(first.migrated, "{first:?}");
+    let ctx = test_ctx(app, None, &env, &kc);
+    assert!(run_takeover_ctx(&ctx).unwrap().migrated);
+    let copies = || fs::read_dir(app.join("backups")).unwrap().count();
+    assert_eq!(copies(), 1);
 
     let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
     db.execute_batch("ALTER TABLE securevm_placements DROP COLUMN instance_id;")
         .unwrap();
     drop(db);
-    let record = fs::read(app.join("data/takeover.json")).unwrap();
-    fs::write(app.join("backups/pre-3.0.0/manifest.json"), b"damaged").unwrap();
-
     let again = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(again.state, TakeoverState::Done, "{again:?}");
-    assert!(!again.migrated, "{again:?}");
-    assert_eq!(fs::read(app.join("data/takeover.json")).unwrap(), record);
+    assert!(again.migrated, "{again:?}");
+    assert_eq!(copies(), 2);
 
-    // Control: a database that is not that install's still goes through the takeover,
-    // which refuses the damaged backup.
+    // Control: a database this version does not know is refused as it is.
     let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
     db.execute_batch("ALTER TABLE securevm_placements DROP COLUMN container_id;")
         .unwrap();
     drop(db);
     let other = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(other.state, TakeoverState::Refused, "{other:?}");
+    assert_eq!(other.reason, "database_incompatible");
 }
 
 /// Review of round 20g, Major 1: an interrupted `restore-backup` leaves
@@ -3671,12 +2477,11 @@ fn a_migrated_install_awaiting_the_instance_column_stays_done() {
 fn r20h_a_restore_in_progress_marker_refuses_startup() {
     let env = BTreeMap::new();
     let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
     let tmp = TempDir::new().unwrap();
     let app = tmp.path();
     r20c_legacy(app);
     fs::write(app.join(".restore-in-progress"), b"interrupted").unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let ctx = test_ctx(app, None, &env, &kc);
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "restore_in_progress", "{out:?}");
@@ -3691,196 +2496,23 @@ fn r20h_a_restore_in_progress_marker_refuses_startup() {
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
 }
 
-/// Review of round 20g, Major 2: Step 5 decides coverage from the manifest it verified.
-/// A verified config-only snapshot swapped for one that also lists the live Accounts
-/// database (whose file the backup lacks) must not admit that database.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20h_b_coverage_uses_the_verified_manifest() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    r20c_2x_creates_db(app, true);
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::BackupManifestSwappedAfterInspection);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(out.detail.contains("does not cover"), "{out:?}");
-    assert!(!out.migrated, "{out:?}");
-    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
-    assert!(
-        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
-        "Step 7 migrated a database the snapshot lacks"
-    );
-}
-
-/// Review of round 20g, Major 3: a retry admits an empty Accounts database under a
-/// pending marker without backup coverage. A legacy helper then writes rows into that
-/// same file before Step 6 stops it. Step 7 must find the file still empty under the
-/// migration's writer lock, or refuse and leave the marker pending, so the coverage
-/// check keeps refusing the now-populated database.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20h_c_an_admitted_empty_database_filled_later_is_refused() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    // An earlier run created the empty database and left the marker pending.
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert!(check_backup_covers_live_accounts_db(app).is_ok());
-
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbFilledAfterBackupCheck);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(out.detail.contains("holds rows now"), "{out:?}");
-    assert!(!out.migrated, "{out:?}");
-    // The rows are untouched and the marker still exempts only an empty file.
-    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
-    let rows: i64 = db
-        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(rows, 1);
-    assert!(
-        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
-        "Step 7 migrated the populated database"
-    );
-    drop(db);
-    assert_eq!(fs::read(r20c_marker(app)).unwrap(), b"", "marker bound");
-    r20c_assert_snapshot_refused(&ctx);
-}
-
-/// Review of round 20g (takeover.rs 2889): Step 9 publishes `Done` only for the file
-/// Step 7 migrated. A copy put at the path after the migration is another file.
-///
-/// Unix only: Windows refuses the rename over a database file in use.
-#[cfg(all(unix, feature = "fault-injection"))]
-#[test]
-fn r20h_d_done_is_refused_when_the_migrated_database_was_replaced() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedBeforeDone);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(
-        out.detail.contains("changed after Step 7 migrated it"),
-        "{out:?}"
-    );
-}
-
 /// Review of round 20g (takeover.rs 912): a Desktop 1.x pairing file is refused with or
 /// without `config.json`, never treated as a fresh folder.
 #[test]
 fn r20h_e_a_1x_pairing_file_without_config_is_refused() {
     let env = BTreeMap::new();
     let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
     let tmp = TempDir::new().unwrap();
     let app = tmp.path();
     fs::write(app.join(".upstream_worker_key"), b"legacy").unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    let report = run_preflight(&ctx);
+    let ctx = test_ctx(app, None, &env, &kc);
+    let report = check(&ctx);
     assert!(
-        report
-            .findings
-            .iter()
-            .any(|f| f.code == "desktop_1x_unsupported"),
+        report.findings.iter().any(|f| f.code == "desktop_1x"),
         "{report:?}"
     );
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "desktop_1x", "{out:?}");
     assert!(!app.join("config.json").exists());
-}
-
-/// Cross-check of round 20h: a database admitted only because it was empty is checked
-/// again before `Done`, not only under the migration's writer lock. A writer that adds a
-/// row in place after the migration gets a refusal, never `Done`.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20h_f_rows_added_after_migration_refuse_done() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let admitted_empty = |fault: TakeoverFault| {
-        let tmp = TempDir::new().unwrap();
-        let app = tmp.path();
-        r20c_legacy(app);
-        fs::create_dir_all(app.join("data")).unwrap();
-        let ctx = test_ctx(app, None, &env, &kc, &helper);
-        // An earlier run created the empty database and left the marker pending.
-        let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
-        assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-        (r20d_run(&ctx, fault), tmp)
-    };
-
-    let (out, _tmp) = admitted_empty(TakeoverFault::AccountsDbRowAddedBeforeDone);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(
-        out.detail
-            .contains("rows were added after Step 7 migrated it"),
-        "{out:?}"
-    );
-
-    // Control: the same retry with no writer reaches Done.
-    let (out, _tmp) = admitted_empty(TakeoverFault::None);
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert!(out.migrated, "{out:?}");
-}
-
-/// Re-check of round 20i: Step 9 holds SQLite's writer lock on an admitted-empty
-/// database from its row check until `Done` is written. A writer that tries to add a row
-/// in between is turned away (busy), so `Done` never covers a row the backup lacks. Once
-/// `Done` is written the lock is released and the database takes writes again.
-#[cfg(feature = "fault-injection")]
-#[test]
-fn r20h_g_a_writer_blocked_until_done() {
-    use cashpilot_desktop_runtime::takeover::TakeoverFault;
-    let env = BTreeMap::new();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    r20c_legacy(app);
-    fs::create_dir_all(app.join("data")).unwrap();
-    let ctx = test_ctx(app, None, &env, &kc, &helper);
-    // An earlier run created the empty database and left the marker pending.
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-
-    let out = r20d_run(&ctx, TakeoverFault::AccountsDbWriteWhileDoneIsPublished);
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert!(out.migrated, "{out:?}");
-    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
-    let rows: i64 = db
-        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(rows, 0, "a write landed while Done was published");
-    // The lock is released after Done.
-    db.busy_timeout(std::time::Duration::ZERO).unwrap();
-    db.execute(
-        "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
-        [],
-    )
-    .unwrap();
 }

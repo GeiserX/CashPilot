@@ -388,3 +388,21 @@ fn how_to_end(os: TargetOs) -> String {
     };
     format!("quit CashPilot from its icon. Then {stop}. Then open CashPilot again")
 }
+
+/// The steps that take a background earning setup away that this version cannot judge.
+pub(super) fn how_to_turn_off(os: TargetOs) -> String {
+    let remove = match os {
+        TargetOs::MacOs => format!(
+            "open Terminal and run: launchctl bootout gui/$(id -u)/{label}; rm ~/Library/LaunchAgents/{label}.plist",
+            label = crate::helper::DEFAULT_LABEL
+        ),
+        TargetOs::Windows => {
+            "open Task Scheduler, go to Task Scheduler Library, CashPilot, right-click Helper and choose End, then Delete".to_owned()
+        }
+        TargetOs::Linux => format!(
+            "open a terminal and run: systemctl --user disable --now {unit}; rm ~/.config/systemd/user/{unit}",
+            unit = crate::helper::LINUX_UNIT_NAME
+        ),
+    };
+    format!("{remove}. Then open CashPilot again and turn background earning on in Settings")
+}

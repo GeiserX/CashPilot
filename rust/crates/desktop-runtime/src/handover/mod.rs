@@ -1,7 +1,9 @@
 //! The steps of a takeover, each on its own: what may be touched, what is copied, and what
 //! the user reads when it stops. [`crate::takeover`] says what they guarantee together.
 
+pub mod check;
 pub mod failure;
+pub mod flow;
 pub mod folder;
 pub mod helpers;
 pub mod old_vm;

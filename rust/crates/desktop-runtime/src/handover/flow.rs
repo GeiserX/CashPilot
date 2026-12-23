@@ -1,0 +1,849 @@
+//! The takeover from its first check to `Done`, for the window and the daemon.
+//!
+//! [`plan`] decides, and only reads. A current folder starts directly. Everything else goes
+//! through [`take_over`]: check, fence, stop, copy, update, install, `Done`.
+
+use super::Stop;
+use super::failure::{Earning, Failure, Phase};
+use super::helpers::{self, OldHelper, old_helpers, stop_old_helpers};
+use super::preflight::{self, Preflight};
+use super::start::{DataState, data_state, unfinished_takeover};
+use super::update::{Update, copy_and_update, copy_to_name};
+use crate::client_id::{ClientIdentity, device_hostname};
+use crate::crypto::write_private_atomic;
+use crate::fault::reached;
+use crate::helper::{helper_args, read_helper_record_strict};
+use crate::lock_wait::{LockDeadline, LockWaitError};
+use crate::takeover::{
+    CallerRole, FENCED_FROM_FILE, ObservedProcessRole, ProcProbe, REPLACE_UNLOADED_JOB_FILE,
+    REPLACEMENT_PENDING_DETAIL, RegistrationStatus, RewriteResult, TAKEOVER_LOCK_FILE,
+    TAKEOVER_RUN_DIR, TakeoverContext, TakeoverOutcome, TakeoverRecord, TakeoverState,
+    TargetFolderMatch, available_disk_space, is_program_of_ours, lock_file_still_linked,
+    lost_lock_error, old_program_paths, published_status, read_recorded_3x, read_takeover_record,
+    record_self_process, registration_folder_match, registration_snapshot, replacement_helper_args,
+    same_path, write_takeover_record,
+};
+use cashpilot_backup::{MigrateLock, PreUpgradeError};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The pauses of a refused daemon between two attempts.
+pub const DAEMON_REFUSAL_BACKOFF_SECS: &[u64] = &[30, 60, 120, 300];
+
+/// Why a takeover stopped, and what was reached.
+struct Halt {
+    stop: Stop,
+    phase: Phase,
+    /// `None`: a look at the processes tells.
+    earning: Option<Earning>,
+    copy: Option<PathBuf>,
+    published_copy: bool,
+    stopped_pids: Vec<u32>,
+    registration: RegistrationStatus,
+}
+
+impl From<Stop> for Halt {
+    fn from(stop: Stop) -> Self {
+        Self {
+            stop,
+            phase: Phase::BeforeChange,
+            earning: None,
+            copy: None,
+            published_copy: false,
+            stopped_pids: Vec::new(),
+            registration: RegistrationStatus::Unchanged,
+        }
+    }
+}
+
+/// The account's one helper registration, seen from this folder.
+struct Registration {
+    exe: Option<String>,
+    /// It starts this program, or one this version has run from.
+    ours: bool,
+    serves: TargetFolderMatch,
+}
+
+impl Registration {
+    fn read(ctx: &TakeoverContext<'_>) -> Result<Self, Stop> {
+        let failed = |e: String| registration_stop(ctx, "registration_failed", e);
+        let exe = ctx.registrar.registered_exe().map_err(failed)?;
+        let ours = match &exe {
+            Some(exe) => {
+                is_program_of_ours(ctx.app_dir, exe, ctx.own_exe, ctx.os).map_err(failed)?
+            }
+            None => false,
+        };
+        let serves = registration_folder_match(ctx, exe.as_deref())
+            .unwrap_or_else(TargetFolderMatch::Unknown);
+        Ok(Self { exe, ours, serves })
+    }
+
+    fn is_of_this_folder(&self) -> bool {
+        self.exe.is_some() && self.serves == TargetFolderMatch::ThisFolder
+    }
+
+    /// `Err` when it cannot be told which folder it serves.
+    fn must_be_clear(&self, ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
+        match (&self.exe, &self.serves) {
+            (Some(exe), TargetFolderMatch::Unknown(why)) => Err(registration_stop(
+                ctx,
+                "registration_unknown",
+                format!(
+                    "background earning is set up to start {exe}, and it cannot be told for which data folder ({why})"
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn registration_stop(ctx: &TakeoverContext<'_>, reason: &'static str, cause: String) -> Stop {
+    Stop::new(reason, cause, helpers::how_to_turn_off(ctx.os))
+}
+
+/// What a start has to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub data: DataState,
+    /// An earlier takeover passed the fence and did not finish.
+    pub unfinished: bool,
+    /// The program of an earlier version that background earning starts for this folder.
+    pub old_registration: Option<String>,
+    pub helpers: Vec<OldHelper>,
+}
+
+impl Plan {
+    /// Nothing of an earlier version is left to take over.
+    pub fn is_direct(&self) -> bool {
+        !matches!(self.data, DataState::NeedsUpdate(_))
+            && !self.unfinished
+            && self.old_registration.is_none()
+            && self.helpers.is_empty()
+    }
+}
+
+/// Decide what this start has to do. It only reads, and it does not walk the folder, look at
+/// the free room or touch a key.
+pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan, Stop> {
+    let data = data_state(ctx.app_dir, ctx.env, recorded_id)?;
+    let unfinished = unfinished_takeover(ctx.app_dir)?;
+    let helpers = old_helpers(ctx)?;
+    let registration = Registration::read(ctx)?;
+    let mut old_registration = None;
+    if !registration.ours {
+        registration.must_be_clear(ctx)?;
+        if registration.is_of_this_folder() {
+            old_registration = registration.exe;
+        }
+    }
+    Ok(Plan {
+        data,
+        unfinished,
+        old_registration,
+        helpers,
+    })
+}
+
+/// Take over the folder, or find that nothing has to be taken over.
+pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+    if let Err(stop) = check_folder(ctx.app_dir) {
+        // Nothing is written: a path in this folder may lead somewhere else.
+        return Ok(outcome_of(ctx, &stop.into(), false));
+    }
+    if let Some(refused) = marker_refusal(ctx) {
+        return Ok(refused);
+    }
+    // Recorded before the wait, so no concurrent takeover takes this process for an old one.
+    if let Err(stop) = record_self(ctx) {
+        return Ok(outcome_of(ctx, &stop.into(), false));
+    }
+    fs::create_dir_all(ctx.app_dir)
+        .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
+    let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
+        .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
+    let deadline = LockDeadline::new(ctx.clock, ctx.lock_wait_timeout, ctx.poll_interval);
+
+    let since = ctx.clock.now_ms();
+    let mut refused_meanwhile = None;
+    let taken = deadline.take(&lock_path.display().to_string(), &mut || {
+        match lock_file.try_lock() {
+            Ok(()) => return Ok(Some(())),
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("failed to acquire {TAKEOVER_LOCK_FILE}: {e}"));
+            }
+        }
+        // The process that holds the lock has just refused: its answer is ours too.
+        refused_meanwhile = read_takeover_record(ctx.app_dir)?.filter(|rec| {
+            rec.state == TakeoverState::Refused && rec.at_ms.is_some_and(|ms| ms >= since)
+        });
+        match refused_meanwhile {
+            Some(_) => Err(String::new()),
+            None => Ok(None),
+        }
+    });
+    if let Some(rec) = refused_meanwhile {
+        return Ok(TakeoverOutcome {
+            reason: rec.reason,
+            detail: rec.detail,
+            registration: rec.registration,
+            ..TakeoverOutcome::refused()
+        });
+    }
+    match taken {
+        Ok(()) => {}
+        Err(LockWaitError::Failed(why)) => return Err(why),
+        Err(err @ LockWaitError::TimedOut { .. }) => {
+            return Ok(outcome_of(
+                ctx,
+                &super::update::lock_stop(&err).into(),
+                false,
+            ));
+        }
+    }
+    if !lock_file_still_linked(&lock_file, &lock_path)? {
+        let _ = lock_file.unlock();
+        return Err(lost_lock_error());
+    }
+    let outcome = run_locked(ctx, &deadline);
+    let _ = lock_file.unlock();
+    Ok(outcome)
+}
+
+/// Every path a takeover uses is a real file or folder. A missing data folder is fine.
+pub(super) fn check_folder(app_dir: &Path) -> Result<(), Stop> {
+    match fs::symlink_metadata(app_dir) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        _ => {}
+    }
+    super::folder::check_folder(app_dir).map_err(|problem| {
+        Stop::new(
+            "unsafe_folder",
+            format!("{} {}", problem.path.display(), problem.cause),
+            problem.next,
+        )
+    })
+}
+
+fn record_self(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
+    record_self_process(ctx).map_err(|err| {
+        let list = ctx
+            .app_dir
+            .join(TAKEOVER_RUN_DIR)
+            .join(crate::takeover::PROCESSES_3X_FILE);
+        let next = if crate::takeover::is_record_lock_timeout(&err) {
+            "wait a moment, then open CashPilot again".to_owned()
+        } else {
+            format!(
+                "quit every CashPilot program. If this stays, delete {}: it only notes which CashPilot processes run",
+                list.display()
+            )
+        };
+        Stop::new("old_helper_alive", err, next)
+    })
+}
+
+/// The folder belongs to an unfinished erase or restore.
+fn marker_refusal(ctx: &TakeoverContext<'_>) -> Option<TakeoverOutcome> {
+    marker_stop(ctx.app_dir).map(|stop| outcome_of(ctx, &stop.into(), false))
+}
+
+pub(super) fn marker_stop(app_dir: &Path) -> Option<Stop> {
+    let erase = app_dir.join(crate::paths::ERASE_MARKER_FILE);
+    if fs::symlink_metadata(&erase).is_ok() {
+        return Some(Stop::new(
+            "uninstall_in_progress",
+            format!(
+                "the removal of this data folder did not finish ({})",
+                erase.display()
+            ),
+            "run the uninstall again with the deletion of the data. To keep the data, delete the named file",
+        ));
+    }
+    cashpilot_backup::check_no_restore_in_progress(app_dir)
+        .err()
+        .map(|e| {
+            Stop::new(
+                "restore_in_progress",
+                e.to_string(),
+                "run the same restore again",
+            )
+        })
+}
+
+fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> TakeoverOutcome {
+    // The holder before us may have started an erase or a restore.
+    if let Some(refused) = marker_refusal(ctx) {
+        return refused;
+    }
+    let record = match read_takeover_record(ctx.app_dir) {
+        Ok(record) => record,
+        Err(why) => {
+            let stop = Stop::new(
+                "unsafe_folder",
+                why,
+                "make sure this computer account may read the CashPilot data folder",
+            );
+            return outcome_of(ctx, &stop.into(), false);
+        }
+    };
+    let recorded_id = record.as_ref().and_then(|rec| rec.client_id.clone());
+    let done = plan(ctx, recorded_id.as_deref())
+        .map_err(|stop| Box::new(stop.into()))
+        .and_then(|plan| {
+            if plan.is_direct() {
+                direct_start(ctx, deadline, record.as_ref(), &plan)
+                    .map_err(|stop| Box::new(stop.into()))
+            } else {
+                take_over(ctx, deadline, recorded_id.as_deref(), &plan)
+            }
+        });
+    done.unwrap_or_else(|halt| {
+        let daemon_waits = match ctx.role {
+            CallerRole::Daemon => halt.published_copy && ctx.published_last_time,
+            CallerRole::Window => record.as_ref().is_some_and(|rec| rec.daemon_waits),
+        };
+        let outcome = outcome_of(ctx, &halt, daemon_waits);
+        let saved = write_takeover_record(
+            ctx.app_dir,
+            &TakeoverRecord {
+                reason: outcome.reason.clone(),
+                detail: outcome.detail.clone(),
+                client_id: recorded_id,
+                daemon_waits,
+                ..new_record(ctx, TakeoverState::Refused, outcome.registration)
+            },
+        );
+        // What stopped the takeover is what the user must read, not this.
+        if let Err(err) = saved {
+            eprintln!("CashPilotClub Desktop: {err}");
+        }
+        outcome
+    })
+}
+
+fn new_record(
+    ctx: &TakeoverContext<'_>,
+    state: TakeoverState,
+    registration: RegistrationStatus,
+) -> TakeoverRecord {
+    TakeoverRecord {
+        state,
+        reason: "ok".to_owned(),
+        detail: String::new(),
+        at: ctx.clock.now_rfc3339(),
+        at_ms: Some(ctx.clock.now_ms()),
+        registration,
+        client_id: None,
+        daemon_waits: false,
+        undecryptable_rows: 0,
+    }
+}
+
+fn outcome_of(ctx: &TakeoverContext<'_>, halt: &Halt, daemon_waits: bool) -> TakeoverOutcome {
+    let daemon_retries = !daemon_waits
+        && match ctx.role {
+            CallerRole::Daemon => true,
+            CallerRole::Window => our_daemon_runs(ctx),
+        };
+    let earning = halt.earning.unwrap_or_else(|| match old_helpers(ctx) {
+        Ok(found) if !found.is_empty() => Earning::OldVersionRuns,
+        Ok(_) if ctx.role == CallerRole::Daemon || !our_daemon_runs(ctx) => Earning::Off,
+        _ => Earning::Unknown,
+    });
+    TakeoverOutcome {
+        reason: halt.stop.reason.to_owned(),
+        detail: Failure {
+            phase: halt.phase,
+            earning,
+            daemon_retries,
+            cause: halt.stop.cause.clone(),
+            next: halt.stop.next.clone(),
+            copy: halt.copy.clone(),
+        }
+        .message(),
+        registration: halt.registration,
+        stopped_pids: halt.stopped_pids.clone(),
+        published_copy: halt.published_copy,
+        ..TakeoverOutcome::refused()
+    }
+}
+
+/// A daemon of this version is alive on this folder. It waits for the takeover, and tries it.
+fn our_daemon_runs(ctx: &TakeoverContext<'_>) -> bool {
+    read_recorded_3x(ctx.app_dir).is_ok_and(|list| {
+        list.iter().filter(|rec| rec.pid != ctx.own_pid).any(|rec| {
+            matches!(ctx.processes.probe(rec.pid), ProcProbe::Alive(id)
+                if id.start_time_ms == rec.start_time_ms && id.role == ObservedProcessRole::Daemon)
+        })
+    })
+}
+
+fn intent_path(app_dir: &Path) -> PathBuf {
+    app_dir
+        .join(TAKEOVER_RUN_DIR)
+        .join(REPLACE_UNLOADED_JOB_FILE)
+}
+
+/// An earlier takeover unloaded a helper job and could not put ours in its place yet.
+fn replacement_is_owed(ctx: &TakeoverContext<'_>) -> Result<bool, Stop> {
+    let path = intent_path(ctx.app_dir);
+    path.try_exists().map_err(|e| {
+        Stop::new(
+            "unsafe_folder",
+            format!("cannot read {}: {e}", path.display()),
+            "make sure this computer account may read the CashPilot data folder",
+        )
+    })
+}
+
+/// Start without a copy and without a change to old data.
+fn direct_start(
+    ctx: &TakeoverContext<'_>,
+    deadline: &LockDeadline<'_>,
+    record: Option<&TakeoverRecord>,
+    plan: &Plan,
+) -> Result<TakeoverOutcome, Stop> {
+    if plan.data == DataState::Fresh {
+        // First, so a settings file or a database that this version writes next is never
+        // taken for the data of an earlier one.
+        ClientIdentity::load_or_init_by(ctx.app_dir, None, None, deadline)
+            .map_err(|e| super::update::lock_stop(&e))?;
+    }
+    let done = record.filter(|rec| rec.state == TakeoverState::Done);
+    let mut rec = done
+        .cloned()
+        .unwrap_or_else(|| new_record(ctx, TakeoverState::Done, RegistrationStatus::Unchanged));
+    let (registration, settled) = keep_registration(ctx, deadline)?;
+    if settled {
+        rec.detail = rec
+            .detail
+            .split("; ")
+            .filter(|part| *part != REPLACEMENT_PENDING_DETAIL)
+            .collect::<Vec<_>>()
+            .join("; ");
+    }
+    rec.client_id = current_id(ctx.app_dir);
+    if done != Some(&rec) {
+        write_done(ctx, &rec)?;
+    }
+    if settled {
+        // After the record: until then the next start settles it again.
+        let _ = fs::remove_file(intent_path(ctx.app_dir));
+    }
+    Ok(TakeoverOutcome {
+        state: TakeoverState::Done,
+        reason: rec.reason,
+        detail: rec.detail,
+        registration,
+        undecryptable_rows: rec.undecryptable_rows,
+        ..TakeoverOutcome::refused()
+    })
+}
+
+fn current_id(app_dir: &Path) -> Option<String> {
+    ClientIdentity::validate_existing(app_dir)
+        .ok()
+        .flatten()
+        .map(|identity| identity.id)
+}
+
+fn write_done(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> Result<(), Stop> {
+    write_takeover_record(ctx.app_dir, rec).map_err(|e| {
+        Stop::new(
+            "migration_failed",
+            e,
+            "check this disk for room and errors, and make sure this computer account may write in the CashPilot data folder",
+        )
+    })
+}
+
+/// Keep a registration of ours that serves this folder up to date, and install the one an
+/// earlier takeover still owes. The flag says that nothing is owed any more.
+fn keep_registration(
+    ctx: &TakeoverContext<'_>,
+    deadline: &LockDeadline<'_>,
+) -> Result<(RegistrationStatus, bool), Stop> {
+    let failed = |e: String| registration_stop(ctx, "registration_failed", e);
+    let owed = replacement_is_owed(ctx)?;
+    let starts_us = |exe: &Option<String>| {
+        exe.as_deref()
+            .is_some_and(|exe| same_path(exe, ctx.own_exe, ctx.os))
+    };
+    let first = ctx.registrar.registered_exe().map_err(failed)?;
+    if !starts_us(&first) && !(owed && first.is_none()) {
+        return Ok((RegistrationStatus::Unchanged, false));
+    }
+    let _lock = lock_registration(ctx, deadline)?;
+    let now = Registration::read(ctx)?;
+    // What launchd has loaded may still be another job: then the replacement stays owed.
+    let may_load = owed
+        && ctx
+            .registrar
+            .check_loaded_job_for_replacement(ctx.own_exe)
+            .is_ok();
+    let args = if starts_us(&now.exe) {
+        now.must_be_clear(ctx)?;
+        if !now.is_of_this_folder() {
+            return Ok((RegistrationStatus::Unchanged, false));
+        }
+        replacement_helper_args(ctx).map_err(failed)?
+    } else if now.exe.is_none() && may_load {
+        helper_args(Some(ctx.app_dir))
+    } else {
+        return Ok((RegistrationStatus::Unchanged, false));
+    };
+    let written = ctx
+        .registrar
+        .rewrite_in_place(ctx.own_exe, &args, may_load)
+        .map_err(failed)?;
+    Ok((status_of(written), may_load))
+}
+
+fn status_of(written: RewriteResult) -> RegistrationStatus {
+    match written {
+        RewriteResult::Rewritten => RegistrationStatus::Rewritten,
+        RewriteResult::Unchanged => RegistrationStatus::Unchanged,
+    }
+}
+
+/// One registration serves the whole computer account, so another folder's takeover must
+/// not change it between our look and our write.
+fn lock_registration(
+    ctx: &TakeoverContext<'_>,
+    deadline: &LockDeadline<'_>,
+) -> Result<crate::helper::RegistrationLock, Stop> {
+    deadline
+        .take("the setup of background earning", &mut || {
+            ctx.registrar.try_lock_registration()
+        })
+        .map_err(|e| super::update::lock_stop(&e))
+}
+
+fn take_over(
+    ctx: &TakeoverContext<'_>,
+    deadline: &LockDeadline<'_>,
+    recorded_id: Option<&str>,
+    plan: &Plan,
+) -> Result<TakeoverOutcome, Box<Halt>> {
+    // An unfinished takeover may have changed the data already.
+    let before = if plan.unfinished {
+        Phase::Updating
+    } else {
+        Phase::BeforeChange
+    };
+    let early = |stop: Stop| Halt {
+        phase: before,
+        ..Halt::from(stop)
+    };
+    let _registration_lock = lock_registration(ctx, deadline).map_err(early)?;
+    let migrate_lock = deadline
+        .take(
+            &ctx.app_dir
+                .join(cashpilot_backup::MIGRATE_LOCK_FILENAME)
+                .display()
+                .to_string(),
+            &mut || match MigrateLock::try_acquire(ctx.app_dir) {
+                Ok(lock) => Ok(Some(lock)),
+                Err(PreUpgradeError::LockHeld) => Ok(None),
+                Err(e) => Err(format!("cannot take .migrate.lock: {e}")),
+            },
+        )
+        .map_err(|e| early(super::update::lock_stop(&e)))?;
+    let free = |path: &Path| match &ctx.free_disk_bytes_override {
+        Some(free) => free.clone(),
+        None => available_disk_space(path),
+    };
+
+    // Everything that can fail and stay failed comes before the first stop.
+    let registration = Registration::read(ctx).map_err(early)?;
+    registration.must_be_clear(ctx).map_err(early)?;
+    let ours_to_replace = registration.is_of_this_folder();
+    let failed = |e: String| registration_stop(ctx, "registration_failed", e);
+    let args = if ours_to_replace {
+        let args = replacement_helper_args(ctx).map_err(|e| early(failed(e)))?;
+        ctx.registrar
+            .prepare_rewrite(ctx.own_exe, &args)
+            .map_err(|e| early(failed(e)))?;
+        args
+    } else {
+        Vec::new()
+    };
+    if registration.exe.is_some() && !ours_to_replace {
+        // It is another folder's. What launchd still has loaded may be ours all the same.
+        ctx.registrar
+            .check_loaded_job_leaves_this_folder(ctx.own_exe)
+            .map_err(|e| early(failed(e)))?;
+    }
+    preflight::check(&Preflight {
+        app_dir: ctx.app_dir,
+        keychain: ctx.keychain,
+        free: &free,
+        read_only: false,
+    })
+    .map_err(early)?;
+    let owed = replacement_is_owed(ctx).map_err(early)?;
+
+    // The fence can end the helper on macOS, so the proof is read again right before it.
+    let helpers = old_helpers(ctx).map_err(early)?;
+    write_fence_mark(ctx).map_err(early)?;
+    let snapshot = registration_snapshot(ctx);
+    let mut unloaded = owed;
+    let fence = if ours_to_replace {
+        ctx.registrar
+            .fence_launch_authority(ctx.own_exe, &args)
+            .map(|written| status_of(written) == RegistrationStatus::Rewritten)
+    } else if registration.exe.is_none() {
+        // Written after the job is proven and before it is unloaded.
+        let intent = intent_path(ctx.app_dir);
+        let note = || {
+            write_private_atomic(&intent, b"")
+                .map_err(|e| format!("cannot write {}: {e}", intent.display()))
+        };
+        ctx.registrar
+            .fence_unregistered_launch_authority(ctx.own_exe, &note)
+            .map(|job| {
+                unloaded |= job;
+                false
+            })
+    } else {
+        Ok(false)
+    };
+    let fenced = fence.and_then(|rewritten| {
+        let now = Registration::read(ctx).map_err(|stop| stop.cause)?;
+        if now.is_of_this_folder() && !now.ours {
+            return Err(format!(
+                "background earning is still set up to start {}",
+                now.exe.unwrap_or_default()
+            ));
+        }
+        reached("fenced", ctx.app_dir).map_err(|e| e.to_string())?;
+        Ok(rewritten)
+    });
+    let rewritten = fenced.map_err(|why| Halt {
+        phase: if plan.unfinished {
+            Phase::Updating
+        } else {
+            Phase::Stopping
+        },
+        registration: published_status(ctx, &snapshot, RegistrationStatus::Unchanged),
+        ..Halt::from(failed(format!(
+            "the old version could not be kept from starting again: {why}"
+        )))
+    })?;
+    let fence_status = if rewritten {
+        RegistrationStatus::Rewritten
+    } else {
+        RegistrationStatus::Unchanged
+    };
+
+    let stopped_pids = stop_old_helpers(ctx, &helpers).map_err(|(stop, stopped_pids)| Halt {
+        phase: if plan.unfinished {
+            Phase::Updating
+        } else {
+            Phase::Stopping
+        },
+        stopped_pids,
+        registration: fence_status,
+        ..Halt::from(stop)
+    })?;
+    // From here on nothing of the old version works on this folder.
+    let had_old_version = !helpers.is_empty() || ours_to_replace || unloaded;
+    let late = |stop: Stop| Halt {
+        phase: match (plan.unfinished, had_old_version) {
+            (true, _) => Phase::Updating,
+            (false, true) => Phase::OldVersionStopped,
+            (false, false) => Phase::BeforeChange,
+        },
+        earning: Some(Earning::Off),
+        stopped_pids: stopped_pids.clone(),
+        registration: fence_status,
+        ..Halt::from(stop)
+    };
+    let disk = |e: std::io::Error| {
+        Stop::new(
+            "migration_failed",
+            e.to_string(),
+            "check this disk for room and errors",
+        )
+    };
+    reached("stopped", ctx.app_dir).map_err(|e| late(disk(e)))?;
+
+    let mut undecryptable = 0;
+    let mut published_copy = false;
+    let mut copy = None;
+    let now = data_state(ctx.app_dir, ctx.env, recorded_id).map_err(late)?;
+    if now == DataState::Fresh {
+        // The old version is set up here, but it has never written anything.
+        ClientIdentity::load_or_init_by(ctx.app_dir, None, None, deadline)
+            .map_err(|e| late(super::update::lock_stop(&e)))?;
+    } else {
+        let updated = copy_and_update(&Update {
+            app_dir: ctx.app_dir,
+            env: ctx.env,
+            lock: &migrate_lock,
+            keychain: ctx.keychain,
+            deadline,
+            free: &free,
+            legacy_hostname: ctx
+                .legacy_hostname
+                .map_or_else(device_hostname, str::to_owned),
+            recorded_id: recorded_id.map(str::to_owned),
+            source_version: read_helper_record_strict(ctx.app_dir)
+                .ok()
+                .flatten()
+                .map(|rec| rec.version),
+            time: ctx.clock.now_rfc3339(),
+        })
+        .map_err(|not| {
+            let halt = late(not.stop.clone());
+            Halt {
+                phase: if not.data_changed {
+                    Phase::Updating
+                } else {
+                    halt.phase
+                },
+                copy: copy_to_name(ctx.app_dir, &not),
+                published_copy: not.copy.as_ref().is_some_and(|copy| copy.is_new),
+                ..halt
+            }
+        })?;
+        undecryptable = updated.undecryptable;
+        published_copy = updated.copy.is_new;
+        copy = Some(updated.copy.path);
+    }
+
+    let last = |stop: Stop, registration| Halt {
+        phase: Phase::Updating,
+        copy: copy.clone(),
+        published_copy,
+        registration,
+        ..late(stop)
+    };
+    let snapshot = registration_snapshot(ctx);
+    let (registration, installed) = install_registration(ctx, unloaded)
+        .map_err(|e| last(failed(e), published_status(ctx, &snapshot, fence_status)))?;
+    let registration = if rewritten {
+        RegistrationStatus::Rewritten
+    } else {
+        registration
+    };
+    reached("installed", ctx.app_dir).map_err(|e| last(disk(e), registration))?;
+
+    let mut notes = Vec::new();
+    if undecryptable > 0 {
+        notes.push(format!(
+            "{undecryptable} saved value(s) cannot be opened with the key of this computer account; they were kept as they are"
+        ));
+    }
+    let still_owed = unloaded && !installed;
+    if still_owed {
+        notes.push(REPLACEMENT_PENDING_DETAIL.to_owned());
+    }
+    let rec = TakeoverRecord {
+        detail: notes.join("; "),
+        client_id: current_id(ctx.app_dir),
+        undecryptable_rows: undecryptable,
+        ..new_record(ctx, TakeoverState::Done, registration)
+    };
+    write_done(ctx, &rec).map_err(|stop| last(stop, registration))?;
+    if !still_owed {
+        let _ = fs::remove_file(intent_path(ctx.app_dir));
+    }
+    // While this file is there, the next start takes over again. That is safe.
+    let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE));
+    Ok(TakeoverOutcome {
+        state: TakeoverState::Done,
+        reason: rec.reason,
+        detail: rec.detail,
+        registration,
+        migrated: true,
+        stopped_pids,
+        undecryptable_rows: undecryptable,
+        published_copy,
+    })
+}
+
+/// Note the old programs before the fence hides them. The file also says that a takeover is
+/// not finished, so it is written when there is none, too.
+fn write_fence_mark(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
+    let failed = |e: String| {
+        Stop::new(
+            "backup_failed",
+            format!("cannot note the old version: {e}"),
+            "check this disk for room, and make sure this computer account may write in the CashPilot data folder",
+        )
+    };
+    let mut programs = old_program_paths(ctx).map_err(failed)?;
+    programs.retain(|exe| !same_path(exe, ctx.own_exe, ctx.os));
+    programs.sort();
+    programs.dedup();
+    let folder = ctx.app_dir.join(TAKEOVER_RUN_DIR);
+    fs::create_dir_all(&folder).map_err(|e| failed(e.to_string()))?;
+    let bytes = serde_json::to_vec(&programs).map_err(|e| failed(e.to_string()))?;
+    write_private_atomic(&folder.join(FENCED_FROM_FILE), &bytes).map_err(|e| failed(e.to_string()))
+}
+
+/// Set up background earning with this program where the old version had it. `false`: there
+/// is none to set up, or another folder has it.
+fn install_registration(
+    ctx: &TakeoverContext<'_>,
+    unloaded: bool,
+) -> Result<(RegistrationStatus, bool), String> {
+    let now = Registration::read(ctx).map_err(|stop| stop.cause)?;
+    now.must_be_clear(ctx).map_err(|stop| stop.cause)?;
+    let args = if now.is_of_this_folder() {
+        replacement_helper_args(ctx)?
+    } else if now.exe.is_none() && unloaded {
+        // Nothing on disk says which folder: name the one the unloaded job served.
+        helper_args(Some(ctx.app_dir))
+    } else {
+        return Ok((RegistrationStatus::Unchanged, false));
+    };
+    let written = ctx.registrar.rewrite_in_place(ctx.own_exe, &args, true)?;
+    Ok((status_of(written), true))
+}
+
+/// Run the daemon's takeover until it is done. A refused daemon never exits: the service
+/// manager would start it again at once. After two attempts in a row that each published
+/// another copy and still failed, it stops copying and waits until `finished` says that the
+/// user has completed the takeover in the window.
+///
+/// `attempt` gets whether the last attempt published a copy. `max_attempts` is for tests.
+pub fn run_daemon_with_backoff(
+    mut attempt: impl FnMut(bool) -> Result<TakeoverOutcome, String>,
+    mut finished: impl FnMut() -> bool,
+    mut sleep: impl FnMut(Duration),
+    max_attempts: Option<usize>,
+) -> Result<(), String> {
+    let mut refusals = 0usize;
+    let mut copies = 0;
+    loop {
+        if copies < 2 || finished() {
+            let why = match attempt(copies == 1) {
+                Ok(out) if out.state == TakeoverState::Done => return Ok(()),
+                Ok(out) => {
+                    copies = if out.published_copy { copies + 1 } else { 0 };
+                    format!("{}: {}", out.reason, out.detail)
+                }
+                Err(err) => err,
+            };
+            if max_attempts.is_some_and(|limit| refusals + 1 >= limit) {
+                return Err(why);
+            }
+        }
+        let pause =
+            DAEMON_REFUSAL_BACKOFF_SECS[refusals.min(DAEMON_REFUSAL_BACKOFF_SECS.len() - 1)];
+        refusals += 1;
+        sleep(Duration::from_secs(pause));
+    }
+}
+
+/// Whether the last takeover of this folder ended in `Done`.
+pub fn is_done(app_dir: &Path) -> bool {
+    matches!(read_takeover_record(app_dir), Ok(Some(rec)) if rec.state == TakeoverState::Done)
+}

@@ -430,7 +430,7 @@ mod tests {
         };
         let refused = TakeoverBanner {
             state: "refused".to_owned(),
-            reason: "backup_missing".to_owned(),
+            reason: "old_helper_alive".to_owned(),
             detail: "Backup required".to_owned(),
         };
 
@@ -468,7 +468,7 @@ mod tests {
         assert!(matches!(
             takeover_view(Some(&TakeoverBanner {
                 state: "refused".to_owned(),
-                reason: "backup_missing".to_owned(),
+                reason: "old_helper_alive".to_owned(),
                 detail: "Backup required".to_owned(),
             })),
             TakeoverView::Refused { .. }

@@ -450,6 +450,12 @@ mod pairing {
             .collect()
     }
 
+    /// Start options for a folder that this version already works with: it has an identity.
+    fn start_current(dir: &Path) -> StartupOptions {
+        cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir, None).unwrap();
+        StartupOptions::new(dir)
+    }
+
     /// Clearing only the enrolment key on the same server keeps the live worker.
     #[tokio::test]
     async fn r2_clearing_only_the_enrolment_key_keeps_the_worker() {
@@ -457,7 +463,7 @@ mod pairing {
         let (engines, kc) = engines();
         seed_follower(dir.path(), &kc, false, "rev-live-1");
         let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         app.save_settings(&values(&[("upstreamKey", "")]))
             .await
@@ -629,7 +635,7 @@ mod pairing {
         .unwrap();
         let events = Arc::new(RecordingEventSink::new());
         let app = DesktopApp::new(engines, Arc::clone(&events) as Arc<_>);
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         let notices: Vec<String> = events
             .events()

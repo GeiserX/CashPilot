@@ -147,13 +147,19 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
     }
 }
 
-fn lock_stop(err: &LockWaitError) -> Stop {
-    let reason = match err {
-        LockWaitError::TimedOut { .. } => "lock_timeout",
-        LockWaitError::Failed(_) => "backup_failed",
-    };
-    let next = "quit the other CashPilot windows";
-    Stop::new(reason, err.to_string(), next)
+pub(super) fn lock_stop(err: &LockWaitError) -> Stop {
+    match err {
+        LockWaitError::TimedOut { name } => Stop::new(
+            "lock_timeout",
+            format!("another CashPilot program is busy with your data ({name})"),
+            "wait a minute, then open CashPilot again. If this stays, quit every other CashPilot program first",
+        ),
+        LockWaitError::Failed(why) => Stop::new(
+            "backup_failed",
+            why.clone(),
+            "check this disk for room and errors, and make sure this computer account may write in the CashPilot data folder",
+        ),
+    }
 }
 
 fn stopped(reason: &'static str, cause: String, next: &str, data_changed: bool) -> Attempt {

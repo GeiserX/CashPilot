@@ -172,7 +172,7 @@ impl Store {
     }
 
     /// What a writable open would do to the database behind `conn`, without changing it.
-    /// The database must have passed one of the `validate_accounts_readonly` checks.
+    /// The database must have passed [`Store::validate_accounts_readonly`].
     pub fn accounts_schema_work(conn: &Connection) -> Result<SchemaWork> {
         let expected = schema::Reference::new(Layout::Accounts)?;
         if !conn.is_autocommit() {
@@ -182,53 +182,12 @@ impl Store {
         expected.work(&read)
     }
 
-    /// Open or upgrade a Desktop database with the account schema installed, like
-    /// [`Store::open_with_accounts_before_commit`], and run `after_open` on the
-    /// connection right after SQLite opens (or creates) the file, before anything is
-    /// written to it: no pragma that changes the file, no WAL switch, no schema step.
-    /// An error from `after_open` closes the connection and is returned.
-    pub fn open_with_accounts_checked<O, F>(
-        data_dir: impl AsRef<Path>,
-        after_open: O,
-        before_commit: F,
-    ) -> Result<Self>
-    where
-        O: FnOnce(&Connection) -> Result<()>,
-        F: FnMut(&Transaction<'_>) -> Result<()>,
-    {
-        Self::open_dir_with_hook(
-            data_dir.as_ref(),
-            Layout::Accounts,
-            false,
-            after_open,
-            |_| Ok(()),
-            before_commit,
-        )
-    }
-
     /// Validate that an already-opened read-only SQLite connection has a compatible
     /// Desktop schema (including `application_id=0`, `user_version=0`, and supported tables)
     /// without modifying the database or enabling WAL.
     pub fn validate_accounts_readonly(conn: &Connection) -> Result<()> {
         let expected = schema::Reference::new(Layout::Accounts)?;
         expected.validate(conn)
-    }
-
-    /// For an already-migrated install (the takeover `Done` path): like
-    /// `validate_accounts_readonly`, but every Desktop table must exist, and a known
-    /// table may also carry plain columns appended by `ALTER TABLE ... ADD COLUMN`.
-    /// Any other change to a table's definition, unknown objects, and non-zero
-    /// `application_id`/`user_version` are refused.
-    pub fn validate_accounts_readonly_allowing_additive_columns(conn: &Connection) -> Result<()> {
-        let expected = schema::Reference::new(Layout::Accounts)?;
-        if !conn.is_autocommit() {
-            return expected.validate_allowing_additive_columns(conn);
-        }
-        // Every schema read in one read snapshot, so a concurrent change cannot split them.
-        let read = conn.unchecked_transaction()?;
-        let checked = expected.validate_allowing_additive_columns(&read);
-        drop(read);
-        checked
     }
 
     /// Whether this handle opened with the account schema installed.

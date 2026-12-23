@@ -8,6 +8,9 @@ use std::path::PathBuf;
 pub enum Phase {
     /// Before the fence: the data and the old version are as they were.
     BeforeChange,
+    /// While the old version was kept from starting again and stopped: it may still run. The
+    /// data is as it left it.
+    Stopping,
     /// The old version no longer runs, and the data is still as it left it.
     OldVersionStopped,
     /// The data may be partly updated. The checked copy exists.
@@ -43,6 +46,9 @@ impl Failure {
         let mut lines = vec![
             match self.phase {
                 Phase::BeforeChange => "CashPilot has not changed anything.",
+                Phase::Stopping => {
+                    "CashPilot could not finish the stop of the old version. Your data is unchanged."
+                }
                 Phase::OldVersionStopped => {
                     "CashPilot stopped the old version. Your data is unchanged."
                 }

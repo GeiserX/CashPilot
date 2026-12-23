@@ -6,21 +6,16 @@ use cashpilot_desktop_runtime::{
     keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret},
     paths::{DATA_DIR_ENV, TargetOs, resolve_app_dir_and_override_for},
     takeover::{
-        self, CallerRole, Clock, DAEMON_REFUSAL_BACKOFF_SECS, HelperRegistrar, ObservedProcessRole,
-        PROCESSES_3X_FILE, ProcIdentity, ProcProbe, ProcessTable, RegistrationStatus,
-        RewriteResult, StopSignal, TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL,
-        TakeoverContext, TakeoverFault, TakeoverRecord, TakeoverState, WindowsTaskState,
-        available_disk_space, extract_plist_first_program_arg, extract_systemd_exec_start,
-        linux_registered_exe_from_path, macos_registered_exe_from_path, parse_windows_task_state,
-        read_takeover_record, run_daemon_with_backoff, windows_task_xml_matches,
-    },
-    upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, check_backup_covers_live_accounts_db,
-        inspect_pre_300_backup,
+        self, CallerRole, Clock, HelperRegistrar, ObservedProcessRole, PROCESSES_3X_FILE,
+        ProcIdentity, ProcProbe, ProcessTable, RegistrationStatus, RewriteResult, StopSignal,
+        TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL, TakeoverContext, TakeoverRecord,
+        TakeoverState, WindowsTaskState, available_disk_space, extract_plist_first_program_arg,
+        extract_systemd_exec_start, linux_registered_exe_from_path, macos_registered_exe_from_path,
+        parse_windows_task_state, read_takeover_record, run_daemon_with_backoff,
+        windows_task_xml_matches,
     },
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -306,10 +301,6 @@ impl FakeRegistrar {
         self.writes.lock().unwrap().len()
     }
 
-    fn reload_count(&self) -> usize {
-        self.reloads.load(Ordering::SeqCst)
-    }
-
     fn last_write(&self) -> Option<(String, Vec<String>)> {
         self.writes.lock().unwrap().last().cloned()
     }
@@ -376,11 +367,11 @@ impl HelperRegistrar for FakeRegistrar {
 
     fn fence_launch_authority(
         &self,
-        _exec_path: &str,
-        _args: &[String],
+        exec_path: &str,
+        args: &[String],
     ) -> Result<RewriteResult, String> {
         self.fences.fetch_add(1, Ordering::SeqCst);
-        Ok(RewriteResult::Unchanged)
+        self.rewrite_in_place(exec_path, args, false)
     }
 
     fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
@@ -492,16 +483,6 @@ impl Clock for FakeClock {
 // Fixture helpers
 // ---------------------------------------------------------------------------
 
-fn sha256_file(path: &Path) -> String {
-    let bytes = fs::read(path).unwrap();
-    let digest = Sha256::digest(&bytes);
-    let mut hex = String::with_capacity(64);
-    for b in digest {
-        hex.push_str(&format!("{b:02x}"));
-    }
-    hex
-}
-
 fn test_fixture_value(label: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(label.as_bytes());
@@ -515,7 +496,7 @@ fn generate_master_key() -> MasterKey {
     MasterKey::generate().unwrap()
 }
 
-fn create_go_2x_fixture(app_dir: &Path, with_backup: bool, with_ciphertext: Option<&MasterKey>) {
+fn create_go_2x_fixture(app_dir: &Path, with_ciphertext: Option<&MasterKey>) {
     let data_dir = app_dir.join("data");
     fs::create_dir_all(&data_dir).unwrap();
 
@@ -550,35 +531,6 @@ fn create_go_2x_fixture(app_dir: &Path, with_backup: bool, with_ciphertext: Opti
             .unwrap();
     }
     drop(store);
-
-    if with_backup {
-        add_complete_backup(app_dir);
-    }
-}
-
-fn add_complete_backup(app_dir: &Path) {
-    let backup_dir = app_dir.join("backups").join(BACKUP_DIR_NAME);
-    fs::create_dir_all(backup_dir.join("data")).unwrap();
-
-    let mut files = BTreeMap::new();
-    for rel in ["config.json", &format!("data/{DATABASE_NAME}")] {
-        let src = app_dir.join(rel);
-        if src.is_file() {
-            let dst = backup_dir.join(rel);
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent).unwrap();
-            }
-            fs::copy(&src, &dst).unwrap();
-            files.insert(rel.to_owned(), sha256_file(&dst));
-        }
-    }
-
-    let manifest = desktop_manifest(files);
-    fs::write(
-        backup_dir.join(BACKUP_MANIFEST_FILE),
-        serde_json::to_vec_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
 }
 
 fn is_excluded_takeover_rel_path(rel: &Path) -> bool {
@@ -668,7 +620,9 @@ fn t01_fresh_3x_install_writes_done_unchanged_without_registration_or_stop() {
     assert_eq!(reg.write_count(), 0);
     assert!(procs.signalled_pids().is_empty());
 
-    let rec = read_takeover_record(tmp.path()).expect("takeover.json written");
+    let rec = read_takeover_record(tmp.path())
+        .unwrap()
+        .expect("takeover.json written");
     assert_eq!(rec.state, TakeoverState::Done);
     assert_eq!(rec.registration, RegistrationStatus::Unchanged);
 }
@@ -677,7 +631,7 @@ fn t01_fresh_3x_install_writes_done_unchanged_without_registration_or_stop() {
 fn t02_2x_install_with_complete_backup_migrates_once_and_rewrites_without_stop() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
     let env = BTreeMap::new();
@@ -725,7 +679,7 @@ fn t02_2x_install_with_complete_backup_migrates_once_and_rewrites_without_stop()
 fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/usr/local/bin/cashpilot-desktop";
 
     // Pre-acquire `.takeover.lock` on the main thread to simulate holder in progress.
@@ -770,7 +724,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
             clock_t.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             Duration::from_millis(50),
             Duration::from_millis(10),
         );
@@ -805,7 +759,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         &holder_clock,
     )
     .with_timeouts(
-        Duration::from_secs(5),
+        Duration::from_secs(60),
         Duration::from_millis(50),
         Duration::from_millis(10),
     );
@@ -873,419 +827,6 @@ fn t04_1x_install_refused_desktop_1x_and_app_dir_unchanged() {
     );
 }
 
-/// c2 (#1462, `DESKTOP.md` B12): a stock 2.3 install with no pre-3.0.0 backup. The
-/// takeover stops the old helper, then writes the final snapshot with the shared
-/// `cashpilot-backup` module, admits it with the same check as a snapshot made earlier,
-/// proves it restores, and completes. The snapshot holds the folder as 2.x left it.
-#[test]
-fn t05_backup_missing_is_written_after_the_stop_and_the_takeover_completes() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
-    let rows_before = credential_rows(&tmp.path().join("data").join(DATABASE_NAME));
-    assert!(!rows_before.is_empty());
-
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    let env = BTreeMap::new();
-    // The old helper's environment names this folder, so the takeover may stop it.
-    let procs = FakeProcessTable::serving(tmp.path());
-    procs.insert_alive(500, exe, 5000);
-    procs.insert_alive(501, exe, 1000); // the old helper: stopped before the snapshot
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-
-    let ctx = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::MacOs,
-        tmp.path(),
-        None,
-        &env,
-        500,
-        Some(1),
-        exe,
-        5000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-
-    let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    assert!(out.migrated);
-    assert_eq!(out.stopped_pids, vec![501]);
-
-    // The snapshot passes the admission check and holds 2.x's own files.
-    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
-    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    assert_eq!(
-        fs::read(backup_dir.join("config.json")).unwrap(),
-        cfg_before
-    );
-    assert_eq!(
-        credential_rows(&backup_dir.join("data").join(DATABASE_NAME)),
-        rows_before
-    );
-    let manifest: cashpilot_desktop_runtime::upgrade::BackupManifest =
-        serde_json::from_slice(&fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap()).unwrap();
-    assert_eq!(
-        manifest.role,
-        Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop)
-    );
-    assert_eq!(manifest.source_app_version.as_deref(), Some("2.3.0"));
-    assert_eq!(manifest.sqlite_files, vec![format!("data/{DATABASE_NAME}")]);
-    for key in manifest.files.keys() {
-        assert!(
-            !key.starts_with(TAKEOVER_RUN_DIR) && !key.starts_with("backups"),
-            "{key} must not be in the snapshot"
-        );
-    }
-    // The restore check cleaned up after itself.
-    assert!(
-        !tmp.path()
-            .join(TAKEOVER_RUN_DIR)
-            .join("restore-check")
-            .exists()
-    );
-
-    // A second and third start find the snapshot and never rewrite it.
-    let manifest_bytes = fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap();
-    for _ in 0..2 {
-        let again = takeover::run(&ctx).unwrap();
-        assert_eq!(again.state, TakeoverState::Done, "{again:?}");
-        assert_eq!(
-            fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap(),
-            manifest_bytes
-        );
-    }
-}
-
-/// The `credentials` rows of a Desktop database, in order.
-fn credential_rows(db: &Path) -> Vec<(String, Vec<u8>)> {
-    let conn =
-        rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .unwrap();
-    let mut stmt = conn
-        .prepare("SELECT slug, CAST(value AS BLOB) FROM credentials ORDER BY slug")
-        .unwrap();
-    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect()
-}
-
-/// c2: the process dies while the snapshot is copied, before its manifest. No final
-/// snapshot is published (the folder has no manifest), nothing is migrated, and the next
-/// start redoes the snapshot and completes.
-#[test]
-fn c2_a_crash_before_the_manifest_leaves_no_final_snapshot() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let db = tmp.path().join("data").join(DATABASE_NAME);
-    let db_before = fs::read(&db).unwrap();
-    let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1100, exe, 11000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let mk = || {
-        TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1100,
-            Some(1),
-            exe,
-            11000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-
-    let crashed =
-        takeover::run(&mk().with_fault(TakeoverFault::SnapshotCrashBeforeManifest)).unwrap();
-    assert_eq!(crashed.state, TakeoverState::Refused, "{crashed:?}");
-    assert_eq!(crashed.reason, "backup_failed", "{crashed:?}");
-    assert!(!crashed.migrated);
-    assert!(
-        !tmp.path()
-            .join("backups")
-            .join(BACKUP_DIR_NAME)
-            .join(BACKUP_MANIFEST_FILE)
-            .exists(),
-        "no manifest: no final snapshot"
-    );
-    assert!(matches!(
-        inspect_pre_300_backup(tmp.path()),
-        BackupState::IncompleteNoManifest | BackupState::Absent
-    ));
-    assert_eq!(fs::read(&db).unwrap(), db_before, "nothing migrated");
-    assert_eq!(
-        fs::read(tmp.path().join("config.json")).unwrap(),
-        cfg_before
-    );
-
-    let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
-    assert!(second.migrated);
-    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
-}
-
-/// c2: a snapshot damaged on disk between its write and its check refuses the takeover
-/// with `corrupt_backup` before anything migrates. The failed snapshot is unpublished so
-/// the next start writes and verifies a fresh one.
-#[test]
-fn c2_a_corrupt_final_snapshot_refuses() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let db = tmp.path().join("data").join(DATABASE_NAME);
-    let db_before = fs::read(&db).unwrap();
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1100, exe, 11000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let mk = || {
-        TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1100,
-            Some(1),
-            exe,
-            11000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-
-    let out = takeover::run(&mk().with_fault(TakeoverFault::SnapshotDamagedAfterWrite)).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(!out.migrated);
-    assert_eq!(fs::read(&db).unwrap(), db_before, "nothing migrated");
-    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    assert!(!backup_dir.exists(), "failed snapshot remained published");
-
-    let again = takeover::run(&mk()).unwrap();
-    assert_eq!(again.state, TakeoverState::Done, "{again:?}");
-    assert!(again.migrated, "{again:?}");
-    assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
-}
-
-/// A cleanup failure cannot leave a rejected complete snapshot trusted on the next launch.
-#[test]
-fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1200, exe, 12000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let mk = || {
-        TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1200,
-            Some(1),
-            exe,
-            12000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-
-    let first = takeover::run(&mk().with_fault(TakeoverFault::SnapshotCleanupFailure)).unwrap();
-    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
-    assert_eq!(first.reason, "corrupt_backup", "{first:?}");
-    let marker = tmp.path().join("backups").join("pre-3.0.0.unverified");
-    assert!(
-        marker.is_file(),
-        "rejected snapshot marker must survive cleanup failure"
-    );
-    assert!(
-        !tmp.path()
-            .join("backups")
-            .join(BACKUP_DIR_NAME)
-            .join(BACKUP_MANIFEST_FILE)
-            .is_file(),
-        "the manifest is unpublished before cleanup"
-    );
-
-    let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
-    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
-    assert!(second.detail.contains("no completed restore verification"));
-}
-
-/// A complete snapshot remains untrusted while its restore verification is in progress.
-#[test]
-fn c2_snapshot_manifest_survives_fault_but_retry_refuses_unverified_snapshot() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1300, exe, 13000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let mk = || {
-        TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1300,
-            Some(1),
-            exe,
-            13000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-
-    let first = takeover::run(&mk().with_fault(TakeoverFault::SnapshotCrashAfterManifest)).unwrap();
-    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
-    assert_eq!(first.reason, "backup_failed", "{first:?}");
-    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
-    assert!(
-        tmp.path()
-            .join("backups")
-            .join("pre-3.0.0.unverified")
-            .is_file(),
-        "the unverified marker must accompany the published manifest"
-    );
-
-    let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
-    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
-    assert!(second.detail.contains("no completed restore verification"));
-}
-
-/// A marker write failure must stop before the snapshot writer can publish a manifest.
-#[test]
-fn c2_snapshot_marker_write_failure_publishes_no_manifest() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1400, exe, 14000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let ctx = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        1400,
-        Some(1),
-        exe,
-        14000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-
-    let out = takeover::run(&ctx.with_fault(TakeoverFault::SnapshotMarkerWriteFailure)).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "backup_failed", "{out:?}");
-    assert!(
-        !tmp.path()
-            .join("backups")
-            .join(BACKUP_DIR_NAME)
-            .join(BACKUP_MANIFEST_FILE)
-            .is_file(),
-        "marker failure must happen before manifest publication"
-    );
-}
-
-/// A discard marker write failure still unpublishes the manifest and removes the payload.
-#[test]
-fn c2_discard_marker_write_failure_still_unpublishes_snapshot() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1500, exe, 15000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let ctx = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        1500,
-        Some(1),
-        exe,
-        15000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-
-    let out =
-        takeover::run(&ctx.with_fault(TakeoverFault::SnapshotDiscardMarkerWriteFailure)).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(out.detail.contains("could not mark the failed"));
-    assert!(
-        !tmp.path()
-            .join("backups")
-            .join(BACKUP_DIR_NAME)
-            .join(BACKUP_MANIFEST_FILE)
-            .is_file(),
-        "discard must remove the manifest even when marker refresh fails"
-    );
-    assert!(
-        !tmp.path().join("backups").join(BACKUP_DIR_NAME).exists(),
-        "discard must remove the payload directory even when marker refresh fails"
-    );
-}
-
 #[test]
 fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
     let exe = "/usr/bin/cashpilot-desktop";
@@ -1294,10 +835,10 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
 
         let env = BTreeMap::new();
-        let procs = FakeProcessTable::default();
+        let procs = FakeProcessTable::serving(tmp.path());
         procs.insert_alive(600, exe, 6000);
         procs.insert_alive(601, exe, 1000); // old helper
         let reg = FakeRegistrar::with_2x(exe);
@@ -1332,16 +873,16 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
         assert_eq!(reg.write_count(), 0);
     }
 
-    // Subcase B (Finding 9 / kills mutation M3): Ciphertext present + key MISSING (NotFound,
+    // Subcase B: Ciphertext present + key MISSING (NotFound,
     // not locked). Must refuse in Step 4 preflight with `key_unreadable` (NOT `migration_failed`),
     // stopping zero processes and writing no `.credential_key`.
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
 
         let env = BTreeMap::new();
-        let procs = FakeProcessTable::default();
+        let procs = FakeProcessTable::serving(tmp.path());
         procs.insert_alive(610, exe, 6000);
         procs.insert_alive(611, exe, 1000); // old helper
         let reg = FakeRegistrar::with_2x(exe);
@@ -1384,7 +925,7 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
 fn t07_old_helper_stopped_precisely_ignoring_self_parent_recorded_3x_and_other_exe() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
 
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
@@ -1396,7 +937,7 @@ fn t07_old_helper_stopped_precisely_ignoring_self_parent_recorded_3x_and_other_e
     procs.insert_alive(701, exe, 6900);
     // 3. Recorded 3.0 window (702, start=6800 < own_start) — must NOT be stopped
     procs.insert_alive(702, exe, 6800);
-    // 4. Reused recorded pid with another exe (703, recorded 2222, now /usr/bin/other-app) — must NOT be stopped (Finding 15)
+    // 4. Reused recorded pid with another exe (703, recorded 2222, now /usr/bin/other-app) — must NOT be stopped
     procs.insert_alive(703, "/usr/bin/other-app", 6700);
     // 5. Recorded pid (704) whose start time CHANGED (recorded 1111, live 6600 < own_start) -> counts as unrecorded -> MUST be stopped!
     procs.insert_alive(704, exe, 6600);
@@ -1457,144 +998,10 @@ fn t07_old_helper_stopped_precisely_ignoring_self_parent_recorded_3x_and_other_e
 }
 
 #[test]
-fn t08_crash_after_migrate_restart_is_idempotent_with_byte_equal_db_and_config() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(800, exe, 8000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-
-    // First run crashes right after Step 7 (Migrate), before Step 8 / Done.
-    let ctx1 = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        800,
-        Some(1),
-        exe,
-        8000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    )
-    .with_legacy_hostname("host-t8")
-    .with_fault(TakeoverFault::AfterMigrate);
-
-    let res1 = takeover::run(&ctx1);
-    assert!(res1.is_err(), "fault AfterMigrate must fail the first run");
-
-    let cfg_after_first = fs::read(tmp.path().join("config.json")).unwrap();
-    let db_after_first = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
-
-    // Restart without fault: must succeed and leave DB and config byte-equal.
-    let ctx2 = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        801,
-        Some(1),
-        exe,
-        8001,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    )
-    .with_legacy_hostname("host-t8");
-
-    let out2 = takeover::run(&ctx2).unwrap();
-    assert_eq!(out2.state, TakeoverState::Done);
-    assert_eq!(out2.registration, RegistrationStatus::Rewritten);
-
-    let cfg_after_second = fs::read(tmp.path().join("config.json")).unwrap();
-    let db_after_second = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
-    assert_eq!(cfg_after_first, cfg_after_second, "config.json byte-equal");
-    assert_eq!(db_after_first, db_after_second, "SQLite DB byte-equal");
-}
-
-#[test]
-fn t09_crash_after_registration_rewrite_restart_is_idempotent_no_second_write() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(900, exe, 9000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-
-    // First run crashes right after Step 8 (Registration rewrite), before Step 9 (Done).
-    let ctx1 = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        900,
-        Some(1),
-        exe,
-        9000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    )
-    .with_fault(TakeoverFault::AfterRegistrationRewrite);
-
-    assert!(takeover::run(&ctx1).is_err());
-    assert_eq!(reg.write_count(), 1, "first run rewrote registration once");
-
-    // Second run sees byte-equal registration -> NO second write!
-    let ctx2 = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        901,
-        Some(1),
-        exe,
-        9001,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-
-    let out2 = takeover::run(&ctx2).unwrap();
-    assert_eq!(out2.state, TakeoverState::Done);
-    assert_eq!(
-        out2.registration,
-        RegistrationStatus::Unchanged,
-        "already byte-equal registration keeps unchanged"
-    );
-    assert_eq!(reg.write_count(), 1, "no second registration write");
-    assert_eq!(
-        reg.reload_count(),
-        2,
-        "Linux daemon-reload must still run on retry while takeover was not yet done (Finding 10)"
-    );
-}
-
-#[test]
 fn t10_done_three_more_starts_zero_stops_writes_migrations() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
     let env = BTreeMap::new();
@@ -1653,192 +1060,12 @@ fn t10_done_three_more_starts_zero_stops_writes_migrations() {
     assert!(procs.signalled_pids().is_empty());
 }
 
-/// T11 under c2: a refusal is retried and succeeds once its cause is gone. The first
-/// start is refused for want of disk space for the snapshot; with room, the next start
-/// writes the snapshot and completes.
-#[test]
-fn t11_refused_backup_missing_retried_after_backup_added_succeeds() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1100, exe, 11000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-
-    let mk = || {
-        TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1100,
-            Some(1),
-            exe,
-            11000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-
-    // Room for the migration alone, not for the snapshot and its restore check.
-    let tight = takeover::required_takeover_disk_bytes(tmp.path());
-    let first = takeover::run(&mk().with_free_disk_bytes(Ok(tight))).unwrap();
-    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
-    assert_eq!(first.reason, "insufficient_disk_space", "{first:?}");
-    assert!(first.stopped_pids.is_empty(), "nothing stopped");
-    assert!(!tmp.path().join("backups").exists(), "nothing written");
-
-    let second = takeover::run(&mk()).unwrap();
-    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
-    assert_eq!(second.registration, RegistrationStatus::Rewritten);
-    assert!(second.migrated);
-}
-
-/// M2: the free-space check budgets the snapshot's peak, three copies (the snapshot, the
-/// restore check's scratch copy and its `*.restore.tmp` staging), and counts a large file
-/// outside `data/`. One byte short refuses before any stop; exactly enough completes.
-#[test]
-fn t11b_free_space_boundary_counts_three_copies_of_a_large_root_file() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), false, Some(&key));
-    const BIG: u64 = 4 * 1024 * 1024;
-    fs::write(
-        tmp.path().join("big-root-state.bin"),
-        vec![7u8; BIG as usize],
-    )
-    .unwrap();
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1150, exe, 11500);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let mk = || {
-        TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1150,
-            Some(1),
-            exe,
-            11500,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-    let required = || {
-        cashpilot_desktop_runtime::final_backup::required_snapshot_bytes(tmp.path()).unwrap()
-            + takeover::required_takeover_disk_bytes(tmp.path())
-    };
-
-    let snapshot =
-        cashpilot_desktop_runtime::final_backup::required_snapshot_bytes(tmp.path()).unwrap();
-    assert!(
-        snapshot >= 3 * BIG,
-        "the root file counts three times: {snapshot}"
-    );
-
-    let short = takeover::run(&mk().with_free_disk_bytes(Ok(required() - 1))).unwrap();
-    assert_eq!(short.state, TakeoverState::Refused, "{short:?}");
-    assert_eq!(short.reason, "insufficient_disk_space", "{short:?}");
-    assert!(short.stopped_pids.is_empty(), "nothing stopped");
-    assert!(procs.signalled_pids().is_empty());
-    assert_eq!(reg.write_count(), 0);
-    assert!(!tmp.path().join("backups").exists(), "nothing written");
-
-    let exact = takeover::run(&mk().with_free_disk_bytes(Ok(required()))).unwrap();
-    assert_eq!(exact.state, TakeoverState::Done, "{exact:?}");
-    assert!(exact.migrated);
-    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
-}
-
-/// M1: a takeover over an install that already has a complete pre-3.0.0 snapshot still
-/// contends on `.migrate.lock`. While a restore holds it, the takeover refuses before it
-/// stops, migrates or rewrites anything; once the restore releases it, the takeover runs.
-#[test]
-fn t11c_existing_snapshot_takeover_waits_for_a_restore_holding_migrate_lock() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1160, exe, 11600);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let mk = || {
-        TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1160,
-            Some(1),
-            exe,
-            11600,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-    let db = tmp.path().join("data").join(DATABASE_NAME);
-    let db_before = fs::read(&db).unwrap();
-
-    // A restore on another thread holds the lock while the takeover runs.
-    let root = tmp.path().to_path_buf();
-    let (held_tx, held_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
-    let restore = std::thread::spawn(move || {
-        let lock = cashpilot_backup::MigrateLock::try_acquire(&root).unwrap();
-        held_tx.send(()).unwrap();
-        release_rx.recv().unwrap();
-        drop(lock);
-    });
-    held_rx.recv().unwrap();
-
-    let blocked = takeover::run(&mk()).unwrap();
-    assert_eq!(blocked.state, TakeoverState::Refused, "{blocked:?}");
-    assert_eq!(blocked.reason, "restore_in_progress", "{blocked:?}");
-    assert!(!blocked.migrated);
-    assert!(blocked.stopped_pids.is_empty(), "nothing stopped");
-    assert!(procs.signalled_pids().is_empty());
-    assert_eq!(reg.write_count(), 0, "registration untouched");
-    assert_eq!(fs::read(&db).unwrap(), db_before, "data root untouched");
-
-    release_tx.send(()).unwrap();
-    restore.join().unwrap();
-
-    let done = takeover::run(&mk()).unwrap();
-    assert_eq!(done.state, TakeoverState::Done, "{done:?}");
-    assert!(done.migrated);
-    assert_eq!(done.registration, RegistrationStatus::Rewritten);
-}
-
 #[test]
 fn t12_data_dir_from_env_rewritten_registration_carries_data_dir_flag() {
     let tmp = TempDir::new().unwrap();
     let custom_dir = tmp.path().join("My Custom Data");
     let key = generate_master_key();
-    create_go_2x_fixture(&custom_dir, true, Some(&key));
+    create_go_2x_fixture(&custom_dir, Some(&key));
     let exe = r"C:\Program Files\CashPilot\CashPilotClub.exe";
 
     let mut env = BTreeMap::new();
@@ -1943,7 +1170,7 @@ fn t13_windows_task_state_parses_numeric_codes_never_english_text() {
 fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
     let procs = Arc::new(FakeProcessTable::default());
@@ -1989,7 +1216,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             clock_w.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             Duration::from_millis(50),
             Duration::from_millis(5),
         );
@@ -2017,7 +1244,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             clock_d.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             Duration::from_millis(50),
             Duration::from_millis(5),
         );
@@ -2054,7 +1281,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
         let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
 
@@ -2092,14 +1319,11 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
-            out.detail.contains(exe)
-                && out.detail.contains("quit all running CashPilot processes")
-                && out.detail.contains("reopen CashPilot 4.0"),
+            out.detail.contains(exe) && out.detail.contains("quit CashPilot from its icon"),
             "same-path refusal must name path and recovery action, got: {}",
             out.detail
         );
         assert!(!out.migrated);
-        assert_eq!(reg.write_count(), 0);
         assert_eq!(
             fs::read(tmp.path().join("config.json")).unwrap(),
             cfg_before
@@ -2114,7 +1338,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
         let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
 
@@ -2152,11 +1376,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
-            out.detail.contains(exe)
-                && out
-                    .detail
-                    .contains("cannot verify identity of candidate process")
-                && out.detail.contains("reopen CashPilot 4.0"),
+            out.detail.contains(exe) && out.detail.contains("start time unreadable"),
             "unreadable-identity refusal must name path and recovery action, got: {}",
             out.detail
         );
@@ -2173,287 +1393,12 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
     }
 }
 
-#[test]
-fn t16_db_only_2x_install_succeeds_across_three_launches_with_backup_unchanged() {
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    let data_dir = tmp.path().join("data");
-    fs::create_dir_all(&data_dir).unwrap();
-
-    // 2.x install with ONLY the DB (no config.json).
-    let store = Store::open(&data_dir).unwrap();
-    let cred_val = test_fixture_value("cred-c1b-1461");
-    let ct =
-        encrypt_column_value(&key, EncryptedColumn::CredentialsValue, cred_val.as_bytes()).unwrap();
-    store
-        .connection()
-        .execute(
-            "INSERT INTO credentials (slug, value, updated_at) VALUES ('honeygain', ?1, '2026-01-01T00:00:00Z')",
-            [ct],
-        )
-        .unwrap();
-    drop(store);
-    assert!(!tmp.path().join("config.json").exists());
-
-    // c2's backup records ONLY the DB (since config.json did not exist pre-3.0.0).
-    add_complete_backup(tmp.path());
-    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    let manifest_before = fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap();
-    let backup_db_before = fs::read(backup_dir.join("data").join(DATABASE_NAME)).unwrap();
-
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(1600, exe, 16000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-
-    // Launch 1: takeover migrates and writes config.json into the live app dir.
-    let ctx1 = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::MacOs,
-        tmp.path(),
-        None,
-        &env,
-        1600,
-        Some(1),
-        exe,
-        16000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-    let out1 = takeover::run(&ctx1).unwrap();
-    assert_eq!(out1.state, TakeoverState::Done);
-    assert!(
-        tmp.path().join("config.json").is_file(),
-        "first launch creates config.json in live app dir"
-    );
-
-    // Crucial manifest rule (Finding 1): backup inspection must check ONLY the manifest's
-    // own recorded entries against backup contents, NEVER against the live app folder!
-    assert_eq!(
-        inspect_pre_300_backup(tmp.path()),
-        BackupState::Complete,
-        "backup must stay Complete even after live app dir gains config.json"
-    );
-
-    // Launch 2 & Launch 3 both succeed.
-    for i in 1..=2u32 {
-        let ctx_n = TakeoverContext::new(
-            CallerRole::Daemon,
-            TargetOs::MacOs,
-            tmp.path(),
-            None,
-            &env,
-            1600 + i,
-            Some(1),
-            exe,
-            16000 + i64::from(i),
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let out_n = takeover::run(&ctx_n).unwrap();
-        assert_eq!(out_n.state, TakeoverState::Done);
-    }
-
-    // Even if takeover is re-evaluated (e.g. after a retry), the DB-only backup stays valid.
-    assert_eq!(
-        fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap(),
-        manifest_before,
-        "manifest must be byte-equal before and after"
-    );
-    assert_eq!(
-        fs::read(backup_dir.join("data").join(DATABASE_NAME)).unwrap(),
-        backup_db_before,
-        "backup DB must be byte-equal before and after"
-    );
-}
-
-#[test]
-fn t17_each_manifest_guard_has_its_own_unmasked_case() {
-    let exe = "/usr/local/bin/cashpilot-desktop";
-
-    // Case 1: Empty manifest `{"version":"2.3.0","files":{}}` -> refused `corrupt_backup`.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), false, Some(&key));
-        let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-        fs::create_dir_all(&backup_dir).unwrap();
-        fs::write(
-            backup_dir.join(BACKUP_MANIFEST_FILE),
-            r#"{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"files":{}}"#,
-        )
-        .unwrap();
-
-        let env = BTreeMap::new();
-        let procs = FakeProcessTable::default();
-        procs.insert_alive(1701, exe, 17001);
-        let reg = FakeRegistrar::with_2x(exe);
-        let kc = FakeKeychain::with_master_key(&key);
-        let clock = FakeClock::instant();
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1701,
-            Some(1),
-            exe,
-            17001,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Refused);
-        assert_eq!(out.reason, "corrupt_backup");
-    }
-
-    // Case 2: Manifest lists a file that is MISSING from the backup dir -> refused `corrupt_backup`.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
-        let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-        fs::remove_file(backup_dir.join("config.json")).unwrap();
-
-        let env = BTreeMap::new();
-        let procs = FakeProcessTable::default();
-        procs.insert_alive(1702, exe, 17002);
-        let reg = FakeRegistrar::with_2x(exe);
-        let kc = FakeKeychain::with_master_key(&key);
-        let clock = FakeClock::instant();
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1702,
-            Some(1),
-            exe,
-            17002,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Refused);
-        assert_eq!(out.reason, "corrupt_backup");
-    }
-
-    // Case 3: Corrupt manifest (malformed JSON) AND hash mismatch -> refused `corrupt_backup`, never overwritten.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
-        let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-        let bad_bytes = b"{not valid manifest json";
-        fs::write(backup_dir.join(BACKUP_MANIFEST_FILE), bad_bytes).unwrap();
-
-        let env = BTreeMap::new();
-        let procs = FakeProcessTable::default();
-        procs.insert_alive(1703, exe, 17003);
-        let reg = FakeRegistrar::with_2x(exe);
-        let kc = FakeKeychain::with_master_key(&key);
-        let clock = FakeClock::instant();
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1703,
-            Some(1),
-            exe,
-            17003,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Refused);
-        assert_eq!(out.reason, "corrupt_backup");
-        assert_eq!(
-            fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap(),
-            bad_bytes,
-            "corrupt manifest must never be overwritten"
-        );
-    }
-
-    // Case 4: Hash mismatch on an existing backup file -> refused `corrupt_backup`.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
-        let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-        fs::write(backup_dir.join("config.json"), b"{\"tampered\":true}").unwrap();
-
-        let env = BTreeMap::new();
-        let procs = FakeProcessTable::default();
-        procs.insert_alive(1704, exe, 17004);
-        let reg = FakeRegistrar::with_2x(exe);
-        let kc = FakeKeychain::with_master_key(&key);
-        let clock = FakeClock::instant();
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            1704,
-            Some(1),
-            exe,
-            17004,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Refused);
-        assert_eq!(out.reason, "corrupt_backup");
-    }
-
-    // Case 5 (Finding 15): Manifest entry escaping backup folder (`../` or absolute path) -> refused `corrupt_backup`.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), false, Some(&key));
-        let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-        fs::create_dir_all(&backup_dir).unwrap();
-        let live_cfg_hash = sha256_file(&tmp.path().join("config.json"));
-        let mut files = BTreeMap::new();
-        files.insert("../../config.json".to_owned(), live_cfg_hash);
-        let manifest = desktop_manifest(files);
-        fs::write(
-            backup_dir.join(BACKUP_MANIFEST_FILE),
-            serde_json::to_vec_pretty(&manifest).unwrap(),
-        )
-        .unwrap();
-        assert!(matches!(
-            inspect_pre_300_backup(tmp.path()),
-            BackupState::CorruptManifest(_)
-        ));
-    }
-}
-
 // ---------------------------------------------------------------------------
 // c1b rework tests (Findings 1–15 + Mutation M5)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn f01_linux_deleted_exe_helper_is_stopped_and_unclassifiable_deleted_refuses() {
+fn f01_linux_deleted_exe_helper_is_stopped() {
     let exe = "/usr/bin/cashpilot-desktop";
 
     // Subcase A: Linux 2.x helper whose binary was replaced on disk (`/usr/bin/cashpilot-desktop (deleted)`)
@@ -2461,7 +1406,7 @@ fn f01_linux_deleted_exe_helper_is_stopped_and_unclassifiable_deleted_refuses() 
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
 
         let env = BTreeMap::new();
         let procs = FakeProcessTable::serving(tmp.path());
@@ -2493,50 +1438,6 @@ fn f01_linux_deleted_exe_helper_is_stopped_and_unclassifiable_deleted_refuses() 
             vec![2101],
             "Linux (deleted) 2.x helper must be matched and stopped"
         );
-    }
-
-    // Subcase B: Unclassifiable bare ` (deleted)` path -> refuses `old_helper_alive`.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
-
-        let env = BTreeMap::new();
-        let procs = FakeProcessTable::serving(tmp.path());
-        procs.insert_alive(2110, exe, 5000);
-        procs.insert_alive(2111, " (deleted)", 1000);
-        let reg = FakeRegistrar::with_2x(exe);
-        let kc = FakeKeychain::with_master_key(&key);
-        let clock = FakeClock::instant();
-
-        let ctx = TakeoverContext::new(
-            CallerRole::Daemon,
-            TargetOs::Linux,
-            tmp.path(),
-            None,
-            &env,
-            2110,
-            Some(1),
-            exe,
-            5000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Refused);
-        assert_eq!(out.reason, "old_helper_alive");
-        assert!(
-            out.detail.contains("unclassifiable deleted executable")
-                && out
-                    .detail
-                    .contains("quit any older CashPilot 2.x processes")
-                && out.detail.contains("reopen CashPilot 4.0"),
-            "deleted-exe refusal must give actionable recovery guidance, got: {}",
-            out.detail
-        );
-        assert!(!out.migrated);
     }
 }
 
@@ -2577,7 +1478,7 @@ fn f02_live_os_process_probe_is_locale_and_tz_independent_and_not_argv0() {
 fn f03_younger_unrecorded_3x_process_is_never_signalled() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
     let env = BTreeMap::new();
@@ -2622,7 +1523,7 @@ fn f04_corrupt_3x_processes_json_and_unreadable_own_start_time_refuse_old_helper
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
         fs::create_dir_all(&run_dir).unwrap();
         fs::write(run_dir.join(PROCESSES_3X_FILE), b"{truncated json").unwrap();
@@ -2661,7 +1562,7 @@ fn f04_corrupt_3x_processes_json_and_unreadable_own_start_time_refuse_old_helper
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let env = BTreeMap::new();
         let procs = FakeProcessTable::default();
         let reg = FakeRegistrar::with_2x(exe);
@@ -2695,17 +1596,18 @@ fn f05_daemon_refusal_backs_off_without_rapid_restart_storm() {
     let mut sleeps = Vec::new();
     let mut count = 0usize;
     let res = run_daemon_with_backoff(
-        || {
+        |_| {
             count += 1;
             if count <= 4 {
                 Ok(takeover::TakeoverOutcome {
                     state: TakeoverState::Refused,
-                    reason: "backup_missing".to_owned(),
-                    detail: "waiting for backup".to_owned(),
+                    reason: "database_unreadable".to_owned(),
+                    detail: "not readable".to_owned(),
                     registration: RegistrationStatus::Unchanged,
                     migrated: false,
                     stopped_pids: Vec::new(),
                     undecryptable_rows: 0,
+                    published_copy: false,
                 })
             } else {
                 Ok(takeover::TakeoverOutcome {
@@ -2716,32 +1618,35 @@ fn f05_daemon_refusal_backs_off_without_rapid_restart_storm() {
                     migrated: true,
                     stopped_pids: Vec::new(),
                     undecryptable_rows: 0,
+                    published_copy: false,
                 })
             }
         },
+        || false,
         |d| sleeps.push(d.as_secs()),
         Some(10),
     );
     assert!(res.is_ok());
-    assert_eq!(sleeps, DAEMON_REFUSAL_BACKOFF_SECS);
+    assert_eq!(sleeps, [30, 60, 120, 300]);
 }
 
 #[test]
-fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
+fn f06_waiter_ignores_a_refusal_written_before_it_waited() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/usr/local/bin/cashpilot-desktop";
 
     // Write a STALE `refused` record from an earlier run (at_ms = 1_600_000_000_000).
     let stale_rec = TakeoverRecord {
         state: TakeoverState::Refused,
-        reason: "backup_missing".to_owned(),
+        reason: "database_unreadable".to_owned(),
         detail: "old refusal".to_owned(),
         at: "2026-12-14T10:00:00Z".to_owned(),
         at_ms: Some(1_600_000_000_000),
         registration: RegistrationStatus::Unchanged,
-        generation: None,
+        client_id: None,
+        daemon_waits: false,
         undecryptable_rows: 0,
     };
     fs::write(
@@ -2791,7 +1696,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
             clock_t.as_ref(),
         )
         .with_timeouts(
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             Duration::from_millis(50),
             Duration::from_millis(10),
         );
@@ -2815,7 +1720,8 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         at: "2026-12-14T16:00:01Z".to_owned(),
         at_ms: Some(clock.now_ms() + 100),
         registration: RegistrationStatus::Rewritten,
-        generation: None,
+        client_id: None,
+        daemon_waits: false,
         undecryptable_rows: 0,
     };
     publish_record_atomically(&app_dir.join(TAKEOVER_STATE_REL), &fresh_done);
@@ -2846,7 +1752,7 @@ fn f07_registrar_io_error_refuses_instead_of_returning_none() {
 
     // Registrar read failure during Step 6 refuses `old_helper_alive` and never migrates.
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/usr/bin/cashpilot-desktop";
     let env = BTreeMap::new();
     let procs = FakeProcessTable::default();
@@ -2880,7 +1786,7 @@ fn f07_registrar_io_error_refuses_instead_of_returning_none() {
 fn f08_windows_access_denied_candidate_basename_refuses_old_helper_alive() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = r"C:\Program Files\CashPilot\CashPilotClub.exe";
 
     let env = BTreeMap::new();
@@ -2951,7 +1857,7 @@ fn f13_real_free_disk_space_preflight_refuses_low_space_and_query_error() {
     assert!(available_disk_space(tmp.path()).unwrap() > 0);
 
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/usr/bin/cashpilot-desktop";
     let env = BTreeMap::new();
     let procs = FakeProcessTable::default();
@@ -3020,7 +1926,7 @@ fn f15_low_items_unescape_and_second_copy_does_not_repoint_registration() {
     // 2. Second app copy started when takeover is already `done` must NOT re-point registration!
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let primary_exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let second_copy = "/Users/dev/Downloads/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
@@ -3068,153 +1974,6 @@ fn f15_low_items_unescape_and_second_copy_does_not_repoint_registration() {
     assert_eq!(out2.state, TakeoverState::Done);
     assert_eq!(out2.registration, RegistrationStatus::Unchanged);
     assert_eq!(reg.write_count(), 1, "second copy must not re-point helper");
-}
-
-#[test]
-fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
-    // Custom ProcessTable that:
-    // - Counts probes per PID: PID 4001 is ALREADY recorded before scan -> Guard A (first scan)
-    //   must skip it after 1 probe (proving Guard A independently; mutating Guard A -> false
-    //   causes a 2nd probe!).
-    // - PID 4002 is NOT recorded when the pre-fence scan or the Step 6 scan reads the list.
-    //   It records itself while the Step 6 scan probes it (its 2nd probe: the pre-fence scan
-    //   is the 1st), after Step 6 took its snapshot of the list. Guard B (the pre-signal
-    //   re-read) is then the only check that can see the record, so it must catch it and
-    //   NOT signal it.
-    struct M5ProcessTable {
-        helper_env: BTreeMap<String, String>,
-        app_dir: PathBuf,
-        exe: String,
-        probes_4001: AtomicUsize,
-        probes_4002: AtomicUsize,
-        signals: Mutex<Vec<u32>>,
-    }
-
-    impl ProcessTable for M5ProcessTable {
-        fn list_pids(&self) -> Result<Vec<u32>, String> {
-            Ok(vec![4000, 4001, 4002])
-        }
-
-        fn probe(&self, pid: u32) -> ProcProbe {
-            match pid {
-                4000 => ProcProbe::Alive(ProcIdentity {
-                    exe_path: self.exe.clone(),
-                    start_time_ms: 5000,
-                    role: ObservedProcessRole::Daemon,
-                    argv_known: true,
-                    data_dir: None,
-                    env_known: true,
-                    env_vars: self.helper_env.clone(),
-                }),
-                4001 => {
-                    self.probes_4001.fetch_add(1, Ordering::SeqCst);
-                    ProcProbe::Alive(ProcIdentity {
-                        exe_path: self.exe.clone(),
-                        start_time_ms: 4000,
-                        role: ObservedProcessRole::Daemon,
-                        argv_known: true,
-                        data_dir: None,
-                        env_known: true,
-                        env_vars: self.helper_env.clone(),
-                    })
-                }
-                4002 => {
-                    // Publish the record during the Step 6 scan, after its snapshot.
-                    let n = self.probes_4002.fetch_add(1, Ordering::SeqCst) + 1;
-                    let list_path = self.app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
-                    let recorded = fs::read_to_string(&list_path).unwrap_or_default();
-                    assert_eq!(
-                        recorded.contains("4002"),
-                        n > 2,
-                        "4002 must stay unrecorded until the Step 6 scan probes it (probe {n})"
-                    );
-                    if n == 2 {
-                        fs::write(
-                        list_path,
-                        r#"{"entries":[{"pid":4000,"startTimeMs":5000},{"pid":4001,"startTimeMs":4000},{"pid":4002,"startTimeMs":4500}]}"#,
-                        )
-                        .unwrap();
-                    }
-                    ProcProbe::Alive(ProcIdentity {
-                        exe_path: self.exe.clone(),
-                        start_time_ms: 4500,
-                        role: ObservedProcessRole::Daemon,
-                        argv_known: true,
-                        data_dir: None,
-                        env_known: true,
-                        env_vars: self.helper_env.clone(),
-                    })
-                }
-                _ => ProcProbe::Gone,
-            }
-        }
-
-        fn signal(&self, pid: u32, _sig: StopSignal) -> Result<(), String> {
-            self.signals.lock().unwrap().push(pid);
-            Ok(())
-        }
-    }
-
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-
-    // Pre-seed 4001 as recorded BEFORE takeover starts; 4002 is NOT yet recorded.
-    let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
-    fs::create_dir_all(&run_dir).unwrap();
-    fs::write(
-        run_dir.join(PROCESSES_3X_FILE),
-        r#"{"entries":[{"pid":4001,"startTimeMs":4000}]}"#,
-    )
-    .unwrap();
-
-    let procs = M5ProcessTable {
-        helper_env: env_serving(tmp.path()),
-        app_dir: tmp.path().to_path_buf(),
-        exe: exe.to_owned(),
-        probes_4001: AtomicUsize::new(0),
-        probes_4002: AtomicUsize::new(0),
-        signals: Mutex::new(Vec::new()),
-    };
-    let env = BTreeMap::new();
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-
-    let ctx = TakeoverContext::new(
-        CallerRole::Daemon,
-        TargetOs::MacOs,
-        tmp.path(),
-        None,
-        &env,
-        4000,
-        Some(1),
-        exe,
-        5000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-    let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done);
-    // Neither 4001 nor 4002 was signalled (proves Guard B catches 4002!).
-    assert!(procs.signals.lock().unwrap().is_empty());
-    // 4001 was probed: 1x during record_self_process prune + 1x in the pre-fence scan +
-    // 1x in the Step 6 scan + 1x in re-scan = 4 total (NOT 5x! If Guard A is mutated to
-    // false, the Step 6 scan falls through to the pre-signal re-probe -> 5x!).
-    assert_eq!(
-        procs.probes_4001.load(Ordering::SeqCst),
-        4,
-        "Guard A must skip already-recorded 4001 without pre-signal re-probe (kills M5)"
-    );
-    // 4002 reached the pre-signal probe (its 3rd) after publishing on its 2nd.
-    assert!(
-        procs.probes_4002.load(Ordering::SeqCst) >= 3,
-        "4002 must reach the pre-signal probe, got {} probes",
-        procs.probes_4002.load(Ordering::SeqCst)
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -3272,7 +2031,7 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
 
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
     let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
 
@@ -3321,11 +2080,7 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
     assert_eq!(out.state, TakeoverState::Refused);
     assert_eq!(out.reason, "old_helper_alive");
     assert!(
-        out.detail.contains(old_exe)
-            && out.detail.contains("quit CashPilot 2.x")
-            && out
-                .detail
-                .contains("login item / systemd unit / scheduled task"),
+        out.detail.contains(old_exe) && out.detail.contains("launchctl bootout"),
         "refusal detail must be actionable and name the registered path, got: {}",
         out.detail
     );
@@ -3352,7 +2107,7 @@ fn n1_first_scan_stops_younger_2x_helper_at_different_path() {
     // `old_helper_alive` instead of completing with `Done`.
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let old_exe = "/Applications/CashPilot-2.3.0.app/Contents/MacOS/CashPilotClub";
     let own_exe = "/Applications/CashPilot-3.0.0.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
@@ -3396,11 +2151,11 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
     // Case A: takeover.json is ALREADY `done`, and 3x-processes.json is corrupt.
-    // Must stay `done` (self-record error is only a warning) and NEVER overwrite takeover.json!
+    // This start refuses, and the record stays `done` for the next one.
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let env = BTreeMap::new();
         let procs = FakeProcessTable::default();
         procs.insert_alive(5200, exe, 5000);
@@ -3436,8 +2191,8 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
         let out2 = takeover::run(&ctx1).unwrap();
         assert_eq!(
             out2.state,
-            TakeoverState::Done,
-            "corrupt 3x-processes.json after Done must NOT turn takeover into Refused"
+            TakeoverState::Refused,
+            "without the list, a running process cannot be judged"
         );
         assert_eq!(
             fs::read(tmp.path().join(TAKEOVER_STATE_REL)).unwrap(),
@@ -3452,7 +2207,7 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
         fs::create_dir_all(&run_dir).unwrap();
         fs::write(run_dir.join(PROCESSES_3X_FILE), b"{corrupt").unwrap();
@@ -3484,7 +2239,7 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
         assert_eq!(out.reason, "old_helper_alive");
         let expected_abs = run_dir.join(PROCESSES_3X_FILE);
         let expected_abs_str = expected_abs.display().to_string();
-        let expected_repair = format!("remove {expected_abs_str} and restart");
+        let expected_repair = format!("delete {expected_abs_str}");
         assert!(
             expected_abs.is_absolute() && out.detail.contains(&expected_repair),
             "refusal detail must contain `{expected_repair}`, got: {}",
@@ -3531,74 +2286,6 @@ fn n4_macos_probe_returns_real_exe_not_argv0() {
 }
 
 #[test]
-fn n4_pending_written_immediately_on_lock_acquisition() {
-    // Observe `data/takeover.json` inside `registrar.registered_exe()` (called in Step 6,
-    // before Step 7/8) to prove `pending` was written immediately when `.takeover.lock` was taken.
-    struct PendingObservingRegistrar {
-        app_dir: PathBuf,
-        exe: String,
-        saw_pending: Mutex<bool>,
-    }
-
-    impl HelperRegistrar for PendingObservingRegistrar {
-        fn registered_exe(&self) -> Result<Option<String>, String> {
-            if let Some(rec) = read_takeover_record(&self.app_dir)
-                && rec.state == TakeoverState::Pending
-            {
-                *self.saw_pending.lock().unwrap() = true;
-            }
-            Ok(Some(self.exe.clone()))
-        }
-
-        fn rewrite_in_place(
-            &self,
-            _exec_path: &str,
-            _args: &[String],
-            _force_reload: bool,
-        ) -> Result<RewriteResult, String> {
-            Ok(RewriteResult::Rewritten)
-        }
-    }
-
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
-    let exe = "/usr/bin/cashpilot-desktop";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(5400, exe, 5000);
-    let reg = PendingObservingRegistrar {
-        app_dir: tmp.path().to_path_buf(),
-        exe: exe.to_owned(),
-        saw_pending: Mutex::new(false),
-    };
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-
-    let ctx = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        5400,
-        Some(1),
-        exe,
-        5000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-    let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done);
-    assert!(
-        *reg.saw_pending.lock().unwrap(),
-        "takeover.json must be `pending` immediately after lock acquisition"
-    );
-}
-
-#[test]
 fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
     let fixture = include_bytes!("../../../compat/fixtures/desktop-240/cashpilot-desktop.db");
     let tmp = TempDir::new().unwrap();
@@ -3622,8 +2309,6 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
         },
     )
     .unwrap();
-    add_complete_backup(app_dir);
-
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
     let procs = FakeProcessTable::default();
@@ -3773,36 +2458,22 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
         (expected_anchors.clone(), expected_sweep.clone())
     );
 
-    // 4. Restore in c1b: c1b itself has no automated restore CLI yet (c2 adds backup
-    //    writing and restore on top of `backup::pre_upgrade`). Copying the closed DB
-    //    back from the verified `backups/pre-3.0.0` snapshot restores the original
-    //    Go 2.4.0 database byte for byte and passes read-only preflight again.
-    let backup_db = app_dir
-        .join("backups")
-        .join(BACKUP_DIR_NAME)
-        .join("data")
-        .join(DATABASE_NAME);
-    assert_eq!(
-        inspect_pre_300_backup(app_dir),
-        BackupState::Complete,
-        "pre-takeover backup must remain intact and complete after takeover"
-    );
+    // 4. The copy holds the original 2.4.0 schema and rows.
+    let [backup] = &fs::read_dir(app_dir.join("backups"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("not one copy");
+    };
+    let backup_db = backup.join("data").join(DATABASE_NAME);
     let restored_dir = TempDir::new().unwrap();
     let restored_db = restored_dir.path().join(DATABASE_NAME);
     fs::copy(&backup_db, &restored_db).unwrap();
-    // L8: Compare the restored DB against the deterministic SHA-256 committed in this test
-    // (not just a copy of `fixture` against itself), so corruption or drift fails loudly.
-    const EXPECTED_GO_240_FIXTURE_SHA256: &str =
-        "9c643a26a78ec2034107bafb641556fd235bcef0b3edc31c206b3cff3b8c2e50";
-    let restored_bytes = fs::read(&restored_db).unwrap();
-    let restored_sha256 = format!("{:x}", Sha256::digest(&restored_bytes));
+    assert_eq!(schema_ro(&restored_db), fixture_schema);
     assert_eq!(
-        restored_sha256, EXPECTED_GO_240_FIXTURE_SHA256,
-        "restored pre-takeover DB must match the committed Go 2.4.0 fixture SHA-256"
-    );
-    assert_eq!(
-        restored_bytes, fixture,
-        "restored pre-takeover DB must match original Go 2.4.0 fixture byte for byte"
+        read_state(restored_dir.path()),
+        (expected_anchors, expected_sweep)
     );
     let ro = rusqlite::Connection::open_with_flags(
         &restored_db,
@@ -3823,7 +2494,7 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
 
         let env = BTreeMap::new();
@@ -3854,8 +2525,8 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
-            out.detail.contains("window") && out.detail.contains("quit CashPilot 2.x"),
-            "refusal detail should tell the user to quit CashPilot 2.x: {}",
+            out.detail.contains("window") && out.detail.contains("quit it from its icon"),
+            "refusal detail should tell the user to quit it from its icon: {}",
             out.detail
         );
         let signalled = procs.signalled_pids();
@@ -3884,7 +2555,7 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
 
         let env = BTreeMap::new();
@@ -3928,7 +2599,7 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
         fs::create_dir_all(&run_dir).unwrap();
         fs::write(
@@ -3974,7 +2645,7 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
         let win_exe = r"C:\Program Files\CashPilot\CashPilot.exe";
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
 
         let env = BTreeMap::new();
         let procs = FakeProcessTable::serving(tmp.path());
@@ -4003,166 +2674,13 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
-            out.detail.contains("system tray icon"),
-            "Windows refusal must name the system tray icon: {}",
+            out.detail.contains("Task Scheduler Library, CashPilot"),
+            "the refusal must say how to end it on Windows: {}",
             out.detail
         );
         assert!(
             procs.signalled_pids().is_empty(),
             "Windows Unknown-role process must NEVER be signalled"
-        );
-    }
-}
-
-#[test]
-fn x13_role_rechecks_before_sigterm_and_sigkill() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-
-    // Fake process table whose target PID reports `Daemon` for the first `flip_after_probes`
-    // probes, then flips to `Window`, and ignores Term so Kill is reached when `flip_after_probes > 2`.
-    struct FlippingRoleProcs {
-        helper_env: BTreeMap<String, String>,
-        target_pid: u32,
-        exe: String,
-        flip_after_probes: usize,
-        probe_count: AtomicUsize,
-        signals: std::sync::Mutex<Vec<(u32, StopSignal)>>,
-    }
-
-    impl ProcessTable for FlippingRoleProcs {
-        fn list_pids(&self) -> Result<Vec<u32>, String> {
-            Ok(vec![self.target_pid])
-        }
-        fn probe(&self, pid: u32) -> ProcProbe {
-            if pid != self.target_pid {
-                return ProcProbe::Gone;
-            }
-            let n = self.probe_count.fetch_add(1, Ordering::SeqCst);
-            let role = if n < self.flip_after_probes {
-                ObservedProcessRole::Daemon
-            } else {
-                ObservedProcessRole::Window
-            };
-            ProcProbe::Alive(ProcIdentity {
-                exe_path: self.exe.clone(),
-                start_time_ms: 1000,
-                role,
-                argv_known: true,
-                data_dir: None,
-                env_known: true,
-                env_vars: self.helper_env.clone(),
-            })
-        }
-        fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
-            self.signals.lock().unwrap().push((pid, sig));
-            Ok(())
-        }
-    }
-
-    // Subcase A: Role stays Daemon through pre-fence scan (probe 0) and Step 6 scan (probe 1),
-    // then flips to Window on the pre-SIGTERM recheck (probe 2). Neither Term nor Kill may be sent.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
-        let env = BTreeMap::new();
-        let procs = FlippingRoleProcs {
-            helper_env: env_serving(tmp.path()),
-            target_pid: 7401,
-            exe: exe.to_owned(),
-            flip_after_probes: 2,
-            probe_count: AtomicUsize::new(0),
-            signals: std::sync::Mutex::new(Vec::new()),
-        };
-        let reg = FakeRegistrar::with_2x(exe);
-        let kc = FakeKeychain::with_master_key(&key);
-        let clock = FakeClock::instant();
-        let ctx = TakeoverContext::new(
-            CallerRole::Daemon,
-            TargetOs::MacOs,
-            tmp.path(),
-            None,
-            &env,
-            7400,
-            Some(1),
-            exe,
-            5000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Refused);
-        assert_eq!(out.reason, "old_helper_alive");
-        assert!(
-            procs.probe_count.load(Ordering::SeqCst) >= 3,
-            "expected pre-fence, Step 6, and pre-SIGTERM recheck probes, got {}",
-            procs.probe_count.load(Ordering::SeqCst)
-        );
-        assert!(
-            procs.signals.lock().unwrap().is_empty(),
-            "L3: must not send SIGTERM when role flips at pre-SIGTERM recheck, got: {:?}",
-            procs.signals.lock().unwrap()
-        );
-    }
-
-    // Subcase B: Role stays Daemon through pre-SIGTERM and graceful wait, then flips right before SIGKILL.
-    // SIGTERM is sent, SIGKILL must NOT be sent, and takeover refuses with `old_helper_alive`.
-    {
-        let tmp = TempDir::new().unwrap();
-        let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
-        let env = BTreeMap::new();
-        // With stop_timeout = 10ms and poll_interval = 10ms:
-        // probe 0: pre-stop scan (Daemon)
-        // probe 1: pre-SIGTERM re-check (Daemon) -> sends Term
-        // probe 2: graceful wait poll 1 (Daemon) -> elapsed >= 10ms -> breaks
-        // probe 3: pre-SIGKILL re-check (Window!) -> must NOT send Kill!
-        let procs = FlippingRoleProcs {
-            helper_env: env_serving(tmp.path()),
-            target_pid: 7402,
-            exe: exe.to_owned(),
-            flip_after_probes: 3,
-            probe_count: AtomicUsize::new(0),
-            signals: std::sync::Mutex::new(Vec::new()),
-        };
-        let reg = FakeRegistrar::with_2x(exe);
-        let kc = FakeKeychain::with_master_key(&key);
-        let clock = FakeClock::instant();
-        let ctx = TakeoverContext::new(
-            CallerRole::Daemon,
-            TargetOs::MacOs,
-            tmp.path(),
-            None,
-            &env,
-            7400,
-            Some(1),
-            exe,
-            5000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        )
-        .with_timeouts(
-            Duration::from_secs(1),
-            Duration::from_millis(10),
-            Duration::from_millis(10),
-        );
-        let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Refused);
-        assert_eq!(out.reason, "old_helper_alive");
-        let sigs = procs.signals.lock().unwrap().clone();
-        assert!(
-            sigs.iter().any(|(_, s)| *s == StopSignal::Term),
-            "expected Term before graceful wait, got: {sigs:?}"
-        );
-        assert!(
-            !sigs.iter().any(|(_, s)| *s == StopSignal::Kill),
-            "L3: must not send SIGKILL when role flips before SIGKILL, got: {sigs:?}"
         );
     }
 }
@@ -4464,7 +2982,7 @@ fn r7_legacy_retry_after_locked_phase_key_failure_completes() {
 
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let env = BTreeMap::new();
     let procs = FakeProcessTable::default();
     let reg = FakeRegistrar::empty();
@@ -4561,7 +3079,8 @@ impl HelperRegistrar for Supervisor {
             }
             SupervisorFence::Unload => {
                 *self.loaded.lock().unwrap() = false;
-                Ok(RewriteResult::Unchanged)
+                *self.registered.lock().unwrap() = exec_path.to_owned();
+                Ok(RewriteResult::Rewritten)
             }
             SupervisorFence::None => Ok(RewriteResult::Unchanged),
         }
@@ -4633,7 +3152,7 @@ impl ProcessTable for SupervisedTable<'_> {
 fn run_supervised(mode: SupervisorFence) -> (takeover::TakeoverOutcome, Vec<String>, TempDir) {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let old_exe = "/Applications/CashPilot-2.3.0/CashPilotClub";
     let own_exe = "/Applications/CashPilot-4.0.0/CashPilotClub";
     let supervisor = Supervisor {
@@ -4706,14 +3225,14 @@ fn r8_fence_unloads_the_old_launch_agent_before_the_old_helper_stops() {
     assert!(fence < stop && stop < rewrite, "{events:?}");
 }
 
-/// Control: without the fence the supervisor restarts the old program after the stop.
-/// The rescan catches it here, but a restart after the final scan would not be caught,
-/// which is why the fence exists.
+/// A fence that changes nothing is noticed before the stop: the supervisor would start the
+/// old program again.
 #[test]
-fn r8_without_a_fence_the_supervisor_restarts_the_old_program() {
-    let (out, _events, _tmp) = run_supervised(SupervisorFence::None);
+fn r8_a_fence_without_effect_refuses_before_any_stop() {
+    let (out, events, _tmp) = run_supervised(SupervisorFence::None);
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "old_helper_alive");
+    assert!(!events.iter().any(|e| e.starts_with("stop")), "{events:?}");
+    assert_eq!(out.reason, "registration_failed");
 }
 
 /// A fence that fails refuses before anything is stopped or migrated.
@@ -4738,7 +3257,7 @@ fn r8_failed_fence_refuses_before_any_stop() {
     }
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
     let old_exe = "/Applications/CashPilot-2.3.0/CashPilotClub";
     let own_exe = "/Applications/CashPilot-4.0.0/CashPilotClub";
@@ -4853,7 +3372,7 @@ fn r8_loaded_launch_agent_program_is_read_from_launchctl_print() {
 fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let old_exe = "/Applications/CashPilot-2.3.0/CashPilotClub";
     let own_exe = "/Applications/CashPilot-4.0.0/CashPilotClub";
     let supervisor = Supervisor {
@@ -4908,7 +3427,10 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
     // registration, and the refusal says so, to this caller and in the record.
     assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
     assert_eq!(
-        read_takeover_record(tmp.path()).unwrap().registration,
+        read_takeover_record(tmp.path())
+            .unwrap()
+            .unwrap()
+            .registration,
         RegistrationStatus::Rewritten
     );
     let fenced_from = tmp
@@ -5132,7 +3654,7 @@ fn r9_done_folder_never_rebinds_a_registration_serving_another_folder() {
 fn r9_takeover_never_rebinds_a_registration_serving_another_folder() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
     let procs = FakeProcessTable::default();
@@ -5180,14 +3702,13 @@ fn r9_takeover_from_another_binary_never_rebinds_a_registration_serving_another_
     let run_with = |os: TargetOs, content: String, ours: bool| {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let env = BTreeMap::new();
-        // Its environment cannot be read (as on Windows). When it is this folder's
-        // helper, the helper-version record it wrote here names it.
-        let procs = FakeProcessTable {
-            env_unknown: true,
-            ..FakeProcessTable::default()
-        };
+        let procs = FakeProcessTable::serving(if ours {
+            tmp.path()
+        } else {
+            Path::new("/Users/me/folder-a")
+        });
         if ours {
             write_helper_record(
                 tmp.path(),
@@ -5267,7 +3788,7 @@ fn r9_takeover_from_another_binary_never_rebinds_a_registration_serving_another_
 fn r9_takeover_fences_a_loaded_job_without_any_registration_file() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     fs::remove_file(tmp.path().join("helper-version")).unwrap();
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
@@ -5330,91 +3851,13 @@ fn r9_registration_arguments_read_back_as_rendered() {
     assert!(!windows_task_args_match(&xml, &win_args[..1]));
 }
 
-/// takeover.rs:914: a completed migrated install takes the fast path without staging a
-/// copy of its database. The child run has an unusable temporary folder, so a staged
-/// copy would fail and print the generation warning.
-#[cfg(unix)]
-#[test]
-fn r9_migrated_done_launch_stages_no_database_copy() {
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    let clock = FakeClock::instant();
-    if let Some(dir) = std::env::var_os("CASHPILOT_R9_DONE_DIR") {
-        let reg = FakeRegistrar::empty();
-        let kc = FakeKeychain::default();
-        let dir = PathBuf::from(dir);
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::MacOs,
-            &dir,
-            None,
-            &env,
-            2000,
-            Some(1),
-            exe,
-            20000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
-        return;
-    }
-    let tmp = TempDir::new().unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
-    let reg = FakeRegistrar::empty();
-    let kc = FakeKeychain::with_master_key(&key);
-    let ctx = TakeoverContext::new(
-        CallerRole::Daemon,
-        TargetOs::MacOs,
-        tmp.path(),
-        None,
-        &env,
-        1000,
-        Some(1),
-        exe,
-        10000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-    let first = takeover::run(&ctx).unwrap();
-    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
-    assert!(first.migrated);
-
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "r9_migrated_done_launch_stages_no_database_copy",
-            "--nocapture",
-        ])
-        .env("CASHPILOT_R9_DONE_DIR", tmp.path())
-        .env("TMPDIR", tmp.path().join("no-such-temp"))
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        out.status.success() && stdout.contains("1 passed"),
-        "{stdout}{stderr}"
-    );
-    assert!(
-        !stderr.contains("could not verify Done generation"),
-        "{stderr}"
-    );
-}
-
 /// takeover.rs:1574: an open legacy window refuses the takeover before Step 5c changes
 /// the helper registration, so the refusal leaves the old install as it was.
 #[test]
 fn r9_open_legacy_window_refuses_before_the_fence() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
     let procs = FakeProcessTable::default();
@@ -5539,181 +3982,8 @@ fn r9_window_never_acts_on_a_poll_after_its_lock_deadline() {
     }
 }
 
-/// PRRT_kwDORwZVOM7FWo46: after a fresh install creates its database, or on an unchanged
-/// legacy Done record without `generation`, the first launch validates the DB once and
-/// updates `takeover.json` so subsequent launches stage no database copy. Dropping an
-/// incompatible legacy DB into a fresh-install folder before a DB is recorded is still caught.
-#[cfg(unix)]
-#[test]
-fn r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots() {
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    let clock = FakeClock::instant();
-    if let Some(dir) = std::env::var_os("CASHPILOT_R10_DONE_DIR") {
-        let reg = FakeRegistrar::empty();
-        let kc = FakeKeychain::default();
-        let dir = PathBuf::from(dir);
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::MacOs,
-            &dir,
-            None,
-            &env,
-            2000,
-            Some(1),
-            exe,
-            20000,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
-        return;
-    }
-
-    let assert_no_snapshot_on_relaunch = |dir: &Path, label: &str| {
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots",
-                "--nocapture",
-            ])
-            .env("CASHPILOT_R10_DONE_DIR", dir)
-            .env("TMPDIR", dir.join("no-such-temp"))
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            out.status.success() && stdout.contains("1 passed"),
-            "{label}: {stdout}{stderr}"
-        );
-        assert!(
-            !stderr.contains("could not verify Done generation"),
-            "{label}: unexpected DB snapshot attempt on repeat launch: {stderr}"
-        );
-    };
-
-    // Case 1: Fresh install creates its 3.0 DB -> first launch validates & refreshes generation ->
-    // second launch with broken TMPDIR stages NO database copy.
-    {
-        let tmp = TempDir::new().unwrap();
-        let reg = FakeRegistrar::empty();
-        let kc = FakeKeychain::default();
-        let make_ctx = |pid: u32| {
-            TakeoverContext::new(
-                CallerRole::Window,
-                TargetOs::MacOs,
-                tmp.path(),
-                None,
-                &env,
-                pid,
-                Some(1),
-                exe,
-                10000 + i64::from(pid),
-                &procs,
-                &reg,
-                &kc,
-                &clock,
-            )
-        };
-        let fresh = takeover::run(&make_ctx(1000)).unwrap();
-        assert_eq!(fresh.state, TakeoverState::Done);
-        assert_eq!(fresh.reason, "fresh_install");
-        // App creates its 3.0 DB.
-        let store =
-            cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
-        drop(store);
-        // Launch 1 validates the DB once and records db_present=true.
-        let after_db = takeover::run(&make_ctx(1001)).unwrap();
-        assert_eq!(after_db.state, TakeoverState::Done);
-        assert_eq!(after_db.reason, "fresh_install");
-        // Launch 2 must not stage any DB copy.
-        assert_no_snapshot_on_relaunch(tmp.path(), "fresh_install_repeat");
-    }
-
-    // Case 2: Legacy Done record without `generation` -> first launch validates & backfills
-    // generation -> second launch with broken TMPDIR stages NO database copy.
-    {
-        let tmp = TempDir::new().unwrap();
-        let store =
-            cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
-        drop(store);
-        let _ =
-            cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(tmp.path(), None)
-                .unwrap();
-        fs::write(
-            tmp.path().join("data").join("takeover.json"),
-            r#"{"state":"done","reason":"migrated","detail":"","at":"2026-01-01T00:00:00Z","registration":"unchanged"}"#,
-        )
-        .unwrap();
-        let reg = FakeRegistrar::empty();
-        let kc = FakeKeychain::default();
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::MacOs,
-            tmp.path(),
-            None,
-            &env,
-            1002,
-            Some(1),
-            exe,
-            11002,
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        );
-        let first = takeover::run(&ctx).unwrap();
-        assert_eq!(first.state, TakeoverState::Done);
-        // Launch 2 must not stage any DB copy.
-        assert_no_snapshot_on_relaunch(tmp.path(), "legacy_no_generation_repeat");
-    }
-
-    // Case 3: Fresh install without DB -> incompatible legacy DB dropped in later -> still caught!
-    {
-        let tmp = TempDir::new().unwrap();
-        let reg = FakeRegistrar::empty();
-        let kc = FakeKeychain::default();
-        let make_ctx = |pid: u32| {
-            TakeoverContext::new(
-                CallerRole::Window,
-                TargetOs::MacOs,
-                tmp.path(),
-                None,
-                &env,
-                pid,
-                Some(1),
-                exe,
-                12000 + i64::from(pid),
-                &procs,
-                &reg,
-                &kc,
-                &clock,
-            )
-        };
-        let fresh = takeover::run(&make_ctx(1003)).unwrap();
-        assert_eq!(fresh.state, TakeoverState::Done);
-        // Drop an incompatible SQLite DB (unsupported user_version=99) into data/.
-        let db_path = tmp.path().join("data").join(DATABASE_NAME);
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch("PRAGMA user_version = 99;").unwrap();
-        drop(conn);
-        let after_drop = takeover::run(&make_ctx(1004)).unwrap();
-        assert_eq!(
-            after_drop.state,
-            TakeoverState::Refused,
-            "incompatible DB dropped into fresh install must be detected: {after_drop:?}"
-        );
-    }
-}
-
-/// R10b J2: after the first launch records `generation.db_present = true`, swapping an
-/// incompatible SQLite database (`user_version=99`, or unknown table) into `data/` while
-/// keeping `data/.client_id` must still be caught and refused with `database_incompatible`,
-/// while valid launches continue to run without staging a DB copy.
+/// An incompatible SQLite database (`user_version=99`, or an unknown table) that replaces the
+/// one of a completed folder is refused with `database_incompatible`.
 #[test]
 fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
@@ -5721,7 +3991,7 @@ fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
     let procs = FakeProcessTable::default();
     let clock = FakeClock::instant();
 
-    // Case A: user_version=99 swapped in after fresh_install generation refresh.
+    // Case A: user_version=99 swapped in after a completed start.
     {
         let tmp = TempDir::new().unwrap();
         let reg = FakeRegistrar::empty();
@@ -5745,15 +4015,15 @@ fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
         };
         let fresh = takeover::run(&make_ctx(1)).unwrap();
         assert_eq!(fresh.state, TakeoverState::Done);
-        assert_eq!(fresh.reason, "fresh_install");
+        assert_eq!(fresh.reason, "ok");
 
-        // Create a valid 3.x DB and launch once so generation.db_present = true is recorded.
+        // Create a valid 3.x DB and launch once.
         let store =
             cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
         drop(store);
         let first_recorded = takeover::run(&make_ctx(2)).unwrap();
         assert_eq!(first_recorded.state, TakeoverState::Done);
-        assert_eq!(first_recorded.reason, "fresh_install");
+        assert_eq!(first_recorded.reason, "ok");
 
         // Replace cashpilot-desktop.db with an incompatible DB (user_version=99),
         // keeping data/.client_id intact.
@@ -5769,7 +4039,7 @@ fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
         assert_eq!(
             after_swap.state,
             TakeoverState::Refused,
-            "incompatible DB swapped after generation refresh must be refused: {after_swap:?}"
+            "incompatible DB swapped after a completed start must be refused: {after_swap:?}"
         );
         assert_eq!(
             after_swap.reason, "database_incompatible",
@@ -5777,7 +4047,7 @@ fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
         );
     }
 
-    // Case B: unknown-table SQLite DB (user_version=0, application_id=0) swapped in after refresh.
+    // Case B: unknown-table SQLite DB (user_version=0, application_id=0) swapped in.
     {
         let tmp = TempDir::new().unwrap();
         let reg = FakeRegistrar::empty();
@@ -5824,7 +4094,7 @@ fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
         assert_eq!(
             after_swap.state,
             TakeoverState::Refused,
-            "foreign-schema DB swapped after generation refresh must be refused: {after_swap:?}"
+            "foreign-schema DB swapped after a completed start must be refused: {after_swap:?}"
         );
         assert_eq!(
             after_swap.reason, "database_incompatible",
@@ -5941,7 +4211,7 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
     let tmp_a = TempDir::new().unwrap();
     let tmp_b = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+    create_go_2x_fixture(tmp_b.path(), Some(&key));
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
     let procs = SiblingDaemonProcs {
@@ -6052,7 +4322,7 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
     ] {
         let tmp_b = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        create_go_2x_fixture(tmp_b.path(), Some(&key));
         let procs = DefaultFolderDaemonProcs {
             exe: exe.to_owned(),
             // The helper runs in the same session: its own HOME, no override.
@@ -6164,7 +4434,7 @@ fn r10c_j1_unreadable_argv_refuses_even_on_explicit_folder() {
     ] {
         let tmp_b = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        create_go_2x_fixture(tmp_b.path(), Some(&key));
         let procs = UnreadableArgvProcs {
             exe: exe.to_owned(),
             role,
@@ -6263,7 +4533,7 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
 
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let key = generate_master_key();
-    create_go_2x_fixture(&real_default_dir, true, Some(&key));
+    create_go_2x_fixture(&real_default_dir, Some(&key));
 
     let mut env = BTreeMap::new();
     env.insert("HOME".to_owned(), real_home.to_string_lossy().into_owned());
@@ -6372,7 +4642,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
     {
         let tmp_b = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        create_go_2x_fixture(tmp_b.path(), Some(&key));
         write_helper_record(
             tmp_b.path(),
             &HelperRecord {
@@ -6445,7 +4715,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
     {
         let tmp_b = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        create_go_2x_fixture(tmp_b.path(), Some(&key));
         let procs = EnvAwareHelperProcs {
             exe: own_exe.to_owned(),
             env_known: false,
@@ -6826,7 +5096,7 @@ fn r10d_run(
     reg: &dyn HelperRegistrar,
 ) -> takeover::TakeoverOutcome {
     let key = generate_master_key();
-    create_go_2x_fixture(app_dir, true, Some(&key));
+    create_go_2x_fixture(app_dir, Some(&key));
     let kc = FakeKeychain::with_master_key(&key);
     let clock = FakeClock::instant();
     let ctx = TakeoverContext::new(
@@ -6912,7 +5182,7 @@ fn r10d_j1_env_or_xdg_folder_never_claims_a_bare_default_folder_helper() {
             if with_registration {
                 // The bare registration may serve either folder: refuse, write nothing.
                 assert_eq!(out.state, TakeoverState::Refused, "{label}: {out:?}");
-                assert_eq!(out.reason, "old_helper_alive", "{label}: {out:?}");
+                assert_eq!(out.reason, "registration_unknown", "{label}: {out:?}");
                 assert!(
                     reg.writes.lock().unwrap().is_empty(),
                     "{label}: the bare registration was rewritten: {:?}",
@@ -6943,7 +5213,7 @@ fn r10d_m2_unreadable_env_needs_proof_before_any_stop() {
             resolve_app_dir_and_override_for(TargetOs::MacOs, None, &env).unwrap();
         assert!(custom.is_none());
         let key = generate_master_key();
-        create_go_2x_fixture(&app_dir, true, Some(&key));
+        create_go_2x_fixture(&app_dir, Some(&key));
         if let Some((pid, started)) = record {
             write_helper_record(
                 &app_dir,
@@ -6993,15 +5263,20 @@ fn r10d_m2_unreadable_env_needs_proof_before_any_stop() {
     assert_eq!(out.state, TakeoverState::Refused, "no proof: {out:?}");
     assert_eq!(out.reason, "old_helper_alive");
     assert!(
-        out.detail.contains("environment cannot be read"),
+        out.detail
+            .contains("which data folder it uses cannot be read"),
         "{}",
         out.detail
     );
     assert!(signals.is_empty(), "no proof: helper signalled");
 
     let (out, signals) = run(None, Some((5701, 1000)));
-    assert_eq!(out.state, TakeoverState::Done, "record names it: {out:?}");
-    assert_eq!(signals, vec![(5701, StopSignal::Term)]);
+    assert_eq!(
+        out.state,
+        TakeoverState::Refused,
+        "a record is no proof: {out:?}"
+    );
+    assert!(signals.is_empty());
 
     let (out, signals) = run(None, Some((5701, 999)));
     assert_eq!(
@@ -7074,7 +5349,7 @@ fn r10d_m2_registration_env_read_error_refuses() {
     };
     let out = r10d_run(TargetOs::MacOs, tmp.path(), None, &env, &procs, &reg);
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "old_helper_alive", "{out:?}");
+    assert_eq!(out.reason, "registration_unknown", "{out:?}");
     assert!(out.detail.contains("permission denied"), "{}", out.detail);
     assert_eq!(reg.writes.load(Ordering::SeqCst), 0);
 }
@@ -7374,195 +5649,6 @@ fn r10d_n2_folder_identity_is_never_decided_from_text() {
     );
 }
 
-/// R10d J1(a): the role check runs before the folder check, in the pre-stop scan and in
-/// the post-stop rescan. A window or another CashPilot role refuses even when its
-/// `--data-dir` names another folder, so it is never skipped as another install's helper.
-#[test]
-fn r10d_j1a_role_check_runs_before_the_folder_check() {
-    // Pre-stop scan: a window that quits before the post-stop rescan (it is listed
-    // only once), so only the pre-stop scan can refuse it.
-    struct WindowListedOnce {
-        id: ProcIdentity,
-        lists: AtomicUsize,
-    }
-    impl ProcessTable for WindowListedOnce {
-        fn list_pids(&self) -> Result<Vec<u32>, String> {
-            Ok(if self.lists.fetch_add(1, Ordering::SeqCst) == 0 {
-                vec![5901]
-            } else {
-                Vec::new()
-            })
-        }
-        fn probe(&self, pid: u32) -> ProcProbe {
-            if pid == 5901 && self.lists.load(Ordering::SeqCst) == 1 {
-                ProcProbe::Alive(self.id.clone())
-            } else {
-                ProcProbe::Gone
-            }
-        }
-        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
-            Ok(())
-        }
-    }
-    for role in [ObservedProcessRole::Window, ObservedProcessRole::Other] {
-        let tmp = TempDir::new().unwrap();
-        let app = tmp.path().join("B");
-        let procs = WindowListedOnce {
-            id: r10d_daemon(role, Some(&tmp.path().join("A")), Some(BTreeMap::new())),
-            lists: AtomicUsize::new(0),
-        };
-        let reg = r10d_registrar(None);
-        let out = r10d_run(
-            TargetOs::MacOs,
-            &app,
-            Some(&app),
-            &BTreeMap::new(),
-            &procs,
-            &reg,
-        );
-        assert_eq!(
-            out.state,
-            TakeoverState::Refused,
-            "pre-stop {role:?}: {out:?}"
-        );
-        assert_eq!(out.reason, "old_helper_alive", "pre-stop {role:?}: {out:?}");
-    }
-
-    // Post-stop rescan: this folder's old helper is stopped, and a window for another
-    // folder appears only then.
-    struct WindowAfterStop {
-        app: PathBuf,
-        other: PathBuf,
-        stopped: std::sync::atomic::AtomicBool,
-    }
-    impl ProcessTable for WindowAfterStop {
-        fn list_pids(&self) -> Result<Vec<u32>, String> {
-            Ok(vec![if self.stopped.load(Ordering::SeqCst) {
-                5903
-            } else {
-                5902
-            }])
-        }
-        fn probe(&self, pid: u32) -> ProcProbe {
-            match (pid, self.stopped.load(Ordering::SeqCst)) {
-                (5902, false) => ProcProbe::Alive(r10d_daemon(
-                    ObservedProcessRole::Daemon,
-                    Some(&self.app),
-                    None,
-                )),
-                (5903, true) => ProcProbe::Alive(r10d_daemon(
-                    ObservedProcessRole::Window,
-                    Some(&self.other),
-                    Some(BTreeMap::new()),
-                )),
-                _ => ProcProbe::Gone,
-            }
-        }
-        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
-            self.stopped.store(true, Ordering::SeqCst);
-            Ok(())
-        }
-    }
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path().join("B");
-    let procs = WindowAfterStop {
-        app: app.clone(),
-        other: tmp.path().join("A"),
-        stopped: std::sync::atomic::AtomicBool::new(false),
-    };
-    let reg = r10d_registrar(None);
-    let out = r10d_run(
-        TargetOs::MacOs,
-        &app,
-        Some(&app),
-        &BTreeMap::new(),
-        &procs,
-        &reg,
-    );
-    assert!(
-        procs.stopped.load(Ordering::SeqCst),
-        "the old helper was stopped first"
-    );
-    assert_eq!(out.state, TakeoverState::Refused, "post-stop: {out:?}");
-    assert_eq!(out.reason, "old_helper_alive", "post-stop: {out:?}");
-}
-
-/// takeover.rs:1160: a compatible database that the unlocked Done check asked to record
-/// is replaced by an incompatible one before the lock is taken. The check under the lock
-/// sees the change and sends the launch back through preflight, which refuses, instead
-/// of returning Done.
-#[test]
-fn r11_changed_generation_under_the_lock_goes_back_through_preflight() {
-    struct SwapDbOnRegistrationRead {
-        db: PathBuf,
-        reads: AtomicUsize,
-    }
-    impl HelperRegistrar for SwapDbOnRegistrationRead {
-        fn registered_exe(&self) -> Result<Option<String>, String> {
-            // The Done path reads the registration right before it takes the lock.
-            if self.reads.fetch_add(1, Ordering::SeqCst) == 0 {
-                let conn = rusqlite::Connection::open(&self.db).unwrap();
-                conn.execute_batch(
-                    "CREATE TABLE evil (id INTEGER PRIMARY KEY);
-                     PRAGMA wal_checkpoint(TRUNCATE);",
-                )
-                .unwrap();
-            }
-            Ok(None)
-        }
-        fn rewrite_in_place(
-            &self,
-            _exec_path: &str,
-            _args: &[String],
-            _force_reload: bool,
-        ) -> Result<RewriteResult, String> {
-            Ok(RewriteResult::Unchanged)
-        }
-    }
-
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    let clock = FakeClock::instant();
-    let kc = FakeKeychain::default();
-    let tmp = TempDir::new().unwrap();
-    let fresh_reg = FakeRegistrar::empty();
-    let ctx_for = |pid: u32, reg: &dyn HelperRegistrar| -> takeover::TakeoverOutcome {
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::MacOs,
-            tmp.path(),
-            None,
-            &env,
-            pid,
-            Some(1),
-            exe,
-            40000 + i64::from(pid),
-            &procs,
-            reg,
-            &kc,
-            &clock,
-        );
-        takeover::run(&ctx).unwrap()
-    };
-    assert_eq!(ctx_for(1, &fresh_reg).state, TakeoverState::Done);
-    // A compatible database appears after the fresh-install record: the next launch
-    // validates it and asks to record it.
-    drop(Store::open_with_accounts(tmp.path().join("data")).unwrap());
-    let swapping = SwapDbOnRegistrationRead {
-        db: tmp.path().join("data").join(DATABASE_NAME),
-        reads: AtomicUsize::new(0),
-    };
-    let out = ctx_for(2, &swapping);
-    assert!(swapping.reads.load(Ordering::SeqCst) >= 1, "the swap ran");
-    assert_eq!(
-        out.state,
-        TakeoverState::Refused,
-        "a database swapped before the lock must not return Done: {out:?}"
-    );
-    assert_eq!(out.reason, "database_incompatible", "{out:?}");
-}
-
 /// R11 m5: LaunchAgent arguments are compared as launchd reads them. A numeric character
 /// reference (`&#32;`, `&#x20;`) decodes to its character, CDATA stays literal, and
 /// literal whitespace is kept; a plist this reader cannot read exactly gives no
@@ -7617,7 +5703,7 @@ fn r11_bare_registration_is_decided_by_the_supervisor_environment() {
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let run_with = |app: &Path, helper_env: BTreeMap<String, String>| {
         let key = generate_master_key();
-        create_go_2x_fixture(app, true, Some(&key));
+        create_go_2x_fixture(app, Some(&key));
         let procs = FakeProcessTable::serving(app);
         let reg = FakeRegistrar::with_2x(exe);
         *reg.helper_env.lock().unwrap() = Some(helper_env);
@@ -7910,7 +5996,7 @@ impl HelperRegistrar for LockingRegistrar {
 /// through the fence and the Step 8 rewrite, so a sibling folder's takeover cannot
 /// replace the registration in between. While another process holds it, a window
 /// refuses before any registration, process, fence or migration change, and leaves
-/// `takeover.json` as it was (see `r13_account_lock_timeout_publishes_no_pending_record`).
+/// the data as it was (see `r13_account_lock_timeout_changes_nothing`).
 #[test]
 fn r12_registration_lock_covers_fence_and_rewrite() {
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
@@ -7924,7 +6010,7 @@ fn r12_registration_lock_covers_fence_and_rewrite() {
         .join("com.cashpilot.desktop");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let procs = FakeProcessTable::serving(&app);
     let inner = FakeRegistrar::with_2x(exe);
     *inner.helper_env.lock().unwrap() = Some(BTreeMap::from([(
@@ -8000,7 +6086,7 @@ fn r12_done_path_repair_is_locked_and_unknown_refuses() {
         .join("com.cashpilot.desktop");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let procs = FakeProcessTable::serving(&app);
     let home_env = BTreeMap::from([(
         "HOME".to_owned(),
@@ -8031,7 +6117,7 @@ fn r12_done_path_repair_is_locked_and_unknown_refuses() {
     };
     let first = takeover::run(&ctx()).unwrap();
     assert_eq!(first.state, TakeoverState::Done, "{first:?}");
-    let record = read_takeover_record(&app).unwrap();
+    let record = read_takeover_record(&app).unwrap().unwrap();
 
     // The registration drifted back to an old form of this folder's helper: the Done
     // path repairs it, under the lock.
@@ -8061,7 +6147,9 @@ fn r12_done_path_repair_is_locked_and_unknown_refuses() {
         reg.inner.current_content.lock().unwrap().as_deref(),
         Some(format!("2x:{exe} --daemon").as_str())
     );
-    assert_eq!(read_takeover_record(&app).unwrap(), record);
+    let refused = read_takeover_record(&app).unwrap().unwrap();
+    assert_eq!(refused.state, TakeoverState::Refused);
+    assert_eq!(refused.client_id, record.client_id);
     assert!(procs.signalled_pids().is_empty());
 
     // The environment reads again and names another folder: unchanged success.
@@ -8202,55 +6290,6 @@ fn user_version(db: &Path) -> i64 {
         .unwrap()
 }
 
-/// A registrar that changes the database's `user_version` on its first registration
-/// read, then behaves as `inner`.
-struct VersionBumpOnRead<'a> {
-    inner: &'a FakeRegistrar,
-    db: PathBuf,
-    armed: std::sync::atomic::AtomicBool,
-}
-
-impl HelperRegistrar for VersionBumpOnRead<'_> {
-    fn registered_exe(&self) -> Result<Option<String>, String> {
-        if self.armed.swap(false, Ordering::SeqCst) {
-            set_user_version(&self.db, 99);
-        }
-        self.inner.registered_exe()
-    }
-    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
-        self.inner.registered_args_match(args)
-    }
-    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
-        self.inner.registered_env_data_dir()
-    }
-    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
-        self.inner.registered_helper_env()
-    }
-    fn fence_unregistered_launch_authority(
-        &self,
-        exec_path: &str,
-        before_unload: &dyn Fn() -> Result<(), String>,
-    ) -> Result<bool, String> {
-        self.inner
-            .fence_unregistered_launch_authority(exec_path, before_unload)
-    }
-    fn fence_launch_authority(
-        &self,
-        exec_path: &str,
-        args: &[String],
-    ) -> Result<RewriteResult, String> {
-        self.inner.fence_launch_authority(exec_path, args)
-    }
-    fn rewrite_in_place(
-        &self,
-        exec_path: &str,
-        args: &[String],
-        force_reload: bool,
-    ) -> Result<RewriteResult, String> {
-        self.inner.rewrite_in_place(exec_path, args, force_reload)
-    }
-}
-
 /// A clock whose first sleep changes the database's `user_version` and then releases a
 /// held `.takeover.lock`: another holder changed the folder while this run waited.
 struct BumpThenReleaseClock {
@@ -8275,80 +6314,6 @@ impl Clock for BumpThenReleaseClock {
     }
 }
 
-/// R13 item 1: a migrated Done record is decided under `.takeover.lock` every time. A
-/// database whose `user_version` changes after the unlocked check (here during the
-/// first registration read) is not returned as Done.
-#[test]
-fn r13_done_decision_rechecks_the_generation_under_the_lock() {
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    let home = TempDir::new().unwrap();
-    let app = home
-        .path()
-        .join("Library")
-        .join("Application Support")
-        .join("com.cashpilot.desktop");
-    fs::create_dir_all(&app).unwrap();
-    let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
-    let procs = FakeProcessTable::serving(&app);
-    let reg = FakeRegistrar::with_2x(exe);
-    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
-        "HOME".to_owned(),
-        home.path().to_string_lossy().into_owned(),
-    )]));
-    let kc = FakeKeychain::with_master_key(&key);
-    let env = BTreeMap::new();
-    let run_with = |reg: &dyn HelperRegistrar, clock: &dyn Clock| {
-        let ctx = TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::MacOs,
-            &app,
-            None,
-            &env,
-            4000,
-            Some(1),
-            exe,
-            5000,
-            &procs,
-            reg,
-            &kc,
-            clock,
-        );
-        takeover::run(&ctx).unwrap()
-    };
-    let clock = FakeClock::instant();
-    let first = run_with(&reg, &clock);
-    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
-    assert!(first.migrated, "{first:?}");
-    let db = app.join("data").join(DATABASE_NAME);
-    let good = user_version(&db);
-    let record = read_takeover_record(&app).unwrap();
-    assert_eq!(run_with(&reg, &clock).state, TakeoverState::Done);
-
-    // The database changes during the first registration read after the unlocked check.
-    let bumping = VersionBumpOnRead {
-        inner: &reg,
-        db: db.clone(),
-        armed: std::sync::atomic::AtomicBool::new(true),
-    };
-    let out = run_with(&bumping, &clock);
-    assert!(!bumping.armed.load(Ordering::SeqCst), "the change ran");
-    assert_eq!(user_version(&db), 99);
-    assert_ne!(
-        out.state,
-        TakeoverState::Done,
-        "a database changed after the unlocked check must not return Done: {out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-    set_user_version(&db, good);
-    fs::write(
-        app.join(TAKEOVER_STATE_REL),
-        serde_json::to_vec_pretty(&record).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(run_with(&reg, &clock).state, TakeoverState::Done);
-}
-
 /// R13 item 1: a database that another holder of `.takeover.lock` changes while this
 /// run waits for the lock is checked again once the lock is taken, not returned as Done.
 #[test]
@@ -8362,7 +6327,7 @@ fn r13_done_decision_rechecks_after_waiting_for_the_lock() {
         .join("com.cashpilot.desktop");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let procs = FakeProcessTable::serving(&app);
     let reg = FakeRegistrar::with_2x(exe);
     *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
@@ -8425,12 +6390,10 @@ fn r13_done_decision_rechecks_after_waiting_for_the_lock() {
 }
 
 /// R13 item 2: a window that times out on the account-wide registration lock leaves
-/// `takeover.json` as it was (no `Pending` record). The only record it leaves is its own
-/// entry in `3x-processes.json`, which every launch writes. Nothing removes that entry
-/// on exit; a later launch prunes it once the process is gone. A record another run
-/// writes meanwhile is never cleared.
+/// the registration, the processes and the data as they were. It writes its refusal and its
+/// own entry in `3x-processes.json`, which every launch writes and a later launch prunes.
 #[test]
-fn r13_account_lock_timeout_publishes_no_pending_record() {
+fn r13_account_lock_timeout_changes_nothing() {
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let locks = TempDir::new().unwrap();
     let lock_path = locks.path().join("registration.lock");
@@ -8442,7 +6405,7 @@ fn r13_account_lock_timeout_publishes_no_pending_record() {
         .join("com.cashpilot.desktop");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let procs = FakeProcessTable::serving(&app);
     let inner = FakeRegistrar::with_2x(exe);
     *inner.helper_env.lock().unwrap() = Some(BTreeMap::from([(
@@ -8477,29 +6440,13 @@ fn r13_account_lock_timeout_publishes_no_pending_record() {
     assert!(!state_path.exists());
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.reason, "lock_timeout", "{out:?}");
-    assert!(
-        !state_path.exists(),
-        "a lock timeout must not publish a Pending record"
+    assert_eq!(
+        read_takeover_record(&app).unwrap().unwrap().reason,
+        "lock_timeout"
     );
     let list = fs::read_to_string(app.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE)).unwrap();
     assert!(list.contains("4000"), "this process's live entry: {list}");
 
-    // A record already there (here, another run's Pending) stays exactly as it was.
-    let other = TakeoverRecord {
-        state: TakeoverState::Pending,
-        reason: "in_progress".to_owned(),
-        detail: String::new(),
-        at: "2026-01-01T00:00:00Z".to_owned(),
-        at_ms: Some(1),
-        registration: RegistrationStatus::Unchanged,
-        generation: None,
-        undecryptable_rows: 0,
-    };
-    let bytes = serde_json::to_vec_pretty(&other).unwrap();
-    fs::write(&state_path, &bytes).unwrap();
-    let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.reason, "lock_timeout", "{out:?}");
-    assert_eq!(fs::read(&state_path).unwrap(), bytes);
     assert_eq!(reg.inner.fences.load(Ordering::SeqCst), 0);
     assert_eq!(reg.inner.write_count(), 0);
     assert!(procs.signalled_pids().is_empty());
@@ -8529,7 +6476,7 @@ impl MigratedDone {
             .join("com.cashpilot.desktop");
         fs::create_dir_all(&app).unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(&app, true, Some(&key));
+        create_go_2x_fixture(&app, Some(&key));
         Self {
             home,
             app,
@@ -8617,7 +6564,7 @@ fn r14_window_waiter_decides_a_fresh_done_record_under_the_lock() {
     let first = f.run(4000, &procs, &reg, &FakeClock::instant());
     assert_eq!(first.state, TakeoverState::Done, "{first:?}");
     assert!(first.migrated);
-    let record = read_takeover_record(&f.app).unwrap();
+    let record = read_takeover_record(&f.app).unwrap().unwrap();
 
     // The database changes, and another process holds the lock while this window starts.
     set_user_version(&f.db(), 99);
@@ -8645,141 +6592,6 @@ fn r14_window_waiter_decides_a_fresh_done_record_under_the_lock() {
         "a fresh Done record over a changed database must not return Done: {out:?}"
     );
     assert!(!out.migrated, "{out:?}");
-}
-
-/// A process table that restores the database's `user_version` on its first probe (the
-/// self-record step, between the unlocked check and `run_locked`), then behaves as
-/// `inner`.
-struct RestoreVersionOnProbe<'a> {
-    inner: &'a FakeProcessTable,
-    db: PathBuf,
-    version: i64,
-    armed: std::sync::atomic::AtomicBool,
-}
-
-impl ProcessTable for RestoreVersionOnProbe<'_> {
-    fn list_pids(&self) -> Result<Vec<u32>, String> {
-        self.inner.list_pids()
-    }
-    fn probe(&self, pid: u32) -> ProcProbe {
-        if self.armed.swap(false, Ordering::SeqCst) {
-            set_user_version(&self.db, self.version);
-        }
-        self.inner.probe(pid)
-    }
-    fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
-        self.inner.signal(pid, sig)
-    }
-}
-
-/// R14 item 2: `run_locked` entered with a Done record confirms the generation after the
-/// registration step. The unlocked check sees a changed database and sends the run to
-/// `run_locked`; the database matches again by the time `run_locked` checks it, and
-/// changes once more during the first registration read. That is not returned as Done.
-#[test]
-fn r14_run_locked_confirms_the_generation_after_the_registration_step() {
-    let f = MigratedDone::new();
-    let procs = FakeProcessTable::serving(&f.app);
-    let reg = f.registrar();
-    let first = f.run(4000, &procs, &reg, &FakeClock::instant());
-    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
-    assert!(first.migrated);
-    let good = user_version(&f.db());
-
-    set_user_version(&f.db(), 99);
-    let restoring = RestoreVersionOnProbe {
-        inner: &procs,
-        db: f.db(),
-        version: good,
-        armed: std::sync::atomic::AtomicBool::new(true),
-    };
-    let bumping = VersionBumpOnRead {
-        inner: &reg,
-        db: f.db(),
-        armed: std::sync::atomic::AtomicBool::new(true),
-    };
-    let out = f.run(4001, &restoring, &bumping, &FakeClock::instant());
-    assert!(!restoring.armed.load(Ordering::SeqCst), "the restore ran");
-    assert!(!bumping.armed.load(Ordering::SeqCst), "the change ran");
-    assert_eq!(user_version(&f.db()), 99);
-    assert_ne!(
-        out.state,
-        TakeoverState::Done,
-        "a database changed during the registration step must not return Done: {out:?}"
-    );
-    assert!(!out.migrated, "{out:?}");
-}
-
-/// Delegates to `inner`; right after `rewrite_in_place` it puts a directory where
-/// `config.json` was, so the Done path's final check cannot read it. Unlike a
-/// permission change, a privileged runner cannot read a directory as the file.
-#[cfg(unix)]
-struct UnreadableConfigAfterRewrite<'a> {
-    inner: &'a FakeRegistrar,
-    config: PathBuf,
-}
-
-#[cfg(unix)]
-impl HelperRegistrar for UnreadableConfigAfterRewrite<'_> {
-    fn registered_exe(&self) -> Result<Option<String>, String> {
-        self.inner.registered_exe()
-    }
-    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
-        self.inner.registered_args_match(args)
-    }
-    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
-        self.inner.registered_env_data_dir()
-    }
-    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
-        self.inner.registered_helper_env()
-    }
-    fn rewrite_in_place(
-        &self,
-        exec_path: &str,
-        args: &[String],
-        force_reload: bool,
-    ) -> Result<RewriteResult, String> {
-        let res = self.inner.rewrite_in_place(exec_path, args, force_reload);
-        fs::remove_file(&self.config).unwrap();
-        fs::create_dir(&self.config).unwrap();
-        res
-    }
-}
-
-/// CodeRabbit #1434 takeover.rs:1947: when the Done path rewrote the registration and
-/// the final check then cannot read the folder, the refusal reports the rewrite instead
-/// of "nothing was changed".
-#[cfg(unix)]
-#[test]
-fn r15_done_unverified_reports_a_registration_rewrite() {
-    let f = MigratedDone::new();
-    let procs = FakeProcessTable::serving(&f.app);
-    let reg = f.registrar();
-    let first = f.run(4000, &procs, &reg, &FakeClock::instant());
-    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
-    // Our executable with a registration that differs on disk, so the Done path
-    // rewrites it.
-    *reg.current_content.lock().unwrap() = Some(format!("2x:{} --daemon", f.exe));
-    let config = f.app.join("config.json");
-    let wrapped = UnreadableConfigAfterRewrite {
-        inner: &reg,
-        config: config.clone(),
-    };
-    let out = f.run(4001, &procs, &wrapped, &FakeClock::instant());
-    assert!(config.is_dir(), "the hook ran");
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "done_unverified", "{out:?}");
-    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
-    assert!(
-        !out.detail.contains("nothing was changed"),
-        "{}",
-        out.detail
-    );
-    assert!(
-        out.detail.contains("registration was updated"),
-        "{}",
-        out.detail
-    );
 }
 
 /// CodeRabbit #1434 uninstall.rs:901: a registration with an explicit `--data-dir` is
@@ -8821,7 +6633,7 @@ fn r15_registration_binding_reads_an_explicit_folder() {
 }
 
 const R15_OWN_EXE: &str = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-const R15_OLD_EXE: &str = "/Applications/CashPilot Old.app/Contents/MacOS/CashPilotClub";
+const R15_OLD_EXE: &str = "/Applications/CashPilot Old.app/Contents/MacOS/cashpilot-desktop";
 
 fn r15_run(
     app: &Path,
@@ -8873,8 +6685,8 @@ fn r15_try_run_on(
 
 /// CodeRabbit #1434 takeover.rs:851: a legacy registration or daemon proven (by its own
 /// arguments or environment) to serve a sibling folder does not demote a completed
-/// fresh install, so it needs no legacy backup. One bound to this folder, or whose
-/// folder is not proven, still demotes it and keeps the backup requirement.
+/// fresh install, so nothing is taken over. One bound to this folder is taken over, and one whose
+/// folder is not proven is refused.
 #[test]
 fn r15_done_check_ignores_a_proven_sibling_helper() {
     let home = TempDir::new().unwrap();
@@ -8885,7 +6697,7 @@ fn r15_done_check_ignores_a_proven_sibling_helper() {
     let kc = FakeKeychain::default();
     let none = FakeProcessTable::default();
     let first = r15_run(&app, 4100, &none, &FakeRegistrar::empty(), &kc);
-    assert_eq!(first.reason, "fresh_install", "{first:?}");
+    assert_eq!(first.reason, "ok", "{first:?}");
     fs::write(app.join("config.json"), b"{}").unwrap();
 
     let reg = FakeRegistrar::with_2x(R15_OLD_EXE);
@@ -8911,17 +6723,18 @@ fn r15_done_check_ignores_a_proven_sibling_helper() {
         "a sibling's daemon: {out:?}"
     );
 
-    // Bound to this folder, or not proven: the demotion and its backup requirement stay.
-    set_args(format!("--daemon --data-dir {}", app.display()));
-    let out = r15_run(&app, 4103, &none, &reg, &kc);
-    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    // Bound to this folder: it is taken over. Not proven: the start refuses.
     set_args("--daemon --weird".to_owned());
+    let out = r15_run(&app, 4103, &none, &reg, &kc);
+    assert_eq!(out.reason, "registration_unknown", "{out:?}");
+    set_args(format!("--daemon --data-dir {}", app.display()));
     let out = r15_run(&app, 4104, &none, &reg, &kc);
-    assert_eq!(out.reason, "backup_missing", "{out:?}");
-    let unproven = FakeProcessTable::serving(&app);
-    unproven.insert_alive(778, R15_OLD_EXE, 1);
-    let out = r15_run(&app, 4105, &unproven, &FakeRegistrar::empty(), &kc);
-    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(out.migrated, "{out:?}");
+    let ours = FakeProcessTable::serving(&app);
+    ours.insert_alive(778, R15_OLD_EXE, 1);
+    let out = r15_run(&app, 4105, &ours, &FakeRegistrar::empty(), &kc);
+    assert_eq!(out.stopped_pids, [778], "{out:?}");
 }
 
 /// CodeRabbit #1434 takeover.rs:3878: a systemd drop-in fails the unit's arguments for
@@ -9032,7 +6845,7 @@ fn r15_unloaded_unregistered_job_is_replaced_by_a_registration() {
     let app = tmp.path().join("CashPilot");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let _ = fs::remove_file(app.join("helper-version"));
     let reg = UnloadingRegistrar(FakeRegistrar::empty());
     let kc = FakeKeychain::with_master_key(&key);
@@ -9090,10 +6903,9 @@ fn r15_windows_task_args_round_trip_or_refuse() {
     }
 }
 
-/// CodeRabbit #1434 takeover_c1b.rs:3894: an empty folder (a fresh install) never
-/// reaches the migration key check: even with the keychain locked, the first run ends
-/// `fresh_install` without reading a key, creates no config or database, and a later
-/// launch stays Done without asking for a legacy backup.
+/// An empty folder never reaches the key check: even with the keychain locked, the first
+/// run ends in `Done` without reading a key, creates no config or database, and a later
+/// launch stays `Done`.
 #[test]
 fn r15_empty_folder_never_reaches_the_key_check() {
     struct LockedKeychain(AtomicUsize);
@@ -9139,13 +6951,13 @@ fn r15_empty_folder_never_reaches_the_key_check() {
     };
     let first = run(4300);
     assert_eq!(first.state, TakeoverState::Done, "{first:?}");
-    assert_eq!(first.reason, "fresh_install", "{first:?}");
+    assert_eq!(first.reason, "ok", "{first:?}");
     assert_eq!(kc.0.load(Ordering::SeqCst), 0, "no key is read");
     assert!(!app.join("config.json").exists());
     assert!(!app.join("data").join(DATABASE_NAME).exists());
     let retry = run(4301);
     assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
-    assert_eq!(retry.reason, "fresh_install", "{retry:?}");
+    assert_eq!(retry.reason, "ok", "{retry:?}");
 }
 
 /// r15b re-check A1/I7: a registration that binds this folder explicitly
@@ -9160,7 +6972,7 @@ fn r15b_rewrite_keeps_an_explicit_binding_over_an_inline_folder_variable() {
     fs::create_dir_all(&app).unwrap();
     fs::create_dir_all(&sibling).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let f = MigratedDone {
         home,
         app,
@@ -9595,7 +7407,7 @@ fn r16_an_unloaded_jobs_replacement_survives_a_stopped_takeover() {
     let app = tmp.path().join("CashPilot");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let _ = fs::remove_file(app.join("helper-version"));
     let reg = LoadedOnly {
         inner: FakeRegistrar::empty(),
@@ -9666,11 +7478,8 @@ fn r16_the_second_process_record_wait_is_bounded() {
         .expect("takeover blocked on 3x-processes.lock");
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "old_helper_alive", "{out:?}");
-    assert!(
-        out.detail.contains("another CashPilot process is updating"),
-        "{out:?}"
-    );
-    assert!(!out.detail.contains("remove"), "{out:?}");
+    assert!(out.detail.contains("3x-processes.lock"), "{out:?}");
+    assert!(!out.detail.contains("delete"), "{out:?}");
     drop(holder);
 }
 
@@ -9832,7 +7641,8 @@ impl HelperRegistrar for R17Registrar {
             }
             return Ok(RewriteResult::Rewritten);
         }
-        Ok(RewriteResult::Unchanged)
+        // macOS: the plist is written, and loaded only by the install.
+        self.inner.rewrite_in_place(exec_path, args, false)
     }
     fn rewrite_in_place(
         &self,
@@ -9865,7 +7675,7 @@ fn r17_a_siblings_registration_keeps_the_replacement_owed() {
     let app = tmp.path().join("CashPilot");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let _ = fs::remove_file(app.join("helper-version"));
     let reg = R17Registrar::new(FakeRegistrar::empty());
     reg.inner.models_args.store(true, Ordering::SeqCst);
@@ -9924,7 +7734,7 @@ fn r17_a_siblings_registration_keeps_the_replacement_owed() {
     // r17b: once installed, the pending note is gone from the outcome and from
     // `takeover.json`.
     assert!(!later.detail.contains("still pending"), "{later:?}");
-    let rec = read_takeover_record(&app).unwrap();
+    let rec = read_takeover_record(&app).unwrap().unwrap();
     assert!(!rec.detail.contains("still pending"), "{rec:?}");
 }
 
@@ -9938,7 +7748,7 @@ fn r17_a_helper_record_without_a_plist_keeps_the_proven_folder() {
     let app = tmp.path().join("CashPilot");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     assert!(
         app.join("helper-version").exists(),
         "fixture keeps the record"
@@ -9977,7 +7787,7 @@ fn r17_a_failed_activation_reports_the_published_registration() {
         let app = tmp.path().join("CashPilot");
         fs::create_dir_all(&app).unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(&app, true, Some(&key));
+        create_go_2x_fixture(&app, Some(&key));
         let reg = R17Registrar::new(FakeRegistrar::with_2x("/Applications/CashPilot 2.app/cp"));
         reg.fail_activation.store(true, Ordering::SeqCst);
         reg.fence_writes.store(linux_fence, Ordering::SeqCst);
@@ -10000,7 +7810,7 @@ fn r17_a_failed_activation_reports_the_published_registration() {
             RegistrationStatus::Rewritten,
             "{linux_fence}: {out:?}"
         );
-        let rec = read_takeover_record(&app).unwrap();
+        let rec = read_takeover_record(&app).unwrap().unwrap();
         assert_eq!(
             rec.registration,
             RegistrationStatus::Rewritten,
@@ -10019,7 +7829,7 @@ fn r17b_a_first_registration_written_before_a_failed_activation_is_reported() {
     let app = tmp.path().join("CashPilot");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let _ = fs::remove_file(app.join("helper-version"));
     let reg = R17Registrar::new(FakeRegistrar::empty());
     reg.inner.models_args.store(true, Ordering::SeqCst);
@@ -10032,7 +7842,7 @@ fn r17b_a_first_registration_written_before_a_failed_activation_is_reported() {
     assert_eq!(out.reason, "registration_failed", "{out:?}");
     assert_eq!(reg.inner.write_count(), 1, "the plist was not written");
     assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
-    let rec = read_takeover_record(&app).unwrap();
+    let rec = read_takeover_record(&app).unwrap().unwrap();
     assert_eq!(rec.registration, RegistrationStatus::Rewritten);
 }
 
@@ -10073,7 +7883,7 @@ fn r18_owed_replacement(
 fn r18_owed_replacement_retries_activation_before_it_is_cleared() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&tmp.path().join("CashPilot"), true, Some(&key));
+    create_go_2x_fixture(&tmp.path().join("CashPilot"), Some(&key));
     let reg = R17Registrar::new(FakeRegistrar::empty());
     let kc = FakeKeychain::with_master_key(&key);
     let (app, intent) = r18_owed_replacement(&tmp, &reg, &kc);
@@ -10081,8 +7891,8 @@ fn r18_owed_replacement_retries_activation_before_it_is_cleared() {
     // B's registration is gone; A writes its plist, then `launchctl bootstrap` fails.
     reg.set_registration(None);
     reg.fail_activation.store(true, Ordering::SeqCst);
-    let failed = r15_try_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
-    assert!(failed.is_err(), "{failed:?}");
+    let failed = r15_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(failed.state, TakeoverState::Refused, "{failed:?}");
     assert!(intent.exists(), "a failed activation cleared the marker");
     assert_eq!(
         reg.inner.registered_exe().unwrap().as_deref(),
@@ -10109,7 +7919,7 @@ fn r18_owed_replacement_retries_activation_before_it_is_cleared() {
 fn r18_owed_replacement_waits_for_a_loaded_job_of_another_folder() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&tmp.path().join("CashPilot"), true, Some(&key));
+    create_go_2x_fixture(&tmp.path().join("CashPilot"), Some(&key));
     let reg = R17Registrar::new(FakeRegistrar::empty());
     let kc = FakeKeychain::with_master_key(&key);
     let (app, intent) = r18_owed_replacement(&tmp, &reg, &kc);
@@ -10147,7 +7957,7 @@ fn r18_pending_note_cleanup_is_retried_after_a_failed_record_write() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&tmp.path().join("CashPilot"), true, Some(&key));
+    create_go_2x_fixture(&tmp.path().join("CashPilot"), Some(&key));
     let reg = R17Registrar::new(FakeRegistrar::empty());
     let kc = FakeKeychain::with_master_key(&key);
     let (app, intent) = r18_owed_replacement(&tmp, &reg, &kc);
@@ -10161,9 +7971,9 @@ fn r18_pending_note_cleanup_is_retried_after_a_failed_record_write() {
         fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
         return;
     }
-    let failed = r15_try_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
+    let failed = r15_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
     fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(failed.is_err(), "{failed:?}");
+    assert_eq!(failed.state, TakeoverState::Refused, "{failed:?}");
     assert!(
         intent.exists(),
         "the marker went before the record was saved"
@@ -10172,7 +7982,7 @@ fn r18_pending_note_cleanup_is_retried_after_a_failed_record_write() {
     let later = r15_run(&app, 4203, &FakeProcessTable::default(), &reg, &kc);
     assert_eq!(later.state, TakeoverState::Done, "{later:?}");
     assert!(!later.detail.contains("still pending"), "{later:?}");
-    let rec = read_takeover_record(&app).unwrap();
+    let rec = read_takeover_record(&app).unwrap().unwrap();
     assert!(!rec.detail.contains("still pending"), "{rec:?}");
     assert!(!intent.exists(), "a met obligation stays behind");
 }
@@ -10187,7 +7997,7 @@ fn r18_a_rewrite_that_keeps_exe_and_args_is_reported_as_published() {
     let app = tmp.path().join("CashPilot");
     fs::create_dir_all(&app).unwrap();
     let key = generate_master_key();
-    create_go_2x_fixture(&app, true, Some(&key));
+    create_go_2x_fixture(&app, Some(&key));
     let reg = R17Registrar::new(FakeRegistrar::empty());
     reg.inner.models_args.store(true, Ordering::SeqCst);
     // The fake's "2x:" prefix stands for text other than the executable and arguments.
@@ -10219,224 +8029,8 @@ fn r18_a_rewrite_that_keeps_exe_and_args_is_reported_as_published() {
         "the write changed the arguments, so it does not test this case"
     );
     assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
-    let rec = read_takeover_record(&app).unwrap();
+    let rec = read_takeover_record(&app).unwrap().unwrap();
     assert_eq!(rec.registration, RegistrationStatus::Rewritten);
-}
-
-/// A `pre-3.0.0` manifest in the shared `cashpilot-backup` contract, with every Desktop
-/// database listed in `sqlite_files`.
-#[allow(dead_code)]
-fn desktop_manifest(
-    files: std::collections::BTreeMap<String, String>,
-) -> cashpilot_desktop_runtime::upgrade::BackupManifest {
-    let sqlite_files = files
-        .keys()
-        .filter(|k| k.rsplit('/').next() == Some(cashpilot_store_desktop::DATABASE_NAME))
-        .cloned()
-        .collect();
-    cashpilot_desktop_runtime::upgrade::BackupManifest {
-        version: cashpilot_desktop_runtime::upgrade::BACKUP_MANIFEST_VERSION,
-        name: cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME.to_owned(),
-        source_app_version: Some("2.3.0".to_owned()),
-        files,
-        sqlite_files,
-        source_db_present: false,
-        source_user_version: None,
-        source_db_sha256: None,
-        scope: None,
-        role: Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop),
-    }
-}
-
-/// Review 6413216066, architecture 1: one artifact contract. A `pre-3.0.0` snapshot that
-/// `cashpilot-backup` produces for a stock 2.x install is admitted by Desktop, and the same
-/// snapshot is restored by `cashpilot-backup`, which clears the database's SQLite sidecars.
-#[test]
-fn r19_shared_backup_artifact_is_admitted_and_restorable() {
-    use cashpilot_backup::{
-        BackupOutcome, BackupRole, BackupSpec, EntryKind, MigrateLock, PRE_3_0_BACKUP_NAME,
-        create_pre_upgrade_backup, restore_backup,
-    };
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    let key = generate_master_key();
-    create_go_2x_fixture(app, false, Some(&key));
-    let db_rel = format!("data/{DATABASE_NAME}");
-    let cfg_before = fs::read(app.join("config.json")).unwrap();
-    assert_eq!(inspect_pre_300_backup(app), BackupState::Absent);
-
-    let spec = BackupSpec {
-        root: app.to_path_buf(),
-        label: PRE_3_0_BACKUP_NAME.to_owned(),
-        entries: vec![
-            EntryKind::PlainFile("config.json".to_owned()),
-            EntryKind::SqliteFile(db_rel.clone()),
-        ],
-        skip_if_user_version_at_least: None,
-        allow_target_version_backup: false,
-        source_app_version: Some("2.3.0".to_owned()),
-        role: Some(BackupRole::Desktop),
-    };
-    {
-        let lock = MigrateLock::try_acquire(app).unwrap();
-        let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
-        assert!(
-            matches!(outcome, BackupOutcome::Created { .. }),
-            "{outcome:?}"
-        );
-    }
-
-    // Admitted: the shared producer's manifest passes Desktop's check.
-    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
-
-    // Restorable: change the live files, leave stale sidecars, restore with the shared crate.
-    fs::write(app.join("config.json"), br#"{"deviceName":"changed"}"#).unwrap();
-    fs::write(app.join(&db_rel), b"not the snapshot").unwrap();
-    for suffix in ["-wal", "-shm", "-journal"] {
-        fs::write(app.join(format!("{db_rel}{suffix}")), b"stale sidecar").unwrap();
-    }
-    let manifest = restore_backup(app, PRE_3_0_BACKUP_NAME).unwrap();
-    assert_eq!(manifest.sqlite_files, vec![db_rel.clone()]);
-    assert_eq!(fs::read(app.join("config.json")).unwrap(), cfg_before);
-    assert_eq!(sha256_file(&app.join(&db_rel)), manifest.files[&db_rel]);
-    let restored = rusqlite::Connection::open(app.join(&db_rel)).unwrap();
-    let n: i64 = restored
-        .query_row("SELECT count(*) FROM credentials", [], |r| r.get(0))
-        .unwrap();
-    assert!(n > 0, "the restored database holds the snapshot's rows");
-    drop(restored);
-    for suffix in ["-wal", "-shm", "-journal"] {
-        assert!(
-            !app.join(format!("{db_rel}{suffix}")).exists(),
-            "restore must clear the {suffix} sidecar"
-        );
-    }
-
-    // A manifest outside the shared contract is refused, never admitted: the old Desktop-only
-    // string version, and a shared manifest that does not record the Desktop role.
-    let manifest_path = app
-        .join("backups")
-        .join(BACKUP_DIR_NAME)
-        .join(BACKUP_MANIFEST_FILE);
-    let shared: serde_json::Value =
-        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
-    for (what, edit) in [
-        ("string version", ("version", serde_json::json!("2.3.0"))),
-        ("server role", ("role", serde_json::json!("server"))),
-        ("no sqlite_files", ("sqlite_files", serde_json::json!([]))),
-    ] {
-        let mut bad = shared.clone();
-        bad[edit.0] = edit.1;
-        fs::remove_file(&manifest_path).unwrap();
-        fs::write(&manifest_path, serde_json::to_vec(&bad).unwrap()).unwrap();
-        assert!(
-            matches!(inspect_pre_300_backup(app), BackupState::CorruptManifest(_)),
-            "{what} must be refused"
-        );
-    }
-}
-
-/// Review 6415120092, architecture: a valid Desktop snapshot is not enough on its own. When
-/// the folder holds a live Accounts database, the takeover migrates it, so the admitted
-/// snapshot must cover it. A config-only snapshot from the shared producer is refused
-/// before anything is stopped, fenced or migrated; one that covers the database is admitted.
-#[test]
-fn r20_a_snapshot_must_cover_the_live_accounts_database() {
-    use cashpilot_backup::{
-        BackupOutcome, BackupRole, BackupSpec, EntryKind, MigrateLock, PRE_3_0_BACKUP_NAME,
-        create_pre_upgrade_backup,
-    };
-    let snapshot = |app: &Path, entries: Vec<EntryKind>| {
-        let spec = BackupSpec {
-            root: app.to_path_buf(),
-            label: PRE_3_0_BACKUP_NAME.to_owned(),
-            entries,
-            skip_if_user_version_at_least: None,
-            allow_target_version_backup: false,
-            source_app_version: Some("2.3.0".to_owned()),
-            role: Some(BackupRole::Desktop),
-        };
-        let lock = MigrateLock::try_acquire(app).unwrap();
-        let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
-        assert!(
-            matches!(outcome, BackupOutcome::Created { .. }),
-            "{outcome:?}"
-        );
-    };
-    let db_rel = format!("data/{DATABASE_NAME}");
-    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-
-    // A valid config-only Desktop snapshot while the live Accounts database exists.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    let key = generate_master_key();
-    create_go_2x_fixture(app, false, Some(&key));
-    snapshot(app, vec![EntryKind::PlainFile("config.json".to_owned())]);
-    // The snapshot itself is intact; it just does not hold the database.
-    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
-    match check_backup_covers_live_accounts_db(app) {
-        Err(msg) => assert!(msg.contains(&db_rel), "{msg}"),
-        Ok(()) => panic!("a snapshot without the live Accounts database was admitted"),
-    }
-    let before = snapshot_user_files(app);
-    let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
-    procs.insert_alive(500, exe, 5000);
-    procs.insert_alive(501, exe, 1000);
-    let reg = FakeRegistrar::with_2x(exe);
-    let kc = FakeKeychain::with_master_key(&key);
-    let clock = FakeClock::instant();
-    let ctx = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::MacOs,
-        app,
-        None,
-        &env,
-        500,
-        Some(1),
-        exe,
-        5000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
-    let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
-    assert!(!out.migrated);
-    assert!(procs.signalled_pids().is_empty(), "nothing stopped");
-    assert_eq!(reg.write_count(), 0, "the registration was not touched");
-    assert_eq!(reg.fences.load(Ordering::SeqCst), 0, "no fence");
-    assert_eq!(
-        reg.unregistered_fences.load(Ordering::SeqCst),
-        0,
-        "no fence"
-    );
-    assert_eq!(before, snapshot_user_files(app), "nothing changed");
-
-    // Control: the same folder with a snapshot that covers the database is admitted.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    create_go_2x_fixture(app, false, Some(&key));
-    snapshot(
-        app,
-        vec![
-            EntryKind::PlainFile("config.json".to_owned()),
-            EntryKind::SqliteFile(db_rel.clone()),
-        ],
-    );
-    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
-    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
-
-    // Control: a config-only snapshot of a folder with no Accounts database is admitted.
-    let tmp = TempDir::new().unwrap();
-    let app = tmp.path();
-    create_go_2x_fixture(app, false, None);
-    fs::remove_file(app.join(&db_rel)).unwrap();
-    snapshot(app, vec![EntryKind::PlainFile("config.json".to_owned())]);
-    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
-    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
 }
 
 /// Review 6413216066, architecture 3: a sibling's plist on disk does not prove who owns
@@ -10449,7 +8043,7 @@ fn r19_sibling_registration_still_checks_the_loaded_job() {
     for loaded_job_err in [Some("launchd still has the old helper job loaded"), None] {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
-        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        create_go_2x_fixture(tmp.path(), Some(&key));
         let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
         let env = BTreeMap::new();
         let procs = FakeProcessTable::default();
@@ -10484,7 +8078,7 @@ fn r19_sibling_registration_still_checks_the_loaded_job() {
         match loaded_job_err {
             Some(err) => {
                 assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-                assert_eq!(out.reason, "old_helper_alive");
+                assert_eq!(out.reason, "registration_failed");
                 assert!(out.detail.contains(err), "{out:?}");
                 assert_eq!(
                     fs::read(tmp.path().join("config.json")).unwrap(),

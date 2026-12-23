@@ -108,6 +108,12 @@ fn make_engines() -> FakeEngines {
     }
 }
 
+/// Start options for a folder that this version already works with: it has an identity.
+fn start_current(dir: impl AsRef<std::path::Path>) -> StartupOptions {
+    cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.as_ref(), None).unwrap();
+    StartupOptions::new(dir.as_ref())
+}
+
 fn started_app(dir: &TempDir) -> (DesktopApp, Arc<RecordingEventSink>) {
     let fe = make_engines();
     let events = Arc::new(RecordingEventSink::new());
@@ -170,6 +176,40 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
         e,
         AppEvent::Error { scope, .. } if scope == "store"
     )));
+}
+
+/// A setting from the environment goes into config.json only when the folder is new. With
+/// data of an earlier version, or a setting that is not saved yet, the takeover copies the
+/// folder first; until then the app writes no byte into the data.
+#[test]
+fn startup_saves_no_carried_setting_before_the_takeover_has_decided() {
+    let carried = |dir: &TempDir, name: &str, value: &str| {
+        let mut opts = StartupOptions::new(dir.path());
+        opts.env.insert(name.to_owned(), value.to_owned());
+        let events = Arc::new(RecordingEventSink::new());
+        DesktopApp::new(make_engines().engines, events as Arc<_>).startup(opts)
+    };
+    let old = TempDir::new().unwrap();
+    let config = old.path().join("config.json");
+    std::fs::write(&config, r#"{"deviceName":"mine"}"#).unwrap();
+    let err = carried(&old, "CASHPILOT_PIDS_LIMIT", "77").unwrap_err();
+    assert!(err.contains("Open CashPilot again"), "{err}");
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        r#"{"deviceName":"mine"}"#
+    );
+    assert!(!old.path().join("data").exists());
+    assert!(!old.path().join(".client_id").exists());
+
+    // The same start fills a new folder, and a later one with another setting waits.
+    let new = TempDir::new().unwrap();
+    carried(&new, "CASHPILOT_PIDS_LIMIT", "77").unwrap();
+    let config = new.path().join("config.json");
+    let saved = std::fs::read_to_string(&config).unwrap();
+    assert!(saved.contains("77"), "{saved}");
+    carried(&new, "CASHPILOT_PIDS_LIMIT", "77").unwrap();
+    carried(&new, "CASHPILOT_PROXIED_ONLY", "true").unwrap_err();
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), saved);
 }
 
 #[test]
@@ -1989,6 +2029,7 @@ async fn p3_e_publish_drops_firewall_program_and_keeps_remove_firewall() {
         ..DesktopConfig::default()
     };
     cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg).unwrap();
+    start_current(dir.path());
 
     let (app, _) = started_app(&dir);
     let mut vals = BTreeMap::new();
@@ -2136,7 +2177,7 @@ async fn p1_12_startup_uses_verified_master_key_resolver_over_wrong_keychain_ent
     // B17c's verified resolver must reject `wrong_key`, select `real_key` from `.credential_key`,
     // and decrypt the stored credential cleanly.
     let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
-    app.startup(StartupOptions::new(dir.path())).unwrap();
+    app.startup(start_current(dir.path())).unwrap();
     let got = app.get_credentials("pawns").unwrap();
     assert_eq!(got.get("account"), Some(&val));
 }

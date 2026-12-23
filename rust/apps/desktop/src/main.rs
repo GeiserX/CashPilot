@@ -23,11 +23,10 @@ use cashpilot_desktop_runtime::{
     keychain::OsKeychain,
     paths::{TargetOs, resolve_app_dir, resolve_app_dir_and_override},
     takeover::{
-        self, CallerRole, OsHelperRegistrar, OsProcessTable, SystemClock, TakeoverContext,
-        TakeoverState,
+        self, CallerRole, CheckFinding, CheckReport, OsHelperRegistrar, OsProcessTable,
+        SystemClock, TakeoverContext, TakeoverState,
     },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
-    upgrade::{CheckFinding, CheckReport, UpgradeContext, run_preflight},
     vm_roles::VmGuardOnce,
 };
 use std::path::Path;
@@ -70,28 +69,36 @@ fn check_setup_refusal(json: bool, app_dir: Option<&Path>, code: &str, err: &str
 }
 
 fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
-    let app_dir = match resolve_app_dir(data_dir) {
-        Ok(dir) => dir,
+    let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
+        Ok(res) => res,
         Err(err) => return check_setup_refusal(json, None, "invalid_data_dir", &err),
     };
     let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
         Err(err) => return check_setup_refusal(json, Some(&app_dir), "invalid_environment", &err),
     };
-    let helper = OsHelperManager::new(&app_dir);
     let exe = current_exe_string();
-    let ctx = UpgradeContext::new(
+    let procs = OsProcessTable::new();
+    let own_start_time_ms = match procs.current_start_time_ms() {
+        Ok(ms) => ms,
+        Err(err) => return check_setup_refusal(json, Some(&app_dir), "old_helper_alive", &err),
+    };
+    let registrar = OsHelperRegistrar::new(&app_dir);
+    let report = takeover::run_check(&TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
         &app_dir,
-        data_dir,
+        custom_data_dir.as_deref(),
         &env,
-        &OsKeychain,
-        &helper,
+        std::process::id(),
+        OsProcessTable::current_parent_pid(),
         &exe,
-        env!("CARGO_PKG_VERSION"),
-        None,
-        false,
-    );
-    let report = run_preflight(&ctx);
+        own_start_time_ms,
+        &procs,
+        &registrar,
+        &OsKeychain,
+        &SystemClock,
+    ));
     if json {
         if let Ok(out) = serde_json::to_string_pretty(&report) {
             println!("{out}");
@@ -146,11 +153,11 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let clock = SystemClock;
 
     let _ = takeover::run_daemon_with_backoff(
-        || {
+        |published_last_time| {
             run_daemon_attempt(
                 || {
                     let own_start_time_ms = procs.current_start_time_ms()?;
-                    let ctx = TakeoverContext::new(
+                    let mut ctx = TakeoverContext::new(
                         CallerRole::Daemon,
                         TargetOs::current(),
                         &app_dir,
@@ -165,11 +172,13 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
                         &OsKeychain,
                         &clock,
                     );
+                    ctx.published_last_time = published_last_time;
                     takeover::run(&ctx)
                 },
                 |msg| eprintln!("{msg}"),
             )
         },
+        || takeover::is_done(&app_dir),
         std::thread::sleep,
         None,
     );

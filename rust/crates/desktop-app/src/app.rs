@@ -31,6 +31,7 @@ use crate::traits::{
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use cashpilot_desktop_runtime::client_id::ClientIdentity;
 #[cfg(test)]
 use cashpilot_desktop_runtime::config::read_pairing;
 use cashpilot_desktop_runtime::config::{
@@ -38,6 +39,7 @@ use cashpilot_desktop_runtime::config::{
     carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
+use cashpilot_desktop_runtime::handover::start::{DataState, ready_to_open};
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING,
     FALLBACK_PAIRING_ALT, KEYRING_SERVICE, KeychainError, MasterKeyError, Secret, VerifyKeyError,
@@ -496,6 +498,22 @@ impl DesktopApp {
             }
         };
 
+        // Before anything below writes: data of an earlier version belongs to the takeover,
+        // which copies it first. A setting carried over from the environment would change it.
+        let opened = ready_to_open(&opts.app_dir, &opts.env).and_then(|state| {
+            if state == DataState::Fresh {
+                // First, so the files written next are not taken for an earlier version's.
+                ClientIdentity::load_or_init(&opts.app_dir, None)?;
+            }
+            Ok(())
+        });
+        if let Err(err) = opened {
+            if let Some(ref w) = log_writer {
+                w.log_line(&format!("startup: {err}"));
+            }
+            return Err(self.fail_start("config", &err));
+        }
+
         // Complete a pairing publication that a crash left between the config marker
         // and pairing.json, so the Desktop 1.x check below sees the committed pairing.
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
@@ -522,7 +540,8 @@ impl DesktopApp {
             }
         }
 
-        // Load config.json and check Desktop 1.x refusal + 6-var carry-over.
+        // Load config.json. The marker of an interrupted pairing change hid a Desktop 1.x
+        // folder from the first check. Then carry over the settings of the environment.
         let (mut cfg, existed) = match load_config(&opts.app_dir) {
             Ok(res) => res,
             Err(err) => {
@@ -548,9 +567,9 @@ impl DesktopApp {
             return Err(self.fail_start("config", &err));
         }
 
-        // Open SQLite store with accounts schema (B17c).
+        // Open the store. An old database that appears only now stays as it is.
         let data_dir = opts.app_dir.join("data");
-        let store = match Store::open_with_accounts(&data_dir) {
+        let store = match Store::open_current_accounts(&data_dir) {
             Ok(st) => st,
             Err(err) => {
                 if let Some(ref w) = log_writer {
@@ -6910,6 +6929,12 @@ mod tests {
         assert_ne!(on_disk.language, "es", "the refused change reached disk");
     }
 
+    /// Start options for a folder that this version already works with: it has an identity.
+    fn start_current(dir: impl AsRef<Path>) -> StartupOptions {
+        let _ = ClientIdentity::load_or_init(dir.as_ref(), None);
+        StartupOptions::new(dir.as_ref())
+    }
+
     /// A Leave that startup completes reaches the firewall, like a Leave saved live.
     #[tokio::test]
     async fn r3_startup_delivers_a_recovered_leave_to_the_firewall() {
@@ -6934,7 +6959,7 @@ mod tests {
             Arc::clone(&firewall),
         );
         let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
         app.deliver_startup_effects().await;
         let calls = firewall.calls();
         assert!(
@@ -7790,7 +7815,7 @@ mod tests {
             let (mut engines, _, _) = test_engines();
             engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
             let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-            app.startup(StartupOptions::new(dir.path()))
+            app.startup(start_current(dir.path()))
                 .expect("the start succeeds");
             app
         };
@@ -7893,7 +7918,7 @@ mod tests {
             );
             engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
             let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-            if let Err(err) = app.startup(StartupOptions::new(dir.path())) {
+            if let Err(err) = app.startup(start_current(dir.path())) {
                 panic!("start {start} must run: {err}");
             }
             let (cfg, _) = load_config(dir.path()).unwrap();
@@ -8093,7 +8118,7 @@ mod tests {
             let (mut engines, _, _) = test_engines();
             engines.keychain = Arc::clone(kc) as Arc<dyn Keychain>;
             let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-            app.startup(StartupOptions::new(dir))
+            app.startup(start_current(dir))
                 .map(|_| app)
                 .unwrap_or_else(|e| panic!("start must run: {e}"))
         };
@@ -8329,11 +8354,9 @@ mod tests {
         assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
         assert!(read_pairing_file(dir.path()).unwrap().is_none());
 
-        // A 1.x carry-over stopped after its marker with no proof (a Go 2.3 carry-over
-        // cut before an upgrade): only the marker goes, so the 1.x server and mode stay,
-        // byte for byte, and the 1.x credential stays for the carry-over to run again.
-        // This build refuses a 1.x folder (D5), on this start and the next, and changes
-        // nothing more.
+        // A 1.x carry-over stopped after its marker with no proof. This build refuses a 1.x
+        // folder (D5), on this start and the next, and changes nothing: the 1.x server,
+        // mode and credential stay, and so does the marker, for the version that wrote it.
         let dir = tempfile::TempDir::new().unwrap();
         write_config_atomic(
             dir.path(),
@@ -8345,13 +8368,13 @@ mod tests {
             },
         )
         .unwrap();
-        let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
         let legacy = dir.path().join(".upstream_enrolment_key");
         std::fs::write(&legacy, ["legacy", "enrol", "value"].join("-")).unwrap();
         let _ = pairing_owner_id(dir.path());
         let (mut cfg, _) = load_config(dir.path()).unwrap();
         cfg.pairing_revision = "rev-carry".to_owned();
         write_config_atomic(dir.path(), &cfg).unwrap();
+        let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
         for _ in 0..2 {
             let (res, _) = start(dir.path(), None);
             let err = res.expect_err("a 1.x folder is refused");
@@ -9833,7 +9856,7 @@ mod tests {
         write_config_atomic(dir.path(), &cfg).unwrap();
 
         let app = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         let settings_json = serde_json::to_string(&app.get_settings_state().unwrap()).unwrap();
         let saved_json =
@@ -9886,7 +9909,7 @@ mod tests {
         let mut engines1 = test_engines().0;
         engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
         let app1 = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
-        app1.startup(StartupOptions::new(dir.path())).unwrap();
+        app1.startup(start_current(dir.path())).unwrap();
 
         let mut leave = BTreeMap::new();
         leave.insert("upstreamUrl".to_owned(), String::new());
@@ -9905,7 +9928,7 @@ mod tests {
         let mut engines2 = test_engines().0;
         engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
         let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
-        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.startup(start_current(dir.path())).unwrap();
         app2.deliver_startup_effects().await;
 
         let calls = fw2.calls();
@@ -9935,7 +9958,7 @@ mod tests {
         write_config_atomic(dir.path(), &cfg).unwrap();
 
         let app = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
         let state = app.get_settings_state().unwrap();
         let mut values: BTreeMap<String, String> = state
             .environment
@@ -10244,7 +10267,7 @@ mod tests {
         let mut engines1 = test_engines().0;
         engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
         let app = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         // 1. Leave while firewall provider fails -> marker persists for rev A.
         let mut leave_vals = BTreeMap::new();
@@ -10279,7 +10302,7 @@ mod tests {
         let mut engines2 = test_engines().0;
         engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
         let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
-        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.startup(start_current(dir.path())).unwrap();
         app2.deliver_startup_effects().await;
         assert!(
             read_firewall_retire_marker(dir.path()).unwrap().is_none(),
@@ -10756,7 +10779,7 @@ mod tests {
             test_engines().0,
             Arc::new(crate::events::NoopEventSink),
         ));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         let plock_path = dir.path().join("pairing.json.lock");
         let plock =
@@ -10813,7 +10836,7 @@ mod tests {
             test_engines().0,
             Arc::new(crate::events::NoopEventSink),
         ));
-        app2.startup(StartupOptions::new(dir2.path())).unwrap();
+        app2.startup(start_current(dir2.path())).unwrap();
 
         let clock_path = dir2.path().join(CONFIG_LOCK_FILE);
         let clock =
@@ -11406,7 +11429,7 @@ mod tests {
         let mut engines1 = test_engines().0;
         engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
         let app = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         // 1. Leave while firewall removal fails -> marker persists for rev A.
         let mut leave_vals = BTreeMap::new();
@@ -11447,7 +11470,7 @@ mod tests {
         let mut engines2 = test_engines().0;
         engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
         let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
-        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.startup(start_current(dir.path())).unwrap();
         app2.deliver_startup_effects().await;
         assert!(
             read_firewall_retire_marker(dir.path()).unwrap().is_none(),

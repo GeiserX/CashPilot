@@ -1097,7 +1097,7 @@ pub fn render_launch_agent_plist(
 }
 
 /// Render a macOS LaunchAgent plist, preserving any `<key>EnvironmentVariables</key><dict>...</dict>`
-/// block present in an existing 2.x plist (`C1B-SPEC.md` Step 8).
+/// block present in an existing 2.x plist.
 pub fn render_launch_agent_plist_preserving_env(
     label: &str,
     exec_path: &str,

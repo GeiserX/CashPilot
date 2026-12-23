@@ -6,7 +6,7 @@
 use super::Stop;
 use crate::client_id::ClientIdentity;
 use crate::config::{CONFIG_FILE, carry_over_env_into_config, detect_desktop_1x, load_config};
-use crate::takeover::{FENCED_FROM_FILE, REPLACE_UNLOADED_JOB_FILE, TAKEOVER_RUN_DIR};
+use crate::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR};
 use cashpilot_store_desktop::{DATABASE_NAME, SchemaWork, Store};
 use std::collections::BTreeMap;
 use std::fs;
@@ -94,6 +94,21 @@ pub fn data_state(
     })
 }
 
+/// The question before this version opens the folder for writing, after the takeover. `Err`
+/// says why it must not, for the user.
+pub fn ready_to_open(app_dir: &Path, env: &BTreeMap<String, String>) -> Result<DataState, String> {
+    let recorded = crate::takeover::read_takeover_record(app_dir)?.and_then(|rec| rec.client_id);
+    let state = data_state(app_dir, env, recorded.as_deref())
+        .map_err(|stop| format!("{}. {}", stop.cause.trim_end_matches('.'), stop.next))?;
+    match state {
+        DataState::NeedsUpdate(why) => Err(format!(
+            "this folder has data of an earlier version ({}), and it was not copied yet. Open CashPilot again",
+            why.join("; ")
+        )),
+        ready => Ok(ready),
+    }
+}
+
 fn desktop_1x(why: String) -> Stop {
     Stop::new(
         "desktop_1x",
@@ -151,19 +166,14 @@ fn database_work(app_dir: &Path) -> Result<SchemaWork, Stop> {
 
 /// Whether an earlier takeover of this folder passed the fence and did not finish.
 pub fn unfinished_takeover(app_dir: &Path) -> Result<bool, Stop> {
-    for name in [FENCED_FROM_FILE, REPLACE_UNLOADED_JOB_FILE] {
-        let path = app_dir.join(TAKEOVER_RUN_DIR).join(name);
-        match fs::symlink_metadata(&path) {
-            Ok(_) => return Ok(true),
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(Stop::new(
-                    "unsafe_folder",
-                    format!("cannot read {}: {e}", path.display()),
-                    "make sure this computer account may read the CashPilot data folder",
-                ));
-            }
-        }
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(Stop::new(
+            "unsafe_folder",
+            format!("cannot read {}: {e}", path.display()),
+            "make sure this computer account may read the CashPilot data folder",
+        )),
     }
-    Ok(false)
 }
