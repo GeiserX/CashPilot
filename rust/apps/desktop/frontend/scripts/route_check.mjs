@@ -52,7 +52,7 @@ const storj = { slug: "storj", name: "Storj", description: "", docker: { image: 
 const refused = routeChoiceSection(storj, route);
 check("RULE 2: no box for a service that cannot be routed", !refused.includes("<select"), refused);
 check("RULE 2: it says why, escaped", refused.includes("publishes a port &lt;on the host&gt;."), refused);
-check("RULE 2: no box at all without proxies", routeChoiceSection(honeygain, { ...route, proxies: [] }) === "");
+check("RULE 2: no box at all without proxies", routeChoiceSection(honeygain, { ...route, proxies: [], recorded: {} }) === "");
 check("RULE 2: no box for a custom service", routeChoiceSection({ ...honeygain, custom: true }, route) === "");
 
 const only = routeChoiceSection(honeygain, { ...route, proxiedOnly: true });
