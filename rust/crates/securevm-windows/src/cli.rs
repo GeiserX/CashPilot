@@ -6,12 +6,19 @@ use cashpilot_securevm_core::Ctx;
 use cashpilot_securevm_core::goflag::go_quote;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+#[cfg(any(windows, test))]
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 /// vm_setup.go exit codes.
 pub const VM_EXIT_OK: i32 = 0;
 pub const VM_EXIT_FAILED: i32 = 1;
 pub const VM_EXIT_USAGE: i32 = 2;
 pub const VM_EXIT_PROOF_FAILED: i32 = 3;
+/// `--vm-remove` ended without an error, but it did not confirm that
+/// everything this install made is gone. Its report says what is left.
+pub const VM_EXIT_PARTIAL: i32 = 4;
 
 /// hyperv.go `ErrUnsupported`.
 pub const ERR_UNSUPPORTED: &str = "the Secure VM (Windows 11 Pro) needs Windows 11 with Hyper-V";
@@ -48,6 +55,56 @@ pub fn write_vm_earner_password(
         return Err("no Secure VM earner password is saved in this Windows account".into());
     }
     writeln!(out, "{earner}").map_err(|e| e.to_string())
+}
+
+/// The contexts an interrupt cancels.
+static INTERRUPTS: Mutex<Vec<Arc<AtomicBool>>> = Mutex::new(Vec::new());
+
+/// Go's `signal.NotifyContext(context.Background(), os.Interrupt)` for a role:
+/// Ctrl+C and Ctrl+Break cancel the context, and the role then cleans up.
+pub(crate) fn interrupt_ctx() -> Ctx {
+    let ctx = Ctx::background();
+    INTERRUPTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(ctx.cancel_flag());
+    #[cfg(windows)]
+    console::listen();
+    ctx
+}
+
+/// Handles one console control event. False leaves it to Windows.
+#[cfg(any(windows, test))]
+pub(crate) fn console_event(kind: u32) -> bool {
+    // CTRL_C_EVENT and CTRL_BREAK_EVENT: what Go calls os.Interrupt.
+    if kind > 1 {
+        return false;
+    }
+    for flag in &*INTERRUPTS.lock().unwrap_or_else(|e| e.into_inner()) {
+        flag.store(true, Ordering::SeqCst);
+    }
+    true
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod console {
+    type Handler = unsafe extern "system" fn(u32) -> i32;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<Handler>, add: i32) -> i32;
+    }
+    // Windows calls it on its own thread, so it may take the lock.
+    unsafe extern "system" fn on_event(kind: u32) -> i32 {
+        i32::from(super::console_event(kind))
+    }
+    pub(super) fn listen() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // The handler is a static function, valid for the whole process.
+        ONCE.call_once(|| unsafe {
+            SetConsoleCtrlHandler(Some(on_event), 1);
+        });
+    }
 }
 
 /// What one guard routine found (the fields `runVMGuard` logs).
@@ -128,9 +185,7 @@ pub fn utc_log_line(now: chrono::DateTime<chrono::Utc>, msg: &str) -> String {
 }
 
 /// vm_guard.go `rotatingLog`: appends to `path`, moves it to `path.1` once
-/// it passes `max`. A line that cannot be written is dropped. Go also keeps
-/// the data folder's file journal (`RotateJournaledLog`, `OpenAppend`);
-/// that journal is part of the guard engine, which this build leaves out.
+/// it passes `max`.
 pub struct RotatingLog {
     pub path: PathBuf,
     pub max: u64,
@@ -148,40 +203,65 @@ impl RotatingLog {
         if let Ok(m) = std::fs::metadata(&self.path)
             && m.len() + b.len() as u64 > self.max
         {
-            let mut old = self.path.clone().into_os_string();
-            old.push(".1");
-            if std::fs::rename(&self.path, old).is_err() {
+            let Some(dir) = self.path.parent() else {
+                return;
+            };
+            let Some(rel) = self.path.file_name().and_then(|n| n.to_str()) else {
+                return;
+            };
+            if crate::artifacts::rotate_journaled_log(dir, rel).is_err() {
                 return;
             }
         }
-        let mut o = std::fs::OpenOptions::new();
-        o.append(true).create(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            o.mode(0o600);
-        }
-        if let Ok(mut f) = o.open(&self.path) {
+        if let Ok(mut f) = crate::artifacts::open_log(&self.path) {
             let _ = f.write_all(b);
         }
     }
 }
 
 /// vm_guard.go `runVMGuardMain`, the product entry. Off Windows it is Go's
-/// refusal. On Windows the folder check runs as in Go; the guard engine
-/// (`winvm.GuardDeps` with its Hyper-V host, plan, diff and file journal) is
-/// not in this build, so the role refuses to run rather than guard nothing.
-pub fn run_vm_guard_main(dir: &str, _once: &str, on_windows: bool, stderr: &mut dyn Write) -> i32 {
+/// refusal. On Windows it verifies the provisioned directory identity, wires
+/// `default_echo` and the rotating log (echoing to stderr when `once != ""`),
+/// and runs [`crate::guard::GuardEngine`].
+pub fn run_vm_guard_main(dir: &str, once: &str, on_windows: bool, stderr: &mut dyn Write) -> i32 {
     if !on_windows {
         let _ = writeln!(stderr, "vm-guard: {ERR_UNSUPPORTED}");
         return 2;
     }
-    if let Err(e) = guard_dir(dir) {
+    let clean_dir = match guard_dir(dir) {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = writeln!(stderr, "vm-guard: {e}");
+            return 2;
+        }
+    };
+    if let Err(e) = crate::artifacts::check_created_directory(Path::new(&clean_dir)) {
         let _ = writeln!(stderr, "vm-guard: {e}");
         return 2;
     }
-    let _ = writeln!(stderr, "vm-guard: the Secure VM guard is not in this build");
-    2
+    let log_dir = PathBuf::from(&clean_dir);
+    let echo_stderr = !once.is_empty();
+    let log_for_engine = RotatingLog::new(&log_dir);
+    let log_for_cli = RotatingLog::new(&log_dir);
+    let logf = move |msg: &str| {
+        let line = utc_log_line(chrono::Utc::now(), msg);
+        log_for_cli.write(line.as_bytes());
+        if echo_stderr {
+            let _ = std::io::stderr().write_all(line.as_bytes());
+        }
+    };
+    let mut engine =
+        crate::guard::GuardEngine::new(crate::host::WinHost::new(&clean_dir), &clean_dir);
+    engine.echo = Some(Box::new(crate::host::default_echo));
+    engine.logf = Some(Box::new(move |msg: &str| {
+        let line = utc_log_line(chrono::Utc::now(), msg);
+        log_for_engine.write(line.as_bytes());
+        if echo_stderr {
+            let _ = std::io::stderr().write_all(line.as_bytes());
+        }
+    }));
+    let ctx = interrupt_ctx();
+    run_vm_guard(&ctx, &mut engine, once, &logf)
 }
 
 #[cfg(test)]
@@ -300,9 +380,60 @@ mod tests {
         );
     }
 
+    /// An interrupt ends the guard's loop and a Remove stuck in a provider.
+    #[test]
+    fn an_interrupt_ends_the_roles() {
+        use crate::host::{FakeShell, WinHost};
+        use std::time::{Duration, Instant};
+        let interrupt = || {
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                assert!(!console_event(2), "closing the console is not an interrupt");
+                assert!(console_event(0));
+            })
+        };
+        // Without the interrupt, the limit ends both waits and fails the test.
+        let limit = Duration::from_secs(10);
+        let dir = crate::artifacts::test_dir();
+        let ctx = interrupt_ctx();
+        let start = Instant::now();
+        let sent = interrupt();
+        let mut guard =
+            crate::guard::GuardEngine::new(WinHost::new(dir.path().to_str().unwrap()), dir.path());
+        let rc = run_vm_guard(&ctx.with_timeout(limit), &mut guard, "", &|_| {});
+        sent.join().unwrap();
+        assert_eq!(rc, 0);
+        assert!(ctx.err().is_some() && start.elapsed() < limit);
+
+        let ctx = interrupt_ctx();
+        assert!(ctx.err().is_none(), "a new role starts live");
+        let mut stuck = WinHost::new(dir.path().to_str().unwrap());
+        stuck.fake = Some(FakeShell(Arc::new(|ctx, _, _, _| {
+            loop {
+                if let Some(e) = ctx.err() {
+                    return Err(e.to_string());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })));
+        let start = Instant::now();
+        let sent = interrupt();
+        let mut out = Vec::new();
+        let rc = crate::inspect::run_vm_remove(
+            &ctx.with_timeout(limit),
+            r"C:\ProgramData\CashPilot",
+            |_| crate::build::RemoveDeps::new(stuck, dir.path()),
+            &mut out,
+        );
+        sent.join().unwrap();
+        assert_eq!(rc, VM_EXIT_FAILED);
+        assert!(String::from_utf8_lossy(&out).contains("canceled"));
+        assert!(start.elapsed() < limit);
+    }
+
     #[test]
     fn rotating_log_keeps_one_old_copy() {
-        let d = tempfile::tempdir().unwrap();
+        let d = crate::artifacts::test_dir();
         let l = RotatingLog {
             path: d.path().join(GUARD_LOG_FILE),
             max: 10,

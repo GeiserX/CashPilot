@@ -6,13 +6,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-securevm-core = { path = "../securevm-core" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+fs2 = "0.4"
+getrandom = "0.3"
+hex = "0.4"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 
 [dev-dependencies]
 cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
 tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security_Authorization", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
