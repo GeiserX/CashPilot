@@ -25,9 +25,9 @@ use crate::notify::{
 use crate::startup::parse_timestamp;
 
 /// Grace period before alerting on an exited/dead container, down proxied copy, or lost Docker
-/// (`oracle/app/main.py:CONTAINER_DOWN_GRACE = timedelta(minutes=10)`).
-pub const CONTAINER_DOWN_GRACE_SECS: i64 = 10 * 60;
-/// Grace period before alerting on a missing deployment (`oracle/app/placement.py:MISSING_GRACE = 30 min`).
+/// (`app/main.py:661`: `CONTAINER_DOWN_GRACE = timedelta(minutes=30)`).
+pub const CONTAINER_DOWN_GRACE_SECS: i64 = 30 * 60;
+/// Grace period before alerting on a missing deployment (`app/placement.py:272`: `MISSING_GRACE = timedelta(minutes=30)`).
 pub const MISSING_GRACE_SECS: i64 = 30 * 60;
 /// Cooldown for `account_disabled` alerts (1 year, cleared on recovery).
 const ACCOUNT_DISABLED_COOLDOWN_HOURS: u32 = 24 * 365;

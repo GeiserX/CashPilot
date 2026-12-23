@@ -329,7 +329,7 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
         "restart mid-outage must not double-push"
     );
 
-    // Worker comes back online: requires 3 consecutive sweeps to clear alert.
+    // Worker comes back online: requires 2 consecutive sweeps to clear alert (app/main.py:3147).
     let fresh_hb = (now + ChronoDuration::minutes(4))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
@@ -342,48 +342,46 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
         })
         .unwrap();
 
-    for sweep in 1..=2 {
-        let t = now + ChronoDuration::minutes(4 + sweep * 2);
-        // keep heartbeat fresh
-        let hb = t.format("%Y-%m-%d %H:%M:%S").to_string();
-        store
-            .with_connection(|c| {
-                c.execute(
-                    "UPDATE workers SET last_heartbeat = ?1 WHERE id = ?2",
-                    params![hb, w_docker],
-                )
-            })
-            .unwrap();
-        assert_eq!(
-            run_stale_workers_at(&jobs_after_restart, t, t0).await,
-            Outcome::Success
-        );
-        let alerts = store.list_alerts_by_kind("worker", 20).unwrap();
-        assert!(
-            alerts.iter().any(|a| a.subject == "cid-docker-1"),
-            "sweep {sweep} must NOT clear alert yet"
-        );
-    }
-
-    // 3rd consecutive online sweep clears the alert!
-    let t3 = now + ChronoDuration::minutes(10);
-    let hb3 = t3.format("%Y-%m-%d %H:%M:%S").to_string();
+    // 1st online sweep must NOT clear alert yet.
+    let t1 = now + ChronoDuration::minutes(6);
+    let hb1 = t1.format("%Y-%m-%d %H:%M:%S").to_string();
     store
         .with_connection(|c| {
             c.execute(
                 "UPDATE workers SET last_heartbeat = ?1 WHERE id = ?2",
-                params![hb3, w_docker],
+                params![hb1, w_docker],
             )
         })
         .unwrap();
     assert_eq!(
-        run_stale_workers_at(&jobs_after_restart, t3, t0).await,
+        run_stale_workers_at(&jobs_after_restart, t1, t0).await,
+        Outcome::Success
+    );
+    let alerts = store.list_alerts_by_kind("worker", 20).unwrap();
+    assert!(
+        alerts.iter().any(|a| a.subject == "cid-docker-1"),
+        "1st online sweep must NOT clear alert yet"
+    );
+
+    // 2nd consecutive online sweep clears the alert!
+    let t2 = now + ChronoDuration::minutes(8);
+    let hb2 = t2.format("%Y-%m-%d %H:%M:%S").to_string();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE workers SET last_heartbeat = ?1 WHERE id = ?2",
+                params![hb2, w_docker],
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_stale_workers_at(&jobs_after_restart, t2, t0).await,
         Outcome::Success
     );
     let alerts = store.list_alerts_by_kind("worker", 20).unwrap();
     assert!(
         alerts.iter().all(|a| a.subject != "cid-docker-1"),
-        "3rd consecutive online sweep must clear worker alert"
+        "2nd consecutive online sweep must clear worker alert"
     );
 }
 
@@ -446,21 +444,21 @@ async fn health_check_events_container_down_account_disabled_missing_proxied_sta
     );
     let now = fixed_now();
     let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
-    let down_since = (now - ChronoDuration::minutes(15)).to_rfc3339();
+    let down_since = (now - ChronoDuration::minutes(35)).to_rfc3339();
     let deployed_long_ago = (now - ChronoDuration::hours(2))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
 
     // Online Docker worker reporting:
     // - earnapp: running (check_ok)
-    // - honeygain: exited 15 min ago with exit_code 1 (container alert!)
-    // - repocket: exited 15 min ago but stopped by CashPilot (NO container alert!)
+    // - honeygain: exited 35 min ago (> 30 min grace) with exit_code 1 (container alert!)
+    // - repocket: exited 35 min ago but stopped by CashPilotClub (NO container alert!)
     // - pawns: fatal=account_disabled (account_disabled alert, suppresses container alert!)
     let containers = json!([
-        {"slug": "earnapp", "name": "cashpilot-earnapp", "status": "running", "deployed_by": "cashpilot", "instance": 1},
-        {"slug": "honeygain", "name": "cashpilot-honeygain", "status": "exited", "deployed_by": "cashpilot", "instance": 1, "finished_at": down_since, "exit_code": 1, "restart_policy": "no"},
-        {"slug": "repocket", "name": "cashpilot-repocket", "status": "exited", "deployed_by": "cashpilot", "instance": 1, "finished_at": down_since},
-        {"slug": "pawns", "name": "cashpilot-pawns", "status": "exited", "deployed_by": "cashpilot", "instance": 1, "finished_at": down_since, "fatal": "account_disabled", "fatal_at": down_since}
+        {"slug": "earnapp", "name": "cashpilot-earnapp", "status": "running", "deployed_by": "worker", "instance": 1},
+        {"slug": "honeygain", "name": "cashpilot-honeygain", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_since, "exit_code": 1, "restart_policy": "no"},
+        {"slug": "repocket", "name": "cashpilot-repocket", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_since},
+        {"slug": "pawns", "name": "cashpilot-pawns", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_since, "fatal": "account_disabled", "fatal_at": down_since}
     ])
     .to_string();
     let sys_info = json!({
@@ -535,10 +533,10 @@ async fn health_check_events_container_down_account_disabled_missing_proxied_sta
     assert_eq!(missing_alerts.len(), 1);
     assert_eq!(missing_alerts[0].subject, "packetstream");
 
-    // Worker loses Docker for 700 seconds (> 10 min grace) -> docker alert!
+    // Worker loses Docker for 1900 seconds (> 30 min grace) -> docker alert!
     let blind_info = json!({
         "docker_available": false,
-        "docker_unreachable_for": 700,
+        "docker_unreachable_for": 1900,
         "docker_access": "proxy"
     })
     .to_string();
@@ -1050,8 +1048,16 @@ async fn proxied_copy_and_traffic_stall_alert_and_clear_on_recovery() {
     );
     assert_eq!(stall_alerts[0].subject, format!("cashpilot-honeygain@{w1}"));
 
-    // Sweep 2 at +15 min: proxied copy past 10 min grace -> proxied alert!
-    let t2 = now + ChronoDuration::minutes(15);
+    // Sweep 2 at +15 min: still inside 30 min grace -> NO proxied alert yet!
+    let t_early = now + ChronoDuration::minutes(15);
+    assert_eq!(run_health_check_at(&jobs, t_early).await, Outcome::Success);
+    assert!(
+        store.list_alerts_by_kind("proxied", 10).unwrap().is_empty(),
+        "proxied copy down for 15 min must NOT alert before 30 min grace"
+    );
+
+    // Sweep 3 at +35 min: proxied copy past 30 min grace -> proxied alert!
+    let t2 = now + ChronoDuration::minutes(35);
     assert_eq!(run_health_check_at(&jobs, t2).await, Outcome::Success);
     let proxied_alerts = store.list_alerts_by_kind("proxied", 10).unwrap();
     assert_eq!(proxied_alerts.len(), 1);
@@ -1183,4 +1189,48 @@ async fn warm_collector_alerts_restores_retention_alerts() {
         Some("Data retention stopped because deleting old honeygain rows would change a report."),
         "retention alert must be restored into retention_bell"
     );
+}
+
+#[test]
+fn all_constants_match_reference() {
+    use cashpilot_server_jobs::fleet_state::{
+        AUTO_RESTART_COOLDOWN_SECS, PROBE_STALE_SECONDS, SUSTAINED_RECOVERY_SWEEPS,
+        WORKER_OFFLINE_PUSH_COOLDOWN,
+    };
+    use cashpilot_server_jobs::jobs::{
+        activity_hourly::{
+            SPIKE_BYTES_FLOOR, SPIKE_COOLDOWN_HOURS, SPIKE_MIN_HOURS, SPIKE_OPENS_FLOOR,
+            SPIKE_RATIO,
+        },
+        health_check::{CONTAINER_DOWN_GRACE_SECS, MISSING_GRACE_SECS},
+        ip_checks::IPGEO_MAX_AGE_SECS,
+        retry_device_links::{
+            DEVICE_LINK_FIRST_RETRY_SECS, DEVICE_LINK_GIVE_UP_SECS, DEVICE_LINK_MAX_RETRY_SECS,
+        },
+        stale_workers::{STALE_ANDROID_WORKER_SECONDS, STALE_WORKER_SECONDS},
+        update_check::RELEASES_MAX_PAGES,
+        windowed_signals::PROXIED_COPY_KEY,
+    };
+    use cashpilot_server_jobs::notify::NOTIFY_TIMEOUT;
+
+    assert_eq!(CONTAINER_DOWN_GRACE_SECS, 30 * 60);
+    assert_eq!(MISSING_GRACE_SECS, 30 * 60);
+    assert_eq!(STALE_WORKER_SECONDS, 180);
+    assert_eq!(STALE_ANDROID_WORKER_SECONDS, 45 * 60);
+    assert_eq!(SUSTAINED_RECOVERY_SWEEPS, 2);
+    assert_eq!(WORKER_OFFLINE_PUSH_COOLDOWN, Duration::from_secs(6 * 3600));
+    assert_eq!(AUTO_RESTART_COOLDOWN_SECS, 6.0 * 3600.0);
+    assert_eq!(PROBE_STALE_SECONDS, 24.0 * 3600.0);
+    assert_eq!(PROXIED_COPY_KEY, 1000);
+    assert_eq!(DEVICE_LINK_FIRST_RETRY_SECS, 6 * 60);
+    assert_eq!(DEVICE_LINK_MAX_RETRY_SECS, 4 * 3600);
+    assert_eq!(DEVICE_LINK_GIVE_UP_SECS, 24 * 3600);
+    assert_eq!(NOTIFY_TIMEOUT, Duration::from_secs(10));
+    assert_eq!(RELEASES_MAX_PAGES, 10);
+    assert_eq!(IPGEO_MAX_AGE_SECS, 7 * 86_400);
+    assert_eq!(SPIKE_COOLDOWN_HOURS, 12);
+    assert_eq!(SPIKE_MIN_HOURS, 72);
+    assert_eq!(SPIKE_RATIO, 10.0);
+    assert_eq!(SPIKE_BYTES_FLOOR, 1024.0 * 1024.0 * 1024.0);
+    assert_eq!(SPIKE_OPENS_FLOOR, 2000.0);
 }

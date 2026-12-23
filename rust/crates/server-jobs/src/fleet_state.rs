@@ -13,8 +13,8 @@ use cashpilot_notifications::Preferences;
 use chrono::{DateTime, Utc};
 
 /// Consecutive online sweeps required before clearing an offline worker alert
-/// (`oracle/app/main.py:_SUSTAINED_RECOVERY_SWEEPS = 3`).
-pub const SUSTAINED_RECOVERY_SWEEPS: i64 = 3;
+/// (`app/main.py:3147`: `_SUSTAINED_RECOVERY_SWEEPS = 2`).
+pub const SUSTAINED_RECOVERY_SWEEPS: i64 = 2;
 /// Sentinel marking that the worker's offline alert has already been cleared.
 pub const STREAK_CLEARED: i64 = -1;
 /// Per-worker offline push cooldown (`oracle/app/main.py:_WORKER_OFFLINE_PUSH_COOLDOWN_S = 6 * 3600`).
