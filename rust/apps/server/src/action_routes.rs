@@ -1010,7 +1010,27 @@ async fn run_lifecycle_command_validated(
                 && let Some(pid) = route_on(&state.store, worker_id, slug)
             {
                 let _copy_lock = routed::copy_lock(pid, worker_id, slug).await;
-                match routed::proxy(&state.store, pid, locale) {
+                let pending_removal = if matches!(command, "start" | "restart") {
+                    state
+                        .store
+                        .with_connection(|c| {
+                            c.query_row(
+                                "SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=?1 AND worker_id=?2 AND slug=?3 AND COALESCE(removing_since, '') != '')",
+                                rusqlite::params![pid, worker_id, slug],
+                                |r| r.get::<_, bool>(0),
+                            )
+                        })
+                        .map_err(internal)
+                } else {
+                    Ok(false)
+                };
+                match pending_removal {
+                    Err(e) => Err(e),
+                    Ok(true) => Err(ApiError::new(
+                        StatusCode::CONFLICT,
+                        tr(locale, "api.removed_meanwhile", Value::Null),
+                    )),
+                    Ok(false) => match routed::proxy(&state.store, pid, locale) {
                     Err(e) => Err(e),
                     Ok(p) => {
                         let mut eff_cmd = command;
@@ -1159,6 +1179,7 @@ async fn run_lifecycle_command_validated(
                             res
                         }
                     }
+                }
                 }
             } else {
                 Err(err)

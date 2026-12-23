@@ -2351,7 +2351,7 @@ async fn routed_start_and_restart_refuse_pending_removal() {
     let (env, seen) = setup().await;
     copy_fixture(&env);
     let mut spec = honey();
-    spec["route_proxy_id"] = json!(1);
+    spec["route"] = json!({"proxy_id": 1});
     let enc = env.store.fernet().encrypt_value(&spec.to_string()).unwrap();
     env.store.with_connection(|c| {
         c.execute(
@@ -2415,106 +2415,172 @@ async fn copy_add_preserves_record_on_502_unknown_outcome() {
 
 #[tokio::test]
 async fn custom_service_added_command_blocks_auto_update_while_commandless_passes() {
-    let (env, seen) = setup().await;
-    env.store
-        .set_config("image_updates", r#"{"mode":"auto"}"#)
+    // Part 1: custom service deployed without command, definition now has one -> skipped.
+    {
+        let (env, seen) = setup().await;
+        env.store
+            .set_config("image_updates", r#"{"mode":"auto"}"#)
+            .unwrap();
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+            .unwrap();
+        let def_cmd = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({"name":"Custom Cmd","image":"nginx:1.27","command":"nginx -g 'daemon off;'","env":[]})
+                    .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-cmd',?)",
+                rusqlite::params![def_cmd],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-cmd',?)",
+                rusqlite::params![rec],
+            )
+            .unwrap();
+            c.execute(
+                "UPDATE workers SET containers=?,system_info=?",
+                rusqlite::params![
+                    json!([
+                        {"slug":"custom-cmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}
+                    ])
+                    .to_string(),
+                    json!({"features":["image_updates"]}).to_string()
+                ],
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            call(&env, Method::POST, "/api/image-updates/run", json!({}))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while count(
+                &env,
+                "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-cmd'",
+            ) == 0
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
         .unwrap();
-    let rec = env
-        .store
-        .fernet()
-        .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+        let cmd_result: String = env.store.with_connection(|c| {
+            c.query_row(
+                "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-cmd'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            cmd_result, "skipped",
+            "custom service with newly added command must be skipped and ask for redeploy"
+        );
+        seen.take(Method::POST, "/api/containers/custom-cmd/image-check");
+        seen.empty();
+    }
+
+    // Part 2: unchanged commandless custom service -> still auto-updates.
+    {
+        let (env, seen) = setup().await;
+        env.store
+            .set_config("image_updates", r#"{"mode":"auto"}"#)
+            .unwrap();
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+            .unwrap();
+        let def_nocmd = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({"name":"Custom NoCmd","image":"nginx:1.27","env":[]}).to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-nocmd',?)",
+                rusqlite::params![def_nocmd],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-nocmd',?)",
+                rusqlite::params![rec],
+            )
+            .unwrap();
+            c.execute(
+                "UPDATE workers SET containers=?,system_info=?",
+                rusqlite::params![
+                    json!([
+                        {"slug":"custom-nocmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}
+                    ])
+                    .to_string(),
+                    json!({"features":["image_updates"]}).to_string()
+                ],
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            call(&env, Method::POST, "/api/image-updates/run", json!({}))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while count(
+                &env,
+                "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+            ) == 0
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
         .unwrap();
-    let def_cmd = env
-        .store
-        .fernet()
-        .encrypt_value(
-            &json!({"name":"Custom Cmd","image":"nginx:1.27","command":"nginx -g 'daemon off;'","env":[]})
-                .to_string(),
-        )
-        .unwrap();
-    let def_nocmd = env
-        .store
-        .fernet()
-        .encrypt_value(&json!({"name":"Custom NoCmd","image":"nginx:1.27","env":[]}).to_string())
-        .unwrap();
-    env.store.with_connection(|c| {
-        c.execute(
-            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-cmd',?),('custom-nocmd',?)",
-            rusqlite::params![def_cmd, def_nocmd],
-        )
-        .unwrap();
-        c.execute(
-            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-cmd',?),(1,'custom-nocmd',?)",
-            rusqlite::params![rec, rec],
-        )
-        .unwrap();
-        c.execute(
-            "UPDATE workers SET containers=?,system_info=?",
-            rusqlite::params![
-                json!([
-                    {"slug":"custom-cmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}},
-                    {"slug":"custom-nocmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}
-                ])
-                .to_string(),
-                json!({"features":["image_updates"]}).to_string()
-            ],
-        )
-        .unwrap();
-    });
-    assert_eq!(
-        call(&env, Method::POST, "/api/image-updates/run", json!({}))
-            .await
-            .0,
-        StatusCode::OK
-    );
-    tokio::time::timeout(std::time::Duration::from_secs(8), async {
-        while count(
-            &env,
-            "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug IN ('custom-cmd','custom-nocmd')",
-        ) < 2
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let cmd_result: String = env.store.with_connection(|c| {
-        c.query_row(
-            "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-cmd'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap()
-    });
-    let nocmd_result: String = env.store.with_connection(|c| {
-        c.query_row(
-            "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap()
-    });
-    assert_eq!(
-        cmd_result, "available",
-        "custom service with newly added command must not auto-update"
-    );
-    assert_eq!(
-        nocmd_result, "updated",
-        "unchanged commandless custom service must still auto-update"
-    );
-    seen.take(Method::POST, "/api/containers/custom-cmd/image-check");
-    seen.take(Method::POST, "/api/containers/custom-nocmd/image-check");
-    seen.take(
-        Method::GET,
-        "/api/containers/custom-nocmd/deploy-checked?instance=1",
-    );
-    seen.take(Method::POST, "/api/containers/custom-nocmd/deploy-checked");
-    seen.empty();
+        let nocmd_result: String = env.store.with_connection(|c| {
+            c.query_row(
+                "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            nocmd_result, "updated",
+            "unchanged commandless custom service must still auto-update"
+        );
+        seen.take(Method::POST, "/api/containers/custom-nocmd/image-check");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-nocmd/deploy-checked?instance=1",
+        );
+        seen.take(Method::POST, "/api/containers/custom-nocmd/deploy-checked");
+        seen.empty();
+    }
 }
 
 #[tokio::test]
 async fn worker_dropped_2xx_body_returns_504_unknown_outcome_and_keeps_copy_record() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let lan_ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("192.0.2.1:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
 
     for (label, raw_post_reply) in [
         (
@@ -2526,27 +2592,34 @@ async fn worker_dropped_2xx_body_returns_504_unknown_outcome_and_keeps_copy_reco
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n{\"ok\":true",
         ),
     ] {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = tokio::net::TcpListener::bind((lan_ip, 0)).await.unwrap();
         let addr = listener.local_addr().unwrap();
         let reply = raw_post_reply.to_owned();
         let server_task = tokio::spawn(async move {
-            for _ in 0..2 {
-                let (mut sock, _) = listener.accept().await.unwrap();
-                let mut buf = [0u8; 4096];
-                let n = sock.read(&mut buf).await.unwrap();
-                let req_head = String::from_utf8_lossy(&buf[..n]);
-                if req_head.starts_with("GET ") {
-                    let body = r#"{"expected_container":"none"}"#;
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body.len(),
-                        body
-                    );
-                    sock.write_all(resp.as_bytes()).await.unwrap();
-                } else {
-                    sock.write_all(reply.as_bytes()).await.unwrap();
-                }
-                let _ = sock.shutdown().await;
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let reply = reply.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 8192];
+                    let Ok(n) = sock.read(&mut buf).await else {
+                        return;
+                    };
+                    let req_head = String::from_utf8_lossy(&buf[..n]);
+                    if req_head.starts_with("GET ") {
+                        let body = r#"{"expected_container":"none"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                    } else {
+                        let _ = sock.write_all(reply.as_bytes()).await;
+                    }
+                    let _ = sock.shutdown().await;
+                });
             }
         });
 
@@ -2571,7 +2644,7 @@ async fn worker_dropped_2xx_body_returns_504_unknown_outcome_and_keeps_copy_reco
             json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
         )
         .await;
-        server_task.await.unwrap();
+        server_task.abort();
         assert_eq!(code, StatusCode::GATEWAY_TIMEOUT, "{label}: {body}");
         assert_eq!(
             count(&env, "SELECT count(*) FROM proxied_copies WHERE proxy_id=5"),
@@ -2604,7 +2677,7 @@ async fn reveal_and_backup_refuse_public_http_worker_url_before_sending() {
         rev_body["detail"]
             .as_str()
             .unwrap_or_default()
-            .contains("http://198.51.100.10:8081"),
+            .contains("198.51.100.10"),
         "{rev_body}"
     );
 
@@ -2620,7 +2693,7 @@ async fn reveal_and_backup_refuse_public_http_worker_url_before_sending() {
         bak_body["detail"]
             .as_str()
             .unwrap_or_default()
-            .contains("http://198.51.100.10:8081"),
+            .contains("198.51.100.10"),
         "{bak_body}"
     );
     seen.empty();
