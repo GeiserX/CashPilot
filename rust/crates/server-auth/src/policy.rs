@@ -72,6 +72,17 @@ pub fn validates_before_guard(method: &Method, path: &str) -> bool {
             | (&Method::POST, ["api", "claims", _, "mark"])
             | (&Method::PUT, ["api", "claims", _, "auto"])
             | (&Method::GET, ["api", "claims", _, "log"])
+            | (&Method::GET, ["api", "services", _, "logs"])
+            | (
+                &Method::POST,
+                ["api", "services", _, "start" | "stop" | "restart"]
+            )
+            | (&Method::POST, ["api", "stop" | "restart", _])
+            | (&Method::DELETE, ["api", "services", _])
+            | (&Method::DELETE, ["api", "remove", _])
+            | (&Method::POST, ["api", "workers", _, "command"])
+            | (&Method::GET, ["api", "compose"])
+            | (&Method::GET, ["api", "compose", _])
     )
 }
 
