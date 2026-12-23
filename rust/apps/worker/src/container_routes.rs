@@ -740,11 +740,21 @@ async fn api_restore(
 
     // Run the mutating restore in a detached tracked task so a client disconnect mid-restore
     // never cancels cleanup or leaves containers/marks inconsistent.
+    let target_volumes: Vec<String> = targets.values().cloned().collect();
+    let docker_touched = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let touched_task = docker_touched.clone();
     let state_task = state.clone();
     let slug_task = slug.clone();
     let handle = tokio::spawn(crate::i18n::with_locale(locale, async move {
         let _cleanup_guard = state_task.register_cleanup_task(format!("restore:{slug_task}"));
-        let res = restore::restore_state(state_task.clone(), slug_task, archives, spec).await;
+        let res = restore::restore_state_tracked(
+            state_task.clone(),
+            slug_task,
+            archives,
+            spec,
+            touched_task,
+        )
+        .await;
         if res.is_ok() {
             state_task.refresh_outside_earners().await;
         }
@@ -775,7 +785,29 @@ async fn api_restore(
                     .into_response()
             }
         }
-        Err(_) => guards::internal_server_error(),
+        Err(_) => {
+            // Never return an unmarked 500 once the restore task started: if Docker was touched,
+            // keep the unfinished mark on disk and report the service's volumes in `left`; if not,
+            // nothing was touched so report `restored: false`.
+            let detail = t(
+                "err.orchestrator.restore_failed_undone",
+                json!({"note": ""}),
+            );
+            if docker_touched.load(std::sync::atomic::Ordering::Acquire) {
+                guards::mark_restore_unfinished(&state, &slug, true, &target_volumes);
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"detail": detail, "left": target_volumes})),
+                )
+                    .into_response()
+            } else {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"detail": detail, "restored": false})),
+                )
+                    .into_response()
+            }
+        }
     }
 }
 

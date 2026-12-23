@@ -782,7 +782,7 @@ async fn remove_primary_full(
             state.record_docker_result(&res);
             res.map_err(|err| docker_failure(state, err))?;
             if mark {
-                guards::mark_stopped(&state.data_dir, &name, false);
+                let _ = guards::mark_stopped(&state.data_dir, &name, false);
             }
         }
         remove_secret_volume(state, secrets_volume).await;

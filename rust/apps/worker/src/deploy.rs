@@ -2804,9 +2804,9 @@ pub(crate) async fn deploy_raw_create_only(
                 proxy_refusal: proxy_refusal(&exc),
                 message: exc.to_string(),
             },
-            DeployError::Wallet(message) => CreateOnlyError {
-                status: StatusCode::CONFLICT,
-                message,
+            DeployError::Wallet(err) => CreateOnlyError {
+                status: err.status,
+                message: err.message,
                 proxy_refusal: None,
             },
             DeployError::TargetChanged { actual } => CreateOnlyError {
@@ -2816,6 +2816,11 @@ pub(crate) async fn deploy_raw_create_only(
             },
             DeployError::ImageUpdateFailed { message, .. } => CreateOnlyError {
                 status: StatusCode::CONFLICT,
+                message,
+                proxy_refusal: None,
+            },
+            DeployError::CriticalMount(message) => CreateOnlyError {
+                status: StatusCode::FORBIDDEN,
                 message,
                 proxy_refusal: None,
             },

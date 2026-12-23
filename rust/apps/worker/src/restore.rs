@@ -4,7 +4,10 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -39,6 +42,13 @@ pub const RESTORE_HOLD_DIR: &str = "/run/cashpilot-restore-held";
 
 const REPLACED_SUFFIX: &str = "-replaced";
 
+/// Optional fault-injection point for verifying panic handling in restore tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreFault {
+    PanicBeforeWrite,
+    PanicAfterWrite,
+}
+
 /// A restore that was refused or undone. `detail` is safe to show and names no secret.
 /// When `left` is non-empty, restored data may still be on the box.
 #[derive(Debug)]
@@ -64,6 +74,21 @@ impl RestoreError {
             left,
         }
     }
+}
+
+fn secret_volume_of(container: &Value) -> Option<String> {
+    let mounts = container.get("Mounts").and_then(Value::as_array)?;
+    for m in mounts {
+        if m.get("Type").and_then(Value::as_str) == Some("volume")
+            && norm_mount(m.get("Destination").and_then(Value::as_str).unwrap_or(""))
+                == guards::SECRET_DIR
+            && let Some(name) = m.get("Name").and_then(Value::as_str)
+            && name.starts_with(guards::SECRET_VOLUME_PREFIX)
+        {
+            return Some(name.to_owned());
+        }
+    }
+    None
 }
 
 fn docker_answer_in_log() -> String {
@@ -563,7 +588,7 @@ async fn start_restored(
 ) -> Result<bool, DockerError> {
     if guards::fence_gated(state, slug) {
         guards::clear_identity_hold(&state.data_dir, container_name);
-        guards::mark_stopped(&state.data_dir, container_name, false);
+        let _ = guards::mark_stopped(&state.data_dir, container_name, false);
         guards::mark_failed(&state.data_dir, container_name, false);
         // Without a confirmed fence (operator network is confirmed; full fence check lands later),
         // leave the container created so the guard starts it once the fence holds.
@@ -584,6 +609,26 @@ pub async fn restore_state(
     slug: String,
     archives: BTreeMap<String, Vec<u8>>,
     spec: DeploySpec,
+) -> Result<Value, RestoreError> {
+    restore_state_tracked(
+        state,
+        slug,
+        archives,
+        spec,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
+}
+
+/// Same as [`restore_state`], setting `docker_touched` right before the first durable mark /
+/// Docker write so the route handler can distinguish a panic before any write (`restored: false`)
+/// from a panic after Docker was touched (`left: [volumes...]`).
+pub async fn restore_state_tracked(
+    state: Arc<WorkerState>,
+    slug: String,
+    archives: BTreeMap<String, Vec<u8>>,
+    spec: DeploySpec,
+    docker_touched: Arc<AtomicBool>,
 ) -> Result<Value, RestoreError> {
     let Some(targets) = restore_targets(&state, &slug) else {
         return Err(RestoreError::new(
@@ -635,20 +680,17 @@ pub async fn restore_state(
     }
 
     let gated = guards::fence_gated(&state, &slug);
-    if let Err(exc) = state.docker.ping().await {
-        if matches!(
-            exc,
-            DockerError::Connect(_) | DockerError::Timeout | DockerError::UnsupportedEndpoint(_)
-        ) {
-            eprintln!("WARN: Restore of {slug}: Docker cannot be reached: {exc}");
-            return Err(RestoreError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                t(
-                    "err.orchestrator.nothing_restored_2",
-                    json!({"docker_unreachable_text": docker_unreachable_text()}),
-                ),
-            ));
-        }
+    if let Err(exc) = state.docker.ping().await
+        && matches!(exc, DockerError::Connect(_) | DockerError::Timeout)
+    {
+        eprintln!("WARN: Restore of {slug}: Docker cannot be reached: {exc}");
+        return Err(RestoreError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            t(
+                "err.orchestrator.nothing_restored_2",
+                json!({"docker_unreachable_text": docker_unreachable_text(&state)}),
+            ),
+        ));
     }
 
     let name = container_name(&slug, 1);
@@ -688,7 +730,15 @@ pub async fn restore_state(
     };
 
     restore_locked(
-        &state, &slug, &name, gated, &targets, &expected, &payloads, spec,
+        &state,
+        &slug,
+        &name,
+        gated,
+        &targets,
+        &expected,
+        &payloads,
+        spec,
+        &docker_touched,
     )
     .await
 }
@@ -718,7 +768,17 @@ async fn restore_locked(
     expected: &BTreeMap<String, BTreeMap<String, ManifestEntry>>,
     payloads: &BTreeMap<String, Vec<u8>>,
     spec: DeploySpec,
+    docker_touched: &AtomicBool,
 ) -> Result<Value, RestoreError> {
+    if state
+        .restore_fault
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        == Some(&RestoreFault::PanicBeforeWrite)
+    {
+        panic!("injected restore panic before write");
+    }
     match restore_refusal(state, slug, name, targets).await {
         Ok(Some((status, why))) => {
             let msg = if status == StatusCode::SERVICE_UNAVAILABLE {
@@ -735,7 +795,7 @@ async fn restore_locked(
                     StatusCode::SERVICE_UNAVAILABLE,
                     t(
                         "err.orchestrator.nothing_restored_2",
-                        json!({"docker_unreachable_text": docker_unreachable_text()}),
+                        json!({"docker_unreachable_text": docker_unreachable_text(state)}),
                     ),
                 ));
             }
@@ -787,6 +847,7 @@ async fn restore_locked(
     let nonce_entries: Vec<String> = nonces.iter().map(|(v, n)| format!("{v}:{n}")).collect();
 
     let outcome: Result<(Value, usize, bool), InternalError> = async {
+        docker_touched.store(true, Ordering::Release);
         if !guards::mark_restore_unfinished(state, slug, true, &nonce_entries) {
             return Err(InternalError::Restore(RestoreError::new(
                 StatusCode::CONFLICT,
@@ -816,7 +877,12 @@ async fn restore_locked(
             let n = create_restore_volume(state, volume, &nonces[volume]).await?;
             made.insert(volume.clone(), n);
         }
-        for volume in before.iter().filter(|v| !made.contains_key(v.as_str())) {
+        let extra_volumes: Vec<String> = before
+            .iter()
+            .filter(|v| !made.contains_key(v.as_str()))
+            .cloned()
+            .collect();
+        for volume in &extra_volumes {
             if !volume_exists(state, volume).await
                 && let Ok(Some(n)) = created_new(state, volume, None).await
             {
@@ -839,7 +905,7 @@ async fn restore_locked(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
-            secrets_volume: secret_env::volume_of(&container),
+            secrets_volume: secret_volume_of(&container),
         };
         containers.push(service_mc.clone());
 
@@ -869,6 +935,15 @@ async fn restore_locked(
             &made,
         )
         .await?;
+        if state
+            .restore_fault
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            == Some(&RestoreFault::PanicAfterWrite)
+        {
+            panic!("injected restore panic after write");
+        }
 
         let mut files = 0usize;
         for target in targets.keys() {

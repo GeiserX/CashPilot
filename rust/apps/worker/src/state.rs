@@ -169,6 +169,8 @@ pub struct WorkerState {
     pub restore_mark_lock: Mutex<()>,
     /// `orchestrator._RESTORE_MARK_UNWRITTEN`: in-process holds when the disk mark could not be written.
     pub restore_mark_unwritten: Mutex<HashMap<String, bool>>,
+    /// Test-only fault trigger for verifying panic handling before/after restore writes.
+    pub restore_fault: Mutex<Option<crate::restore::RestoreFault>>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,
     /// The health probe's reads in flight (`health_probe._slots`).
@@ -344,6 +346,7 @@ impl WorkerState {
             restore_lock: tokio::sync::Mutex::new(()),
             restore_mark_lock: Mutex::new(()),
             restore_mark_unwritten: Mutex::new(HashMap::new()),
+            restore_fault: Mutex::new(None),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
             shutdown_tx: tokio::sync::watch::channel(false).0,

@@ -887,26 +887,14 @@ pub fn mark_failed(data_dir: &Path, name: &str, failed: bool) -> bool {
     std::fs::write(&path, content).is_ok()
 }
 
-/// `orchestrator._mark_stopped(name, stopped)` for `.fence_gated_stopped`.
-pub fn mark_stopped(data_dir: &Path, name: &str, stopped: bool) {
-    let path = data_dir.join(".fence_gated_stopped");
-    let mut names: BTreeSet<String> = std::fs::read_to_string(&path)
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .collect();
-    if stopped {
-        names.insert(name.to_owned());
+/// Normalize a mount path by stripping trailing slashes while keeping `"/"`.
+pub fn norm_mount(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_owned()
     } else {
-        names.remove(name);
+        trimmed.to_owned()
     }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let content: String = names.iter().map(|n| format!("{n}\n")).collect();
-    let _ = std::fs::write(&path, content);
 }
 
 /// Clear a persisted node identity hold (`.fence_gated_identity/<safe_name>`).
