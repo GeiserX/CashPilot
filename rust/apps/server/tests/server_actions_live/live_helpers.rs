@@ -1012,4 +1012,63 @@ async fn worker_command_and_whitespace_body_validation_matches_3x() {
             "{path} spaces: {body}"
         );
     }
+
+    // Content-Type enforcement on POST /api/workers/1/command: text/plain or missing
+    // Content-Type must return 422 model_attributes_type and never call the worker.
+    let st_worker = worker(&env).await;
+    for ct in [Some("text/plain"), None] {
+        st_worker.lock().unwrap().last_path = None;
+        let mut req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/workers/1/command")
+            .header(header::HOST, "localhost:8080")
+            .header(header::ORIGIN, "http://localhost:8080")
+            .header(header::COOKIE, &env.owner_cookie);
+        if let Some(ct_val) = ct {
+            req = req.header(header::CONTENT_TYPE, ct_val);
+        }
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                req.body(Body::from(r#"{"command":"start","slug":"honeygain"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY, "ct={ct:?}");
+        let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body,
+            json!({"detail":[{"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from"}]}),
+            "ct={ct:?}"
+        );
+        assert!(
+            st_worker.lock().unwrap().last_path.is_none(),
+            "non-JSON Content-Type {ct:?} must never call the worker"
+        );
+    }
+
+    // Multi-source error collection on POST /api/workers/abc/command: path + body together.
+    for (payload, expected_body) in [
+        (
+            b"".as_slice(),
+            json!({"detail":[
+                {"type":"int_parsing","loc":["path","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+                {"type":"missing","loc":["body"],"msg":"Field required"}
+            ]}),
+        ),
+        (
+            b"{}".as_slice(),
+            json!({"detail":[
+                {"type":"int_parsing","loc":["path","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+                {"type":"missing","loc":["body","command"],"msg":"Field required"}
+            ]}),
+        ),
+    ] {
+        let (st, body) = send_raw("/api/workers/abc/command", owner, payload).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body, expected_body);
+    }
 }

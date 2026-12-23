@@ -916,30 +916,6 @@ fn parse_query_bool_default(
     }
 }
 
-fn parse_path_int(raw: &str, name: &str, with_input: bool) -> Result<i64, Response> {
-    match crate::s6a_support::parse_query_int_checked(raw) {
-        crate::s6a_support::QueryInt::InRange(v) => Ok(v),
-        crate::s6a_support::QueryInt::Overflow => Err(crate::s6a_support::validation(vec![
-            crate::s6a_support::issue(
-                json!(["path", name]),
-                "int_parsing_size",
-                "Unable to parse input string as an integer, exceeded maximum size",
-                with_input.then(|| json!(raw)),
-            ),
-        ])),
-        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
-            Err(crate::s6a_support::validation(vec![
-                crate::s6a_support::issue(
-                    json!(["path", name]),
-                    kind,
-                    msg,
-                    with_input.then(|| json!(raw)),
-                ),
-            ]))
-        }
-    }
-}
-
 struct LogsQuery {
     lines: i64,
     worker_id: Option<i64>,
@@ -3204,37 +3180,78 @@ async fn api_worker_command(
     principal: Option<Extension<Principal>>,
     bytes: Bytes,
 ) -> Response {
-    let worker_id = match parse_path_int(&raw_worker_id, "worker_id", false) {
-        Ok(id) => id,
-        Err(resp) => return resp,
-    };
-    let parsed = match crate::worker_routes::model(
-        &bytes,
-        true,
-        &[
-            crate::worker_routes::Field::RequiredString("command"),
-            crate::worker_routes::Field::NonNullString("slug"),
-            crate::worker_routes::Field::Object("spec"),
-            crate::worker_routes::Field::Bool("allow_shared_identity"),
-            crate::worker_routes::Field::String("step_up_password"),
-        ],
-    ) {
-        Ok(v) => v,
-        Err(mut err) => {
-            if let Some(items) = err.detail.as_array_mut() {
-                for item in items {
-                    if let Some(obj) = item.as_object_mut() {
-                        obj.remove("input");
-                        obj.remove("ctx");
-                    }
-                }
-            }
-            return err.into_response();
+    let mut errs = Vec::new();
+    let worker_id = match crate::s6a_support::parse_query_int_checked(&raw_worker_id) {
+        crate::s6a_support::QueryInt::InRange(id) => Some(id),
+        crate::s6a_support::QueryInt::Overflow => {
+            errs.push(crate::s6a_support::issue(
+                json!(["path", "worker_id"]),
+                "int_parsing_size",
+                "Unable to parse input string as an integer, exceeded maximum size",
+                None,
+            ));
+            None
+        }
+        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
+            errs.push(crate::s6a_support::issue(
+                json!(["path", "worker_id"]),
+                kind,
+                msg,
+                None,
+            ));
+            None
         }
     };
+    let parsed = if !bytes.is_empty() && !crate::pycompat::is_json_content_type(&headers) {
+        if std::str::from_utf8(&bytes).is_err() {
+            return crate::pycompat::internal_server_error();
+        }
+        errs.push(crate::s6a_support::issue(
+            json!(["body"]),
+            "model_attributes_type",
+            "Input should be a valid dictionary or object to extract fields from",
+            None,
+        ));
+        None
+    } else {
+        match crate::worker_routes::model(
+            &bytes,
+            true,
+            &[
+                crate::worker_routes::Field::RequiredString("command"),
+                crate::worker_routes::Field::NonNullString("slug"),
+                crate::worker_routes::Field::Object("spec"),
+                crate::worker_routes::Field::Bool("allow_shared_identity"),
+                crate::worker_routes::Field::String("step_up_password"),
+            ],
+        ) {
+            Ok(v) => Some(v),
+            Err(err) => {
+                if let Some(items) = err.detail.as_array() {
+                    let is_json_invalid = items
+                        .first()
+                        .and_then(|v| v.get("type"))
+                        .and_then(Value::as_str)
+                        == Some("json_invalid");
+                    if is_json_invalid {
+                        return err.into_response();
+                    }
+                    errs.extend(items.iter().cloned());
+                } else {
+                    return err.into_response();
+                }
+                None
+            }
+        }
+    };
+    if !errs.is_empty() {
+        return crate::s6a_support::validation(errs);
+    }
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }
+    let worker_id = worker_id.expect("validated worker_id");
+    let parsed = parsed.expect("validated body");
     let body = WorkerCommandBody {
         command: parsed["command"].as_str().unwrap_or_default().to_owned(),
         slug: parsed
