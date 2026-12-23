@@ -11,14 +11,17 @@ path = "src/bin/cpbackup.rs"
 
 [dependencies]
 cashpilot-backup = { path = "../backup" }
+cashpilot-catalog = { path = "../catalog" }
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-earnings = { path = "../earnings" }
 cashpilot-income-export = { path = "../income-export" }
 getrandom = "0.3"
+regex = "1"
 rpassword = "7"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_norway = "0.9"
 sha2 = "0.10"
 subtle = "2"
 
