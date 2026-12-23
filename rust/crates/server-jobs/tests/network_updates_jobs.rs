@@ -1421,8 +1421,8 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
     seed_hourly(w_phone, 80, 100_000_000, 5_000_000_000);
     // w_floor: 80 hours + 12x median (120 MB) < 1 GiB floor
     seed_hourly(w_floor, 80, 10_000_000, 120_000_000);
-    // w_ratio: 80 hours + 2x median (4 GiB vs 2 GiB) < 10x ratio
-    seed_hourly(w_ratio, 80, 2_000_000_000, 4_000_000_000);
+    // w_ratio: 80 hours + 2.5x median (5 GiB vs 2 GiB) < 10x ratio (would spike if ratio lowered to 2x)
+    seed_hourly(w_ratio, 80, 2_000_000_000, 5_000_000_000);
     // w_optout: 80 hours + huge spike, not opted in
     seed_hourly(w_optout, 80, 100_000_000, 5_000_000_000);
     // w_spike: 80 hours + 50x median (5 GiB vs 100 MB) >= 1 GiB floor
