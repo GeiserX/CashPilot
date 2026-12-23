@@ -407,13 +407,17 @@ pub async fn push_account_disabled_alert(
         return;
     }
     let masks = device_masks(&jobs.catalog, None);
-    let pending = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_push_pending(alert_id)
-        })
-        .unwrap_or(false);
+    let pending = match jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.alert_push_pending(alert_id)
+    }) {
+        Ok(p) => p,
+        Err(_) => {
+            // Keep any "already sent" mark so a failed pending read never causes a second push.
+            jobs.fleet.end_account_disabled_push(alert_id);
+            return;
+        }
+    };
     if pending {
         let already_sent = jobs.fleet.is_account_disabled_push_sent(alert_id);
         let ok = if already_sent {
@@ -436,11 +440,15 @@ pub async fn push_account_disabled_alert(
             }
             sent
         };
-        if ok {
-            let _ = jobs.store.with_connection_mut(|conn| {
-                let ns = NotificationStore::new(conn, &masks)?;
-                ns.acknowledge_alert_push(alert_id)
-            });
+        if ok
+            && jobs
+                .store
+                .with_connection_mut(|conn| {
+                    let ns = NotificationStore::new(conn, &masks)?;
+                    ns.acknowledge_alert_push(alert_id)
+                })
+                .is_ok()
+        {
             jobs.fleet.clear_account_disabled_push_sent(alert_id);
         }
     } else {
