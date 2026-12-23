@@ -3117,7 +3117,10 @@ async fn auto_image_update_broken_2xx_json_returns_error_without_history_or_bell
         "broken 2xx JSON on image update must not write a history row"
     );
     assert_eq!(
-        count(&env, "SELECT count(*) FROM alerts WHERE kind='image_update'"),
+        count(
+            &env,
+            "SELECT count(*) FROM alerts WHERE kind='image_update'"
+        ),
         0,
         "broken 2xx JSON on image update must not write a bell alert"
     );

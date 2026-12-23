@@ -285,7 +285,8 @@ mod tests {
         assert_eq!(traffic, "moving");
 
         // Entries older than one hour expire even when their worker is absent from the listing.
-        let w2 = json!({"_worker_id": 2, "container_id": "w2c1", "net_rx_bytes": 50, "net_tx_bytes": 0});
+        let w2 =
+            json!({"_worker_id": 2, "container_id": "w2c1", "net_rx_bytes": 50, "net_tx_bytes": 0});
         baselines.sample("storj", &[&w2], 140.0);
         assert_eq!(baselines.0.len(), 3);
         baselines.sample("storj", &[&c3_t2, &c4_t2], 140.0 + 3601.0);
