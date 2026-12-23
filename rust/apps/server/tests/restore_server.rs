@@ -230,7 +230,7 @@ async fn setup_env(worker_a_url: &str, worker_b_url: &str) -> TestEnv {
     let pw_hash = hash_password(OWNER_PASSWORD).unwrap();
     let key_a_enc = store.fernet().encrypt_value(WORKER_KEY_A).unwrap();
     let key_b_enc = store.fernet().encrypt_value(WORKER_KEY_B).unwrap();
-    let si = json!({"features": ["instances", "state_backup", "state_restore", "isolation_default"], "containers_listed": true}).to_string();
+    let si = json!({"features": ["instances", "state_backup", "state_restore", "isolation_default", "fence_gated"], "containers_listed": true}).to_string();
 
     store.with_connection(|c| {
         c.execute(
@@ -647,7 +647,7 @@ async fn restore_full_validation_order_and_happy_path() {
     .await;
     assert_eq!(st, StatusCode::OK, "{resp}");
     assert_eq!(resp["status"], "restored");
-    assert_eq!(resp["service"], "Mysterium");
+    assert_eq!(resp["service"], "MystNodes");
     assert_eq!(resp["worker"], "box-a");
     assert_eq!(resp["files"], 2);
     assert_eq!(resp["started"], true);
@@ -869,7 +869,9 @@ async fn concurrent_restore_refused_and_client_disconnect_still_settles() {
         .await
     });
 
-    worker_reached.notified().await;
+    tokio::time::timeout(Duration::from_secs(5), worker_reached.notified())
+        .await
+        .expect("worker was not reached within 5s");
 
     // Second restore while first is in flight -> 409.
     let (st2, resp2) = post_restore(
