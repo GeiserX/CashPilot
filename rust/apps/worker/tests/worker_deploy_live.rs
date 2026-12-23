@@ -1854,7 +1854,7 @@ async fn isolation_mode_gate_matches_3x_lan_fence() {
             g.networks.insert(
                 "cashpilot-isolated".into(),
                 json!({
-                    "Id": "net-iso-1",
+                    "Id": "cashpilot-isolated",
                     "Name": "cashpilot-isolated",
                     "Driver": "bridge",
                     "Labels": {"cashpilot.isolation": "managed"}
