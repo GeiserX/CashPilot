@@ -252,3 +252,19 @@ fn ordinary_unread_copy_has_no_share_but_mixed_metering_is_unknown() {
         .insert("worker_remote_unmetered".into(), "false".into());
     assert_eq!(data.summarise(1).services[0].watts, Some(65.0));
 }
+
+#[test]
+fn watts_unavailable_reason_uses_cashpilotclub_brand() {
+    let mut data = fleet();
+    data.config
+        .insert("power_price_per_kwh".into(), "0.20".into());
+    data.config.insert("power_currency".into(), "USD".into());
+    data.inventory = None;
+    let report = data.summarise(30);
+    assert_eq!(
+        report.cost_unavailable_reason.as_deref(),
+        Some(
+            "CashPilotClub could not reach its workers. Costs that need worker readings are unknown, not zero."
+        )
+    );
+}
