@@ -18,6 +18,7 @@
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { build } from "vite";
+import { ALL_READY, fakeTauri } from "./fake_tauri.mjs";
 import { lastCommandLine, renderServerCommands } from "../.harness-build/render/server_commands.js";
 
 import { wireServerCommandsFirewall } from "../.harness-build/render/server_commands_wire.js";
@@ -140,6 +141,7 @@ for (const leavePath of ["Leave button", "clear address"]) {
   const { output } = await build({
     root,
     logLevel: "silent",
+    define: ALL_READY,
     build: {
       write: false,
       minify: false,
@@ -175,13 +177,12 @@ for (const leavePath of ["Leave button", "clear address"]) {
     navigator: { userAgent: "Windows" },
     setTimeout: () => {},
     window: {
-      runtime: { EventsOnMultiple: () => {} },
       // The dashboard reads the state again on a timer while the window is shown
       // and when it is focused (main.ts); this check needs neither.
       addEventListener: () => {},
       setInterval: () => 0,
       clearInterval: () => {},
-      go: { main: { App: {
+      __TAURI_INTERNALS__: fakeTauri({
         GetAppState: async () => ({
           config: { firstRunComplete: true },
           runtime: { available: true },
@@ -189,7 +190,7 @@ for (const leavePath of ["Leave button", "clear address"]) {
         }),
         SetupResume: async () => null,
         AllowServerCommandsThroughFirewall: async () => { throw error; },
-      } } },
+      }),
     },
   });
   await new Promise(setImmediate);

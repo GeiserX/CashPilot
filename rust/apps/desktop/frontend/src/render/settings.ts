@@ -40,11 +40,11 @@ export function renderEnvSetting(item: EnvSetting, extra = "") {
   `;
 }
 
-// A Secret setting never puts its stored value in the page. The box starts empty
-// and its placeholder says whether a value is saved. Show reveals only what the
-// user types; a read-only secret is copied from memory by main.ts.
+// The stored value of a Secret setting never comes to the window. The box starts
+// empty and its placeholder says whether a value is saved. Show reveals only what
+// the user types; Rust copies a read-only secret (screens/settings.ts).
 function secretInput(item: EnvSetting): string {
-  const saved = item.value !== "";
+  const saved = item.saved === true;
   const common = `type="password" autocomplete="new-password" spellcheck="false" aria-label="${escapeHtml(item.label)}"`;
   if (item.readOnly) {
     return `<span class="secret-field">

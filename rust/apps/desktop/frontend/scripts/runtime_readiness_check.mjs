@@ -1,10 +1,12 @@
-// Run the real runtime status wiring with Wails and the browser clock stubbed.
+// Run the real runtime status wiring with Tauri and the browser clock stubbed.
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { build } from "vite";
+import { ALL_READY, fakeTauri } from "./fake_tauri.mjs";
 
 const { output: [entry] } = await build({
   logLevel: "error",
+  define: ALL_READY,
   build: { ssr: "src/main.ts", write: false },
 });
 const appModule = `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`;
@@ -108,13 +110,12 @@ async function openApp(key, initialRuntime, firstRunComplete, hostCheck, binding
   // Advance the Docker wait without sleeping. Toast dismissal is outside this check.
   globalThis.setTimeout = (fn, ms) => { if (ms <= 1000) { now += ms; queueMicrotask(fn); } };
   globalThis.window = {
-    runtime: { EventsOnMultiple: (event, fn) => events.set(event, fn) },
     // The dashboard reads the state again on a timer while the window is shown and
     // when it is focused (main.ts); this check drives neither.
     addEventListener: () => {},
     setInterval: () => 0,
     clearInterval: () => {},
-    go: { main: { App: {
+    __TAURI_INTERNALS__: fakeTauri({
       GetAppState: async () => ({ config: { mode: "lead", firstRunComplete }, runtime: initialRuntime, guides: [] }),
       GetRuntimeGuides: async () => [],
       SetupResume: async () => null,
@@ -122,7 +123,7 @@ async function openApp(key, initialRuntime, firstRunComplete, hostCheck, binding
       DockerDesktopEngineReady: async () => true,
       HostCheck: hostCheck,
       ...bindings,
-    } } },
+    }, events),
   };
   await import(`${appModule}#${key}`);
   await setImmediate();

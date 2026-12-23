@@ -13,7 +13,7 @@ import type { FleetState } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 
-type ReachView = Pick<FleetState, "reach" | "uiUrl" | "localApiUrl" | "apiKey" | "apiListening">;
+type ReachView = Pick<FleetState, "reach" | "uiUrl" | "localApiUrl" | "apiKeySaved" | "apiListening">;
 
 function stat(label: string, value: string): string {
   return `<div class="detail-stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
@@ -43,7 +43,7 @@ export function renderFleetConnect(fleet: ReachView, snippets: string): string {
             <div class="connection-grid">
               ${stat(t("fleet_reach.stat.uiUrl"), fleet.uiUrl)}
               ${stat(t("fleet_reach.stat.localApi"), fleet.localApiUrl)}
-              ${stat(t("fleet_reach.stat.apiKey"), fleet.apiKey ? t("fleet_reach.stat.generated") : t("fleet_reach.stat.missing"))}
+              ${stat(t("fleet_reach.stat.apiKey"), fleet.apiKeySaved ? t("fleet_reach.stat.generated") : t("fleet_reach.stat.missing"))}
               ${stat(t("fleet_reach.stat.listener"), fleet.apiListening ? t("fleet_reach.stat.listening") : t("fleet_reach.stat.offline"))}
             </div>
             ${pending}

@@ -20,7 +20,7 @@ ORIGIN = DESKTOP / "frontend" / "ORIGIN"
 LOCALES = DESKTOP / "frontend" / "src" / "locales"
 MESSAGES = ROOT / "rust" / "crates" / "desktop-app" / "locales" / "desktop_messages.json"
 GENERATOR = MESSAGES.with_name("generate_desktop_messages.py")
-# The sign-up link and code of every service, as the older app had them.
+# The sign-up link and code of every service. Not one letter may change.
 REFERRALS = ROOT / "tests" / "desktop_referrals.json"
 # Licences a development package of the screens may have.
 LICENCES = {"MIT", "Apache-2.0", "MPL-2.0", "ISC", "BSD-3-Clause"}
@@ -159,3 +159,35 @@ def test_the_support_links_of_the_screens_stay_the_same():
     source = (DESKTOP / "frontend" / "src" / "render" / "settings.ts").read_text(encoding="utf-8")
     links = re.findall(r'"(https://(?:github\.com/sponsors|www\.buymeacoffee\.com)/[^"]*)"', source)
     assert links == ["https://github.com/sponsors/GeiserX", "https://www.buymeacoffee.com/geiser"]
+
+
+def test_the_screens_call_the_rust_commands_by_their_names_and_arguments():
+    """Tauri finds an argument by its name, so a wrong name fails only when somebody clicks."""
+    adapter = (DESKTOP / "frontend" / "src" / "bridge" / "app.ts").read_text(encoding="utf-8")
+    calls = {
+        names[0]: names[1:]
+        for line in re.findall(r"^export const \w+ = command<.*>\(([^()]*)\);$", adapter, re.M)
+        if (names := re.findall(r'"(\w+)"', line))
+    }
+    assert len(calls) == adapter.count("= command<") > 100, "a call is missing or named twice"
+    commands = {}
+    for path in git_files("rust/apps/desktop/src"):
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for name, params in re.findall(
+            r"#\[tauri::command\]\s*(?:pub(?:\([^)]*\))? )?(?:async )?fn (\w+)\((.*?)\)\s*(?:->|\{)", source, re.S
+        ):
+            pairs = re.findall(r"(\w+):\s*((?:[^,<]|<[^>]*>)+)", params)
+            values = [arg for arg, kind in pairs if not kind.startswith(("State<", "AppHandle", "WebviewWindow"))]
+            commands[name] = [re.sub(r"_(\w)", lambda m: m[1].upper(), arg) for arg in values]
+    both = calls.keys() & commands.keys()
+    assert len(both) >= 20, "the search for commands no longer finds them"
+    wrong = [
+        f"{name}: the screens send {calls[name]}, Rust takes {commands[name]}"
+        for name in sorted(both)
+        if calls[name] != commands[name]
+    ]
+    assert not wrong, "\n".join(wrong)
+    allowed = set(
+        re.findall(r'"(\w+)"', (DESKTOP / "permissions" / "local.toml").read_text().split("commands.allow")[1])
+    )
+    assert not (calls.keys() & allowed) - commands.keys(), "the window may call a command that does not exist"

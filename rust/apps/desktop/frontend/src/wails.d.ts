@@ -1,174 +1,14 @@
-declare module "../wailsjs/go/main/App" {
-  export function GetAppState(): Promise<AppState>;
-  export function GetSettingsState(): Promise<SettingsState>;
-  export function SaveSettings(values: Record<string, string>): Promise<SettingsState>;
-  export function GetFleetState(): Promise<FleetState>;
-  export function AddFleetDevice(values: Record<string, string>): Promise<FleetState>;
-  export function RemoveFleetDevice(id: number): Promise<FleetState>;
-  // A lead's commands to the CashPilot Docker workers that report to it (lead_workers.go).
-  export function DeployToWorker(slug: string, req: WorkerDeployRequest): Promise<WorkerDeployResult>;
-  export function CommandWorkerCopy(workerId: number, slug: string, command: string, instance: number): Promise<string>;
-  export function CompleteOnboarding(): Promise<void>;
-  export function InstallBackgroundHelper(): Promise<void>;
-  export function RemoveBackgroundHelper(): Promise<void>;
-  export function BackgroundHelperStatus(): Promise<BackgroundStatus>;
-  export function CheckRuntime(): Promise<RuntimeStatus>;
-  // The Secure VM (app_securevm.go). Install and Undo show macOS's
-  // administrator prompt; progress arrives as "securevm:progress" events.
-  export function SecureVMStatus(): Promise<SecureVMStatus>;
-  export function SecureVMInstall(): Promise<void>;
-  // Windows: the open-file dialog for the Windows ISO ("" when cancelled), then
-  // the ISO, edition and product key a first install uses.
-  export function SecureVMPickISO(): Promise<string>;
-  export function SecureVMSetMedia(iso: string, edition: "home" | "pro", key: string): Promise<void>;
-  export function SecureVMVerify(): Promise<SecureVMProof>;
-  export function SecureVMUndo(): Promise<SecureVMRemoveResult>;
-  export function SecureVMPlace(slug: string, where: "host" | "vm"): Promise<void>;
-  // Linux: the earners Undo deletes and what it keeps, before it runs.
-  export function SecureVMUndoPlan(): Promise<SecureVMUndoPlan>;
-  export function SecureVMOpenScreen(slug: string): Promise<void>;
-  export function SecureVMStart(): Promise<void>;
-  export function SecureVMStop(): Promise<void>;
-  // Reads this PC afresh (Windows only; elsewhere facts.supported is false).
-  export function HostCheck(): Promise<HostCheckResult>;
-  // Checks the local Docker Desktop pipes without reading the full checklist.
-  export function DockerDesktopEngineReady(): Promise<boolean>;
-  // The Docker checklist's actions (Windows only; elsewhere they fail).
-  export function StartDockerDesktop(): Promise<void>;
-  export function OpenWindowsUpdate(): Promise<void>;
-  // Only from the confirm screen: restarts the PC now, into its BIOS.
-  export function RestartToFirmware(step: string): Promise<FirmwareRestart>;
-  export function SetupResume(): Promise<SetupResumeView>;
-  export function CancelSetup(): Promise<void>;
-  // Only from a change's confirm screen: makes the change (docker_setup.go).
-  export function RunSetupStep(op: string, webDownload: boolean): Promise<SetupStepResult>;
-  // Only from the restart or sign-out screen, while a setup step waits for it.
-  export function RestartNow(): Promise<void>;
-  export function SignOutNow(): Promise<void>;
-  export function GetRuntimeGuides(): Promise<InstallGuide[]>;
-  export function SaveCredentials(slug: string, values: Record<string, string>): Promise<void>;
-  export function GetCredentials(slug: string): Promise<CredentialView>;
-  export function PreflightService(slug: string): Promise<PreflightReport>;
-  // image: null keeps the image the deployment already uses, "" goes back to the
-  // catalog's, anything else runs that image instead. instances: null keeps the number
-  // of copies the deployment already runs (1 for a new one).
-  export function DeployService(slug: string, values: Record<string, string>, image: string | null, instances: number | null): Promise<Deployment>;
-  // A service routed through a proxy from its first start, and the owner's confirmed
-  // switch of a routed service back to this machine's own IP.
-  export function DeployServiceRouted(slug: string, values: Record<string, string>, proxyId: number, acknowledged: string[]): Promise<ProxiedResult>;
-  export function DeployServiceLeavingRoute(slug: string, values: Record<string, string>, image: string | null, instances: number | null): Promise<Deployment>;
-  // Whether a deploy of slug makes Windows show its admin prompt, and what for. Reads only.
-  export function DeployAdminStep(slug: string): Promise<AdminStep>;
-  export function DeployServiceWithAdminApproval(slug: string, values: Record<string, string>, image: string | null, instances: number | null, leaveRoute: boolean, approval: AdminStep): Promise<Deployment>;
-  // DeployService for a service that keeps its wallet seed in a file (Sia's hostd),
-  // with the owner's wallet choice (wallet_app.go).
-  export function DeployServiceWallet(slug: string, values: Record<string, string>, image: string | null, instances: number | null, choice: WalletChoice): Promise<WalletDeployResult>;
-  // Reads the wallet seed phrase back from the node's data volume. Go checks the
-  // typed name and limits the tries; every reveal goes into the service's history.
-  export function RevealWalletSeed(slug: string, typedName: string): Promise<string>;
-  export function StartService(slug: string): Promise<void>;
-  export function StopService(slug: string): Promise<void>;
-  export function RestartService(slug: string): Promise<void>;
-  // confirmed is the fingerprint of the plan the owner answered, "" when none was read;
-  // a service that changed since is refused.
-  export function RemoveService(slug: string, deleteData: boolean, allowCritical: boolean, confirmed: string): Promise<void>;
-  // The names given that are volumes on this computer now, for the message after a removal.
-  export function VolumesOnComputer(slug: string, names: string[]): Promise<string[]>;
-  // docker or podman: the command line of the runtime slug runs on, for the commands
-  // the removal texts give. "" when the daemon does not say which.
-  export function ContainerCLI(slug: string): Promise<string>;
-  export function PlanServiceRemoval(slug: string): Promise<RemovalPlan>;
-  export function GetLogs(slug: string, lines: number): Promise<string>;
-  // Copy n (2 and up) of a service that runs more than once; copy 1 is the service.
-  export function StopServiceCopy(slug: string, n: number): Promise<void>;
-  export function StartServiceCopy(slug: string, n: number): Promise<void>;
-  export function GetCopyLogs(slug: string, n: number, lines: number): Promise<string>;
-  export function RefreshDeployments(): Promise<Deployment[]>;
-  export function CollectService(slug: string): Promise<EarningsRecord>;
-  export function ListServices(): Promise<Service[]>;
-  export function GetService(slug: string): Promise<Service>;
-  export function ManagedRuntimePlan(): Promise<ManagedRuntimePlan>;
-  export function GetEarningsSummary(): Promise<EarningsSummary>;
-  // Backups of irreplaceable state. ExportStateBackup takes either a passphrase (typed
-  // twice) or an X25519 public key, and returns the path saved, or "" when dismissed.
-  export function ConfirmStateBackup(slug: string): Promise<void>;
-  export function UndoStateBackup(slug: string): Promise<void>;
-  export function ExportStateBackup(slug: string, passphrase: string, passphraseRepeat: string, recipientPublicKey: string): Promise<string>;
-  // Restore from a backup (restore_binding.go). ChooseRestoreFile opens the file
-  // dialog and returns null when it was dismissed. RestoreStateBackup takes the
-  // preview's token, the passphrase and, for a file this app did not make, the
-  // service's name typed.
-  export function ChooseRestoreFile(): Promise<RestorePreview | null>;
-  export function RestoreStateBackup(token: string, passphrase: string, typedName: string): Promise<RestoreResult>;
-  export function UnfinishedRestores(): Promise<UnfinishedRestore[] | null>;
-  export function DiscardPartialRestore(slug: string): Promise<void>;
-  // container "" is every container (the machine total).
-  export function GetUsage(days: number, container: string): Promise<UsageView>;
-  // Activity: what each earner talks to (internal/activity). Off by default.
-  export function GetActivity(days: number): Promise<ActivityView>;
-  export function GetActivityDetail(container: string, days: number): Promise<ActivityDetail>;
-  export function SetActivityEnabled(on: boolean): Promise<ActivityView>;
-  export function DeleteActivityData(): Promise<ActivityView>;
-  export function RefreshActivityNetworks(): Promise<ActivityView>;
-  // Mutes the "needs fixing" warning of slug until the catalog changes a field the
-  // check judges.
-  export function IgnoreDrift(slug: string): Promise<void>;
-  // The desktop-app risk disclosure (session_consent_binding.go): accept records the
-  // text version and the date for one manual-only app, revoke deletes it. Both return
-  // every consent now recorded.
-  export function AcceptSessionRisk(slug: string, textVersion: string): Promise<Record<string, SessionConsent>>;
-  export function RevokeSessionRisk(slug: string): Promise<Record<string, SessionConsent>>;
-  // The payout ledger: cash-outs the user records by hand. currency "" is the
-  // service's balance unit; date "" is today, otherwise YYYY-MM-DD.
-  export function ListPayouts(slug: string): Promise<Payout[]>;
-  export function RecordPayout(slug: string, amount: number, currency: string, method: string, date: string): Promise<Payout>;
-  export function RemovePayout(id: number): Promise<void>;
-  export function ExportIncomeCSV(start: string, end: string, currency: string): Promise<string>;
-  // Services the user adds from an image reference. slug "" creates one. A secret's
-  // value never comes back: a blank secret on save keeps the stored one.
-  export function ListCustomServices(): Promise<CustomServiceView[]>;
-  export function SaveCustomService(slug: string, definition: CustomDefinition): Promise<CustomServiceView>;
-  export function DeleteCustomService(slug: string): Promise<void>;
-  // Proxies and the copies that run through them (docs/proxies.md). id 0 creates a
-  // proxy. A secret never comes back; a blank one on save keeps the stored value and
-  // clear_<field> = "true" drops it.
-  export function GetProxiesState(): Promise<ProxiesState>;
-  export function SaveProxy(id: number, values: Record<string, string>): Promise<ProxyView>;
-  export function DeleteProxy(id: number): Promise<void>;
-  // A pasted list of proxies (internal/proxies/import.go). Check adds nothing; Add
-  // reads the same text again and adds every ready line, or none. values carry
-  // default_kind, name_prefix, cap_gb, cap_threshold_pct, reset_day and rotating.
-  export function CheckProxyList(text: string, values: Record<string, string>): Promise<ProxyImportResult>;
-  export function AddProxyList(text: string, values: Record<string, string>): Promise<ProxyImportResult>;
-  export function TestProxy(id: number): Promise<ProxyTestResult>;
-  export function DeployProxiedCopy(slug: string, id: number, acknowledged: string[]): Promise<ProxiedResult>;
-  export function StopProxiedCopy(slug: string, id: number): Promise<void>;
-  export function StartProxiedCopy(slug: string, id: number): Promise<void>;
-  export function RemoveProxiedCopy(slug: string, id: number): Promise<void>;
-  export function ResetProxyUsage(id: number): Promise<string[]>;
-  // Turns LAN isolation on for an upgraded install: applies the fence, then
-  // redeploys each running earner onto the fenced network.
-  export function EnableIsolation(): Promise<IsolationResult>;
-  // Bring logins over from money4band, CashFactory or InternetIncome. Preview is the
-  // dry run (a secret is only ever "set"); Apply parses the same files again and
-  // saves the ticked, ready services, never over a value already set here.
-  export function PreviewImport(req: ImportRequest): Promise<ImportPreview>;
-  export function ApplyImport(req: ImportApplyRequest): Promise<ImportResult>;
-  // Money waiting: the reminders before a provider writes off your earnings.
-  // action is done, snooze (days 1 or 7), mute or unmute; rule "*" is every
-  // reminder of the service; occurrence "" is the current one.
-  export function GetReminders(): Promise<RemindersView>;
-  export function ReminderAction(slug: string, rule: string, action: string, occurrence: string, days: number): Promise<RemindersView>;
-  // App image updates (app_image_updates.go). apps maps a slug to its own
-  // choice; "" follows the choice for every app.
-  export function GetImageUpdates(): Promise<ImageUpdatesView>;
-  export function SaveImageUpdates(mode: string, hour: number, apps: Record<string, string>): Promise<ImageUpdateSettings>;
-  export function RunImageUpdates(): Promise<void>;
-  // Closes the newer-release note until the next release (app_release_check.go).
-  export function DismissReleaseNotice(version: string): Promise<void>;
-  // Test login (app_credential_check.go): asks the provider once, saves nothing.
-  export function TestServiceCredentials(slug: string, values: Record<string, string>): Promise<CredentialCheckResult>;
+// The shapes of the answers Rust sends the window.
+
+/** What desktop_info says about this program. */
+export interface DesktopInfo {
+  name: string;
+  version: string;
+  setupAvailable: boolean;
 }
+
+/** The saved values Rust copies to the clipboard on a click (CopySecret in bridge/app.ts). */
+export type SecretName = "fleet-key" | "pairing-key" | "fleet-worker-snippet" | "fleet-mobile-snippet";
 
 export interface ImageUpdateSettings {
   mode: string;
@@ -244,7 +84,7 @@ export interface IPScore {
   state: "local_only" | "off" | "not_public" | string;
 }
 
-// Settings > IP checks (app_ipquality.go IPChecksView).
+// Settings > IP checks (IPChecksView).
 export interface IPChecksView {
   mode: "off" | "local" | string;
   lists: { id: string; source: string; present: boolean; rows: number | null; ageSeconds: number | null }[];
@@ -551,7 +391,7 @@ export interface AppState {
   // nothing for a month at full marks. A slug missing from this map has no
   // verdict -- which is not the same claim as a verdict of "fine".
   producerStates: Record<string, ProducerReport> | null;
-  // The services this computer uses (Go servicesInUse), the one decision every
+  // The services this computer uses (Rust servicesInUse), the one decision every
   // renderer reads: a referral provider shows its signup only before use and its
   // account links only after. Missing (no read) is unknown: no provider link.
   inUse?: string[] | null;
@@ -571,7 +411,7 @@ export interface AppState {
   // The link to the CashPilot server while this computer is joined; null when it
   // runs everything here.
   pairing?: PairingStatus | null;
-  // While joined: whether that server can start and stop services here (Go
+  // While joined: whether that server can start and stop services here (Rust
   // ServerCommandsState); null when this computer runs everything here.
   serverCommands?: ServerCommandsState | null;
   // This machine's hostname, so a {hostname}-defaulted deploy field renders the real
@@ -606,7 +446,7 @@ export interface AppState {
   // The Money waiting panel; null from a backend that predates it.
   reminders?: RemindersView | null;
   // Running copies that carry almost no traffic while the other copies of their
-  // service here are busy (stall_alerts.go).
+  // service here are busy.
   stalls: StallAlert[] | null;
   // The CashPilot server that raises the stall alerts of this computer's own
   // copies while joined to it; "" while this computer raises them.
@@ -623,19 +463,19 @@ export interface AppState {
   balanceReaders?: string[] | null;
 }
 
-// ReleaseNotice mirrors the Go ReleaseNotice (app_release_check.go).
+// ReleaseNotice mirrors Rust's ReleaseNotice.
 export interface ReleaseNotice {
   version: string;
   url: string;
 }
 
-// CredentialCheckResult mirrors the Go collectors.CheckResult (internal/collectors/check.go).
+// CredentialCheckResult mirrors Rust's CheckResult.
 export interface CredentialCheckResult {
   outcome: string;
   retryAfter?: number;
 }
 
-// WorkerTarget mirrors the Go WorkerTarget (lead_workers.go).
+// WorkerTarget mirrors Rust's WorkerTarget.
 export interface WorkerTarget {
   id: number;
   name: string;
@@ -645,7 +485,7 @@ export interface WorkerTarget {
   services: string[] | null;
 }
 
-// WorkerDeployRequest mirrors the Go WorkerDeployRequest (lead_workers.go).
+// WorkerDeployRequest mirrors Rust's WorkerDeployRequest.
 export interface WorkerDeployRequest {
   workerId: number;
   values: Record<string, string>;
@@ -660,7 +500,7 @@ export interface WorkerDeployRequest {
   workerIdentity: string;
 }
 
-// WorkerDeployResult mirrors the Go WorkerDeployResult. With ask set nothing was
+// WorkerDeployResult mirrors Rust's WorkerDeployResult. With ask set nothing was
 // deployed: the owner answers message, and a yes sends the deploy again.
 export interface CredentialView {
   values: Record<string, string>;
@@ -690,13 +530,13 @@ export interface WorkerCopy {
   managed: boolean;
 }
 
-// WorkerCommandsView mirrors the Go WorkerCommandsView.
+// WorkerCommandsView mirrors Rust's WorkerCommandsView.
 export interface WorkerCommandsView {
   reason: string;
   copies: WorkerCopy[] | null;
 }
 
-// RemindersView mirrors the Go RemindersView (reminders_app.go).
+// RemindersView mirrors Rust's RemindersView.
 export interface RemindersView {
   // Joined to a CashPilot server, which owns the reminders: items is empty.
   joined: boolean;
@@ -745,7 +585,7 @@ export interface ReminderMuted {
   title: string;
 }
 
-// StallAlert mirrors the Go StallAlert: one copy that runs but gets almost no work.
+// StallAlert mirrors Rust's StallAlert: one copy that runs but gets almost no work.
 // since is the start of its first low hour (Unix seconds); message is the whole
 // alert in plain words.
 export interface StallAlert {
@@ -799,7 +639,7 @@ export interface ServiceCopy {
   instance: number;
 }
 
-// FleetView mirrors the Go FleetView: what the paired CashPilot server reports
+// FleetView mirrors Rust's FleetView: what the paired CashPilot server reports
 // about the platforms this machine runs.
 //
 // Every money field is `number | null` because null means UNKNOWN, not zero. A
@@ -829,7 +669,7 @@ export interface FleetViewPlatform {
   shared: boolean;
 }
 
-// MystNode mirrors the Go mystNode struct: one Mysterium node's per-node
+// MystNode mirrors Rust's mystNode struct: one Mysterium node's per-node
 // earnings, flattened from the MystNodes cloud API. The backend marshals an
 // array of these to JSON and stashes it in serviceDetails under the "mysterium"
 // slug, alongside the flat total-earnings balance.
@@ -1006,7 +846,7 @@ export interface AppConfig {
   mode?: string;
 }
 
-// The link to the CashPilot server, as the last heartbeat left it (Go PairingStatus).
+// The link to the CashPilot server, as the last heartbeat left it (Rust PairingStatus).
 export interface PairingStatus {
   serverUrl: string;
   // RFC3339 of the last accepted heartbeat; "" never.
@@ -1017,7 +857,7 @@ export interface PairingStatus {
   errorCode: string;
 }
 
-// What the Settings card "How this computer runs" shows (Go ModeState).
+// What the Settings card "How this computer runs" shows (Rust ModeState).
 export interface ModeState {
   // "lead", "follower", or "" before the first run chose.
   mode: string;
@@ -1028,7 +868,13 @@ export interface ModeState {
   firewallCleanup?: string;
 }
 
-// The answer to one join (Go JoinResult). A failed connection has ok false.
+// The answer to one join (Rust JoinResult). A failed connection has ok false.
+export interface JoinRequest {
+  block: string;
+  url: string;
+  key: string;
+}
+
 export interface JoinResult {
   ok: boolean;
   code: string;
@@ -1042,7 +888,7 @@ export interface JoinResult {
   serverCommandsOn: boolean;
 }
 
-// What to do on the server after leaving it (Go LeaveResult).
+// What to do on the server after leaving it (Rust LeaveResult).
 export interface LeaveResult {
   serverUrl: string;
   name: string;
@@ -1050,7 +896,7 @@ export interface LeaveResult {
   firewallError?: string;
 }
 
-// The last command the CashPilot server sent this computer (Go ServerCommand).
+// The last command the CashPilot server sent this computer (Rust ServerCommand).
 export interface ServerCommand {
   at: string;
   action: string;
@@ -1059,7 +905,7 @@ export interface ServerCommand {
   detail: string;
 }
 
-// The dashboard card while joined (Go ServerCommandsState).
+// The dashboard card while joined (Rust ServerCommandsState).
 export interface ServerCommandsState {
   server: string;
   on: boolean;
@@ -1087,7 +933,7 @@ export interface NotificationItem {
   level: string;
   title: string;
   message: string;
-  // The fixed-date reminder this entry shows (deadlineNotifications in reminders_app.go).
+  // The fixed-date reminder this entry shows (deadlineNotifications).
   reminder?: ReminderItem | null;
 }
 
@@ -1096,7 +942,9 @@ export interface EnvSetting {
   label: string;
   value: string;
   source: string;
+  // A secret has an empty value, and saved says whether one is stored.
   secret: boolean;
+  saved?: boolean;
   readOnly: boolean;
   help: string;
 }
@@ -1108,7 +956,7 @@ export interface CollectorSetting {
   collector: string;
 }
 
-// LanguageState mirrors the Go LanguageState (i18n_app.go).
+// LanguageState mirrors Rust's LanguageState.
 export interface LanguageState {
   /** The saved choice, or "" to follow the system. */
   preference: string;
@@ -1128,7 +976,7 @@ export interface SettingsState {
   ipChecks?: IPChecksView;
 }
 
-// BackgroundStatus mirrors the Go bgservice.Status returned by
+// BackgroundStatus mirrors Rust's Status returned by
 // BackgroundHelperStatus: whether the OS login agent is registered
 // (installed) and whether the service manager reports the helper alive
 // (running). label is the agent's service identifier.
@@ -1151,7 +999,7 @@ export interface FleetDevice {
   createdAt: string;
 }
 
-// FleetReach mirrors main.FleetReach (fleet_reach.go): whether another machine can
+// FleetReach mirrors FleetReach: whether another machine can
 // report to this Desktop's fleet API now, and why not.
 export interface FleetReach {
   open: boolean;
@@ -1176,8 +1024,10 @@ export interface FleetState {
   uiUrl: string;
   localApiUrl: string;
   reach: FleetReach;
-  apiKey: string;
+  // Whether a fleet key is saved. The key itself never comes here.
+  apiKeySaved: boolean;
   apiListening: boolean;
+  // With KEY_MASK (render/no_secrets.ts) in place of the key.
   workerSnippet: string;
   mobileSnippet: string;
   // Per worker id, its copies and why it takes no commands now.
@@ -1281,7 +1131,7 @@ export interface HostFacts {
   isVm: Tri;
 }
 
-// One row of the Docker checklist (internal/winvm/dockerguide.go).
+// One row of the Docker checklist.
 export type GuideStepState = "done" | "needs-you" | "blocked" | "unknown" | "note";
 export interface GuideStepAction {
   // "" none, url, windows-update, start-docker, show-docker, firmware,
@@ -1312,7 +1162,7 @@ export interface HostCheckResult {
   // The Docker checklist; null outside Windows.
   steps: GuideStep[] | null;
   // This reading ended the guided setup: this PC's own Docker Desktop runs
-  // Linux containers (host_check.go).
+  // Linux containers.
   setupFinished: boolean;
 }
 
@@ -1337,7 +1187,7 @@ export interface SetupResumeView {
   signedIn?: boolean;
 }
 
-// What a deploy's Windows admin prompt is for (internal/runtime/firewall_consent.go).
+// What a deploy's Windows admin prompt is for.
 export interface AdminStep {
   needed: boolean;
   // "firewall-rule" when needed.
@@ -1349,7 +1199,7 @@ export interface AdminStep {
   removeRuleName?: string;
 }
 
-// How a change of the checklist ended (docker_setup.go).
+// How a change of the checklist ended.
 export interface SetupStepResult {
   step: string;
   op: string;
@@ -1446,12 +1296,12 @@ export interface Service {
   // Set for providers that pay a device only once its id is added to the account.
   deviceLink: { idEnv: string; url: string; steps: string } | null;
   // A recurring reward the user must act to collect (services/_schema.yml
-  // daily_reward:), checked in Go. Absent or null when nobody checked or the block
+  // daily_reward:), checked in Rust. Absent or null when nobody checked or the block
   // was refused; exists false when the provider has none. The terms verdict for
   // auto-claim never comes here: Desktop never claims.
   dailyReward?: DailyReward | null;
   resurrectionChecked: string;
-  // The provider's grade, computed in Go from services/_ratings.yml. Null for a
+  // The provider's grade, computed in Rust from services/_ratings.yml. Null for a
   // service the user added, which nobody has reviewed.
   ratingResult?: RatingResult | null;
   manualOnly: boolean;
@@ -1459,7 +1309,7 @@ export interface Service {
   custom?: boolean;
 }
 
-// internal/catalog/dailyreward.go DailyReward, without its auto_claim verdict.
+// DailyReward, without its auto_claim verdict.
 export interface DailyReward {
   exists: boolean;
   what?: string;
@@ -1470,7 +1320,7 @@ export interface DailyReward {
   claim?: "dashboard" | "app" | "extension";
   // https on the provider's own domain; absent when claimed in an app or extension.
   url?: string;
-  // The registrable domain url shares with the provider's own links (Go reads
+  // The registrable domain url shares with the provider's own links (Rust reads
   // the public-suffix list). The claim button is offered only under it.
   site?: string;
   source?: string;
@@ -1485,7 +1335,7 @@ export interface RatingItem {
   checkedOn: string;
 }
 
-// internal/catalog/rating.go RatingResult. rated false means "Not rated yet": no
+// RatingResult. rated false means "Not rated yet": no
 // grade, and nothing else below is meaningful.
 export interface RatingResult {
   rated: boolean;
@@ -1552,7 +1402,7 @@ export interface EnvVar {
   description: string;
   default: string;
   pattern?: string;
-  /** "start:end" with 1 <= start <= end <= 65535, checked by the Go side. */
+  /** "start:end" with 1 <= start <= end <= 65535, checked by the Rust side. */
   portRange?: boolean;
   /**
    * Set when the value is a wallet seed phrase that lives in a file in the service's
@@ -1570,7 +1420,7 @@ export interface SeedFile {
   addressPattern: string;
 }
 
-// The deploy form's wallet choice (wallet_app.go WalletChoice).
+// The deploy form's wallet choice (WalletChoice).
 export interface WalletChoice {
   mode: "generate" | "import" | "keep";
   phrase: string;

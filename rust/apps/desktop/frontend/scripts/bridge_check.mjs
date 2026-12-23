@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// The adapter between the screens and Rust (src/bridge). It carries calls, answers and
+// events and changes nothing in them, and a command that is not ready never looks like
+// an empty answer.
+//
+//   node scripts/bridge_check.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { build } from "vite";
+import { TABLE } from "./fake_tauri.mjs";
+
+async function load(file, ready) {
+  const { output: [entry] } = await build({
+    logLevel: "error",
+    define: ready ? { __READY_COMMANDS__: JSON.stringify(ready) } : {},
+    build: { ssr: file, write: false },
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+}
+const app = await load("src/bridge/app.ts", ["deploy_service", "run_setup_step", "get_app_state"]);
+const runtime = await load("src/bridge/runtime.ts");
+
+let sent = [];
+let answer = async () => null;
+const callbacks = [];
+globalThis.window = { __TAURI_INTERNALS__: {
+  invoke: (command, args) => { sent.push([command, args]); return answer(); },
+  transformCallback: (callback) => callbacks.push(callback) - 1,
+} };
+const rejection = (promise) => promise.then(() => assert.fail("the call went through"), (error) => error);
+
+// Names and arguments.
+await app.RunSetupStep("install-wsl", true);
+assert.deepEqual(sent, [["run_setup_step", { op: "install-wsl", webDownload: true }]], "values go by name");
+sent = [];
+await app.DeployService("honeygain", { A: "1" }, null, undefined);
+assert.deepEqual(sent, [["deploy_service", { slug: "honeygain", values: { A: "1" }, image: null, instances: null }]], "a missing value goes as null, not away");
+sent = [];
+assert.match((await rejection(app.RunSetupStep("install-wsl"))).message, /takes 2 values, not 1/);
+assert.deepEqual(sent, [], "a call with a missing value is not sent");
+
+// The answer is the same object: no field, number or date changes.
+const state = { total: 0.1 + 0.2, at: "2026-12-23T10:00:00Z", list: null, unknownField: { a: [1, null] } };
+answer = async () => state;
+assert.equal(await app.GetAppState(), state);
+assert.deepEqual(state, { total: 0.1 + 0.2, at: "2026-12-23T10:00:00Z", list: null, unknownField: { a: [1, null] } });
+
+// Rust's error text arrives exactly, as an Error. One call is sent once.
+sent = [];
+answer = () => Promise.reject("app is still starting");
+const error = await rejection(app.GetAppState());
+assert.ok(error instanceof Error && error.message === "app is still starting");
+assert.equal(sent.length, 1, "a failed call is not repeated");
+
+// Not ready: refused before anything is sent, with a text that says so.
+sent = [];
+answer = async () => [];
+for (const name of TABLE.keys()) {
+  if (["DeployService", "RunSetupStep", "GetAppState"].includes(name)) continue;
+  const refused = await rejection(app[name](...TABLE.get(name).args.map(() => "")));
+  assert.equal(refused.message, app.NOT_READY, name);
+}
+assert.deepEqual(sent, [], "a command that is not ready is never sent");
+
+// Links: https alone, and the three dashboards on this computer letter by letter.
+const links = await load("src/bridge/app.ts", ["open_link"]);
+sent = [];
+answer = async () => null;
+const catalog = JSON.parse(readFileSync(new URL("../../../../../tests/desktop_referrals.json", import.meta.url), "utf8"));
+const opened = [...new Set(JSON.stringify(catalog).match(/https?:\/\/[^"]+/g)), "http://localhost:9980", "http://localhost:14002", "http://localhost:1633"];
+assert.ok(opened.length > 60, "the sign-up links were read");
+for (const url of opened) await links.OpenLink(url);
+assert.deepEqual(sent, opened.map((url) => ["open_link", { url }]), "an address goes as it is written");
+sent = [];
+for (const url of [
+  "http://example.com", "http://192.168.1.10:8080", "file:///etc/hosts", "javascript:alert(1)", "data:text/html,x",
+  "http://localhost:9981", "http://localhost:9980/", "http://localhost:9980@example.com", "http://127.0.0.1:9980", "HTTP://localhost:9980",
+  "https://user@example.com", "https://user:x@example.com", "https://", " https://example.com", "https://example.com\n", "https:\\\\example.com",
+  "java\nscript:alert(1)", "//example.com", "example.com", "", null, undefined, { toString: () => "https://example.com" },
+]) assert.equal((await rejection(links.OpenLink(url))).message, links.LINK_REFUSED, String(url));
+assert.deepEqual(sent, [], "a refused address is never sent");
+assert.equal((await rejection(app.OpenMyServer())).message, app.NOT_READY);
+assert.deepEqual(TABLE.get("OpenMyServer").args, [], "the server's address is not an argument");
+
+// Built as the app is built, the finished commands are the ones the window may call.
+const real = await load("src/bridge/app.ts");
+await real.GetAppState();
+assert.equal(sent.length, 1, "get_app_state is in permissions/local.toml");
+assert.equal((await rejection(real.SecureVMPlace("honeygain", "vm"))).message, app.NOT_READY);
+assert.equal(TABLE.size, Object.values(real).filter((value) => typeof value === "function").length, "the table was read whole");
+
+// Events: the payload alone, and listening() waits for every listener.
+let open;
+answer = () => new Promise((resolve) => { open = resolve; });
+sent = [];
+const got = [];
+runtime.EventsOn("app:error", (payload) => got.push(payload));
+assert.deepEqual(sent, [["plugin:event|listen", { event: "app:error", target: { kind: "Any" }, handler: 0 }]]);
+let ready = false;
+const waiting = runtime.listening().then(() => { ready = true; });
+await new Promise(setImmediate);
+assert.equal(ready, false, "a listener that is not in place yet is waited for");
+open(1);
+await waiting;
+const payload = { scope: "fleet", error: "x" };
+callbacks[0]({ event: "app:error", id: 1, payload });
+assert.equal(got[0], payload);
+answer = () => Promise.reject("event.listen not allowed");
+runtime.EventsOn("app:notice", () => {});
+assert.equal(await rejection(runtime.listening()), "event.listen not allowed", "a refused listener is an error");
+console.log(`bridge_check: ${TABLE.size} calls, passed`);

@@ -26,19 +26,16 @@ function setting(overrides = {}) {
   return {key: "CASHPILOT_HOSTNAME_PREFIX", label: "Hostname Prefix", value: "cashpilot", source: "Config", secret: false, readOnly: false, help: "", ...overrides};
 }
 
-// Every setting GetSettingsState marks Secret today (app.go).
-const PAIRING = "example-pairing-key";
-const FLEET = "example-fleet-key";
+// The settings Rust marks secret: saved says that a value is stored, value is empty.
 const secrets = [
-  setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: PAIRING, secret: true}),
-  setting({key: "CASHPILOT_API_KEY", label: "Fleet API Key", value: FLEET, secret: true, readOnly: true}),
-  // A hostile value: escaping must not be the only thing keeping it out.
-  setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: 'a"b<c>&d', secret: true}),
+  setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: "", saved: true, secret: true}),
+  setting({key: "CASHPILOT_API_KEY", label: "Fleet API Key", value: "", saved: true, secret: true, readOnly: true}),
 ];
 
 for (const item of secrets) {
   const html = renderEnvSetting(item);
-  check(`${item.key}: the stored value is not in the HTML`, !html.includes(item.value) && !html.includes("a&quot;b&lt;c&gt;&amp;d"), html);
+  const wrong = renderEnvSetting({...item, value: "example-key"});
+  check(`${item.key}: a value that comes all the same is not drawn`, !wrong.includes("example-key"), wrong);
   check(`${item.key}: the input is a password field`, /<input[^>]*type="password"/.test(html), html);
   check(`${item.key}: the input has no value attribute`, !/<input[^>]*\svalue="/.test(html), html);
   check(`${item.key}: the row says a value is saved`, /Saved/.test(html), html);
@@ -54,7 +51,7 @@ const fleet = renderEnvSetting(secrets[1]);
 check("a read-only secret can be copied", /data-secret-copy="CASHPILOT_API_KEY"/.test(fleet), fleet);
 check("a read-only secret offers no replace box", !/data-setting=/.test(fleet) || /readonly/.test(fleet), fleet);
 
-const unset = renderEnvSetting(setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: "", secret: true}));
+const unset = renderEnvSetting(setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: "", saved: false, secret: true}));
 check("an empty secret does not claim to be saved", !/Saved/.test(unset), unset);
 check("an empty secret offers nothing to remove", !/data-secret-clear/.test(unset), unset);
 
