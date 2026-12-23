@@ -190,7 +190,7 @@ fn proxybase_restart_logs(jobs: &ServerJobs) -> String {
     vec![line; min_m + 1].join("\n")
 }
 
-/// Guards 1, 2, 3 (wrong restarts) + M1 + M8:
+/// Windowed-signal restart guards:
 /// - Unmanaged containers (`deployed_by = "cashpilot"`, `"external"`, `""`) are NEVER restarted.
 /// - Held proxied copies (`held: true`) are NEVER restarted.
 /// - Unfiltered logs from an old worker (`filtered: false`) are ignored.
@@ -203,7 +203,7 @@ async fn windowed_signals_guards_unmanaged_held_unfiltered_and_missing_caller() 
     let t0 = now.timestamp() as f64;
     let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
 
-    // M1: missing worker_caller returns Outcome::Failed.
+    // Missing worker_caller returns Outcome::Failed.
     assert_eq!(run_windowed_signals_at(&jobs, t0).await, Outcome::Failed);
 
     let fake_logs = proxybase_restart_logs(&jobs);
@@ -937,10 +937,12 @@ async fn proxied_auto_restart_waits_for_shared_copy_lock_and_504_records_only_di
         .unwrap();
 
     // Caller returns a restart-triggering log signal and returns Err(504) on restart_copy.
+    let fake_logs = proxybase_restart_logs(&jobs);
     let restart_calls = Arc::new(AtomicUsize::new(0));
     let restart_calls_c = restart_calls.clone();
     struct Lock504Caller {
         calls: Arc<AtomicUsize>,
+        logs: String,
     }
     impl WorkerCaller for Lock504Caller {
         fn get_json(
@@ -950,10 +952,11 @@ async fn proxied_auto_restart_waits_for_shared_copy_lock_and_504_records_only_di
             _query: Vec<(String, String)>,
             _timeout: Duration,
         ) -> WorkerJsonFuture {
-            Box::pin(async {
+            let logs = self.logs.clone();
+            Box::pin(async move {
                 Ok(json!({
                     "filtered": true,
-                    "lines": ["Connection refused: proxybase stalled"]
+                    "logs": logs
                 }))
             })
         }
@@ -970,6 +973,7 @@ async fn proxied_auto_restart_waits_for_shared_copy_lock_and_504_records_only_di
     }
     let _ = jobs.worker_caller.set(Arc::new(Lock504Caller {
         calls: restart_calls_c,
+        logs: fake_logs,
     }));
 
     // Hold the shared proxied copy lock; WindowedSignals must wait before calling proxied restart.
