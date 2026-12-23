@@ -11,9 +11,9 @@ use cashpilot_desktop_app::{
     JoinRequest, JoinResult, Keychain, KeychainError, LanFence, MountSpec, PairingEnroller,
     RecordingEventSink, ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus,
     SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger,
-    SlugLocker, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider,
-    decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window, get_credentials,
-    image_outdated, logical_pixels, open_gate, read_log_tail, save_credentials,
+    SlugLocker, StartupOptions, StopNote, UnavailableContainerRuntime, UnavailableLanFence,
+    UpstreamProvider, decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window,
+    get_credentials, image_outdated, logical_pixels, open_gate, read_log_tail, save_credentials,
     save_credentials_keeping, shipped_languages,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
@@ -1213,7 +1213,17 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .await
         .unwrap();
     runtime
-        .stop(&held_pawns, "pawns", 1, 10, cancel.clone())
+        .stop(
+            &held_pawns,
+            "pawns",
+            1,
+            10,
+            StopNote {
+                gated: false,
+                mark_stopped: &|_, _| Ok(false),
+            },
+            cancel.clone(),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -2154,7 +2164,7 @@ async fn p1_11_full_fr_locale_map_and_saved_language_overrides_os_on_restart() {
     let fr = cashpilot_desktop_app::i18n::messages_for("fr").expect("fr map");
     let es = cashpilot_desktop_app::i18n::messages_for("es").expect("es map");
     let de = cashpilot_desktop_app::i18n::messages_for("de").expect("de map");
-    // 2,835 Go filtered keys + 14 4.0-only Settings keys = 2,849.
+    // 2,835 Go filtered keys + 15 4.0-only Settings keys = 2,850.
     assert!(
         fr.len() >= 2835,
         "expected full Go fr map (>= 2835 keys), got {}",
@@ -2712,6 +2722,17 @@ async fn proxied_only_is_on_when_the_environment_or_the_setting_says_so() {
             .unwrap();
         assert_eq!(row.value, want.to_string(), "{case}");
         assert_eq!(row.read_only, env == "on", "{case}");
+        // The held value is named as what it is, not as one that this page saved.
+        let shown = |key: &str| {
+            let rows = &settings.environment;
+            rows.iter().find(|r| r.key == key).unwrap().source.clone()
+        };
+        let like = if env == "on" {
+            "runtimeProvider"
+        } else {
+            "pidsLimit"
+        };
+        assert_eq!(row.source, shown(like), "{case}");
         assert_eq!(
             row.help.contains("CASHPILOT_PROXIED_ONLY"),
             env == "on",
@@ -2772,6 +2793,55 @@ fn a_direct_start_needs_a_setting_and_a_route_that_can_be_read() {
     assert_eq!(refusal(&app, "pawns", None), Some("route_unknown"));
     app.shutdown().unwrap();
     assert_eq!(refusal(&app, "pawns", None), Some("setting_unknown"));
+}
+
+/// What another program that has the store open does when the route is read: it saves
+/// proxy-only, then lets go of the store.
+static OTHER: std::sync::Mutex<Option<(std::path::PathBuf, Vec<u8>, rusqlite::Connection)>> =
+    std::sync::Mutex::new(None);
+
+/// The setting is read after the route, whose read can wait for the store.
+#[tokio::test]
+async fn a_setting_saved_while_the_route_is_read_counts() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    let config = dir.path().join("config.json");
+    for on in ["true", "false"] {
+        app.save_settings(&BTreeMap::from([("proxiedOnly".into(), on.into())]))
+            .await
+            .unwrap();
+        if on == "true" {
+            let held = std::fs::read(&config).unwrap();
+            let path = app
+                .with_store(|s| {
+                    // Without its WAL a read waits for another writer.
+                    let db = s.connection();
+                    db.pragma_update(None, "journal_mode", "DELETE").unwrap();
+                    db.path().unwrap().to_owned()
+                })
+                .unwrap();
+            let other = rusqlite::Connection::open(path).unwrap();
+            *OTHER.lock().unwrap() = Some((config.clone(), held, other));
+        }
+    }
+    assert_eq!(refusal(&app, "pawns", None), None);
+    app.with_store(|s| {
+        let once_busy = |_| {
+            let Some((config, held, other)) = OTHER.lock().unwrap().take() else {
+                return false;
+            };
+            std::fs::write(config, held).unwrap();
+            other.execute_batch("COMMIT").is_ok()
+        };
+        s.connection().busy_handler(Some(once_busy)).unwrap();
+    })
+    .unwrap();
+    let locked = OTHER.lock().unwrap().as_ref().map(|(_, _, other)| {
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    });
+    assert!(locked.is_some());
+    assert_eq!(refusal(&app, "pawns", None), Some("proxied_only"));
+    assert!(OTHER.lock().unwrap().is_none(), "the read waited");
 }
 
 /// Leaving a route covers the proxy the user agreed to leave, not one recorded since, and it

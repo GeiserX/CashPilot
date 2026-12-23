@@ -60,7 +60,7 @@ pub use wallet::{
 use cashpilot_desktop_app::{
     BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
     ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DirectHold, DirectSettled,
-    HeldSlug, RemovalPlan, RemoveOptions, RuntimeStatus, StartGate,
+    HeldSlug, RemovalPlan, RemoveOptions, RuntimeStatus, StartGate, StopNote,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -105,12 +105,15 @@ impl DockerEngine {
     }
 
     /// Keep in `dir` which containers got the restart policy `no` from
-    /// [`ContainerRuntime::settle_direct`], so that a later start of the app can give it back.
+    /// [`ContainerRuntime::settle_direct`], so that a later start of the app can give it back,
+    /// and, in its folder `stops`, which ones it stopped without the fence's guard knowing.
     /// Each endpoint has a folder of its own: a container that one engine does not list can
     /// still exist on another.
     pub fn set_holds_dir(&self, dir: &std::path::Path) {
         let endpoint = Sha256::digest(self.endpoint.given.as_bytes());
-        self.holds.policy.set_dir(dir.join(hex::encode(endpoint)));
+        let endpoint = hex::encode(endpoint);
+        self.holds.untold.set_dir(dir.join("stops").join(&endpoint));
+        self.holds.policy.set_dir(dir.join(endpoint));
     }
 
     /// Change how a check period polls (tests).
@@ -485,7 +488,7 @@ impl ContainerRuntime for DockerEngine {
             // while the session opens or the start runs sends no further request.
             let res = api::cancellable(
                 &cancel,
-                api::start_managed_container(&session, slug, instance, gate),
+                api::start_managed_container(&session, slug, instance, gate, &self.holds),
             )
             .await;
             session.close().await;
@@ -499,6 +502,7 @@ impl ContainerRuntime for DockerEngine {
         slug: &'a str,
         instance: u32,
         timeout_secs: u32,
+        note: StopNote<'a>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
@@ -508,7 +512,7 @@ impl ContainerRuntime for DockerEngine {
             // Go passes ctx into each engine call of Stop (runtime.go:794-830).
             let res = api::cancellable(
                 &cancel,
-                api::stop_managed_container(&session, slug, instance, timeout_secs),
+                api::stop_managed_container(&session, slug, instance, timeout_secs, note),
             )
             .await;
             session.close().await;
@@ -532,7 +536,14 @@ impl ContainerRuntime for DockerEngine {
             // Go passes ctx into each engine call of Restart (runtime.go:943-957).
             let res = api::cancellable(
                 &cancel,
-                api::restart_managed_container(&session, slug, instance, gate, timeout_secs),
+                api::restart_managed_container(
+                    &session,
+                    slug,
+                    instance,
+                    gate,
+                    timeout_secs,
+                    &self.holds,
+                ),
             )
             .await;
             session.close().await;
@@ -547,7 +558,7 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            if !all && self.holds.is_empty()? {
+            if !all && self.holds.is_empty() {
                 return Ok(BTreeMap::new());
             }
             let session = self.open_engine_session().await?;
@@ -650,8 +661,12 @@ impl ContainerRuntime for DockerEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settle::Unfinished;
     use bytes::Bytes;
-    use cashpilot_desktop_app::{FakeDirectStart, NOT_ON_NETWORK, SlugLocker, open_gate};
+    use cashpilot_desktop_app::{
+        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, NOT_ON_NETWORK, SlugLocker,
+        open_gate,
+    };
     use http::{Method, StatusCode};
     use http_body_util::{BodyExt, Full};
     use hyper::service::service_fn;
@@ -659,6 +674,8 @@ mod tests {
     use serde_json::{Value, json};
     use std::sync::Mutex;
     use tokio::net::TcpListener;
+
+    type Change = Box<dyn FnOnce(&mut MockDaemonState) + Send>;
 
     #[derive(Default)]
     struct MockDaemonState {
@@ -740,6 +757,10 @@ mod tests {
         refuse_from: Option<(String, Arc<FakeDirectStart>)>,
         /// The same, but it starts allowing them.
         allow_from: Option<(String, Arc<FakeDirectStart>)>,
+        /// What changes when the next request whose `METHOD path` contains this arrives (once).
+        once: Option<(String, Change)>,
+        /// The next change of a restart policy is answered as done, and does nothing (once).
+        update_ignored_once: bool,
         /// The next request whose `METHOD path` contains this is refused, and nothing
         /// happens (once).
         refuse_once: Option<String>,
@@ -798,6 +819,11 @@ mod tests {
                                     let held = {
                                         let mut g = st.lock().unwrap();
                                         g.requests.push(line.clone());
+                                        if let Some((_, change)) =
+                                            g.once.take_if(|(pat, _)| line.contains(pat.as_str()))
+                                        {
+                                            change(&mut g);
+                                        }
                                         if let Some((pat, direct)) = &g.refuse_from
                                             && line.contains(pat.as_str())
                                         {
@@ -1082,6 +1108,7 @@ mod tests {
                 let items: Vec<Value> = g
                     .containers
                     .iter()
+                    .filter(|(_, c)| c["Unlisted"] != json!(true))
                     .map(|(name, c)| {
                         json!({
                             "Id": c["Id"],
@@ -1202,6 +1229,9 @@ mod tests {
                     .trim_start_matches("/containers/")
                     .trim_end_matches("/update");
                 let mut g = st.lock().unwrap();
+                if std::mem::take(&mut g.update_ignored_once) {
+                    return json_resp(StatusCode::OK, json!({"Warnings": []}));
+                }
                 let Some(c) = g.containers.values_mut().find(|c| c["Id"] == target) else {
                     return json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}));
                 };
@@ -3111,7 +3141,7 @@ mod tests {
             let recovered = recover_set_aside(
                 &s,
                 "cashpilot-sia-hostd",
-                engine.settling.pending("cashpilot-sia-hostd"),
+                engine.settling.unfinished("cashpilot-sia-hostd"),
                 open_gate(),
             )
             .await
@@ -3352,9 +3382,9 @@ mod tests {
             );
             let after_deploy = (holder_of_name(&state), deleted_old(&state));
             state.lock().unwrap().refuse_connections = false;
-            let pending = engine.settling.pending("cashpilot-sia-hostd");
+            let mark = engine.settling.unfinished("cashpilot-sia-hostd");
             let s = engine.open_engine_session().await.unwrap();
-            let note = recover_set_aside(&s, "cashpilot-sia-hostd", pending, open_gate()).await;
+            let note = recover_set_aside(&s, "cashpilot-sia-hostd", mark, open_gate()).await;
             s.close().await;
             got.push((
                 step,
@@ -3374,7 +3404,7 @@ mod tests {
                 step,
                 format!("{:?}", Err::<(), _>(ContainerError::Cancelled)),
                 back.clone(),
-                format!("{:?}", Ok::<_, ContainerError>(String::new())),
+                format!("{:?}", Ok::<_, ContainerError>((String::new(), false))),
                 back,
             ));
             handle.abort();
@@ -3422,14 +3452,14 @@ mod tests {
         let note = recover_set_aside(
             &s,
             "cashpilot-sia-hostd",
-            engine.settling.pending("cashpilot-sia-hostd"),
+            engine.settling.unfinished("cashpilot-sia-hostd"),
             open_gate(),
         )
         .await;
         s.close().await;
         assert_eq!(
             (
-                note.map(|n| n.contains("Undid") && !n.contains("check")),
+                note.map(|(n, _)| n.contains("Undid") && !n.contains("check")),
                 holder_of_name(&state),
                 deleted_old(&state)
             ),
@@ -3485,14 +3515,14 @@ mod tests {
         let note = recover_set_aside(
             &s,
             "cashpilot-sia-hostd",
-            engine.settling.pending("cashpilot-sia-hostd"),
+            engine.settling.unfinished("cashpilot-sia-hostd"),
             open_gate(),
         )
         .await;
         s.close().await;
         assert_eq!(
             (
-                note.map(|n| n.contains("Undid")),
+                note.map(|(n, _)| n.contains("Undid")),
                 holder_of_name(&state),
                 deleted_old(&state)
             ),
@@ -3508,63 +3538,22 @@ mod tests {
         handle.abort();
     }
 
-    /// The marks folder cannot be written during a plain deploy whose start is cancelled
-    /// and whose replacement Docker then refuses to remove. The mark goes down before the
-    /// start, so a mark that cannot be written fails the deploy before anything starts.
-    /// Once the folder works again, recovery never deletes the old container.
+    /// The marks folder cannot be written during a plain deploy. The mark goes down before the
+    /// old container is stopped, so the deploy fails before anything is changed, and the old
+    /// one runs on.
     #[tokio::test]
-    async fn mark_that_cannot_be_written_fails_the_deploy_before_the_start() {
+    async fn mark_that_cannot_be_written_fails_the_deploy_before_the_stop() {
         let (engine, state, handle, dir) = update_mock().await;
         let blocked = dir.path().join("not-a-folder");
         std::fs::write(&blocked, b"").unwrap();
         engine.set_settling_dir(blocked);
-        {
-            let mut g = state.lock().unwrap();
-            g.hold_after = Some((
-                "cid-0001/start".to_owned(),
-                std::time::Duration::from_millis(300),
-            ));
-            g.refuse_delete_once = Some("cid-0001".to_owned());
-        }
-        let mut spec = update_spec();
-        spec.settle_seconds = 0;
-        let locker = SlugLocker::new();
-        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-        let cancel = CancellationToken::new();
-        let deploy = engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone());
-        let watch = async {
-            for _ in 0..100 {
-                if requests_with(&state, "cid-0001/start") > 0 {
-                    cancel.cancel();
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        };
-        let (res, ()) = tokio::join!(deploy, watch);
-        let failed_on_mark =
-            matches!(&res, Err(ContainerError::Failed(msg)) if msg.contains("not-a-folder"));
-        engine.set_settling_dir(dir.path().to_path_buf());
-        let s = engine.open_engine_session().await.unwrap();
-        let _ = recover_set_aside(
-            &s,
-            "cashpilot-sia-hostd",
-            engine.settling.pending("cashpilot-sia-hostd"),
-            open_gate(),
-        )
-        .await;
-        s.close().await;
-        let (_, holder) = holder_of_name(&state);
-        assert_eq!(
-            (
-                failed_on_mark,
-                requests_with(&state, "cid-0001/start"),
-                holder.map(|(id, _)| id),
-                deleted_old(&state)
-            ),
-            (true, 0, Some(json!("old-1")), false),
-            "{res:?}"
-        );
+        let err = deploy_gated(&engine, &direct_spec(1), open_gate())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("not-a-folder"), "{err}");
+        assert_only_the_old_one(&state, "running");
+        assert_eq!(requests_with(&state, "/containers/create"), 0);
+        assert_eq!(requests_with(&state, "/old-1/"), 0, "not touched");
         handle.abort();
     }
 
@@ -3644,7 +3633,11 @@ mod tests {
                             .start(&held, "pawns", 1, open_gate(), cancel.clone())
                             .await
                     }
-                    "/stop" => engine.stop(&held, "pawns", 1, 10, cancel.clone()).await,
+                    "/stop" => {
+                        engine
+                            .stop(&held, "pawns", 1, 10, QUIET, cancel.clone())
+                            .await
+                    }
                     _ => {
                         engine
                             .restart(&held, "pawns", 1, open_gate(), 10, cancel.clone())
@@ -4000,7 +3993,8 @@ mod tests {
         let session = engine.open_engine_session().await.unwrap();
 
         seed(&state);
-        let note = recover_set_aside(&session, "cashpilot-sia-hostd", true, open_gate())
+        let cut_off = Unfinished::Deploy { ran: true };
+        let (note, _) = recover_set_aside(&session, "cashpilot-sia-hostd", cut_off, open_gate())
             .await
             .unwrap();
         assert!(note.contains("Undid the update"), "{note}");
@@ -4015,7 +4009,8 @@ mod tests {
         }
 
         seed(&state);
-        let note = recover_set_aside(&session, "cashpilot-sia-hostd", false, open_gate())
+        let none = Unfinished::No;
+        let (note, _) = recover_set_aside(&session, "cashpilot-sia-hostd", none, open_gate())
             .await
             .unwrap();
         assert!(note.contains("Removed"), "{note}");
@@ -4028,41 +4023,110 @@ mod tests {
         handle.abort();
     }
 
-    /// The LAN fence recovery left its own mark in the shared folder, with the old container
-    /// still set aside, and a newer container took the name. That one is not an update to
-    /// undo: a deploy that fails puts it back, not the old one.
-    #[tokio::test]
-    async fn a_mark_of_the_fence_recovery_never_undoes_a_newer_container() {
-        const NAME: &str = "cashpilot-sia-hostd";
-        let (engine, state, handle, dir) = update_mock().await;
-        std::fs::write(dir.path().join(NAME), r#"{"id":"old-1"}"#).unwrap();
-        {
-            let mut g = state.lock().unwrap();
-            g.containers.clear();
-            let aside = format!("{NAME}-replaced");
-            g.containers.insert(
+    /// The old container of a deploy that did not finish, set aside and down, and a container
+    /// `new-1` with this status under its name.
+    fn set_aside(state: &Arc<Mutex<MockDaemonState>>, holder: &str) {
+        let aside = format!("{SIA}-replaced");
+        let mut g = state.lock().unwrap();
+        g.containers = BTreeMap::from([
+            (
                 aside.clone(),
                 desktop_container("old-1", &aside, "sha256:old", "exited"),
-            );
-            g.containers.insert(
-                NAME.to_owned(),
-                desktop_container("newer", NAME, "sha256:old", "running"),
-            );
-            g.fail_create = true;
+            ),
+            (
+                SIA.to_owned(),
+                desktop_container("new-1", SIA, "sha256:new", holder),
+            ),
+        ]);
+    }
+
+    /// A mark that this crate did not write is a recorded undo with the IDs it is about, or
+    /// cannot be read. While the old container is still set aside, a deploy changes nothing
+    /// and says why.
+    #[tokio::test]
+    async fn a_recorded_undo_is_left_to_the_recovery_that_knows_it() {
+        for mark in ["{\"id\":\"old-1\"}", "half a rec", "cannot be read"] {
+            let (engine, state, _handle, dir) = update_mock().await;
+            let file = dir.path().join(SIA);
+            if mark == "cannot be read" {
+                std::fs::create_dir(&file).unwrap();
+            } else {
+                std::fs::write(&file, mark).unwrap();
+            }
+            set_aside(&state, "running");
+            let before = holder_of_name(&state);
+            let err = deploy_gated(&engine, &direct_spec(1), open_gate())
+                .await
+                .unwrap_err();
+            assert!(matches!(err, ContainerError::Conflict(_)), "{mark}: {err}");
+            let text = err.to_string();
+            assert!(text.contains("is still being undone"), "{mark}: {text}");
+            assert_eq!(holder_of_name(&state), before, "{mark}");
+            for never in ["DELETE", "/stop", "/start", "/rename", "/containers/create"] {
+                assert_eq!(requests_with(&state, never), 0, "{mark}: {never}");
+            }
+            assert!(engine.settling.pending(SIA), "{mark}");
         }
-        let mut spec = update_spec();
-        spec.settle_seconds = 0;
-        let locker = SlugLocker::new();
-        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-        engine
-            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
-            .await
-            .unwrap_err();
-        assert_eq!(
-            holder_of_name(&state).1,
-            Some((json!("newer"), json!("running")))
-        );
-        handle.abort();
+    }
+
+    /// The old container goes only when Docker says that its replacement started.
+    #[tokio::test]
+    async fn an_old_container_stays_while_the_state_of_its_replacement_is_not_known() {
+        for no_state in [false, true] {
+            let (engine, state, _handle, _dir) = update_mock().await;
+            set_aside(&state, "");
+            state.lock().unwrap().containers.get_mut(SIA).unwrap()["NoState"] = json!(no_state);
+            let err = deploy_gated(&engine, &direct_spec(1), open_gate())
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("did not say the state of"), "{err}");
+            assert_eq!(state.lock().unwrap().containers.len(), 2);
+            assert_eq!(requests_with(&state, "DELETE"), 0);
+        }
+    }
+
+    /// The mark is there before the old container is stopped or renamed, and says whether it
+    /// ran. Recovery starts it again only then.
+    #[tokio::test]
+    async fn an_undone_deploy_starts_the_old_container_only_if_it_ran() {
+        for (was, first, after) in [
+            ("running", "/stop", "running"),
+            ("exited", "/rename", "exited"),
+        ] {
+            let (engine, state, _handle, dir) = update_mock().await;
+            let file = dir.path().join(SIA);
+            let seen = Arc::new(Mutex::new(None));
+            {
+                let (file, seen) = (file.clone(), Arc::clone(&seen));
+                let mut g = state.lock().unwrap();
+                g.containers.get_mut(SIA).unwrap()["Status"] = json!(was);
+                g.once = Some((
+                    format!("/old-1{first}"),
+                    Box::new(move |g| {
+                        *seen.lock().unwrap() = std::fs::read_to_string(file).ok();
+                        g.start_error = Some("port in use".into());
+                        g.refuse_delete_once = Some("cid-0001".into());
+                    }),
+                ));
+            }
+            deploy_gated(&engine, &direct_spec(1), open_gate())
+                .await
+                .unwrap_err();
+            let content = if was == "running" { "" } else { "stopped" };
+            assert_eq!(seen.lock().unwrap().as_deref(), Some(content), "{was}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), content, "{was}");
+
+            state.lock().unwrap().start_error = None;
+            let session = engine.open_engine_session().await.unwrap();
+            let mark = engine.settling.unfinished(SIA);
+            let (note, kept) = recover_set_aside(&session, SIA, mark, open_gate())
+                .await
+                .unwrap();
+            assert_only_the_old_one(&state, after);
+            assert_eq!(note.contains("It is stopped, as it was"), was == "exited");
+            assert!(!kept, "nothing keeps it from its start");
+        }
     }
 
     /// Go List and copiesWith drop a set-aside copy while its own copy exists
@@ -4339,6 +4403,11 @@ mod tests {
     }
 
     const SIA: &str = "cashpilot-sia-hostd";
+    /// The stop of a container that nothing starts by itself.
+    const QUIET: StopNote<'static> = StopNote {
+        gated: false,
+        mark_stopped: &|_, _| Err("nobody asked".to_owned()),
+    };
 
     /// A daemon with the old container of `sia-hostd` running, and a decision that allows
     /// direct starts so far.
@@ -4522,10 +4591,11 @@ mod tests {
             g.refuse_from = Some(("/old-1/rename".into(), direct.clone()));
         }
         engine.settling.mark(SIA).unwrap();
+        state.lock().unwrap().create_error = Some("no space".into());
         let said = Mutex::new(Vec::new());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-        engine
+        let err = engine
             .deploy(
                 &held,
                 &direct_spec(1),
@@ -4534,23 +4604,30 @@ mod tests {
                 CancellationToken::new(),
             )
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         let said = said.into_inner().unwrap().join("\n");
         assert!(
             said.contains("It is kept stopped: not from this IP"),
             "{said}"
+        );
+        // The deploy ends for a reason of its own. Why the service is down is said too.
+        assert!(err.contains("no space"), "{err}");
+        assert!(
+            err.contains("It is kept stopped: not from this IP"),
+            "{err}"
         );
         assert_only_the_old_one(&state, "exited");
         assert_eq!(requests_with(&state, "/start"), 0);
         assert!(!engine.settling.pending(SIA));
     }
 
-    /// A start and a restart by hand ask right before they are sent. When the engine closed
-    /// the connection before that, the decision is made again for the new one.
+    /// A start and a restart by hand ask right before they are sent, on the connection that
+    /// takes them: one that the engine closed is not asked for.
     #[tokio::test]
     async fn a_start_by_hand_is_decided_on_the_connection_that_carries_it() {
         for restart in [false, true] {
-            for (reconnects, asked) in [(false, 1), (true, 2)] {
+            for reconnects in [false, true] {
                 let (engine, state, direct, _dir) = direct_mock("exited").await;
                 {
                     let mut g = state.lock().unwrap();
@@ -4573,7 +4650,7 @@ mod tests {
                 }
                 .unwrap_err();
                 assert!(matches!(err, ContainerError::Refused(_)), "{err}");
-                assert_eq!(direct.asked().len(), asked);
+                assert_eq!(direct.asked().len(), 1);
                 assert_eq!(
                     requests_with(&state, "start"),
                     0,
@@ -4585,9 +4662,19 @@ mod tests {
 
     const NET: &str = "net-now";
 
-    fn on_filtered<'a>(direct: &'a FakeDirectStart) -> StartGate<'a> {
+    /// The filter holds the network `id`, or none.
+    fn filter(id: Option<&str>) -> Arc<FakeLanFence> {
+        Arc::new(FakeLanFence::new(FenceStatus {
+            state: if id.is_some() { "applied" } else { "failed" }.to_owned(),
+            network_id: id.unwrap_or_default().to_owned(),
+            ..FenceStatus::default()
+        }))
+    }
+
+    /// The gate of a gated service that starts on [`NET`], as `fence` knows it.
+    fn on_filtered<'a>(direct: &'a FakeDirectStart, fence: &'a FakeLanFence) -> StartGate<'a> {
         StartGate {
-            fence_network: Some(NET),
+            fence_network: Some(FenceNetwork { id: NET, fence }),
             ..direct.gate()
         }
     }
@@ -4614,7 +4701,11 @@ mod tests {
                     .start(&held, "sia-hostd", instance, gate, cancel)
                     .await
             }
-            "stop" => engine.stop(&held, "sia-hostd", instance, 1, cancel).await,
+            "stop" => {
+                engine
+                    .stop(&held, "sia-hostd", instance, 1, QUIET, cancel)
+                    .await
+            }
             _ => {
                 engine
                     .restart(&held, "sia-hostd", instance, gate, 1, cancel)
@@ -4633,8 +4724,12 @@ mod tests {
         spec.labels
             .insert(LABEL_FENCE_GATED.to_owned(), "true".to_owned());
         for id in [None, Some("")] {
+            let fence = filter(id);
             let gate = StartGate {
-                fence_network: id,
+                fence_network: id.map(|id| FenceNetwork {
+                    id,
+                    fence: fence.as_ref(),
+                }),
                 ..direct.gate()
             };
             let err = deploy_gated(&engine, &spec, gate).await.unwrap_err();
@@ -4642,7 +4737,7 @@ mod tests {
             assert_only_the_old_one(&state, "exited");
             assert_eq!(requests_with(&state, "/images/create"), 0);
         }
-        deploy_gated(&engine, &spec, on_filtered(&direct))
+        deploy_gated(&engine, &spec, on_filtered(&direct, &filter(Some(NET))))
             .await
             .unwrap();
         let g = state.lock().unwrap();
@@ -4704,8 +4799,12 @@ mod tests {
                     }
                     g.create_error = Some("no".into());
                 }
+                let fence = filter(*filtered);
                 let gate = StartGate {
-                    fence_network: *filtered,
+                    fence_network: filtered.map(|id| FenceNetwork {
+                        id,
+                        fence: fence.as_ref(),
+                    }),
                     ..direct.gate()
                 };
                 if what == "rollback" {
@@ -4743,6 +4842,7 @@ mod tests {
     /// is looked at again before the start.
     #[tokio::test]
     async fn a_gated_start_looks_again_on_a_new_connection() {
+        let fence = filter(Some(NET));
         for moved in [false, true] {
             let (engine, state, direct, _dir) = direct_mock("exited").await;
             {
@@ -4755,11 +4855,241 @@ mod tests {
                     });
                 }
             }
-            let done = by_hand(&engine, "start", 1, on_filtered(&direct)).await;
+            let done = by_hand(&engine, "start", 1, on_filtered(&direct, &fence)).await;
             assert_eq!(done.is_ok(), !moved, "{done:?}");
             assert_eq!(requests_with(&state, "/old-1/json"), 1);
             assert_eq!(requests_with(&state, "/old-1/start"), usize::from(!moved));
         }
+    }
+
+    /// The question comes once the connection can take the start, not while another request
+    /// still has it.
+    #[tokio::test]
+    async fn a_start_that_waits_for_its_connection_is_decided_after_the_wait() {
+        let (engine, state, direct, _dir) = direct_mock("exited").await;
+        let session = engine.open_engine_session().await.unwrap();
+        state.lock().unwrap().refuse_from = Some(("/version".into(), direct.clone()));
+        let gate = direct.gate();
+        let limit = std::time::Duration::from_secs(10);
+        let mut allowed = || gate.check("sia-hostd").is_ok();
+        let (first, start) = tokio::join!(
+            session.request(Method::GET, "/version", None, None, limit),
+            session.request_here(Method::POST, "/containers/old-1/start", limit, &mut allowed),
+        );
+        first.unwrap();
+        assert!(
+            matches!(start, Err(crate::transport::TransportError::Withheld)),
+            "{start:?}"
+        );
+        assert_eq!(requests_with(&state, "/start"), 0);
+        // Nothing was sent, so the connection is as good as before.
+        let after = session.request(Method::GET, "/version", None, None, limit);
+        assert!(after.await.is_ok());
+        session.close().await;
+    }
+
+    fn gated_spec() -> DeploySpec {
+        let mut spec = direct_spec(1);
+        spec.network = Some(FENCE_NETWORK.to_owned());
+        spec
+    }
+
+    /// The network was filtered when the start or the deploy began, and is not any more when
+    /// the start would go out: a start and a restart by hand, a new container, an old one.
+    #[tokio::test]
+    async fn a_gated_start_needs_the_filter_at_that_moment() {
+        for (what, during) in [
+            ("start", "/cashpilot-sia-hostd/json"),
+            ("restart", "/cashpilot-sia-hostd/json"),
+            ("deploy", "/containers/create"),
+            ("rollback", "/containers/create"),
+        ] {
+            let (engine, state, direct, _dir) = direct_mock("running").await;
+            let fence = filter(Some(NET));
+            {
+                let lost = Arc::clone(&fence);
+                let mut g = state.lock().unwrap();
+                attach_old(&mut g, json!({ FENCE_NETWORK: { "NetworkID": NET } }));
+                if what == "rollback" {
+                    g.create_error = Some("no".into());
+                }
+                g.once = Some((
+                    during.into(),
+                    Box::new(move |_| lost.set_status(FenceStatus::default())),
+                ));
+            }
+            let gate = on_filtered(&direct, &fence);
+            let done = match what {
+                "deploy" | "rollback" => deploy_gated(&engine, &gated_spec(), gate).await.map(drop),
+                _ => by_hand(&engine, what, 1, gate).await,
+            };
+            let err = done.unwrap_err().to_string();
+            assert!(err.contains("is not filtered now"), "{what}: {err}");
+            assert_eq!(requests_with(&state, "/start"), 0, "{what}");
+            assert_eq!(requests_with(&state, "/restart"), 0, "{what}");
+        }
+    }
+
+    /// Docker can attach the old container to another network of the same name while it has
+    /// its other name. A look from before the rename back does not count.
+    #[tokio::test]
+    async fn a_gated_container_is_looked_at_again_after_its_rename() {
+        let (engine, state, direct, _dir) = direct_mock("running").await;
+        {
+            let mut g = state.lock().unwrap();
+            attach_old(&mut g, json!({ FENCE_NETWORK: { "NetworkID": NET } }));
+            g.create_error = Some("no".into());
+            g.once = Some((
+                "/containers/create".into(),
+                Box::new(|g| {
+                    g.once = Some((
+                        "/old-1/rename".into(),
+                        Box::new(|g| {
+                            let c = g.containers.values_mut().next().unwrap();
+                            c["Networks"] = json!({ FENCE_NETWORK: { "NetworkID": "other" } });
+                        }),
+                    ));
+                }),
+            ));
+        }
+        let fence = filter(Some(NET));
+        let err = deploy_gated(&engine, &gated_spec(), on_filtered(&direct, &fence))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("kept stopped: it runs only"), "{err}");
+        assert_only_the_old_one(&state, "exited");
+        assert_eq!(requests_with(&state, "/start"), 0);
+    }
+
+    /// A new gated container needs no look on the connection that made it. On another one it
+    /// does.
+    #[tokio::test]
+    async fn a_new_gated_container_is_looked_at_on_a_new_connection() {
+        for moved in [false, true] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            {
+                let mut g = state.lock().unwrap();
+                g.close_once = Some("/containers/create".into());
+                if moved {
+                    g.once_closed = Some(|g| {
+                        g.containers.get_mut(SIA).unwrap()["Networks"] =
+                            json!({ FENCE_NETWORK: { "NetworkID": "other" } });
+                    });
+                }
+            }
+            let fence = filter(Some(NET));
+            let done = deploy_gated(&engine, &gated_spec(), on_filtered(&direct, &fence)).await;
+            assert_eq!(done.is_ok(), !moved, "{done:?}");
+            assert_eq!(
+                requests_with(&state, "/cid-0001/start"),
+                usize::from(!moved)
+            );
+        }
+    }
+
+    /// A start and a restart are for the container that the caller looked at.
+    #[tokio::test]
+    async fn an_action_by_hand_refuses_a_container_that_took_the_name() {
+        for what in ["start", "restart"] {
+            for (want, sent) in [("old-1", 1), ("older", 0)] {
+                let (engine, state, direct, _dir) = direct_mock("exited").await;
+                let gate = StartGate {
+                    container: Some(want),
+                    ..direct.gate()
+                };
+                let done = by_hand(&engine, what, 1, gate).await;
+                assert_eq!(requests_with(&state, &format!("/{what}")), sent, "{done:?}");
+                if sent == 0 {
+                    let err = done.unwrap_err().to_string();
+                    assert!(err.contains("it was replaced, try again"), "{err}");
+                }
+            }
+        }
+    }
+
+    /// Only a gated container has a guard that must know of the user's stop. It knows before
+    /// the stop, and hears otherwise when the container still runs. For any other one nobody is
+    /// told, and a failed stop makes no further request.
+    #[tokio::test]
+    async fn a_stop_by_hand_is_noted_for_a_gated_container_only() {
+        for (by_label, by_service, refused, status) in [
+            (false, false, false, "running"),
+            (false, false, true, "running"),
+            (true, false, false, "running"),
+            (false, true, false, "running"),
+            (true, false, true, "running"),
+            (true, false, true, "exited"),
+        ] {
+            let (engine, state, _, _dir) = direct_mock(status).await;
+            {
+                let mut g = state.lock().unwrap();
+                if by_label {
+                    g.containers.get_mut(SIA).unwrap()["Labels"][LABEL_FENCE_GATED] = json!("true");
+                }
+                if refused {
+                    g.refuse_once = Some("/stop".into());
+                }
+            }
+            let mark_stopped = |name: &str, stopped: bool| {
+                let line = format!("NOTE {name} {stopped}");
+                state.lock().unwrap().requests.push(line);
+                Ok(true)
+            };
+            let note = StopNote {
+                gated: by_service,
+                mark_stopped: &mark_stopped,
+            };
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let done = engine.stop(&held, "sia-hostd", 1, 1, note, cancel).await;
+            assert_eq!(done.is_err(), refused && status == "running", "{done:?}");
+            let lines = state.lock().unwrap().requests.clone();
+            let named = format!("/{SIA}/json");
+            let looked = lines.iter().position(|l| l.ends_with(&named)).unwrap();
+            let stop = "POST /v1.45/containers/old-1/stop".to_owned();
+            let look = "GET /v1.45/containers/old-1/json".to_owned();
+            let on = format!("NOTE {SIA} true");
+            let off = format!("NOTE {SIA} false");
+            let want = match (by_label || by_service, refused, status) {
+                (false, ..) => vec![stop],
+                (true, false, _) => vec![on, stop],
+                (true, true, "running") => vec![on, stop, look, off],
+                (true, true, _) => vec![on, stop, look],
+            };
+            assert_eq!(lines[looked + 1..], want);
+        }
+    }
+
+    /// A stop that cannot be recorded does not happen, because the guard would undo it.
+    #[tokio::test]
+    async fn a_stop_by_hand_that_cannot_be_noted_does_not_happen() {
+        let (engine, state, _, _dir) = direct_mock("running").await;
+        let told = Mutex::new(Vec::new());
+        let mark_stopped = |_: &str, stopped: bool| {
+            told.lock().unwrap().push(stopped);
+            Err("disk full".to_owned())
+        };
+        let note = StopNote {
+            gated: true,
+            mark_stopped: &mark_stopped,
+        };
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let err = engine
+            .stop(&held, "sia-hostd", 1, 1, note, cancel)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("could not record the stop of"), "{err}");
+        assert_eq!(requests_with(&state, "/stop"), 0);
+        assert_eq!(
+            *told.lock().unwrap(),
+            [true, false],
+            "nothing is left noted"
+        );
     }
 
     /// An interrupted update of a gated service is put back and left to the fence, also when
@@ -4775,12 +5105,15 @@ mod tests {
                 g.containers.insert(format!("{SIA}-replaced"), old);
             }
             let session = engine.open_engine_session().await.unwrap();
+            let fence = filter(Some(NET));
             let gate = if gated {
-                on_filtered(&direct)
+                on_filtered(&direct, &fence)
             } else {
                 direct.gate()
             };
-            recover_set_aside(&session, SIA, true, gate).await.unwrap();
+            recover_set_aside(&session, SIA, Unfinished::Deploy { ran: true }, gate)
+                .await
+                .unwrap();
             assert_only_the_old_one(&state, if gated { "exited" } else { "running" });
             session.close().await;
         }
@@ -5088,6 +5421,175 @@ mod tests {
         assert_eq!(requests_with(&state, "NOTE"), 1, "told once");
     }
 
+    /// The guard could not be told of a stop, and the app starts anew. The next pass tells it,
+    /// also when the hold is over by then, and also when the note cannot be read.
+    #[tokio::test]
+    async fn a_stop_that_the_guard_does_not_know_outlives_the_app() {
+        for (lifted, readable) in [(false, true), (true, true), (true, false)] {
+            let (engine, state, direct, dir) = hold_mock(&[(SIA, "running", "no")]).await;
+            settle(&engine, &state, &direct, true, true).await.unwrap();
+            assert_eq!(held_state(&state)[0].1, "exited");
+            if !readable {
+                let folder = std::fs::read_dir(dir.path().join("stops"))
+                    .unwrap()
+                    .next()
+                    .unwrap()
+                    .unwrap();
+                let note = folder.path().join("id-0");
+                std::fs::remove_file(&note).unwrap();
+                std::fs::create_dir(&note).unwrap();
+            }
+            if lifted {
+                direct.allow();
+            }
+            let later = later_start(&engine, &dir);
+            let cancel = CancellationToken::new();
+            let slugs = later.direct_slugs(false, cancel).await.unwrap();
+            assert_eq!(slugs.get("sia-hostd"), Some(&true), "it needs a pass");
+            let done = settle(&later, &state, &direct, true, false).await.unwrap();
+            assert_eq!(done, DirectSettled::default());
+            assert_eq!(
+                requests_with(&state, &format!("NOTE {SIA} true")),
+                1,
+                "lifted {lifted}, readable {readable}"
+            );
+            assert_eq!(requests_with(&state, "/start"), 0);
+            if readable {
+                assert!(later.holds.is_empty());
+            }
+        }
+    }
+
+    /// A note that could not be written either is kept while the app runs, and told by the
+    /// next pass.
+    #[tokio::test]
+    async fn a_stop_that_could_not_be_noted_is_kept_in_memory() {
+        let (engine, state, direct, dir) = hold_mock(&[(SIA, "running", "no")]).await;
+        std::fs::write(dir.path().join("stops"), b"").unwrap();
+        settle(&engine, &state, &direct, true, true).await.unwrap();
+        assert!(!engine.holds.is_empty());
+        assert!(engine.holds.is_untold("id-0"));
+        settle(&engine, &state, &direct, true, false).await.unwrap();
+        assert_eq!(requests_with(&state, &format!("NOTE {SIA} true")), 1);
+    }
+
+    /// The user starts it by hand: that stop is over, and nobody is told of it any more.
+    #[tokio::test]
+    async fn a_start_by_hand_ends_the_note_of_a_stop() {
+        for what in ["start", "restart"] {
+            let (engine, state, direct, _dir) = hold_mock(&[(SIA, "running", "no")]).await;
+            settle(&engine, &state, &direct, true, true).await.unwrap();
+            assert!(engine.holds.is_untold("id-0"));
+            direct.allow();
+            by_hand(&engine, what, 1, direct.gate()).await.unwrap();
+            assert!(!engine.holds.is_untold("id-0"), "{what}");
+        }
+    }
+
+    /// What Docker leaves out is not taken for "down" or for "no": the container is named, and
+    /// what can be done is done. A listing that still says that it runs is enough to stop it.
+    #[tokio::test]
+    async fn a_hold_names_what_docker_does_not_say() {
+        let have = [(SIA, "running", "unless-stopped")];
+        type Break = fn(&mut Value);
+        let cases: [(&str, Break, &str, usize, &str); 4] = [
+            ("no state", |c| c["NoState"] = json!(true), "", 1, "no"),
+            (
+                "no status",
+                |c| c["Status"] = json!(""),
+                "whether it runs",
+                0,
+                "no",
+            ),
+            (
+                "no policy",
+                |c| c["HostConfig"] = json!({}),
+                "its restart policy",
+                1,
+                "",
+            ),
+            (
+                "no policy name",
+                |c| c["HostConfig"]["RestartPolicy"] = json!({}),
+                "its restart policy",
+                1,
+                "",
+            ),
+        ];
+        for (case, break_it, named, stops, policy) in cases {
+            let (engine, state, direct, _dir) = hold_mock(&have).await;
+            break_it(state.lock().unwrap().containers.get_mut(SIA).unwrap());
+            let done = settle(&engine, &state, &direct, false, false)
+                .await
+                .unwrap();
+            assert_eq!(done.left.len(), usize::from(!named.is_empty()), "{case}");
+            assert!(done.left.iter().all(|l| l.contains(named)), "{done:?}");
+            assert_eq!(requests_with(&state, "/stop"), stops, "{case}");
+            assert_eq!(held_state(&state)[0].2, policy, "{case}");
+        }
+    }
+
+    /// Docker answers a change of the policy as done and still shows the old one. That is
+    /// named, both ways, and the mark stays until Docker shows it.
+    #[tokio::test]
+    async fn a_policy_counts_only_when_docker_shows_it() {
+        let (engine, state, direct, _dir) = hold_mock(&[(SIA, "exited", "unless-stopped")]).await;
+        for (allowed, now, then) in [
+            (false, "unless-stopped", "no"),
+            (true, "no", "unless-stopped"),
+        ] {
+            if allowed {
+                direct.allow();
+            }
+            state.lock().unwrap().update_ignored_once = true;
+            let done = settle(&engine, &state, &direct, false, false)
+                .await
+                .unwrap();
+            assert_eq!(done.left.len(), 1, "{done:?}");
+            assert!(done.left[0].contains("did not change"), "{done:?}");
+            assert_eq!(held_state(&state)[0].2, now);
+            assert!(!engine.holds.is_empty(), "allowed {allowed}");
+            let done = settle(&engine, &state, &direct, false, false)
+                .await
+                .unwrap();
+            assert_eq!(done, DirectSettled::default());
+            assert_eq!(held_state(&state)[0].2, then);
+        }
+        assert!(engine.holds.is_empty());
+    }
+
+    /// A listing that leaves something out proves nothing about the containers it does not
+    /// have, and one that Docker still knows by its ID is not gone.
+    #[tokio::test]
+    async fn an_incomplete_listing_takes_no_mark_away() {
+        let cancel = CancellationToken::new();
+        let (engine, state, direct, _dir) = hold_mock(&[(SIA, "exited", "unless-stopped")]).await;
+        settle(&engine, &state, &direct, false, false)
+            .await
+            .unwrap();
+        // Docker has it, and does not list it.
+        state.lock().unwrap().containers.get_mut(SIA).unwrap()["Unlisted"] = json!(true);
+        engine.direct_slugs(true, cancel.clone()).await.unwrap();
+        assert!(!engine.holds.is_empty(), "not listed");
+        // One without labels: it could be any.
+        {
+            let mut g = state.lock().unwrap();
+            let mut c = desktop_container("id-9", "other", "sha256:old", "exited");
+            c["Labels"] = json!({});
+            g.containers = BTreeMap::from([("other".to_owned(), c)]);
+        }
+        let err = engine.direct_slugs(true, cancel.clone()).await.unwrap_err();
+        assert!(err.to_string().contains("did not describe every"), "{err}");
+        assert!(!engine.holds.is_empty(), "one without labels");
+
+        // Marks that cannot be read: every container may have one.
+        let (engine, _state, _, dir) = hold_mock(&[(SIA, "exited", "no")]).await;
+        let endpoint = hex::encode(Sha256::digest(engine.endpoint.given.as_bytes()));
+        std::fs::write(dir.path().join(endpoint), b"").unwrap();
+        let slugs = engine.direct_slugs(false, cancel).await.unwrap();
+        assert_eq!(slugs.get("sia-hostd"), Some(&true));
+    }
+
     /// Nobody can say whether it may run: nothing changes, and it is named.
     #[tokio::test]
     async fn a_pass_without_an_answer_changes_nothing() {
@@ -5152,16 +5654,16 @@ mod tests {
             }
             let err = engine.direct_slugs(true, cancel.clone()).await;
             assert!(err.is_err(), "{broken}: {err:?}");
-            assert!(!engine.holds.is_empty().unwrap(), "{broken}");
+            assert!(!engine.holds.is_empty(), "{broken}");
         }
 
         let (other, _state, _, _dir) = hold_mock(&[]).await;
         other.set_holds_dir(dir.path());
         other.direct_slugs(true, cancel.clone()).await.unwrap();
-        assert!(!engine.holds.is_empty().unwrap(), "another engine");
+        assert!(!engine.holds.is_empty(), "another engine");
 
         engine.direct_slugs(true, cancel).await.unwrap();
-        assert!(engine.holds.is_empty().unwrap());
+        assert!(engine.holds.is_empty());
     }
 
     /// Only direct containers of this app are looked at, and only of the service that is held.
@@ -5205,27 +5707,44 @@ mod tests {
     async fn an_allowed_action_makes_these_requests_and_no_more() {
         for (what, status, want) in PINNED {
             let (engine, state, direct, _dir) = direct_mock(status).await;
-            match what {
-                "deploy" => {
-                    deploy_gated(&engine, &direct_spec(1), direct.gate())
+            let done = match what {
+                "deploy" => deploy_gated(&engine, &direct_spec(1), direct.gate())
+                    .await
+                    .map(drop),
+                "checked update" => {
+                    let mut g = state.lock().unwrap();
+                    g.image_id = Some("sha256:new".into());
+                    drop(g);
+                    deploy_gated(&engine, &update_spec(), direct.gate())
                         .await
-                        .unwrap();
+                        .map(drop)
                 }
-                _ => by_hand(&engine, what, 1, direct.gate()).await.unwrap(),
-            }
-            let made: Vec<String> = state
+                "start, its network is gone" => {
+                    state.lock().unwrap().start_missing = Some("network net-old not found".into());
+                    by_hand(&engine, "start", 1, direct.gate()).await
+                }
+                "stop, refused" => {
+                    state.lock().unwrap().refuse_once = Some("/stop".into());
+                    by_hand(&engine, "stop", 1, direct.gate()).await
+                }
+                _ => by_hand(&engine, what, 1, direct.gate()).await,
+            };
+            assert_eq!(done.is_err(), what.contains(','), "{what}: {done:?}");
+            let mut made: Vec<String> = state
                 .lock()
                 .unwrap()
                 .requests
                 .iter()
                 .map(|r| r.replace("/v1.45", "").replace("old-1", SIA))
                 .collect();
+            // The check period looks as often as its time allows.
+            made.dedup_by(|a, b| a == b && a.ends_with("/cid-0001/json"));
             assert_eq!(made, want, "{what}");
         }
     }
 
     /// The container's name stands for its ID here.
-    const PINNED: [(&str, &str, &[&str]); 4] = [
+    const PINNED: [(&str, &str, &[&str]); 7] = [
         (
             "deploy",
             "running",
@@ -5278,6 +5797,51 @@ mod tests {
                 "GET /info",
                 "GET /containers/cashpilot-sia-hostd/json",
                 "POST /containers/cashpilot-sia-hostd/stop",
+            ],
+        ),
+        (
+            "stop, refused",
+            "running",
+            &[
+                "GET /_ping",
+                "GET /info",
+                "GET /info",
+                "GET /containers/cashpilot-sia-hostd/json",
+                "POST /containers/cashpilot-sia-hostd/stop",
+            ],
+        ),
+        (
+            "start, its network is gone",
+            "exited",
+            &[
+                "GET /_ping",
+                "GET /info",
+                "GET /info",
+                "GET /containers/cashpilot-sia-hostd/json",
+                "POST /containers/cashpilot-sia-hostd/start",
+            ],
+        ),
+        (
+            "checked update",
+            "running",
+            &[
+                "GET /_ping",
+                "GET /info",
+                "GET /info",
+                "GET /info",
+                "POST /images/create",
+                "GET /images/ghcr.io%2Fsia%2Fhostd%3A2/json",
+                "GET /images/ghcr.io%2Fsia%2Fhostd%3A2/json",
+                "GET /containers/cashpilot-sia-hostd-replaced/json",
+                "GET /containers/cashpilot-sia-hostd/json",
+                "GET /containers/cashpilot-sia-hostd-replaced/json",
+                "POST /containers/cashpilot-sia-hostd/stop",
+                "POST /containers/cashpilot-sia-hostd/rename",
+                "POST /containers/create",
+                "POST /containers/cid-0001/start",
+                "GET /containers/cid-0001/json",
+                "DELETE /containers/cashpilot-sia-hostd",
+                "DELETE /images/sha256%3Aold",
             ],
         ),
     ];

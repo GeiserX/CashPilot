@@ -28,10 +28,21 @@ struct Io {
     remembered: AtomicBool,
     foreign: AtomicBool,
     trace: Mutex<Vec<String>>,
+    /// The networks that containers were taken off, in order.
+    left: Mutex<Vec<String>>,
+    /// The status that a round changes, and what it named as filtered while Docker worked.
+    status: Mutex<Option<Arc<Mutex<FenceStatus>>>>,
+    named: Mutex<Vec<(&'static str, String)>>,
 }
 impl Io {
     fn note(&self, msg: &str) {
         self.trace.lock().unwrap().push(msg.into());
+    }
+    fn look(&self, during: &'static str) {
+        if let Some(status) = &*self.status.lock().unwrap() {
+            let id = status.lock().unwrap().network_id.clone();
+            self.named.lock().unwrap().push((during, id));
+        }
     }
 }
 fn ready<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
@@ -102,8 +113,22 @@ impl FenceIo for Io {
             vec![]
         }))
     }
-    fn disconnect_force<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<(), String>> {
-        self.note("detach");
+    fn disconnect_force<'a>(
+        &'a self,
+        network: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        // Two calls in a row take a container off one name.
+        if self
+            .trace
+            .lock()
+            .unwrap()
+            .last()
+            .is_none_or(|t| t != "detach")
+        {
+            self.note("detach");
+        }
+        self.left.lock().unwrap().push(network.into());
         ready(Ok(()))
     }
     fn connect<'a>(&'a self, network: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), String>> {
@@ -126,6 +151,7 @@ impl FenceIo for Io {
         ready(Ok(()))
     }
     fn helper(&self, s: HelperSpec) -> BoxFuture<'_, Result<String, String>> {
+        self.look("helper");
         self.note(if s.env.contains(&"FENCE_FILTER=1".to_string()) {
             "apply"
         } else {
@@ -147,6 +173,7 @@ impl FenceIo for Io {
         vec!["node".into()]
     }
     fn tunnel_entries(&self) -> BoxFuture<'_, Vec<String>> {
+        self.look("before");
         ready(vec![])
     }
 }
@@ -450,6 +477,57 @@ async fn the_status_names_the_network_only_while_it_is_filtered() {
     f.reconcile_once().await;
     assert_eq!(f.snapshot().state, "reduced");
     assert_eq!(f.snapshot().network_id, "");
+}
+
+/// The answer to a start is from memory. It names the network only from the end of a good round
+/// to the moment when the next one begins to change the filter, or finds another network.
+#[tokio::test]
+async fn the_filtered_network_is_named_only_while_nothing_changes_it() {
+    const ID: &str = "cashpilot-isolated-id";
+    let (f, io) = fixture("exited");
+    *io.status.lock().unwrap() = Some(Arc::clone(&f.gated.status));
+    assert_eq!(f.filtered_network(), None, "before the first round");
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network().as_deref(), Some(ID));
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network().as_deref(), Some(ID));
+    io.replaced.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network().as_deref(), Some("replacement"));
+    let none = String::new;
+    assert_eq!(
+        *io.named.lock().unwrap(),
+        [
+            ("before", none()),
+            ("helper", none()),
+            ("before", ID.to_owned()),
+            ("helper", none()),
+            ("before", none()),
+            ("helper", none()),
+        ]
+    );
+    io.fail.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network(), None, "the round failed");
+}
+
+/// A stopped container leaves the network that Docker shows for it, by its own ID, and then the
+/// name, which the new network has: that takes away an entry of a network that is gone.
+#[tokio::test]
+async fn a_repair_leaves_the_network_that_the_container_really_has() {
+    for (shown, left) in [
+        ("another", vec!["another", "cashpilot-isolated-id"]),
+        ("", vec!["cashpilot-isolated-id"]),
+    ] {
+        let (f, io) = fixture("exited");
+        f.gated.docker.containers.lock().unwrap()[0]
+            .network_ids
+            .insert(FENCE_NETWORK.into(), shown.into());
+        f.reconcile_once().await;
+        assert_eq!(*io.left.lock().unwrap(), left, "{shown:?}");
+        let node = f.gated.docker.container("cashpilot-node").unwrap();
+        assert_eq!(node.network_ids[FENCE_NETWORK], "cashpilot-isolated-id");
+    }
 }
 
 /// Docker goes on with a paused container where it was, past the app's own start check. So it

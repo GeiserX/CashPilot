@@ -27,8 +27,8 @@ pub struct FenceStatus {
     pub outside_stopped: Vec<String>,
     #[serde(default)]
     pub waiting: Vec<String>,
-    /// The ID of the network that is filtered now. Empty unless `state` is `"applied"`. For
-    /// the starts only: no page or report gets it.
+    /// The ID of the network that is filtered now. Empty unless `state` is `"applied"`, and
+    /// while a check changes the filter. For the starts only: no page or report gets it.
     #[serde(skip)]
     pub network_id: String,
 }
@@ -49,6 +49,9 @@ pub trait LanFence: Send + Sync {
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<(), FirewallError>>;
     fn known_egress_ip(&self) -> Option<String>;
+    /// The ID of the network that the filter holds now, `None` when it holds none. Answers
+    /// without a wait, so that a start can ask right before it is sent.
+    fn filtered_network(&self) -> Option<String>;
     /// Note that the container `name` was stopped on purpose, so that the guard does not
     /// start it again, or, with `stopped` false, that the user started it. Answers whether
     /// that is new.
@@ -94,6 +97,10 @@ impl LanFence for UnavailableLanFence {
     }
 
     fn known_egress_ip(&self) -> Option<String> {
+        None
+    }
+
+    fn filtered_network(&self) -> Option<String> {
         None
     }
 
@@ -244,6 +251,12 @@ mod fake {
 
         fn known_egress_ip(&self) -> Option<String> {
             self.inner.lock().unwrap().egress_ip.clone()
+        }
+
+        fn filtered_network(&self) -> Option<String> {
+            let st = self.inner.lock().unwrap();
+            let id = &st.status.network_id;
+            (st.status.state == "applied" && !id.is_empty()).then(|| id.clone())
         }
 
         fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError> {

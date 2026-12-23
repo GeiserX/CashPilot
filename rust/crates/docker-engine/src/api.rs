@@ -11,7 +11,7 @@ use crate::gpu::{
 use crate::session::{EngineSession, SessionError};
 use crate::settle::{
     HoldMarks, IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT, SettleSignal, SettleTiming,
-    SettlingMarks, remove_old_image, settle,
+    SettlingMarks, Unfinished, remove_old_image, settle,
 };
 use crate::transport::{DEFAULT_REQUEST_TIMEOUT, HttpResponse, TransportError};
 use crate::wallet::{
@@ -21,8 +21,8 @@ use crate::wallet::{
 use bytes::Bytes;
 use cashpilot_desktop_app::{
     ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats, DataMount,
-    DeploySpec, DirectHold, DirectSettled, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemoveOptions,
-    RouteError, StartGate,
+    DeploySpec, DirectHold, DirectSettled, MarkStopped, MountSpec, NOT_ON_NETWORK, RemovalPlan,
+    RemoveOptions, RouteError, StartGate, StopNote,
 };
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -513,6 +513,14 @@ pub async fn list_managed_containers(
 
 /// Every direct container of this app, stopped and set-aside ones included.
 async fn list_direct(session: &EngineSession) -> Result<Vec<ApiContainerSummary>, ContainerError> {
+    Ok(list_direct_checked(session).await?.0)
+}
+
+/// [`list_direct`], and whether Docker described every container of its answer. The filter
+/// is by label, so each one has labels, and each has an ID and a name.
+async fn list_direct_checked(
+    session: &EngineSession,
+) -> Result<(Vec<ApiContainerSummary>, bool), ContainerError> {
     let filters = json!({
         "label": [
             format!("{LABEL_MANAGED}=true"),
@@ -529,10 +537,14 @@ async fn list_direct(session: &EngineSession) -> Result<Vec<ApiContainerSummary>
     let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
         .map_err(|e| ContainerError::Failed(format!("invalid container list JSON: {e}")))?;
 
-    Ok(items
+    let complete = !items
+        .iter()
+        .any(|item| item.id.is_empty() || item.names.is_empty() || item.labels.is_empty());
+    let direct = items
         .into_iter()
         .filter(|item| is_desktop_container(&item.labels) && !is_proxied(&item.labels))
-        .collect())
+        .collect();
+    Ok((direct, complete))
 }
 
 #[derive(Debug, Deserialize)]
@@ -583,9 +595,11 @@ pub(crate) struct ApiInspectHealth {
 }
 
 impl ApiInspectState {
-    /// It has a process, or gets one back without the app: a paused one can go on.
-    fn is_up(&self) -> bool {
-        self.runs_or_restarts() || self.status.eq_ignore_ascii_case("paused")
+    /// Whether it has a process, or gets one back without the app: a paused one can go on.
+    /// `None` when Docker did not say.
+    fn up(&self) -> Option<bool> {
+        let up = self.runs_or_restarts() || self.status.eq_ignore_ascii_case("paused");
+        (up || self.reported && !self.status.is_empty()).then_some(up)
     }
 
     /// Docker says it runs or is restarting (Go `runsOrRestarts`). A daemon that sends only
@@ -623,7 +637,7 @@ struct ApiInspectHostConfig {
     #[serde(default, rename = "Runtime")]
     runtime: String,
     #[serde(default, rename = "RestartPolicy")]
-    restart_policy: ApiRestartPolicy,
+    restart_policy: Option<ApiRestartPolicy>,
     #[serde(default, rename = "Devices")]
     devices: Option<Vec<ApiDeviceMapping>>,
     #[serde(default, rename = "DeviceRequests")]
@@ -635,12 +649,20 @@ struct ApiInspectHostConfig {
 #[derive(Debug, Default, Deserialize)]
 struct ApiRestartPolicy {
     #[serde(default, rename = "Name")]
-    name: String,
+    name: Option<String>,
 }
 
-impl ApiRestartPolicy {
-    fn is_no(&self) -> bool {
-        matches!(self.name.as_str(), "" | "no")
+impl ApiInspectHostConfig {
+    /// The restart policy, with `no` for Docker's empty name. An error when Docker did not say.
+    fn policy(&self) -> Result<&str, ContainerError> {
+        let policy = self.restart_policy.as_ref();
+        match policy.and_then(|p| p.name.as_deref()) {
+            Some("") => Ok("no"),
+            Some(name) => Ok(name),
+            None => Err(ContainerError::Failed(
+                "Docker did not say its restart policy".to_owned(),
+            )),
+        }
     }
 }
 
@@ -1188,8 +1210,11 @@ pub fn only_on_fence(network_mode: Option<&str>, networks: &[String]) -> Option<
 /// Whether a container runs only behind the LAN fence: its own label says so, or its service
 /// is one that does.
 fn runs_behind_fence(labels: &BTreeMap<String, String>, gate: StartGate<'_>) -> bool {
-    gate.fence_network.is_some()
-        || labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true")
+    gate.fence_network.is_some() || labelled_gated(labels)
+}
+
+fn labelled_gated(labels: &BTreeMap<String, String>) -> bool {
+    labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true")
 }
 
 /// A container that runs only behind the LAN fence starts only while Docker shows it on the
@@ -1206,7 +1231,9 @@ fn check_filtered(gate: StartGate<'_>, c: &ApiInspectResponse) -> Result<(), Con
             gate.fence_network,
             on.get(FENCE_NETWORK).and_then(Option::as_ref),
         ) {
-            (Some(id), Some(at)) if !id.is_empty() && at.network_id == id => return Ok(()),
+            (Some(net), Some(at)) if !net.id.is_empty() && at.network_id == net.id => {
+                return Ok(());
+            }
             _ => format!(
                 "Docker does not show it on the {FENCE_NETWORK} network that is filtered now"
             ),
@@ -1228,36 +1255,43 @@ fn instance_of(labels: &BTreeMap<String, String>) -> u32 {
 /// Settle `name`'s set-aside container, if a deploy that did not finish left one of this
 /// copy of this service (Go `recoverSetAside`, `setaside.go:121-196`):
 /// - nothing holds `name`: the old container gets its name back, stopped;
-/// - an image update's check period, or the undo of a cancelled deploy, did not finish
-///   (`unchecked`): the replacement goes, made, running or gone, and the old one comes back
-///   and runs again (a fence-gated one is left stopped for the fence guard);
+/// - a deploy did not see its replacement through (`mark`): the replacement goes, made,
+///   running or gone, and the old one comes back and runs again if it ran before (a
+///   fence-gated one is left stopped for the fence guard);
+/// - a recorded undo, or a mark that cannot be read: an error, and nothing is changed;
 /// - a replacement that never started holds it: that one goes, the old one comes back;
 /// - a replacement that started holds it: the old container goes, its volumes stay.
 ///
 /// Anything not ours is left alone. `gate` decides whether the old container may run again:
 /// refused, it stays stopped under its name, with its volumes. Returns what was done, `""`
-/// for nothing.
+/// for nothing, and whether the old container is back but may not run now.
 pub async fn recover_set_aside(
     session: &EngineSession,
     name: &str,
-    unchecked: bool,
+    mark: Unfinished,
     gate: StartGate<'_>,
-) -> Result<String, ContainerError> {
+) -> Result<(String, bool), ContainerError> {
+    let nothing = Ok((String::new(), false));
     let aside = format!("{name}{SET_ASIDE_SUFFIX}");
     let left = match inspect_raw(session, &aside).await {
         Ok(c) => c,
-        Err(ContainerError::NotFound(_)) => return Ok(String::new()),
+        Err(ContainerError::NotFound(_)) => return nothing,
         Err(err) => return Err(err),
     };
     let left_labels = &left.config.labels;
     let Some(slug) = left_labels.get(LABEL_SERVICE) else {
-        return Ok(String::new());
+        return nothing;
     };
     if !is_desktop_container(left_labels)
         || is_proxied(left_labels)
         || container_name(slug, instance_of(left_labels)) != name
     {
-        return Ok(String::new());
+        return nothing;
+    }
+    if mark == Unfinished::Other {
+        return Err(ContainerError::Conflict(format!(
+            "An earlier deploy of {name} is still being undone, so nothing was changed: {name} and {aside} are kept as they are. Start CashPilot Desktop again to let it finish, then deploy again"
+        )));
     }
     let held = match inspect_raw(session, name).await {
         Ok(held) => {
@@ -1272,20 +1306,20 @@ pub async fn recover_set_aside(
                 || hl.get(LABEL_SERVICE) != left_labels.get(LABEL_SERVICE)
                 || instance_of(hl) != instance_of(left_labels)
             {
-                return Ok(String::new());
+                return nothing;
             }
             Some(held)
         }
         Err(ContainerError::NotFound(_)) => None,
         Err(err) => return Err(err),
     };
-    if unchecked {
+    if let Unfinished::Deploy { ran } = mark {
         if let Some(held) = &held {
             remove_container_by_name(session, &held.id, true, false)
                 .await
                 .map_err(|e| {
                     ContainerError::Failed(format!(
-                        "could not remove {name}, which an image update made and did not finish checking: {e}"
+                        "could not remove {name}, which a deploy made and did not see through: {e}"
                     ))
                 })?;
         }
@@ -1297,13 +1331,17 @@ pub async fn recover_set_aside(
         let mut note = format!(
             "Undid the update of {name}, which did not finish, so the previous container is back."
         );
-        if !runs_behind_fence(left_labels, gate) {
+        let mut kept_stopped = false;
+        if !ran {
+            note.push_str(" It is stopped, as it was.");
+        } else if !runs_behind_fence(left_labels, gate) {
             let gate = gate.for_the_old_one();
             match start_direct(session, gate, slug, name, &left.id, None).await {
                 Ok(()) => {}
                 // The undo is complete: the old container is where it belongs, stopped.
                 Err(ContainerError::Refused(why)) => {
                     note.push_str(&format!(" It is kept stopped: {why}"));
+                    kept_stopped = true;
                 }
                 Err(e) => {
                     return Err(ContainerError::Failed(format!(
@@ -1312,9 +1350,14 @@ pub async fn recover_set_aside(
                 }
             }
         }
-        return Ok(note);
+        return Ok((note, kept_stopped));
     }
     if let Some(held) = &held {
+        if held.state.up().is_none() {
+            return Err(ContainerError::Failed(format!(
+                "Docker did not say the state of {name}, so nothing was changed: {name} and {aside} are kept as they are"
+            )));
+        }
         if !held.state.status.eq_ignore_ascii_case("created") {
             // Not forced: one that runs is not a leftover.
             remove_container_by_name(session, &left.id, false, false)
@@ -1324,9 +1367,10 @@ pub async fn recover_set_aside(
                         "could not remove {aside}, left by a deploy that did not finish: {e}"
                     ))
                 })?;
-            return Ok(format!(
+            let note = format!(
                 "Removed {aside}, the container a deploy that did not finish had replaced. Its volumes were kept."
-            ));
+            );
+            return Ok((note, false));
         }
         remove_container_by_name(session, &held.id, false, false)
             .await
@@ -1341,9 +1385,10 @@ pub async fn recover_set_aside(
         .map_err(|e| {
             ContainerError::Failed(format!("could not put {aside} back as {name}: {e}"))
         })?;
-    Ok(format!(
+    let note = format!(
         "Put back {name}, which a deploy that did not finish had set aside as {aside}. It is stopped."
-    ))
+    );
+    Ok((note, false))
 }
 
 /// Remove `name`'s set-aside container, if a deploy that did not finish left one of this
@@ -1415,10 +1460,15 @@ struct SetAside<'a> {
 }
 
 /// Put the set-aside container back under `name` and start it if it ran (Go `putBack`,
-/// `setaside.go:267-296`). Returns what became of it.
-async fn put_back(session: &EngineSession, aside: &SetAside<'_>, name: &str) -> String {
+/// `setaside.go:267-296`). Returns what became of it. Its mark goes once it has its name.
+async fn put_back(
+    session: &EngineSession,
+    settling: &SettlingMarks,
+    aside: &SetAside<'_>,
+    name: &str,
+) -> String {
     let set_aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
-    let now = match inspect_raw(session, &aside.old.id).await {
+    let mut now = match inspect_raw(session, &aside.old.id).await {
         Ok(now) => now,
         Err(err) => {
             return format!(
@@ -1426,15 +1476,26 @@ async fn put_back(session: &EngineSession, aside: &SetAside<'_>, name: &str) -> 
             );
         }
     };
-    if now.name.trim_start_matches('/') != name
-        && let Err(err) = rename_container(session, &aside.old.id, name).await
-    {
+    let renamed = now.name.trim_start_matches('/') != name;
+    if renamed && let Err(err) = rename_container(session, &aside.old.id, name).await {
         return format!(
             "The previous container could not be put back ({err}): it is kept, stopped, as {set_aside_name}, with its data. Rename it back to {name}, or deploy again"
         );
     }
+    let _ = settling.clear(name);
     if !aside.was_running {
         return "The previous container was put back and is stopped, as it was".to_owned();
+    }
+    // What it was attached to before the rename is no proof of what it is attached to now.
+    if renamed && runs_behind_fence(&now.config.labels, aside.gate) {
+        now = match inspect_raw(session, &aside.old.id).await {
+            Ok(now) => now,
+            Err(err) => {
+                return format!(
+                    "The previous container was put back and is kept stopped: it could not be checked ({err})"
+                );
+            }
+        };
     }
     match start_direct(
         session,
@@ -1490,6 +1551,7 @@ fn refused(err: ContainerError, restored: &str) -> ContainerError {
 /// made) goes and the old one comes back (Go `rollBack`, `runtime.go:629-646`).
 async fn roll_back(
     session: &EngineSession,
+    settling: &SettlingMarks,
     err: ContainerError,
     created_id: Option<&str>,
     aside: Option<&SetAside<'_>>,
@@ -1509,7 +1571,7 @@ async fn roll_back(
     match aside {
         None => err,
         Some(aside) => {
-            let restored = put_back(session, aside, name).await;
+            let restored = put_back(session, settling, aside, name).await;
             refused(err, &restored)
         }
     }
@@ -1527,6 +1589,25 @@ pub async fn deploy_container(
     spec: &DeploySpec,
     progress: &(dyn Fn(&str) + Send + Sync),
     ctx: DeployContext<'_>,
+) -> Result<ContainerInfo, ContainerError> {
+    let mut kept_stopped = String::new();
+    let deployed = deploy_over(session, spec, progress, ctx, &mut kept_stopped).await;
+    match deployed {
+        Err(err) if !kept_stopped.is_empty() => {
+            Err(refused(err, kept_stopped.trim_end_matches('.')))
+        }
+        done => done,
+    }
+}
+
+/// `kept_stopped` gets the reason when an earlier container came back but may not run now: a
+/// deploy that then fails leaves the user with that one, and says so.
+async fn deploy_over(
+    session: &EngineSession,
+    spec: &DeploySpec,
+    progress: &(dyn Fn(&str) + Send + Sync),
+    ctx: DeployContext<'_>,
+    kept_stopped: &mut String,
 ) -> Result<ContainerInfo, ContainerError> {
     let inst = normalize_instance(spec.instance);
     let name = container_name(&spec.slug, inst);
@@ -1667,7 +1748,8 @@ pub async fn deploy_container(
         }
     }
     let fence_id = if runs_behind_fence(&labels, ctx.gate) {
-        let id = ctx.gate.fence_network.filter(|id| !id.is_empty());
+        let net = ctx.gate.fence_network;
+        let id = net.map(|net| net.id).filter(|id| !id.is_empty());
         if id.is_none() || spec.network.as_deref() != Some(FENCE_NETWORK) {
             return Err(not_on_network(format!(
                 "{name} runs only behind the LAN fence, but the network that is filtered now is not known. The running container was not touched"
@@ -1744,8 +1826,12 @@ pub async fn deploy_container(
     ctx.gate.check(&spec.slug)?;
     // 6. Settle a leftover `<name>-replaced` from a deploy that did not finish, an image
     //    update cut off in its check period included (N7; Go runtime.go:497-506, setaside.go).
-    let note = recover_set_aside(session, &name, ctx.settling.pending(&name), ctx.gate).await?;
+    let (note, stays_stopped) =
+        recover_set_aside(session, &name, ctx.settling.unfinished(&name), ctx.gate).await?;
     let _ = ctx.settling.clear(&name);
+    if stays_stopped {
+        kept_stopped.clone_from(&note);
+    }
     if !note.is_empty() {
         progress(&note);
     }
@@ -2082,6 +2168,14 @@ async fn replace_container(
     let aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
     let set_aside = if let Some(ex) = existing {
         let was_running = ex.state.runs_or_restarts();
+        // The mark goes down before the old container is touched, with whether it ran, and
+        // goes when the deploy is over or undone. An app that stops in between leaves it, and
+        // recovery undoes the replacement instead of deleting the old container (Go
+        // runtime.go:689-708, settling.go; Go marks only a checked update, right before its
+        // start). A mark that cannot be written fails the deploy, and nothing is changed.
+        ctx.settling
+            .mark_deploy(name, was_running)
+            .map_err(ContainerError::Failed)?;
         progress(&format!(
             "Stopping {name} (up to {stop_secs} s for it to finish cleanly)"
         ));
@@ -2098,7 +2192,7 @@ async fn replace_container(
             // (`EngineSession::request`), as Go's does on its pooled client (runtime.go:587).
             match inspect_raw(session, &aside.old.id).await {
                 Err(_) => {
-                    let restored = put_back(session, &aside, name).await;
+                    let restored = put_back(session, ctx.settling, &aside, name).await;
                     return Err(refused(
                         ContainerError::Failed(format!("could not stop {name}: {stop_err}")),
                         &restored,
@@ -2106,6 +2200,7 @@ async fn replace_container(
                 }
                 // A look with no State is not taken as stopped (Go runtime.go:602).
                 Ok(still) if !still.state.reported || still.state.runs_or_restarts() => {
+                    let _ = ctx.settling.clear(name);
                     return Err(ContainerError::Failed(format!(
                         "could not stop {name}, and it still runs, so it was not replaced: {stop_err}"
                     )));
@@ -2124,7 +2219,7 @@ async fn replace_container(
         if let Err(rename_err) = rename_container(session, &aside.old.id, &aside_name).await {
             // The put-back rides a new checked connection if the cut-off rename closed this
             // one (`EngineSession::request`; Go putBack, setaside.go:267-296).
-            let restored = put_back(session, &aside, name).await;
+            let restored = put_back(session, ctx.settling, &aside, name).await;
             return Err(refused(rename_err, &restored));
         }
         Some(aside)
@@ -2191,9 +2286,15 @@ async fn replace_container(
             {
                 made_id = Some(made.id);
             }
-            return Err(
-                roll_back(session, err, made_id.as_deref(), set_aside.as_ref(), name).await,
-            );
+            return Err(roll_back(
+                session,
+                ctx.settling,
+                err,
+                made_id.as_deref(),
+                set_aside.as_ref(),
+                name,
+            )
+            .await);
         }
     };
 
@@ -2217,9 +2318,15 @@ async fn replace_container(
         let made = match inspect_raw(session, &created_id).await {
             Ok(made) => made,
             Err(err) => {
-                return Err(
-                    roll_back(session, err, Some(&created_id), set_aside.as_ref(), name).await,
-                );
+                return Err(roll_back(
+                    session,
+                    ctx.settling,
+                    err,
+                    Some(&created_id),
+                    set_aside.as_ref(),
+                    name,
+                )
+                .await);
             }
         };
         if made.image_id != pulled_id {
@@ -2227,7 +2334,15 @@ async fn replace_container(
                 "The tag {} moved to another build while the update created its container; the next check tries the new build",
                 spec.image
             ));
-            return Err(roll_back(session, err, Some(&created_id), set_aside.as_ref(), name).await);
+            return Err(roll_back(
+                session,
+                ctx.settling,
+                err,
+                Some(&created_id),
+                set_aside.as_ref(),
+                name,
+            )
+            .await);
         }
     }
 
@@ -2244,28 +2359,10 @@ async fn replace_container(
         });
     }
 
-    // 13. A check period runs only for an update that set a running container aside. The
-    //     mark goes down before the start of every deploy that set a container aside, so
-    //     an app that stops in the period, or an undo that could not finish, leaves it and
-    //     recovery undoes the replacement instead of deleting the old container (Go
-    //     runtime.go:689-708, settling.go; Go marks only a checked update). A mark that
-    //     cannot be written fails the deploy before anything starts, and the old container
-    //     is kept.
+    // 13. A check period runs only for an update that set a running container aside.
     let checked = spec.settle_seconds > 0 && set_aside.is_some();
-    if set_aside.is_some()
-        && let Err(err) = ctx.settling.mark(name)
-    {
-        return Err(roll_back(
-            session,
-            ContainerError::Failed(err),
-            Some(&created_id),
-            set_aside.as_ref(),
-            name,
-        )
-        .await);
-    }
     // Go looks at the made container on the deploy's ctx and rolls back before any start
-    // (runtime.go:684-687): a cancel that came during that look, or the mark write, never
+    // (runtime.go:684-687): a cancel that came during that look never
     // starts the replacement.
     if ctx.cancel.is_cancelled() {
         return Err(undo_cancelled(
@@ -2283,6 +2380,7 @@ async fn replace_container(
         // Go runtime.go:724: a GPU error at start says what to do.
         let err = roll_back(
             session,
+            ctx.settling,
             with_gpu_hint(err, std::env::consts::OS),
             Some(&created_id),
             set_aside.as_ref(),
@@ -2332,7 +2430,15 @@ async fn replace_container(
             .await);
         }
         if let Err(why) = checked_out {
-            let err = roll_back(session, why, Some(&created_id), set_aside.as_ref(), name).await;
+            let err = roll_back(
+                session,
+                ctx.settling,
+                why,
+                Some(&created_id),
+                set_aside.as_ref(),
+                name,
+            )
+            .await;
             clear_mark_unless_aside_remains(session, ctx.settling, name, set_aside.as_ref()).await;
             return Err(ContainerError::Failed(format!(
                 "{IMAGE_UPDATE_UNDONE_PREFIX}{}",
@@ -2385,7 +2491,15 @@ async fn undo_cancelled(
     aside: Option<&SetAside<'_>>,
     name: &str,
 ) -> ContainerError {
-    let undone = roll_back(session, ContainerError::Cancelled, created_id, aside, name).await;
+    let undone = roll_back(
+        session,
+        settling,
+        ContainerError::Cancelled,
+        created_id,
+        aside,
+        name,
+    )
+    .await;
     if clear_mark_unless_aside_remains(session, settling, name, aside).await {
         // The old container is still set aside, or may be: the next recovery must undo
         // the replacement, not take it for a finished deploy and delete the old one. Go
@@ -2393,7 +2507,7 @@ async fn undo_cancelled(
         // reads it (setaside.go:156). From the start on, the mark was written before the
         // start; before it, a replacement that never started is never taken for a finished
         // deploy, and this mark only lets recovery start the old container again.
-        let _ = settling.mark(name);
+        let _ = settling.mark_deploy(name, aside.is_some_and(|aside| aside.was_running));
         return undone;
     }
     let Some(aside) = aside else {
@@ -2432,18 +2546,6 @@ async fn clear_mark_unless_aside_remains(
     }
 }
 
-pub async fn start_container_by_name(
-    session: &EngineSession,
-    id_or_name: &str,
-) -> Result<(), ContainerError> {
-    let path = format!("/containers/{}/start", encode_seg(id_or_name));
-    let resp = session
-        .request(Method::POST, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
-        .await
-        .map_err(map_transport_err)?;
-    check_status(&resp, &format!("start {id_or_name}"))
-}
-
 /// Start the direct container `id` of `slug`, called `name`, if `gate` allows it now. `seen` is
 /// how Docker just described it; a container this app made a moment ago needs none, because
 /// it was created for the network the gate names.
@@ -2455,42 +2557,63 @@ async fn start_direct(
     id: &str,
     seen: Option<&ApiInspectResponse>,
 ) -> Result<(), ContainerError> {
-    let path = format!("/containers/{}/start", encode_seg(id));
-    let resp = send_decided(session, gate, slug, seen, &path, DEFAULT_REQUEST_TIMEOUT).await?;
+    let action = format!("/containers/{}/start", encode_seg(id));
+    let resp = send_decided(
+        session,
+        gate,
+        slug,
+        id,
+        seen,
+        &action,
+        DEFAULT_REQUEST_TIMEOUT,
+    )
+    .await?;
     check_started(&resp, &format!("start {name}"))
 }
 
-/// Send a start or restart that `gate` allows. The decision comes last, and it holds for the
-/// connection it was made on: when the engine closed that one, nothing was sent, and the
-/// decision is made again for the new connection, with a new look at a container that runs
-/// only behind the LAN fence.
+/// Send the start or restart `action` of the container `id` if `gate` allows it. The decision
+/// comes last, once the connection can take the request, and it holds for that connection:
+/// when the engine closed it, nothing was sent, and the decision is made again on the new
+/// one, with a new look at a container that runs only behind the LAN fence.
 async fn send_decided(
     session: &EngineSession,
     gate: StartGate<'_>,
     slug: &str,
+    id: &str,
     seen: Option<&ApiInspectResponse>,
-    path: &str,
+    action: &str,
     timeout: Duration,
 ) -> Result<HttpResponse, ContainerError> {
-    if let Some(c) = seen {
-        check_filtered(gate, c)?;
-    }
-    gate.check(slug)?;
-    match session.request_here(Method::POST, path, timeout).await {
-        Err(TransportError::Closed(msg)) => {
-            session.reopen(msg).await.map_err(map_transport_err)?;
-            if let Some(c) = seen
-                && runs_behind_fence(&c.config.labels, gate)
-            {
-                check_filtered(gate, &inspect_raw(session, &c.id).await?)?;
-            }
-            gate.check(slug)?;
-            session
-                .request_here(Method::POST, path, timeout)
-                .await
-                .map_err(map_transport_err)
+    let gated = match seen {
+        Some(c) => {
+            check_filtered(gate, c)?;
+            runs_behind_fence(&c.config.labels, gate)
         }
-        sent => sent.map_err(map_transport_err),
+        None => gate.fence_network.is_some(),
+    };
+    let mut reopened = false;
+    loop {
+        let mut refusal = None;
+        let mut allowed = || {
+            refusal = gate.check(slug).err();
+            refusal.is_none()
+        };
+        let sent = session
+            .request_here(Method::POST, action, timeout, &mut allowed)
+            .await;
+        if let Some(why) = refusal {
+            return Err(why);
+        }
+        match sent {
+            Err(TransportError::Closed(msg)) if !reopened => {
+                reopened = true;
+                session.reopen(msg).await.map_err(map_transport_err)?;
+                if gated {
+                    check_filtered(gate, &inspect_raw(session, id).await?)?;
+                }
+            }
+            sent => return sent.map_err(map_transport_err),
+        }
     }
 }
 
@@ -2539,14 +2662,21 @@ pub async fn remove_container_by_name(
 
 /// The direct container of copy `instance` of `slug` that holds its name now. Its labels must
 /// say that it is this copy, made by CashPilot Desktop (N6, Go `desktop_containers.go:73-82`):
-/// a name can be reused, so what follows acts on the ID in the answer.
+/// a name can be reused, so what follows acts on the ID in the answer. `want`: the ID it must
+/// have.
 async fn managed_direct(
     session: &EngineSession,
     slug: &str,
     instance: u32,
+    want: Option<&str>,
 ) -> Result<(String, ApiInspectResponse), ContainerError> {
     let name = container_name(slug, instance);
     let raw = inspect_raw(session, &name).await?;
+    if want.is_some_and(|id| id != raw.id) {
+        return Err(ContainerError::NotFound(format!(
+            "container {name}: it was replaced, try again"
+        )));
+    }
     let labels = &raw.config.labels;
     check_desktop_owned(&name, labels)?;
     if labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug)
@@ -2565,9 +2695,13 @@ pub async fn start_managed_container(
     slug: &str,
     instance: u32,
     gate: StartGate<'_>,
+    marks: &HoldMarks,
 ) -> Result<(), ContainerError> {
-    let (name, raw) = managed_direct(session, slug, instance).await?;
-    start_direct(session, gate, slug, &name, &raw.id, Some(&raw)).await
+    let (name, raw) = managed_direct(session, slug, instance, gate.container).await?;
+    start_direct(session, gate, slug, &name, &raw.id, Some(&raw)).await?;
+    // The user wants it up: an earlier stop of it has nobody to be told any more.
+    marks.told(&raw.id);
+    Ok(())
 }
 
 pub async fn stop_managed_container(
@@ -2575,9 +2709,53 @@ pub async fn stop_managed_container(
     slug: &str,
     instance: u32,
     timeout_secs: u32,
+    note: StopNote<'_>,
 ) -> Result<(), ContainerError> {
-    let (_, raw) = managed_direct(session, slug, instance).await?;
-    stop_container_by_name(session, &raw.id, timeout_secs).await
+    let (name, raw) = managed_direct(session, slug, instance, None).await?;
+    if !note.gated && !labelled_gated(&raw.config.labels) {
+        return stop_container_by_name(session, &raw.id, timeout_secs).await;
+    }
+    let noted = (note.mark_stopped)(&name, true).map_err(|e| {
+        // It runs on, so nothing about this stop may count either.
+        let _ = (note.mark_stopped)(&name, false);
+        // Go go.runtime.deploy.stopNotRecorded.
+        ContainerError::Failed(format!("could not record the stop of {name}: {e}"))
+    })?;
+    stop_noted(
+        session,
+        &name,
+        &raw.id,
+        timeout_secs,
+        note.mark_stopped,
+        noted,
+    )
+    .await
+}
+
+/// Stop the container `id`, which the guard counts as stopped on purpose; `noted`: that is new.
+/// When the stop failed and the container still runs, the guard is told so.
+async fn stop_noted(
+    session: &EngineSession,
+    name: &str,
+    id: &str,
+    timeout_secs: u32,
+    mark_stopped: &MarkStopped<'_>,
+    noted: bool,
+) -> Result<(), ContainerError> {
+    let failed = match stop_container_by_name(session, id, timeout_secs).await {
+        Ok(()) | Err(ContainerError::NotFound(_)) => return Ok(()),
+        Err(e) => e,
+    };
+    let now = inspect_raw(session, id).await;
+    match now.ok().and_then(|c| c.state.up()) {
+        Some(false) => Ok(()),
+        up => {
+            if noted && up == Some(true) {
+                let _ = mark_stopped(name, false);
+            }
+            Err(failed)
+        }
+    }
 }
 
 pub async fn restart_managed_container(
@@ -2586,39 +2764,67 @@ pub async fn restart_managed_container(
     instance: u32,
     gate: StartGate<'_>,
     timeout_secs: u32,
+    marks: &HoldMarks,
 ) -> Result<(), ContainerError> {
-    let (name, raw) = managed_direct(session, slug, instance).await?;
+    let (name, raw) = managed_direct(session, slug, instance, gate.container).await?;
     let grace = if timeout_secs > 0 {
         format!("?t={timeout_secs}")
     } else {
         String::new()
     };
-    let path = format!("/containers/{}/restart{grace}", encode_seg(&raw.id));
+    let action = format!("/containers/{}/restart{grace}", encode_seg(&raw.id));
     let req_timeout = DEFAULT_REQUEST_TIMEOUT + Duration::from_secs(u64::from(timeout_secs));
-    let resp = send_decided(session, gate, slug, Some(&raw), &path, req_timeout).await?;
-    check_started(&resp, &format!("restart {name}"))
+    let resp = send_decided(
+        session,
+        gate,
+        slug,
+        &raw.id,
+        Some(&raw),
+        &action,
+        req_timeout,
+    )
+    .await?;
+    check_started(&resp, &format!("restart {name}"))?;
+    marks.told(&raw.id);
+    Ok(())
 }
 
-/// [`cashpilot_desktop_app::ContainerRuntime::direct_slugs`] on a session. This listing is
-/// complete, so the marks of containers it does not have go.
+/// [`cashpilot_desktop_app::ContainerRuntime::direct_slugs`] on a session. The marks of
+/// containers that Docker does not have any more go: a complete list is without them, and
+/// Docker does not know their ID. When the marks cannot be read, every container counts as
+/// marked.
 pub async fn direct_slugs(
     session: &EngineSession,
     marks: &HoldMarks,
 ) -> Result<BTreeMap<String, bool>, ContainerError> {
-    let items = list_direct(session).await?;
-    let marked = marks.all()?;
-    for id in &marked {
-        if !items.iter().any(|item| item.id == *id) {
+    let (items, complete) = list_direct_checked(session).await?;
+    let marked = marks.all().ok();
+    for id in marked.iter().flatten() {
+        if complete
+            && !items.iter().any(|item| item.id == *id)
+            && matches!(
+                inspect_raw(session, id).await,
+                Err(ContainerError::NotFound(_))
+            )
+        {
             marks.forget(id);
         }
     }
     let mut slugs = BTreeMap::new();
     for item in items {
         if let Some(slug) = item.labels.get(LABEL_SERVICE).filter(|s| !s.is_empty()) {
-            *slugs.entry(slug.clone()).or_default() |= marked.contains(&item.id);
+            *slugs.entry(slug.clone()).or_default() |=
+                marked.as_ref().is_none_or(|ids| ids.contains(&item.id));
         }
     }
+    if !complete && slugs.is_empty() {
+        return Err(incomplete_list());
+    }
     Ok(slugs)
+}
+
+fn incomplete_list() -> ContainerError {
+    ContainerError::Failed("Docker did not describe every container in its list".to_owned())
 }
 
 /// [`cashpilot_desktop_app::ContainerRuntime::settle_direct`] on a session. One container
@@ -2630,14 +2836,18 @@ pub async fn settle_direct(
     marks: &HoldMarks,
 ) -> Result<DirectSettled, ContainerError> {
     let mut done = DirectSettled::default();
-    for item in list_direct(session).await? {
+    let (items, complete) = list_direct_checked(session).await?;
+    if !complete {
+        done.left
+            .push(format!("{slug} ({})", reason_of(&incomplete_list())));
+    }
+    for item in items {
         if item.labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug) {
             continue;
         }
         let name = summary_name(&item.names);
         let mut stopped = None;
-        if let Err(e) = settle_one(session, slug, &name, &item.id, hold, marks, &mut stopped).await
-        {
+        if let Err(e) = settle_one(session, slug, &name, &item, hold, marks, &mut stopped).await {
             done.left.push(format!("{name} ({})", reason_of(&e)));
         }
         if let Some(why) = stopped {
@@ -2648,32 +2858,41 @@ pub async fn settle_direct(
 }
 
 /// Settle one direct container. `stopped` gets the reason when it was stopped now, also when
-/// something else about it is not settled.
+/// something else about it is not settled. What Docker does not say is an error, never taken
+/// for "down" or for "no": the rest is done, and the next pass tries again.
 async fn settle_one(
     session: &EngineSession,
     slug: &str,
     name: &str,
-    id: &str,
+    listed: &ApiContainerSummary,
     hold: DirectHold<'_>,
     marks: &HoldMarks,
     stopped: &mut Option<String>,
 ) -> Result<(), ContainerError> {
+    let id = listed.id.as_str();
     let c = match inspect_raw(session, id).await {
         Ok(c) => c,
         Err(ContainerError::NotFound(_)) => return Ok(()),
         Err(e) => return Err(e),
     };
-    let up = c.state.is_up();
-    let gated =
-        hold.gated || c.config.labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true");
+    let listed_up = || {
+        let state = ApiInspectState {
+            status: listed.state.clone(),
+            reported: true,
+            ..ApiInspectState::default()
+        };
+        state.up()
+    };
+    let up = c.state.up().or_else(listed_up);
+    let gated = hold.gated || labelled_gated(&c.config.labels);
     // A stop that the guard could not be told about is told now, unless it was started since.
-    let told = if marks.untold.pending(id) && !up {
-        (hold.mark_stopped)(name, true).map(|_| ())
-    } else {
-        Ok(())
+    let told = match up {
+        Some(false) if gated && marks.is_untold(id) => (hold.mark_stopped)(name, true).map(|_| ()),
+        Some(_) => Ok(()),
+        None => Err("Docker did not say whether it runs".to_owned()),
     };
     if told.is_ok() {
-        let _ = marks.untold.clear(id);
+        marks.told(id);
     }
     let told = told.map_err(ContainerError::Failed);
 
@@ -2683,7 +2902,7 @@ async fn settle_one(
             let marked = marks.policy.all().map_err(ContainerError::Failed)?;
             if marked.contains(id) {
                 // The guard starts a gated one, never Docker by itself.
-                if !gated && c.host_config.restart_policy.is_no() {
+                if !gated && c.host_config.policy()? == "no" {
                     set_restart_policy(session, id, "unless-stopped").await?;
                 }
                 marks.policy.clear(id).map_err(ContainerError::Failed)?;
@@ -2694,7 +2913,7 @@ async fn settle_one(
         Err(_) => {}
     }
     let policy = async {
-        if c.host_config.restart_policy.is_no() {
+        if c.host_config.policy()? == "no" {
             return Ok(());
         }
         // The mark first: a change that nobody noted could not be given back.
@@ -2703,7 +2922,7 @@ async fn settle_one(
     }
     .await;
     // What is up stops, also when Docker refused the change.
-    if up {
+    if up == Some(true) {
         match ask() {
             Ok(()) => return policy,
             Err(e) if e.is_unknown() => return Err(ContainerError::Refused(e)),
@@ -2717,8 +2936,9 @@ async fn settle_one(
     policy.and(told)
 }
 
-/// Stop the container `id`. The guard is told before that one it starts by itself stops, and
-/// told otherwise when it did not stop after all. The inner result is what the guard answered.
+/// Stop the container `id`. The guard is told before that one it starts by itself stops; when
+/// it cannot be, that is noted, for a later pass to tell it. The inner result is what the
+/// guard answered.
 async fn stop_held(
     session: &EngineSession,
     name: &str,
@@ -2733,22 +2953,21 @@ async fn stop_held(
         Ok(false)
     };
     if told.is_err() {
-        let _ = marks.untold.mark(id);
+        marks.note_untold(id);
     }
-    if let Err(e) = stop_container_by_name(session, id, hold.stop_timeout_secs).await
-        && !matches!(&e, ContainerError::NotFound(_))
-    {
-        let still_up = inspect_raw(session, id).await.map(|c| c.state.is_up());
-        if !matches!(still_up, Ok(false)) {
-            if matches!((&told, still_up), (Ok(true), Ok(true))) {
-                let _ = (hold.mark_stopped)(name, false);
-            }
-            return Err(e);
-        }
-    }
+    stop_noted(
+        session,
+        name,
+        id,
+        hold.stop_timeout_secs,
+        hold.mark_stopped,
+        told != Ok(false),
+    )
+    .await?;
     Ok(told.map(|_| ()).map_err(ContainerError::Failed))
 }
 
+/// Change the restart policy, and read it back: the change counts only when Docker shows it.
 async fn set_restart_policy(
     session: &EngineSession,
     id: &str,
@@ -2766,7 +2985,14 @@ async fn set_restart_policy(
         )
         .await
         .map_err(map_transport_err)?;
-    check_status(&resp, "change the restart policy")
+    check_status(&resp, "change the restart policy")?;
+    let now = inspect_raw(session, id).await?;
+    if now.host_config.policy()? != policy {
+        return Err(ContainerError::Failed(
+            "Docker did not change its restart policy".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 pub async fn remove_volume(

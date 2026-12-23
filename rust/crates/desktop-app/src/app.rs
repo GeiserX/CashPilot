@@ -2054,6 +2054,9 @@ impl DesktopApp {
 
 impl DirectStart for DesktopApp {
     fn direct_start_allowed(&self, slug: &str, leaving: Option<i64>) -> Result<(), RouteError> {
+        // The route first: it can wait for the store, and the setting can change meanwhile. The
+        // service's lock keeps the route as it is, but nothing keeps the setting.
+        let route = self.route_of(slug);
         if self.proxied_only().map_err(|err| RouteError {
             message: format!(
                 "{} {} was not started.",
@@ -2070,7 +2073,7 @@ impl DirectStart for DesktopApp {
                 ),
             });
         }
-        match self.route_of(slug)? {
+        match route? {
             Some(proxy) if leaving != Some(proxy) => Err(RouteError {
                 code: "route_locked",
                 message: format!(

@@ -65,6 +65,9 @@ pub enum TransportError {
     /// The engine closed the connection after its last answer, so this request was not
     /// sent at all and can go out again on a new connection.
     Closed(String),
+    /// The caller's last question said no, so this request was not sent. The connection is
+    /// as it was.
+    Withheld,
     UnsupportedPlatform(String),
 }
 
@@ -78,6 +81,7 @@ impl fmt::Display for TransportError {
             Self::Timeout(msg) => write!(f, "timed out: {msg}"),
             Self::ConnectionLost(msg) => write!(f, "engine connection lost: {msg}"),
             Self::Closed(msg) => write!(f, "engine connection closed: {msg}"),
+            Self::Withheld => write!(f, "the request was not sent: it is not allowed any more"),
             Self::UnsupportedPlatform(msg) => write!(f, "unsupported transport on this OS: {msg}"),
         }
     }
@@ -180,6 +184,35 @@ impl PinnedConnection {
         extra_headers: &[(&str, &str)],
         timeout: Duration,
     ) -> Result<HttpResponse, TransportError> {
+        self.request_if(
+            method,
+            path_and_query,
+            body,
+            content_type,
+            extra_headers,
+            timeout,
+            &mut || true,
+        )
+        .await
+    }
+
+    /// [`Self::request`] that asks `allowed` once this connection can take the request, right
+    /// before it is sent, and sends nothing on `false`.
+    ///
+    /// `allowed` runs while the connection is held. It may read a file, the store or the
+    /// memory of this app. It must not use this connection or its session, take a service's
+    /// lock, or wait for anything that waits for an answer of the engine.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn request_if(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Bytes>,
+        content_type: Option<&str>,
+        extra_headers: &[(&str, &str)],
+        timeout: Duration,
+        allowed: &mut (dyn FnMut() -> bool + Send),
+    ) -> Result<HttpResponse, TransportError> {
         let mut buf = Vec::new();
         let (status, headers, end) = self
             .send_streaming(
@@ -189,6 +222,7 @@ impl PinnedConnection {
                 content_type,
                 extra_headers,
                 timeout,
+                allowed,
                 &mut |chunk| {
                     let fits = chunk.len() <= MAX_ANSWER_BYTES - buf.len();
                     if fits {
@@ -235,6 +269,7 @@ impl PinnedConnection {
                 None,
                 &[],
                 timeout,
+                &mut || true,
                 &mut |chunk| {
                     let take = chunk.len().min(limit - buf.len());
                     buf.extend_from_slice(&chunk[..take]);
@@ -285,6 +320,7 @@ impl PinnedConnection {
                 content_type,
                 extra_headers,
                 timeout,
+                &mut || true,
                 &mut |chunk| {
                     sink(chunk);
                     true
@@ -308,6 +344,7 @@ impl PinnedConnection {
         content_type: Option<&str>,
         extra_headers: &[(&str, &str)],
         timeout: Duration,
+        allowed: &mut (dyn FnMut() -> bool + Send),
         sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
     ) -> Result<(StatusCode, HeaderMap, BodyEnd), TransportError> {
         let full_path = if self.base_path.is_empty() {
@@ -355,6 +392,10 @@ impl PinnedConnection {
             .map_err(|_| TransportError::Timeout(format!("waiting for connection on {full_path}")))?
             .map_err(|e| TransportError::Closed(format!("connection closed: {e}")))?;
 
+        // Nothing waits between this answer and the request: the call below queues it.
+        if !allowed() {
+            return Err(TransportError::Withheld);
+        }
         let resp = tokio::time::timeout_at(deadline, sender.send_request(req))
             .await
             .map_err(|_| TransportError::Timeout(format!("request {full_path} timed out")))?
@@ -419,7 +460,16 @@ impl PinnedConnection {
         sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
     ) -> Result<StatusCode, TransportError> {
         match self
-            .send_streaming(method, path_and_query, None, None, &[], timeout, sink)
+            .send_streaming(
+                method,
+                path_and_query,
+                None,
+                None,
+                &[],
+                timeout,
+                &mut || true,
+                sink,
+            )
             .await?
         {
             (status, _, BodyEnd::Complete | BodyEnd::Stopped) => Ok(status),

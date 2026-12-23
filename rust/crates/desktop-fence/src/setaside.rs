@@ -122,17 +122,22 @@ pub struct Restart {
 /// What a mark says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mark {
-    /// An empty mark: the replacement is in its check period (Go's only kind).
-    Unchecked,
+    /// A deploy did not see its replacement through. `ran`: the container that it set aside
+    /// ran before (Go's only kind, an empty mark).
+    Unchecked { ran: bool },
     /// The update is being undone.
     Restart(Restart),
 }
+
+/// The mark of a deploy whose set-aside container did not run before.
+const DID_NOT_RUN: &str = "stopped";
 
 /// Ends the name of a mark that is still being written. No container name has a `+`.
 const NEW_MARK: &str = "+new";
 
 /// Go `settlingMarks` (settling.go:17-74), by container name. Beyond Go, a mark that is
-/// not empty holds a [`Restart`]; the Docker engine crate only undoes an empty one.
+/// not empty holds [`DID_NOT_RUN`] or a [`Restart`]. The Docker engine crate writes and reads
+/// the first two kinds, and leaves the third one alone.
 #[derive(Default)]
 pub struct SettlingMarks {
     inner: Mutex<(Option<PathBuf>, HashMap<String, String>)>,
@@ -140,7 +145,10 @@ pub struct SettlingMarks {
 
 fn parse_mark(text: &str) -> std::io::Result<Mark> {
     if text.is_empty() {
-        return Ok(Mark::Unchecked);
+        return Ok(Mark::Unchecked { ran: true });
+    }
+    if text == DID_NOT_RUN {
+        return Ok(Mark::Unchecked { ran: false });
     }
     Ok(Mark::Restart(serde_json::from_str(text)?))
 }
@@ -296,11 +304,13 @@ impl<D: Docker> SetAside<D> {
 
     /// Go `RecoverSetAside` (setaside.go:53-82): one budget for the list, every lock
     /// wait and every Docker call. Never fails. A container put back earlier that may
-    /// still have to start is settled too, or its mark dropped when it is gone.
-    pub async fn recover_all(&self) {
+    /// still have to start is settled too, or its mark dropped when it is gone. Returns what it
+    /// did and what it could not do, for the user: a service can be down now, and why.
+    pub async fn recover_all(&self) -> Vec<String> {
         let deadline = Instant::now() + self.budget;
+        let mut said = Vec::new();
         let Ok(items) = within(deadline, self.docker.list_desktop(false)).await else {
-            return;
+            return said;
         };
         let mut left: Vec<(String, String)> = Vec::new();
         for c in items {
@@ -320,13 +330,17 @@ impl<D: Docker> SetAside<D> {
             let bound = deadline.min(Instant::now() + self.budget);
             let Ok((held, guard)) = lock_within(&self.locks.slugs, &slug, bound).await else {
                 if Instant::now() >= deadline {
-                    return;
+                    return said;
                 }
                 continue;
             };
-            let _ = self.settle(deadline, &held, &slug, &base).await;
+            match self.settle(deadline, &held, &slug, &base).await {
+                Ok(note) if note.is_empty() => {}
+                Ok(said_now) | Err(said_now) => said.push(said_now),
+            }
             drop(guard);
         }
+        said
     }
 
     /// Go `settleSetAside` (setaside.go:89-101).
@@ -362,11 +376,15 @@ impl<D: Docker> SetAside<D> {
         let note = if let Some(Mark::Restart(restart)) = &mark {
             self.finish_restart(deadline, name, restart).await?
         } else {
+            let ran = match mark {
+                Some(Mark::Unchecked { ran }) => Some(ran),
+                _ => None,
+            };
             settle_aside(
                 &self.docker,
                 deadline,
                 name,
-                mark.is_some(),
+                ran,
                 &self.gated_slug,
                 &|restart| self.settling.mark_restart(name, restart),
             )
@@ -622,7 +640,8 @@ async fn start_again<D: Docker + ?Sized>(
     Ok(Again::Started)
 }
 
-/// Go `recoverSetAside` (setaside.go:122-198). `record` is told which container an undone
+/// Go `recoverSetAside` (setaside.go:122-198). `unchecked`: a deploy did not see its
+/// replacement through, and whether the old container ran before. `record` is told which container an undone
 /// update brings back and which one goes, before anything is changed: a pass that ends
 /// halfway leaves the next one those two to act on, and no other. When it fails, nothing
 /// is changed.
@@ -630,7 +649,7 @@ async fn settle_aside<D: Docker + ?Sized>(
     docker: &D,
     deadline: Instant,
     name: &str,
-    unchecked: bool,
+    unchecked: Option<bool>,
     gated_slug: &(dyn Fn(&str) -> bool + Send + Sync),
     record: &(dyn Fn(&Restart) -> std::io::Result<()> + Send + Sync),
 ) -> Result<String, String> {
@@ -669,7 +688,7 @@ async fn settle_aside<D: Docker + ?Sized>(
             return Ok(String::new());
         }
     }
-    if unchecked {
+    if let Some(ran) = unchecked {
         if left.started_at.is_empty() {
             return Err(unknown(name, "last start"));
         }
@@ -677,7 +696,12 @@ async fn settle_aside<D: Docker + ?Sized>(
             id: left.id.clone(),
             replacement: held.as_ref().map(|h| h.id.clone()),
             service: labels.get(LABEL_SERVICE).cloned().unwrap_or_default(),
-            started_at: left.started_at.clone(),
+            // No start fits an empty one, so nothing is started.
+            started_at: if ran {
+                left.started_at.clone()
+            } else {
+                String::new()
+            },
         };
         record(&restart).map_err(|e| {
             format!("could not record that {name} comes back, so nothing was changed: {e}")
@@ -848,7 +872,15 @@ mod tests {
         name: &str,
         unchecked: bool,
     ) -> Result<String, String> {
-        settle_aside(d, deadline, name, unchecked, &|_| false, &|_| Ok(())).await
+        settle_aside(
+            d,
+            deadline,
+            name,
+            unchecked.then_some(true),
+            &|_| false,
+            &|_| Ok(()),
+        )
+        .await
     }
 
     fn aside(slug: &str) -> Container {
@@ -1350,6 +1382,59 @@ mod tests {
         }
     }
 
+    // The mark of a deploy says whether the old container ran before. One that did not comes
+    // back stopped, at the first pass and at a retry.
+    #[tokio::test]
+    async fn an_undone_deploy_starts_the_old_container_only_if_it_ran() {
+        for (content, retry, starts) in [
+            ("", false, 1),
+            (DID_NOT_RUN, false, 0),
+            (DID_NOT_RUN, true, 0),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = FakeDocker::default();
+            d.add(aside("pawns"));
+            d.add(earner("pawns", PAWNS, "created"));
+            std::fs::write(dir.path().join(PAWNS), content).unwrap();
+            if retry {
+                d.fail_call(RENAME, "daemon timed out");
+                app(&d, dir.path()).recover_all().await;
+                d.fail.lock().unwrap().clear();
+            }
+            app(&d, dir.path()).recover_all().await;
+            let case = format!("{content:?}, retry {retry}");
+            assert_eq!(d.container(PAWNS).unwrap().id, "id-old-pawns", "{case}");
+            assert_eq!(calls(&d, START), starts, "{case}");
+            assert_eq!(app(&d, dir.path()).settling.read(PAWNS).unwrap(), None);
+        }
+    }
+
+    // The app start tells what it did and what it could not do: a service can be down now.
+    #[tokio::test]
+    async fn the_app_start_says_why_an_old_container_stays_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        d.add(earner("pawns", PAWNS, "running"));
+        let s = app(&d, dir.path());
+        s.settling.mark(PAWNS).unwrap();
+        d.fail_call(RENAME, "daemon timed out");
+        let said = s.recover_all().await;
+        assert!(
+            said.len() == 1 && said[0].contains("daemon timed out"),
+            "{said:?}"
+        );
+        d.fail.lock().unwrap().clear();
+        *d.no_direct.lock().unwrap() = Some("only through a proxy".into());
+        let said = s.recover_all().await;
+        assert!(
+            said.len() == 1 && said[0].contains("only through a proxy"),
+            "{said:?}"
+        );
+        assert_eq!(state(&d), "exited");
+        assert!(s.recover_all().await.is_empty());
+    }
+
     // The container is gone, or its service has another one now: the app start drops the
     // mark, which no listing leads to any more.
     #[tokio::test]
@@ -1408,7 +1493,10 @@ mod tests {
         assert!(err.contains("so nothing was changed"), "{err}");
         assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
         assert_eq!((d.names().len(), state(&d).as_str()), (2, "running"));
-        assert_eq!(s.settling.read(PAWNS).unwrap(), Some(Mark::Unchecked));
+        assert_eq!(
+            s.settling.read(PAWNS).unwrap(),
+            Some(Mark::Unchecked { ran: true })
+        );
         std::fs::remove_dir(&blocker).unwrap();
         s.recover_all().await;
         assert_eq!(d.container(PAWNS).unwrap().id, "id-old-pawns");
@@ -1550,7 +1638,10 @@ mod tests {
         s.settling.mark(PAWNS).unwrap();
         s.recover(far(), PAWNS).await.unwrap_err();
         assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
-        assert_eq!(s.settling.read(PAWNS).unwrap(), Some(Mark::Unchecked));
+        assert_eq!(
+            s.settling.read(PAWNS).unwrap(),
+            Some(Mark::Unchecked { ran: true })
+        );
     }
 
     // The mark cannot be removed after the start: that is said, and the mark that stays

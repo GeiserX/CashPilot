@@ -2,7 +2,7 @@
 """Generate rust/crates/desktop-app/locales/desktop_messages.json from Go Desktop locales.
 
 Applies Go internal/i18n/i18n.go:97-133 stale-translation filtering (first 12 hex digits
-of SHA-256 of the current English source string) and merges the 14 Desktop 4.0 Settings
+of SHA-256 of the current English source string) and merges the 15 Desktop 4.0 Settings
 keys across all 20 shipped locales.
 """
 
@@ -37,7 +37,7 @@ LOCALES: list[str] = [
     "ko",
 ]
 
-# 14 Desktop 4.0 Settings keys added on top of Go Desktop 9aeb83bc.
+# 15 Desktop 4.0 Settings keys added on top of Go Desktop 9aeb83bc.
 OVERLAY_4_0: dict[str, dict[str, str]] = {
     "en": {
         "go.app.settings.earnerSecrets.help": "How earner credentials are delivered to containers (file or env).",

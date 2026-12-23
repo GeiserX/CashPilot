@@ -37,8 +37,8 @@ pub use preflight::{
 
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
-    ContainerError, DeploySpec, DeploymentRecord, DesktopApp, DirectHold, MountSpec,
-    NOT_ON_NETWORK, RemovalPlan, RemoveOptions, SlugLocker, StartGate,
+    ContainerError, DeploySpec, DeploymentRecord, DesktopApp, DirectHold, FenceNetwork, MountSpec,
+    NOT_ON_NETWORK, RemovalPlan, RemoveOptions, SlugLocker, StartGate, StopNote,
 };
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_docker_engine::{
@@ -106,6 +106,8 @@ pub struct ServiceManager {
     fence_lock: tokio::sync::Mutex<()>,
     /// Builds undone in this run of the app, by `slug\0image` (Go `imageupdates.Holds`).
     update_holds: std::sync::Mutex<BTreeMap<String, ImageUpdateRecord>>,
+    /// How often the user stopped each container, so that a start which waited can tell.
+    user_stops: std::sync::Mutex<BTreeMap<String, u64>>,
     /// Pause after each update deploy (Go `imageupdates.Gap`, 60 s).
     update_gap: std::sync::Mutex<Duration>,
     /// Runs just before a deploy saves its form, so a test can save in between.
@@ -124,6 +126,7 @@ impl ServiceManager {
             hold_lock: tokio::sync::Mutex::new(()),
             fence_lock: tokio::sync::Mutex::new(()),
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
+            user_stops: std::sync::Mutex::new(BTreeMap::new()),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
             #[cfg(test)]
             before_deploy_save: std::sync::Mutex::new(None),
@@ -144,6 +147,7 @@ impl ServiceManager {
             hold_lock: tokio::sync::Mutex::new(()),
             fence_lock: tokio::sync::Mutex::new(()),
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
+            user_stops: std::sync::Mutex::new(BTreeMap::new()),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
             #[cfg(test)]
             before_deploy_save: std::sync::Mutex::new(None),
@@ -476,7 +480,14 @@ impl ServiceManager {
         let gate = StartGate {
             direct: self.app.as_ref(),
             leaving: left_proxy,
-            fence_network: fence_id.as_deref().filter(|_| gated),
+            fence_network: fence_id
+                .as_deref()
+                .filter(|_| gated)
+                .map(|id| FenceNetwork {
+                    id,
+                    fence: fence.as_ref(),
+                }),
+            container: None,
         };
         let primary = self
             .app
@@ -497,15 +508,34 @@ impl ServiceManager {
             // Go manager.go:672-678: the primary runs from this machine's own IP now, as
             // the owner confirmed, so the route goes before the copies and the
             // scale-down, which can still fail.
-            if let Err(e) = lifecycle::clear_route(&self.app, slug) {
-                lifecycle::record_runtime_event(&self.app, slug, "route_error", &e);
+            match lifecycle::clear_route(&self.app, slug, proxy) {
+                Ok(true) => lifecycle::record_runtime_event(
+                    &self.app,
+                    slug,
+                    "route_left",
+                    &format!("proxy {proxy}"),
+                ),
+                Ok(false) => {}
+                // With a route it may not run directly.
+                Err(e) => {
+                    lifecycle::record_runtime_event(&self.app, slug, "route_error", &e);
+                    let now = match self.stop_by_user(&held, slug, 1).await {
+                        Ok(()) => {
+                            let _ = lifecycle::update_deployment_status(&self.app, slug, "exited");
+                            "so its new container was stopped again, and it does not run now"
+                                .to_owned()
+                        }
+                        Err(stop) => format!(
+                            "and its new container could not be stopped ({stop}), so it runs from this computer's own IP now"
+                        ),
+                    };
+                    return Err(format!(
+                        "{} did not leave its route through proxy {proxy} ({e}), {now}.",
+                        svc.name
+                    )
+                    .into());
+                }
             }
-            lifecycle::record_runtime_event(
-                &self.app,
-                slug,
-                "route_left",
-                &format!("proxy {proxy}"),
-            );
         }
 
         for (copy_spec, n) in copy_specs.iter().zip(2..) {
@@ -600,13 +630,15 @@ impl ServiceManager {
         Ok(record)
     }
 
-    /// S05: Deploy a routed service directly after the owner confirms leaving its proxy route.
+    /// S05: Deploy a routed service directly after the owner confirms leaving its route
+    /// through `proxy`. When it has another route by now, the owner is asked again.
     pub async fn deploy_service_leaving_route(
         &self,
         slug: &str,
         values: &BTreeMap<String, String>,
         image: Option<String>,
         instances: Option<u32>,
+        proxy: i64,
     ) -> Result<DeploymentRecord, String> {
         self.deploy_service(
             slug,
@@ -614,7 +646,7 @@ impl ServiceManager {
             DeployOptions {
                 image,
                 instances,
-                leave_route: true,
+                leave_route: Some(proxy),
                 ..DeployOptions::default()
             },
         )
@@ -670,8 +702,8 @@ impl ServiceManager {
     }
 
     /// Stop copy `instance` of `slug` for the user. The fence's guard starts a fence-gated
-    /// container by itself, so it is told first, and told otherwise when the stop failed and
-    /// the container still runs (Go `Stop`, `runtime.go:795-840`).
+    /// container by itself, so the engine, which sees what the container is, tells it first,
+    /// and tells it otherwise when the container still runs (Go `Stop`, `runtime.go:795-840`).
     async fn stop_by_user(
         &self,
         held: &cashpilot_desktop_app::HeldSlug,
@@ -679,28 +711,29 @@ impl ServiceManager {
         instance: u32,
     ) -> Result<(), String> {
         let name = container_name(slug, instance);
+        *self.lock_user_stops().entry(name).or_default() += 1;
         let engines = self.app.engines();
-        let told = engines.lan_fence.mark_stopped(&name, true);
-        if let Err(e) = &told
-            && self.is_gated(slug, &BTreeMap::new())
-        {
-            // Go go.runtime.deploy.stopNotRecorded.
-            return Err(format!("could not record the stop of {name}: {e}"));
-        }
+        let mark_stopped = |name: &str, stopped: bool| {
+            let told = engines.lan_fence.mark_stopped(name, stopped);
+            told.map_err(|e| e.to_string())
+        };
+        let note = StopNote {
+            gated: self.is_gated(slug, &BTreeMap::new()),
+            mark_stopped: &mark_stopped,
+        };
         let cancel = self.app.cancellation_token();
         let timeout_secs = self.stop_timeout_for(slug);
-        let stopped = engines
+        engines
             .runtime
-            .stop(held, slug, instance, timeout_secs, cancel.clone())
-            .await;
-        if stopped.is_err()
-            && told == Ok(true)
-            && let Ok(c) = engines.runtime.inspect(slug, instance, cancel).await
-            && matches!(c.status.as_str(), "running" | "restarting" | "paused")
-        {
-            let _ = engines.lan_fence.mark_stopped(&name, false);
-        }
-        stopped.map_err(|e| e.to_string())
+            .stop(held, slug, instance, timeout_secs, note, cancel)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    fn lock_user_stops(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, u64>> {
+        self.user_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The user wants this container to run, so an earlier stop of it no longer counts. A
@@ -779,30 +812,41 @@ impl ServiceManager {
     /// Start (or, with `restart`, restart) copy `instance` of `slug` for the user. Returns the
     /// hold on the service.
     ///
-    /// The filtered network can have been made again since the container stopped. The fence
-    /// attaches such a container again, but never one of a service that is held. So a start
-    /// that is refused for its network lets go of the service, has the fence check once, and
-    /// tries once more.
+    /// The filtered network can have been made again since a fence-gated container stopped.
+    /// The fence attaches such a container again, but never one of a service that is held. So a
+    /// start that is refused for its network lets go of the service, has the fence check once,
+    /// and tries once more: the same container, and not when the user stopped it meanwhile.
     async fn start_by_user(
         &self,
         slug: &str,
         instance: u32,
         restart: Option<u32>,
     ) -> Result<cashpilot_desktop_app::SlugReleaseGuard, String> {
-        let mut repaired = false;
+        let name = container_name(slug, instance);
+        let stops = || self.lock_user_stops().get(&name).copied().unwrap_or(0);
+        // The container of the first try, and how often the user had stopped it by then.
+        let mut first: Option<(String, u64)> = None;
         loop {
             let (held, guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-            lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
-            match self.start_guarded(&held, slug, instance, restart).await? {
-                None => {
+            if first.as_ref().is_some_and(|(_, then)| *then != stops()) {
+                return Err(format!(
+                    "{name} was stopped meanwhile, so it was not started"
+                ));
+            }
+            lifecycle::check_direct_allowed(&self.app, slug, None).map_err(|e| e.message)?;
+            let want = first.as_ref().map(|(id, _)| id.as_str());
+            match self
+                .start_guarded(&held, slug, instance, restart, want)
+                .await?
+            {
+                Ok(()) => {
                     self.wanted_by_user(slug, instance);
                     return Ok(guard);
                 }
-                Some(why) if repaired => {
-                    let name = container_name(slug, instance);
+                Err((_, why)) if first.is_some() => {
                     return Err(format!("{name} was not started: {why}"));
                 }
-                Some(_) => repaired = true,
+                Err((id, _)) => first = Some((id, stops())),
             }
             drop((held, guard));
             let _fence_guard = self.fence_lock.lock().await;
@@ -817,14 +861,16 @@ impl ServiceManager {
     /// sits on the fenced network alone, with the fence lock held from the check to the
     /// start; one that cannot be inspected is refused (Go `startGuarded` and
     /// `gatedStartProblem`, `runtime.go:855-916`, `onlyOnFence` `:918-940`, `isGated`
-    /// `lanfence.go:1164-1171`). `Some` says why Docker could not start it on its network.
+    /// `lanfence.go:1164-1171`). `want`: the ID it must have. The inner error is of a
+    /// fence-gated container that Docker could not start on its network: its ID, and why.
     async fn start_guarded(
         &self,
         held: &cashpilot_desktop_app::HeldSlug,
         slug: &str,
         instance: u32,
         restart: Option<u32>,
-    ) -> Result<Option<String>, String> {
+        want: Option<&str>,
+    ) -> Result<Result<(), (String, String)>, String> {
         let cancel = self.app.cancellation_token();
         let runtime = Arc::clone(&self.app.engines().runtime);
         let name = container_name(slug, instance);
@@ -836,6 +882,16 @@ impl ServiceManager {
             .inspect(slug, instance, cancel.clone())
             .await
             .map_err(check_failed)?;
+        let replaced = |c: &cashpilot_desktop_app::ContainerDetails| {
+            let service = c.labels.get(LABEL_SERVICE).filter(|s| !s.is_empty());
+            (service.is_some_and(|s| s != slug) || want.is_some_and(|id| id != c.container_id))
+                .then(|| format!("{name} was not started: it was replaced, try again"))
+        };
+        if let Some(why) = replaced(&got) {
+            return Err(why);
+        }
+        let want = want.unwrap_or(&got.container_id);
+        let fence = Arc::clone(&self.app.engines().lan_fence);
         let mut fence_id = None;
         let _fence_guard = if self.is_gated(slug, &got.labels) {
             let guard = self.fence_lock.lock().await;
@@ -844,7 +900,6 @@ impl ServiceManager {
                 .await
                 .map_err(check_failed)?;
             if self.is_gated(slug, &again.labels) {
-                let fence = Arc::clone(&self.app.engines().lan_fence);
                 fence_id =
                     deploy_rules::network_for_deploy(fence.as_ref(), true, cancel.clone()).await?;
                 if fence_id.is_none() {
@@ -874,7 +929,11 @@ impl ServiceManager {
         let gate = StartGate {
             direct: self.app.as_ref(),
             leaving: None,
-            fence_network: fence_id.as_deref(),
+            fence_network: fence_id.as_deref().map(|id| FenceNetwork {
+                id,
+                fence: fence.as_ref(),
+            }),
+            container: Some(want).filter(|id| !id.is_empty()),
         };
         let started = match restart {
             None => runtime.start(held, slug, instance, gate, cancel).await,
@@ -885,26 +944,22 @@ impl ServiceManager {
             }
         };
         match started {
-            Ok(()) => Ok(None),
-            Err(ContainerError::Refused(e)) if e.code == NOT_ON_NETWORK => Ok(Some(e.message)),
+            Ok(()) => Ok(Ok(())),
+            Err(ContainerError::Refused(e)) if e.code == NOT_ON_NETWORK && fence_id.is_some() => {
+                Ok(Err((want.to_owned(), e.message)))
+            }
             Err(e) => Err(e.to_string()),
         }
     }
 
     /// Go `fence.isGated`: labelled so at deploy, or a service the catalog marks
-    /// `fence_gated`, which covers containers made before the label.
+    /// `fence_gated`, which covers containers made before the label. The service is the one
+    /// that was asked for, whatever holds its name now.
     fn is_gated(&self, slug: &str, labels: &BTreeMap<String, String>) -> bool {
         if labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true") {
             return true;
         }
-        let svc_slug = labels
-            .get(LABEL_SERVICE)
-            .map(String::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(slug);
-        self.catalog
-            .get(svc_slug)
-            .is_some_and(|s| s.docker.fence_gated)
+        self.catalog.get(slug).is_some_and(|s| s.docker.fence_gated)
     }
 
     /// S14: Stop numbered copy `n` (`n >= 2`) of `slug`.
@@ -2438,7 +2493,7 @@ requirements:
             .unwrap_err();
         assert!(err.contains("proxy"));
         h.mgr
-            .deploy_service_leaving_route("pawns", &vals, None, Some(1))
+            .deploy_service_leaving_route("pawns", &vals, None, Some(1), 7)
             .await
             .unwrap();
 
@@ -3865,9 +3920,11 @@ requirements:
             slug: &'a str,
             instance: u32,
             timeout_secs: u32,
+            note: ct::StopNote<'a>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
-            self.inner.stop(held, slug, instance, timeout_secs, cancel)
+            self.inner
+                .stop(held, slug, instance, timeout_secs, note, cancel)
         }
         fn restart<'a>(
             &'a self,
@@ -4338,16 +4395,207 @@ requirements:
         h.mgr.stop_service("honeygain").await.unwrap();
         h.mgr.stop_service_copy("honeygain", 2).await.unwrap();
 
-        // Every copy of a deploy is wanted again.
+        // Nothing starts that one by itself, so nobody has to know.
         h.fence.set_failure(None);
         h.mgr.stop_service_copy("honeygain", 2).await.unwrap();
-        assert_eq!(h.fence.stopped(), ["cashpilot-honeygain-2"]);
-        let (none, opts) = (BTreeMap::new(), DeployOptions::default());
-        h.mgr
-            .deploy_service("honeygain", &none, opts)
-            .await
-            .unwrap();
         assert!(h.fence.stopped().is_empty());
+    }
+
+    /// Whether a service is gated comes from the service that was asked for. A container of
+    /// another one that holds its name is not started, whatever its labels say.
+    #[tokio::test]
+    async fn a_container_of_another_service_under_the_name_is_not_started() {
+        let h = hold_harness().await;
+        h.runtime.change_details("mysterium", 1, |c| {
+            c.labels.remove(LABEL_FENCE_GATED);
+            c.labels
+                .insert(LABEL_SERVICE.to_owned(), "honeygain".to_owned());
+        });
+        for restart in [false, true] {
+            let done = if restart {
+                h.mgr.restart_service("mysterium").await
+            } else {
+                h.mgr.start_service("mysterium").await
+            };
+            let err = done.unwrap_err();
+            assert!(err.contains("it was replaced, try again"), "{err}");
+        }
+        let calls = h.runtime.calls();
+        let started = |c: &&String| c.ends_with("start:mysterium:1");
+        assert_eq!(calls.iter().filter(started).count(), 0, "{calls:?}");
+    }
+
+    /// The fence gets one check between two tries. The second one is for the container of the
+    /// first, and a stop by the user in between wins.
+    #[tokio::test]
+    async fn a_second_try_is_for_the_same_container_and_yields_to_a_stop() {
+        for (meanwhile, says) in [
+            ("replaced", "it was replaced, try again"),
+            ("stopped", "was stopped meanwhile"),
+        ] {
+            let h = hold_harness().await;
+            let (locker, runtime) = (h.mgr.locker.clone(), Arc::clone(&h.runtime));
+            let mgr = Arc::downgrade(&h.mgr);
+            h.fence.set_before_reconcile(move || {
+                if locker.try_lock("mysterium").is_err() {
+                    return;
+                }
+                if meanwhile == "replaced" {
+                    runtime.change_details("mysterium", 1, |c| c.container_id = "newer".to_owned());
+                } else if let Some(mgr) = mgr.upgrade() {
+                    let name = container_name("mysterium", 1);
+                    *mgr.lock_user_stops().entry(name).or_default() += 1;
+                }
+            });
+            h.runtime.set_off_network(1);
+            let err = h.mgr.start_service("mysterium").await.unwrap_err();
+            assert!(err.contains(says), "{meanwhile}: {err}");
+            let calls = h.runtime.calls();
+            assert!(
+                !calls.contains(&"start:mysterium:1".to_owned()),
+                "{calls:?}"
+            );
+        }
+        // A stop by the user is what counts there.
+        let h = hold_harness().await;
+        h.mgr.stop_service("mysterium").await.unwrap();
+        let counted = h.mgr.lock_user_stops().clone();
+        assert_eq!(
+            counted,
+            BTreeMap::from([(container_name("mysterium", 1), 1)])
+        );
+    }
+
+    /// The check that repairs a network is about the fence. A service without it gets its error
+    /// at once.
+    #[tokio::test]
+    async fn a_service_without_a_fence_gets_no_second_try() {
+        let h = hold_harness().await;
+        let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::clone(&checks);
+        h.fence.set_before_reconcile(move || {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        h.runtime.set_off_network(1);
+        let err = h.mgr.start_service("honeygain").await.unwrap_err();
+        assert!(err.contains("not on the filtered network"), "{err}");
+        assert_eq!(checks.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let calls = h.runtime.calls();
+        assert!(
+            !calls.contains(&"start:honeygain:1".to_owned()),
+            "{calls:?}"
+        );
+    }
+
+    fn set_route(app: &DesktopApp, proxy: i64) {
+        app.with_store_mut(|store| {
+            store
+                .connection()
+                .execute(
+                    "INSERT OR REPLACE INTO routes (slug, proxy_id, created_at) VALUES ('honeygain', ?1, '')",
+                    [proxy],
+                )
+                .unwrap();
+        })
+        .unwrap();
+    }
+
+    fn routes_left(h: &TestHarness) -> i64 {
+        let count = "SELECT COUNT(*) FROM runtime_events WHERE event = 'route_left'";
+        h.app
+            .with_store(|s| s.connection().query_row(count, [], |row| row.get(0)))
+            .unwrap()
+            .unwrap()
+    }
+
+    /// The user agreed to leave one route. With another one, before the deploy or by the time
+    /// of its start, nothing runs directly and the user is asked again. Leaving is recorded only
+    /// when there was a route to leave.
+    #[tokio::test]
+    async fn the_consent_is_for_the_route_that_the_user_saw() {
+        let vals = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
+        ]);
+        for (case, before, during, left) in [
+            ("the same", Some(7), None, Some(1)),
+            ("none any more", None, None, Some(0)),
+            ("another one", Some(8), None, None),
+            ("another one meanwhile", Some(7), Some(8), None),
+        ] {
+            let h = setup_real_catalog_harness();
+            if let Some(proxy) = before {
+                set_route(&h.app, proxy);
+            }
+            let app = Arc::clone(&h.app);
+            h.runtime.set_before_gate(move |_| {
+                if let Some(proxy) = during {
+                    set_route(&app, proxy);
+                }
+                Box::pin(async {})
+            });
+            let deploy = h
+                .mgr
+                .deploy_service_leaving_route("honeygain", &vals, None, Some(1), 7);
+            let done = deploy.await;
+            assert_eq!(done.is_ok(), left.is_some(), "{case}: {done:?}");
+            assert_eq!(routes_left(&h), left.unwrap_or(0), "{case}");
+            let calls = h.runtime.calls();
+            let ran = calls.contains(&"deploy:honeygain:1".to_owned());
+            assert_eq!(ran, left.is_some(), "{case}: {calls:?}");
+            let route = h.app.route_of("honeygain").unwrap();
+            let kept = left.is_none().then(|| during.or(before)).flatten();
+            assert_eq!(route, kept, "{case}");
+            if let Err(err) = done {
+                assert!(err.contains("proxy"), "{case}: {err}");
+            }
+        }
+        // Another one takes its place after the start: that one is not removed.
+        let h = setup_real_catalog_harness();
+        set_route(&h.app, 8);
+        let err = lifecycle::clear_route(&h.app, "honeygain", 7).unwrap_err();
+        assert!(err.contains("a route through proxy 8 now"), "{err}");
+        assert_eq!(h.app.route_of("honeygain"), Ok(Some(8)));
+    }
+
+    /// The route stays after the start: a service with a route may not run directly, so its new
+    /// container is stopped again, and the answer says what runs now.
+    #[tokio::test]
+    async fn a_route_that_stays_stops_the_direct_container_again() {
+        let vals = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
+        ]);
+        for (stops_fail, says, status) in [
+            (false, "it does not run now", "exited"),
+            (true, "it runs from this computer's own IP now", "running"),
+        ] {
+            let h = setup_real_catalog_harness();
+            set_route(&h.app, 7);
+            let keep = "CREATE TEMP TRIGGER keep BEFORE DELETE ON routes
+                        BEGIN SELECT RAISE(ABORT, 'store is full'); END;";
+            h.app
+                .with_store(|s| s.connection().execute_batch(keep).unwrap())
+                .unwrap();
+            h.runtime.set_fail_stops(stops_fail);
+            let err = h
+                .mgr
+                .deploy_service_leaving_route("honeygain", &vals, None, Some(2), 7)
+                .await
+                .unwrap_err();
+            assert!(err.contains(says), "{err}");
+            assert!(err.contains("store is full"), "{err}");
+            assert_eq!(routes_left(&h), 0);
+            assert_eq!(h.app.route_of("honeygain"), Ok(Some(7)));
+            let cancel = CancellationToken::new();
+            let now = h.runtime.inspect("honeygain", 1, cancel).await.unwrap();
+            assert_eq!(now.status, status);
+            let calls = h.runtime.calls();
+            assert!(
+                !calls.contains(&"deploy:honeygain:2".to_owned()),
+                "{calls:?}"
+            );
+        }
     }
 
     /// Go Deploy (services/manager.go:672-678): once the direct primary runs, the route is
@@ -4402,7 +4650,7 @@ requirements:
 
         let err = h
             .mgr
-            .deploy_service_leaving_route("honeygain", &vals, None, Some(2))
+            .deploy_service_leaving_route("honeygain", &vals, None, Some(2), 7)
             .await
             .unwrap_err();
         assert!(err.contains("copy start failed"), "{err}");

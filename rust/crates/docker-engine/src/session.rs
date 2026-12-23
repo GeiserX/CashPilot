@@ -361,18 +361,20 @@ impl EngineSession {
         }
     }
 
-    /// Send a request without a body on the connection the session has now. A closed one is
-    /// an error, never replaced here: nothing was sent, and the caller decides again before
-    /// it goes on over the connection that [`EngineSession::reopen`] brings.
-    pub(crate) async fn request_here(
+    /// Send a request without a body on the connection the session has now, if `allowed` still
+    /// says so right before it goes out ([`PinnedConnection::request_if`]). A closed
+    /// connection is an error, never replaced here: nothing was sent, and the caller decides
+    /// again before it goes on over the connection that [`EngineSession::reopen`] brings.
+    pub async fn request_here(
         &self,
         method: Method,
         path_and_query: &str,
         timeout: Duration,
+        allowed: &mut (dyn FnMut() -> bool + Send),
     ) -> Result<HttpResponse, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
         self.conn
-            .request(method, &path, None, None, &[], timeout)
+            .request_if(method, &path, None, None, &[], timeout, allowed)
             .await
     }
 

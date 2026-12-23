@@ -13,7 +13,8 @@ use cashpilot_desktop_app::ContainerError;
 use http::{Method, StatusCode};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -65,6 +66,23 @@ impl Default for SettleTiming {
 /// Longest log line the check keeps (Go `settleLineBytes`, 1 MiB).
 const SETTLE_LINE_BYTES: usize = 1 << 20;
 
+/// What the mark of a container name says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfinished {
+    /// There is no mark.
+    No,
+    /// A deploy did not see its replacement through. `ran`: the container that it set aside
+    /// ran before.
+    Deploy { ran: bool },
+    /// An undo that the LAN fence crate's recovery recorded, with the IDs of the containers
+    /// it is about, or a mark that cannot be read. Not for this crate to act on.
+    Other,
+}
+
+/// The content of a mark whose set-aside container did not run before. An empty mark is of
+/// one that did. The LAN fence crate's recovery reads it too.
+const DID_NOT_RUN: &str = "stopped";
+
 /// Marks of replacements still in their check period (Go `settlingMarks`). With a
 /// folder they survive a restart; without one they live in memory only.
 #[derive(Debug, Default)]
@@ -75,7 +93,7 @@ pub struct SettlingMarks {
 #[derive(Debug, Default)]
 struct SettlingState {
     dir: Option<PathBuf>,
-    mem: BTreeSet<String>,
+    mem: BTreeMap<String, String>,
 }
 
 impl SettlingMarks {
@@ -86,20 +104,29 @@ impl SettlingMarks {
         }
     }
 
-    /// Record that `name`'s replacement is in its check period.
+    /// Record that a deploy replaces `name`, and whether the container it sets aside `ran`.
+    pub fn mark_deploy(&self, name: &str, ran: bool) -> Result<(), String> {
+        self.write(name, if ran { "" } else { DID_NOT_RUN })
+    }
+
+    /// Set `name`'s mark, without a content.
     pub fn mark(&self, name: &str) -> Result<(), String> {
+        self.write(name, "")
+    }
+
+    fn write(&self, name: &str, content: &str) -> Result<(), String> {
         let mut st = self
             .inner
             .lock()
             .map_err(|_| "settling marks poisoned".to_owned())?;
         match st.dir.clone() {
             None => {
-                st.mem.insert(name.to_owned());
+                st.mem.insert(name.to_owned(), content.to_owned());
                 Ok(())
             }
             Some(dir) => {
                 create_private_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-                write_empty_private(&dir.join(name))
+                write_private(&dir, name, content)
                     .map_err(|e| format!("write settling mark for {name}: {e}"))
             }
         }
@@ -131,7 +158,7 @@ impl SettlingMarks {
             .lock()
             .map_err(|_| "settling marks poisoned".to_owned())?;
         let Some(dir) = &st.dir else {
-            return Ok(st.mem.clone());
+            return Ok(st.mem.keys().cloned().collect());
         };
         let entries = match std::fs::read_dir(dir) {
             Ok(entries) => entries,
@@ -144,20 +171,29 @@ impl SettlingMarks {
             .map_err(|e| format!("read {}: {e}", dir.display()))
     }
 
-    /// Whether `name`'s replacement was left in its check period. A mark that cannot be
-    /// read counts as there: undoing an update is the safe side. A mark that is not empty
-    /// is of the LAN fence crate's recovery and names the containers it is about: whatever
-    /// holds the name now is not for this crate to remove.
+    /// Whether `name` has a mark. One that cannot be read counts as there.
     pub fn pending(&self, name: &str) -> bool {
+        self.unfinished(name) != Unfinished::No
+    }
+
+    /// What `name`'s mark says.
+    pub fn unfinished(&self, name: &str) -> Unfinished {
         let Ok(st) = self.inner.lock() else {
-            return true;
+            return Unfinished::Other;
         };
-        match &st.dir {
-            None => st.mem.contains(name),
-            Some(dir) => match std::fs::metadata(dir.join(name)) {
-                Ok(mark) => mark.len() == 0,
-                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        let content = match &st.dir {
+            None => st.mem.get(name).cloned(),
+            Some(dir) => match std::fs::read_to_string(dir.join(name)) {
+                Ok(content) => Some(content),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(_) => return Unfinished::Other,
             },
+        };
+        match content.as_deref() {
+            None => Unfinished::No,
+            Some("") => Unfinished::Deploy { ran: true },
+            Some(DID_NOT_RUN) => Unfinished::Deploy { ran: false },
+            Some(_) => Unfinished::Other,
         }
     }
 }
@@ -168,25 +204,50 @@ pub struct HoldMarks {
     /// The containers that got the restart policy `no`. Docker cannot tell that `no` from
     /// one the user set, and only the first one is given back.
     pub(crate) policy: SettlingMarks,
-    /// Stopped ones that the fence's guard was not told about yet. In memory only.
+    /// Stopped ones that the fence's guard could not be told about. Not in the same files:
+    /// each of the two comes and goes alone, and a file for both would have to be written
+    /// again to take one away.
     pub(crate) untold: SettlingMarks,
+    /// Those that could not be written either. In memory only, so that the guard is told as
+    /// soon as it can be, and the user sees them until then.
+    unsaved: SettlingMarks,
 }
 
 impl HoldMarks {
-    pub(crate) fn is_empty(&self) -> Result<bool, ContainerError> {
-        self.all().map(|all| all.is_empty())
+    /// Whether there is certainly no mark.
+    pub(crate) fn is_empty(&self) -> bool {
+        matches!(self.all(), Ok(all) if all.is_empty())
+    }
+
+    /// Note that the container `id` is stopped and the guard does not know.
+    pub(crate) fn note_untold(&self, id: &str) {
+        if self.untold.mark(id).is_err() {
+            let _ = self.unsaved.mark(id);
+        }
+    }
+
+    /// A note that cannot be read counts as one.
+    pub(crate) fn is_untold(&self, id: &str) -> bool {
+        self.unsaved.pending(id) || self.untold.pending(id)
+    }
+
+    /// The guard knows by now, or the container was started since.
+    pub(crate) fn told(&self, id: &str) {
+        let _ = self.unsaved.clear(id);
+        let _ = self.untold.clear(id);
     }
 
     pub(crate) fn all(&self) -> Result<BTreeSet<String>, ContainerError> {
         let mut all = self.policy.all().map_err(ContainerError::Failed)?;
         all.extend(self.untold.all().map_err(ContainerError::Failed)?);
+        all.extend(self.unsaved.all().map_err(ContainerError::Failed)?);
         Ok(all)
     }
 
     /// Drop the marks of the container `id`, which is gone.
     pub(crate) fn forget(&self, id: &str) {
         let _ = self.policy.clear(id);
-        let _ = self.untold.clear(id);
+        self.told(id);
     }
 }
 
@@ -201,7 +262,15 @@ fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
-fn write_empty_private(path: &std::path::Path) -> std::io::Result<()> {
+/// Write `content` to `name` in `dir`: whole or not at all, because a part of it, or none, says
+/// something else. No container name has a `+`.
+fn write_private(dir: &std::path::Path, name: &str, content: &str) -> std::io::Result<()> {
+    let path = dir.join(name);
+    let new = if content.is_empty() {
+        path.clone()
+    } else {
+        dir.join(format!("{name}+new"))
+    };
     let mut opts = std::fs::OpenOptions::new();
     opts.create(true).write(true).truncate(true);
     #[cfg(unix)]
@@ -209,7 +278,14 @@ fn write_empty_private(path: &std::path::Path) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    opts.open(path).map(drop)
+    let mut file = opts.open(&new)?;
+    if !content.is_empty() {
+        file.write_all(content.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&new, &path)?;
+    }
+    Ok(())
 }
 
 /// Watch container `id` for `seconds`, polled as `ctx.timing` says. `Ok` when it passed;

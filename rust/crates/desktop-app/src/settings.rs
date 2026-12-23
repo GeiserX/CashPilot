@@ -899,7 +899,7 @@ pub fn build_env_settings(
             key: "runtimeProvider".to_owned(),
             label: i18n::t(locale, "go.app.settings.runtimeProvider.label", &[]),
             value: cfg.runtime_provider.clone(),
-            source: src_ro,
+            source: src_ro.clone(),
             secret: false,
             read_only: true,
             help: i18n::t(
@@ -913,7 +913,11 @@ pub fn build_env_settings(
             key: "proxiedOnly".to_owned(),
             label: i18n::t(locale, "go.app.settings.proxiedOnly.label", &[]),
             value: proxied_only(env_proxied_only, cfg.proxied_only).to_string(),
-            source: src_cfg.clone(),
+            source: if env_proxied_only {
+                src_ro
+            } else {
+                src_cfg.clone()
+            },
             secret: false,
             read_only: env_proxied_only,
             help: if env_proxied_only {

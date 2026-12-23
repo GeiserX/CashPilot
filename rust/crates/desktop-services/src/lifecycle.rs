@@ -24,7 +24,8 @@ pub struct IsolationResult {
 pub struct DeployOptions {
     pub image: Option<String>,
     pub instances: Option<u32>,
-    pub leave_route: bool,
+    /// The proxy whose route the user confirmed to leave.
+    pub leave_route: Option<i64>,
     /// Deploy the tag the pinned image names (an image update, Go `FollowTag`).
     pub follow_tag: bool,
     pub expected_container: Option<String>,
@@ -62,30 +63,37 @@ impl std::fmt::Debug for DeployOptions {
 }
 
 /// The early answer, before a deploy or start touches anything. The start itself asks again.
-/// Returns the proxy whose route is left, when `leave_route` is true and one is recorded.
+/// `leave_route` is the proxy whose route the user confirmed to leave. Another route is
+/// refused, so that the user is asked again. Returns the proxy whose route is left, when one is
+/// recorded.
 pub fn check_direct_allowed(
     app: &DesktopApp,
     slug: &str,
-    leave_route: bool,
+    leave_route: Option<i64>,
 ) -> Result<Option<i64>, RouteError> {
-    let leaving = if leave_route {
-        app.route_of(slug)?
-    } else {
-        None
-    };
-    app.direct_start_allowed(slug, leaving)?;
-    Ok(leaving)
+    app.direct_start_allowed(slug, leave_route)?;
+    match leave_route {
+        Some(_) => app.route_of(slug),
+        None => Ok(None),
+    }
 }
 
-/// Remove the saved proxy route for `slug` after leaving it.
-pub fn clear_route(app: &DesktopApp, slug: &str) -> Result<(), String> {
-    app.with_store_mut(|store| {
+/// Remove the saved route of `slug` through `proxy` after leaving it, and no other. `false`
+/// when there was none any more; an error while the service has a route.
+pub fn clear_route(app: &DesktopApp, slug: &str, proxy: i64) -> Result<bool, String> {
+    let gone = app.with_store_mut(|store| {
         store
             .connection()
-            .execute("DELETE FROM routes WHERE slug = ?1", [slug])
-            .map_err(|e| format!("delete route for {slug}: {e}"))?;
-        Ok(())
-    })?
+            .execute(
+                "DELETE FROM routes WHERE slug = ?1 AND proxy_id = ?2",
+                params![slug, proxy],
+            )
+            .map_err(|e| format!("delete route for {slug}: {e}"))
+    })??;
+    match app.route_of(slug).map_err(|e| e.message)? {
+        Some(other) => Err(format!("it has a route through proxy {other} now")),
+        None => Ok(gone > 0),
+    }
 }
 
 /// Upsert a deployment row in SQLite `deployments`.

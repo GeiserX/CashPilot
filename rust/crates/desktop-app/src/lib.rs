@@ -58,14 +58,14 @@ pub use state::{
 pub use traits::{
     BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,
     ContainerEvent, ContainerInfo, ContainerRuntime, ContainerShape, ContainerStats, DataMount,
-    DeploySpec, DirectHold, DirectSettled, DirectStart, EmptyCatalogProvider, FenceStatus,
-    Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState, HeldSlug,
-    JoinRequest, JoinResult, Keychain, KeychainBackendAdapter, KeychainError, LanFence,
+    DeploySpec, DirectHold, DirectSettled, DirectStart, EmptyCatalogProvider, FenceNetwork,
+    FenceStatus, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState,
+    HeldSlug, JoinRequest, JoinResult, Keychain, KeychainBackendAdapter, KeychainError, LanFence,
     MarkStopped, MountSpec, NOT_ON_NETWORK, NoopSchedulerProvider, NoopUpstreamProvider,
     OsKeychainEngine, PairingEnroller, PairingError, PortMapping, RegistrarError, RemovalPlan,
     RemoveOptions, RouteError, RuntimeStatus, SchedulerProvider, ServiceDefinition,
     ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard,
-    StartGate, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    StartGate, StopNote, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
     UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,
 };
 #[cfg(any(test, feature = "fakes"))]

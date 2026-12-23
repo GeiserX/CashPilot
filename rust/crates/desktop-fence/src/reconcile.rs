@@ -242,6 +242,12 @@ impl<D: Docker> Reconciler<D> {
         cached.ip.clone()
     }
 
+    /// The filter may not hold the network any more from here on. A round that ends well says
+    /// so again with [`Self::record_applied`].
+    fn forget_filtered(&self) {
+        self.gated.status.lock().unwrap().network_id.clear();
+    }
+
     async fn table(&self, net: &Network, filtered: bool) -> Result<FenceResult, String> {
         let subnet = net.subnet()?;
         let mut exits = FenceExits {
@@ -255,6 +261,7 @@ impl<D: Docker> Reconciler<D> {
             exits.tunnels = self.io.tunnel_entries().await;
         }
         let spec = fence_helper_spec("apply", subnet, &exits, filtered);
+        self.forget_filtered();
         let raw = timeout(FENCE_HELPER_TIMEOUT, self.io.helper(spec))
             .await
             .map_err(|_| "context deadline exceeded")??;
@@ -299,6 +306,15 @@ impl<D: Docker> Reconciler<D> {
                     .await
                     .map(|x| x.state_error)
                     .unwrap_or_default();
+                // Docker finds the entry of a stopped container by the name of the network, so
+                // the new one takes away that of one that is gone, or that has no ID. Another
+                // network of this name that still exists is left by its own ID.
+                if let Some(old) = fresh.networks.get(FENCE_NETWORK)
+                    && !old.is_empty()
+                    && old != net
+                {
+                    let _ = self.io.disconnect_force(old, &e.id).await;
+                }
                 let _ = self.io.disconnect_force(net, &e.id).await;
                 self.io.connect(net, &e.id).await.ok()?;
                 let docker = &self.gated.docker;
@@ -319,6 +335,9 @@ impl<D: Docker> Reconciler<D> {
     async fn apply(&self) -> Result<String, String> {
         let result = async {
             let net = self.ensure().await?;
+            if self.gated.status().network_id != net.id {
+                self.forget_filtered();
+            }
             let result = self.table(&net, true).await?;
             if result.ok {
                 self.reattach(&net.id).await
@@ -688,6 +707,10 @@ impl<D: Docker> LanFence for Reconciler<D> {
             .found
             .is_some_and(|t| t.elapsed() <= Duration::from_secs(7200))
             .then(|| cached.ip.clone())
+    }
+    fn filtered_network(&self) -> Option<String> {
+        let s = self.gated.status.lock().unwrap();
+        (s.state == "applied" && !s.network_id.is_empty()).then(|| s.network_id.clone())
     }
 }
 #[cfg(test)]

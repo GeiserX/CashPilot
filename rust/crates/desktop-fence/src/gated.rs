@@ -17,7 +17,7 @@ use cashpilot_desktop_app::{ContainerError, HeldSlug, SlugLocker};
 use cashpilot_desktop_native::i18n::ts;
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,7 +30,8 @@ pub const MAX_STOP_GRACE: Duration = Duration::from_secs(10 * 60);
 pub const HELD_CHANGE_BOUND: Duration = Duration::from_secs(2 * 60 + MAX_STOP_GRACE.as_secs());
 
 /// Go `fence.stoppedPath` / `stoppedMem` under `stoppedMu`: the fence-gated
-/// containers the user stopped. With no file the record lives only in memory.
+/// containers the user stopped. With no file the record lives only in memory. With one, the
+/// memory has the stops that could not be written, so that the guard knows them too.
 #[derive(Default)]
 pub struct StopRecord {
     inner: Mutex<(Option<PathBuf>, BTreeSet<String>)>,
@@ -47,26 +48,34 @@ impl StopRecord {
     /// Go `userStopped`: an error means nothing may be started.
     pub fn read(&self) -> Result<BTreeSet<String>, String> {
         let g = self.inner.lock().unwrap();
-        read_locked(&g)
+        let mut names = read_file(g.0.as_deref())?;
+        names.extend(g.1.iter().cloned());
+        Ok(names)
     }
 
     /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`. Answers
     /// whether that changed the record.
     pub fn mark(&self, name: &str, stopped: bool) -> Result<bool, String> {
         let mut g = self.inner.lock().unwrap();
-        let mut names = read_locked(&g)?;
-        if names.contains(name) == stopped {
-            return Ok(false);
-        }
-        if stopped {
-            names.insert(name.to_owned());
+        // In memory first: that part cannot fail.
+        let in_memory = if stopped {
+            !g.1.insert(name.to_owned())
         } else {
+            g.1.remove(name)
+        };
+        let written = read_file(g.0.as_deref())?;
+        let changed = (in_memory || written.contains(name)) != stopped;
+        let mut names: BTreeSet<String> = written.union(&g.1).cloned().collect();
+        if !stopped {
             names.remove(name);
         }
         let Some(path) = g.0.clone() else {
-            g.1 = names;
-            return Ok(true);
+            return Ok(changed);
         };
+        if names == written {
+            g.1.clear();
+            return Ok(changed);
+        }
         // BTreeSet is sorted, as Go's sort.Strings.
         let body = names.iter().fold(String::new(), |mut b, n| {
             b.push_str(n);
@@ -98,13 +107,14 @@ impl StopRecord {
             let _ = std::fs::remove_file(&tmp);
             return Err(e.to_string());
         }
-        Ok(true)
+        g.1.clear();
+        Ok(changed)
     }
 }
 
-fn read_locked(g: &(Option<PathBuf>, BTreeSet<String>)) -> Result<BTreeSet<String>, String> {
-    let Some(path) = &g.0 else {
-        return Ok(g.1.clone());
+fn read_file(path: Option<&Path>) -> Result<BTreeSet<String>, String> {
+    let Some(path) = path else {
+        return Ok(BTreeSet::new());
     };
     match std::fs::read(path) {
         Ok(raw) => Ok(String::from_utf8_lossy(&raw)
@@ -625,6 +635,38 @@ mod tests {
             g.start_gated(NET).await.unwrap_err(),
             "could not list the fence-gated earners to start them: daemon down"
         );
+    }
+
+    // A stop that cannot be written counts all the same while the app runs, until the user
+    // starts the container, and it is written with the next one that can be.
+    #[tokio::test]
+    async fn a_stop_that_cannot_be_written_still_holds_the_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("later");
+        let record = folder.join("stopped");
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, Some(record.clone()));
+        applied(&g);
+        g.stopped.mark(NODE, true).unwrap_err();
+        assert!(g.stopped.read().unwrap().contains(NODE));
+        assert!(!g.guard().await);
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(state(&d), "exited");
+
+        assert_eq!(g.stopped.mark(NODE, false), Ok(true));
+        assert!(g.stopped.read().unwrap().is_empty());
+        g.stopped.mark(NODE, true).unwrap_err();
+        std::fs::create_dir(&folder).unwrap();
+        g.stopped.mark("cashpilot-a", true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            "cashpilot-a\ncashpilot-mysterium\n"
+        );
+        g.stopped.mark(NODE, false).unwrap();
+        assert!(!g.stopped.read().unwrap().contains(NODE));
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(state(&d), "running");
     }
 
     // Go TestAStartTheDaemonRefusesIsNamed, TestTheGuardDoesNotRetryARefusedStart and

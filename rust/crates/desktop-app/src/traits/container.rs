@@ -3,7 +3,7 @@
 //! Covers B19b (Docker engine, lifecycle, drift, GPU, image updates), B19c (proxies,
 //! isolation networks), B19f (Secure VM), and B19i (usage stats, runtime events).
 
-use crate::traits::BoxFuture;
+use crate::traits::{BoxFuture, LanFence};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -517,22 +517,41 @@ pub trait DirectStart: Send + Sync {
 /// [`RouteError::code`] of a container that Docker does not have on the network it needs.
 pub const NOT_ON_NETWORK: &str = "not_on_network";
 
+/// The network that a container needs which runs only behind the LAN fence.
+#[derive(Clone, Copy)]
+pub struct FenceNetwork<'a> {
+    /// Its ID. The name does not tell: two networks can have the same one.
+    pub id: &'a str,
+    /// Who knows whether the filter holds it now.
+    pub fence: &'a dyn LanFence,
+}
+
 /// What a runtime asks right before it starts a direct container.
 #[derive(Clone, Copy)]
 pub struct StartGate<'a> {
     pub direct: &'a dyn DirectStart,
     /// The proxy whose route the user agreed to leave with this deploy.
     pub leaving: Option<i64>,
-    /// For a service that runs only behind the LAN fence: the ID of the network that is
-    /// filtered now. Its containers start on that network and on no other. The name does not
-    /// tell: two networks can have the same one.
-    pub fence_network: Option<&'a str>,
+    /// For a service that runs only behind the LAN fence: its containers start on this network
+    /// and on no other, and only while the filter holds it.
+    pub fence_network: Option<FenceNetwork<'a>>,
+    /// For a start or restart: the ID of the container that the caller looked at. Another one
+    /// that has its name by now is not started.
+    pub container: Option<&'a str>,
 }
 
 impl StartGate<'_> {
     /// Ask for `slug` now. The answer holds for the start that follows at once, on the same
     /// connection: after any wait, ask again.
     pub fn check(&self, slug: &str) -> Result<(), ContainerError> {
+        if let Some(net) = self.fence_network
+            && (net.id.is_empty() || net.fence.filtered_network().as_deref() != Some(net.id))
+        {
+            return Err(ContainerError::Refused(RouteError {
+                code: NOT_ON_NETWORK,
+                message: "it runs only behind the LAN fence, but the network that it starts on is not filtered now. Try again".to_owned(),
+            }));
+        }
         self.direct
             .direct_start_allowed(slug, self.leaving)
             .map_err(ContainerError::Refused)
@@ -557,6 +576,16 @@ pub struct DirectHold<'a> {
     pub stop_timeout_secs: u32,
     /// Notes for that guard that a container was stopped on purpose, or that it was not
     /// (see [`crate::LanFence::mark_stopped`]).
+    pub mark_stopped: &'a MarkStopped<'a>,
+}
+
+/// Who has to know that the user stops a container: the guard of the LAN fence starts one
+/// that runs only behind the fence by itself.
+#[derive(Clone, Copy)]
+pub struct StopNote<'a> {
+    /// The service runs only behind the fence. A container can also say so by its own label.
+    pub gated: bool,
+    /// See [`DirectHold::mark_stopped`].
     pub mark_stopped: &'a MarkStopped<'a>,
 }
 
@@ -650,12 +679,15 @@ pub trait ContainerRuntime: Send + Sync {
         gate: StartGate<'a>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
+    /// Stop a container for the user. One that runs only behind the LAN fence is noted with
+    /// `note` first, or is not stopped, and the note goes again when it still runs.
     fn stop<'a>(
         &'a self,
         held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
         timeout_secs: u32,
+        note: StopNote<'a>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
     fn restart<'a>(
@@ -851,6 +883,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
         _slug: &'a str,
         _instance: u32,
         _timeout_secs: u32,
+        _note: StopNote<'a>,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
@@ -954,6 +987,7 @@ mod fake {
             direct: &Allowed,
             leaving: None,
             fence_network: None,
+            container: None,
         }
     }
 
@@ -986,6 +1020,7 @@ mod fake {
                 direct: self,
                 leaving: None,
                 fence_network: None,
+                container: None,
             }
         }
     }
@@ -1051,6 +1086,7 @@ mod fake {
             &self,
             gate: StartGate<'_>,
             slug: &str,
+            inst: u32,
             call: String,
         ) -> Result<(), ContainerError> {
             let before = self.inner.lock().unwrap().before_gate.clone();
@@ -1060,7 +1096,16 @@ mod fake {
             {
                 let mut st = self.inner.lock().unwrap();
                 st.fence_networks
-                    .push(gate.fence_network.map(str::to_owned));
+                    .push(gate.fence_network.map(|net| net.id.to_owned()));
+                let now = st.details.get(&(slug.to_owned(), inst));
+                if let (Some(want), Some(now)) = (gate.container, now)
+                    && now.container_id != want
+                {
+                    return Err(ContainerError::NotFound(format!(
+                        "container {}: it was replaced, try again",
+                        now.name
+                    )));
+                }
                 if st.off_network > 0 {
                     st.off_network -= 1;
                     return Err(ContainerError::Refused(RouteError {
@@ -1091,6 +1136,17 @@ mod fake {
         /// The filtered network each deploy, start and restart so far was given.
         pub fn fence_networks(&self) -> Vec<Option<String>> {
             self.inner.lock().unwrap().fence_networks.clone()
+        }
+
+        /// Something outside the app changes this container.
+        pub fn change_details(
+            &self,
+            slug: &str,
+            instance: u32,
+            change: impl FnOnce(&mut ContainerDetails),
+        ) {
+            let mut st = self.inner.lock().unwrap();
+            change(st.details.get_mut(&(slug.to_owned(), instance)).unwrap());
         }
 
         /// The next `n` deploys, starts and restarts find their container on another network.
@@ -1192,7 +1248,13 @@ mod fake {
                 progress("starting");
                 let inst = normalize_instance(spec.instance);
                 let call = format!("deploy:{}:{inst}", spec.slug);
-                self.pass_gate(gate, &spec.slug, call.clone()).await?;
+                self.pass_gate(
+                    gate,
+                    &spec.slug,
+                    normalize_instance(spec.instance),
+                    call.clone(),
+                )
+                .await?;
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push(call);
                 if let Some(ref err) = st.fail_with {
@@ -1511,7 +1573,7 @@ mod fake {
                 held.verify(slug)?;
                 let inst = normalize_instance(instance);
                 let call = format!("start:{slug}:{inst}");
-                self.pass_gate(gate, slug, call.clone()).await?;
+                self.pass_gate(gate, slug, inst, call.clone()).await?;
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push(call);
                 if let Some(ref err) = st.fail_with {
@@ -1536,6 +1598,7 @@ mod fake {
             slug: &'a str,
             instance: u32,
             _timeout_secs: u32,
+            note: StopNote<'a>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
@@ -1543,8 +1606,23 @@ mod fake {
                 held.verify(slug)?;
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
+                let name = container_name(slug, inst);
+                let details = st.details.get(&(slug.to_owned(), inst));
+                let labelled = details.is_some_and(|d| {
+                    d.labels.get("cashpilot.fence-gated").map(String::as_str) == Some("true")
+                });
+                let noted = if note.gated || labelled {
+                    (note.mark_stopped)(&name, true).map_err(|e| {
+                        ContainerError::Failed(format!("could not record the stop of {name}: {e}"))
+                    })?
+                } else {
+                    false
+                };
                 st.calls.push(format!("stop:{slug}:{inst}"));
                 if st.fail_stops {
+                    if noted {
+                        let _ = (note.mark_stopped)(&name, false);
+                    }
                     return Err(ContainerError::Failed("stop refused".to_owned()));
                 }
                 if let Some(ref err) = st.fail_with {
@@ -1577,7 +1655,7 @@ mod fake {
                 held.verify(slug)?;
                 let inst = normalize_instance(instance);
                 let call = format!("restart:{slug}:{inst}");
-                self.pass_gate(gate, slug, call.clone()).await?;
+                self.pass_gate(gate, slug, inst, call.clone()).await?;
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push(call);
                 if let Some(ref err) = st.fail_with {

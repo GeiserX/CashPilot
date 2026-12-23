@@ -62,6 +62,7 @@ struct TestRestartPolicy {
     filtered: Mutex<Option<String>>,
     direct_err: Mutex<Option<String>>,
     proxied_err: Mutex<Option<String>>,
+    asked: Mutex<usize>,
 }
 
 impl TestRestartPolicy {
@@ -70,12 +71,14 @@ impl TestRestartPolicy {
             filtered: Mutex::new(None),
             direct_err: Mutex::new(None),
             proxied_err: Mutex::new(None),
+            asked: Mutex::new(0),
         }
     }
 }
 
 impl DirectStart for TestRestartPolicy {
     fn direct_start_allowed(&self, _: &str, _: Option<i64>) -> Result<(), RouteError> {
+        *self.asked.lock().unwrap() += 1;
         match self.direct_err.lock().unwrap().clone() {
             Some(message) => Err(RouteError {
                 code: "proxied_only",
@@ -99,6 +102,7 @@ impl RestartPolicy for TestRestartPolicy {
         Ok(())
     }
     fn proxied_restart_allowed(&self, _slug: &str, _proxy_id: i64) -> Result<(), String> {
+        *self.asked.lock().unwrap() += 1;
         match self.proxied_err.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(()),
@@ -971,6 +975,8 @@ async fn an_automatic_restart_is_dropped_when_its_connection_closes() {
             sent.push(last);
             continue;
         }
+        // Nobody is asked before a connection can take the restart.
+        assert_eq!(*policy.asked.lock().unwrap(), 0, "{last}");
         // A restart that was not sent is told; a pair that could not be read is left alone.
         assert!(done.is_err() || last.contains("-tunnel-"), "{last}");
         let refused = if proxy_id == 0 {

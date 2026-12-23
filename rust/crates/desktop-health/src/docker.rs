@@ -594,23 +594,33 @@ impl DockerHealthAdapter {
         Ok(got)
     }
 
-    /// Restart the container `id`, never a name: the one whose labels were checked.
+    /// Restart the container `id`, never a name: the one whose labels were checked. `allowed`
+    /// decides last, once the connection can take the request
+    /// (`PinnedConnection::request_if` says what it may do).
     async fn restart_id(
         session: &EngineSession,
         id: &str,
         name: &str,
         grace: u32,
         cancel: &CancellationToken,
+        allowed: &(dyn Fn() -> Result<(), String> + Send + Sync),
     ) -> Result<(), String> {
         let path = format!("/containers/{}/restart?t={grace}", percent_encode(id));
         let limit = Duration::from_secs(u64::from(grace)) + RESTART_MARGIN;
-        let resp = tokio::select! {
+        let mut refusal = None;
+        let mut ask = || {
+            refusal = allowed().err();
+            refusal.is_none()
+        };
+        let sent = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err("cancelled".to_owned()),
-            r = session.request(Method::POST, &path, None, None, limit) => {
-                r.map_err(|e| e.to_string())?
-            }
+            r = session.request_here(Method::POST, &path, limit, &mut ask) => r,
         };
+        if let Some(why) = refusal {
+            return Err(why);
+        }
+        let resp = sent.map_err(|e| e.to_string())?;
         check_started(&resp, &format!("restart {name}")).map_err(|e| e.to_string())
     }
 
@@ -666,15 +676,18 @@ impl DockerHealthAdapter {
         if self.stopped_since(&copy_stop_key(slug, instance, 0), listed_at) {
             return Ok(false);
         }
-        self.policy.behind_its_filter(&DirectCopy {
-            slug,
-            labels: &labels.unwrap_or_default(),
-            networks: &networks,
-        })?;
-        self.policy
-            .direct_start_allowed(slug, None)
-            .map_err(|e| e.to_string())?;
-        Self::restart_id(session, &now.id, &name, grace, cancel).await?;
+        let labels = labels.unwrap_or_default();
+        let allowed = || {
+            self.policy.behind_its_filter(&DirectCopy {
+                slug,
+                labels: &labels,
+                networks: &networks,
+            })?;
+            self.policy
+                .direct_start_allowed(slug, None)
+                .map_err(|e| e.to_string())
+        };
+        Self::restart_id(session, &now.id, &name, grace, cancel, &allowed).await?;
         Ok(true)
     }
 
@@ -856,8 +869,8 @@ impl DockerHealthAdapter {
         if self.stopped_since(&copy_stop_key(slug, 0, proxy_id), listed_at) {
             return Ok(false);
         }
-        self.policy.proxied_restart_allowed(slug, proxy_id)?;
-        Self::restart_id(session, &earner.id, &earner_name, grace, cancel).await?;
+        let allowed = || self.policy.proxied_restart_allowed(slug, proxy_id);
+        Self::restart_id(session, &earner.id, &earner_name, grace, cancel, &allowed).await?;
         Ok(true)
     }
 }
