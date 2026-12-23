@@ -6,20 +6,17 @@ import { t } from "../render/i18n";
 // Backend app:error / app:notice events arrive outside a normal state render, so they
 // cannot flow through the notification bell (which is rebuilt from GetAppState); this
 // is their surface. title + message are escapeHtml'd before the innerHTML sink.
-function showToast(className: string, borderVar: string, title: string, message: string) {
+function showToast(className: string, title: string, message: string) {
   if (!message) return;
   let stack = document.querySelector<HTMLDivElement>("#toast-stack");
   if (!stack) {
     stack = document.createElement("div");
     stack.id = "toast-stack";
-    stack.style.cssText = "position:fixed;bottom:16px;inset-inline-end:16px;z-index:9999;display:grid;gap:8px;width:320px;max-width:calc(100vw - 32px);";
     document.body.appendChild(stack);
   }
   const toast = document.createElement("div");
   toast.className = className;
-  toast.style.cssText = `border-inline-start-color:var(${borderVar});background:var(--bg-secondary);box-shadow:0 18px 60px rgba(0,0,0,0.45);`;
-  // pre-line: a message's own line breaks show, so a command stays on its own line.
-  toast.innerHTML = `<span>${escapeHtml(title)}</span><small style="white-space:pre-line">${escapeHtml(message)}</small>`;
+  toast.innerHTML = `<span>${escapeHtml(title)}</span><small>${escapeHtml(message)}</small>`;
   stack.appendChild(toast);
   setTimeout(() => toast.remove(), 8000);
 }
@@ -30,7 +27,7 @@ function showToast(className: string, borderVar: string, title: string, message:
 export function showErrorToast(payload: {scope?: string; error?: string} | string) {
   const scope = typeof payload === "object" && payload ? payload.scope ?? "" : "";
   const message = typeof payload === "object" && payload ? payload.error ?? "" : String(payload);
-  showToast("notification-item error", "--error", scope ? t("main.toast.scopedError", {scope: scopeLabel(scope)}) : t("main.toast.error"), message);
+  showToast("notification-item error", scope ? t("main.toast.scopedError", {scope: scopeLabel(scope)}) : t("main.toast.error"), message);
 }
 
 // showInfoToast surfaces a backend app:notice — an informational advisory (e.g. a
@@ -39,7 +36,7 @@ export function showErrorToast(payload: {scope?: string; error?: string} | strin
 export function showInfoToast(payload: {scope?: string; message?: string} | string) {
   const scope = typeof payload === "object" && payload ? payload.scope ?? "" : "";
   const message = typeof payload === "object" && payload ? payload.message ?? "" : String(payload);
-  showToast("notification-item", "--warning", scope ? t("main.toast.scopedNotice", {scope: scopeLabel(scope)}) : t("main.toast.notice"), message);
+  showToast("notification-item warning", scope ? t("main.toast.scopedNotice", {scope: scopeLabel(scope)}) : t("main.toast.notice"), message);
 }
 
 // A toast's scope as its title says it. The scopes are this file's own and the

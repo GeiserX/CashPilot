@@ -262,6 +262,16 @@ code { color: var(--text-primary); }
 .notification-item.warning { border-inline-start-color: var(--warning); }
 .notification-item span { font-weight: 600; }
 .notification-item small { color: var(--text-secondary); font-size: var(--fs-2); }
+#toast-stack { position: fixed; bottom: 16px; inset-inline-end: 16px; z-index: 9999; display: grid; gap: 8px; width: 320px; max-width: calc(100vw - 32px); }
+#toast-stack .notification-item { background: var(--bg-secondary); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45); }
+/* A message's own line breaks show, so a command stays on its own line. */
+#toast-stack small, .question p { white-space: pre-line; }
+
+/* ----- Question (app/ask.ts) ----- */
+.question { margin: auto; width: 480px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto; padding: 18px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg-secondary); color: var(--text-primary); }
+.question::backdrop { background: rgba(0, 0, 0, 0.6); }
+.question p { margin: 0; overflow-wrap: anywhere; }
+.question-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* ----- Page ----- */
 .page-content { flex: 1; width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 18px 24px 32px; }
@@ -368,6 +378,10 @@ section { margin-bottom: 28px; }
 /* min-height keeps an empty line as tall as the others. */
 .log-line { white-space: pre; padding: 0 6px; line-height: 1.6; min-height: 1lh; }
 .log-line:nth-child(even) { background: color-mix(in srgb, var(--text-log) 6%, transparent); }
+/* The width of the time: none, a time, or a day and a time. */
+.log-ts-0 { --log-ts: 0ch; }
+.log-ts-8 { --log-ts: 8ch; }
+.log-ts-19 { --log-ts: 19ch; }
 .log-ts { display: inline-block; min-width: var(--log-ts); margin-right: 1.5ch; color: var(--text-muted); }
 /* Wrapped: a long entry continues under its message, not under its time. */
 .log-wrap .log-lines { width: auto; }
@@ -639,9 +653,11 @@ th.c-num { font-family: var(--font-ui); }
 .status-dot.unknown { background: var(--warning); }
 .status-dot.external { background: var(--text-muted); }
 
-.payout-progress { width: 100%; max-width: 72px; height: 4px; margin: 0 auto 4px; overflow: hidden; background: var(--border-color); }
-.payout-progress-bar { height: 100%; background: var(--text-secondary); transition: width 0.3s ease; }
-.payout-progress-bar.eligible { background: var(--success); }
+.payout-progress { appearance: none; display: block; width: 100%; max-width: 72px; height: 4px; margin: 0 auto 4px; overflow: hidden; border: 0; border-radius: 0; background: var(--border-color); }
+.payout-progress.wide { max-width: none; }
+.payout-progress::-webkit-progress-bar { background: var(--border-color); }
+.payout-progress::-webkit-progress-value { background: var(--text-secondary); transition: width 0.3s ease; }
+.payout-progress.eligible::-webkit-progress-value { background: var(--success); }
 .payout-label { display: block; text-align: center; font-family: var(--font-mono); font-size: var(--fs-1); color: var(--text-muted); }
 
 /* ----- Buttons -----
@@ -953,11 +969,17 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 
 /* The pre-deploy reality check above the Deploy button. Tone comes from the
    verdict and is set inline by render/preflight.ts, so only layout lives here. */
-.preflight { padding: 8px 10px; border-radius: var(--radius); display: grid; gap: 6px; }
+.preflight { border-inline-start: 3px solid var(--tone); background: var(--tint); padding: 8px 10px; border-radius: var(--radius); display: grid; gap: 6px; }
 .preflight-head { display: flex; align-items: center; gap: 8px; }
 .preflight-summary { margin: 0; color: var(--text-primary); }
 .preflight-findings { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-.preflight-findings li { padding: 4px 8px; color: var(--text-secondary); background: var(--bg-log); border-radius: var(--radius); }
+.preflight-findings li { border-inline-start: 3px solid var(--tone); padding: 4px 8px; color: var(--text-secondary); background: var(--bg-log); border-radius: var(--radius); }
+.preflight-verdict { color: var(--tone); background: var(--tint); }
+.tone-bad { --tone: var(--error); --tint: rgba(248, 113, 113, 0.14); }
+.tone-warn { --tone: var(--warning); --tint: rgba(245, 158, 11, 0.14); }
+.tone-good { --tone: var(--success); --tint: rgba(34, 197, 94, 0.12); }
+.tone-unknown { --tone: var(--warning); --tint: rgba(245, 158, 11, 0.1); }
+.tone-fee { --tone: var(--border-strong); --tint: var(--accent-soft); }
 .preflight-unchecked { margin: 0; font-size: var(--fs-2); }
 
 /* Provider facts under a service's setup card. */
@@ -1116,3 +1138,13 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .income-export-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .income-export-field { display: grid; gap: 4px; }
 .income-export-status { margin-top: 8px; font-size: var(--fs-2, 0.875rem); min-height: 1.2em; }
+
+/* ----- MystNodes, one line per node (render/myst.ts) ----- */
+.myst-nodes { display: flex; flex-direction: column; gap: 0.1rem; }
+.myst-title { margin-bottom: 0.2rem; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.myst-node { display: flex; align-items: center; gap: 0.6rem; padding: 0.15rem 0; font-size: 0.82rem; }
+.myst-name { display: flex; align-items: center; gap: 0.4rem; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.myst-dot { display: inline-block; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.myst-dot.online { background: var(--success); }
+.myst-month { flex: 0 0 auto; color: var(--text-muted); }
+.myst-lifetime { flex: 0 0 auto; color: var(--text-secondary); }

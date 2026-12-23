@@ -1,6 +1,7 @@
 // The setup wizard: pick categories and services, fill each service's form, and
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
 import { CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, GetEarningsSummary, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
+import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { readAcks } from "../app/dom";
@@ -346,7 +347,7 @@ async function recordPayout(service: Service, box: HTMLElement) {
 }
 
 async function removePayout(service: Service, id: number) {
-  if (!confirm(t("main.payout.removeConfirm"))) return;
+  if ((await ask(t("main.payout.removeConfirm"))) !== "yes") return;
   try {
     await RemovePayout(id);
     await afterPayoutChange(service);
@@ -831,7 +832,7 @@ async function wizardDeploy(slug: string, workerId: number | null, invalidField?
     ? state?.deployments?.some((deployment) => deployment.slug === slug)
     : route?.recorded?.[slug] === proxyId;
   const outcome = await runCheckedDeploy(fields, values, proxyId === null, t("main.deploy.deploying", {name}), {
-    confirmReplace: (message) => confirm(message),
+    confirmReplace: ask,
     adminStep: () => DeployAdminStep(slug),
     askConsent: (step) => askDeployConsent(document.querySelector<HTMLDivElement>(`[data-deploy-panel="${CSS.escape(slug)}"]`), name, step),
     say,
@@ -881,7 +882,8 @@ async function deployFromCard(
   const { values, proxyId, image, instances, route, secretKeys, typedSecrets, wallet } = settings;
   if (worker) {
     const outcome = await runWorkerDeploy(slug, worker, proxyId, instances, {
-      confirm: (message) => settings.open && confirm(message),
+      // A yes counts only while its setup card is still open.
+      ask: async (message) => (settings.open && (await ask(message)) === "yes" && settings.open ? "yes" : "no"),
       deploy: (yes) => sendCredentialRequest(values, secretKeys, (request) =>
         DeployToWorker(slug, { workerId: worker.id, values: request, image: image || "", ...yes }),
       ),
@@ -894,7 +896,7 @@ async function deployFromCard(
   }
   if (wallet) return runWalletDeploy(slug, values, image, instances, wallet, secretKeys, typedSecrets);
   const outcome = await runRouteDeploy(slug, proxyId, image, instances, route, {
-    confirm: (message) => confirm(message),
+    ask,
     routed: (proxyId) => sendCredentialRequest(values, secretKeys, (request) =>
       DeployServiceRouted(slug, request, proxyId, readAcks("data-wizard-route-ack", slug)),
     ),
@@ -1031,8 +1033,8 @@ function fillNewWalletPanel() {
     newWallet.error = "";
     fillNewWalletPanel();
   });
-  panel.querySelector("[data-wallet-dismiss]")?.addEventListener("click", () => {
-    if (!confirm(t("main.wallet.dismissConfirm"))) return;
+  panel.querySelector("[data-wallet-dismiss]")?.addEventListener("click", async () => {
+    if ((await ask(t("main.wallet.dismissConfirm"))) !== "yes") return;
     dropNewWalletPhrase();
     fillNewWalletPanel();
   });

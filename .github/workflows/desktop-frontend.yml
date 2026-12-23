@@ -1,7 +1,7 @@
 name: Desktop screens
 
 # The TypeScript screens of the Rust Desktop (rust/apps/desktop/frontend). The
-# checks draw them without a browser. tests/test_desktop_screens.py, which runs
+# checks draw them without a browser and in one. tests/test_desktop_screens.py, which runs
 # on every PR, covers the translations, the lockfile and where each file came from.
 on:
   pull_request:
@@ -45,3 +45,8 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      # The real pages in Chrome, with the policy of the window.
+      - name: Checks in a browser
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: npm run test:dom

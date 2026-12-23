@@ -1,6 +1,7 @@
 // The Settings page: language, how this computer runs, the runtime, variables,
 // collectors, image updates, restore and the background helper.
 import { BackgroundHelperStatus, ChooseRestoreFile, CopySecret, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
+import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app/hooks";
 import { wireJoinForm } from "../app/join";
@@ -337,7 +338,7 @@ function wireRestore() {
   document.querySelectorAll<HTMLButtonElement>("[data-restore-discard]").forEach((button) => {
     button.addEventListener("click", async () => {
       const slug = button.dataset.restoreDiscard || "";
-      if (!confirm(t("main.restore.discardConfirm", {slug}))) return;
+      if ((await ask(t("main.restore.discardConfirm", {slug}))) !== "yes") return;
       button.disabled = true;
       try {
         await DiscardPartialRestore(slug);
@@ -363,7 +364,7 @@ function wireRestoreForm(form: HTMLFormElement | null, needsName: boolean) {
       return;
     }
     // Desktop has one user: this confirm takes the place of the web's password step.
-    if (!confirm(t("main.restore.confirm", {service}))) return;
+    if ((await ask(t("main.restore.confirm", {service}))) !== "yes") return;
     const secret = passphrase.value;
     passphrase.value = "";
     const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;

@@ -161,7 +161,7 @@ export function renderProxyEditor(p: ProxyView | null): string {
   const kind = (value: string, label: string) => `<option value="${value}" ${v.kind === value ? "selected" : ""}>${escapeHtml(label)}</option>`;
   const capGB = v.cap.enabled ? String(v.cap.capBytes / GB) : "";
   return `
-    <form class="custom-editor panel" data-proxy-editor="${v.id}" onsubmit="return false">
+    <form class="custom-editor panel" data-proxy-editor="${v.id}">
       <h3>${p ? ht("proxies.editTitle", { name: p.name }) : ht("proxies.addTitle")}</h3>
       <p class="muted compact-copy">${ht("proxies.editorIntro")}</p>
       ${p && (p.copies || []).length ? `<p class="muted compact-copy">${ht("proxies.applyChange")}</p>` : ""}
@@ -368,7 +368,7 @@ export function renderProxyList(result: ProxyImportResult | null, proxies: Proxy
           </label>`;
   return `
     <div class="custom-editor panel proxy-list" data-proxy-list>
-      <form data-proxy-list-form onsubmit="return false" autocomplete="off">
+      <form data-proxy-list-form autocomplete="off">
         <h3>${ht("proxies.import.title")}</h3>
         <p class="muted compact-copy">${ht("proxies.import.lead")}</p>
         <label class="proxy-list-text">

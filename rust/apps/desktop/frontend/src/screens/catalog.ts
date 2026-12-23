@@ -1,6 +1,7 @@
 // The Catalog page: every service there is to add, the filter and search, and the
 // custom services the user defined.
 import { DeleteCustomService, ListCustomServices, SaveCustomService } from "../bridge/app";
+import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { capitalize, maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
 import { activeView, state } from "../app/store";
@@ -175,7 +176,7 @@ async function deleteCustomService(slug: string) {
   const question = view.volume
     ? t("main.custom.deleteConfirmVolume", {name: view.name, volume: view.volume})
     : t("main.custom.deleteConfirm", {name: view.name});
-  if (!confirm(question)) return;
+  if ((await ask(question)) !== "yes") return;
   try {
     await DeleteCustomService(slug);
     showInfoToast({ scope: "custom service", message: t("main.custom.deleted", { name: view.name }) });

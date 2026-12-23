@@ -1,5 +1,6 @@
 // The Activity page: what each container's network traffic looked like.
 import { DeleteActivityData, GetActivity, GetActivityDetail, RefreshActivityNetworks, SetActivityEnabled } from "../bridge/app";
+import { ask } from "../app/ask";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
@@ -90,8 +91,8 @@ export async function renderActivity(view?: ActivityView) {
     activityOpen = {};
     void renderActivity();
   });
-  document.querySelector("#activity-delete")?.addEventListener("click", () => {
-    if (!window.confirm(t("main.activity.deleteConfirm"))) return;
+  document.querySelector("#activity-delete")?.addEventListener("click", async () => {
+    if ((await ask(t("main.activity.deleteConfirm"))) !== "yes") return;
     activityRequest++;
     activityOpen = {};
     // As on switch-off: no row opens until the delete is done, and the open

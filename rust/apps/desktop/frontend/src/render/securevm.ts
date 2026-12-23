@@ -170,7 +170,7 @@ function progressLine(s: SecureVMStatus): string {
   if (!s.busy) return "";
   const pct = s.fraction >= 0 ? ` ${Math.round(s.fraction * 100)}%` : "";
   const bar = s.fraction >= 0
-    ? `<div class="payout-progress" style="max-width:none"><div class="payout-progress-bar" style="width:${Math.round(s.fraction * 100)}%"></div></div>`
+    ? `<progress class="payout-progress wide" max="100" value="${Math.round(s.fraction * 100)}"></progress>`
     : "";
   return `<div data-securevm-busy="${escapeHtml(s.busy)}"><p class="muted">${escapeHtml(s.step || "…")}${pct}</p>${bar}</div>`;
 }

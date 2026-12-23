@@ -1,4 +1,4 @@
-// The Route box on a service's setup card (internal/services/routes.go).
+// The Route box on a service's setup card.
 //
 // A service can run through one of the owner's proxies from its first start, so it
 // never runs once from this machine's own IP. The box offers this machine's own IP
@@ -7,6 +7,7 @@
 //
 // Pure: takes catalog data and the route state, returns HTML strings or values.
 
+import type { Answer } from "../app/ask";
 import type { ProxiedResult, RouteState, Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
@@ -114,9 +115,9 @@ export type RouteDeployOutcome<D, R> =
   | { kind: "routed"; result: R }
   | { kind: "direct"; deployment: D };
 
-/** The calls a deploy makes; main.ts passes the Wails bindings and window.confirm. */
+/** The calls a deploy makes; main.ts passes the commands and the question of app/ask.ts. */
 export interface RouteDeployCalls<D, R> {
-  confirm(message: string): boolean;
+  ask(message: string): Promise<Answer>;
   routed(proxyId: number): Promise<R>;
   /** leaveRoute is the owner's yes to running a routed service from this computer's own IP. */
   direct(leaveRoute: boolean): Promise<D>;
@@ -143,7 +144,7 @@ export async function runRouteDeploy<D, R>(
   }
   const leaving = proxyId === null && leavesRoute(slug, route);
   // From this computer's own IP, the provider sees that IP: only the owner's yes switches it.
-  if (leaving && !calls.confirm(t("route.confirmLeave", { slug }))) {
+  if (leaving && (await calls.ask(t("route.confirmLeave", { slug }))) !== "yes") {
     return { kind: "cancelled" };
   }
   if (proxyId !== null) return { kind: "routed", result: await calls.routed(proxyId) };

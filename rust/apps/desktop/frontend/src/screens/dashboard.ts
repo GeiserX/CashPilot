@@ -1,6 +1,7 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
 import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup } from "../bridge/app";
+import { ask } from "../app/ask";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
@@ -582,12 +583,12 @@ async function askAboutRemoval(slug: string, serviceName: string): Promise<Remov
     plan = await PlanServiceRemoval(slug);
   } catch {
     // The removal keeps any saved login (services.Manager.remove).
-    return confirm(`${t("main.service.removeConfirm", {name: serviceName})}\n\n${t("removal.loginStays")}`) ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
+    return (await ask(`${t("main.service.removeConfirm", {name: serviceName})}\n\n${t("removal.loginStays")}`)) === "yes" ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }
-  if (!confirm(removeConfirmText(serviceName, plan, cli))) return null;
+  if ((await ask(removeConfirmText(serviceName, plan, cli))) !== "yes") return null;
   const dataQuestion = deleteDataConfirmText(serviceName, plan);
   if (!dataQuestion) return {deleteData: false, allowCritical: false, plan, cli};
-  return {...removalChoice(plan, confirm(dataQuestion)), plan, cli};
+  return {...removalChoice(plan, (await ask(dataQuestion)) === "yes"), plan, cli};
 }
 
 async function runServiceAction(slug: string, action: string) {
@@ -652,7 +653,7 @@ async function runDriftAction(slug: string, action: string) {
       const panel = document.querySelector<HTMLElement>(`[data-drift-deploy-status="${slug}"]`);
       if (panel) panel.innerHTML = deployNotice(kind, text);
     };
-    if (!confirm(t("main.drift.redeployConfirm", {name}))) {
+    if ((await ask(t("main.drift.redeployConfirm", {name}))) !== "yes") {
       say("cancelled", t("main.deploy.nothingDeployed"));
       return;
     }
@@ -679,7 +680,7 @@ async function runDriftAction(slug: string, action: string) {
 // the fenced network with the credentials, image and copies it already has.
 async function runEnableIsolation() {
   const names = state?.isolation?.outside || [];
-  if (!confirm(t("main.isolation.confirm", {n: names.length}))) return;
+  if ((await ask(t("main.isolation.confirm", {n: names.length}))) !== "yes") return;
   try {
     setOutput(t("main.isolation.turningOn"));
     const result = await EnableIsolation();

@@ -73,7 +73,7 @@ function recorder(answer) {
   return {
     log,
     calls: {
-      confirm: () => { log.push("confirm"); return answer; },
+      ask: async () => { log.push("confirm"); return answer ? "yes" : "no"; },
       routed: async (id) => { log.push(`routed ${id}`); return { exitIp: "203.0.113.7" }; },
       direct: async (leave) => { log.push(`direct ${leave}`); return { slug: "honeygain" }; },
     },

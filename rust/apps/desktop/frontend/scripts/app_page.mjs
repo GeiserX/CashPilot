@@ -1,0 +1,168 @@
+// The built screens in a real browser, for the *_dom_check.mjs files.
+//
+// The page is served with the policy the window will have. A check fails when the page
+// breaks that policy, whatever else it finds. Rust is a stand-in: a scenario runs in the
+// page before the app and sets
+//   window.answers      the answers, under the names the screens use
+//   window.onListen     (name, send) for every event the app listens to
+//   window.onOpen       (url) for every link that Rust would open
+//   window.onQuestion   (text) => true for OK, false for Cancel, null to close it
+// and leaves its result as JSON in #result.
+//
+// scripts/run_dom_checks.mjs builds the screens and runs the checks.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { promisify } from "node:util";
+import { TABLE } from "./fake_tauri.mjs";
+
+const [dist] = process.argv.slice(2);
+assert.ok(dist, "Run it with: node scripts/run_dom_checks.mjs [check...]");
+assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
+
+// The window's policy. The one inline script here is the stand-in for Rust: it has a
+// nonce. A style has none, so an inline style is always a violation.
+const policy = (nonce) => `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; img-src 'self'; font-src 'self'; `
+  + "connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
+
+/** Runs in the page, before the scenario and the app. */
+function standIn(table) {
+  const report = (text) => {
+    if (parent !== window) parent.postMessage({ violation: text }, "*");
+    else document.querySelector("#violations").textContent += `${text}\n`;
+  };
+  document.addEventListener("securitypolicyviolation", (event) => report(`${event.violatedDirective} ${event.blockedURI} ${event.sample} ${event.sourceFile}:${event.lineNumber}`));
+  addEventListener("error", ({ target }) => {
+    if (target instanceof HTMLScriptElement || target instanceof HTMLLinkElement) report(`${target.src || target.href} did not load`);
+  }, true);
+  // The page's clock runs ahead of the browser, which can still be reading the app's
+  // script. No timer fires before the app has started (the load event waits for it).
+  const later = window.setTimeout.bind(window);
+  let started = false;
+  addEventListener("load", () => { started = true; });
+  const fire = (run, values) => (started ? run(...values) : later(fire, 10, run, values));
+  window.setTimeout = (run, ms, ...values) => later(fire, ms, run, values);
+  const own = {
+    GetDesktopInfo: () => ({ name: "CashPilotClub Desktop", version: "0.0.0", setupAvailable: false }),
+    OpenLink: (url) => window.onOpen?.(url),
+  };
+  const callbacks = [];
+  window.__TAURI_INTERNALS__ = {
+    transformCallback: (callback) => callbacks.push(callback) - 1,
+    async invoke(command, args = {}) {
+      if (command === "plugin:event|listen") {
+        window.onListen?.(args.event, (payload) => callbacks[args.handler]({ event: args.event, id: args.handler, payload }));
+        return args.handler;
+      }
+      const { name, args: names } = table[command];
+      try {
+        return await (own[name] ?? window.answers[name])(...names.map((key) => args[key]));
+      } catch (error) {
+        throw error instanceof Error ? error.message : error; // Rust sends its error as a text
+      }
+    },
+  };
+  new MutationObserver(() => {
+    const question = document.querySelector("dialog.question[open]:not([data-seen])");
+    if (!question || !window.onQuestion) return;
+    question.dataset.seen = "";
+    const answer = window.onQuestion(question.querySelector("p").textContent);
+    if (answer === null) question.close();
+    else question.querySelector(`[data-answer="${answer ? "yes" : "no"}"]`).click();
+  }).observe(document, { childList: true, subtree: true });
+}
+
+const table = Object.fromEntries([...TABLE].map(([name, { rust, args }]) => [rust, { name, args }]));
+const inline = (nonce, code) => `<script nonce="${nonce}">${code}</script>`;
+const TYPES = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
+const pages = new Map();
+const server = createServer((request, response) => {
+  const { pathname } = new URL(request.url, "http://localhost");
+  const page = pages.get(pathname);
+  if (page) return response.writeHead(200, page.headers).end(page.body);
+  try {
+    // Read first: a file that is not there is a 404.
+    const file = pages.get(`bundle:${pathname}`) ?? readFileSync(join(dist, pathname.replaceAll("..", "")));
+    response.writeHead(200, { "content-type": TYPES[extname(pathname)] || "application/octet-stream" }).end(file);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+server.unref();
+const base = `http://127.0.0.1:${server.address().port}`;
+
+/** The app's script as it was built. */
+export const bundle = readFileSync(join(dist, "assets", readdirSync(join(dist, "assets")).find((name) => name.endsWith(".js"))), "utf8");
+let count = 0;
+
+/**
+ * Opens the app with a scenario and returns its result. Options: size "1280,900";
+ * frame: the width of a frame the app runs in (a browser window has a smallest width);
+ * script: another text for the app's script; html: markup in place of the app.
+ */
+export async function openPage(scenario, argument, { size, frame, script, html } = {}) {
+  const id = `/page-${++count}`;
+  const nonce = randomBytes(16).toString("base64");
+  const headers = { "content-type": "text/html", "content-security-policy": policy(nonce) };
+  const results = `<pre id="result"></pre><pre id="violations"></pre>`;
+  const setUp = inline(nonce, `(${standIn})(${JSON.stringify(table)})`);
+  const run = inline(nonce, `(${scenario})(${JSON.stringify(argument)})`);
+  let index = readFileSync(join(dist, "index.html"), "utf8");
+  if (html !== undefined) {
+    index = index.replace(/<script type="module"[^>]*><\/script>/, "").replace("</body>", () => `${html}${results}${setUp}${run}</body>`);
+  } else {
+    // The app's script is a module: it runs after the page, with the scenario in place.
+    index = index.replace("</body>", () => `${results}${setUp}${run}</body>`);
+  }
+  if (script !== undefined) {
+    index = index.replace(/src="[^"]+\.js"/, `src="${id}.js"`);
+    pages.set(`bundle:${id}.js`, script);
+  }
+  pages.set(id, { headers, body: index });
+  let address = id;
+  if (frame) {
+    address = `${id}-frame`;
+    pages.set(address, { headers: { "content-type": "text/html" }, body: `<!doctype html>${results}<script>onmessage = ({ data }) => {
+      if (data.violation) document.querySelector("#violations").textContent += data.violation;
+      else document.querySelector("#result").textContent = data;
+    }</script><iframe width="${frame}" height="844" src="${id}"></iframe>` });
+  }
+  const profile = mkdtempSync(join(tmpdir(), "cashpilot-page-"));
+  try {
+    const { stdout } = await promisify(execFile)(process.env.CHROME_BIN, [
+      "--headless", "--disable-background-networking", "--no-first-run", "--hide-scrollbars", `--user-data-dir=${profile}`,
+      ...(size ? [`--window-size=${size}`] : []), "--virtual-time-budget=120000", "--dump-dom", base + address,
+    ], { encoding: "utf8", timeout: 120_000, maxBuffer: 16_000_000 });
+    const read = (name) => (stdout.match(new RegExp(`<pre id="${name}">(.*?)</pre>`, "s"))?.[1] ?? "no page")
+      .replace(/&(amp|lt|gt|nbsp);/g, (_, entity) => ({ amp: "&", lt: "<", gt: ">", nbsp: "\u00a0" })[entity]);
+    assert.equal(read("violations"), "", "the page loads and keeps to the window's policy");
+    const text = read("result");
+    assert.ok(text, "the page left no result");
+    return JSON.parse(text);
+  } finally {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** Runs every case, two pages at a time, and fails the check when one is wrong. */
+export async function checkPages(title, cases, run) {
+  const left = Object.entries(cases);
+  const worker = async () => {
+    for (let next = left.shift(); next; next = left.shift()) {
+      const [name, wanted] = next;
+      try {
+        await run(name, wanted);
+        console.log(`${title}: ${name} passed`);
+      } catch (error) {
+        process.exitCode = 1;
+        console.error(`${title}: ${name} FAILED\n${error.message}`);
+      }
+    }
+  };
+  await Promise.all([worker(), worker()]);
+}
