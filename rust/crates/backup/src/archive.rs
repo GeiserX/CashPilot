@@ -246,10 +246,17 @@ fn each_member(
             if size < 0 {
                 return Err(damaged("invalid tar header"));
             }
+            // Directories, symlinks and hard links carry no data blocks in tar (matching
+            // Python's tarfile and worker/src/tar.rs).
+            let body_size = if matches!(typeflag, TYPE_DIR | TYPE_SYMLINK | TYPE_LINK) {
+                0
+            } else {
+                size
+            };
             let data_start = off + 512;
             // Go's reader hands over the header before it reads the data, so the size
             // cap fires on a declared size even when no data follows.
-            let data_end = usize::try_from(size)
+            let data_end = usize::try_from(body_size)
                 .ok()
                 .and_then(|n| data_start.checked_add(n))
                 .filter(|&e| e <= payload.len());
@@ -301,7 +308,7 @@ fn each_member(
                 mode: parse_numeric(&block[100..108]).map_err(|e| damaged(&e))?,
                 uid: parse_numeric(&block[108..116]).map_err(|e| damaged(&e))?,
                 gid: parse_numeric(&block[116..124]).map_err(|e| damaged(&e))?,
-                size,
+                size: body_size,
                 mtime: parse_numeric(&block[136..148]).map_err(|e| damaged(&e))?,
                 pax: BTreeMap::new(),
             };

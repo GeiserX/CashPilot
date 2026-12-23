@@ -183,22 +183,7 @@ fn clean(name: &str) -> String {
 
 /// Python's `repr` of a member name or link target.
 fn quote(text: &str) -> String {
-    let mut out = String::from("'");
-    for c in text.chars() {
-        match c {
-            '\'' => out.push_str("\\'"),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\x{:02x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('\'');
-    out
+    crate::guards::py_repr(text)
 }
 
 /// `state_backup._unsafe_member`: which rule refuses `member`, or `None`.
@@ -287,8 +272,11 @@ fn unsafe_member(
 }
 
 /// `state_backup.split_archives`'s checks: every entry the restore would refuse, refused now.
-pub fn check_archives(payload: &[u8]) -> Result<(), String> {
+/// Returns each accepted entry's `(clean_name, kind_char, size)` so the restore route can
+/// verify that both tar parsers agree on every entry before touching Docker.
+pub fn check_archives(payload: &[u8]) -> Result<Vec<(String, char, u64)>, String> {
     let (mut links, mut files, mut seen) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut entries = Vec::new();
     let mut total: u64 = 0;
     let mut count: usize = 0;
     tar::each_member(
@@ -325,17 +313,27 @@ pub fn check_archives(payload: &[u8]) -> Result<(), String> {
                     }
                     tar::data(payload, &member)
                         .map_err(|e| format!("The backup's archive is damaged: {}", e.0))?;
-                    files.insert(name);
+                    files.insert(name.clone());
+                    entries.push((name, '0', member.size));
                 }
-                Kind::Symlink | Kind::Hardlink => {
-                    links.insert(name);
+                Kind::Dir => {
+                    entries.push((name, '5', 0));
+                }
+                Kind::Symlink => {
+                    links.insert(name.clone());
+                    entries.push((name, '2', 0));
+                }
+                Kind::Hardlink => {
+                    links.insert(name.clone());
+                    entries.push((name, '1', 0));
                 }
                 _ => {}
             }
             Ok(())
         },
         |e| format!("The backup's archive is damaged: {}", e.0),
-    )
+    )?;
+    Ok(entries)
 }
 
 /// Why `read_critical_state` refused, with the status 3.x answers.
