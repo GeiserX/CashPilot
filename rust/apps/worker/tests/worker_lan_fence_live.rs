@@ -593,10 +593,36 @@ async fn spawn_mock_docker(mock: Arc<Mutex<MockDockerState>>) -> SocketAddr {
                     if !all && !running {
                         continue;
                     }
-                    let mut item = c.clone();
-                    if let Some(status) = c.pointer("/State/Status").and_then(Value::as_str) {
-                        item["State"] = json!(status);
-                    }
+                    let status = c
+                        .pointer("/State/Status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("exited");
+                    let labels = c
+                        .pointer("/Config/Labels")
+                        .or_else(|| c.get("Labels"))
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
+                    let net_mode = c
+                        .pointer("/HostConfig/NetworkMode")
+                        .and_then(Value::as_str)
+                        .unwrap_or("bridge");
+                    let networks = c
+                        .pointer("/NetworkSettings/Networks")
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
+                    let name = c.get("Name").and_then(Value::as_str).unwrap_or("");
+                    // Match real Docker's /containers/json short summary (no CapAdd, Privileged, Dns, Config).
+                    let item = json!({
+                        "Id": c["Id"],
+                        "Names": [name],
+                        "Image": c.pointer("/Config/Image").or_else(|| c.get("Image")).cloned().unwrap_or(Value::Null),
+                        "State": status,
+                        "Labels": labels,
+                        "HostConfig": { "NetworkMode": net_mode },
+                        "NetworkSettings": { "Networks": networks },
+                        "Mounts": [],
+                        "Ports": [],
+                    });
                     out.push(item);
                 }
                 Json(Value::Array(out))

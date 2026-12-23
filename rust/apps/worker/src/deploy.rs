@@ -2158,6 +2158,7 @@ fn format_deploy_failure(
             status,
             message: format!("{message} {restored_text}"),
         },
+        DeployError::Network(message) => DeployError::Network(format!("{message} {restored_text}")),
         DeployError::Docker(derr) => {
             if let Some(refusal) = proxy_refusal(&derr) {
                 return DeployError::Runtime {
