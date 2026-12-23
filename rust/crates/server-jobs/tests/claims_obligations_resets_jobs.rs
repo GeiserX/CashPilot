@@ -3075,6 +3075,26 @@ async fn proxy_cap_resets_clears_alert_records_needs_approval_and_uses_copy_lock
         calls: AtomicUsize,
     }
     impl WorkerCaller for NeedsApprovalCaller {
+        fn get_json(
+            &self,
+            _worker_id: i64,
+            _path: String,
+            _query: Vec<(String, String)>,
+            _timeout: Duration,
+        ) -> WorkerJsonFuture {
+            Box::pin(async { Ok(json!({})) })
+        }
+
+        fn restart_copy(
+            &self,
+            _worker_id: i64,
+            _slug: String,
+            _instance: i64,
+            _proxy_id: Option<i64>,
+        ) -> WorkerRestartFuture {
+            Box::pin(async { Ok(()) })
+        }
+
         fn start_proxied_copy(
             &self,
             _worker_id: i64,
