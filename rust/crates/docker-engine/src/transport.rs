@@ -32,6 +32,11 @@ pub const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Default per-request timeout for short control calls.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The most one collected answer may hold. The largest regular ones stay far below it: a
+/// listing needs 2 to 3 KB per container, an inspect as much as the container's settings,
+/// and a log line comes in pieces of at most 16 KiB, so 1000 lines fit twice.
+pub const MAX_ANSWER_BYTES: usize = 32 << 20;
+
 /// Response returned by the Docker Engine HTTP/1.1 transport.
 #[derive(Debug, Clone)]
 pub struct HttpResponse {
@@ -163,7 +168,9 @@ impl PinnedConnection {
         })
     }
 
-    /// Send one HTTP/1.1 request over this exact connection.
+    /// Send one HTTP/1.1 request over this exact connection and collect its answer. One of
+    /// more than [`MAX_ANSWER_BYTES`] is an error, never a part of it, and the rest is not
+    /// read: the connection is dropped as after an early stop of [`Self::stream`].
     pub async fn request(
         &self,
         method: Method,
@@ -174,22 +181,35 @@ impl PinnedConnection {
         timeout: Duration,
     ) -> Result<HttpResponse, TransportError> {
         let mut buf = Vec::new();
-        let (status, headers) = self
-            .request_each_chunk(
+        let (status, headers, end) = self
+            .send_streaming(
                 method,
                 path_and_query,
                 body,
                 content_type,
                 extra_headers,
                 timeout,
-                &mut |chunk| buf.extend_from_slice(chunk),
+                &mut |chunk| {
+                    let fits = chunk.len() <= MAX_ANSWER_BYTES - buf.len();
+                    if fits {
+                        buf.extend_from_slice(chunk);
+                    }
+                    fits
+                },
             )
             .await?;
-        Ok(HttpResponse {
-            status,
-            headers,
-            body: Bytes::from(buf),
-        })
+        match end {
+            BodyEnd::Complete => Ok(HttpResponse {
+                status,
+                headers,
+                body: Bytes::from(buf),
+            }),
+            BodyEnd::Stopped => Err(TransportError::Http(format!(
+                "the answer to {path_and_query} is larger than {} MiB",
+                MAX_ANSWER_BYTES >> 20
+            ))),
+            BodyEnd::TimedOut(msg) => Err(TransportError::Timeout(msg)),
+        }
     }
 
     /// Send one request and keep at most `limit` bytes of the answer, as Go's
@@ -741,56 +761,106 @@ mod tests {
         server.abort();
     }
 
-    /// One deadline covers headers and body together, as Go's per-call context does:
-    /// headers at ~0.7 s and the body ~0.7 s later miss a 1 s request deadline.
-    #[tokio::test]
-    async fn request_deadline_covers_headers_and_body_together() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            // Read the whole request (a GET has no body) before answering.
-            let mut req = Vec::new();
-            let mut buf = [0u8; 1024];
-            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
-                let n = stream.read(&mut buf).await.unwrap();
-                if n == 0 {
-                    return;
-                }
-                req.extend_from_slice(&buf[..n]);
-            }
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            let _ = stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
-                .await;
-            let _ = stream.flush().await;
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            let _ = stream.write_all(b"OK").await;
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        });
+    /// A connection over memory, with the engine's end of it. With the clock paused it only
+    /// moves when nothing else can run, so what is written always arrives first.
+    async fn in_memory() -> (PinnedConnection, tokio::io::DuplexStream) {
+        let (ours, engine) = tokio::io::duplex(64 << 10);
+        let conn =
+            PinnedConnection::from_stream(Box::new(ours), "docker".to_owned(), String::new())
+                .await
+                .unwrap();
+        (conn, engine)
+    }
 
-        let target = EndpointTarget::Tcp {
-            host: "127.0.0.1".to_owned(),
-            port: addr.port(),
-            base_path: String::new(),
-            tls: None,
-        };
-        let conn = PinnedConnection::connect(&target).await.unwrap();
-        let err = conn
-            .request(
-                Method::GET,
-                "/_ping",
-                None,
-                None,
-                &[],
-                Duration::from_secs(1),
-            )
+    /// Read one request without a body; `false` when the connection is closed.
+    async fn read_request(engine: &mut tokio::io::DuplexStream) -> bool {
+        use tokio::io::AsyncReadExt;
+        let mut req = Vec::new();
+        while !req.ends_with(b"\r\n\r\n") {
+            match engine.read_u8().await {
+                Ok(byte) => req.push(byte),
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
+    async fn get(conn: &PinnedConnection, timeout: Duration) -> Result<Bytes, TransportError> {
+        conn.request(Method::GET, "/x", None, None, &[], timeout)
             .await
-            .unwrap_err();
-        assert!(matches!(err, TransportError::Timeout(_)), "{err}");
-        conn.close().await;
-        server.abort();
+            .map(|r| r.body)
+    }
+
+    /// One deadline covers headers and body together, as Go's per-call context does:
+    /// headers at 0.7 s and the body 0.7 s later miss a 1 s request deadline.
+    #[tokio::test(start_paused = true)]
+    async fn request_deadline_covers_headers_and_body_together() {
+        use tokio::io::AsyncWriteExt;
+        const STEP: Duration = Duration::from_millis(700);
+        let (conn, mut engine) = in_memory().await;
+        let server = tokio::spawn(async move {
+            assert!(read_request(&mut engine).await);
+            tokio::time::sleep(STEP).await;
+            let head = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n";
+            engine.write_all(head).await.unwrap();
+            tokio::time::sleep(STEP).await;
+            let _ = engine.write_all(b"OK").await;
+        });
+        let start = tokio::time::Instant::now();
+        let limit = Duration::from_secs(1);
+        let err = get(&conn, limit).await.unwrap_err();
+        // It was the body that ran out of time, so the headers had arrived.
+        let TransportError::Timeout(what) = err else {
+            panic!("{err}");
+        };
+        assert!(what.starts_with("reading body"), "{what}");
+        let took = start.elapsed();
+        assert!(took >= limit && took < 2 * STEP, "{took:?}");
+        server.await.unwrap();
+    }
+
+    /// An answer that is collected has a limit, whether its size is declared or not. One
+    /// byte more is an error, and nothing after it is taken for the next answer.
+    #[tokio::test]
+    async fn a_collected_answer_over_the_limit_is_an_error() {
+        use tokio::io::AsyncWriteExt;
+        for chunked in [false, true] {
+            for extra in [0, 1] {
+                let (conn, mut engine) = in_memory().await;
+                let size = MAX_ANSWER_BYTES + extra;
+                let server = tokio::spawn(async move {
+                    assert!(read_request(&mut engine).await);
+                    let (head, tail) = if chunked {
+                        ("Transfer-Encoding: chunked".to_owned(), "\r\n0\r\n\r\n")
+                    } else {
+                        (format!("Content-Length: {size}"), "")
+                    };
+                    let mut answer = format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\n");
+                    if chunked {
+                        answer.push_str(&format!("{size:x}\r\n"));
+                    }
+                    let mut answer = answer.into_bytes();
+                    answer.resize(answer.len() + size, b'x');
+                    answer.extend_from_slice(tail.as_bytes());
+                    let _ = engine.write_all(&answer).await;
+                    // Whether another request comes.
+                    read_request(&mut engine).await
+                });
+                let long = Duration::from_secs(60);
+                let got = get(&conn, long).await;
+                let case = format!("chunked {chunked}, {extra} over");
+                if extra == 0 {
+                    assert_eq!(got.unwrap().len(), size, "{case}");
+                    conn.close().await;
+                } else {
+                    let err = got.map(|b| b.len()).unwrap_err().to_string();
+                    assert!(err.contains("/x is larger than 32 MiB"), "{case}: {err}");
+                    let next = get(&conn, long).await.unwrap_err();
+                    assert!(matches!(next, TransportError::Closed(_)), "{case}: {next}");
+                }
+                assert!(!server.await.unwrap(), "{case}");
+            }
+        }
     }
 
     /// D3. A body reaches the sink piece by piece while it arrives, never only once it is
@@ -920,67 +990,30 @@ mod tests {
 
     /// A timed-out tail after the bounded prefix closes the connection, so a
     /// following request cannot consume that tail as its own response.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn request_bounded_closes_before_a_late_tail_can_be_reused() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let seen = Arc::clone(&requests);
+        use tokio::io::AsyncWriteExt;
+        let (conn, mut engine) = in_memory().await;
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(async move {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                return;
-            };
-            let mut req = Vec::new();
-            let mut buf = [0u8; 1024];
-            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
-                let Ok(n) = stream.read(&mut buf).await else {
-                    return;
-                };
-                if n == 0 {
-                    return;
-                }
-                req.extend_from_slice(&buf[..n]);
-            }
-            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let _ = stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello")
-                .await;
-            let _ = stream.flush().await;
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            let _ = stream.write_all(b"world").await;
-            let _ = stream.flush().await;
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            assert!(read_request(&mut engine).await);
+            let head = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello";
+            engine.write_all(head).await.unwrap();
+            // The tail comes once the prefix was handed over.
+            released.await.unwrap();
+            let _ = engine.write_all(b"world").await;
+            read_request(&mut engine).await
         });
-
-        let target = EndpointTarget::Tcp {
-            host: "127.0.0.1".to_owned(),
-            port: addr.port(),
-            base_path: String::new(),
-            tls: None,
-        };
-        let conn = PinnedConnection::connect(&target).await.unwrap();
         let first = conn
             .request_bounded(Method::GET, "/big", Duration::from_millis(100), 5)
             .await
             .unwrap();
         assert_eq!(first.body.as_ref(), b"hello");
         assert!(conn.driver_task.lock().await.is_none());
-        let second = conn
-            .request(
-                Method::GET,
-                "/next",
-                None,
-                None,
-                &[],
-                Duration::from_secs(1),
-            )
-            .await
-            .unwrap_err();
+        release.send(()).unwrap();
+        let second = get(&conn, Duration::from_secs(1)).await.unwrap_err();
         assert!(matches!(second, TransportError::Closed(_)), "{second:?}");
-        assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
-        conn.close().await;
-        server.abort();
+        assert!(!server.await.unwrap(), "a second request was sent");
     }
 
     #[tokio::test]
