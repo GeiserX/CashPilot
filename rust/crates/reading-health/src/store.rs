@@ -3,10 +3,9 @@ use std::collections::BTreeMap;
 use cashpilot_store_server::upgrade_to_v4;
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{
-    Connection, Error, Result,
+    Connection, Result,
     backup::{Backup, StepResult},
     params,
-    types::Type,
 };
 use serde::Serialize;
 
@@ -121,16 +120,8 @@ pub fn query_flatline_readings(
     let mut platforms = BTreeMap::<String, Vec<Reading>>::new();
     while let Some(row) = rows.next()? {
         let raw_day = row.get::<_, String>(2)?;
-        let day = match raw_day.get(..10).and_then(|s| s.parse::<NaiveDate>().ok()) {
-            Some(d) => d,
-            None if raw_day.as_str() < today_str.as_str() => continue,
-            None => {
-                return Err(Error::FromSqlConversionFailure(
-                    2,
-                    Type::Text,
-                    format!("invalid date: {raw_day}").into(),
-                ));
-            }
+        let Some(day) = raw_day.get(..10).and_then(|s| s.parse::<NaiveDate>().ok()) else {
+            continue;
         };
         let balance = row.get::<_, Option<f64>>(3)?.unwrap_or_default();
         let text_or = |index: usize, default: &str| -> Result<String> {

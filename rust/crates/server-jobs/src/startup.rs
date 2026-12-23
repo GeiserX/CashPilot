@@ -181,7 +181,31 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
                 .or_insert_with(MissingBellEntry::default);
         }
         if matches!(alert.kind.as_str(), "collector" | "notice" | "flatline") {
-            let message = if matches!(alert.kind.as_str(), "collector" | "notice") {
+            let message = if alert.kind == "notice" {
+                let svc_masks = device_masks(&jobs.catalog, Some(&alert.subject));
+                let known: Vec<String> = jobs
+                    .catalog
+                    .get(&alert.subject)
+                    .and_then(|svc| svc.data().get("device_link"))
+                    .and_then(|dl| dl.get("id_env"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|id_env| match jobs.store.get_deployed_env_values(&alert.subject, id_env) {
+                        Ok(vals) => vals.into_iter().collect(),
+                        Err(err) => {
+                            eprintln!(
+                                "Could not read deployed {} device ids while restoring bell: {}",
+                                alert.subject,
+                                svc_masks.redact(&err.to_string())
+                            );
+                            Vec::new()
+                        }
+                    })
+                    .unwrap_or_default();
+                let known_refs: Vec<&str> = known.iter().map(String::as_str).collect();
+                let masked_ids = svc_masks.mask_device_ids(&alert.message, &known_refs);
+                svc_masks.redact(&masked_ids)
+            } else if alert.kind == "collector" {
                 device_masks(&jobs.catalog, Some(&alert.subject)).redact(&alert.message)
             } else {
                 alert.message.clone()

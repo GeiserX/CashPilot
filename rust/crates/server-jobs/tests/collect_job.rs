@@ -2599,7 +2599,7 @@ async fn record_node_figures_error_fails_collection_run() {
 }
 
 #[tokio::test]
-async fn step4_previous_balance_read_error_fails_collection_run() {
+async fn step4_previous_balance_read_error_saves_reading_and_skips_payout() {
     let (_dir, store) = open_temp_store();
     store
         .save_deployment("traffmonetizer", "external", "{}")
@@ -2620,7 +2620,7 @@ async fn step4_previous_balance_read_error_fails_collection_run() {
             let st = stream_c.clone();
             async move {
                 // Insert a non-numeric balance AFTER step 2 already ran so ONLY step 4's
-                // get_latest_balance fails (while save_earning would still succeed).
+                // get_latest_balance fails; per 3.x the new reading is still saved and payout check skipped.
                 let yesterday =
                     (chrono::Utc::now().date_naive() - chrono::Duration::days(1)).to_string();
                 let _ = s.with_connection_mut(|c| {
@@ -2643,9 +2643,33 @@ async fn step4_previous_balance_read_error_fails_collection_run() {
     );
     assert_eq!(
         run_collect(&jobs, None).await,
-        Outcome::Failed,
-        "step-4 get_latest_balance error must fail the collection run"
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 1,
+        },
+        "previous-balance read error must not fail the run"
     );
+    let today = chrono::Utc::now().date_naive().to_string();
+    let saved: f64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT balance FROM earnings WHERE platform = 'traffmonetizer' AND date = ?1",
+                [&today],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!((saved - 7.0).abs() < 1e-6);
+    let payouts: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM payouts WHERE platform = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(payouts, 0);
 }
 
 #[tokio::test]

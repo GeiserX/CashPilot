@@ -317,8 +317,16 @@ fn retrying_device_ids(
 
 /// Port of `app/main.py:_gave_up_device_ids` (`:2463-2479`).
 fn gave_up_device_ids(jobs: &ServerJobs, slug: &str, now: DateTime<Utc>) -> BTreeSet<String> {
-    let Ok(rows) = jobs.store.list_pending_device_links() else {
-        return BTreeSet::new();
+    let masks = device_masks(&jobs.catalog, None);
+    let rows = match jobs.store.list_pending_device_links() {
+        Ok(rows) => rows,
+        Err(err) => {
+            eprintln!(
+                "Could not read the {slug} devices the app gave up adding: {}",
+                masks.redact(&err.to_string())
+            );
+            return BTreeSet::new();
+        }
     };
     let window_start = (now - ChronoDuration::seconds(DEVICE_LINK_GIVE_UP_SECS))
         .format("%Y-%m-%d %H:%M:%S")
@@ -326,11 +334,19 @@ fn gave_up_device_ids(jobs: &ServerJobs, slug: &str, now: DateTime<Utc>) -> BTre
     let mut out = BTreeSet::new();
     for row in rows {
         let expired = row.gave_up || row.first_at.as_str() <= window_start.as_str();
-        if row.slug == slug
-            && expired
-            && device_still_deployed(jobs, slug, &row.device_id).unwrap_or(false)
-        {
-            out.insert(row.device_id);
+        if row.slug == slug && expired {
+            match device_still_deployed(jobs, slug, &row.device_id) {
+                Ok(true) => {
+                    out.insert(row.device_id);
+                }
+                Ok(false) => {}
+                Err(err) => {
+                    eprintln!(
+                        "Could not check whether gave-up {slug} device is still deployed: {}",
+                        masks.redact(&err.to_string())
+                    );
+                }
+            }
         }
     }
     out
@@ -640,7 +656,8 @@ fn flatline_check_sync(
     locale: &str,
     now: DateTime<Utc>,
 ) -> Vec<LiveBellEntry> {
-    match flatline_check_inner(
+    let mut bell = Vec::new();
+    if let Err(err) = flatline_check_inner(
         jobs,
         collected_ok,
         deployments,
@@ -648,20 +665,20 @@ fn flatline_check_sync(
         unlinked_ok,
         locale,
         now,
+        &mut bell,
     ) {
-        Ok(bell) => bell,
-        Err(err) => {
-            let masks = device_masks(&jobs.catalog, None);
-            eprintln!("Flatline check failed: {}", masks.redact(&err));
-            vec![LiveBellEntry::simple(
-                "flatline",
-                "flatline check",
-                "The flatline check itself failed — earning anomalies are NOT being watched. See server logs.",
-            )]
-        }
+        let masks = device_masks(&jobs.catalog, None);
+        eprintln!("Flatline check failed: {}", masks.redact(&err));
+        bell.push(LiveBellEntry::simple(
+            "flatline",
+            "flatline check",
+            "The flatline check itself failed — earning anomalies are NOT being watched. See server logs.",
+        ));
     }
+    bell
 }
 
+#[allow(clippy::too_many_arguments)]
 fn flatline_check_inner(
     jobs: &ServerJobs,
     collected_ok: &BTreeSet<String>,
@@ -670,7 +687,8 @@ fn flatline_check_inner(
     unlinked_ok: &BTreeSet<String>,
     locale: &str,
     now: DateTime<Utc>,
-) -> Result<Vec<LiveBellEntry>, String> {
+    bell: &mut Vec<LiveBellEntry>,
+) -> Result<(), String> {
     let today = now.date_naive();
     let quiet_days = quiet_days_by_platform(&jobs.catalog);
     let first_deployed: BTreeMap<String, NaiveDate> = deployments
@@ -722,7 +740,6 @@ fn flatline_check_inner(
         .map(|s| s.slug.as_str())
         .collect();
 
-    let mut bell = Vec::new();
     for (platform, verdict) in flat_services {
         if !collected_ok.contains(&platform) {
             continue;
@@ -793,7 +810,7 @@ fn flatline_check_inner(
             );
         }
     }
-    Ok(bell)
+    Ok(())
 }
 
 struct AbortOnDrop<T>(Vec<tokio::task::JoinHandle<T>>);
@@ -991,7 +1008,6 @@ async fn run_collect_inner(
                                 "could not resolve collector account for {slug}: {}",
                                 masks.redact(&e.to_string())
                             );
-                            eprintln!("{msg}");
                             (configured, msg)
                         })?;
                     streams.insert(slug.clone(), stream);
@@ -1002,7 +1018,6 @@ async fn run_collect_inner(
                             "could not read payout account for {slug}: {}",
                             masks.redact(&e.to_string())
                         );
-                        eprintln!("{msg}");
                         (configured, msg)
                     })?;
                     if let Some(acc) = account
@@ -1021,7 +1036,6 @@ async fn run_collect_inner(
                             "Could not read latest balance for {slug}: {}",
                             masks.redact(&e.to_string())
                         );
-                        eprintln!("{msg}");
                         (configured, msg)
                     })?;
 
@@ -1207,7 +1221,6 @@ async fn run_collect_inner(
                             "could not re-read payout account for {slug}: {}",
                             masks.redact(&err.to_string())
                         );
-                        eprintln!("{msg}");
                         return Err((configured, msg));
                     }
                 };
@@ -1265,7 +1278,6 @@ async fn run_collect_inner(
                             Err(err) => {
                                 let msg =
                                     format!("Failed to record collector alert for {slug}: {err}");
-                                eprintln!("{msg}");
                                 return Err((configured, msg));
                             }
                         };
@@ -1281,7 +1293,6 @@ async fn run_collect_inner(
                                     let msg = format!(
                                         "Failed to clear collector alert for {slug}: {err}"
                                     );
-                                    eprintln!("{msg}");
                                     return Err((configured, msg));
                                 }
                             };
@@ -1321,7 +1332,6 @@ async fn run_collect_inner(
                                     "Could not record node figures for {slug}: {}",
                                     masks.redact(&err.to_string())
                                 );
-                                eprintln!("{msg}");
                                 return Err((configured, msg));
                             }
                         }
@@ -1334,12 +1344,11 @@ async fn run_collect_inner(
                         ) {
                             Ok(v) => v,
                             Err(err) => {
-                                let msg = format!(
-                                    "Could not read latest balance for {slug}: {}",
+                                eprintln!(
+                                    "Could not check previous balance for {slug}: {}",
                                     masks.redact(&err.to_string())
                                 );
-                                eprintln!("{msg}");
-                                return Err((configured, msg));
+                                None
                             }
                         };
                         let Some(bal) = out.balance else {
@@ -1367,7 +1376,6 @@ async fn run_collect_inner(
                                 "Could not save earning for {slug}: {}",
                                 masks.redact(&err.to_string())
                             );
-                            eprintln!("{msg}");
                             return Err((configured, msg));
                         }
                     };
@@ -1377,28 +1385,32 @@ async fn run_collect_inner(
                     }
 
                     // Payout detection (`app/main.py:1827-1907, 2824-2827`).
+                    // Any error inside payout detection is logged and skipped so collection continues.
                     if !has_nodes && let Some(prev) = previous {
                         let store_acc = account.map(|a| payout_store::Account {
                             key: &a.key,
                             value: &a.value,
                             updated_at: a.updated_at.as_deref(),
                         });
-                        let regained = balance_change(prev, balance);
-                        let withdrawn = jobs_c
-                            .store
-                            .with_connection_mut(|conn| {
-                                payout_store::withdraw_recovered(
-                                    conn,
-                                    &slug,
-                                    regained,
-                                    RECOVERED_PAYOUT_WINDOW_HOURS,
-                                    Some(currency),
-                                    store_acc,
-                                    observed_at,
-                                )
-                            })
-                            .unwrap_or(false);
-                        if !withdrawn {
+                        let payout_res = (|| -> Result<Option<LiveBellEntry>, String> {
+                            let regained = balance_change(prev, balance);
+                            let withdrawn = jobs_c
+                                .store
+                                .with_connection_mut(|conn| {
+                                    payout_store::withdraw_recovered(
+                                        conn,
+                                        &slug,
+                                        regained,
+                                        RECOVERED_PAYOUT_WINDOW_HOURS,
+                                        Some(currency),
+                                        store_acc,
+                                        observed_at,
+                                    )
+                                })
+                                .map_err(|e| e.to_string())?;
+                            if withdrawn {
+                                return Ok(None);
+                            }
                             let cashout_owned = catalog_cashout(&jobs_c.catalog, &slug);
                             let policy = cashout_owned.as_ref().map(
                                 |(min_amount, min_after_first, c_cur, min_exclusive)| Cashout {
@@ -1410,75 +1422,77 @@ async fn run_collect_inner(
                                     prefer_payout_currency: false,
                                 },
                             );
-                            if let Some(probable) = detect_payout(
+                            let Some(probable) = detect_payout(
                                 Some(prev),
                                 balance,
                                 policy,
                                 currency,
                                 out.payout_threshold,
                                 rates_view,
-                            ) {
-                                let recorded = jobs_c
-                                    .store
-                                    .with_connection(|conn| {
-                                        payout_store::record_probable(
-                                            conn,
-                                            &slug,
-                                            &probable,
-                                            currency,
-                                            fx_rate_usd,
-                                            store_acc,
-                                            observed_at,
-                                        )
-                                    })
-                                    .ok()
-                                    .flatten();
-                                if recorded.is_some() {
-                                    let reason = translate(
-                                        &locale,
-                                        "alert.payout.reason",
-                                        &[
-                                            ("amount", json!(probable.amount_text)),
-                                            ("threshold", json!(probable.threshold_text)),
-                                        ],
-                                    );
-                                    let alert_id = match record_alert_sync(
-                                        &jobs_c,
-                                        "payout",
+                            ) else {
+                                return Ok(None);
+                            };
+                            let recorded = jobs_c
+                                .store
+                                .with_connection(|conn| {
+                                    payout_store::record_probable(
+                                        conn,
                                         &slug,
-                                        &reason,
-                                        None,
-                                        None,
+                                        &probable,
+                                        currency,
+                                        fx_rate_usd,
+                                        store_acc,
                                         observed_at,
-                                    ) {
-                                        Ok(id) => id,
-                                        Err(err) => {
-                                            let msg = format!(
-                                                "Failed to record payout alert for {slug}: {err}"
-                                            );
-                                            eprintln!("{msg}");
-                                            return Err((configured, msg));
-                                        }
-                                    };
-                                    if let Some(alert_id) = alert_id {
-                                        let title = translate(
-                                            &locale,
-                                            "alert.title.payout",
-                                            &[("name", json!(slug))],
-                                        );
-                                        spawn_push_alert(
-                                            &jobs_c,
-                                            "payout",
-                                            &slug,
-                                            &title,
-                                            &reason,
-                                            alert_id,
-                                            None,
-                                            observed_at,
-                                        );
-                                    }
-                                    alerts.push(LiveBellEntry::simple("payout", &slug, reason));
-                                }
+                                    )
+                                })
+                                .map_err(|e| e.to_string())?;
+                            if recorded.is_none() {
+                                return Ok(None);
+                            }
+                            let reason = translate(
+                                &locale,
+                                "alert.payout.reason",
+                                &[
+                                    ("amount", json!(probable.amount_text)),
+                                    ("threshold", json!(probable.threshold_text)),
+                                ],
+                            );
+                            let alert_id = record_alert_sync(
+                                &jobs_c,
+                                "payout",
+                                &slug,
+                                &reason,
+                                None,
+                                None,
+                                observed_at,
+                            )?;
+                            if let Some(alert_id) = alert_id {
+                                let title = translate(
+                                    &locale,
+                                    "alert.title.payout",
+                                    &[("name", json!(slug))],
+                                );
+                                spawn_push_alert(
+                                    &jobs_c,
+                                    "payout",
+                                    &slug,
+                                    &title,
+                                    &reason,
+                                    alert_id,
+                                    None,
+                                    observed_at,
+                                );
+                            }
+                            Ok(Some(LiveBellEntry::simple("payout", &slug, reason)))
+                        })();
+                        match payout_res {
+                            Ok(Some(entry)) => alerts.push(entry),
+                            Ok(None) => {}
+                            Err(err) => {
+                                eprintln!(
+                                    "Payout detection failed for {slug}: {}",
+                                    masks.redact(&err)
+                                );
                             }
                         }
                     }
@@ -1530,7 +1544,6 @@ async fn run_collect_inner(
                                 Err(err) => {
                                     let msg =
                                         format!("Failed to record notice alert for {slug}: {err}");
-                                    eprintln!("{msg}");
                                     return Err((configured, msg));
                                 }
                             };
@@ -1546,7 +1559,6 @@ async fn run_collect_inner(
                                         let msg = format!(
                                             "Failed to clear notice alert for {slug}: {err}"
                                         );
-                                        eprintln!("{msg}");
                                         return Err((configured, msg));
                                     }
                                 };
@@ -1582,7 +1594,6 @@ async fn run_collect_inner(
                         && let Err(err) = clear_alerts_sync(&jobs_c, "notice", &slug)
                     {
                         let msg = format!("Failed to clear notice alert for {slug}: {err}");
-                        eprintln!("{msg}");
                         return Err((configured, msg));
                     }
 
@@ -1607,7 +1618,6 @@ async fn run_collect_inner(
                     }
                     if let Err(err) = clear_alerts_sync(&jobs_c, "collector", &slug) {
                         let msg = format!("Failed to clear collector alert for {slug}: {err}");
-                        eprintln!("{msg}");
                         return Err((configured, msg));
                     }
                 }
