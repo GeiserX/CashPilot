@@ -79,6 +79,8 @@ struct Clip {
     unmarked: AtomicBool,
     stuck: AtomicU32,
     last: Mutex<LastCopy<()>>,
+    /// The threads that emptied it or tried to.
+    emptied_on: Mutex<Vec<std::thread::ThreadId>>,
     /// Runs once, before a call that empties looks at the clipboard: other work goes first.
     before_empty: Hook,
     /// Runs once, after a copy was written and before the clipboard is free again.
@@ -131,6 +133,8 @@ impl SecretClipboard for Clip {
         })
     }
     fn empty(&self, copy: Option<u64>) -> Result<(), ClipboardFailed> {
+        let thread = std::thread::current().id();
+        self.emptied_on.lock().unwrap().push(thread);
         run(&self.before_empty);
         let emptied = self.last.lock().unwrap().empty(copy, |()| {
             if self.stuck.load(Ordering::SeqCst) > 0 {
@@ -344,6 +348,10 @@ async fn a_clipboard_that_cannot_be_emptied_is_reported() {
         .await;
     assert_eq!(clip.content(), None);
     assert!(desk.events.events().is_empty());
+    // The clipboard can make its caller wait, so no try ran on this async thread.
+    let threads = clip.emptied_on.lock().unwrap().clone();
+    assert_eq!(threads.len(), 3);
+    assert!(!threads.contains(&std::thread::current().id()));
     // A copy that comes after the last try has its own time: no warning about the old one.
     clip.stuck.store(5, Ordering::SeqCst);
     let newer = copier.clone();

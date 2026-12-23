@@ -155,14 +155,17 @@ impl SecretCopier {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
-            if self.clipboard.empty(Some(copy)).is_ok() {
+            // The clipboard can make its caller wait. That is no work for an async thread.
+            let clipboard = Arc::clone(&self.clipboard);
+            let done = tokio::task::spawn_blocking(move || {
+                clipboard.empty(Some(copy)).is_ok() || clipboard.last_copy() != copy
+            });
+            if done.await.unwrap_or(false) {
                 return;
             }
         }
-        if self.clipboard.last_copy() == copy {
-            self.app
-                .emit_error("clipboard", &self.text("go.app.copy.notEmptied"));
-        }
+        self.app
+            .emit_error("clipboard", &self.text("go.app.copy.notEmptied"));
     }
 
     /// At exit: nobody is left to empty the clipboard later.

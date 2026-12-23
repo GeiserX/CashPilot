@@ -30,6 +30,8 @@
   ],
   "refused": [
     "",
+    "https://github.com/GeiserX/CashPilot/?a=\\b",
+    "https://geiserx.github.io/CashPilot/ratings/#a\\b",
     "example.com",
     "//example.com",
     "http://example.com",
