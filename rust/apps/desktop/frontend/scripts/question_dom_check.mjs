@@ -69,11 +69,11 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   };
   const sent = [];
   const asked = [];
-  let release;
+  const held = [];
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => {
     // What only reads, or only chooses a file, changes nothing.
     if (!/^(Get|List|Plan|Preflight|Preview|Choose|HostCheck|ContainerCLI|SetupResume|UnfinishedRestores|BackgroundHelperStatus|SecureVMStatus|DeployAdminStep|VolumesOnComputer)/.test(name)) sent.push([name, ...args]);
-    if (name === hold) await new Promise((done) => { release = done; });
+    if (name === hold) await new Promise((done) => { held.push(done); });
     return answers[name]?.(...args) ?? null;
   } });
   window.onQuestion = (text) => {
@@ -127,10 +127,9 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
       await click();
       for (const view of leave ?? []) (await find(`[data-view="${view}"]`)).click();
       if (!leave) await click();
-      const first = release;
       if (leave?.length === 2) await click();
-      first();
-      if (release !== first) release();
+      // Every answer comes, the oldest first.
+      for (const answer of held) answer();
       await wait(500);
       return { asked: asked.length, sent };
     }

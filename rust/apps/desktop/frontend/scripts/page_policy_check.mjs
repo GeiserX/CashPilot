@@ -90,8 +90,8 @@ for (const told of [
   "GetLogs(slug, 1).catch((error) => show(error))", 'GetLogs(slug, 1).catch(orWithout(""))', "GetLogs(slug, 1).catch(show)",
   "try { GetLogs(slug, 1); } catch (error) { show(String(error)); }", "try { GetLogs(slug, 1); } catch (e) { throw e; }",
 ]) assert.deepEqual(dropped("x", told), [], told);
-const quiet = new Set(files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8"))));
-assert.deepEqual([...quiet].sort(), Object.keys(DROPPED).sort());
+const quiet = files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8")));
+assert.deepEqual(quiet.sort(), Object.keys(DROPPED).sort());
 
 // A name in var() that nobody gives a value falls back in silence, here to a light grey.
 const css = readFileSync(new URL("src/style.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
