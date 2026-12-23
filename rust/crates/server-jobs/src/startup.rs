@@ -59,7 +59,7 @@ fn balance_read_at(jobs: &ServerJobs, slug: &str) -> Option<DateTime<Utc>> {
     }
 }
 
-/// Port of `oracle/app/main.py:_restore_account_disabled`.
+/// Port of `app/main.py:_restore_account_disabled`.
 fn restore_account_disabled(jobs: &ServerJobs, alert: &HistoryRow) -> bool {
     let slug = &alert.subject;
     let category = alert.category.as_deref();
@@ -132,7 +132,7 @@ fn restore_account_disabled(jobs: &ServerJobs, alert: &HistoryRow) -> bool {
     true
 }
 
-/// Port of `oracle/app/main.py:_warm_collector_alerts` (`:2081-2197`).
+/// Port of `app/main.py:_warm_collector_alerts` (`:2081-2197`).
 pub fn warm_collector_alerts(jobs: &ServerJobs) {
     let masks = device_masks(&jobs.catalog, None);
     let stored = jobs
@@ -245,7 +245,7 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
                 .map_err(|_| Failed)
         }
         Step::Startup(StartupStep::ReadIpConfig) => {
-            // Port of `oracle/app/main.py:3696-3699`: best-effort IP-check config read at boot.
+            // Port of `app/main.py:3696-3699`: best-effort IP-check config read at boot.
             if crate::jobs::ip_checks::read_ip_config(jobs).is_err() {
                 eprintln!("IP checks could not read the config at startup");
             }
@@ -267,7 +267,7 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             Ok(())
         }
         Step::Startup(StartupStep::LoadNotificationPreferences) => {
-            // Port of `oracle/app/main.py:_load_notification_prefs` (`:3658-3665`):
+            // Port of `app/main.py:_load_notification_prefs` (`:3658-3665`):
             // best-effort read; fall back to defaults on error.
             let stored = jobs
                 .store

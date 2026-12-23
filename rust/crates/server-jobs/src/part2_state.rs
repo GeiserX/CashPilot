@@ -1,4 +1,4 @@
-//! Shared in-memory runtime state for Part 2 jobs and startup steps:
+//! Shared in-memory runtime state for jobs and startup steps:
 //! - `UpdateCheckState`: cached latest server tag, Android tag, and security release tags
 //! - `IpChecksState`: resolved IP-check mode (`off` / `local` / `online`), remote gate,
 //!   and single-flight download locks
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-/// Cached release-check results (`oracle/app/update_check.py`).
+/// Cached release-check results (`app/update_check.py`).
 #[derive(Debug, Default)]
 pub struct UpdateCheckInner {
     pub enabled: bool,
@@ -72,7 +72,7 @@ impl UpdateCheckState {
         }
     }
 
-    /// JSON snapshot matching `oracle/app/update_check.py:state(running)`.
+    /// JSON snapshot matching `app/update_check.py:state(running)`.
     pub fn status_json(&self, running: &str) -> Value {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let latest = g.latest_tag.as_deref();
@@ -134,7 +134,7 @@ pub(crate) fn is_newer(candidate: &str, running: &str) -> bool {
     aa > bb
 }
 
-/// Cached IP-check configuration gate (`oracle/app/ip_quality.py:read_config` / `online`).
+/// Cached IP-check configuration gate (`app/ip_quality.py:read_config` / `online`).
 #[derive(Debug, Default)]
 pub struct IpChecksInner {
     pub mode: Option<String>,
@@ -184,7 +184,7 @@ impl IpChecksState {
     }
 }
 
-/// One cached entry in the Activity bell (`oracle/app/main.py:_activity_bell`).
+/// One cached entry in the Activity bell (`app/main.py:_activity_bell`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivityBellEntry {
     pub kind: String,

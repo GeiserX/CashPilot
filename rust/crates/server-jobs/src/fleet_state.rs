@@ -1,8 +1,8 @@
-//! Shared in-memory runtime state for Part 1 fleet and health jobs
+//! Shared in-memory runtime state for fleet and health jobs
 //! (`StaleWorkers`, `HealthCheck`, `WindowedSignals`, `WarmCollectorAlerts`,
 //! `LoadNotificationPreferences`).
 //!
-//! Mirrors the module-level state in `oracle/app/main.py` while keeping all
+//! Mirrors the module-level state in `app/main.py` while keeping all
 //! synchronization safe under Tokio and panic-resilient across jobs.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +40,7 @@ pub fn proxied_copy_lock(proxy_id: i64, worker_id: i64, slug: &str) -> Arc<tokio
 pub const SUSTAINED_RECOVERY_SWEEPS: i64 = 2;
 /// Sentinel marking that the worker's offline alert has already been cleared.
 pub const STREAK_CLEARED: i64 = -1;
-/// Per-worker offline push cooldown (`oracle/app/main.py:_WORKER_OFFLINE_PUSH_COOLDOWN_S = 6 * 3600`).
+/// Per-worker offline push cooldown (`app/main.py:_WORKER_OFFLINE_PUSH_COOLDOWN_S = 6 * 3600`).
 pub const WORKER_OFFLINE_PUSH_COOLDOWN: Duration = Duration::from_secs(6 * 3600);
 /// Minimum time between automatic restarts of one copy (`AUTO_RESTART_COOLDOWN_S = 6 * 3600`).
 pub const AUTO_RESTART_COOLDOWN_SECS: f64 = 6.0 * 3600.0;

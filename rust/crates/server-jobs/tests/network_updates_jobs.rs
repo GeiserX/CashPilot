@@ -1,4 +1,4 @@
-//! Comprehensive Part 2 parity & resilience tests for:
+//! Comprehensive parity & resilience tests for:
 //! - Startup steps: `ReadIpConfig`, `RefreshActivityBell`
 //! - Jobs: `UpdateCheck`, `UpdateCheckAndroid`, `UpdateCheckSecurity`,
 //!   `IpChecksHourly`, `ActivityHourly`
@@ -646,7 +646,7 @@ async fn part2_schedule_order_hanging_update_and_shutdown_between_writes() {
     assert!(IMPLEMENTED_STARTUP_STEPS.contains(&StartupStep::ReadIpConfig));
     assert!(IMPLEMENTED_STARTUP_STEPS.contains(&StartupStep::RefreshActivityBell));
 
-    // 2. Verify Part 2 intervals and first-run delays match 3.x.
+    // 2. Verify intervals and first-run delays match 3.x.
     let specs: BTreeMap<Job, (Duration, Duration)> = SchedulerConfig::default()
         .jobs()
         .into_iter()

@@ -3,7 +3,7 @@
 //! per-worker push floor), and clear offline alerts only after sustained
 //! recovery (3 consecutive online sweeps).
 //!
-//! Port of `oracle/app/main.py:_check_stale_workers` (`:3010-3094`),
+//! Port of `app/main.py:_check_stale_workers` (`:3010-3094`),
 //! `_raise_worker_offline_alert` (`:3556-3597`), `_worker_id_now` (`:3537-3552`),
 //! and `_stale_after_seconds` (`:3616-3631`).
 
@@ -20,9 +20,9 @@ use crate::fleet_state::{STREAK_CLEARED, SUSTAINED_RECOVERY_SWEEPS, WORKER_OFFLI
 use crate::notify::{background_locale, device_masks, spawn_push_alert, translate};
 use crate::startup::parse_timestamp;
 
-/// Docker / Desktop worker stale threshold (`oracle/app/constants.py:STALE_WORKER_SECONDS = 180`).
+/// Docker / Desktop worker stale threshold (`app/constants.py:STALE_WORKER_SECONDS = 180`).
 pub const STALE_WORKER_SECONDS: i64 = 180;
-/// Android phone stale threshold (`oracle/app/main.py:STALE_ANDROID_WORKER_SECONDS = 45 * 60`).
+/// Android phone stale threshold (`app/main.py:STALE_ANDROID_WORKER_SECONDS = 45 * 60`).
 pub const STALE_ANDROID_WORKER_SECONDS: i64 = 45 * 60;
 /// Purge threshold for never-enrolled offline workers (`1 hour`).
 const PURGE_UNENROLLED_AFTER_SECS: i64 = 3600;

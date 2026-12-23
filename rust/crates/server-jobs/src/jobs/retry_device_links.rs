@@ -3,7 +3,7 @@
 //! `device_linked` health events on success, and give up after 24 hours with a
 //! masked `notice` alert in the user's language.
 //!
-//! Port of `oracle/app/main.py:_retry_device_links` (`:2330-2378`),
+//! Port of `app/main.py:_retry_device_links` (`:2330-2378`),
 //! `_device_still_deployed` (`:2309-2326`), and `_try_register` (`:2266-2283`).
 
 use std::time::Duration;
@@ -20,7 +20,7 @@ use crate::ServerJobs;
 use crate::notify::{background_locale, device_masks, spawn_push_alert, translate};
 use crate::startup::parse_timestamp;
 
-/// First retry delay (`oracle/app/main.py:DEVICE_LINK_FIRST_RETRY = timedelta(minutes=6)`).
+/// First retry delay (`app/main.py:DEVICE_LINK_FIRST_RETRY = timedelta(minutes=6)`).
 pub const DEVICE_LINK_FIRST_RETRY_SECS: i64 = 6 * 60;
 /// Maximum backoff cap (`DEVICE_LINK_MAX_RETRY = timedelta(hours=4)`).
 pub const DEVICE_LINK_MAX_RETRY_SECS: i64 = 4 * 3600;
@@ -35,7 +35,7 @@ pub(crate) fn db_time(when: DateTime<Utc>) -> String {
     when.format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-/// Port of `oracle/app/proxies.py:copy_device_id` (`derive_device_id(original, f"p{proxy_id}")`).
+/// Port of `app/proxies.py:copy_device_id` (`derive_device_id(original, f"p{proxy_id}")`).
 pub fn copy_device_id(device_id: &str, proxy_id: i64) -> Option<String> {
     if device_id.is_empty() {
         return None;
@@ -103,7 +103,7 @@ fn device_still_deployed(
     Ok(false)
 }
 
-/// Port of `oracle/app/main.py:_try_register` (`:2266-2283`).
+/// Port of `app/main.py:_try_register` (`:2266-2283`).
 async fn try_register(
     jobs: &ServerJobs,
     slug: &str,

@@ -1,4 +1,4 @@
-//! Comprehensive Part 1 parity & resilience tests for:
+//! Comprehensive parity & resilience tests for:
 //! - Startup steps: `LoadNotificationPreferences`, `WarmCollectorAlerts`, `CheckNotificationChannels`
 //! - Jobs: `StaleWorkers`, `HealthCheck`, `RetryDeviceLinks`, `WindowedSignals`
 //! - Production paths: real TLS HTTP client, hanging server timeout, disconnect/shutdown
@@ -274,6 +274,7 @@ async fn stale_workers_tls_localized_restart_dedupe_and_sustained_recovery() {
 
     let t0 = Instant::now();
     assert_eq!(run_stale_workers_at(&jobs, now, t0).await, Outcome::Success);
+    jobs.fleet.drain_pushes(Duration::from_secs(5)).await;
 
     // Docker worker marked offline, phone stayed online, unenrolled purged, enrolled kept.
     let workers = store.list_workers_full().unwrap();
@@ -416,6 +417,12 @@ async fn hanging_notify_server_times_out_and_releases_alert_for_retry() {
         run_stale_workers_at(&jobs, now, Instant::now()).await,
         Outcome::Success
     );
+    // M6: background push must not block the sweep itself.
+    assert!(
+        started.elapsed() < Duration::from_millis(200),
+        "sweep must not block waiting on hanging push channel"
+    );
+    jobs.fleet.drain_pushes(Duration::from_secs(3)).await;
     assert!(
         started.elapsed() < Duration::from_secs(3),
         "hanging TLS server must be bounded by timeout"
@@ -784,7 +791,7 @@ async fn windowed_signals_probes_hints_and_auto_restart_respect_owner_stop() {
     let now = fixed_now();
     let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
     let containers = json!([
-        {"slug": "mysterium", "name": "cashpilot-mysterium", "status": "running", "deployed_by": "cashpilot", "instance": 1}
+        {"slug": "mysterium", "name": "cashpilot-mysterium", "status": "running", "deployed_by": "worker", "instance": 1}
     ])
     .to_string();
     let wid = insert_worker(
@@ -823,49 +830,53 @@ async fn windowed_signals_probes_hints_and_auto_restart_respect_owner_stop() {
     );
 
     // Test auto-restart on a catalog service with `restart: true` (proxybase) + 6h cooldown + owner stop.
-    if let Some(pb) = jobs.catalog.get("proxybase")
-        && let Some(sig) = pb.data()["docker"]["health_signals"]
-            .as_array()
-            .and_then(|arr| arr.iter().find(|s| s["restart"] == json!(true)))
-        && let Some(pat) = sig["pattern"].as_str()
-    {
-        let c_pb = json!([
-            {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "cashpilot", "instance": 1}
-        ])
-        .to_string();
-        store
-            .with_connection(|c| {
-                c.execute(
-                    "UPDATE workers SET containers = ?1 WHERE id = ?2",
-                    params![c_pb, wid],
-                )
-            })
-            .unwrap();
-        let min_m = sig["min_matches"].as_i64().unwrap_or(1).max(1) as usize;
-        let sample_line = pat.replace(".*", " ").replace("\\s+", " ");
-        let fake_logs = vec![sample_line; min_m + 1].join("\n");
-        *mock.logs_resp.lock().unwrap() = json!({"filtered": true, "logs": fake_logs});
+    let pb = jobs
+        .catalog
+        .get("proxybase")
+        .expect("catalog must contain proxybase");
+    let sig = pb.data()["docker"]["health_signals"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|s| s["restart"] == json!(true)))
+        .expect("proxybase must declare a restart: true health signal");
+    let pat = sig["pattern"]
+        .as_str()
+        .expect("restart signal must declare a pattern");
+    let c_pb = json!([
+        {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "worker", "instance": 1}
+    ])
+    .to_string();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE workers SET containers = ?1 WHERE id = ?2",
+                params![c_pb, wid],
+            )
+        })
+        .unwrap();
+    let min_m = sig["min_matches"].as_i64().unwrap_or(1).max(1) as usize;
+    let sample_line = pat.replace(".*", " ").replace("\\s+", " ");
+    let fake_logs = vec![sample_line; min_m + 1].join("\n");
+    *mock.logs_resp.lock().unwrap() = json!({"filtered": true, "logs": fake_logs});
 
-        // First sweep: triggers auto-restart and records `restart` health event.
-        assert_eq!(run_windowed_signals_at(&jobs, t0).await, Outcome::Success);
-        assert_eq!(mock.restarts.lock().unwrap().len(), 1);
+    // First sweep: triggers auto-restart and records `restart` health event.
+    assert_eq!(run_windowed_signals_at(&jobs, t0).await, Outcome::Success);
+    assert_eq!(mock.restarts.lock().unwrap().len(), 1);
 
-        // Second sweep 1 hour later: suppressed by 6h cooldown.
-        assert_eq!(
-            run_windowed_signals_at(&jobs, t0 + 3600.0).await,
-            Outcome::Success
-        );
-        assert_eq!(mock.restarts.lock().unwrap().len(), 1);
+    // Second sweep 1 hour later: suppressed by 6h cooldown.
+    assert_eq!(
+        run_windowed_signals_at(&jobs, t0 + 3600.0).await,
+        Outcome::Success
+    );
+    assert_eq!(mock.restarts.lock().unwrap().len(), 1);
 
-        // Owner stops the copy at t0 + 7h: sweep at t0 + 7h must NOT restart it.
-        let t_after = t0 + 7.0 * 3600.0;
-        jobs.fleet.record_owner_stop("proxybase", wid, 1, t_after);
-        assert_eq!(
-            run_windowed_signals_at(&jobs, t_after).await,
-            Outcome::Success
-        );
-        assert_eq!(mock.restarts.lock().unwrap().len(), 1);
-    }
+    // Owner stops the copy at t0 + 7h: sweep at t0 + 7h must NOT restart it.
+    let t_after = t0 + 7.0 * 3600.0;
+    jobs.fleet.record_owner_stop("proxybase", wid, 1, t_after);
+    assert_eq!(
+        run_windowed_signals_at(&jobs, t_after).await,
+        Outcome::Success
+    );
+    assert_eq!(mock.restarts.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -884,7 +895,7 @@ async fn scheduler_schedule_order_isolation_and_bounded_shutdown() {
         prev_idx = idx + 1;
     }
 
-    // Verify Part 1 intervals and first-run delays match 3.x.
+    // Verify intervals and first-run delays match 3.x.
     let specs: BTreeMap<Job, (Duration, Duration)> = SchedulerConfig::default()
         .jobs()
         .into_iter()

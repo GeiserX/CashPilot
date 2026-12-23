@@ -3,8 +3,8 @@
 //! populate live `_windowed_hints`, and auto-restart CashPilot-managed copies
 //! on `restart: true` hits with 6-hour cooldown and owner-stop protection.
 //!
-//! Port of `oracle/app/main.py:_check_windowed_signals` (`:3096-3535`),
-//! `oracle/app/producer_state.py:186-239`, and `oracle/app/health_probe.py:88-186`.
+//! Port of `app/main.py:_check_windowed_signals` (`:3096-3535`),
+//! `app/producer_state.py:186-239`, and `app/health_probe.py:88-186`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -58,7 +58,7 @@ pub trait WorkerCaller: Send + Sync {
     ) -> WorkerRestartFuture;
 }
 
-/// Port of `oracle/app/producer_state.py:is_windowed`.
+/// Port of `app/producer_state.py:is_windowed`.
 pub fn is_windowed(signal: &Value) -> bool {
     signal
         .get("window_hours")
@@ -69,7 +69,7 @@ pub fn is_windowed(signal: &Value) -> bool {
         .is_some_and(|h| h.is_finite() && h > 0.0)
 }
 
-/// Port of `oracle/app/producer_state.py:window_filter`.
+/// Port of `app/producer_state.py:window_filter`.
 pub fn window_filter(signal: &Value) -> String {
     let pattern = signal
         .get("pattern")
@@ -86,7 +86,7 @@ pub fn window_filter(signal: &Value) -> String {
     format!("(?i){}", parts.join("|"))
 }
 
-/// Port of `oracle/app/producer_state.py:windowed_hit`.
+/// Port of `app/producer_state.py:windowed_hit`.
 pub fn windowed_hit(lines: &str, signal: &Value) -> bool {
     if lines.is_empty() {
         return false;
@@ -125,7 +125,7 @@ pub fn windowed_hit(lines: &str, signal: &Value) -> bool {
     true
 }
 
-/// Port of `oracle/app/health_probe.py:spec_errors`.
+/// Port of `app/health_probe.py:spec_errors`.
 pub fn probe_spec_valid(spec: &Value) -> bool {
     let Some(obj) = spec.as_object() else {
         return false;
@@ -195,7 +195,7 @@ fn canonical_json(val: &Value) -> Value {
     }
 }
 
-/// Port of `oracle/app/health_probe.py:fingerprint` (SHA-256 of canonical compact JSON, first 16 hex).
+/// Port of `app/health_probe.py:fingerprint` (SHA-256 of canonical compact JSON, first 16 hex).
 pub fn probe_fingerprint(spec: &Value) -> String {
     let canonical = canonical_json(spec);
     let encoded = serde_json::to_string(&canonical).unwrap_or_default();
@@ -308,7 +308,7 @@ fn render_signal_means(
         .into_owned()
 }
 
-/// Port of `oracle/app/main.py:_probe_step` (`:3197-3242`).
+/// Port of `app/main.py:_probe_step` (`:3197-3242`).
 fn probe_step(
     spec: &Value,
     mine: &[&Value],

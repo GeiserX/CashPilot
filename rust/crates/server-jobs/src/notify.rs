@@ -1,7 +1,7 @@
 //! Out-of-band alert delivery, localization in `_background_locale`, and
 //! catalog device-ID masking for server background jobs.
 //!
-//! Port of `oracle/app/notify.py` and `oracle/app/main.py:_push_alert` /
+//! Port of `app/notify.py` and `app/main.py:_push_alert` /
 //! `_push_account_disabled_alert`.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::ServerJobs;
 
-/// Timeout for each outbound notification POST (`oracle/app/notify.py:_TIMEOUT = 10.0`).
+/// Timeout for each outbound notification POST (`app/notify.py:_TIMEOUT = 10.0`).
 pub const NOTIFY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Cap response body from notification endpoints so a rogue server cannot exhaust memory.
 pub const NOTIFY_MAX_BODY: usize = 64 * 1024;
@@ -267,7 +267,7 @@ async fn deliver_payloads(
     delivered
 }
 
-/// Port of `oracle/app/main.py:_push_alert`.
+/// Port of `app/main.py:_push_alert`.
 /// Returns `true` when settled (no retry needed) and `false` when the next cycle should retry.
 #[allow(clippy::too_many_arguments)]
 pub async fn push_alert(
@@ -328,7 +328,7 @@ pub async fn push_alert(
     }
 }
 
-/// Port of `oracle/app/main.py:_push_account_disabled_alert`.
+/// Port of `app/main.py:_push_account_disabled_alert`.
 pub async fn push_account_disabled_alert(
     jobs: &ServerJobs,
     subject: &str,

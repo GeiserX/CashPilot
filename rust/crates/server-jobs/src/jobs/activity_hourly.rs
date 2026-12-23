@@ -5,9 +5,9 @@
 //! 3. Refresh `ipgeo.sqlite` when due and at least one worker is opted in.
 //! 4. Refresh the live 24-hour Activity bell cache.
 //!
-//! Port of `oracle/app/main.py:_refresh_activity_bell` (`:15564-15587`),
+//! Port of `app/main.py:_refresh_activity_bell` (`:15564-15587`),
 //! `_activity_spikes` (`:15589-15631`), `_run_activity_hourly` (`:15643-15668`),
-//! and `oracle/app/activity_ui.py:53-58, 223-271`.
+//! and `app/activity_ui.py:53-58, 223-271`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +37,7 @@ fn is_truthy_flag(raw: &str) -> bool {
     )
 }
 
-/// Port of `oracle/app/activity_ui.py:enabled(config, worker)`.
+/// Port of `app/activity_ui.py:enabled(config, worker)`.
 pub fn activity_enabled(config: &BTreeMap<String, String>, worker: &WorkerFullRow) -> bool {
     let cid_or_id = if worker.client_id.is_empty() {
         worker.id.to_string()
@@ -71,7 +71,7 @@ fn median_f64(mut vals: Vec<f64>) -> Option<f64> {
     }
 }
 
-/// Port of `oracle/app/activity_ui.py:spike(history, latest, floor)`.
+/// Port of `app/activity_ui.py:spike(history, latest, floor)`.
 pub fn is_spike(history: &[Option<f64>], latest: Option<f64>, floor: f64) -> bool {
     let Some(latest) = latest else {
         return false;
@@ -86,7 +86,7 @@ pub fn is_spike(history: &[Option<f64>], latest: Option<f64>, floor: f64) -> boo
     latest > floor && latest > SPIKE_RATIO * med
 }
 
-/// Port of `oracle/app/activity_ui.py:human_bytes`.
+/// Port of `app/activity_ui.py:human_bytes`.
 pub fn human_bytes(mut n: f64) -> String {
     for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
         if n.abs() < 1024.0 || unit == "TiB" {
@@ -101,7 +101,7 @@ pub fn human_bytes(mut n: f64) -> String {
     format!("{n:.1} TiB")
 }
 
-/// Startup step `RefreshActivityBell` (`oracle/app/main.py:_refresh_activity_bell`).
+/// Startup step `RefreshActivityBell` (`app/main.py:_refresh_activity_bell`).
 pub fn refresh_activity_bell(jobs: &ServerJobs, now: DateTime<Utc>) {
     let masks = device_masks(&jobs.catalog, None);
     let Ok(stored) = jobs.store.with_connection_mut(|conn| {
@@ -133,7 +133,7 @@ pub fn refresh_activity_bell(jobs: &ServerJobs, now: DateTime<Utc>) {
     jobs.activity_bell.set(bell);
 }
 
-/// Port of `oracle/app/main.py:_activity_spikes`.
+/// Port of `app/main.py:_activity_spikes`.
 fn check_activity_spikes(jobs: &ServerJobs, workers: &[WorkerFullRow], now: DateTime<Utc>) {
     let now_secs = now.timestamp();
     let last_hour = now_secs.div_euclid(3600) * 3600 - 3600;
@@ -215,7 +215,7 @@ fn check_activity_spikes(jobs: &ServerJobs, workers: &[WorkerFullRow], now: Date
     }
 }
 
-/// Job: `ActivityHourly` (`oracle/app/main.py:_run_activity_hourly`).
+/// Job: `ActivityHourly` (`app/main.py:_run_activity_hourly`).
 pub async fn run_activity_hourly(jobs: &ServerJobs) -> Outcome {
     run_activity_hourly_at(jobs, Utc::now(), None).await
 }

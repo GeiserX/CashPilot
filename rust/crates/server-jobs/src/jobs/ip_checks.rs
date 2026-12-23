@@ -2,8 +2,8 @@
 //! SQLite builders for the 8 local IP-quality blocklists (`ipq-<id>.sqlite`)
 //! and the `ipgeo.sqlite` ASN table.
 //!
-//! Port of `oracle/app/main.py:_run_ip_checks_hourly` (`:15670-15702`),
-//! `oracle/app/ip_quality.py:73-381, 1168-1198`, and `oracle/app/ipgeo.py:44-245`.
+//! Port of `app/main.py:_run_ip_checks_hourly` (`:15670-15702`),
+//! `app/ip_quality.py:73-381, 1168-1198`, and `app/ipgeo.py:44-245`.
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read};
@@ -143,7 +143,7 @@ pub const LISTS: &[ListSpec] = &[
     },
 ];
 
-/// Port of `oracle/app/ipgeo.py:key`: 32 lowercase hex digits of IPv6 form (IPv4 mapped as `::ffff:a.b.c.d`).
+/// Port of `app/ipgeo.py:key`: 32 lowercase hex digits of IPv6 form (IPv4 mapped as `::ffff:a.b.c.d`).
 pub fn ip_key(ip: &str) -> Option<String> {
     let addr: IpAddr = ip.trim().parse().ok()?;
     let v6 = match addr {
@@ -172,7 +172,7 @@ fn db_dir(jobs: &ServerJobs) -> PathBuf {
         .unwrap_or_else(|| jobs.settings.common.data_dir.clone())
 }
 
-/// Resolve IP-check mode (`oracle/app/ip_quality.py:mode`): env override wins over DB config; default `"local"`.
+/// Resolve IP-check mode (`app/ip_quality.py:mode`): env override wins over DB config; default `"local"`.
 pub fn resolve_mode(jobs: &ServerJobs, db_value: Option<&str>) -> String {
     if let Some(override_mode) = jobs.settings.ip_checks_override {
         return match override_mode {
@@ -190,7 +190,7 @@ pub fn resolve_mode(jobs: &ServerJobs, db_value: Option<&str>) -> String {
     }
 }
 
-/// Startup step `ReadIpConfig` (`oracle/app/main.py:3696-3699`, `ip_quality.py:1168-1173`).
+/// Startup step `ReadIpConfig` (`app/main.py:3696-3699`, `ip_quality.py:1168-1173`).
 pub fn read_ip_config(jobs: &ServerJobs) -> Result<String, String> {
     let ver = jobs.ip_checks.config_version();
     let config = jobs.store.get_all_config().map_err(|e| e.to_string())?;
@@ -221,7 +221,7 @@ fn now_unix_u64() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Port of `oracle/app/ip_quality.py:lists_due`.
+/// Port of `app/ip_quality.py:lists_due`.
 pub fn lists_due(dir: &Path, now_unix: u64) -> Vec<&'static ListSpec> {
     LISTS
         .iter()
@@ -232,7 +232,7 @@ pub fn lists_due(dir: &Path, now_unix: u64) -> Vec<&'static ListSpec> {
         .collect()
 }
 
-/// Port of `oracle/app/ipgeo.py:needs_refresh`.
+/// Port of `app/ipgeo.py:needs_refresh`.
 pub fn ipgeo_needs_refresh(jobs: &ServerJobs, now_unix: u64) -> bool {
     let url = ipgeo_url(jobs);
     if url.is_empty() {
@@ -506,7 +506,7 @@ pub fn build_list_db(
     Ok(row_count)
 }
 
-/// Build `ipgeo.sqlite` atomically from gzipped TSV bytes (`oracle/app/ipgeo.py:build`).
+/// Build `ipgeo.sqlite` atomically from gzipped TSV bytes (`app/ipgeo.py:build`).
 pub fn build_ipgeo_from_gzip(
     gz_bytes: &[u8],
     target: &Path,
@@ -745,7 +745,7 @@ pub async fn refresh_lists_if_due(
     refreshed
 }
 
-/// Job: `IpChecksHourly` (`oracle/app/main.py:_run_ip_checks_hourly`).
+/// Job: `IpChecksHourly` (`app/main.py:_run_ip_checks_hourly`).
 pub async fn run_ip_checks_hourly(jobs: &ServerJobs) -> Outcome {
     run_ip_checks_hourly_at(jobs, now_unix_u64(), None).await
 }

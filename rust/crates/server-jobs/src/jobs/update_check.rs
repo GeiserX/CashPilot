@@ -3,7 +3,7 @@
 //! Never sends telemetry or version upstream, never pulls or restarts anything,
 //! and preserves any previously cached tag on failure.
 //!
-//! Port of `oracle/app/update_check.py:1-405`.
+//! Port of `app/update_check.py:1-405`.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -41,7 +41,7 @@ static SECURITY_HEADING_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid security heading regex")
 });
 
-/// Port of `oracle/app/update_check.py:_parse_tag`.
+/// Port of `app/update_check.py:_parse_tag`.
 pub fn parse_tag(payload: &Value) -> Option<String> {
     let raw = payload.as_object()?.get("tag_name")?.as_str()?.trim();
     if RELEASE_TAG_RE.is_match(raw) && parse_release(raw).is_some() {
@@ -51,7 +51,7 @@ pub fn parse_tag(payload: &Value) -> Option<String> {
     }
 }
 
-/// Port of `oracle/app/update_check.py:_security_tags_from`.
+/// Port of `app/update_check.py:_security_tags_from`.
 pub fn security_tags_from(payload: &Value) -> Option<Vec<String>> {
     let items = payload.as_array()?;
     let mut tags = Vec::new();
@@ -92,7 +92,7 @@ fn parse_next_link(link_header: &str) -> Option<String> {
     None
 }
 
-/// Port of `oracle/app/update_check.py:_next_releases_page`.
+/// Port of `app/update_check.py:_next_releases_page`.
 fn next_releases_page(
     link_header: Option<&str>,
     payload: &[Value],
@@ -141,7 +141,7 @@ async fn fetch_latest_tag(jobs: &ServerJobs, url: &str) -> Result<String, ()> {
     parse_tag(&body).ok_or(())
 }
 
-/// Job: `UpdateCheck` (`oracle/app/update_check.py:refresh`).
+/// Job: `UpdateCheck` (`app/update_check.py:refresh`).
 pub async fn run_update_check(jobs: &ServerJobs) -> Outcome {
     if !jobs.settings.update_check || !jobs.updates.is_enabled() {
         return Outcome::Success;
@@ -159,7 +159,7 @@ pub async fn run_update_check(jobs: &ServerJobs) -> Outcome {
     }
 }
 
-/// Job: `UpdateCheckAndroid` (`oracle/app/update_check.py:refresh_android`).
+/// Job: `UpdateCheckAndroid` (`app/update_check.py:refresh_android`).
 pub async fn run_update_check_android(jobs: &ServerJobs) -> Outcome {
     if !jobs.settings.update_check || !jobs.updates.is_enabled() {
         return Outcome::Success;
@@ -177,7 +177,7 @@ pub async fn run_update_check_android(jobs: &ServerJobs) -> Outcome {
     }
 }
 
-/// Job: `UpdateCheckSecurity` (`oracle/app/update_check.py:refresh_security`).
+/// Job: `UpdateCheckSecurity` (`app/update_check.py:refresh_security`).
 pub async fn run_update_check_security(jobs: &ServerJobs) -> Outcome {
     if !jobs.settings.update_check || !jobs.updates.is_enabled() {
         return Outcome::Success;

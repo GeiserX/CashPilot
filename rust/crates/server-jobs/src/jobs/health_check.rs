@@ -1,12 +1,12 @@
 //! Job: `HealthCheck` — check health of deployed containers, record `check_ok` /
 //! `check_down` health events in one transaction, and run all six fleet health
 //! alert checks:
-//! 1. `_account_disabled_check` (`oracle/app/main.py:841-966`)
-//! 2. `_container_down_check` (`oracle/app/main.py:649-773`)
-//! 3. `_missing_deployment_check` (`oracle/app/main.py:1048-1155`, `placement.py:201-408`)
-//! 4. `_proxied_copy_check` (`oracle/app/main.py:1195-1419`)
-//! 5. `_traffic_stall_check` (`oracle/app/main.py:1454-1531`, `traffic_stall.py:1-154`)
-//! 6. `_worker_docker_check` (`oracle/app/main.py:1544-1660`)
+//! 1. `_account_disabled_check` (`app/main.py:841-966`)
+//! 2. `_container_down_check` (`app/main.py:649-773`)
+//! 3. `_missing_deployment_check` (`app/main.py:1048-1155`, `placement.py:201-408`)
+//! 4. `_proxied_copy_check` (`app/main.py:1195-1419`)
+//! 5. `_traffic_stall_check` (`app/main.py:1454-1531`, `traffic_stall.py:1-154`)
+//! 6. `_worker_docker_check` (`app/main.py:1544-1660`)
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -170,12 +170,33 @@ fn routed_entries(info: &Value) -> Vec<&Map<String, Value>> {
 }
 
 pub(crate) fn entry_slug(e: &Map<String, Value>) -> String {
-    for k in ["slug", "service"] {
-        if let Some(s) = e.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()) {
-            return s.to_owned();
+    e.get("slug")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_default()
+}
+
+/// Reword a worker-supplied English message when a structured `*_wire` `{key, params}`
+/// object is present (`app/i18n.py:reword`).
+fn reword_wire(locale: &str, raw: &str, wire: Option<&Value>) -> String {
+    if let Some(obj) = wire.and_then(Value::as_object)
+        && let Some(key) = obj
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|k| !k.is_empty())
+    {
+        let params: Vec<(&str, Value)> = obj
+            .get("params")
+            .and_then(Value::as_object)
+            .map(|m| m.iter().map(|(k, v)| (k.as_str(), v.clone())).collect())
+            .unwrap_or_default();
+        let rendered = translate(locale, key, &params);
+        if !rendered.is_empty() && rendered != key {
+            return rendered;
         }
     }
-    String::new()
+    raw.to_owned()
 }
 
 fn fleet_inventory(workers: &[ParsedWorker]) -> (bool, Vec<&ParsedWorker>, Vec<&ParsedWorker>) {
@@ -256,7 +277,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned();
-                if slug.is_empty() {
+                if slug.trim().is_empty() {
                     continue;
                 }
                 let name = c
@@ -360,7 +381,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned();
-                if slug.is_empty() {
+                if slug.trim().is_empty() {
                     continue;
                 }
                 let status = match a.get("running") {
@@ -422,7 +443,7 @@ fn balance_read_at(jobs: &ServerJobs, slug: &str) -> Option<DateTime<Utc>> {
     }
 }
 
-/// Port of `oracle/app/main.py:_account_disabled_check` (`:841-966`).
+/// Port of `app/main.py:_account_disabled_check` (`:841-966`).
 fn account_disabled_check(
     jobs: &ServerJobs,
     statuses: &[WorkerStatus],
@@ -707,7 +728,7 @@ fn container_down_message(
     let non_restarting: Vec<String> = copies
         .iter()
         .filter_map(|(c, _)| c.restart_policy.as_deref())
-        .filter(|p| !p.is_empty() && !matches!(*p, "always" | "unless-stopped" | "on-failure"))
+        .filter(|p| !p.is_empty() && !matches!(*p, "always" | "unless-stopped"))
         .map(str::to_owned)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -725,7 +746,7 @@ fn container_down_message(
     message
 }
 
-/// Port of `oracle/app/main.py:_container_down_check` (`:649-735`).
+/// Port of `app/main.py:_container_down_check` (`:649-735`).
 fn container_down_check(
     jobs: &ServerJobs,
     statuses: &[WorkerStatus],
@@ -991,7 +1012,7 @@ fn missing_deployment_message(
     )
 }
 
-/// Port of `oracle/app/main.py:_missing_deployment_check` (`:1048-1155`) + `placement.missing`.
+/// Port of `app/main.py:_missing_deployment_check` (`:1048-1155`) + `placement.missing`.
 fn missing_deployment_check(
     jobs: &ServerJobs,
     workers: &[ParsedWorker],
@@ -1403,7 +1424,7 @@ fn proxied_alert_text(
     }
 }
 
-/// Port of `oracle/app/main.py:_proxied_copy_check` (`:1195-1419`).
+/// Port of `app/main.py:_proxied_copy_check` (`:1195-1419`).
 fn proxied_copy_check(
     jobs: &ServerJobs,
     workers: &[ParsedWorker],
@@ -1513,6 +1534,19 @@ fn proxied_copy_check(
         let Some(entry) =
             entry.filter(|e| e.get("status").and_then(Value::as_str) != Some("missing"))
         else {
+            // Skip duplicate `proxied` alert when a routed copy is already covered by `missing`
+            // (`app/main.py:1300-1304`).
+            let covered_by_missing = routed
+                && jobs.fleet.inner.lock().ok().is_some_and(|g| {
+                    g.missing_bell.get(&copy.slug).is_some_and(|m| {
+                        m.everywhere == Some(true)
+                            || m.boxes.is_empty()
+                            || m.boxes.iter().any(|(wid, _)| *wid == copy.worker_id)
+                    })
+                });
+            if covered_by_missing {
+                continue;
+            }
             faults.insert(
                 format!("{earner}@{}", copy.worker_id),
                 make_base("copy_missing"),
@@ -1525,7 +1559,10 @@ fn proxied_copy_check(
             .filter(|s| !s.is_empty())
         {
             let mut f = make_base("recovery_skipped");
-            f.reason = reason.chars().take(300).collect();
+            f.reason = reword_wire(&locale, reason, entry.get("recovery_skipped_wire"))
+                .chars()
+                .take(300)
+                .collect();
             faults.insert(format!("{earner}@{}", copy.worker_id), f);
             continue;
         }
@@ -1543,10 +1580,11 @@ fn proxied_copy_check(
                 let mut f = make_base("tunnel_stuck");
                 f.tunnel = staged;
                 f.age = change.get("age_seconds").and_then(Value::as_i64);
-                f.reason = change
+                let raw_reason = change
                     .get("reason")
                     .and_then(Value::as_str)
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                f.reason = reword_wire(&locale, raw_reason, change.get("reason_wire"))
                     .chars()
                     .take(300)
                     .collect();
@@ -1686,7 +1724,7 @@ fn median_f64(mut vals: Vec<f64>) -> Option<f64> {
 type StallCopyKey = (i64, String);
 type StallJudgement = (BTreeMap<StallCopyKey, (f64, f64)>, BTreeSet<StallCopyKey>);
 
-/// Port of `oracle/app/traffic_stall.py:judge`.
+/// Port of `app/traffic_stall.py:judge`.
 fn judge_stalls(rows: &[&UsageHourlyRow], spec: StallSpec, now_unix: i64) -> StallJudgement {
     let last = (now_unix.div_euclid(3600)) * 3600 - 3600;
     let window: Vec<i64> = (0..spec.hours).map(|i| last - 3600 * i).collect();
@@ -1747,7 +1785,7 @@ fn judge_stalls(rows: &[&UsageHourlyRow], spec: StallSpec, now_unix: i64) -> Sta
     (stalled, carrying)
 }
 
-/// Port of `oracle/app/main.py:_traffic_stall_check` (`:1454-1531`).
+/// Port of `app/main.py:_traffic_stall_check` (`:1454-1531`).
 fn traffic_stall_check(
     jobs: &ServerJobs,
     workers: &[ParsedWorker],
@@ -1958,7 +1996,7 @@ fn docker_alert_text(
     (title, format!("{body}{cause}"))
 }
 
-/// Port of `oracle/app/main.py:_worker_docker_check` (`:1544-1660`).
+/// Port of `app/main.py:_worker_docker_check` (`:1544-1660`).
 fn worker_docker_check(jobs: &ServerJobs, workers: &[ParsedWorker], now: DateTime<Utc>) {
     let masks = device_masks(&jobs.catalog, None);
     let stored_at = jobs
