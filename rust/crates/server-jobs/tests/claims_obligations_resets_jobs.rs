@@ -2682,8 +2682,8 @@ async fn claims_tick_aborts_post_when_state_changes_during_status_and_pauses_at_
             .unwrap();
         assert_eq!(
             paused.as_deref(),
-            Some("post_limit"),
-            "3rd POST in a window must pause with post_limit"
+            Some("failures"),
+            "3rd POST in a window must pause with failures"
         );
     }
 
@@ -2757,8 +2757,8 @@ async fn obligations_local_day_tax_summary_rollback_minimum_and_overdue_text() {
             "2026-01-01 02:00 UTC is still 2025-12-31 in America/Los_Angeles; tax reminder must wait"
         );
 
-        // At 2026-01-01 10:00 UTC (02:00 LA local = Jan 1) -> reminder fires.
-        let jan1_la = Utc.with_ymd_and_hms(2026, 1, 1, 10, 0, 0).unwrap();
+        // At 2026-01-01 20:00 UTC (12:00 noon LA local = Jan 1, outside quiet hours) -> reminder fires.
+        let jan1_la = Utc.with_ymd_and_hms(2026, 1, 1, 20, 0, 0).unwrap();
         assert_eq!(run_obligations_at(&jobs, jan1_la).await, Outcome::Success);
         let count_after: i64 = store
             .with_connection(|c| {
@@ -2904,23 +2904,30 @@ async fn obligations_local_day_tax_summary_rollback_minimum_and_overdue_text() {
             );
             assert!(
                 rows.iter()
-                    .any(|(_, m)| m.to_lowercase().contains("written off")),
-                "overdue obligation alert must include 'written off' text, got: {rows:?}"
+                    .any(|(_, m)| m.to_lowercase().contains("written this off")),
+                "overdue obligation alert must include 'written this off' text, got: {rows:?}"
             );
-            // Honeygain cashout minimum ($20) is populated by scene.prepare(); balance $5 is below it
-            // so the message reflects the service minimum rather than skipping prepare().
+            // Service cashout minimums are populated by scene.prepare(): earnapp ($60 >= min)
+            // gets cash-out:ready while honeygain ($5 < $20 min) does not.
             assert!(
-                rows.iter().any(|(s, _)| s.starts_with("honeygain:")),
-                "expected honeygain obligation alert, got: {rows:?}"
+                rows.iter().any(|(s, _)| s.starts_with("earnapp:cash-out:")),
+                "expected earnapp:cash-out alert from scene.prepare(), got: {rows:?}"
             );
-            let hg_msg = &rows
+            assert!(
+                !rows
+                    .iter()
+                    .any(|(s, _)| s.starts_with("honeygain:cash-out:")),
+                "honeygain below $20 minimum must not get cash-out:ready, got: {rows:?}"
+            );
+            // Referral service without saved account (mysterium) drops its link.
+            let myst_msg = &rows
                 .iter()
-                .find(|(s, _)| s.starts_with("honeygain:"))
-                .unwrap()
+                .find(|(s, _)| s.starts_with("mysterium:"))
+                .expect("expected mysterium obligation")
                 .1;
             assert!(
-                hg_msg.contains("$20") || hg_msg.contains("20"),
-                "honeygain obligation must reflect cashout minimum from scene.prepare(), got: {hg_msg}"
+                !myst_msg.contains("http"),
+                "referral service without saved account must drop its link, got: {myst_msg}"
             );
         }
         assert_eq!(
