@@ -437,7 +437,8 @@ pub async fn prepare_with_store(
         ui: routers
             .ui
             .layer(axum::Extension(fleet_listener.status()))
-            .layer(axum::Extension(jobs.fleet.clone())),
+            .layer(axum::Extension(jobs.fleet.clone()))
+            .layer(axum::Extension(jobs.updates.clone())),
         fleet_listener,
         local_addr,
         header_read_timeout: HEADER_READ_TIMEOUT,

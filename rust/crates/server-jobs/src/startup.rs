@@ -221,6 +221,13 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
                 .map(|_| ())
                 .map_err(|_| Failed)
         }
+        Step::Startup(StartupStep::ReadIpConfig) => {
+            // Port of `oracle/app/main.py:3696-3699`: best-effort IP-check config read at boot.
+            if crate::jobs::ip_checks::read_ip_config(jobs).is_err() {
+                eprintln!("IP checks could not read the config at startup");
+            }
+            Ok(())
+        }
         Step::Startup(StartupStep::RestoreLocale) => {
             // R1-03: read `_background_locale` at start and apply to runtime state.
             let resolved = jobs
@@ -254,6 +261,10 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
         }
         Step::Startup(StartupStep::WarmCollectorAlerts) => {
             warm_collector_alerts(jobs);
+            Ok(())
+        }
+        Step::Startup(StartupStep::RefreshActivityBell) => {
+            crate::jobs::activity_hourly::refresh_activity_bell(jobs, Utc::now());
             Ok(())
         }
         Step::Startup(StartupStep::TrackConfiguredServices) => {

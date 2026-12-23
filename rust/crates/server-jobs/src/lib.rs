@@ -10,6 +10,7 @@
 pub mod fleet_state;
 pub mod jobs;
 pub mod notify;
+pub mod part2_state;
 pub mod stamps;
 pub mod startup;
 
@@ -28,6 +29,7 @@ pub use fleet_state::{CopyKey, FleetHealthState};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
 pub use jobs::windowed_signals::{WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
 pub use notify::NotifyConfig;
+pub use part2_state::{ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState};
 pub use stamps::ServerStoreStamps;
 
 /// Jobs faithfully ported from 3.x and registered with the scheduler.
@@ -39,10 +41,15 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::WindowedSignals,
     Job::DataRetention,
     Job::RateBackfill,
+    Job::ActivityHourly,
+    Job::IpChecksHourly,
+    Job::DbVacuum,
+    Job::UpdateCheck,
+    Job::UpdateCheckAndroid,
+    Job::UpdateCheckSecurity,
     Job::ExchangeRates,
     Job::ActivityPurge,
     Job::PrivacyPurge,
-    Job::DbVacuum,
     Job::ImageUpdates,
 ];
 
@@ -51,9 +58,11 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
 pub const IMPLEMENTED_STARTUP_STEPS: &[StartupStep] = &[
     StartupStep::VerifyKeyPersistence,
     StartupStep::VerifyKeyMatches,
+    StartupStep::ReadIpConfig,
     StartupStep::RestoreLocale,
     StartupStep::LoadNotificationPreferences,
     StartupStep::WarmCollectorAlerts,
+    StartupStep::RefreshActivityBell,
     StartupStep::TrackConfiguredServices,
     StartupStep::SetupIfNoUsers,
     StartupStep::CheckNotificationChannels,
@@ -90,6 +99,9 @@ pub struct ServerJobs {
     pub catalog: Arc<Catalog>,
     pub health: Arc<Mutex<RuntimeHealth>>,
     pub fleet: FleetHealthState,
+    pub updates: UpdateCheckState,
+    pub ip_checks: IpChecksState,
+    pub activity_bell: ActivityBellState,
     pub notify: NotifyConfig,
     pub rates: LiveRates,
     pub image_tick: Arc<OnceLock<ImageTick>>,
@@ -117,6 +129,7 @@ impl ServerJobs {
             background_locale: "en".to_owned(),
             ..RuntimeHealth::default()
         };
+        let updates_enabled = settings.update_check;
         Self {
             store,
             settings: Arc::new(settings),
@@ -125,6 +138,9 @@ impl ServerJobs {
             catalog: Arc::new(load_default_catalog()),
             health: Arc::new(Mutex::new(health)),
             fleet: FleetHealthState::new(),
+            updates: UpdateCheckState::new(updates_enabled),
+            ip_checks: IpChecksState::new(),
+            activity_bell: ActivityBellState::new(),
             notify: NotifyConfig::default(),
             rates: LiveRates::with_provider(client, overrides),
             image_tick: Default::default(),

@@ -1036,7 +1036,17 @@ async fn get_isolation_guide(tr: crate::s6a_support::Tr) -> Response {
 }
 
 /// Port of `app/main.py:api_update_status` (`GET /api/update-status`, `app/update_check.py:351-387`).
-async fn get_update_status() -> Response {
+async fn get_update_status(
+    updates: Option<axum::extract::Extension<cashpilot_server_jobs::UpdateCheckState>>,
+) -> Response {
+    let current = std::env::var("CASHPILOT_VERSION")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "dev".to_owned());
+    if let Some(axum::extract::Extension(state)) = updates {
+        return (StatusCode::OK, Json(state.status_json(&current))).into_response();
+    }
     let enabled = !matches!(
         std::env::var("CASHPILOT_UPDATE_CHECK")
             .unwrap_or_default()
@@ -1045,11 +1055,6 @@ async fn get_update_status() -> Response {
             .as_str(),
         "0" | "off" | "false" | "no"
     );
-    let current = std::env::var("CASHPILOT_VERSION")
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "dev".to_owned());
     (
         StatusCode::OK,
         Json(json!({

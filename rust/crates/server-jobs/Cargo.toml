@@ -20,6 +20,8 @@ cashpilot-scheduler = { path = "../scheduler" }
 cashpilot-scheduler-runtime = { path = "../scheduler-runtime" }
 cashpilot-store-server = { path = "../store-server" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = "1"
+ipnet = "2"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 regex = "1"
 rusqlite = { version = "0.37", features = ["hooks"] }
