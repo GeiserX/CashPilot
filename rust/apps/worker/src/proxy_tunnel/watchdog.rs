@@ -24,11 +24,7 @@ pub fn exit_code_of(container: Option<&Value>) -> Option<i64> {
         .and_then(Value::as_i64)
 }
 
-/// Whether `container` exited with `TRIP_EXIT` (86).
-pub fn exited_tripped(container: Option<&Value>) -> bool {
-    let status = container.map(status_of).unwrap_or("");
-    matches!(status, "exited" | "dead") && exit_code_of(container) == Some(TRIP_EXIT)
-}
+pub use super::sidecar::exited_tripped;
 
 /// Whether a sidecar ended by a kill/OOM/crash (anything other than 0, 1, or 86).
 pub fn exited_killed(container: Option<&Value>) -> bool {

@@ -1,4 +1,4 @@
-//! Part C integration tests for `proxy_tunnel`:
+//! Integration tests for proxied-copy recovery, watchdog trips, and heartbeat inventory:
 //! - watchdog trip detection (exit 86), holding & stopping earner, blocking cap start, owner Start recovery
 //! - `recover_moves` for committed moves and undone/created moves
 //! - `_settle_replaced` restoring aside when holder gone and retiring aside when committed

@@ -230,7 +230,35 @@ pub async fn routed_copies(
     Ok(copies)
 }
 
-/// Read the current worker egress IP (override for tests, else cached fence egress IP).
+/// Read the current worker egress IP (override for tests, else cached fence egress IP,
+/// falling back to a live lookup when the cache is empty).
+pub async fn own_egress_ip_async(state: &WorkerState) -> Option<String> {
+    if let Some(ov) = state
+        .proxied
+        .egress_ip_override
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return ov;
+    }
+    if let Some(ip) = state
+        .fence
+        .egress_ip
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return Some(ip);
+    }
+    let ip = crate::heartbeat::detect_egress_ip(state).await;
+    if let Some(ref found) = ip {
+        crate::lan_fence::set_egress_ip(state, Some(found));
+    }
+    ip
+}
+
+/// Read the cached worker egress IP (override for tests, else cached fence egress IP).
 pub fn own_egress_ip(state: &WorkerState) -> Option<String> {
     if let Some(ov) = state
         .proxied
@@ -526,7 +554,26 @@ async fn deploy_inner(
     let _tunnel_img = resolve_tunnel_image(state)?;
 
     let name = earner_name(slug, proxy_id);
-    // Check for unfinished moves (Part B/C recovery).
+    // Settle any interrupted move when expected_container is unset; refuse if half-moved.
+    if expected_container.is_none() {
+        let mut has_half = false;
+        for suffix in [STAGED_SUFFIX, MOVING_SUFFIX] {
+            let half = format!("{name}{suffix}");
+            if get_container(state, &half)
+                .await
+                .map_err(ProxyError::Docker)?
+                .is_some()
+            {
+                has_half = true;
+                break;
+            }
+        }
+        if has_half {
+            let _swap = state.proxied.swap_lock.lock().await;
+            refuse_past(deadline, slug)?;
+            let _ = super::recovery::settle_move(state, &name, 0.0).await;
+        }
+    }
     for suffix in [STAGED_SUFFIX, MOVING_SUFFIX] {
         let half = format!("{name}{suffix}");
         if get_container(state, &half)
@@ -592,21 +639,27 @@ async fn deploy_inner(
         _ => None,
     };
 
-    // Ensure tunnel is ready via ensure_tunnel (in-place rewrite, prove, staged
-    // promotion, keep-aside, or fresh start).
+    // Count other copies across final, staged, and retired tunnels before deciding upgrade.
     let final_tunnel_name = shared_tunnel_name(proxy_id, key);
-    let others_in_current = match get_container(state, &final_tunnel_name)
-        .await
-        .map_err(ProxyError::Docker)?
-    {
-        Some(ref cur) if is_tunnel_for(Some(cur), proxy_id, key) => members(state, cur)
+    let mut others_in_current = 0usize;
+    for candidate_name in [
+        final_tunnel_name.clone(),
+        format!("{final_tunnel_name}{STAGED_SUFFIX}"),
+        format!("{final_tunnel_name}{RETIRED_SUFFIX}"),
+    ] {
+        if let Some(ref cur) = get_container(state, &candidate_name)
             .await
             .map_err(ProxyError::Docker)?
-            .into_iter()
-            .filter(|m| name_of(m) != name)
-            .count(),
-        _ => 0,
-    };
+            && is_tunnel_for(Some(cur), proxy_id, key)
+        {
+            others_in_current += members(state, cur)
+                .await
+                .map_err(ProxyError::Docker)?
+                .into_iter()
+                .filter(|m| name_of(m) != name)
+                .count();
+        }
+    }
     let upgrade = others_in_current == 0;
     let (tunnel, exit_info) = super::tunnel_mgr::ensure_tunnel(
         state,
@@ -1572,7 +1625,7 @@ async fn halt(
     Ok((was_running, half_failure, gate_failure))
 }
 
-/// `proxy_tunnel.start`: start a stopped proxied copy (core Part A; refuses Part B move/replace).
+/// `proxy_tunnel.start`: start a stopped proxied copy, upgrading or moving its tunnel as needed.
 #[allow(clippy::too_many_arguments)]
 pub async fn start(
     state: &WorkerState,
@@ -1893,15 +1946,18 @@ pub async fn start(
         let src = super::move_engine::source_tunnel(state, &cur_earner, proxy_id)
             .await
             .map_err(ProxyError::Docker)?;
-        super::move_engine::move_copy_checked(
-            state,
-            &cur_earner,
-            src.as_ref(),
-            &cur_tunnel,
-            Some(&target),
-            chosen,
-        )
-        .await?;
+        {
+            let _swap = state.proxied.swap_lock.lock().await;
+            super::move_engine::move_copy_checked(
+                state,
+                &cur_earner,
+                src.as_ref(),
+                &cur_tunnel,
+                Some(&target),
+                chosen,
+            )
+            .await?;
+        }
         if let Some(ref s) = src {
             let _ = super::tunnel_mgr::drop_if_empty(state, Some(s)).await;
         }
@@ -2318,14 +2374,12 @@ pub async fn remove_all(state: &WorkerState, slug: &str) -> Result<Vec<String>, 
                 ];
                 let mut present = false;
                 for candidate in &any_exists {
-                    if get_container(state, candidate)
-                        .await
-                        .ok()
-                        .flatten()
-                        .is_some()
-                    {
-                        present = true;
-                        break;
+                    match get_container(state, candidate).await {
+                        Ok(None) => {}
+                        Ok(Some(_)) | Err(_) => {
+                            present = true;
+                            break;
+                        }
                     }
                 }
                 if !present {

@@ -199,10 +199,36 @@ impl ProxyError {
                 message: redact::redact(&message, secrets),
             },
             Self::StartTargetsChanged { targets } => Self::StartTargetsChanged { targets },
-            Self::Docker(err) => Self::Tunnel {
-                status: StatusCode::CONFLICT,
-                message: redact::redact(&err.to_string(), secrets),
-            },
+            Self::Docker(err) => {
+                let (status, message) = match &err {
+                    DockerError::Api { .. } => {
+                        if let Some(refusal) = proxy_refusal(&err) {
+                            (StatusCode::FORBIDDEN, redact::redact(&refusal, secrets))
+                        } else {
+                            (
+                                StatusCode::CONFLICT,
+                                redact::redact(&err.to_string(), secrets),
+                            )
+                        }
+                    }
+                    DockerError::NotFound(_) => (
+                        StatusCode::CONFLICT,
+                        redact::redact(&err.to_string(), secrets),
+                    ),
+                    DockerError::Timeout => (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        t("worker.proxied_copy_operation_failed", json!({})),
+                    ),
+                    DockerError::Connect(_)
+                    | DockerError::Protocol(_)
+                    | DockerError::InvalidEndpoint(_)
+                    | DockerError::ResponseTooLarge { .. } => (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        redact::redact(&err.to_string(), secrets),
+                    ),
+                };
+                Self::Tunnel { status, message }
+            }
             Self::NotImplementedYet { message } => Self::NotImplementedYet { message },
         }
     }
@@ -319,8 +345,11 @@ pub fn docker_error_to_response(err: &DockerError, secrets: &[String]) -> Respon
                 json!({"reason": redact::redact(what, secrets)}),
             ),
         ),
+        DockerError::Timeout => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
         DockerError::Connect(_)
-        | DockerError::Timeout
         | DockerError::Protocol(_)
         | DockerError::InvalidEndpoint(_)
         | DockerError::ResponseTooLarge { .. } => detail(

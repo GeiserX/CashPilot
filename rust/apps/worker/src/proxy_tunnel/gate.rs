@@ -20,7 +20,7 @@ use crate::{
     proxy_tunnel::{
         ProxyError, SIDECAR_STOP_SECONDS, TRIP_EXIT, resolve_tunnel_image,
         sidecar::{
-            self, container_dns, container_network_bridge, exit_code_of, exited_killed,
+            container_dns, container_network_bridge, exit_code_of, exited_killed,
             exited_tripped, get_container, is_live, put_secret_files, read_secret_file_or_raise,
             wait_ready,
         },
@@ -451,6 +451,5 @@ pub async fn gate_up(
         }
         return Err(err.redact_with(&secrets));
     }
-    let _ = sidecar::is_live(tunnel);
     Ok(())
 }

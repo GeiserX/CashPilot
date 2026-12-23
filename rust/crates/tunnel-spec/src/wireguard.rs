@@ -33,7 +33,7 @@ impl VpnConfigError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WireGuard {
     pub private_key: String,
     pub address: String,
@@ -44,6 +44,29 @@ pub struct WireGuard {
     pub endpoint_host: String,
     pub endpoint_port: u16,
     pub keepalive: u16,
+}
+
+impl std::fmt::Debug for WireGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WireGuard")
+            .field("private_key", &"[redacted]")
+            .field("address", &self.address)
+            .field("dns", &self.dns)
+            .field("mtu", &self.mtu)
+            .field("peer_public_key", &self.peer_public_key)
+            .field(
+                "preshared_key",
+                if self.preshared_key.is_empty() {
+                    &""
+                } else {
+                    &"[redacted]"
+                },
+            )
+            .field("endpoint_host", &self.endpoint_host)
+            .field("endpoint_port", &self.endpoint_port)
+            .field("keepalive", &self.keepalive)
+            .finish()
+    }
 }
 
 impl WireGuard {

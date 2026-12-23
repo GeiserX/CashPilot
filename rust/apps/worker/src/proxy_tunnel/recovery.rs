@@ -1,5 +1,5 @@
 //! Recovery of interrupted copy moves, `-replaced` asides, stale staged tunnels,
-//! empty shared tunnels, and orphaned/failed gates (`proxy_tunnel` Part C recovery).
+//! empty shared tunnels, and orphaned/failed gates.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;

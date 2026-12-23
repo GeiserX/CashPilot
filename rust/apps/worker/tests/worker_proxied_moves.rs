@@ -1,4 +1,4 @@
-//! Part B integration tests for `proxy_tunnel`:
+//! Integration tests for tunnel replacement, settings updates, and copy moves:
 //! - in-place settings change (`_prove`, `_in_place`, secret redaction of old+new, earner preservation)
 //! - WireGuard same-key proof skip and rollback on failed start
 //! - `_carry_own_ip`
@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
-const TOK: &str = "part-b-test-token";
+const TOK: &str = "moves-test-token";
 
 #[derive(Default)]
 struct FakeContainer {

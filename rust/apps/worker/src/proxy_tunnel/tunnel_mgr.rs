@@ -58,16 +58,7 @@ pub struct EnsureTunnelOpts<'a> {
     pub cap_copy: Option<&'a str>,
 }
 
-/// Whether Docker restarts `container` on its own (`_restarts_by_itself`).
-pub fn restarts_by_itself(container: &Value) -> bool {
-    let policy = container
-        .get("HostConfig")
-        .and_then(|h| h.get("RestartPolicy"))
-        .and_then(|r| r.get("Name"))
-        .and_then(Value::as_str)
-        .unwrap_or("no");
-    !policy.is_empty() && policy != "no"
-}
+pub use super::sidecar::restarts_by_itself;
 
 /// Whether `container` is an isolated tunnel made without its own resolver (`_lacks_inner_dns`).
 pub fn lacks_inner_dns(container: &Value) -> bool {
@@ -150,8 +141,14 @@ pub async fn drop_if_empty(state: &WorkerState, tunnel: Option<&Value>) -> Vec<S
     }
     match sidecar::members(state, t_c).await {
         Ok(m) if m.is_empty() => {
-            let _ = sidecar::remove_quietly(state, t_c, SIDECAR_STOP_SECONDS, true, true).await;
-            vec![name_of(t_c).to_owned()]
+            if sidecar::remove_quietly(state, t_c, SIDECAR_STOP_SECONDS, true, true)
+                .await
+                .is_ok()
+            {
+                vec![name_of(t_c).to_owned()]
+            } else {
+                Vec::new()
+            }
         }
         _ => Vec::new(),
     }
@@ -221,6 +218,22 @@ pub async fn hold_changes_for_downgrade(state: &WorkerState) -> std::io::Result<
     if !unfinished.is_empty() {
         return Ok(unfinished);
     }
+    let _deploy_locks_guard = state
+        .proxied
+        .deploy_locks
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if _deploy_locks_guard.len() != locks.len() {
+        let mut added = Vec::new();
+        for (&pid, lock) in _deploy_locks_guard.iter() {
+            if lock.try_lock().is_err() {
+                added.push(shared_tunnel_name(pid, None));
+            }
+        }
+        if !added.is_empty() {
+            return Ok(added);
+        }
+    }
     let _held_guard = state
         .proxied
         .held_lock
@@ -234,6 +247,8 @@ pub async fn hold_changes_for_downgrade(state: &WorkerState) -> std::io::Result<
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), false));
     }
+    drop(_held_guard);
+    drop(_deploy_locks_guard);
     drop(guards);
     Ok(pending)
 }
@@ -309,13 +324,17 @@ pub async fn downgrade_running(state: &WorkerState) -> Option<bool> {
 
 /// Refuse starting a new move or promotion while a downgrade may be running (`_refuse_during_downgrade`).
 pub async fn refuse_during_downgrade(state: &WorkerState, name: &str) -> Result<(), ProxyError> {
-    if downgrade_running(state).await != Some(false) {
-        return Err(ProxyError::tunnel(t(
+    match downgrade_running(state).await {
+        Some(false) => Ok(()),
+        None => Err(ProxyError::tunnel(t(
+            "err.proxy_tunnel.update_state_unread",
+            json!({"name": name}),
+        ))),
+        Some(true) => Err(ProxyError::tunnel(t(
             "err.proxy_tunnel.downgrade_running",
             json!({"name": name}),
-        )));
+        ))),
     }
-    Ok(())
 }
 
 /// Build or reuse secret files and collect all secrets to redact (`_tunnel_settings`).
@@ -412,7 +431,7 @@ pub async fn prove(
         false,
     )
     .await?;
-    let _ = sidecar::remove_quietly(state, &sidecar_c, SIDECAR_STOP_SECONDS, true, true).await;
+    sidecar::remove_quietly(state, &sidecar_c, SIDECAR_STOP_SECONDS, true, false).await?;
     Ok(())
 }
 

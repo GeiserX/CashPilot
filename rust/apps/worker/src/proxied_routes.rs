@@ -200,6 +200,7 @@ async fn api_proxied_deploy(
     Path((slug, raw_proxy_id)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
+    let deadline = Instant::now() + state.deploy_deadline;
     let proxy_id = match parse_path_i64(&raw_proxy_id, "proxy_id") {
         Ok(v) => v,
         Err(err) => return err.into_response(),
@@ -292,7 +293,6 @@ async fn api_proxied_deploy(
     }
 
     let locale = current_locale();
-    let deadline = Instant::now() + state.deploy_deadline;
     let routed = obj.get("routed").and_then(Value::as_bool).unwrap_or(false);
     let only_if_running = obj
         .get("only_if_running")
@@ -312,7 +312,7 @@ async fn api_proxied_deploy(
 
     let handle = tokio::spawn(with_locale(locale, async move {
         let _guard = deploying_guard;
-        let own_ip = ops::own_egress_ip(&state_task);
+        let own_ip = ops::own_egress_ip_async(&state_task).await;
         let res = if routed {
             ops::deploy_routed(
                 &state_task,
@@ -493,7 +493,7 @@ async fn api_proxied_start(
 
     let handle = tokio::spawn(with_locale(locale, async move {
         let own_ip = if proxy_owned.is_some() {
-            ops::own_egress_ip(&state_task)
+            ops::own_egress_ip_async(&state_task).await
         } else {
             None
         };
@@ -692,7 +692,7 @@ async fn api_proxy_test(State(state): State<Arc<WorkerState>>, body: Bytes) -> R
     let secrets = redact::proxy_secret_values(&proxy_owned);
     let state_task = state.clone();
     let handle = tokio::spawn(with_locale(locale, async move {
-        let own_ip = ops::own_egress_ip(&state_task);
+        let own_ip = ops::own_egress_ip_async(&state_task).await;
         match ops::test_proxy(&state_task, &proxy_owned, own_ip.as_deref()).await {
             Ok(result) => {
                 let ip_str = result.get("ip").and_then(Value::as_str);

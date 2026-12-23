@@ -1,4 +1,4 @@
-//! Integration tests for Part A proxied copies and `/api/proxy-test` through the real
+//! Integration tests for proxied copies and `/api/proxy-test` through the real
 //! Axum worker router against a realistic HTTP Docker Engine stand-in.
 //!
 //! The stand-in's `/containers/json` list returns ONLY list fields (no inspect-only
