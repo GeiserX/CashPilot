@@ -1,0 +1,48 @@
+# The Desktop screens come from https://github.com/GeiserX/CashPilot-Desktop
+# at commit 056620b5bf2545f8cdd80abea3f6fc3fe084997f. Their history stays there.
+#
+# One line per file, with paths as in that repository:
+#   same    the file is the original, byte for byte
+#   edited  the file was changed here; the hash is the original's
+#   new     the file was written here
+# The hash is SHA-256. tests/test_desktop_screens.py checks every line.
+
+same fc29b9be37e8a7a62de5e95e7e6d125959fee04aa281a4fda3249952b7107b36 frontend/src/locales/ar.json
+same 6c75f7fae521ec095a95721ae74de72e0ee25fd85f6271197ca1d658c6392a6c frontend/src/locales/de.json
+same 0aff947ab105f13a7936e187f7b2e8a5c9f6864045ea775a4f9c76e74a12b1cd frontend/src/locales/en.json
+same 460c1ac2fc566531c3962da07766b604674a510eae42c812676a275007bf0fe4 frontend/src/locales/es.json
+same 5c2f7d9c8b344a17b573c7bcb2fc69905d0ecd279ce900ea3f51fc9610428b09 frontend/src/locales/fil.json
+same fb38471e6abbb8ae63e97c6b9d1090293ca09bf620282191b7ceb7baad66e976 frontend/src/locales/fr.json
+same 2dfb414fd4d33944643a19fa9425b7ada61a8d54f42971f499bccd0799665e09 frontend/src/locales/hi.json
+same dd28bdff33458122aa4b5b95bc3e9611e93eb8e9ef3ee41460717931e5b49a20 frontend/src/locales/id.json
+same 186bb3d72b12c914b46203332f9b3714c1db84096f754a905280b3340c7ed4b0 frontend/src/locales/it.json
+same 6dd80367ebc9dfc87366e4997be42fe2f22480184ecddde66af2218181552951 frontend/src/locales/ja.json
+same 7a9f8bfb501edb1cf6d795a0e7c6894cdffc50f54895fa1ab6863931f67f97dc frontend/src/locales/ko.json
+same df50b8f92b66d1250b716702765d4961aa2e8b7ca44777917554ec319d27a55b frontend/src/locales/nl.json
+same c57c2d3a74312ab8e186cdc5adf553fd63b7e17d3e41daee9d5d82d9d8975e22 frontend/src/locales/pl.json
+same 334152123f667e38372f4ef58a76ab4bd07d2f272785510c45eae3688d4d4b5f frontend/src/locales/pt-BR.json
+same e16666fd1f894f41a31c1eda5b3afcc17ec19e36f908cb7f4d1de028282801d9 frontend/src/locales/ru.json
+same 0ac984f6fb37db35b50557d40f9427c0b5b0589f23f45110ea0d8e56e4e95677 frontend/src/locales/th.json
+same 8a41658ace265cab1a1e33e3f5a7f38d288fb0e0f2d320b672e5da40023c42a2 frontend/src/locales/tr.json
+same 5d32493d1e966dd16c9aebf41c6c81c0af35fa0b976af3d8e9102e796b511d3d frontend/src/locales/uk.json
+same 85dfd82347e681f21c576eefcbcf98bcab004a1f3dc5150265c0c7ce85938e96 frontend/src/locales/vi.json
+same 2f6fec78dc759bb5330f7007052e7dd722be2dbb8a3865fc968f47a339c4878c frontend/src/locales/zh-Hans.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/ar.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/de.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/es.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/fil.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/fr.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/hi.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/id.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/it.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/ja.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/ko.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/nl.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/pl.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/pt-BR.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/ru.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/th.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/tr.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/uk.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/vi.json
+same 1318a630c5f7ec38a5b1e2c17c9c5aabccc48ba90c2497360b53fee30f7ce315 i18n/source-hashes/zh-Hans.json

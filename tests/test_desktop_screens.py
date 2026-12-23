@@ -1,0 +1,116 @@
+"""The Desktop screens under rust/apps/desktop: where each file came from, and its texts.
+
+The TypeScript screens were copied from GeiserX/CashPilot-Desktop. ORIGIN records the
+commit and the SHA-256 of every copied file, so a copy that was changed without saying
+so fails here. The locale files are the one source of the texts the Rust side embeds.
+"""
+
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = ROOT / "rust" / "apps" / "desktop"
+ORIGIN = DESKTOP / "frontend" / "ORIGIN"
+LOCALES = DESKTOP / "frontend" / "src" / "locales"
+MESSAGES = ROOT / "rust" / "crates" / "desktop-app" / "locales" / "desktop_messages.json"
+GENERATOR = MESSAGES.with_name("generate_desktop_messages.py")
+
+
+def git_files(*paths: str) -> list[str]:
+    """Tracked files, and new ones that are not ignored, relative to the repository."""
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return [p for p in out.split("\0") if p and (ROOT / p).is_file()]
+
+
+def read_origin() -> dict[str, tuple[str, str]]:
+    entries: dict[str, tuple[str, str]] = {}
+    for line in ORIGIN.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        state, digest, path = line.split(maxsplit=2)
+        assert path not in entries, f"ORIGIN lists {path} twice"
+        entries[path] = (state, digest)
+    return entries
+
+
+def test_every_copied_file_is_the_original_or_says_that_it_was_edited():
+    entries = read_origin()
+    assert entries, "ORIGIN lists no file"
+    prefix = DESKTOP.relative_to(ROOT).as_posix() + "/"
+    present = {p.removeprefix(prefix) for p in git_files(f"{prefix}frontend", f"{prefix}i18n")}
+    wrong = [f"{path}: not listed in ORIGIN" for path in sorted(present - entries.keys() - {"frontend/ORIGIN"})]
+    for path, (state, digest) in entries.items():
+        if path not in present:
+            wrong.append(f"{path}: listed in ORIGIN, but the file is gone")
+        elif state == "new":
+            if digest != "-":
+                wrong.append(f"{path}: a new file has no original hash")
+        elif state not in ("same", "edited"):
+            wrong.append(f"{path}: unknown state {state}")
+        elif not re.fullmatch(r"[0-9a-f]{64}", digest):
+            wrong.append(f"{path}: no SHA-256")
+        else:
+            same = hashlib.sha256((DESKTOP / path).read_bytes()).hexdigest() == digest
+            if same != (state == "same"):
+                wrong.append(f"{path}: listed as {state}, but it {'equals' if same else 'differs from'} the original")
+    assert not wrong, "\n".join(wrong)
+
+
+def test_every_language_has_every_text():
+    codes = {p.stem for p in LOCALES.glob("*.json")}
+    assert len(codes) == 20
+    assert {p.stem for p in (DESKTOP / "i18n" / "source-hashes").glob("*.json")} == codes - {"en"}
+    targets = sorted(str(p) for p in LOCALES.glob("*.json") if p.stem != "en")
+    run = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "i18n_check.py"),
+            "--flat-json",
+            str(LOCALES / "en.json"),
+            *targets,
+            "--hashes-dir",
+            str(DESKTOP / "i18n" / "source-hashes"),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    # A stale translation is no error: the app shows the English for it.
+    problems = [line for line in run.stdout.splitlines() if " stale" not in line]
+    assert run.returncode == 0, "\n".join(problems) + run.stderr
+
+
+def test_the_embedded_texts_come_from_the_locale_files():
+    run = subprocess.run([sys.executable, str(GENERATOR), "--check"], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_every_text_the_rust_desktop_asks_for_exists():
+    messages = json.loads(MESSAGES.read_text(encoding="utf-8"))
+    english = messages["en"]
+    assert len(messages) == 20
+    asked: dict[str, str] = {}
+    for path in git_files("rust/crates", "rust/apps/desktop/src"):
+        if not path.endswith(".rs") or "/tests/" in path:
+            continue
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for match in re.finditer(r'"(go\.[A-Za-z0-9_.-]+)(["{])', source):
+            # "go.x.{kind}" is built at run time, so only its beginning can be checked.
+            asked[match[1] + ("*" if match[2] == "{" else "")] = path
+    assert len(asked) > 300, "the search for keys no longer finds them"
+    missing = [
+        f"{key} ({path})"
+        for key, path in sorted(asked.items())
+        if not (any(k.startswith(key[:-1]) for k in english) if key.endswith("*") else key in english)
+    ]
+    assert not missing, "\n".join(missing)
