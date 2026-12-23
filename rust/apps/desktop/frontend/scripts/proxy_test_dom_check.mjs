@@ -65,7 +65,7 @@ function proxyScenario(scenario) {
       window.holdNextRead = false;
       return new Promise((resolve) => { window.releaseRead = () => resolve(read); });
     },
-    AddFleetDevice() { return null; },
+    AddFleetDevice: () => window.answers.GetFleetState(),
     DeployProxiedCopy(...args) {
       window.deployCalls = [...(window.deployCalls || []), args];
       if (scenario === "deployed") return { exitIp: "203.0.113.30", warning: "" };

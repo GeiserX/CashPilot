@@ -67,6 +67,7 @@ function checkWizard(scenario) {
   window.onOpen = (url) => { opened.push(url); };
   window.onListen = (name, send) => { events[name] = send; };
   window.answers = new Proxy({
+    async SaveSettings() { return { environment: [] }; },
     async ListCustomServices() { return scenario === "custom" ? [box] : []; },
     async GetAppState() {
       if (wallet && settings && !finishRefresh) {

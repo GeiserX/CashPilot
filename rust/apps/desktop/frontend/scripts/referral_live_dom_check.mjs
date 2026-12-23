@@ -102,7 +102,7 @@ function livePage(services) {
         state.workerTargets[0].services = [];
         state.inUse = state.inUse.filter((item) => item !== "honeygain");
       }
-      return null;
+      return window.answers.GetFleetState();
     },
     async GetFleetState() {
       const services = state.fleetGone ? [] : state.workerTargets[0].services;

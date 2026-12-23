@@ -30,6 +30,7 @@ function scenario({ steps = [], trigger, answers: replies, change = {} }) {
       return { slug, name: `cashpilot-${slug}`, catalogKnown: true, routed: false, fingerprint: "fp", binds: null, leftWhenKept: ["honeygain-data"], leftWhenDeleted: [],
         volumes: [{ target: "/data", source: "honeygain-data", volume: true, critical: true, holds: "the node identity" }] };
     },
+    RemoveFleetDevice: () => answers.GetFleetState(),
     RemoveServiceReport: () => ({ volumesPresent: [], checked: true, cli: "docker", engine: "" }),
     EnableIsolation: () => ({ moved: [], failed: {}, status: { mode: "on", state: "applied" } }),
     GetSettingsState: () => ({ environment: [], collectors: [] }),

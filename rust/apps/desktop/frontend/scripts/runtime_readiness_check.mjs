@@ -39,6 +39,11 @@ class Element {
   get isConnected() { return true; }
   appended = [];
   appendChild(child) { this.appended.push(child); }
+  setAttribute() {}
+  close() {}
+  remove() {}
+  // A question is answered with OK (question_dom_check.mjs asks each one in a browser).
+  showModal() { this.querySelector('[data-answer="yes"]').click(); }
   addEventListener(event, fn) { this.listeners.set(event, fn); }
   click() {
     assert.equal(this.disabled, false, "cannot click a disabled button");
@@ -275,7 +280,6 @@ await checkCase("custom delete feedback", async () => {
     ListCustomServices: async () => deleted ? [] : [view],
     DeleteCustomService: async () => { deleted = true; },
   });
-  globalThis.confirm = () => true;
   root.querySelector('[data-view="catalog"]').click();
   await setImmediate();
   root.querySelector("[data-custom-delete]").click();

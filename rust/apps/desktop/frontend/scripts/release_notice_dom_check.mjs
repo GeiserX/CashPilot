@@ -52,6 +52,7 @@ function refreshScenario(scenario) {
     TestServiceCredentials() {
       return new Promise(resolve => { finishLogin = () => resolve({ outcome: "ok" }); });
     },
+    SaveSettings: () => window.answers.GetSettingsState(),
     GetSettingsState: () => ({
       environment: [{ key: "CASHPILOT_TIMEZONE", label: "Timezone", value: "UTC", source: "config", help: "" }],
       collectors: [],
