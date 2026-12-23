@@ -979,6 +979,8 @@ pub async fn settle_replaced_unless_busy(state: &WorkerState, aside: &Value) -> 
 }
 
 /// Finish a stale staged shared tunnel that still holds copies (`_finish_stale_staged`).
+///
+/// Caller must already hold `state.proxied.swap_lock` (e.g. `status::status_with_inventory_ref`).
 pub async fn finish_stale_staged(state: &WorkerState, staged: &Value) -> Option<String> {
     let pid = label(staged, LABEL_PROXY).and_then(|s| s.parse::<i64>().ok())?;
     if !is_shared(Some(staged), Some(pid)) {
@@ -1021,19 +1023,16 @@ pub async fn finish_stale_staged(state: &WorkerState, staged: &Value) -> Option<
         }
         return Some("Waiting to replace an older tunnel.".to_owned());
     }
-    let res = {
-        let _swap_guard = state.proxied.swap_lock.lock().await;
-        tunnel_mgr::finish_staged(
-            state,
-            staged,
-            current.as_ref(),
-            &final_name,
-            None,
-            None,
-            None,
-        )
-        .await
-    };
+    let res = tunnel_mgr::finish_staged(
+        state,
+        staged,
+        current.as_ref(),
+        &final_name,
+        None,
+        None,
+        None,
+    )
+    .await;
     match res {
         Ok(_) => None,
         Err(tunnel_mgr::FinishStagedError::Unusable(msg)) => Some(msg),
