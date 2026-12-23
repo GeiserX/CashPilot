@@ -30,10 +30,10 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     guards::{
-        self, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, Lookup, PROXY_VOLUMES, ROLE_TUNNEL,
-        SECRET_DIR, SECRET_VOLUME_PREFIX, Work, claim_removal, claim_slug, detail, docker_failure,
-        find_container, gated_container, label, lookup_failure, name_of, network_mode, not_ported,
-        py_repr, refuse_mid_restore, route_check, route_lock, stop_timeout, stop_wait,
+        self, LABEL_SERVICE, Lookup, PROXY_VOLUMES, SECRET_DIR, SECRET_VOLUME_PREFIX, Work,
+        claim_removal, claim_slug, detail, docker_failure, find_container, gated_container,
+        lookup_failure, name_of, network_mode, not_ported, py_repr, refuse_mid_restore,
+        route_check, route_lock, stop_timeout, stop_wait,
     },
     i18n::t,
     lenient,
