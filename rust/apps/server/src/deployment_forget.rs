@@ -541,7 +541,7 @@ pub fn route_of(spec: Option<&Value>) -> Option<i64> {
 }
 
 /// 3.x `database._forget_deployment`.
-fn forget_records(
+pub(crate) fn forget_records(
     store: &ServerStore,
     conn: &Connection,
     slug: &str,

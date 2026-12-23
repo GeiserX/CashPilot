@@ -3554,3 +3554,341 @@ async fn producer_state_movement_matches_3x_four_states_and_merged_days() {
         "balance growth from before the 7-day window into the window must be producing"
     );
 }
+
+#[tokio::test]
+async fn post_config_rechecks_auto_claim_consent_and_empty_fp_lapses() {
+    let env = setup_server(false, true);
+    let initial_cfg = std::collections::BTreeMap::from([
+        ("honeygain_email".to_owned(), "a@example.com".to_owned()),
+        ("honeygain_password".to_owned(), "pw1".to_owned()),
+    ]);
+    let fp_a = cashpilot_collectors_live::login_fingerprint("honeygain", &initial_cfg).unwrap();
+
+    // Seed credentials + matching auto-claim consent.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES
+             ('honeygain_email', 'a@example.com'),
+             ('honeygain_password', 'pw1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp)
+             VALUES ('honeygain', 1, '2026-01-01T00:00:00Z', ?1)",
+            rusqlite::params![fp_a],
+        )
+        .unwrap();
+    });
+
+    // 1. Unrelated setting must keep consent on.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "EUR"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 1, "unrelated setting must keep consent on");
+
+    // 2. Saving another email must lapse consent (login_changed).
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"honeygain_email": "b@example.com"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 0, "saving another email must lapse consent");
+
+    // 3. Re-enable with empty stored fingerprint -> unrelated save must lapse it (login_changed).
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE claim_state SET auto_enabled = 1, enabled_at = '2026-01-02T00:00:00Z', login_fp = '' WHERE slug = 'honeygain'",
+            [],
+        )
+        .unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "USD"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 0, "consent with empty login_fp must lapse");
+
+    // 4. Re-enable with matching fingerprint, then save blank password -> lapses (no_credentials).
+    let cfg_b = std::collections::BTreeMap::from([
+        ("honeygain_email".to_owned(), "b@example.com".to_owned()),
+        ("honeygain_password".to_owned(), "pw1".to_owned()),
+    ]);
+    let fp_b = cashpilot_collectors_live::login_fingerprint("honeygain", &cfg_b).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE claim_state SET auto_enabled = 1, enabled_at = '2026-01-03T00:00:00Z', login_fp = ?1 WHERE slug = 'honeygain'",
+            rusqlite::params![fp_b],
+        )
+        .unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"honeygain_password": ""}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 0, "saving blank password must lapse consent");
+}
+
+#[tokio::test]
+async fn delete_config_external_marks_removed_and_rolls_back_on_error() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive().to_string();
+    let enc_val = env.store.fernet().encrypt_value("dev-ext").unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES
+             ('honeygain_email', 'a@example.com'),
+             ('honeygain_password', 'pw1'),
+             ('earnapp_auth_cookie', 'tok1')",
+            [],
+        )
+        .unwrap();
+        // External tracked service with leftover balance, spec, and identity.
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status) VALUES
+             ('honeygain', '', 'external'),
+             ('earnapp', 'cid-real', 'running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted) VALUES
+             ('honeygain', 1, 'spec-blob')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO device_identities (slug, worker_id, instance, kind, name, value_encrypted, source, status)
+             VALUES ('honeygain', 1, '1', 'env', 'DEVICE_NAME', ?1, 'deploy', 'active')",
+            rusqlite::params![enc_val],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('honeygain', 5.0, 'USD', ?1, 'server')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    });
+
+    // Clear login of external service -> marked removed, specs gone, identity retired, not in_use.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let (tombstone, specs_left, active_ids) = env.store.with_connection(|c| {
+        let tomb: i64 = c
+            .query_row(
+                "SELECT count(*) FROM config WHERE key = '_removed_deployment:honeygain'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let specs: i64 = c
+            .query_row(
+                "SELECT count(*) FROM deployment_specs WHERE slug = 'honeygain'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let ids: i64 = c
+            .query_row(
+                "SELECT count(*) FROM device_identities WHERE slug = 'honeygain' AND status = 'active'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        (tomb, specs, ids)
+    });
+    assert_eq!(
+        tombstone, 1,
+        "external clear must write _removed_deployment tombstone"
+    );
+    assert_eq!(specs_left, 0, "external clear must delete deployment_specs");
+    assert_eq!(
+        active_ids, 0,
+        "external clear must retire device_identities"
+    );
+
+    // Service is no longer in_use (so sign-up link is back).
+    let svc_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let svc_body: Value =
+        serde_json::from_slice(&to_bytes(svc_resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    assert_eq!(svc_body["in_use"], json!(false));
+
+    // Real deployed service ('running') must stay untouched when its collector login is cleared.
+    let resp2 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/earnapp")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), StatusCode::OK);
+    let (earnapp_dep, earnapp_tomb) = env.store.with_connection(|c| {
+        let dep: i64 = c
+            .query_row(
+                "SELECT count(*) FROM deployments WHERE slug = 'earnapp' AND status = 'running'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let tomb: i64 = c
+            .query_row(
+                "SELECT count(*) FROM config WHERE key = '_removed_deployment:earnapp'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        (dep, tomb)
+    });
+    assert_eq!(earnapp_dep, 1, "real deployed service must stay untouched");
+    assert_eq!(
+        earnapp_tomb, 0,
+        "real deployed service must not get removed tombstone"
+    );
+
+    // A failure during alert deletion rolls back the whole clear (login + deployment stay).
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO config (key, value) VALUES ('repocket_email', 'r@example.com'), ('repocket_password', 'pw')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO alerts (kind, subject, message) VALUES ('collector', 'repocket', 'err')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "CREATE TRIGGER fail_alert_del BEFORE DELETE ON alerts WHEN OLD.subject = 'repocket'
+             BEGIN SELECT RAISE(ABORT, 'alert delete failed'); END;",
+            [],
+        )
+        .unwrap();
+    });
+    let resp3 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/repocket")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp3.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let repocket_email: Option<String> = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT value FROM config WHERE key = 'repocket_email'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+    });
+    assert_eq!(
+        repocket_email.as_deref(),
+        Some("r@example.com"),
+        "failed alert delete must roll back login deletion"
+    );
+}
