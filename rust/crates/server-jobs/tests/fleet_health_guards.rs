@@ -1,5 +1,5 @@
 //! Targeted guard tests for fleet and health jobs:
-//! - All 10 review guard cases (unmanaged/held/unfiltered restarts, conditional offline mark,
+//! - Fleet and service-health guardrails (unmanaged/held/unfiltered restarts, conditional offline mark,
 //!   30-minute down grace, incomplete inventory, account-disabled suppression, 6h offline push
 //!   floor, quiet hours, unjudged proxied worker preservation)
 //! - Conditional stale-worker purge under concurrent enrollment
@@ -212,7 +212,7 @@ async fn windowed_signals_guards_unmanaged_held_unfiltered_and_missing_caller() 
     });
     let _ = jobs.worker_caller.set(mock.clone());
 
-    // Guard 1 & 2: unmanaged direct containers ("cashpilot", "external", "") + held proxied copy.
+    // Unmanaged direct containers ("cashpilot", "external", "") and held proxied copy must never restart.
     let containers = json!([
         {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "cashpilot", "instance": 1},
         {"slug": "proxybase", "name": "cashpilot-proxybase-2", "status": "running", "deployed_by": "external", "instance": 2},
@@ -244,7 +244,7 @@ async fn windowed_signals_guards_unmanaged_held_unfiltered_and_missing_caller() 
         "unmanaged containers and held proxied copies must NEVER be restarted"
     );
 
-    // Guard 3: managed copy (`deployed_by = "direct"`) with unfiltered logs (`filtered: false`) -> NO restart, NO hints.
+    // Managed copy (`deployed_by = "direct"`) with unfiltered logs (`filtered: false`) -> NO restart, NO hints.
     let managed_containers = json!([
         {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "direct", "instance": 1}
     ])
@@ -282,7 +282,7 @@ async fn windowed_signals_guards_unmanaged_held_unfiltered_and_missing_caller() 
     assert_eq!(mock.restarts.lock().unwrap().len(), 1);
 }
 
-/// Guard 4 (wrong offline mark) + B3 (worker enrols during hanging push) + Guard 8 (6h push floor) + Guard 9 (quiet hours).
+/// Conditional offline mark, concurrent enrollment preservation, 6h push floor, and quiet hours.
 #[tokio::test]
 async fn stale_workers_guards_conditional_offline_concurrent_enroll_push_floor_and_quiet_hours() {
     let dir = tempfile::tempdir().unwrap();
@@ -293,7 +293,7 @@ async fn stale_workers_guards_conditional_offline_concurrent_enroll_push_floor_a
     let (store, jobs) = open_jobs(dir.path(), client, notify);
     let now = fixed_now();
 
-    // Guard 4: `mark_worker_offline_if_unchanged` refuses when a newer heartbeat arrived.
+    // `mark_worker_offline_if_unchanged` refuses when a newer heartbeat arrived.
     let old_hb = (now - ChronoDuration::seconds(300))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
@@ -323,7 +323,7 @@ async fn stale_workers_guards_conditional_offline_concurrent_enroll_push_floor_a
         .unwrap();
     assert_eq!(status, "online");
 
-    // B3: worker enrols (gets api_key_enc) while sweep holds stale snapshot -> conditional delete preserves it!
+    // Worker enrols (gets api_key_enc) while sweep holds stale snapshot -> conditional delete preserves it.
     let ancient_hb = (now - ChronoDuration::hours(2))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
@@ -368,7 +368,7 @@ async fn stale_workers_guards_conditional_offline_concurrent_enroll_push_floor_a
     store
         .with_connection(|c| c.execute("DELETE FROM workers", []))
         .unwrap();
-    // Guard 8: 6-hour offline push limit prevents a second push inside 6h even after alert row is cleared.
+    // 6-hour offline push limit prevents a second push inside 6h even after alert row is cleared.
     let w_floor = insert_worker(
         &store,
         "cid-floor",
@@ -413,7 +413,7 @@ async fn stale_workers_guards_conditional_offline_concurrent_enroll_push_floor_a
         "6-hour offline push floor must suppress a second push inside 6h"
     );
 
-    // Guard 9: quiet hours with let_through="none" suppress offline worker pushes (22:30 UTC inside 21:00-09:00).
+    // Quiet hours with let_through="none" suppress offline worker pushes (22:30 UTC inside 21:00-09:00).
     let quiet_prefs = Preferences::load(Some(
         r#"{"quiet":{"on":true,"from":"21:00","to":"09:00","let_through":"none"}}"#,
     ));
@@ -445,7 +445,8 @@ async fn stale_workers_guards_conditional_offline_concurrent_enroll_push_floor_a
     );
 }
 
-/// Guards 5, 6, 7, 10 + M5 (scoped missing clear) + M2 (setters) + Minor 2 (RFC 2047 ntfy title).
+/// Container down grace, incomplete inventory, account-disabled suppression, unjudged proxied copy,
+/// scoped missing-alert clearing, and RFC 2047 ntfy title encoding.
 #[tokio::test]
 async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_and_ntfy_title() {
     let dir = tempfile::tempdir().unwrap();
@@ -456,9 +457,9 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
 
-    // Guard 5 (down grace = 30 min): container exited 15 min ago must NOT alert!
+    // Down grace = 30 min: container exited 15 min ago must NOT alert.
     let down_15m = (now - ChronoDuration::minutes(15)).to_rfc3339();
-    // Guard 7: container with account_disabled fatal must suppress container alert even after 35 min!
+    // Container with account_disabled fatal must suppress container alert even after 35 min.
     let down_35m = (now - ChronoDuration::minutes(35)).to_rfc3339();
     let containers = json!([
         {"slug": "honeygain", "name": "cashpilot-honeygain", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_15m, "exit_code": 1},
@@ -466,7 +467,7 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
         {"slug": "pawns", "name": "cashpilot-pawns-2", "status": "exited", "deployed_by": "worker", "instance": 2, "finished_at": down_35m, "exit_code": 1}
     ])
     .to_string();
-    // Guard 6: worker reports `containers_listed: false` -> incomplete inventory!
+    // Worker reports `containers_listed: false` -> incomplete inventory.
     let partial_info = json!({
         "docker_available": true,
         "containers_listed": false,
@@ -535,7 +536,7 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
         "incomplete inventory must NOT record 'missing from heartbeat' health events"
     );
 
-    // Guard 10: proxied alert is NOT cleared while worker cannot be judged (`proxied_listed: false`).
+    // Proxied alert is NOT cleared while worker cannot be judged (`proxied_listed: false`).
     let def_enc = store
         .fernet()
         .encrypt_value(r#"{"name":"p-guard"}"#)
@@ -583,7 +584,7 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
         "proxied alert must NOT be cleared while its worker cannot be judged"
     );
 
-    // M5: scoped missing-alert clearing: box-a recovers while box-b is newly missing -> box-a alert clears!
+    // Scoped missing-alert clearing: box-a recovers while box-b is newly missing -> box-a alert clears.
     let complete_info = json!({
         "docker_available": true,
         "containers_listed": true,
@@ -658,7 +659,7 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
             .contains_key("repocket")
     );
 
-    // Minor 2: non-ASCII ntfy titles are RFC 2047 UTF-8 Base64 encoded.
+    // Non-ASCII ntfy titles are RFC 2047 UTF-8 Base64 encoded.
     assert_eq!(encode_ntfy_title("Worker offline"), "Worker offline");
     let encoded = encode_ntfy_title("Alerta: «ó»");
     assert!(encoded.is_ascii());

@@ -505,7 +505,7 @@ pub(crate) fn is_copy_removal_pending(status: StatusCode, is_key_refusal: bool) 
 /// Per-(proxy, worker, service) lock matching 3.x `_proxy_copy_lock`.
 ///
 /// Shares the single process-wide lock map with `cashpilot_server_jobs::fleet_state::proxied_copy_lock`
-/// so Stop, Start, Restart, remove, move, deploy, and automatic restarts serialize on one mutex.
+/// so Stop, Start, Restart, remove, move, deploy, and automatic restarts of proxied copies serialize on one mutex.
 /// Lock order: see `action_routes::ActionState::claim`.
 pub(crate) async fn copy_lock(pid: i64, wid: i64, slug: &str) -> tokio::sync::OwnedMutexGuard<()> {
     cashpilot_server_jobs::fleet_state::proxied_copy_lock(pid, wid, slug)

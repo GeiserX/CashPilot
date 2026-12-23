@@ -25,7 +25,7 @@ pub const STALE_WORKER_SECONDS: i64 = 180;
 /// Android phone stale threshold (`app/main.py:STALE_ANDROID_WORKER_SECONDS = 45 * 60`).
 pub const STALE_ANDROID_WORKER_SECONDS: i64 = 45 * 60;
 /// Purge threshold for never-enrolled offline workers (`1 hour`).
-const PURGE_UNENROLLED_AFTER_SECS: i64 = 3600;
+pub const PURGE_UNENROLLED_AFTER_SECS: i64 = 3600;
 
 pub(crate) fn is_android_info(info: &Value) -> bool {
     if info.get("device_type").and_then(Value::as_str) == Some("android") {

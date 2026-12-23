@@ -30,9 +30,9 @@ pub const CONTAINER_DOWN_GRACE_SECS: i64 = 30 * 60;
 /// Grace period before alerting on a missing deployment (`app/placement.py:272`: `MISSING_GRACE = timedelta(minutes=30)`).
 pub const MISSING_GRACE_SECS: i64 = 30 * 60;
 /// Cooldown for `account_disabled` alerts (1 year, cleared on recovery).
-const ACCOUNT_DISABLED_COOLDOWN_HOURS: u32 = 24 * 365;
-/// Cooldown for `stall` alerts (10 years, cleared on recovery).
-const STALL_COOLDOWN_HOURS: u32 = 24 * 365 * 10;
+pub const ACCOUNT_DISABLED_COOLDOWN_HOURS: u32 = 24 * 365;
+/// Cooldown for `stall` alerts (10 years, cleared on recovery; `app/main.py:1462`).
+pub const STALL_COOLDOWN_HOURS: u32 = 24 * 365 * 10;
 const CONTAINER_PREFIX: &str = "cashpilot-";
 const DOCKER_LOST_DOC: &str = "https://geiserx.github.io/CashPilot/faq/#worker-lost-docker";
 const ACCOUNT_DISABLED: &str = "account_disabled";
