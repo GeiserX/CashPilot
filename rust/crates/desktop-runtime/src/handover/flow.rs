@@ -198,10 +198,8 @@ pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan
     let helpers = old_helpers(ctx)?;
     let registration = Registration::read(ctx)?;
     let mut old_registration = None;
-    if !registration.ours {
-        if registration.may_be_replaced(ctx)? {
-            old_registration = registration.exe;
-        }
+    if !registration.ours && registration.may_be_replaced(ctx)? {
+        old_registration = registration.exe;
     }
     Ok(Plan {
         data,

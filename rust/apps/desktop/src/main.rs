@@ -27,7 +27,7 @@ use cashpilot_desktop_runtime::{
     keychain::OsKeychain,
     paths::{TargetOs, resolve_app_dir, resolve_app_dir_and_override},
     takeover::{
-        self, CallerRole, CheckFinding, CheckReport, OsHelperRegistrar, OsProcessTable,
+        self, CallerRole, CheckFinding, CheckReport, Clock, OsHelperRegistrar, OsProcessTable,
         SystemClock, TakeoverContext, TakeoverState,
     },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
