@@ -1795,18 +1795,11 @@ async fn assert_failed_push_retains_health_alert_across_restart(
     assert_eq!(retry_id, alert_id);
 
     ntfy_status.store(200, Ordering::SeqCst);
-    let ok = push_alert(
-        &jobs2,
-        kind,
-        subject,
-        "Alert",
-        message,
-        retry_id,
-        None,
-        now,
-    )
-    .await;
-    assert!(ok, "retry push for {kind} must succeed once target recovers");
+    let ok = push_alert(&jobs2, kind, subject, "Alert", message, retry_id, None, now).await;
+    assert!(
+        ok,
+        "retry push for {kind} must succeed once target recovers"
+    );
     assert_eq!(ntfy_hits.load(Ordering::SeqCst), 2);
 
     let deduped = store2
