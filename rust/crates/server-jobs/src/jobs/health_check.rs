@@ -1130,23 +1130,54 @@ fn missing_deployment_check(
             if found.contains_key(&slug) {
                 continue;
             }
-            // Filter by the open alert's scope (app/main.py:1117): if the open alert
-            // covered specific boxes (e.g. box A), only check whether those boxes are
-            // still missing — so box A recovering clears the row and lets box B alert later.
-            let covered_still_missing = match g.missing_bell.get(&slug) {
-                Some(entry) if entry.everywhere == Some(false) && !entry.boxes.is_empty() => {
-                    entry.boxes.iter().any(|(wid, _)| {
-                        g.deployment_first_missing
-                            .contains_key(&(slug.clone(), Some(*wid)))
-                    })
-                }
-                _ => g.deployment_first_missing.keys().any(|(s, _)| s == &slug),
-            };
-            if !covered_still_missing {
+            // Port of `app/main.py:_missing_scope` + narrowing loop:
+            // Keep only keys in the alert's scope that are still in `deployment_first_missing`.
+            // A bare slug (restored at startup, `everywhere == None`) covers the whole service.
+            let scope_is_bare = g
+                .missing_bell
+                .get(&slug)
+                .is_none_or(|entry| entry.everywhere.is_none());
+            let left: Vec<Option<i64>> = g
+                .deployment_first_missing
+                .keys()
+                .filter(|(s, wid)| {
+                    if s != &slug {
+                        return false;
+                    }
+                    if scope_is_bare {
+                        return true;
+                    }
+                    let entry = g.missing_bell.get(&slug).unwrap();
+                    match wid {
+                        None => entry.everywhere == Some(true),
+                        Some(id) => entry.boxes.iter().any(|(bwid, _)| bwid == id),
+                    }
+                })
+                .map(|(_, wid)| *wid)
+                .collect();
+            if left.is_empty() {
                 if stored.contains(&slug) {
                     to_clear.push(slug.clone());
                 }
                 g.missing_bell.remove(&slug);
+                continue;
+            }
+            if let Some(entry) = g.missing_bell.get_mut(&slug)
+                && entry.everywhere.is_some()
+            {
+                let mut wids: Vec<i64> = left.iter().filter_map(|w| *w).collect();
+                wids.sort_unstable();
+                entry.everywhere = Some(left.iter().any(Option::is_none));
+                entry.boxes = wids
+                    .into_iter()
+                    .map(|wid| {
+                        let bname = by_id
+                            .get(&wid)
+                            .map(|w| w.label())
+                            .unwrap_or_else(|| wid.to_string());
+                        (wid, bname)
+                    })
+                    .collect();
             }
         }
 
