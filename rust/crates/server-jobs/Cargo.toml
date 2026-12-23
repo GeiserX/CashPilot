@@ -13,9 +13,13 @@ cashpilot-collectors-live = { path = "../collectors-live" }
 cashpilot-config = { path = "../config" }
 cashpilot-earnings = { path = "../earnings" }
 cashpilot-i18n = { path = "../i18n" }
+cashpilot-metrics-api = { path = "../metrics-api" }
 cashpilot-notification-store = { path = "../notification-store" }
 cashpilot-notifications = { path = "../notifications" }
+cashpilot-payout-store = { path = "../payout-store" }
+cashpilot-payouts = { path = "../payouts" }
 cashpilot-pricing = { path = "../pricing" }
+cashpilot-reading-health = { path = "../reading-health" }
 cashpilot-scheduler = { path = "../scheduler" }
 cashpilot-scheduler-runtime = { path = "../scheduler-runtime" }
 cashpilot-store-server = { path = "../store-server" }

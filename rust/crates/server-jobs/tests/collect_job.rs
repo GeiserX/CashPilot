@@ -1,0 +1,1175 @@
+//! End-to-end tests for the full earnings collection job (`run_collect`) and
+//! `NetworkStatsState` over real local HTTP and TLS fake providers.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use bytes::Bytes;
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+use cashpilot_config::{Env, ServerSettings};
+use cashpilot_scheduler::Outcome;
+use cashpilot_server_jobs::jobs::collect::{
+    COLLECTION_CONCURRENCY, COLLECTION_LOCK_SKIP_ERROR_THRESHOLD, COLLECTION_STALE_FACTOR,
+    DEFAULT_COLLECTION_TIMEOUT_CAP_SECS, FLATLINE_COOLDOWN_HOURS, MAX_ALERT_ERROR_LEN,
+    NODE_EARNINGS_TIMEOUT, collection_timeout_seconds, run_collect,
+};
+use cashpilot_server_jobs::network_stats::{
+    BACKOFF_SECS, CACHE_TTL_SECS, KNOWN, REWARD_BLOCKS, TIMEOUT as NETWORK_STATS_TIMEOUT,
+    UNREACHABLE, UNSUPPORTED, expected_btc_per_day,
+};
+use cashpilot_server_jobs::startup::warm_collector_alerts;
+use cashpilot_server_jobs::{
+    NotifyConfig, ServerJobs, WorkerCaller, WorkerJsonFuture, WorkerRestartFuture,
+};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use http_body_util::Full;
+use hyper::body::Incoming;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
+use rustls::ServerConfig;
+use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tokio_rustls::TlsAcceptor;
+
+fn open_temp_store() -> (TempDir, ServerStore) {
+    let dir = TempDir::new().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    (dir, store)
+}
+
+async fn spawn_http(router: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    format!("http://{addr}")
+}
+
+#[allow(deprecated)]
+async fn spawn_tls_json(
+    handler: impl Fn(&str) -> (u16, Value) + Send + Sync + 'static,
+) -> (String, Vec<u8>) {
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let ca_pem = cert.cert.pem().into_bytes();
+    let cert_der = CertificateDer::from(cert.cert.der().to_vec());
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
+
+    let tls_cfg =
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert_der], key_der)
+            .unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(tls_cfg));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handler = Arc::new(handler);
+
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            let handler = handler.clone();
+            tokio::spawn(async move {
+                let Ok(tls_stream) = acceptor.accept(stream).await else {
+                    return;
+                };
+                let io = TokioIo::new(tls_stream);
+                let svc = service_fn(move |req: hyper::Request<Incoming>| {
+                    let handler = handler.clone();
+                    async move {
+                        let path = req.uri().path().to_owned();
+                        let (code, body) = handler(&path);
+                        let bytes = serde_json::to_vec(&body).unwrap();
+                        let resp = hyper::Response::builder()
+                            .status(code)
+                            .header("content-type", "application/json")
+                            .body(Full::new(Bytes::from(bytes)))
+                            .unwrap();
+                        Ok::<_, std::convert::Infallible>(resp)
+                    }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(io, svc)
+                    .await;
+            });
+        }
+    });
+
+    (format!("https://localhost:{port}"), ca_pem)
+}
+
+async fn spawn_webhook_capture() -> (String, Arc<Mutex<Vec<Value>>>) {
+    let captured: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let router = Router::new()
+        .route(
+            "/hook",
+            post(
+                |State(cap): State<Arc<Mutex<Vec<Value>>>>, Json(body): Json<Value>| async move {
+                    cap.lock().unwrap().push(body);
+                    StatusCode::OK
+                },
+            ),
+        )
+        .with_state(captured.clone());
+    let base = spawn_http(router).await;
+    (format!("{base}/hook"), captured)
+}
+
+fn make_jobs(
+    store: ServerStore,
+    client: HttpClient,
+    overrides: EndpointOverrides,
+    webhook: Option<String>,
+) -> ServerJobs {
+    let settings = ServerSettings::read(&Env::default()).into_result().unwrap();
+    let mut jobs = ServerJobs::new(store, settings, client, overrides);
+    if let Some(url) = webhook {
+        jobs = jobs.with_notify(NotifyConfig::default().with_webhook(url));
+    }
+    jobs
+}
+
+#[test]
+fn collection_constants_match_reference() {
+    assert_eq!(COLLECTION_CONCURRENCY, 8);
+    assert_eq!(COLLECTION_LOCK_SKIP_ERROR_THRESHOLD, 2);
+    assert_eq!(FLATLINE_COOLDOWN_HOURS, 24 * 365 * 10);
+    assert_eq!(NODE_EARNINGS_TIMEOUT, Duration::from_secs(20));
+    assert_eq!(DEFAULT_COLLECTION_TIMEOUT_CAP_SECS, 600.0);
+    assert_eq!(COLLECTION_STALE_FACTOR, 2.5);
+    assert_eq!(MAX_ALERT_ERROR_LEN, 200);
+    assert_eq!(CACHE_TTL_SECS, 3600);
+    assert_eq!(BACKOFF_SECS, 600);
+    assert_eq!(NETWORK_STATS_TIMEOUT, Duration::from_secs(5));
+    assert_eq!(REWARD_BLOCKS, 144);
+    assert_eq!(collection_timeout_seconds(60, None), 600.0);
+    assert_eq!(collection_timeout_seconds(10, None), 480.0);
+    assert_eq!(collection_timeout_seconds(10, Some(580.0)), 540.0);
+}
+
+#[tokio::test]
+async fn tls_first_run_payout_detection_withdrawal_and_currency_change() {
+    let (_dir, store) = open_temp_store();
+    let balance = Arc::new(Mutex::new(25.0_f64));
+    let bal_clone = balance.clone();
+    let (tls_base, ca_pem) = spawn_tls_json(move |path| {
+        if path.ends_with("/api/app_user/get_balance") {
+            let cur = *bal_clone.lock().unwrap();
+            (200, json!({"data": {"balance": cur}}))
+        } else {
+            (404, json!({}))
+        }
+    })
+    .await;
+
+    let (hook_url, pushes) = spawn_webhook_capture().await;
+    let client = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &ca_pem)
+        .unwrap()
+        .with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", &tls_base);
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tm-token-1")
+        .unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, Some(hook_url));
+
+    // 1. First run without history: stores balance, no payout detected.
+    let out1 = run_collect(&jobs, None).await;
+    assert_eq!(
+        out1,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 1
+        }
+    );
+    let payouts_after_1: i64 = store
+        .with_connection(|c| c.query_row("SELECT COUNT(*) FROM payouts", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(payouts_after_1, 0);
+
+    // 2. Small balance drop below threshold ($10 min for Traffmonetizer): no payout.
+    *balance.lock().unwrap() = 20.0;
+    run_collect(&jobs, None).await;
+    let payouts_after_2: i64 = store
+        .with_connection(|c| c.query_row("SELECT COUNT(*) FROM payouts", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(payouts_after_2, 0);
+
+    // 3. Large balance drop >= $10: probable payout recorded (confirmed = 0), alerted + pushed.
+    *balance.lock().unwrap() = 5.0;
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+
+    let (amount, confirmed): (f64, i64) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT amount, confirmed FROM payouts WHERE platform = 'traffmonetizer'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(amount, 15.0);
+    assert_eq!(confirmed, 0);
+    assert!(
+        jobs.fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "payout" && a.platform == "traffmonetizer")
+    );
+    assert!(
+        pushes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p["kind"] == "payout" && p["subject"] == "traffmonetizer")
+    );
+
+    // 4. Subsequent run with same balance: pending payout stays in bell.
+    run_collect(&jobs, None).await;
+    assert!(
+        jobs.fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "payout" && a.platform == "traffmonetizer")
+    );
+
+    // 5. Balance recovers (+15): probable payout is withdrawn and payout alert cleared.
+    *balance.lock().unwrap() = 20.0;
+    run_collect(&jobs, None).await;
+    let payouts_after_recover: i64 = store
+        .with_connection(|c| c.query_row("SELECT COUNT(*) FROM payouts", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(payouts_after_recover, 0);
+
+    // 6. Currency change: if previous row had a different currency (e.g. EUR), a drop triggers no payout.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE earnings SET currency = 'EUR', balance = 50.0 WHERE platform = 'traffmonetizer'",
+                [],
+            )
+        })
+        .unwrap();
+    *balance.lock().unwrap() = 1.0;
+    run_collect(&jobs, None).await;
+    let payouts_after_cur: i64 = store
+        .with_connection(|c| c.query_row("SELECT COUNT(*) FROM payouts", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(payouts_after_cur, 0);
+}
+
+#[tokio::test]
+async fn two_accounts_and_account_change_during_run_keeps_unverified_alerts() {
+    let (_dir, store) = open_temp_store();
+    let gate = Arc::new(Notify::new());
+    let entered = Arc::new(Notify::new());
+    let pause = Arc::new(Mutex::new(false));
+
+    let gate_c = gate.clone();
+    let entered_c = entered.clone();
+    let pause_c = pause.clone();
+    let balance = Arc::new(Mutex::new(10.0_f64));
+    let bal_c = balance.clone();
+
+    let router = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let gate_c = gate_c.clone();
+            let entered_c = entered_c.clone();
+            let pause_c = pause_c.clone();
+            let bal_c = bal_c.clone();
+            async move {
+                if *pause_c.lock().unwrap() {
+                    entered_c.notify_one();
+                    gate_c.notified().await;
+                }
+                let val = *bal_c.lock().unwrap();
+                Json(json!({"data": {"balance": val}}))
+            }
+        }),
+    );
+    let base = spawn_http(router).await;
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", &base);
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "account-A-token")
+        .unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, None);
+
+    // Account A first run.
+    run_collect(&jobs, None).await;
+    // Seed an existing collector alert in live bell to verify `keep_unverified_alerts`.
+    jobs.fleet.set_collector_alerts_with_disabled(
+        vec![cashpilot_server_jobs::LiveBellEntry::simple(
+            "collector",
+            "traffmonetizer",
+            "earlier error",
+        )],
+        &jobs.catalog,
+    );
+
+    // Pause mid-run and switch config to account B (retiring account A's collector_account row).
+    *pause.lock().unwrap() = true;
+    *balance.lock().unwrap() = 99.0;
+    let jobs_bg = jobs.clone();
+    let handle = tokio::spawn(async move { run_collect(&jobs_bg, None).await });
+    entered.notified().await;
+
+    store
+        .with_connection(|c| {
+            c.execute(
+                "DELETE FROM collector_accounts WHERE platform = 'traffmonetizer'",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "account-B-token")
+        .unwrap();
+    gate.notify_one();
+    handle.await.unwrap();
+
+    // The 99.0 reading for account A must be discarded, and the prior alert kept.
+    let balances: Vec<f64> = store
+        .with_connection(|c| {
+            let mut stmt = c
+                .prepare("SELECT balance FROM earnings WHERE platform = 'traffmonetizer'")
+                .unwrap();
+            Ok::<Vec<f64>, rusqlite::Error>(
+                stmt.query_map([], |r| r.get::<_, f64>(0))
+                    .unwrap()
+                    .flatten()
+                    .collect(),
+            )
+        })
+        .unwrap();
+    assert_eq!(balances, vec![10.0]);
+    assert!(
+        jobs.fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "collector" && a.platform == "traffmonetizer")
+    );
+
+    // Now collect for account B cleanly: two distinct account_id rows exist in earnings.
+    *pause.lock().unwrap() = false;
+    *balance.lock().unwrap() = 3.5;
+    run_collect(&jobs, None).await;
+    let distinct_accounts: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(DISTINCT account_id) FROM earnings WHERE platform = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(distinct_accounts, 2);
+}
+
+#[tokio::test]
+async fn login_clear_during_run_drops_result_and_alerts() {
+    let (_dir, store) = open_temp_store();
+    let gate = Arc::new(Notify::new());
+    let entered = Arc::new(Notify::new());
+    let gate_c = gate.clone();
+    let entered_c = entered.clone();
+
+    let router = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let gate_c = gate_c.clone();
+            let entered_c = entered_c.clone();
+            async move {
+                entered_c.notify_one();
+                gate_c.notified().await;
+                Json(json!({"data": {"balance": 42.0}}))
+            }
+        }),
+    );
+    let base = spawn_http(router).await;
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", &base);
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "clear-me-token")
+        .unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, None);
+    let jobs_bg = jobs.clone();
+    let handle = tokio::spawn(async move { run_collect(&jobs_bg, None).await });
+
+    entered.notified().await;
+    {
+        let _guard = jobs.fleet.login_clear_lock.lock().await;
+        jobs.fleet.bump_login_clear("traffmonetizer");
+        store
+            .with_connection(|c| {
+                c.execute("DELETE FROM config WHERE key = 'traffmonetizer_token'", [])
+            })
+            .unwrap();
+        jobs.fleet.prune_cleared_bell_alerts("traffmonetizer");
+    }
+    gate.notify_one();
+    handle.await.unwrap();
+
+    let count: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM earnings WHERE platform = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(count, 0, "cleared login must not store earnings");
+    assert!(
+        !jobs
+            .fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.platform == "traffmonetizer")
+    );
+}
+
+#[tokio::test]
+async fn credential_in_error_is_redacted_everywhere_and_spanish_translation() {
+    let (_dir, store) = open_temp_store();
+    let (hook_url, pushes) = spawn_webhook_capture().await;
+    let secret = "SUPER_SECRET_CRED_987654";
+
+    let secret_c = secret.to_owned();
+    let router = Router::new().route(
+        "/v1/statsnap/{addr}",
+        get(move || {
+            let s = secret_c.clone();
+            async move {
+                Json(json!({
+                    "error": format!("boom ?token={s} Bearer {s} Illegal header value b'{s}'")
+                }))
+            }
+        }),
+    );
+    let base = spawn_http(router).await;
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("ocean", &base);
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, Some(hook_url));
+    jobs.health.lock().unwrap().background_locale = "es".to_owned();
+
+    // First failure: records redacted alert, pushes once in Spanish.
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+
+    let stored_msg: String = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT message FROM alerts WHERE kind = 'collector' AND subject = 'ocean'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(
+        !stored_msg.contains(secret),
+        "secret leaked to DB: {stored_msg}"
+    );
+    assert!(stored_msg.contains("<redacted>"));
+
+    let bell = jobs.fleet.collector_alerts_snapshot();
+    assert!(bell.iter().all(|a| !a.error.contains(secret)));
+
+    let sent = pushes.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    let push_msg = sent[0]["message"].as_str().unwrap();
+    let push_title = sent[0]["title"].as_str().unwrap();
+    assert!(
+        !push_msg.contains(secret),
+        "secret leaked to push: {push_msg}"
+    );
+    assert!(
+        push_title.contains("ha fallado") || push_title.contains("cambió"),
+        "expected Spanish title, got: {push_title}"
+    );
+
+    // Second failure: deduped, must NOT push again.
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+    assert_eq!(pushes.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn account_disabled_suppresses_collector_push_and_restores_across_restart() {
+    let (_dir, store) = open_temp_store();
+    let (hook_url, pushes) = spawn_webhook_capture().await;
+    let disabled = Arc::new(Mutex::new(true));
+    let dis_c = disabled.clone();
+
+    let router = Router::new().route(
+        "/v1/statsnap/{addr}",
+        get(move || {
+            let dis_c = dis_c.clone();
+            async move {
+                if *dis_c.lock().unwrap() {
+                    Json(json!({"error": "Account disabled by provider"}))
+                } else {
+                    Json(json!({"result": {"unpaid": "0.01", "hashrate_300s": "1000"}}))
+                }
+            }
+        }),
+    );
+    let base = spawn_http(router).await;
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("ocean", &base);
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+
+    let jobs = make_jobs(
+        store.clone(),
+        client.clone(),
+        overrides.clone(),
+        Some(hook_url.clone()),
+    );
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+
+    // Bell must have account_disabled instead of collector, and NO collector push sent.
+    let bell = jobs.fleet.collector_alerts_snapshot();
+    assert!(
+        bell.iter()
+            .any(|a| a.kind == "account_disabled" && a.platform == "ocean")
+    );
+    assert!(
+        !bell
+            .iter()
+            .any(|a| a.kind == "collector" && a.platform == "ocean")
+    );
+    let sent = pushes.lock().unwrap().clone();
+    assert!(sent.iter().all(|p| p["kind"] != "collector"));
+    assert!(sent.iter().any(|p| p["kind"] == "account_disabled"));
+
+    // Simulate server restart: new ServerJobs instance + warm_collector_alerts restores it.
+    let jobs2 = make_jobs(store.clone(), client, overrides, Some(hook_url));
+    warm_collector_alerts(&jobs2);
+    assert!(
+        jobs2
+            .fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "account_disabled" && a.platform == "ocean")
+    );
+
+    // Recovery: good reading clears account_disabled.
+    *disabled.lock().unwrap() = false;
+    run_collect(&jobs2, None).await;
+    assert!(
+        !jobs2
+            .fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "account_disabled" && a.platform == "ocean")
+    );
+}
+
+struct MockWorkerCaller {
+    response: Value,
+}
+
+impl WorkerCaller for MockWorkerCaller {
+    fn get_json(
+        &self,
+        _worker_id: i64,
+        _path: String,
+        _query: Vec<(String, String)>,
+        _timeout: Duration,
+    ) -> WorkerJsonFuture {
+        let resp = self.response.clone();
+        Box::pin(async move { Ok(resp) })
+    }
+
+    fn restart_copy(
+        &self,
+        _worker_id: i64,
+        _slug: String,
+        _instance: i64,
+        _proxy_id: Option<i64>,
+    ) -> WorkerRestartFuture {
+        Box::pin(async move { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn node_readings_store_worker_and_account_id_and_reject_bad_uuid() {
+    let (_dir, store) = open_temp_store();
+    let router = Router::new()
+        .route(
+            "/auth/login",
+            post(|| async { Json(json!({"accessToken": "tok", "refreshToken": "ref"})) }),
+        )
+        .route(
+            "/node",
+            get(|| async {
+                Json(json!({
+                    "nodes": [{"identity": "0xnodegood", "nodeStatus": {"online": true}}]
+                }))
+            }),
+        );
+    let base = spawn_http(router).await;
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("mysterium", &base);
+
+    store.save_deployment("mysterium", "running", "{}").unwrap();
+    store
+        .set_config("mysterium_email", "u@example.com")
+        .unwrap();
+    store.set_config("mysterium_password", "pw").unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                 VALUES (11, 'box-1', 'cid-box-1', 'http://box1', 'online',
+                         '[{\"slug\":\"mysterium\",\"status\":\"running\"}]',
+                         '{\"docker_available\":true}',
+                         '2099-01-01 00:00:00')",
+                [],
+            )
+        })
+        .unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, None);
+    let good_uuid = "11111111-1111-4111-8111-111111111111";
+    let _ = jobs.worker_caller.set(Arc::new(MockWorkerCaller {
+        response: json!({
+            "nodes": [
+                {
+                    "slug": "mysterium",
+                    "node": "0xnodegood",
+                    "balance": 1.5,
+                    "lifetime": 10.0,
+                    "account_id": good_uuid,
+                    "settled_net": 7.0,
+                    "settled_fees": 1.5
+                },
+                {
+                    "slug": "mysterium",
+                    "node": "0xnodebaduuid",
+                    "balance": 2.0,
+                    "lifetime": 5.0,
+                    "account_id": "not-a-uuid4"
+                }
+            ]
+        }),
+    }));
+
+    let out = run_collect(&jobs, None).await;
+    assert_eq!(
+        out,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 1
+        }
+    );
+
+    let (worker_id, account_id, node): (i64, String, String) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT worker_id, account_id, node FROM node_sources WHERE platform = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(worker_id, 11);
+    assert_eq!(account_id, good_uuid);
+    assert_eq!(node, "0xnodegood");
+
+    let node_count: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM node_earnings WHERE platform = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(node_count, 1, "bad UUIDv4 node must be rejected");
+}
+
+#[tokio::test]
+async fn pool_hashrate_and_bitcoin_network_stats_cache_backoff_and_clear() {
+    let (_dir, store) = open_temp_store();
+    let mode = Arc::new(Mutex::new(0usize)); // 0=hashrate, 1=missing hashrate, 2=error
+    let mode_c = mode.clone();
+    let ocean_router = Router::new().route(
+        "/v1/statsnap/{addr}",
+        get(move || {
+            let m = *mode_c.lock().unwrap();
+            async move {
+                match m {
+                    0 => Json(
+                        json!({"result": {"unpaid": "0.01", "hashrate_300s": "1000000000000"}}),
+                    ),
+                    1 => Json(json!({"result": {"unpaid": "0.02"}})),
+                    _ => Json(json!({"error": "upstream down"})),
+                }
+            }
+        }),
+    );
+    let ocean_base = spawn_http(ocean_router).await;
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_c = hits.clone();
+    let stats_fail = Arc::new(Mutex::new(false));
+    let fail_c = stats_fail.clone();
+    let stats_router = Router::new()
+        .route(
+            "/v1/mining/hashrate/3d",
+            get({
+                let hits_c = hits_c.clone();
+                let fail_c = fail_c.clone();
+                move || {
+                    let h = hits_c.clone();
+                    let f = fail_c.clone();
+                    async move {
+                        h.fetch_add(1, Ordering::SeqCst);
+                        if *f.lock().unwrap() {
+                            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})));
+                        }
+                        (
+                            StatusCode::OK,
+                            Json(json!({"currentDifficulty": 100_000_000_000.0})),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/mining/reward-stats/144",
+            get(|| async {
+                Json(json!({
+                    "totalReward": 45_000_000_000_i64,
+                    "startBlock": 900_000,
+                    "endBlock": 900_143
+                }))
+            }),
+        );
+    let stats_base = spawn_http(stats_router).await;
+
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("ocean", &ocean_base);
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+
+    let jobs = make_jobs(store, client.clone(), overrides, None);
+
+    // Good read stores pool hashrate.
+    run_collect(&jobs, None).await;
+    let snap = jobs.network_stats.pool_hashrate_snapshot();
+    assert_eq!(snap["ocean"].hashrate_hs, 1_000_000_000_000.0);
+
+    // Missing hashrate removes old value.
+    *mode.lock().unwrap() = 1;
+    run_collect(&jobs, None).await;
+    assert!(
+        !jobs
+            .network_stats
+            .pool_hashrate_snapshot()
+            .contains_key("ocean")
+    );
+
+    // Restore then error removes old value.
+    *mode.lock().unwrap() = 0;
+    run_collect(&jobs, None).await;
+    assert!(
+        jobs.network_stats
+            .pool_hashrate_snapshot()
+            .contains_key("ocean")
+    );
+    *mode.lock().unwrap() = 2;
+    run_collect(&jobs, None).await;
+    assert!(
+        !jobs
+            .network_stats
+            .pool_hashrate_snapshot()
+            .contains_key("ocean")
+    );
+
+    // Bitcoin network stats: disabled -> unsupported; valid -> known & cached; error -> backoff.
+    jobs.network_stats
+        .set_endpoint_override(Some(String::new()));
+    let off = jobs.network_stats.bitcoin(&client, "en").await;
+    assert_eq!(off["state"], UNSUPPORTED);
+
+    jobs.network_stats.set_endpoint_override(Some(stats_base));
+    let first = jobs.network_stats.bitcoin(&client, "en").await;
+    assert_eq!(first["state"], KNOWN);
+    assert_eq!(first["reward_blocks"], 144);
+    assert!(
+        expected_btc_per_day(
+            1e12,
+            first["difficulty"].as_f64().unwrap(),
+            first["reward_btc_per_block"].as_f64().unwrap()
+        ) > 0.0
+    );
+    let second = jobs.network_stats.bitcoin(&client, "en").await;
+    assert_eq!(second, first);
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "second call must hit cache");
+
+    jobs.network_stats.reset_state();
+    *stats_fail.lock().unwrap() = true;
+    let err1 = jobs.network_stats.bitcoin(&client, "en").await;
+    assert_eq!(err1["state"], UNREACHABLE);
+    let hits_before_backoff = hits.load(Ordering::SeqCst);
+    let err2 = jobs.network_stats.bitcoin(&client, "en").await;
+    assert_eq!(err2["state"], UNREACHABLE);
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        hits_before_backoff,
+        "must back off"
+    );
+}
+
+#[tokio::test]
+async fn hanging_provider_does_not_block_other_collectors_and_lock_skip_alerts() {
+    let (_dir, store) = open_temp_store();
+    let fast_router = Router::new().route(
+        "/api/app_user/get_balance",
+        get(|| async { Json(json!({"data": {"balance": 7.77}})) }),
+    );
+    let slow_router = Router::new().route(
+        "/v1/statsnap/{addr}",
+        get(|| async {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            Json(json!({"result": {"unpaid": "0.01"}}))
+        }),
+    );
+    let fast_base = spawn_http(fast_router).await;
+    let slow_base = spawn_http(slow_router).await;
+
+    let client = HttpClient::new(Duration::from_millis(250)).with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new()
+        .with_base("traffmonetizer", &fast_base)
+        .with_base("ocean", &slow_base);
+
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "fast-tok")
+        .unwrap();
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, None);
+    let out = run_collect(&jobs, None).await;
+    assert_eq!(
+        out,
+        Outcome::Collection {
+            configured: 2,
+            platforms_ok: 1
+        }
+    );
+    assert_eq!(store.latest_balance("traffmonetizer").unwrap(), Some(7.77));
+
+    // Concurrent lock skips: 2 skips raise a `collection` bell alert.
+    let guard = jobs.fleet.collection_lock.clone().lock_owned().await;
+    let skip1 = run_collect(&jobs, None).await;
+    assert_eq!(skip1, Outcome::Failed);
+    let skip2 = run_collect(&jobs, None).await;
+    assert_eq!(skip2, Outcome::Failed);
+    assert!(
+        jobs.fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.platform == "collection" && a.error.contains("2 times"))
+    );
+    drop(guard);
+}
+
+#[tokio::test]
+async fn notice_pushes_on_second_consecutive_run_and_clears_on_recovery() {
+    let (_dir, store) = open_temp_store();
+    let (hook_url, pushes) = spawn_webhook_capture().await;
+    let stale = Arc::new(Mutex::new(true));
+    let stale_c = stale.clone();
+
+    let router = Router::new().route(
+        "/v1/statsnap/{addr}",
+        get(move || {
+            let is_stale = *stale_c.lock().unwrap();
+            async move {
+                if is_stale {
+                    Json(json!({
+                        "result": {
+                            "unpaid": "0.01",
+                            "lastest_share_ts": 1000
+                        }
+                    }))
+                } else {
+                    Json(json!({"result": {"unpaid": "0.02"}}))
+                }
+            }
+        }),
+    );
+    let base = spawn_http(router).await;
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("ocean", &base);
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, Some(hook_url));
+
+    // Run 1: notice appears in bell, NO push yet.
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+    assert!(
+        jobs.fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "notice" && a.platform == "ocean")
+    );
+    assert_eq!(pushes.lock().unwrap().len(), 0);
+
+    // Run 2: notice holds across two consecutive runs -> pushes once.
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+    assert_eq!(pushes.lock().unwrap().len(), 1);
+    assert_eq!(pushes.lock().unwrap()[0]["kind"], "notice");
+
+    // Run 3: warning-free recovery clears stored notice alert.
+    *stale.lock().unwrap() = false;
+    run_collect(&jobs, None).await;
+    let notice_rows: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'notice' AND subject = 'ocean'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(notice_rows, 0);
+}
+
+#[tokio::test]
+async fn three_histories_match_3x_database_rows() {
+    let (_dir, store) = open_temp_store();
+    let tm_bal = Arc::new(Mutex::new(25.0_f64));
+    let tm_bal_c = tm_bal.clone();
+    let tm_router = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let v = *tm_bal_c.lock().unwrap();
+            async move { Json(json!({"data": {"balance": v}})) }
+        }),
+    );
+    let tm_base = spawn_http(tm_router).await;
+
+    let myst_router = Router::new()
+        .route(
+            "/auth/login",
+            post(|| async { Json(json!({"accessToken": "tok", "refreshToken": "ref"})) }),
+        )
+        .route(
+            "/node",
+            get(|| async {
+                Json(json!({"nodes": [{"identity": "0xnodegood", "nodeStatus": {"online": true}}]}))
+            }),
+        );
+    let myst_base = spawn_http(myst_router).await;
+
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new()
+        .with_base("traffmonetizer", &tm_base)
+        .with_base("mysterium", &myst_base);
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store.set_config("traffmonetizer_token", "tok-1").unwrap();
+
+    let jobs = make_jobs(store.clone(), client, overrides, None);
+
+    // History 1: 25.0 -> 5.0 (drop 20.0 >= 10.0) -> 25.0 (withdrawn).
+    run_collect(&jobs, None).await;
+    *tm_bal.lock().unwrap() = 5.0;
+    run_collect(&jobs, None).await;
+    let drop_amt: f64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT amount FROM payouts WHERE platform = 'traffmonetizer' AND confirmed = 0",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(drop_amt, 20.0);
+
+    *tm_bal.lock().unwrap() = 25.0;
+    run_collect(&jobs, None).await;
+    let payouts_left: i64 = store
+        .with_connection(|c| c.query_row("SELECT COUNT(*) FROM payouts", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(payouts_left, 0);
+
+    // History 2: switch to second account (3.5 USD) -> 2 distinct account_ids in earnings.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "DELETE FROM collector_accounts WHERE platform = 'traffmonetizer'",
+                [],
+            )
+        })
+        .unwrap();
+    store.set_config("traffmonetizer_token", "tok-2").unwrap();
+    *tm_bal.lock().unwrap() = 3.5;
+    run_collect(&jobs, None).await;
+    let distinct_accounts: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(DISTINCT account_id) FROM earnings WHERE platform = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(distinct_accounts, 2);
+
+    // History 3: two node readings -> baseline 10.0, lifetime 12.5, earned 2.5, node_sources (11, uuid, 0xnodegood).
+    store.save_deployment("mysterium", "running", "{}").unwrap();
+    store
+        .set_config("mysterium_email", "u@example.com")
+        .unwrap();
+    store.set_config("mysterium_password", "pw").unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                 VALUES (11, 'box-1', 'cid-box-1', 'http://box1', 'online',
+                         '[{\"slug\":\"mysterium\",\"status\":\"running\"}]',
+                         '{\"docker_available\":true}',
+                         '2099-01-01 00:00:00')",
+                [],
+            )
+        })
+        .unwrap();
+
+    let u = "11111111-1111-4111-8111-111111111111";
+    let step = Arc::new(AtomicUsize::new(0));
+    struct StepWorker(Arc<AtomicUsize>, &'static str);
+    impl WorkerCaller for StepWorker {
+        fn get_json(
+            &self,
+            _worker_id: i64,
+            _path: String,
+            _query: Vec<(String, String)>,
+            _timeout: Duration,
+        ) -> WorkerJsonFuture {
+            let s = self.0.fetch_add(1, Ordering::SeqCst);
+            let u = self.1;
+            Box::pin(async move {
+                if s == 0 {
+                    Ok(
+                        json!({"nodes": [{"slug": "mysterium", "node": "0xnodegood", "balance": 1.5, "lifetime": 10.0, "settled_net": 7.0, "settled_fees": 1.5, "account_id": u}]}),
+                    )
+                } else {
+                    Ok(
+                        json!({"nodes": [{"slug": "mysterium", "node": "0xnodegood", "balance": 2.0, "lifetime": 12.5, "settled_net": 9.0, "settled_fees": 1.5, "account_id": u}]}),
+                    )
+                }
+            })
+        }
+        fn restart_copy(
+            &self,
+            _worker_id: i64,
+            _slug: String,
+            _instance: i64,
+            _proxy_id: Option<i64>,
+        ) -> WorkerRestartFuture {
+            Box::pin(async move { Ok(()) })
+        }
+    }
+    let _ = jobs.worker_caller.set(Arc::new(StepWorker(step, u)));
+
+    run_collect(&jobs, None).await;
+    run_collect(&jobs, None).await;
+
+    let ne: (String, f64, f64, f64, f64, f64) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT node, balance, lifetime, baseline, settled_net, settled_fees FROM node_earnings WHERE platform = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(ne, ("0xnodegood".to_owned(), 2.0, 12.5, 10.0, 9.0, 1.5));
+
+    let ns: (i64, String, String) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT worker_id, account_id, node FROM node_sources WHERE platform = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(ns, (11, u.to_owned(), "0xnodegood".to_owned()));
+
+    let ea: (f64, f64, String) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT balance, earned, currency FROM earnings WHERE platform = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(ea, (2.0, 2.5, "MYST".to_owned()));
+}
