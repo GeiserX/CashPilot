@@ -419,21 +419,38 @@ const bare = (value) => {
 check("an href decodes in one pass: &amp;lt; is &lt;", decode("&amp;lt;") === "&lt;", decode("&amp;lt;"));
 check("an href's references decode", decode("a&amp;b&quot;&#39;&apos;&lt;&gt;") === "a&b\"''<>", decode("a&amp;b&quot;&#39;&apos;&lt;&gt;"));
 
+let plainSeen = 0;
 /** The rule invariants on one output, for a service from the catalog. */
 function invariants(where, out, service, input) {
   check(`${where}: no tag`, !/<[a-zA-Z!/?]/.test(out), out);
   check(`${where}: no handler`, !/\bon[a-z]+\s*=/i.test(out), out);
   const rule = oracle(service);
   const referral = rule.referral ? service.referral.signupUrl.trim() : "";
+  const hrefs = [...input.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => decode(m[1] ?? m[2]));
   // Every link to the exact referral URL keeps it in the output: as "(URL)", or as
   // the link text when that text is the URL without "https://". A reader that drops
   // a referral address loses the referral without a sound.
   if (rule.referral) {
-    const hrefs = [...input.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => decode(m[1] ?? m[2]));
     const expected = hrefs.filter((href) => href === referral).length;
     const schemeless = referral.slice("https://".length);
     const shown = out.split(schemeless).length - 1;
     check(`${where}: every link to the referral URL keeps it`, shown >= expected, `${expected} links, ${shown} shown | ${out}`);
+  }
+  // Any other provider: every link to a plain https address on a host the YAML declares
+  // keeps that address, in brackets or as the link's own text.
+  if (!rule.referral) {
+    const allowed = hrefs.filter((href) => {
+      const url = parsed(href);
+      return url && url.protocol === "https:" && rule.hosts.has(url.hostname) && (url.href === href || url.href === `${href}/`)
+        && !url.username && !url.password && !url.port && /^[\w/.~-]*$/.test(url.pathname) && !url.search && !url.hash;
+    });
+    for (const href of new Set(allowed)) {
+      const expected = allowed.filter((other) => other === href).length;
+      const bareHref = href.slice("https://".length).replace(/[.]/g, "\\.");
+      const shown = (out.match(new RegExp(`(?<![\\w.-])${bareHref}(?![\\w/~-]|\\.\\w)`, "g")) || []).length;
+      check(`${where}: every link to ${href} keeps it`, shown >= expected, `${expected} links, ${shown} shown | ${out}`);
+    }
+    plainSeen += allowed.length;
   }
   // The reader adds an address only as " (https://...)" after a link's text.
   for (const [, before, address] of out.matchAll(/(\S*) \((https:\/\/[^\s()]+)\)/g)) {
@@ -466,6 +483,7 @@ for (const variant of ["as written", "link text replaced"]) {
   }
 }
 check("the catalog loop read every link, twice", linksSeen >= 2 * (60 + 3), `${linksSeen} links`);
+check("the catalog has allowed links that are no referral link", plainSeen >= 2, `${plainSeen} links`);
 
 // ---------------------------------------------------------------------------
 // Every catalog referral link: the exact URL is the referral link and shows

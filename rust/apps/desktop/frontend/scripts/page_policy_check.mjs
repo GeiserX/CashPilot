@@ -54,4 +54,10 @@ assert.deepEqual(dropped("x", "await GetLogs(slug, 1).catch(() => null); try { a
 const quiet = new Set(files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8"))));
 assert.deepEqual([...quiet].sort(), Object.keys(DROPPED).sort());
 
+// A name in var() that nobody gives a value falls back in silence, here to a light grey.
+const css = readFileSync(new URL("src/style.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const named = (pattern) => new Set([...css.matchAll(pattern)].map((match) => match[1]));
+const used = named(/var\(\s*(--[\w-]+)/g);
+assert.ok(used.size > 20, "the style sheet was read");
+assert.deepEqual([...used].filter((name) => !named(/(--[\w-]+)\s*:/g).has(name)), [], "a style uses a name without a value");
 console.log(`page_policy_check: ${files.length + 1} files, passed`);

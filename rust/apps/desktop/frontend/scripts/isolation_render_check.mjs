@@ -114,6 +114,18 @@ const empty = line({ mode: "on", state: "applied", inside: [], outside: [] });
 check("in place, nothing running: says nothing is behind it", empty.includes("In place. No earner runs yet"), empty);
 const noDocker = line({ mode: "", state: "n/a", setting: "auto" }, { available: false, reason: "not-running" });
 check("Docker down: no earner runs, set up on the first deploy", noDocker.includes("No container earner runs now") && noDocker.includes("at the latest on the first deploy"), noDocker);
+// The status is the last check's: after Docker stops, it still counts who ran then.
+const stopped = { available: false, reason: "not-running" };
+for (const [name, over] of [
+  ["in place", { mode: "on", state: "applied", inside: ["bitping", "earnapp"] }],
+  ["in place, one outside", { mode: "on", state: "applied", outside: ["honeygain"] }],
+  ["legacy", { mode: "legacy", outside: ["honeygain"] }],
+]) {
+  const html = line(over, stopped);
+  check(`Docker stopped, last check ${name}: no earner is called running`, html.includes("No container earner runs now: Docker is not running") && !/\d+ running earner/.test(html), html);
+}
+const offStopped = line({ mode: "off", setting: "off", state: "n/a", outside: ["honeygain"] }, stopped);
+check("Docker stopped, isolation off: still says it is off", offStopped.includes("Off:"), offStopped);
 const unchecked = line({ mode: "", state: "" });
 check("not checked yet: says when it is checked", unchecked.includes("Not checked yet"), unchecked);
 const fenceDown = line({ mode: "on", state: "failed", error: "x" });
