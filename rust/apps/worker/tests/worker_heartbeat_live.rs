@@ -1802,6 +1802,7 @@ async fn wait_for_docker_loop_recovers_when_docker_comes_back() {
     let up1 = docker_up.clone();
     let stopped = Arc::new(AtomicUsize::new(0));
     let st1 = stopped.clone();
+    let up2 = docker_up.clone();
     let app = Router::new()
         .route(
             "/_ping",
@@ -1818,13 +1819,20 @@ async fn wait_for_docker_loop_recovers_when_docker_comes_back() {
         )
         .route(
             "/containers/json",
-            get(|| async {
-                Json(json!([{
-                    "Id": "d1",
-                    "Names": ["/cashpilot-honeygain"],
-                    "State": "running",
-                    "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
-                }]))
+            get(move || {
+                let up = up2.load(Ordering::SeqCst);
+                async move {
+                    if !up {
+                        return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
+                    }
+                    Json(json!([{
+                        "Id": "d1",
+                        "Names": ["/cashpilot-honeygain"],
+                        "State": "running",
+                        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+                    }]))
+                    .into_response()
+                }
             }),
         )
         .route(
