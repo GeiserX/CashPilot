@@ -31,6 +31,7 @@ pub trait ProbeHost: Send + Sync {
     fn engine(&self) -> &DockerEngine;
     /// Run the deployment fence check on this engine, both before create
     /// and after the tunnel has a network address. Empty means default bridge.
+    /// The answer is for this engine and this moment, so it is never kept from before.
     fn sidecar_network<'a>(
         &'a self,
         session: &'a EngineSession,
@@ -50,6 +51,7 @@ const TAG: usize = 10;
 /// The ID of the one test a tunnel belongs to.
 const LABEL_TEST: &str = "cashpilot.proxy-test-id";
 const SERVICE: &str = "proxy-test";
+const CHANGED: &str = "the network isolation was changed during the test, test the proxy again";
 
 /// How long a test may take from its start, and removing its tunnel after that.
 pub(crate) const TEST_LIFE: Duration = Duration::from_secs(120);
@@ -442,6 +444,7 @@ async fn run_sidecar(
     tmp: &Temporary,
     archive: Vec<u8>,
     definition: &Definition,
+    network: &str,
 ) -> Result<ProxyTestResult, String> {
     let base = format!("/containers/{}", tmp.id);
     let session = &tmp.session;
@@ -470,7 +473,15 @@ async fn run_sidecar(
                 "running" => {
                     let at = ins["State"]["StartedAt"].as_str().unwrap_or_default();
                     if fenced_at.as_deref() != Some(at) {
-                        fence_err = host.sidecar_network(session).await.err();
+                        fence_err = match host.sidecar_network(session).await {
+                            Ok(now) if now == network => None,
+                            Ok(_) => {
+                                // It runs on the network that was right before.
+                                fence_err = Some(CHANGED.into());
+                                return None;
+                            }
+                            Err(e) => Some(e),
+                        };
                         fenced_at = fence_err.is_none().then(|| at.to_owned());
                     }
                     if fenced_at.is_some()
@@ -556,14 +567,15 @@ async fn test(host: &dyn ProbeHost, d: &Definition, own: &str) -> Result<ProxyTe
         return Err("This Docker engine does not say which engine it is, so a test tunnel could not be removed safely. Nothing was started.".into());
     }
     let start = Instant::now();
-    let network = host.sidecar_network(&session).await?;
     let archive = settings(d, own).await?;
     let image = tunnel_image(&std::env::var("CASHPILOT_TUNNEL_IMAGE").unwrap_or_default())?;
     let mut test = [0; 16];
     getrandom::fill(&mut test).map_err(|e| e.to_string())?;
     let test = hex::encode(test);
-    let body = create(&image, &test, &network)?;
     let _ = timeout_at(deadline, api::pull_image(&session, &image)).await;
+    // After the pull: isolation can be switched on while that takes its time.
+    let network = host.sidecar_network(&session).await?;
+    let body = create(&image, &test, &network)?;
     let late = || "context deadline exceeded".to_owned();
     if Instant::now() >= deadline {
         return Err(late());
@@ -577,7 +589,7 @@ async fn test(host: &dyn ProbeHost, d: &Definition, own: &str) -> Result<ProxyTe
     };
     let result = timeout_at(deadline, async {
         create_tunnel(&mut tmp, &body).await?;
-        run_sidecar(host, &tmp, archive, d).await
+        run_sidecar(host, &tmp, archive, d, &network).await
     })
     .await
     .unwrap_or_else(|_| Err(late()));
@@ -650,8 +662,15 @@ mod engine_test {
         },
     };
 
-    /// The last field is how long the look at the network takes.
-    struct Host(DockerEngine, AtomicUsize, Duration, Option<Server>);
+    /// The third field is how long the look at the network takes.
+    /// Before it, the thread of the engine, and after it whether isolation is on.
+    struct Host(
+        DockerEngine,
+        AtomicUsize,
+        Duration,
+        Option<Server>,
+        Arc<AtomicBool>,
+    );
 
     /// The thread of a fixture. It ends with its host.
     struct Server {
@@ -684,7 +703,8 @@ mod engine_test {
                     tokio::time::advance(self.2).await;
                     tokio::time::resume();
                 }
-                Ok(FENCE_NETWORK.into())
+                let on = self.4.load(Ordering::SeqCst);
+                Ok(if on { FENCE_NETWORK } else { "" }.into())
             })
         }
     }
@@ -704,7 +724,8 @@ mod engine_test {
             given: String::new(),
         };
         let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
-        Host(engine, AtomicUsize::new(0), Duration::ZERO, None)
+        let isolated = Arc::new(AtomicBool::new(true));
+        Host(engine, AtomicUsize::new(0), Duration::ZERO, None, isolated)
     }
 
     fn proxy() -> Definition {
@@ -975,6 +996,43 @@ mod engine_test {
         let made = |l: &String| l.contains("/containers/create?");
         assert!(!asked.iter().any(made), "{asked:?}");
         assert_eq!(err, "context deadline exceeded");
+    }
+
+    /// Isolation that is switched on during a test holds for its tunnel: one that is not
+    /// made yet gets the filtered network, and one that runs outside of it is removed.
+    #[tokio::test]
+    async fn isolation_switched_on_during_a_test_holds_for_it() {
+        for during in ["/images/create", "/abcd/start"] {
+            let isolated = Arc::new(AtomicBool::new(false));
+            let switch = isolated.clone();
+            let mode = Arc::new(Mutex::new(Value::Null));
+            let made = mode.clone();
+            let (mut host, asked) = engine(json!("PROBE-ENGINE"), move |line, body| {
+                if line.contains(during) {
+                    switch.store(true, Ordering::SeqCst);
+                }
+                if line.contains("/containers/create?") {
+                    let config: Value = serde_json::from_slice(body).unwrap();
+                    *made.lock().unwrap() = config["HostConfig"]["NetworkMode"].clone();
+                }
+                if line.contains("/exec/") {
+                    return json_reply(json!({"ip":"203.0.113.7","country":"DE"}));
+                }
+                json_reply(json!({"Id":"abcd","State":{"Status":"running","StartedAt":"now"}}))
+            });
+            host.4 = isolated;
+            let tested = run(&host, &proxy(), "").await;
+            assert!(host.4.load(Ordering::SeqCst), "never switched");
+            if during == "/images/create" {
+                assert_eq!(*mode.lock().unwrap(), FENCE_NETWORK);
+                tested.unwrap();
+            } else {
+                assert_eq!(*mode.lock().unwrap(), "bridge");
+                assert!(tested.unwrap_err().contains(CHANGED));
+                assert!(!asked.lock().unwrap().iter().any(|l| l.contains("/exec/")));
+            }
+            assert_eq!(changes(&asked).len(), 2);
+        }
     }
 
     #[tokio::test]
