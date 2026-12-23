@@ -2113,3 +2113,27 @@ async fn worker_routes_model_distinguishes_null_from_empty_body() {
         );
     }
 }
+
+#[tokio::test]
+async fn proxy_patch_accepts_3x_numeric_spellings() {
+    // Expected values recorded from real 3.x app/proxies.py:clean_definition.
+    let (env, _seen) = setup().await;
+    seed_proxy(&env, false);
+
+    let cases: &[(Value, &str, Value)] = &[
+        (json!({"cap_gb": "1_000"}), "cap_gb", json!(1000.0)),
+        (json!({"cap_gb": true}), "cap_gb", json!(1.0)),
+        (json!({"port": "80_80"}), "port", json!(8080)),
+        (json!({"reset_day": "1_0"}), "reset_day", json!(10)),
+        (
+            json!({"cap_threshold_pct": "5_0"}),
+            "cap_threshold_pct",
+            json!(50),
+        ),
+    ];
+    for (patch, field, expected) in cases {
+        let (st, body) = call(&env, Method::PATCH, "/api/proxies/1", patch.clone()).await;
+        assert_eq!(st, StatusCode::OK, "PATCH {patch}: {body}");
+        assert_eq!(body[field], *expected, "PATCH {patch}: {body}");
+    }
+}
