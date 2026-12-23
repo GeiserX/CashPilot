@@ -1440,6 +1440,7 @@ async fn worker_list_rent_currency_falls_back_to_tariff_currency() {
     );
     let resp = routers
         .ui
+        .clone()
         .oneshot(
             Request::get("/api/workers")
                 .header(header::COOKIE, &cookie)
@@ -1452,6 +1453,137 @@ async fn worker_list_rent_currency_falls_back_to_tariff_currency() {
     let list: Vec<Value> =
         serde_json::from_slice(&to_bytes(resp.into_body(), 1024 * 1024).await.unwrap()).unwrap();
     assert_eq!(list[0]["rent_currency"], "EUR");
+
+    // Price without a currency also defaults rent_currency to EUR (matching 3.x _rent_currency).
+    store.with_connection_mut(|conn| {
+        conn.execute("DELETE FROM config WHERE key = 'power_currency'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('power_price_per_kwh', '0.20')",
+            [],
+        )
+        .unwrap();
+    });
+    let resp_price_only = routers
+        .ui
+        .clone()
+        .oneshot(
+            Request::get("/api/workers")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_price_only.status(), StatusCode::OK);
+    let list_price_only: Vec<Value> = serde_json::from_slice(
+        &to_bytes(resp_price_only.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(list_price_only[0]["rent_currency"], "EUR");
+}
+
+#[tokio::test]
+async fn live_fleet_economics_keeps_btc_break_even_in_usd_using_live_fiat_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap();
+
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('alice', 'hash', 'owner')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, containers, system_info) \
+             VALUES (1, 'rig-id', 'rig', 'http://127.0.0.1:9001', 'online', \
+                     '[{\"slug\":\"honeygain\",\"status\":\"running\"}]', \
+                     '{\"docker_available\":true}')",
+            [],
+        )
+        .unwrap();
+        for (k, v) in [
+            ("power_currency", "BTC"),
+            ("power_price_per_kwh", "0.000003"),
+            ("worker_rig-id_watts", "100"),
+        ] {
+            conn.execute(
+                "INSERT INTO config (key, value) VALUES (?1, ?2)",
+                rusqlite::params![k, v],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id) \
+             VALUES ('honeygain', '2026-12-01', 10.0, 'USD', 1.0, 'server', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id) \
+             VALUES ('honeygain', '2026-12-19', 61.67, 'USD', 1.0, 'server', '')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let mut fiat = BTreeMap::new();
+    fiat.insert("EUR".to_owned(), 0.5);
+    let mut crypto_usd = BTreeMap::new();
+    crypto_usd.insert("BTC".to_owned(), 60_000.0);
+    let rates = LiveRates::from_rates(Rates {
+        fiat,
+        crypto_usd,
+        ..Rates::default()
+    });
+
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-live-fiat-test-0001"),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: None,
+            fleet: None,
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: Some(rates),
+        fixed_now: Some(fixed_now),
+    })
+    .unwrap();
+    let cookie = format!(
+        "cashpilot_session={}",
+        routers.auth.sessions.create_token(1, "alice", Role::Owner)
+    );
+    let resp = routers
+        .ui
+        .oneshot(
+            Request::get("/api/fleet/economics")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let eco: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    assert_eq!(eco["tariff_currency"], "BTC");
+    assert_eq!(
+        eco["machines"][0]["break_even_tariff"],
+        serde_json::json!({"currency": "USD", "price_per_kwh": 0.7078})
+    );
 }
 
 #[tokio::test]

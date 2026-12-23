@@ -512,4 +512,37 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn sanitize_snapshot_keeps_whole_number_figures_and_enforces_64_row_limit() {
+        let mut devices = Vec::new();
+        let mut errors = Vec::new();
+        for i in 1..=65 {
+            devices.push(json!({
+                "target": format!("axeos://192.168.1.{i}"),
+                "protocol": "axeos",
+                "ok": true,
+                "watts": 15,
+                "hashrate_ghs": 500,
+                "temp_c": 60,
+                "read_at": "2026-01-30T23:59:00Z"
+            }));
+            errors.push(json!(format!("err-{i}")));
+        }
+        let snap = sanitize_snapshot(&json!({
+            "read_at": "2026-01-30T23:59:00Z",
+            "errors": errors,
+            "devices": devices
+        }))
+        .unwrap();
+        let kept_devices = snap["devices"].as_array().unwrap();
+        let kept_errors = snap["errors"].as_array().unwrap();
+        assert_eq!(kept_devices.len(), 64, "devices must be capped at 64");
+        assert_eq!(kept_errors.len(), 64, "errors must be capped at 64");
+        assert_eq!(kept_devices[0]["ok"], true);
+        assert_eq!(kept_devices[0]["watts"], 15.0);
+        assert_eq!(kept_devices[0]["hashrate_ghs"], 500.0);
+        assert_eq!(kept_devices[0]["temp_c"], 60.0);
+        assert_eq!(kept_devices[63]["target"], "axeos://192.168.1.64");
+    }
 }
