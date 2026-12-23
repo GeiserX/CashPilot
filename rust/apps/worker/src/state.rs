@@ -241,9 +241,27 @@ pub struct WorkerState {
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// `orchestrator.GATED_DEPLOY_LOCK`.
-    /// Lock order across worker operations: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
+    /// Worker lock acquisition order (every path must follow this order; never invert):
+    /// - Deploy / restart: `route_locks` -> `slug_work` claim -> `gated_lock` -> `fence.helper_lock`.
+    /// - Restore: `restore_lock` (non-blocking `try_lock`) -> `slug_work` claim -> `route_locks` -> `gated_lock` (held for all of `restore_locked`) -> `fence.helper_lock`.
+    /// - Backup / remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
+    /// - Guard / reconcile: `gated_lock` (`try_lock` in guard) -> `fence.helper_lock`.
+    ///
+    /// No deadlock can arise between deploy and restore because `restore_lock` (`try_lock`) and
+    /// `slug_work` claims never block waiting for another lock.
+    ///
+    /// All synchronous mutexes (`restore_mark_lock`, `restore_mark_unwritten`, `fence.*`, `isolation`,
+    /// `step_up_nonces`) are leaf locks never held across `.await`.
     pub gated_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_LOCK`: one state restore at a time on a box.
+    pub restore_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_LOCK`: serializes `.restore_unfinished` reads and writes.
+    pub restore_mark_lock: Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_UNWRITTEN`: in-process holds when the disk mark could not be written.
+    pub restore_mark_unwritten: Mutex<HashMap<String, bool>>,
+    /// Test-only fault trigger for verifying panic handling before/after restore writes.
+    #[cfg(feature = "fault-injection")]
+    pub restore_fault: Mutex<Option<crate::restore::RestoreFault>>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,
     /// The health probe's reads in flight (`health_probe._slots`).
@@ -435,6 +453,11 @@ impl WorkerState {
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
             gated_lock: tokio::sync::Mutex::new(()),
+            restore_lock: tokio::sync::Mutex::new(()),
+            restore_mark_lock: Mutex::new(()),
+            restore_mark_unwritten: Mutex::new(HashMap::new()),
+            #[cfg(feature = "fault-injection")]
+            restore_fault: Mutex::new(None),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
             shutdown_tx: tokio::sync::watch::channel(false).0,

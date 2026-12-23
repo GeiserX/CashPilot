@@ -12,7 +12,7 @@
 //! - `_refuse_mid_restore`, `route_gate.check` and the catalog's stop timeout.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
     path::Path,
     sync::Arc,
@@ -475,13 +475,14 @@ pub fn py_repr(s: &str) -> String {
 // Per-slug work and locks
 // ---------------------------------------------------------------------------
 
-/// `orchestrator._deploying`, `_removing` and `_operating`: how many calls of each kind
-/// hold a slug. (`_restoring` is always empty here: this worker runs no restore.)
+/// `orchestrator._deploying`, `_removing`, `_operating`, and `_restoring`: how many calls
+/// of each kind hold a slug.
 #[derive(Default)]
 pub struct SlugWork {
     pub deploying: HashMap<String, usize>,
     pub removing: HashMap<String, usize>,
     pub operating: HashMap<String, usize>,
+    pub restoring: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -523,8 +524,73 @@ impl Drop for SlugClaim {
     }
 }
 
+/// Releases a `_restoring` claim for a slug when dropped.
+pub struct RestoreClaim {
+    state: Arc<WorkerState>,
+    slug: String,
+}
+
+impl Drop for RestoreClaim {
+    fn drop(&mut self) {
+        let mut work = self
+            .state
+            .slug_work
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        work.restoring.remove(&self.slug);
+    }
+}
+
+/// Whether a restore of `slug` is currently running in this process.
+pub fn is_restoring(state: &WorkerState, slug: &str) -> bool {
+    state
+        .slug_work
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .restoring
+        .contains(slug)
+}
+
+/// Snapshot of slugs currently running a restore in this process.
+pub fn restoring_slugs(state: &WorkerState) -> BTreeSet<String> {
+    state
+        .slug_work
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .restoring
+        .clone()
+}
+
+/// `restore_state`'s slug claim: 409 while a deploy, removal, start, restart, or backup runs.
+pub fn claim_restore(state: &Arc<WorkerState>, slug: &str) -> Result<RestoreClaim, String> {
+    let mut work = state.slug_work.lock().unwrap_or_else(|e| e.into_inner());
+    if work.deploying.get(slug).copied().unwrap_or(0) > 0 {
+        return Err(t(
+            "err.orchestrator.nothing_restored_deploy_running_box",
+            json!({"slug": slug}),
+        ));
+    }
+    if work.removing.get(slug).copied().unwrap_or(0) > 0 {
+        return Err(t(
+            "err.orchestrator.nothing_restored_removal_running_box",
+            json!({"slug": slug}),
+        ));
+    }
+    if work.operating.get(slug).copied().unwrap_or(0) > 0 {
+        return Err(t(
+            "err.orchestrator.nothing_restored_start_restart_backup",
+            json!({"slug": slug}),
+        ));
+    }
+    work.restoring.insert(slug.to_owned());
+    Ok(RestoreClaim {
+        state: state.clone(),
+        slug: slug.to_owned(),
+    })
+}
+
 /// `orchestrator._claim_slug` for a start, a restart (action "start") or a deploy
-/// (action "deploy"): 409 while a removal of the slug runs.
+/// (action "deploy"): 409 while a restore or a removal of the slug runs.
 pub fn claim_slug(
     state: &Arc<WorkerState>,
     slug: &str,
@@ -532,6 +598,15 @@ pub fn claim_slug(
     action: &str,
 ) -> Result<SlugClaim, Response> {
     let mut work = state.slug_work.lock().unwrap_or_else(|e| e.into_inner());
+    if work.restoring.contains(slug) {
+        return Err(detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.restore_running_box_try_again",
+                json!({"slug": slug, "action": action}),
+            ),
+        ));
+    }
     if work.removing.get(slug).copied().unwrap_or(0) > 0 {
         return Err(detail(
             StatusCode::CONFLICT,
@@ -551,9 +626,18 @@ pub fn claim_slug(
     })
 }
 
-/// `remove_service`'s claim: 409 while a deploy or a start, restart or backup of the slug runs.
+/// `remove_service`'s claim: 409 while a restore, deploy, start, restart or backup of the slug runs.
 pub fn claim_removal(state: &Arc<WorkerState>, slug: &str) -> Result<SlugClaim, Response> {
     let mut work = state.slug_work.lock().unwrap_or_else(|e| e.into_inner());
+    if work.restoring.contains(slug) {
+        return Err(detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.restore_running_box_nothing_removed",
+                json!({"slug": slug}),
+            ),
+        ));
+    }
     if work.deploying.get(slug).copied().unwrap_or(0) > 0 {
         return Err(detail(
             StatusCode::CONFLICT,
@@ -612,6 +696,175 @@ pub fn restore_marks(data_dir: &Path) -> io::Result<BTreeMap<String, Vec<String>
     Ok(out)
 }
 
+/// `orchestrator._mark_entries`: `name` or `name:nonce` -> `name -> Option<nonce>`.
+pub fn mark_entries(entries: &[String]) -> BTreeMap<String, Option<String>> {
+    let mut found: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for entry in entries {
+        let (name, nonce) = match entry.split_once(':') {
+            Some((n, nc)) if !nc.is_empty() => (n, Some(nc.to_owned())),
+            Some((n, _)) => (n, None),
+            None => (entry.as_str(), None),
+        };
+        let existing = found.get(name).cloned().flatten();
+        found.insert(name.to_owned(), nonce.or(existing));
+    }
+    found
+}
+
+/// `orchestrator.restore_marks()`: slugs held by an unfinished restore (disk + unwritten).
+pub fn restore_marks_set(state: &WorkerState) -> io::Result<BTreeSet<String>> {
+    let _guard = state
+        .restore_mark_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut names: BTreeSet<String> = restore_marks(&state.data_dir)?.into_keys().collect();
+    let unwritten = state
+        .restore_mark_unwritten
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    for (slug, &held) in unwritten.iter() {
+        if held {
+            names.insert(slug.clone());
+        } else {
+            names.remove(slug);
+        }
+    }
+    Ok(names)
+}
+
+/// `orchestrator._restore_mark_nonces(slug)`: volumes recorded for `slug` with their nonces.
+pub fn restore_mark_nonces(
+    state: &WorkerState,
+    slug: &str,
+) -> io::Result<BTreeMap<String, Option<String>>> {
+    let _guard = state
+        .restore_mark_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let marks = restore_marks(&state.data_dir)?;
+    Ok(marks
+        .get(slug)
+        .map(|entries| mark_entries(entries))
+        .unwrap_or_default())
+}
+
+/// `orchestrator._mark_restore_unfinished(slug, held, volumes)`.
+pub fn mark_restore_unfinished(
+    state: &WorkerState,
+    slug: &str,
+    held: bool,
+    volumes: &[String],
+) -> bool {
+    let _guard = state
+        .restore_mark_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut marks = match restore_marks(&state.data_dir) {
+        Ok(m) => m,
+        Err(err) => {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARN: Could not read the record of restores that did not finish, so it was left as it is: {err}"
+            );
+            return false;
+        }
+    };
+    if held {
+        let mut combined = marks.get(slug).cloned().unwrap_or_default();
+        combined.extend(volumes.iter().cloned());
+        let merged = mark_entries(&combined);
+        let mut wanted: Vec<String> = merged
+            .into_iter()
+            .map(|(n, nonce)| match nonce {
+                Some(nc) => format!("{n}:{nc}"),
+                None => n,
+            })
+            .collect();
+        wanted.sort();
+        if marks.get(slug) == Some(&wanted) {
+            state
+                .restore_mark_unwritten
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(slug);
+            return true;
+        }
+        marks.insert(slug.to_owned(), wanted);
+    } else {
+        if !marks.contains_key(slug) {
+            state
+                .restore_mark_unwritten
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(slug);
+            return true;
+        }
+        marks.remove(slug);
+    }
+    let marker = state.data_dir.join(".restore_unfinished");
+    let temp = state.data_dir.join(".restore_unfinished.tmp");
+    let mut content = String::new();
+    for (s, vols) in &marks {
+        content.push_str(s);
+        for v in vols {
+            content.push(' ');
+            content.push_str(v);
+        }
+        content.push('\n');
+    }
+    let write_res = (|| -> io::Result<()> {
+        if let Some(parent) = marker.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        use std::io::Write as _;
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(content.as_bytes())?;
+        file.flush()?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &marker)?;
+        Ok(())
+    })();
+    match write_res {
+        Ok(()) => {
+            state
+                .restore_mark_unwritten
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(slug);
+            true
+        }
+        Err(err) => {
+            let mut unwritten = state
+                .restore_mark_unwritten
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if held {
+                unwritten.insert(slug.to_owned(), true);
+            } else {
+                unwritten.remove(slug);
+            }
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARN: Could not record that a restore of {slug} {}: {err}",
+                if held { "did not finish" } else { "ended" }
+            );
+            false
+        }
+    }
+}
+
+/// Normalize a mount path by stripping trailing slashes while keeping `"/"`.
+pub fn norm_mount(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 /// `orchestrator._restore_helper`: the helper a restore of `slug` left, if any.
 pub async fn restore_helper(state: &WorkerState, slug: &str) -> Result<Option<Value>, DockerError> {
     let name = format!("{}{RESTORE_HELPER_SUFFIX}", container_name(slug, 1));
@@ -630,8 +883,17 @@ pub async fn refuse_mid_restore(
     slug: &str,
     action: &str,
 ) -> Result<(), Response> {
-    let marked = match restore_marks(&state.data_dir) {
-        Ok(marks) => marks.contains_key(slug),
+    if is_restoring(state, slug) {
+        return Err(detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.restore_running_box_not_try",
+                json!({"slug": slug, "action": action}),
+            ),
+        ));
+    }
+    let marked = match restore_marks_set(state) {
+        Ok(marks) => marks.contains(slug),
         Err(_) => {
             return Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,

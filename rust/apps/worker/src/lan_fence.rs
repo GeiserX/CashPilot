@@ -28,8 +28,8 @@ use serde_json::{Map, Value, json};
 
 use crate::guards::{
     LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL, fence_gated, gated_container, id_of, is_proxied,
-    is_tunnel_sidecar, label, name_of, network_mode, predates_fence, restore_marks, route_check,
-    service_name, status_of, stop_timeout,
+    is_tunnel_sidecar, label, name_of, network_mode, predates_fence, restore_marks_set,
+    route_check, service_name, status_of, stop_timeout,
 };
 use crate::i18n::t;
 use crate::state::{HeldReason, WorkerState, classify_outside_earners};
@@ -2064,8 +2064,8 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             BTreeSet::new()
         }
     };
-    let restoring: BTreeSet<String> = match restore_marks(&state.data_dir) {
-        Ok(m) => m.into_keys().collect(),
+    let restoring: BTreeSet<String> = match restore_marks_set(state) {
+        Ok(m) => m,
         Err(_) => {
             unread = Some(HeldReason::coded("reason.held.records_unread", json!({})));
             BTreeSet::new()

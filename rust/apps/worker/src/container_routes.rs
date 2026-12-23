@@ -35,9 +35,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    deploy, guards,
     i18n::t,
     lenient, lifecycle,
-    read_routes::{container_name, parse_path_i64, proxied_earner_name, validate_instance},
+    read_routes::{container_name, parse_path_i64, validate_instance},
+    restore,
     state::{LABEL_INSTANCE, WorkerState},
     step_up,
 };
@@ -427,9 +429,15 @@ async fn api_image_check(
     .into_response()
 }
 
-/// Whether `api_restore` carries out a restore. Not yet: `orchestrator.restore_state` runs the
-/// deploy checks (`_validate_deploy_spec`), which this worker does not have yet.
-const RESTORE_PORTED: bool = false;
+fn py_repr_value(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => "None".to_owned(),
+        Some(Value::String(s)) => guards::py_repr(s),
+        Some(Value::Bool(true)) => "True".to_owned(),
+        Some(Value::Bool(false)) => "False".to_owned(),
+        Some(other) => other.to_string(),
+    }
+}
 
 async fn api_restore(
     State(state): State<Arc<WorkerState>>,
@@ -437,11 +445,26 @@ async fn api_restore(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    // `_read_capped(request, MAX_RESTORE_BODY)`: a larger body is refused as it arrives.
+    // `_read_capped(request, MAX_RESTORE_BODY)`: refuse declared or streamed bodies over the cap.
+    if let Some(declared) = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        && !declared.is_empty()
+        && declared.bytes().all(|b| b.is_ascii_digit())
+        && declared
+            .parse::<usize>()
+            .is_ok_and(|n| n > crate::state_backup::MAX_RESTORE_BODY)
+    {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({"detail": t("worker.restore_request_larger_than_any", json!({}))})),
+        )
+            .into_response();
+    }
     let Ok(body) = axum::body::to_bytes(body, crate::state_backup::MAX_RESTORE_BODY).await else {
         return (
             StatusCode::PAYLOAD_TOO_LARGE,
-            Json(json!({"detail": crate::i18n::t("worker.restore_request_larger_than_any", json!({}))})),
+            Json(json!({"detail": t("worker.restore_request_larger_than_any", json!({}))})),
         )
             .into_response();
     };
@@ -449,7 +472,7 @@ async fn api_restore(
     // `RecursionError`, which its `except ValueError` does not catch, so 3.x answers 500.
     let parsed = match lenient::parse_body_checked(&body) {
         Ok(v) => v,
-        Err(lenient::BodyError::TooDeep) => return crate::guards::internal_server_error(),
+        Err(lenient::BodyError::TooDeep) => return guards::internal_server_error(),
         Err(lenient::BodyError::Invalid(_)) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -458,6 +481,7 @@ async fn api_restore(
                 .into_response();
         }
     };
+    drop(body);
     let cashpilot_worker_api::lenient_json::PyJson::Object(entries) = &parsed else {
         return (
             StatusCode::BAD_REQUEST,
@@ -467,7 +491,7 @@ async fn api_restore(
     };
     let dedup = lenient::dedup_object_entries(entries);
     let mut bundle_b64_val: Option<String> = None;
-    let mut passphrase_ok = false;
+    let mut passphrase_val: Option<String> = None;
     let mut approval_val: Option<String> = None;
     let mut rest_entries: Vec<(
         cashpilot_worker_api::lenient_json::PyString,
@@ -490,11 +514,15 @@ async fn api_restore(
             }
             "passphrase" => {
                 if let cashpilot_worker_api::lenient_json::PyJson::String(s) = v {
-                    let non_empty = match s {
-                        cashpilot_worker_api::lenient_json::PyString::Utf8(u) => !u.is_empty(),
-                        cashpilot_worker_api::lenient_json::PyString::Wtf16(u) => !u.is_empty(),
+                    let text = match s {
+                        cashpilot_worker_api::lenient_json::PyString::Utf8(u) => u.clone(),
+                        cashpilot_worker_api::lenient_json::PyString::Wtf16(u) => {
+                            String::from_utf16_lossy(u)
+                        }
                     };
-                    passphrase_ok = non_empty;
+                    if !text.is_empty() {
+                        passphrase_val = Some(text);
+                    }
                 }
             }
             "approval" => {
@@ -518,13 +546,16 @@ async fn api_restore(
             }
         }
     }
-    if bundle_b64_val.is_none() || !passphrase_ok || approval_val.is_none() {
+    let (Some(bundle_b64), Some(passphrase), Some(approval)) =
+        (bundle_b64_val, passphrase_val, approval_val)
+    else {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"detail": t("worker.restore_needs_file_passphrase_approval", json!({}))})),
         )
             .into_response();
-    }
+    };
+    drop(parsed);
     let rest_obj = cashpilot_worker_api::lenient_json::PyJson::Object(rest_entries);
     let val = match lenient::pyjson_to_value_for_shape(&rest_obj, &lenient::DEPLOY_SHAPE) {
         Ok(v) => v,
@@ -536,6 +567,7 @@ async fn api_restore(
                 .into_response();
         }
     };
+    drop(rest_obj);
     let Some(obj) = val.as_object() else {
         return (
             StatusCode::BAD_REQUEST,
@@ -543,56 +575,145 @@ async fn api_restore(
         )
             .into_response();
     };
-    let instance = obj.get("instance").and_then(Value::as_i64).unwrap_or(1);
-    if instance != 1 {
+    if !obj.get("image").is_some_and(Value::is_string) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"detail": t("worker.deploy_spec_restore_malformed", json!({}))})),
+        )
+            .into_response();
+    }
+    let spec = match deploy::extract_deploy_spec(obj, false) {
+        Ok(s) => s,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"detail": t("worker.deploy_spec_restore_malformed", json!({}))})),
+            )
+                .into_response();
+        }
+    };
+    if spec.instance != 1 || spec.approval.is_some() {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"detail": t("worker.restore_creates_first_copy_catalog", json!({}))})),
         )
             .into_response();
     }
-    // The restore itself (`orchestrator.restore_state`) is not ported yet. Refuse before the
-    // one-time approval is spent and before Docker is touched, so nothing reads as restored.
-    if !RESTORE_PORTED {
+    if let Err(resp) = lifecycle::validate_deploy_spec(&state, &slug, obj).await {
+        return resp;
+    }
+    let has_critical =
+        guards::critical_volume_targets(&state, &slug).is_some_and(|m| !m.is_empty());
+    let Some(targets) = restore::restore_targets(&state, &slug) else {
         return (
-            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::CONFLICT,
             Json(json!({
-                "detail": format!("This worker cannot restore a backup of {slug} yet. Nothing was restored.")
+                "detail": t("worker.cannot_restored_dashboard_keeps_state", json!({"slug": slug}))
+            })),
+        )
+            .into_response();
+    };
+    if !has_critical {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "detail": t("worker.cannot_restored_dashboard_keeps_state", json!({"slug": slug}))
             })),
         )
             .into_response();
     }
-    let bundle_b64 = obj.get("bundle_b64").and_then(Value::as_str).unwrap_or("");
-    let Ok(bundle_bytes) = STANDARD.decode(bundle_b64) else {
+    let found = deploy::critical_spec_deviations(&state, &slug, &spec);
+    if !found.is_empty() {
         return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"detail": "bundle_b64 is missing or not valid base64", "restored": false})),
-        )
-            .into_response();
-    };
-    if bundle_bytes.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"detail": "bundle_b64 is empty", "restored": false})),
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "detail": t(
+                    "worker.restore_runs_exactly_worker_s",
+                    json!({"slug": slug, "found": found.join("; ")})
+                )
+            })),
         )
             .into_response();
     }
-    let digest = hex::encode(Sha256::digest(&bundle_bytes));
-    let token = obj
-        .get("step_up_approval")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            headers
-                .get(step_up::APPROVAL_HEADER)
-                .and_then(|v| v.to_str().ok())
-        });
+    let mut mounted: HashMap<String, String> = HashMap::new();
+    for (source, m) in &spec.volumes {
+        let bind = m.get("bind").map(String::as_str).unwrap_or("");
+        mounted.insert(guards::norm_mount(bind), source.clone());
+    }
+    for (target, volume) in &targets {
+        if mounted.get(&guards::norm_mount(target)).map(String::as_str) != Some(volume.as_str()) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "detail": t(
+                        "worker.restore_writes_into_volume_worker",
+                        json!({"target": target, "volume": volume, "slug": slug})
+                    )
+                })),
+            )
+                .into_response();
+        }
+    }
+    let Ok(bundle) = STANDARD.decode(&bundle_b64) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"detail": t("worker.backup_file_not_valid_base64", json!({}))})),
+        )
+            .into_response();
+    };
+    drop(bundle_b64);
+    // Check fence isolation mode before spending the one-time approval:
+    // - Docker unreachable -> 503 with `nothing_restored_2`, approval kept.
+    // - Mode problem (off / legacy / unsupported) -> 409, approval kept.
+    // - Mode `on` and operator network pass here and let `start_restored` decide whether the
+    //   fence is confirmed now (`started: true`) or waits for the guard (`started: false`).
+    if guards::fence_gated(&state, &slug) {
+        match crate::lan_fence::resolve_mode(&state).await {
+            Ok(mode) => {
+                if let Some(problem) =
+                    crate::lan_fence::mode_problem(mode, &guards::service_name(&state, &slug))
+                {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(json!({
+                            "detail": t(
+                                "err.orchestrator.not_deployed_running_container_not",
+                                json!({"slug": slug, "problem": problem})
+                            ),
+                            "restored": false,
+                        })),
+                    )
+                        .into_response();
+                }
+            }
+            Err(exc) => {
+                use std::io::Write as _;
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARN: Restore of {slug}: Docker cannot be reached: {exc}"
+                );
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({
+                        "detail": t(
+                            "err.orchestrator.nothing_restored_2",
+                            json!({"docker_unreachable_text": guards::docker_unreachable_text(&state)})
+                        ),
+                        "restored": false,
+                    })),
+                )
+                    .into_response();
+            }
+        }
+    }
+    let digest = hex::encode(Sha256::digest(&bundle));
     let wk = state.own_worker_key();
     let wk = wk.as_ref().map(|s| s.expose());
     let target = step_up::restore_target(&slug, &state.client_id, &digest);
     if let Err(err) = step_up::check(
         &state.step_up_nonces,
         wk,
-        token,
+        Some(&approval),
         step_up::ACTION_RESTORE,
         &target,
         None,
@@ -602,22 +723,200 @@ async fn api_restore(
             Json(json!({
                 "detail": {
                     "error": "step_up_rejected",
-                    "message": format!("{err}. Nothing was restored.")
-                },
-                "restored": false
+                    "message": t("worker.nothing_restored", json!({"exc": err.to_string()}))
+                }
             })),
         )
             .into_response();
     }
-    let _ = proxied_earner_name(&slug, 1);
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({
-            "detail": format!("Service {slug} declares no critical volumes to restore"),
-            "restored": false
-        })),
-    )
-        .into_response()
+
+    let locale = crate::i18n::current_locale();
+    let slug_for_open = slug.clone();
+    let opened = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let header = crate::state_backup::read_header(&bundle)?;
+        if header.get("mode").and_then(Value::as_str) != Some(cashpilot_backup::MODE_PASSPHRASE) {
+            return Err("MODE_NOT_PASSPHRASE".to_owned());
+        }
+        let payload = crate::state_backup::open_bundle(&bundle, Some(&passphrase), None)?;
+        drop(passphrase);
+        let meta_slug = header
+            .get("metadata")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("slug"));
+        if meta_slug.and_then(Value::as_str) != Some(slug_for_open.as_str()) {
+            return Err(format!("WRONG_SLUG:{}", py_repr_value(meta_slug)));
+        }
+        let mut checked = crate::state_backup::check_archives(&payload)?;
+        let archives = cashpilot_backup::split_archives(&payload).map_err(|err| {
+            let trimmed = err.strip_prefix("backup: ").unwrap_or(&err);
+            let mut chars = trimmed.chars();
+            let mut sentence = match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            };
+            if !sentence.ends_with('.') {
+                sentence.push('.');
+            }
+            sentence
+        })?;
+        let mut split_entries: Vec<(String, char, u64)> = Vec::new();
+        for archive_bytes in archives.values() {
+            let parsed_entries = cashpilot_backup::read_entries(archive_bytes)
+                .map_err(|err| format!("The backup's archive is damaged: {err}"))?;
+            for entry in parsed_entries {
+                let norm = entry.name.trim_end_matches('/').to_owned();
+                let sz = if entry.kind == '0' {
+                    entry.data.len() as u64
+                } else {
+                    0
+                };
+                split_entries.push((norm, entry.kind, sz));
+            }
+        }
+        checked.sort();
+        split_entries.sort();
+        if checked != split_entries {
+            return Err(
+                "The backup's archive is damaged: inconsistent archive entries.".to_owned(),
+            );
+        }
+        drop(payload);
+        Ok(archives)
+    })
+    .await;
+
+    let archives = match opened {
+        Ok(Ok(a)) => a,
+        Ok(Err(code)) if code == "MODE_NOT_PASSPHRASE" => {
+            let exc = t("worker.file_sealed_key_not_passphrase", json!({}));
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"detail": t("worker.nothing_restored_2", json!({"exc": exc}))})),
+            )
+                .into_response();
+        }
+        Ok(Err(code)) if code.starts_with("WRONG_SLUG:") => {
+            let repr = code.trim_start_matches("WRONG_SLUG:");
+            let exc = t("worker.backup_not", json!({"slug": repr, "slug2": slug}));
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"detail": t("worker.nothing_restored_2", json!({"exc": exc}))})),
+            )
+                .into_response();
+        }
+        Ok(Err(exc)) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"detail": t("worker.nothing_restored_2", json!({"exc": exc}))})),
+            )
+                .into_response();
+        }
+        Err(_) => {
+            return guards::internal_server_error();
+        }
+    };
+
+    // Run the mutating restore in a detached tracked task so a client disconnect mid-restore
+    // never cancels cleanup or leaves containers/marks inconsistent.
+    let target_volumes: Vec<String> = targets.values().cloned().collect();
+    let docker_touched = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let started_ok = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let touched_task = docker_touched.clone();
+    let started_task = started_ok.clone();
+    let state_task = state.clone();
+    let slug_task = slug.clone();
+    let handle = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        let _cleanup_guard = state_task.register_cleanup_task(format!("restore:{slug_task}"));
+        let res = restore::restore_state_tracked(
+            state_task.clone(),
+            slug_task,
+            archives,
+            spec,
+            touched_task,
+            started_task,
+        )
+        .await;
+        if res.is_ok() {
+            state_task.refresh_outside_earners().await;
+        }
+        res
+    }));
+
+    match handle.await {
+        Ok(Ok(mut result)) => {
+            if let Some(map) = result.as_object_mut() {
+                map.insert("status".to_owned(), json!("restored"));
+                map.insert("bundle_sha256".to_owned(), json!(digest));
+            }
+            Json(result).into_response()
+        }
+        Ok(Err(exc)) => {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARN: Restore of {slug} refused or undone: {}",
+                exc.detail
+            );
+            if !exc.left.is_empty() {
+                (
+                    exc.status,
+                    Json(json!({"detail": exc.detail, "left": exc.left})),
+                )
+                    .into_response()
+            } else {
+                (
+                    exc.status,
+                    Json(json!({"detail": exc.detail, "restored": false})),
+                )
+                    .into_response()
+            }
+        }
+        Err(_) => {
+            // Never return an unmarked 500 once the restore task started:
+            // - After start_restored succeeded: node is running, do not mark unfinished, report `left`.
+            // - After Docker was touched before start: keep unfinished mark, name kept volumes in note & `left`.
+            // - Before Docker was touched: nothing touched, report `restored: false`.
+            if started_ok.load(std::sync::atomic::Ordering::Acquire) {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"detail": "Internal server error", "left": target_volumes})),
+                )
+                    .into_response()
+            } else if docker_touched.load(std::sync::atomic::Ordering::Acquire) {
+                guards::mark_restore_unfinished(&state, &slug, true, &target_volumes);
+                let kept_note = format!(
+                    " {}",
+                    t(
+                        "err.orchestrator.restore_note.kept",
+                        json!({
+                            "names": target_volumes.join(", "),
+                            "n": target_volumes.len(),
+                            "slug": slug,
+                        })
+                    )
+                );
+                let detail = t(
+                    "err.orchestrator.restore_failed_undone",
+                    json!({"note": kept_note}),
+                );
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"detail": detail, "left": target_volumes})),
+                )
+                    .into_response()
+            } else {
+                let detail = t(
+                    "err.orchestrator.restore_failed_undone",
+                    json!({"note": ""}),
+                );
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"detail": detail, "restored": false})),
+                )
+                    .into_response()
+            }
+        }
+    }
 }
 
 #[cfg(test)]

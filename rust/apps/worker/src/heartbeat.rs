@@ -805,8 +805,8 @@ fn best_effort_local_ip(fallback_hostname: &str) -> String {
 }
 
 /// Truthful feature list advertised by this Rust worker today.
-/// Advertises direct deploy, LAN fence, and isolation-check features; still-unported
-/// features (restore, proxied copies, activity/miner) stay out of the list.
+/// Advertises direct deploy, LAN fence, isolation-check, backup, and restore features;
+/// still-unported features (proxied copies, activity/miner) stay out of the list.
 pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static str> {
     let mut features = vec![
         "instances",
@@ -818,6 +818,7 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
     if docker_ok {
         features.push("isolation_check");
         features.push("state_backup");
+        features.push("state_restore");
         features.push("image_updates");
         features.push("isolation_default");
         features.push("fence_gated");
@@ -833,9 +834,10 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
 }
 
 async fn unfinished_restores(state: &WorkerState) -> Option<Vec<String>> {
-    let mut slugs: std::collections::BTreeSet<String> = guards::restore_marks(&state.data_dir)
+    let running = guards::restoring_slugs(state);
+    let mut slugs: std::collections::BTreeSet<String> = guards::restore_marks_set(state)
         .ok()
-        .map(|m| m.into_keys().collect())
+        .map(|m| m.into_iter().filter(|s| !running.contains(s)).collect())
         .unwrap_or_default();
     let filters = json!({ "label": ["cashpilot.restore=helper"] });
     let helpers = state
@@ -848,6 +850,7 @@ async fn unfinished_restores(state: &WorkerState) -> Option<Vec<String>> {
         if let Some(rest) = name.strip_prefix("cashpilot-")
             && let Some(slug) = rest.strip_suffix(".restore")
             && !slug.is_empty()
+            && !running.contains(slug)
         {
             slugs.insert(slug.to_owned());
         }
