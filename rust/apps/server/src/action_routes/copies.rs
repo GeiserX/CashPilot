@@ -426,17 +426,24 @@ async fn rename_inner(
 ) -> Reply {
     let lang = resolve_locale(&headers);
     crate::worker_proxy::validate_slug(&slug, lang)?;
-    let body = model(
-        &bytes,
-        false,
-        &[
-            Field::StrictBool("replace_existing"),
-            Field::StringMap("expected_containers"),
-            Field::String("step_up_password"),
-            Field::StringMap("env"),
-        ],
+    let mut errs = Vec::new();
+    let wid_opt = collect_422(query_id(&uri), &mut errs)?;
+    let body = collect_422(
+        model(&headers, &bytes, false, crate::worker_routes::DEPLOY_FIELDS),
+        &mut errs,
     )?;
-    let wid = crate::worker_proxy::resolve_worker_id_for(&state.store, query_id(&uri)?, lang)?;
+    if !errs.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Value::Array(errs),
+        ));
+    }
+    let body = body.expect("validated body");
+    let wid = crate::worker_proxy::resolve_worker_id_for(
+        &state.store,
+        wid_opt.expect("validated worker_id"),
+        lang,
+    )?;
     let svc = service(&state.store, &slug, lang)?;
     let _claim = state.claim(&slug).await;
     let t = Target {
@@ -497,6 +504,7 @@ async fn add_inner(
     let pid = collect_422(integer(&raw, "path", "proxy_id"), &mut errs)?;
     let body = collect_422(
         model(
+            &headers,
             &bytes,
             true,
             &[
