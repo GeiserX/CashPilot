@@ -623,6 +623,17 @@ async fn spawn_fake_docker(
                 let mut g = st.lock().unwrap();
                 g.calls.push(("DELETE".into(), format!("/containers/{id}")));
                 if let Some(real) = g.find_id(&id) {
+                    let is_aside = g
+                        .containers
+                        .get(&real)
+                        .and_then(|c| c.get("Name"))
+                        .and_then(Value::as_str)
+                        .is_some_and(|n| n.ends_with("-replaced"));
+                    if is_aside
+                        && let Some((code, msg)) = g.take_fault("remove_aside")
+                    {
+                        return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                    }
                     g.containers.remove(&real);
                     return StatusCode::NO_CONTENT.into_response();
                 }
@@ -1415,8 +1426,8 @@ async fn crash_mid_deploy_all_four_starting_states_match_3x() {
         assert_eq!(status, StatusCode::OK, "state 1: {body}");
         let g = docker_state.lock().unwrap();
         assert!(
-            g.containers.contains_key("aside-1"),
-            "state 1 must NOT delete <name>-replaced"
+            !g.containers.contains_key("aside-1"),
+            "state 1 removes our own -replaced after recovery succeeds"
         );
         assert!(g.find_id("cashpilot-honeygain").is_some());
         h.abort();
@@ -3597,4 +3608,307 @@ async fn guard_12_image_update_refuses_to_start_stopped_container() {
     assert_eq!(g.containers["stopped-hg"]["State"]["Status"], "exited");
     assert!(g.create_bodies.is_empty());
     handle.abort();
+}
+
+#[tokio::test]
+async fn unclosed_command_quote_keeps_running_earner_running_for_env_and_file_secrets() {
+    for mode in [secret_env::MODE_ENV_VALUE, secret_env::MODE_FILE] {
+        let tmp = tempfile::tempdir().unwrap();
+        let shim = tmp.path().join("cashpilot-env");
+        std::fs::write(&shim, b"\x7fELF-shim").unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "running-hg",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.earner_secrets_mode = mode.into();
+        st.shim_binary = shim;
+        let router = build_worker_router_with_state(Arc::new(st));
+
+        let resp = router
+            .clone()
+            .oneshot(
+                Request::post("/api/containers/honeygain/deploy-checked")
+                    .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::ACCEPT_LANGUAGE, "es")
+                    .body(Body::from(
+                        json!({
+                            "image": "honeygain/honeygain:latest",
+                            "expected_container": "running-hg",
+                            "command": "-pass it's",
+                            "env": {"HONEYGAIN_PASSWORD": "pw"}
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "mode={mode}");
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("Docker rechaz"),
+            "expected translated Spanish error for mode={mode}, got: {body}"
+        );
+        let g = docker_state.lock().unwrap();
+        assert_eq!(
+            g.containers["running-hg"]["State"]["Status"], "running",
+            "running earner must stay running for mode={mode}"
+        );
+        assert!(
+            !g.calls.iter().any(|(_, p)| p.ends_with("/stop")),
+            "must refuse before stopping for mode={mode}: {:?}",
+            g.calls
+        );
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn active_or_unreadable_replaced_aside_refuses_before_create() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+    for (label, status_str, restarting, paused) in [
+        ("running", "running", false, false),
+        ("paused", "paused", false, true),
+        ("restarting", "restarting", true, false),
+        ("unreadable", "", false, false),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container(
+                "aside-active",
+                "cashpilot-storj-replaced",
+                "storj",
+                status_str,
+                json!([
+                    {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+                ]),
+            );
+            if let Some(c) = g.containers.get_mut("aside-active") {
+                c["State"]["Restarting"] = json!(restarting);
+                c["State"]["Paused"] = json!(paused);
+            }
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"new_identity": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "active/unreadable -replaced ({label}) must refuse 409: {body}"
+        );
+        let msg = body["detail"].as_str().unwrap_or("");
+        assert!(
+            msg.contains("cashpilot-storj-replaced") && msg.contains("Stop or remove"),
+            "refusal ({label}) must tell owner what to do: {body}"
+        );
+        assert!(
+            docker_state.lock().unwrap().create_bodies.is_empty(),
+            "must not create a second container when -replaced is {label}"
+        );
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn recovery_removes_used_aside_and_failed_removal_never_reuses_volumes() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+
+    // A. Successful recovery removes our own -replaced AFTER the new container starts,
+    //    so removing the service and deploying fresh gets fresh_vol (not old_identity).
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "aside-rec-1",
+            "cashpilot-storj-replaced",
+            "storj",
+            "exited",
+            json!([
+                {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "recovery deploy: {body}");
+        assert_eq!(body["kept_mounts"][0]["kept"], "old_identity");
+        {
+            let g = docker_state.lock().unwrap();
+            assert!(
+                !g.containers.contains_key("aside-rec-1"),
+                "used -replaced must be removed after recovery succeeds"
+            );
+            let start_idx = g
+                .calls
+                .iter()
+                .position(|(m, p)| m == "POST" && p.ends_with("/start"))
+                .expect("start must happen");
+            let del_idx = g
+                .calls
+                .iter()
+                .position(|(m, p)| m == "DELETE" && p.contains("aside-rec-1"))
+                .expect("aside removal must happen");
+            assert!(
+                del_idx > start_idx,
+                "aside must only be removed AFTER new container starts"
+            );
+        }
+
+        // Simulate user removing the service, then deploying fresh.
+        docker_state.lock().unwrap().containers.clear();
+        let (status2, body2) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status2,
+            StatusCode::OK,
+            "fresh deploy after remove: {body2}"
+        );
+        assert!(body2.get("kept_mounts").is_none());
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("fresh_vol:/app/config:rw")),
+            "fresh deploy after remove must use fresh_vol, got {binds:?}"
+        );
+        handle.abort();
+    }
+
+    // B. If removal of -replaced fails after recovery, the deploy still succeeds, logs it,
+    //    and a later fresh deploy after removing the service does NOT reuse the old volumes.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container(
+                "aside-stuck",
+                "cashpilot-storj-replaced",
+                "storj",
+                "exited",
+                json!([
+                    {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+                ]),
+            );
+            g.faults
+                .insert("remove_aside".into(), (500, "device busy".into()));
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "recovery with failed aside delete: {body}"
+        );
+        assert_eq!(body["kept_mounts"][0]["kept"], "old_identity");
+        // aside-stuck is still in Docker because DELETE returned 500.
+        assert!(
+            docker_state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("aside-stuck")
+        );
+
+        // User removes the active container (leaving only aside-stuck), then deploys fresh.
+        {
+            let mut g = docker_state.lock().unwrap();
+            let active_id = g.find_id("cashpilot-storj").unwrap();
+            g.containers.remove(&active_id);
+        }
+        let (status2, body2) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status2,
+            StatusCode::OK,
+            "fresh deploy after stuck aside: {body2}"
+        );
+        assert!(
+            body2.get("kept_mounts").is_none(),
+            "already-recovered stuck -replaced must NOT re-inject old volumes: {body2}"
+        );
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("fresh_vol:/app/config:rw")),
+            "expected fresh_vol, got {binds:?}"
+        );
+        handle.abort();
+    }
 }
