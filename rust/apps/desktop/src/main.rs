@@ -151,13 +151,13 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
         if recorded.get() || folder::check_data_folder(&app_dir).is_err() {
             return;
         }
-        recorded.set(true);
-        if let Err(err) = cashpilot_desktop_shell::helper::this_process_record(app_version())
-            .and_then(|rec| {
-                cashpilot_desktop_shell::helper::write_helper_run_record(&app_dir, &rec)
-            })
-        {
-            eprintln!("background helper: {err}");
+        // A full disk can keep the record out now. Each try makes room first, so the next
+        // one writes it.
+        match cashpilot_desktop_shell::helper::this_process_record(app_version()).and_then(|rec| {
+            cashpilot_desktop_shell::helper::write_helper_run_record(&app_dir, &rec)
+        }) {
+            Ok(()) => recorded.set(true),
+            Err(err) => eprintln!("background helper: {err}"),
         }
     };
     let exe = current_exe_string();
@@ -337,7 +337,10 @@ fn main() -> ExitCode {
             cashpilot_desktop_runtime::uninstall::user_home_dir().as_deref(),
             resolve_app_dir,
         )
-        && let Err(err) = takeover::record_current_process_at_startup(&app_dir)
+        && let Err(err) = takeover::enter_folder(
+            &app_dir,
+            !matches!(cmd, cli::Command::Window(_) | cli::Command::Daemon { .. }),
+        )
     {
         eprintln!(
             "CashPilotClub Desktop: could not record this process in {}: {err}",

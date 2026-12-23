@@ -246,6 +246,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
 /// the list of our processes needs room. Another takeover that runs now keeps its own. What
 /// cannot be removed is reported by the checks that come later.
 fn remove_our_leftovers(app_dir: &Path) {
+    crate::upgrade::remove_abandoned_staging();
     let path = app_dir.join(TAKEOVER_LOCK_FILE);
     if let Ok(file) = crate::crypto::open_regular_lock_file(&path, false)
         && file.try_lock().is_ok()
@@ -255,6 +256,15 @@ fn remove_our_leftovers(app_dir: &Path) {
         }
         let _ = file.unlock();
     }
+}
+
+/// The first thing the window and the daemon do in a folder that passed its check: make room,
+/// then note this process there. `reads_only` removes nothing.
+pub fn enter_folder(app_dir: &Path, reads_only: bool) -> Result<(), String> {
+    if !reads_only {
+        remove_our_leftovers(app_dir);
+    }
+    crate::takeover::record_current_process_at_startup(app_dir)
 }
 
 /// Every path a takeover uses is a real file or folder. A missing data folder is fine.

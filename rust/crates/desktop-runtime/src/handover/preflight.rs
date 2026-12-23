@@ -12,7 +12,7 @@ use crate::client_id::CLIENT_ID_FILE;
 use crate::config::CONFIG_LOCK_FILE;
 use crate::final_backup::final_snapshot_spec_for;
 use crate::keychain::{KeychainBackend, preflight_master_key_full_scan};
-use crate::upgrade::{ReadError, ReadOnlyDbGuard, open_db_readonly_without_sidecars};
+use crate::upgrade::{ReadError, ReadOnlyDbGuard, is_no_room, open_db_readonly_without_sidecars};
 use cashpilot_backup::PreUpgradeError;
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use std::fs;
@@ -128,7 +128,10 @@ fn open_whole(path: &Path) -> Result<ReadOnlyDbGuard, Stop> {
     let found: String = guard
         .connection()
         .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
-        .map_err(|e| unreadable(path, &e.to_string()))?;
+        .map_err(|e| match is_no_room(&e) {
+            true => temp_folder_stop(&e.to_string()),
+            false => unreadable(path, &e.to_string()),
+        })?;
     if found != "ok" {
         return Err(unreadable(
             path,

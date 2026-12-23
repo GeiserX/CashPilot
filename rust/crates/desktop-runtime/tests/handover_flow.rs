@@ -10,7 +10,8 @@ use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
     CallerRole, CheckReport, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
     ProcessTable, RegistrationStatus, RewriteResult, StopSignal, TakeoverContext, TakeoverOutcome,
-    TakeoverState, is_done, read_takeover_record, run, run_check, run_daemon_with_backoff,
+    TakeoverState, enter_folder, is_done, read_takeover_record, run, run_check,
+    run_daemon_with_backoff,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1487,6 +1488,77 @@ fn a_full_disk_never_keeps_us_from_removing_our_own_leftovers() {
     );
     assert!(!left.exists());
     assert_taken_over(&next, "a full disk");
+}
+
+/// The window and the daemon note themselves before anything else, and that needs room too.
+#[test]
+fn a_full_disk_never_keeps_the_start_from_making_room() {
+    let (tmp, kills) = (old_folder(), tempfile::tempdir().unwrap());
+    let folder = kills.path().join("app");
+    killed_at(&World::old(tmp.path()), "restore ", &folder);
+    let left = |folder: &Path| {
+        fs::read_dir(folder.join(".takeover.run"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.is_dir())
+    };
+    let gone = left(&folder).expect("the rest of a try");
+    enter_folder(&folder, true).unwrap();
+    assert!(gone.exists(), "a start that only reads removed something");
+    let full = gone.clone();
+    hooked(
+        move |point| match point.starts_with("write ") && full.exists() {
+            true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+            false => Ok(()),
+        },
+        || enter_folder(&folder, false).unwrap(),
+    );
+    assert!(!gone.exists());
+}
+
+/// A kill leaves the private copy of the database in the temporary folder.
+#[test]
+fn the_private_copy_of_a_killed_start_is_removed() {
+    let temp = std::env::temp_dir();
+    // No system gives this process ID.
+    let dead = temp.join(format!("cashpilot-preflight-{}-00112233445566aa", i32::MAX));
+    let lives = temp.join(format!(
+        "cashpilot-preflight-{}-00112233445566aa",
+        std::process::id()
+    ));
+    let other = temp.join(format!("cashpilot-preflight-{}-notes", i32::MAX));
+    for dir in [&dead, &lives, &other] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("cashpilot-desktop.db"), "rows").unwrap();
+    }
+    let tmp = old_folder();
+    World::old(tmp.path()).done();
+    let left = [&dead, &lives, &other].map(|dir| dir.exists());
+    let _ = fs::remove_dir_all(&lives);
+    let _ = fs::remove_dir_all(&other);
+    assert_eq!(left, [false, true, true]);
+}
+
+/// SQLite itself runs out of room in the private copy while it replays a cut-off write.
+#[test]
+fn no_room_to_replay_the_private_copy_is_no_damaged_database() {
+    let tmp = old_folder();
+    interrupt_a_write(&tmp.path().join(DATABASE));
+    let world = World::old(tmp.path());
+    let out = hooked(
+        |point| match point.starts_with("replay ") {
+            true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+            false => Ok(()),
+        },
+        || world.refused(),
+    );
+    let text = &out.detail;
+    assert!(
+        text.contains("Make room on the disk of the temporary folder"),
+        "{text}"
+    );
+    assert!(!text.contains("damaged"), "{text}");
+    world.done();
 }
 
 /// The private copy of the database lies in the temporary folder of the system.

@@ -101,12 +101,20 @@ pub(crate) fn open_db_readonly_without_sidecars(
                 };
                 let conn = Connection::open_with_flags(&staged_db, flags)
                     .map_err(|e| ReadError::Failed(e.to_string()))?;
-                conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .map_err(|e| {
-                    ReadError::Failed(format!("the copy of the database does not open: {e}"))
-                })?;
+                // The first read replays the journal, and that writes to the copy.
+                crate::fault::reached("replay", &staged_db)
+                    .map_err(|_| no_room_error())
+                    .and_then(|()| {
+                        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+                            r.get::<_, i64>(0)
+                        })
+                    })
+                    .map_err(|e| match is_no_room(&e) {
+                        true => ReadError::Scratch(format!("{}: {e}", staged_db.display())),
+                        false => ReadError::Failed(format!(
+                            "the copy of the database does not open: {e}"
+                        )),
+                    })?;
                 guard.conn = Some(conn);
                 return Ok(guard);
             }
@@ -118,6 +126,26 @@ pub(crate) fn open_db_readonly_without_sidecars(
     Err(ReadError::Failed(format!(
         "could not take a consistent read-only snapshot of the database: {last_err}"
     )))
+}
+
+/// SQLite could not write. Every question here only reads the live database, so this is about
+/// the private copy or SQLite's own temporary files, and says nothing about the database.
+pub(crate) fn is_no_room(err: &rusqlite::Error) -> bool {
+    use rusqlite::ffi;
+    matches!(
+        err.sqlite_error().map(|err| err.extended_code),
+        Some(
+            ffi::SQLITE_FULL
+                | ffi::SQLITE_IOERR_WRITE
+                | ffi::SQLITE_IOERR_FSYNC
+                | ffi::SQLITE_IOERR_TRUNCATE
+        )
+    )
+}
+
+/// What SQLite says when the disk is full, for the point where a test makes it so.
+fn no_room_error() -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL), None)
 }
 
 /// The file SQLite keeps beside a database.
@@ -149,6 +177,9 @@ pub(crate) fn with_database_in_place<T>(
     let answer = |conn: &Connection| {
         ask(conn).map_err(|e| match e {
             cashpilot_store_desktop::Error::Unsupported(why) => ReadError::Unsupported(why),
+            cashpilot_store_desktop::Error::Sqlite(err) if is_no_room(&err) => {
+                ReadError::Scratch(err.to_string())
+            }
             cashpilot_store_desktop::Error::Sqlite(rusqlite::Error::SqliteFailure(err, why))
                 if matches!(
                     err.code,
@@ -269,7 +300,6 @@ fn sqlite_uri(path: &Path, params: &str) -> String {
 
 /// Snapshot the live WAL database through SQLite in one read transaction.
 fn snapshot_via_sqlite(db_path: &Path, staged_db: &Path) -> Result<(), ReadError> {
-    use rusqlite::ffi;
     let live = Connection::open_with_flags(
         sqlite_uri(db_path, "mode=ro&readonly_shm=1"),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
@@ -285,18 +315,11 @@ fn snapshot_via_sqlite(db_path: &Path, staged_db: &Path) -> Result<(), ReadError
         .to_str()
         .ok_or_else(|| scratch(&"the path is not valid UTF-8"))?;
     crate::fault::reached("stage", staged_db).map_err(|e| scratch(&e))?;
-    live.execute("VACUUM INTO ?1", [target]).map_err(|e| {
-        match e.sqlite_error().map(|err| err.extended_code) {
-            // The live database is only read, so these are about the new file.
-            Some(
-                ffi::SQLITE_FULL
-                | ffi::SQLITE_IOERR_WRITE
-                | ffi::SQLITE_IOERR_FSYNC
-                | ffi::SQLITE_IOERR_TRUNCATE,
-            ) => scratch(&e),
-            _ => ReadError::Failed(format!("cannot snapshot the live database: {e}")),
-        }
-    })?;
+    live.execute("VACUUM INTO ?1", [target])
+        .map_err(|e| match is_no_room(&e) {
+            true => scratch(&e),
+            false => ReadError::Failed(format!("cannot snapshot the live database: {e}")),
+        })?;
     Ok(())
 }
 
@@ -358,6 +381,52 @@ fn copy_quiescent_snapshot(
     Ok(())
 }
 
+/// The start of the name of a staging directory. The process ID and a random number follow.
+const STAGING_PREFIX: &str = "cashpilot-preflight-";
+
+/// Remove the staging directories in the temporary folder whose process was killed. What
+/// belongs to a process that lives, or to another account, stays. It needs no free room.
+pub(crate) fn remove_abandoned_staging() {
+    let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let owner = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(STAGING_PREFIX)?.split_once('-'))
+            .filter(|(_, number)| {
+                number.len() == 16 && number.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+            .and_then(|(pid, _)| pid.parse::<i32>().ok());
+        if let Some(pid) = owner
+            && matches!(
+                crate::process_probe::probe_pid(pid),
+                crate::process_probe::LiveProcessProbe::NotFound
+            )
+            && is_own_directory(&entry.path())
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+fn is_own_directory(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: the call has no arguments and cannot fail.
+        if meta.uid() != unsafe { libc::getuid() } {
+            return false;
+        }
+    }
+    meta.is_dir() && !crate::handover::folder::is_link(&meta)
+}
+
 /// Create a new staging directory under the temp root that only the current user can
 /// enter. The name is random and creation fails on an existing path, so a directory
 /// planted in a shared temp root is never reused.
@@ -368,10 +437,7 @@ fn create_private_staging_dir() -> Result<PathBuf, ReadError> {
         let mut rand = [0u8; 8];
         getrandom::fill(&mut rand).map_err(|e| scratch(e.to_string()))?;
         let suffix: String = rand.iter().map(|b| format!("{b:02x}")).collect();
-        let dir = root.join(format!(
-            "cashpilot-preflight-{}-{suffix}",
-            std::process::id()
-        ));
+        let dir = root.join(format!("{STAGING_PREFIX}{}-{suffix}", std::process::id()));
         match crate::crypto::create_private_dir(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
