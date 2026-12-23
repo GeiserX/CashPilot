@@ -16,12 +16,7 @@ use crate::{Context, HealthCounts, QuietVerdict, Reading, quiet_verdict};
 pub(crate) fn synthetic_db() -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.db");
-<<<<<<< HEAD
     upgrade_to_v4(&path)?;
-=======
-    migrate(&path, CredentialMigration::SkipForCompatibility)?;
-    cashpilot_store_server::upgrade::upgrade_to_v4(&path)?;
->>>>>>> bf2f0289839fe9fff36bb49bca681f5766703ee4
     let source = Connection::open(path)?;
     let mut db = Connection::open_in_memory()?;
     if !matches!(Backup::new(&source, &mut db)?.step(-1)?, StepResult::Done) {
