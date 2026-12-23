@@ -19,6 +19,7 @@ cashpilot-lan-fence = { path = "../../crates/lan-fence" }
 cashpilot-server-auth = { path = "../../crates/server-auth" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-worker = { path = "../../crates/store-worker" }
+cashpilot-tunnel-spec = { path = "../../crates/tunnel-spec" }
 cashpilot-wallet-seed = { path = "../../crates/wallet-seed" }
 cashpilot-worker-api = { path = "../../crates/worker-api" }
 cashpilot-worker-runtime = { path = "../../crates/worker-runtime" }
