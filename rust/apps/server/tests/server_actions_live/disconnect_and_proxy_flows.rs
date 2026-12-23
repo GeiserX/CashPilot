@@ -261,7 +261,7 @@ async fn slug_validation_matrix() {
         "../proxied/honeygain/5",
         "honeygain/instances/2",
         "honeygain\n",
-        "custom-my_app.v2",
+        ".hidden",
         "x?y",
         "x#y",
         "..",

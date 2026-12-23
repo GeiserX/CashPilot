@@ -2376,7 +2376,7 @@ async fn routed_start_and_restart_refuse_pending_removal() {
         assert_eq!(code, StatusCode::CONFLICT, "{cmd}: {body}");
         assert_eq!(
             body["detail"],
-            json!("It was removed in the meantime."),
+            json!("it was removed meanwhile"),
             "{cmd}: {body}"
         );
         seen.take(Method::POST, &format!("/api/containers/honeygain/{cmd}"));
