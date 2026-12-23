@@ -8,7 +8,7 @@
 //!   to a direct connection).
 //! - Proxy credentials are never included in error messages or logs.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv6Addr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -69,7 +69,7 @@ impl AsyncWrite for TransportStream {
 }
 
 /// Snapshot of proxy environment variables (for deterministic testing or live process env).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct ProxyEnv {
     pub http_proxy: Option<String>,
     pub https_proxy: Option<String>,
@@ -77,22 +77,60 @@ pub struct ProxyEnv {
     pub no_proxy: Option<String>,
 }
 
+fn redact_proxy_url(raw: &str) -> String {
+    match ParsedProxy::parse(raw) {
+        Ok(p) => p.safe_label(),
+        Err(_) => "<redacted>".to_owned(),
+    }
+}
+
+impl std::fmt::Debug for ProxyEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProxyEnv")
+            .field(
+                "http_proxy",
+                &self.http_proxy.as_deref().map(redact_proxy_url),
+            )
+            .field(
+                "https_proxy",
+                &self.https_proxy.as_deref().map(redact_proxy_url),
+            )
+            .field(
+                "all_proxy",
+                &self.all_proxy.as_deref().map(redact_proxy_url),
+            )
+            .field("no_proxy", &self.no_proxy)
+            .finish()
+    }
+}
+
 impl ProxyEnv {
-    /// Read standard proxy variables from the process environment (uppercase preferred,
-    /// falling back to lowercase, matching httpx / urllib).
-    pub fn from_process_env() -> Self {
-        let get = |upper: &str, lower: &str| {
-            std::env::var(upper)
-                .ok()
-                .filter(|v| !v.trim().is_empty())
-                .or_else(|| std::env::var(lower).ok().filter(|v| !v.trim().is_empty()))
+    /// Read standard proxy variables using `httpx` precedence: lower-case wins over
+    /// upper-case, and an explicit empty lower-case value turns that proxy off.
+    pub fn from_lookup<F>(lookup: F) -> Self
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let get = |lower: &str, upper: &str| match lookup(lower) {
+            Some(v) => {
+                let t = v.trim().to_owned();
+                (!t.is_empty()).then_some(t)
+            }
+            None => lookup(upper)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty()),
         };
         Self {
-            http_proxy: get("HTTP_PROXY", "http_proxy"),
-            https_proxy: get("HTTPS_PROXY", "https_proxy"),
-            all_proxy: get("ALL_PROXY", "all_proxy"),
-            no_proxy: get("NO_PROXY", "no_proxy"),
+            http_proxy: get("http_proxy", "HTTP_PROXY"),
+            https_proxy: get("https_proxy", "HTTPS_PROXY"),
+            all_proxy: get("all_proxy", "ALL_PROXY"),
+            no_proxy: get("no_proxy", "NO_PROXY"),
         }
+    }
+
+    /// Read standard proxy variables from the process environment (`httpx` rules).
+    pub fn from_process_env() -> Self {
+        Self::from_lookup(|k| std::env::var(k).ok())
     }
 
     /// Resolve the proxy URL string for `target`, or `None` if direct.
@@ -120,7 +158,7 @@ pub(crate) enum ProxyScheme {
     Socks5h,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct ParsedProxy {
     pub scheme: ProxyScheme,
     pub host: String,
@@ -129,21 +167,38 @@ pub(crate) struct ParsedProxy {
     pub password: Option<String>,
 }
 
+impl std::fmt::Debug for ParsedProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ParsedProxy")
+            .field("scheme", &self.scheme)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("has_auth", &self.username.is_some())
+            .finish()
+    }
+}
+
 impl ParsedProxy {
     /// Parse a proxy URL without ever echoing credentials in errors.
+    /// Prepends `http://` when no `://` scheme is present, matching `httpx`.
     pub fn parse(raw: &str) -> Result<Self, HttpError> {
         let trimmed = raw.trim();
-        let url =
-            Url::parse(trimmed).map_err(|_| HttpError::InvalidUrl("invalid proxy URL".into()))?;
+        let normalized = if trimmed.contains("://") {
+            trimmed.to_owned()
+        } else if trimmed.parse::<Ipv6Addr>().is_ok() {
+            format!("http://[{trimmed}]")
+        } else {
+            format!("http://{trimmed}")
+        };
+        let url = Url::parse(&normalized)
+            .map_err(|_| HttpError::InvalidUrl("invalid proxy URL".into()))?;
         let scheme = match url.scheme().to_ascii_lowercase().as_str() {
             "http" => ProxyScheme::Http,
             "https" => ProxyScheme::Https,
             "socks5" => ProxyScheme::Socks5,
             "socks5h" => ProxyScheme::Socks5h,
-            other => {
-                return Err(HttpError::InvalidUrl(format!(
-                    "unsupported proxy scheme '{other}'"
-                )));
+            _ => {
+                return Err(HttpError::InvalidUrl("unsupported proxy scheme".into()));
             }
         };
         let host = url
@@ -242,10 +297,11 @@ fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Match `host` (and optional `port`) against a comma-separated `NO_PROXY` list.
+/// Match `host` (and optional `port`) against a comma-separated `NO_PROXY` list
+/// using `httpx` semantics (exact host, optional `:port`, `.domain` subdomains only,
+/// or `*`; CIDR ranges are not matched).
 pub fn matches_no_proxy(host: &str, port: Option<u16>, no_proxy: &str) -> bool {
     let target_host = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
-    let target_ip: Option<IpAddr> = target_host.parse().ok();
 
     for raw in no_proxy.split(',') {
         let entry = raw.trim();
@@ -255,16 +311,9 @@ pub fn matches_no_proxy(host: &str, port: Option<u16>, no_proxy: &str) -> bool {
         if entry == "*" {
             return true;
         }
-        // Check CIDR entry (e.g. `10.0.0.0/8` or `fd00::/8`).
-        if let Some((net_str, prefix_str)) = entry.split_once('/')
-            && let (Some(ip), Ok(net_ip), Ok(prefix)) = (
-                target_ip,
-                net_str.trim().trim_matches(['[', ']']).parse::<IpAddr>(),
-                prefix_str.trim().parse::<u8>(),
-            )
-            && ip_in_cidr(ip, net_ip, prefix)
-        {
-            return true;
+        // CIDR ranges do not match in httpx.
+        if entry.contains('/') {
+            continue;
         }
         // Split optional `:port` (handle IPv6 `[::1]:8080`).
         let (entry_host, entry_port) = split_host_port(entry);
@@ -278,7 +327,7 @@ pub fn matches_no_proxy(host: &str, port: Option<u16>, no_proxy: &str) -> bool {
             continue;
         }
         if let Some(suffix) = pattern.strip_prefix('.') {
-            if target_host == suffix || target_host.ends_with(&format!(".{suffix}")) {
+            if !suffix.is_empty() && target_host.ends_with(&format!(".{suffix}")) {
                 return true;
             }
         } else if target_host == pattern || target_host.ends_with(&format!(".{pattern}")) {
@@ -306,37 +355,18 @@ fn split_host_port(entry: &str) -> (&str, Option<u16>) {
     (entry, None)
 }
 
-fn ip_in_cidr(ip: IpAddr, net: IpAddr, prefix: u8) -> bool {
-    match (ip, net) {
-        (IpAddr::V4(a), IpAddr::V4(b)) if prefix <= 32 => {
-            if prefix == 0 {
-                return true;
-            }
-            let mask = u32::MAX << (32 - prefix);
-            (u32::from(a) & mask) == (u32::from(b) & mask)
-        }
-        (IpAddr::V6(a), IpAddr::V6(b)) if prefix <= 128 => {
-            if prefix == 0 {
-                return true;
-            }
-            let mask = u128::MAX << (128 - prefix);
-            (u128::from(a) & mask) == (u128::from(b) & mask)
-        }
-        _ => false,
-    }
-}
-
 /// Dial an outbound stream to `proxy` (TCP, wrapped in TLS if `https://` proxy).
 async fn dial_proxy_stream(
     proxy: &ParsedProxy,
     tls: &Arc<ClientConfig>,
 ) -> Result<TransportStream, HttpError> {
     let label = proxy.safe_label();
-    let tcp = TcpStream::connect((proxy.host.as_str(), proxy.port))
+    let dial_host = proxy.host.trim_matches(['[', ']']);
+    let tcp = TcpStream::connect((dial_host, proxy.port))
         .await
         .map_err(|e| HttpError::Connect(format!("proxy {label}: {e}")))?;
     if proxy.scheme == ProxyScheme::Https {
-        let server_name = ServerName::try_from(proxy.host.trim_matches(['[', ']']).to_owned())
+        let server_name = ServerName::try_from(dial_host.to_owned())
             .map_err(|e| HttpError::Tls(format!("proxy {label}: {e}")))?;
         let connector = TlsConnector::from(Arc::clone(tls));
         let tls_stream = connector
@@ -395,6 +425,11 @@ pub(crate) async fn connect_http_tunnel(
             break;
         }
     }
+    if !buf.ends_with(b"\r\n\r\n") {
+        return Err(HttpError::Protocol(format!(
+            "proxy {label}: CONNECT response headers too large"
+        )));
+    }
     let header_str = std::str::from_utf8(&buf)
         .map_err(|_| HttpError::Protocol(format!("proxy {label}: invalid CONNECT response")))?;
     let status_line = header_str.lines().next().unwrap_or("");
@@ -426,7 +461,8 @@ pub(crate) async fn connect_socks5(
     target_port: u16,
 ) -> Result<TransportStream, HttpError> {
     let label = proxy.safe_label();
-    let mut tcp = TcpStream::connect((proxy.host.as_str(), proxy.port))
+    let dial_host = proxy.host.trim_matches(['[', ']']);
+    let mut tcp = TcpStream::connect((dial_host, proxy.port))
         .await
         .map_err(|e| HttpError::Connect(format!("proxy {label}: {e}")))?;
 
@@ -485,19 +521,11 @@ pub(crate) async fn connect_socks5(
         }
     }
 
-    // 2. CONNECT command
+    // 2. CONNECT command: both `socks5://` and `socks5h://` send domain names to the proxy
+    //    so target hostnames are never leaked to the owner's local DNS resolver.
     let clean_host = target_host.trim_matches(['[', ']']);
     let mut cmd = vec![0x05, 0x01, 0x00];
-    let resolved_ip: Option<IpAddr> = if proxy.scheme == ProxyScheme::Socks5h {
-        clean_host.parse().ok()
-    } else if let Ok(ip) = clean_host.parse::<IpAddr>() {
-        Some(ip)
-    } else {
-        tokio::net::lookup_host((clean_host, target_port))
-            .await
-            .ok()
-            .and_then(|mut it| it.next().map(|sa| sa.ip()))
-    };
+    let resolved_ip: Option<IpAddr> = clean_host.parse().ok();
     match resolved_ip {
         Some(IpAddr::V4(v4)) => {
             cmd.push(0x01);

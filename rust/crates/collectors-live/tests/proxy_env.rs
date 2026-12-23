@@ -226,21 +226,23 @@ async fn socks5h_proxy_with_auth_tunnels_request_to_target() {
 }
 
 #[test]
-fn no_proxy_matching_covers_exact_suffix_cidr_port_and_wildcard() {
+fn no_proxy_matching_follows_httpx_rules() {
     assert!(matches_no_proxy("api.github.com", Some(443), "*"));
     assert!(matches_no_proxy("api.github.com", Some(443), ".github.com"));
-    assert!(matches_no_proxy("github.com", Some(443), ".github.com"));
+    assert!(
+        !matches_no_proxy("github.com", Some(443), ".github.com"),
+        ".github.com matches subdomains only, not bare github.com"
+    );
+    assert!(matches_no_proxy("github.com", Some(443), "github.com"));
     assert!(!matches_no_proxy(
         "evilgithub.com",
         Some(443),
         ".github.com"
     ));
-    assert!(matches_no_proxy(
-        "192.168.1.50",
-        Some(8080),
-        "192.168.0.0/16"
-    ));
-    assert!(!matches_no_proxy("10.0.0.1", Some(8080), "192.168.0.0/16"));
+    assert!(
+        !matches_no_proxy("192.168.1.50", Some(8080), "192.168.0.0/16"),
+        "CIDR ranges must not bypass proxy (matching httpx)"
+    );
     assert!(matches_no_proxy(
         "worker.lan",
         Some(8081),
@@ -251,4 +253,190 @@ fn no_proxy_matching_covers_exact_suffix_cidr_port_and_wildcard() {
         Some(8082),
         "worker.lan:8081"
     ));
+}
+
+#[test]
+fn proxy_env_lowercase_precedence_empty_disables_and_debug_redacts() {
+    let env = ProxyEnv::from_lookup(|k| match k {
+        "http_proxy" => Some("".to_owned()),
+        "HTTP_PROXY" => Some("http://upper:3128".to_owned()),
+        "https_proxy" => Some("http://bob:secret-pw@lower:3128".to_owned()),
+        "HTTPS_PROXY" => Some("http://upper:3128".to_owned()),
+        _ => None,
+    });
+    assert_eq!(
+        env.http_proxy, None,
+        "empty lowercase http_proxy must turn proxy off rather than falling back to HTTP_PROXY"
+    );
+    assert_eq!(
+        env.https_proxy.as_deref(),
+        Some("http://bob:secret-pw@lower:3128"),
+        "lowercase https_proxy must win over HTTPS_PROXY"
+    );
+    let dbg = format!("{env:?}");
+    assert!(
+        !dbg.contains("secret-pw") && !dbg.contains("bob"),
+        "Debug output of ProxyEnv must redact credentials, got: {dbg}"
+    );
+}
+
+#[tokio::test]
+async fn proxy_without_scheme_bare_host_ipv4_ipv6_and_userpass_connect_and_redact_errors() {
+    // 1. Bare IPv4 host:port (no http://) connects and routes requests.
+    let (target_base, target_hits) = spawn_target().await;
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let seen_auth = Arc::new(Mutex::new(String::new()));
+    let seen_bg = seen_auth.clone();
+    tokio::spawn(async move {
+        for _ in 0..3 {
+            if let Ok((mut stream, _)) = proxy_listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                *seen_bg.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let resp = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nprox";
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        }
+    });
+
+    // Bare IPv4:port
+    let client_v4 = HttpClient::new(Duration::from_secs(3)).with_proxy_env(ProxyEnv {
+        http_proxy: Some(format!("127.0.0.1:{}", proxy_addr.port())),
+        ..ProxyEnv::default()
+    });
+    let r = client_v4
+        .get(&format!("{target_base}/ping"), &[], None, false)
+        .await
+        .unwrap();
+    assert_eq!(r.text(), "prox");
+
+    // Bare hostname:port (`localhost:port`)
+    let client_host = HttpClient::new(Duration::from_secs(3)).with_proxy_env(ProxyEnv {
+        http_proxy: Some(format!("localhost:{}", proxy_addr.port())),
+        ..ProxyEnv::default()
+    });
+    let r2 = client_host
+        .get(&format!("{target_base}/ping"), &[], None, false)
+        .await
+        .unwrap();
+    assert_eq!(r2.text(), "prox");
+
+    // Bare user:password@host:port (no scheme)
+    let client_auth = HttpClient::new(Duration::from_secs(3)).with_proxy_env(ProxyEnv {
+        http_proxy: Some(format!("bob:pw-secret@127.0.0.1:{}", proxy_addr.port())),
+        ..ProxyEnv::default()
+    });
+    let r3 = client_auth
+        .get(&format!("{target_base}/ping"), &[], None, false)
+        .await
+        .unwrap();
+    assert_eq!(r3.text(), "prox");
+    assert!(
+        seen_auth
+            .lock()
+            .unwrap()
+            .contains("Proxy-Authorization: Basic "),
+        "user:pass@host:port without scheme must send Proxy-Authorization"
+    );
+    assert_eq!(target_hits.load(Ordering::SeqCst), 0);
+
+    // Dead bare user:password@host:port must never leak username or password in error.
+    let dead_port = {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let err = HttpClient::new(Duration::from_secs(2))
+        .with_proxy_env(ProxyEnv {
+            http_proxy: Some(format!("bob-user:pw-hidden@127.0.0.1:{dead_port}")),
+            ..ProxyEnv::default()
+        })
+        .get(&format!("{target_base}/ping"), &[], None, false)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        !err.contains("bob-user") && !err.contains("pw-hidden"),
+        "error must never contain username or password, got: {err}"
+    );
+
+    // 2. IPv6 proxy `[::1]:port` (both with and without scheme) strips brackets and connects.
+    if let Ok(v6_listener) = TcpListener::bind("[::1]:0").await {
+        let v6_port = v6_listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            if let Ok((mut stream, _)) = v6_listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                let resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nv6";
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+        let client_v6 = HttpClient::new(Duration::from_secs(3)).with_proxy_env(ProxyEnv {
+            http_proxy: Some(format!("[::1]:{v6_port}")),
+            ..ProxyEnv::default()
+        });
+        let rv6 = client_v6
+            .get(&format!("{target_base}/ping"), &[], None, false)
+            .await
+            .unwrap();
+        assert_eq!(rv6.text(), "v6");
+    }
+}
+
+#[tokio::test]
+async fn socks5_resolves_hostname_on_proxy_not_locally() {
+    let (target_base, target_hits) = spawn_target().await;
+    let target_port: u16 = target_base.rsplit(':').next().unwrap().parse().unwrap();
+
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let saw_domain_atyp = Arc::new(AtomicUsize::new(0));
+    let saw_bg = saw_domain_atyp.clone();
+    tokio::spawn(async move {
+        let (mut client_sock, _) = proxy_listener.accept().await.unwrap();
+        let mut greet = [0u8; 3];
+        client_sock.read_exact(&mut greet).await.unwrap();
+        client_sock.write_all(&[0x05, 0x00]).await.unwrap();
+        let mut req_head = [0u8; 4];
+        client_sock.read_exact(&mut req_head).await.unwrap();
+        if req_head[3] == 0x03 {
+            saw_bg.fetch_add(1, Ordering::SeqCst);
+            let mut len = [0u8; 1];
+            client_sock.read_exact(&mut len).await.unwrap();
+            let mut host = vec![0u8; len[0] as usize];
+            client_sock.read_exact(&mut host).await.unwrap();
+            let mut port_b = [0u8; 2];
+            client_sock.read_exact(&mut port_b).await.unwrap();
+            let port = u16::from_be_bytes(port_b);
+            let mut upstream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            client_sock
+                .write_all(&[0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0])
+                .await
+                .unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut client_sock, &mut upstream).await;
+        }
+    });
+
+    let client = HttpClient::new(Duration::from_secs(3)).with_proxy_env(ProxyEnv {
+        http_proxy: Some(format!("socks5://{proxy_addr}")),
+        ..ProxyEnv::default()
+    });
+    let resp = client
+        .get(
+            &format!("http://localhost:{target_port}/ping"),
+            &[],
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status, 200);
+    assert_eq!(target_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        saw_domain_atyp.load(Ordering::SeqCst),
+        1,
+        "socks5:// must send hostname (ATYP 0x03) to proxy instead of resolving locally"
+    );
 }
