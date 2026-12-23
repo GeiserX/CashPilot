@@ -1149,8 +1149,6 @@ impl DockerClient {
     /// Default 3.x deadline for `orchestrator.check_image` pulls (900 seconds).
     pub const IMAGE_CHECK_PULL_TIMEOUT: Duration = Duration::from_secs(900);
 
-    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming progress lines
-    /// under the client's normal request timeout (`self.timeout`).
     /// Pull an image (`POST /images/create?fromImage=...&tag=...`) with a per-read idle timeout
     /// (`self.timeout`) instead of a total transfer deadline, matching 3.x's docker-py read timeout.
     pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
