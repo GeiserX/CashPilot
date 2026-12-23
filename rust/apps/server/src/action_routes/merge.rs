@@ -261,62 +261,6 @@ pub(crate) fn shlex_quote(raw: &str) -> String {
     }
 }
 
-fn shlex_split_basic(template: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut cur = String::new();
-    let mut in_token = false;
-    let mut quote: Option<char> = None;
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        match quote {
-            Some('\'') => {
-                if c == '\'' {
-                    quote = None;
-                } else {
-                    cur.push(c);
-                }
-            }
-            Some('"') => {
-                if c == '"' {
-                    quote = None;
-                } else if c == '\\'
-                    && let Some(&next) = chars.peek()
-                    && matches!(next, '"' | '\\' | '$' | '`')
-                {
-                    cur.push(chars.next().unwrap_or(c));
-                } else {
-                    cur.push(c);
-                }
-            }
-            None => {
-                if c.is_whitespace() {
-                    if in_token {
-                        tokens.push(std::mem::take(&mut cur));
-                        in_token = false;
-                    }
-                } else if c == '\'' || c == '"' {
-                    quote = Some(c);
-                    in_token = true;
-                } else if c == '\\' {
-                    in_token = true;
-                    if let Some(next) = chars.next() {
-                        cur.push(next);
-                    }
-                } else {
-                    in_token = true;
-                    cur.push(c);
-                }
-            }
-            _ => {}
-        }
-    }
-    if in_token {
-        tokens.push(cur);
-    }
-    tokens
-}
-
-/// Port of `app/orchestrator.py:filled_catalog_command` (`orchestrator.py:4000-4012`).
 pub(crate) fn same_docker_command(a: Option<&str>, b: Option<&str>) -> bool {
     let a = a.unwrap_or("");
     let b = b.unwrap_or("");
@@ -329,11 +273,16 @@ pub(crate) fn same_docker_command(a: Option<&str>, b: Option<&str>) -> bool {
     }
 }
 
-pub(crate) fn filled_catalog_command(template: &str, env: &BTreeMap<String, String>) -> String {
+/// Port of `app/orchestrator.py:filled_catalog_command` (`orchestrator.py:4000-4012`).
+pub(crate) fn filled_catalog_command(
+    template: &str,
+    env: &BTreeMap<String, String>,
+) -> Result<String, cashpilot_deployment_api::drift::ShlexError> {
     if !template.contains("${") {
-        return template.to_owned();
+        return Ok(template.to_owned());
     }
-    shlex_split_basic(template)
+    let words = cashpilot_deployment_api::drift::shlex_split(template)?;
+    Ok(words
         .into_iter()
         .map(|tok| {
             let filled = var_placeholder_re()
@@ -346,7 +295,7 @@ pub(crate) fn filled_catalog_command(template: &str, env: &BTreeMap<String, Stri
             shlex_quote(&filled)
         })
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" "))
 }
 
 pub(super) fn apply_recorded(
@@ -550,8 +499,9 @@ pub(crate) fn instance_spec(spec: &Value, instance: i64, docker_conf: &Value) ->
                         .collect()
                 })
                 .unwrap_or_default();
-            let rebuilt = filled_catalog_command(tpl, &env_bt);
-            copy["command"] = Value::String(rebuilt);
+            if let Ok(rebuilt) = filled_catalog_command(tpl, &env_bt) {
+                copy["command"] = Value::String(rebuilt);
+            }
         } else if let Some(cmd) = spec.get("command").and_then(Value::as_str) {
             let mut replaced = cmd.to_owned();
             for (old, new) in &renames {
@@ -894,5 +844,28 @@ mod tests {
             div.is_empty(),
             "unexpected divergence when recorded spec omits network_mode: {div:?}"
         );
+    }
+
+    #[test]
+    fn filled_catalog_command_matches_python_backslash_nbsp_and_hash() {
+        let mut env = BTreeMap::new();
+        env.insert("V".to_owned(), "ok".to_owned());
+        assert_eq!(
+            filled_catalog_command("\"a\\$b\" ${V}", &env).unwrap(),
+            "'a\\$b' ok"
+        );
+        assert_eq!(
+            filled_catalog_command("a\u{00a0}b ${V}", &env).unwrap(),
+            "'a\u{00a0}b' ok"
+        );
+        assert_eq!(
+            filled_catalog_command("run --tag #1 --token ${V}", &env).unwrap(),
+            "run --tag '#1' --token ok"
+        );
+        assert!(filled_catalog_command("run \"unclosed ${V}", &env).is_err());
+        assert!(!same_docker_command(
+            Some("run --tag #1 --token abc"),
+            Some("run --tag #1 --token xyz")
+        ));
     }
 }

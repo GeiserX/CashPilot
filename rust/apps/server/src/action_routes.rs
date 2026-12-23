@@ -2638,7 +2638,7 @@ async fn deploy_locked(
         .get("command")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .map(|cmd| merge::filled_catalog_command(cmd, &env));
+        .and_then(|cmd| merge::filled_catalog_command(cmd, &env).ok());
 
     let env_map: Map<String, Value> = env
         .iter()
@@ -2711,7 +2711,20 @@ async fn deploy_locked(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        spec["command"] = Value::String(merge::filled_catalog_command(raw_cmd, &merged_env));
+        match merge::filled_catalog_command(raw_cmd, &merged_env) {
+            Ok(cmd) => spec["command"] = Value::String(cmd),
+            Err(_) => {
+                return ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    tr(
+                        locale,
+                        "api.invalid_value",
+                        json!({"invalid": tr(locale, "app.custom.command", Value::Null)}),
+                    ),
+                )
+                .into_response();
+            }
+        }
     }
     if docker_conf["fence_gated"] == true {
         match merge::apply_fence_gated(
@@ -2743,11 +2756,12 @@ async fn deploy_locked(
             .get("command")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let expected_cmd = merge::filled_catalog_command(raw_cmd, &rec_env);
-        if !merge::same_docker_command(
-            rec.get("command").and_then(Value::as_str),
-            Some(&expected_cmd),
-        ) {
+        if let Ok(expected_cmd) = merge::filled_catalog_command(raw_cmd, &rec_env)
+            && !merge::same_docker_command(
+                rec.get("command").and_then(Value::as_str),
+                Some(&expected_cmd),
+            )
+        {
             divergence.push(
                 "command: using the catalog's current command; this service last ran a different one"
                     .to_owned(),
@@ -2885,6 +2899,13 @@ async fn deploy_locked(
     {
         Ok(v) => v,
         Err(mut e) => {
+            if e.is_malformed_worker_json()
+                && let Some(update) = &body.update
+            {
+                update
+                    .malformed
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             if !e.outcome_unknown {
                 let _ = hold.finish(false);
             }
