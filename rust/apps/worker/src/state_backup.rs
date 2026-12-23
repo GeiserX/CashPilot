@@ -205,6 +205,9 @@ fn unsafe_member(
             quote(&bad.to_string())
         ));
     }
+    if member.uid < 0 || member.gid < 0 {
+        return Some(format!("{q} has a negative owner id"));
+    }
     if !member.mtime.is_finite() || member.mtime.abs() >= 1e10 {
         return Some(format!("{q} has an invalid modification time"));
     }

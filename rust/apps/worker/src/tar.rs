@@ -29,8 +29,8 @@ pub struct Member {
     pub kind: Kind,
     pub size: u64,
     pub mode: u32,
-    pub uid: u64,
-    pub gid: u64,
+    pub uid: i64,
+    pub gid: i64,
     pub mtime: f64,
     /// The member's own PAX records (`TarInfo.pax_headers`).
     pub pax: BTreeMap<String, String>,
@@ -197,8 +197,8 @@ struct Header {
     typeflag: u8,
     size: u64,
     mode: u32,
-    uid: u64,
-    gid: u64,
+    uid: i64,
+    gid: i64,
     mtime: f64,
 }
 
@@ -312,8 +312,10 @@ fn parse_header(block: &[u8]) -> Result<Header, String> {
         typeflag,
         size: number(&block[124..136])?,
         mode: number(&block[100..108])? as u32,
-        uid: number(&block[108..116])?,
-        gid: number(&block[116..124])?,
+        uid: i64::try_from(signed_number(&block[108..116])?)
+            .map_err(|_| "invalid header".to_owned())?,
+        gid: i64::try_from(signed_number(&block[116..124])?)
+            .map_err(|_| "invalid header".to_owned())?,
         mtime: signed_number(&block[136..148])? as f64,
     })
 }
