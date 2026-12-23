@@ -1118,7 +1118,8 @@ mod tests {
                         "Image": c["ImageId"].as_str().unwrap_or("sha256:img1"),
                         "State": {
                             "Status": c["Status"],
-                            "Running": c["Status"] == "running" || c["Status"] == "paused",
+                            "Running": c["Status"] == "running"
+                                || c["Status"] == "paused" && c["StatusOnly"] != true,
                             "RestartCount": c["RestartCount"].as_i64().unwrap_or(0)
                         },
                         "Config": {
@@ -4985,10 +4986,18 @@ mod tests {
     /// the restart policy. That one is named, and a later start of the app finishes it.
     #[tokio::test]
     async fn a_hold_stops_what_is_up() {
-        for status in ["running", "restarting", "paused"] {
+        for (status, by_status) in [
+            ("running", false),
+            ("restarting", false),
+            ("paused", false),
+            ("paused", true),
+        ] {
             for refused in [false, true] {
                 let have = [(SIA, status, "unless-stopped")];
                 let (engine, state, direct, dir) = hold_mock(&have).await;
+                // An engine that says only by the status that a paused one is up.
+                state.lock().unwrap().containers.get_mut(SIA).unwrap()["StatusOnly"] =
+                    json!(by_status);
                 if refused {
                     state.lock().unwrap().refuse_once = Some("/update".into());
                 }

@@ -4337,6 +4337,17 @@ requirements:
         assert_eq!(stops(h.runtime.calls()), 4);
         h.mgr.stop_service("honeygain").await.unwrap();
         h.mgr.stop_service_copy("honeygain", 2).await.unwrap();
+
+        // Every copy of a deploy is wanted again.
+        h.fence.set_failure(None);
+        h.mgr.stop_service_copy("honeygain", 2).await.unwrap();
+        assert_eq!(h.fence.stopped(), ["cashpilot-honeygain-2"]);
+        let (none, opts) = (BTreeMap::new(), DeployOptions::default());
+        h.mgr
+            .deploy_service("honeygain", &none, opts)
+            .await
+            .unwrap();
+        assert!(h.fence.stopped().is_empty());
     }
 
     /// Go Deploy (services/manager.go:672-678): once the direct primary runs, the route is
