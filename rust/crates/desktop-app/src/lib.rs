@@ -16,6 +16,8 @@ pub mod links;
 pub mod logs;
 pub mod notifications;
 pub mod secret_copy;
+pub mod securevm;
+pub mod securevm_sweep;
 pub mod settings;
 pub mod state;
 pub mod traits;

@@ -13,6 +13,7 @@ fakes = []
 base64 = "0.22"
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-i18n = { path = "../i18n" }
+cashpilot-securevm-core = { path = "../securevm-core" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 gethostname = "1.1"
 getrandom = "0.3"
