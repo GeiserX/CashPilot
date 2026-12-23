@@ -100,9 +100,6 @@ pub struct RuntimeHealth {
 pub type ImageTick =
     Arc<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send>> + Send + Sync>;
 
-/// Callback invoked by `WarmSessionEpochs` to push each `(user_id, epoch)` into live auth state.
-pub type SessionEpochSink = Arc<dyn Fn(i64, f64) + Send + Sync>;
-
 /// Real `Jobs` implementation wired to `ServerStore`, live HTTP collectors, and `RuntimeHealth`.
 #[derive(Clone)]
 pub struct ServerJobs {
@@ -117,7 +114,6 @@ pub struct ServerJobs {
     pub ip_checks: IpChecksState,
     pub activity_bell: ActivityBellState,
     pub session_epochs: Arc<Mutex<BTreeMap<i64, f64>>>,
-    pub session_epoch_sink: Arc<OnceLock<SessionEpochSink>>,
     pub notify: NotifyConfig,
     pub rates: LiveRates,
     pub image_tick: Arc<OnceLock<ImageTick>>,
@@ -158,7 +154,6 @@ impl ServerJobs {
             ip_checks: IpChecksState::new(),
             activity_bell: ActivityBellState::new(),
             session_epochs: Arc::new(Mutex::new(BTreeMap::new())),
-            session_epoch_sink: Default::default(),
             notify: NotifyConfig::default(),
             rates: LiveRates::with_provider(client, overrides),
             image_tick: Default::default(),

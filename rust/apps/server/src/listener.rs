@@ -572,8 +572,38 @@ impl WorkerCaller for ServerWorkerCaller {
         let fleet_key = self.fleet_key.clone();
         Box::pin(async move {
             use cashpilot_server_jobs::ProxiedStartError;
+            if proxy_definition["kind"].as_str() == Some("wireguard") {
+                let supports_wg = store
+                    .with_connection(|c| -> rusqlite::Result<bool> {
+                        let raw: String = c.query_row(
+                            "SELECT COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
+                            [worker_id],
+                            |r| r.get(0),
+                        )?;
+                        let info = serde_json::from_str::<serde_json::Value>(&raw)
+                            .unwrap_or(serde_json::Value::Null);
+                        Ok(info["features"].as_array().is_some_and(|a| {
+                            a.iter().any(|f| f.as_str() == Some("proxy_wireguard"))
+                        }))
+                    })
+                    .unwrap_or(false);
+                if !supports_wg {
+                    return Err(ProxiedStartError::Other(409));
+                }
+            }
+            let worker_spec = serde_json::json!({
+                "kind": proxy_definition["kind"],
+                "host": proxy_definition["host"].as_str().unwrap_or(""),
+                "port": proxy_definition["port"].as_i64().unwrap_or(0),
+                "username": proxy_definition["username"].as_str().filter(|s| !s.is_empty()),
+                "password": proxy_definition["password"].as_str().filter(|s| !s.is_empty()),
+                "auth_key": proxy_definition["auth_key"].as_str().filter(|s| !s.is_empty()),
+                "exit_node": proxy_definition["exit_node"].as_str().unwrap_or(""),
+                "login_server": proxy_definition["login_server"].as_str().unwrap_or(""),
+                "wg_config": proxy_definition["wg_config"].as_str().filter(|s| !s.is_empty()),
+            });
             let checked_body = serde_json::json!({
-                "proxy": proxy_definition,
+                "proxy": worker_spec,
                 "expected_container": serde_json::Value::Null,
                 "unless_tripped": true,
             });

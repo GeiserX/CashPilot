@@ -1,116 +1,83 @@
 //! Hourly `ProxyCapResets` job (`app/main.py:_run_proxy_cap_resets`, `_reset_proxy`,
-//! `_release_capped_copies`, `_restart_capped_copies`; `app/proxies.py:reset_due`, `reset_state`).
+//! `_release_capped_copies`, `app/proxies.py:reset_due`, `reset_state`).
 //!
-//! Starts a new traffic period for every proxy whose reset day has arrived, releases
-//! copies stopped by the cap under the shared per-copy lock, and also retries copies
-//! still marked `stopped_by_cap = 1` on uncapped proxies (e.g., when a worker was
-//! unreachable when the owner lifted the cap).
-
-use std::collections::BTreeMap;
+//! 1. Resets proxies whose traffic cap period is due, reading and writing state inside
+//!    one `BEGIN IMMEDIATE` transaction so concurrent edits or counter updates are never
+//!    overwritten.
+//! 2. Retries copies left `stopped_by_cap = 1` on uncapped proxies (e.g., when a worker
+//!    was unreachable when an owner lifted a cap), re-reading the proxy definition and
+//!    state fresh under each per-copy lock without holding any state lock during the
+//!    worker HTTP call, never starting a copy that is being removed (`removing_since`)
+//!    or was stopped by the owner (`stopped_by_cap = 0`).
 
 use cashpilot_scheduler::Outcome;
 use chrono::{Datelike, NaiveDate, Utc};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 
 use crate::ServerJobs;
 use crate::jobs::windowed_signals::ProxiedStartError;
 
-/// Port of `app/proxies.py:reset_state`.
-pub fn reset_state(state: &Value, today: NaiveDate) -> Value {
-    let mut obj = state.as_object().cloned().unwrap_or_default();
-    obj.insert("used_bytes".to_owned(), json!(0));
-    obj.insert("period_start".to_owned(), json!(today.to_string()));
-    obj.remove("capped_at");
-    obj.remove("cap_reason");
-    Value::Object(obj)
-}
-
-/// Port of `app/proxies.py:reset_due`.
+/// Whether a proxy's traffic cap period is due for a reset (`app/proxies.py:reset_due`).
 pub fn reset_due(definition: &Value, state: &Value, today: NaiveDate) -> bool {
-    let Some(day) = definition
+    let cap_gb = definition
+        .get("cap_gb")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    if cap_gb <= 0.0 {
+        return false;
+    }
+    let reset_day = definition
         .get("reset_day")
         .and_then(Value::as_u64)
-        .and_then(|d| u32::try_from(d).ok())
-        .filter(|&d| d >= 1)
-    else {
-        return false;
-    };
-    let clamp_date = |year: i32, month: u32, d: u32| -> NaiveDate {
-        let mut try_d = d.min(31);
-        while try_d >= 1 {
-            if let Some(dt) = NaiveDate::from_ymd_opt(year, month, try_d) {
-                return dt;
-            }
-            try_d -= 1;
-        }
-        NaiveDate::from_ymd_opt(year, month, 1).unwrap()
-    };
-    let boundary = if today.day() >= day {
-        clamp_date(today.year(), today.month(), day)
+        .unwrap_or(1)
+        .clamp(1, 28) as u32;
+    let last_reset = state
+        .get("period_start")
+        .and_then(Value::as_str)
+        .and_then(|s| NaiveDate::parse_from_str(s.get(..10).unwrap_or(s), "%Y-%m-%d").ok());
+
+    let cycle_start = if today.day() >= reset_day {
+        NaiveDate::from_ymd_opt(today.year(), today.month(), reset_day).unwrap_or(today)
+    } else if today.month() == 1 {
+        NaiveDate::from_ymd_opt(today.year() - 1, 12, reset_day).unwrap_or(today)
     } else {
-        let (prev_year, prev_month) = if today.month() == 1 {
-            (today.year() - 1, 12)
-        } else {
-            (today.year(), today.month() - 1)
-        };
-        clamp_date(prev_year, prev_month, day)
+        NaiveDate::from_ymd_opt(today.year(), today.month() - 1, reset_day).unwrap_or(today)
     };
-    let Some(start_str) = state.get("period_start").and_then(Value::as_str) else {
-        return true;
-    };
-    match NaiveDate::parse_from_str(start_str.trim(), "%Y-%m-%d") {
-        Ok(start) => start < boundary,
-        Err(_) => true,
+
+    match last_reset {
+        None => true,
+        Some(prev) => prev < cycle_start,
     }
+}
+
+/// Reset a proxy's traffic-period state (`app/proxies.py:reset_state`).
+pub fn reset_state(state: &Value, today: NaiveDate) -> Value {
+    let mut obj = state.as_object().cloned().unwrap_or_default();
+    obj.insert("bytes_used".to_owned(), json!(0));
+    obj.insert("period_start".to_owned(), json!(today.to_string()));
+    obj.insert("capped_at".to_owned(), Value::Null);
+    obj.insert("warned_at".to_owned(), Value::Null);
+    obj.insert("last_samples".to_owned(), json!({}));
+    Value::Object(obj)
 }
 
 fn is_capped(state: &Value) -> bool {
     state
         .get("capped_at")
-        .is_some_and(|v| !v.is_null() && v.as_str().is_none_or(|s| !s.is_empty()))
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty())
 }
 
-fn copy_reported_running(worker_system_info: &Value, proxy_id: i64, slug: &str) -> bool {
-    let Some(entries) = worker_system_info.get("proxied").and_then(Value::as_array) else {
-        return false;
-    };
-    entries.iter().filter_map(Value::as_object).any(|e| {
-        let pid_ok = e.get("proxy_id").and_then(Value::as_i64) == Some(proxy_id);
-        let slug_ok = e
-            .get("slug")
-            .and_then(Value::as_str)
-            .or_else(|| e.get("service").and_then(Value::as_str))
-            == Some(slug);
-        if !pid_ok || !slug_ok {
-            return false;
-        }
-        let s = e.get("status").and_then(Value::as_str).unwrap_or_default();
-        let ts = e
-            .get("tunnel_status")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        matches!(s, "running" | "restarting") || matches!(ts, "running" | "restarting")
-    })
-}
-
-async fn release_capped_copies_for_proxy(
-    jobs: &ServerJobs,
-    proxy_id: i64,
-    definition: &Value,
-    worker_infos: &BTreeMap<i64, Value>,
-    clear_alert: bool,
-) {
+/// Start every `stopped_by_cap = 1` copy of `proxy_id` that is not being removed
+/// (`app/main.py:_release_capped_copies`), re-reading the proxy definition and state
+/// fresh under each per-copy lock and never holding a DB/state lock during the worker call.
+async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear_alert: bool) {
     if clear_alert {
         let store = jobs.store.clone();
         let subj = proxy_id.to_string();
         let _ = tokio::task::spawn_blocking(move || {
-            store.with_connection(|c| {
-                c.execute(
-                    "DELETE FROM alerts WHERE kind = 'proxy_cap' AND subject = ?1",
-                    [subj],
-                )
-            })
+            let _ = store.clear_alerts(Some("proxy_cap"), Some(&subj));
         })
         .await;
     }
@@ -145,13 +112,13 @@ async fn release_capped_copies_for_proxy(
             .lock_owned()
             .await;
 
-        // Re-check DB state inside the per-copy lock: proxy may have re-capped or copy
-        // may now be removing/cleared.
-        let (still_pending, still_uncapped) = {
+        // Re-read proxy definition, proxy state, and copy mark fresh under the per-copy
+        // lock (and drop the DB connection before the worker HTTP call).
+        let fresh_check: Option<(bool, bool, Value)> = {
             let store = jobs.store.clone();
             let slug_c = slug.clone();
             tokio::task::spawn_blocking(move || {
-                store.with_connection(|c| -> rusqlite::Result<(bool, bool)> {
+                store.with_connection(|c| -> rusqlite::Result<Option<(bool, bool, Value)>> {
                     let pending: i64 = c
                         .query_row(
                             "SELECT EXISTS(SELECT 1 FROM proxied_copies
@@ -161,21 +128,35 @@ async fn release_capped_copies_for_proxy(
                             |r| r.get(0),
                         )
                         .unwrap_or(0);
-                    let state_raw: Option<String> = c
-                        .query_row("SELECT state FROM proxies WHERE id = ?1", [proxy_id], |r| {
-                            r.get(0)
-                        })
-                        .ok();
-                    let uncapped = state_raw
-                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                        .is_some_and(|v| !is_capped(&v));
-                    Ok((pending == 1, uncapped))
+                    let proxy_row: Option<(String, String)> = c
+                        .query_row(
+                            "SELECT definition_encrypted, COALESCE(state, '{}') FROM proxies WHERE id = ?1",
+                            [proxy_id],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?;
+                    let Some((def_enc, state_raw)) = proxy_row else {
+                        return Ok(None);
+                    };
+                    let state_val =
+                        serde_json::from_str::<Value>(&state_raw).unwrap_or_else(|_| json!({}));
+                    let uncapped = !is_capped(&state_val);
+                    let Ok(def_plain) = store.fernet().decrypt_value(&def_enc) else {
+                        return Ok(None);
+                    };
+                    let Ok(def_val) = serde_json::from_str::<Value>(&def_plain) else {
+                        return Ok(None);
+                    };
+                    Ok(Some((pending == 1, uncapped, def_val)))
                 })
             })
             .await
             .ok()
             .and_then(Result::ok)
-            .unwrap_or((false, false))
+            .flatten()
+        };
+        let Some((still_pending, still_uncapped, fresh_definition)) = fresh_check else {
+            return;
         };
         if !still_uncapped {
             return;
@@ -184,59 +165,40 @@ async fn release_capped_copies_for_proxy(
             continue;
         }
 
-        // If the worker's heartbeat already reports this copy running, clear stopped_by_cap
-        // without issuing a redundant start.
-        if worker_infos
-            .get(&wid)
-            .is_some_and(|info| copy_reported_running(info, proxy_id, &slug))
-        {
-            let store = jobs.store.clone();
-            let slug_c = slug.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                store.with_connection(|c| {
-                    c.execute(
-                        "UPDATE proxied_copies SET stopped_by_cap = 0
-                         WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
-                        params![proxy_id, wid, slug_c],
-                    )
-                })
-            })
-            .await;
-            continue;
-        }
-
         let Some(caller) = jobs.worker_caller.get() else {
             eprintln!("ProxyCapResets: worker_caller is not bound; cannot start {slug}");
             continue;
         };
         match caller
-            .start_proxied_copy(wid, slug.clone(), proxy_id, definition.clone())
+            .start_proxied_copy(wid, slug.clone(), proxy_id, fresh_definition)
             .await
         {
             Ok(()) => {
                 jobs.fleet
                     .clear_proxy_start_needs_approval(proxy_id, wid, &slug);
-                // Re-check proxy is still uncapped before clearing stopped_by_cap.
+                // Re-check proxy is still uncapped inside one IMMEDIATE transaction before
+                // clearing stopped_by_cap.
                 let store = jobs.store.clone();
                 let slug_c = slug.clone();
                 let _ = tokio::task::spawn_blocking(move || {
-                    store.with_connection(|c| -> rusqlite::Result<()> {
-                        let state_raw: Option<String> = c
+                    store.with_connection_mut(|c| -> rusqlite::Result<()> {
+                        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                        let state_raw: Option<String> = tx
                             .query_row("SELECT state FROM proxies WHERE id = ?1", [proxy_id], |r| {
                                 r.get(0)
                             })
-                            .ok();
+                            .optional()?;
                         let uncapped = state_raw
                             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                             .is_some_and(|v| !is_capped(&v));
                         if uncapped {
-                            c.execute(
+                            tx.execute(
                                 "UPDATE proxied_copies SET stopped_by_cap = 0
                                  WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
                                 params![proxy_id, wid, slug_c],
                             )?;
                         }
-                        Ok(())
+                        tx.commit()
                     })
                 })
                 .await;
@@ -273,73 +235,92 @@ pub async fn run_proxy_cap_resets(jobs: &ServerJobs) -> Outcome {
     run_proxy_cap_resets_on(jobs, Utc::now().date_naive()).await
 }
 
-type ProxyRow = (i64, String, String);
-type LoadedProxiesAndWorkers = (Vec<ProxyRow>, BTreeMap<i64, Value>);
+enum ProxyAction {
+    ResetAndRelease,
+    RetryUncapped,
+    Skip,
+}
 
 /// Deterministic entry point for tests.
 pub async fn run_proxy_cap_resets_on(jobs: &ServerJobs, today: NaiveDate) -> Outcome {
-    let loaded = {
+    let proxy_ids: Option<Vec<i64>> = {
         let store = jobs.store.clone();
         tokio::task::spawn_blocking(move || {
-            store.with_connection(|c| -> rusqlite::Result<LoadedProxiesAndWorkers> {
-                let mut p_stmt = c.prepare(
-                    "SELECT id, definition_encrypted, COALESCE(state, '{}') FROM proxies ORDER BY id",
-                )?;
-                let proxies: Vec<ProxyRow> = p_stmt
-                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                        .collect::<rusqlite::Result<_>>()?;
-                    let mut w_stmt =
-                        c.prepare("SELECT id, COALESCE(system_info, '{}') FROM workers")?;
-                    let mut w_map = BTreeMap::new();
-                    for row in w_stmt.query_map([], |r| {
-                        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-                    })? {
-                        let (id, raw) = row?;
-                        let val = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
-                        w_map.insert(id, val);
-                    }
-                    Ok((proxies, w_map))
-                },
-            )
+            store.with_connection(|c| -> rusqlite::Result<Vec<i64>> {
+                let mut stmt = c.prepare("SELECT id FROM proxies ORDER BY id")?;
+                let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
+                rows.collect()
+            })
         })
         .await
         .ok()
         .and_then(Result::ok)
     };
-    let Some((proxies, worker_infos)) = loaded else {
-        eprintln!("ProxyCapResets: failed to load proxies");
+    let Some(proxy_ids) = proxy_ids else {
+        eprintln!("ProxyCapResets: failed to load proxy ids");
         return Outcome::Failed;
     };
 
-    for (pid, def_enc, state_raw) in proxies {
-        let Ok(def_plain) = jobs.store.fernet().decrypt_value(&def_enc) else {
-            continue;
-        };
-        let Ok(def) = serde_json::from_str::<Value>(&def_plain) else {
-            continue;
-        };
-        let state = serde_json::from_str::<Value>(&state_raw).unwrap_or_else(|_| json!({}));
-        if reset_due(&def, &state, today) {
-            let new_state = reset_state(&state, today);
+    for pid in proxy_ids {
+        // Read fresh definition & state and apply any due reset inside ONE IMMEDIATE
+        // transaction so concurrent edits or traffic updates are never overwritten.
+        let action: ProxyAction = {
             let store = jobs.store.clone();
-            let new_state_str = new_state.to_string();
-            let saved = tokio::task::spawn_blocking(move || {
-                store.with_connection(|c| {
-                    c.execute(
-                        "UPDATE proxies SET state = ?1 WHERE id = ?2",
-                        params![new_state_str, pid],
-                    )
+            tokio::task::spawn_blocking(move || {
+                store.with_connection_mut(|c| -> rusqlite::Result<ProxyAction> {
+                    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                    let row: Option<(String, String)> = tx
+                        .query_row(
+                            "SELECT definition_encrypted, COALESCE(state, '{}') FROM proxies WHERE id = ?1",
+                            [pid],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?;
+                    let Some((def_enc, state_raw)) = row else {
+                        tx.commit()?;
+                        return Ok(ProxyAction::Skip);
+                    };
+                    let Ok(def_plain) = store.fernet().decrypt_value(&def_enc) else {
+                        tx.commit()?;
+                        return Ok(ProxyAction::Skip);
+                    };
+                    let Ok(def) = serde_json::from_str::<Value>(&def_plain) else {
+                        tx.commit()?;
+                        return Ok(ProxyAction::Skip);
+                    };
+                    let state =
+                        serde_json::from_str::<Value>(&state_raw).unwrap_or_else(|_| json!({}));
+                    if reset_due(&def, &state, today) {
+                        let new_state = reset_state(&state, today);
+                        tx.execute(
+                            "UPDATE proxies SET state = ?1 WHERE id = ?2",
+                            params![new_state.to_string(), pid],
+                        )?;
+                        tx.commit()?;
+                        Ok(ProxyAction::ResetAndRelease)
+                    } else if !is_capped(&state) {
+                        tx.commit()?;
+                        Ok(ProxyAction::RetryUncapped)
+                    } else {
+                        tx.commit()?;
+                        Ok(ProxyAction::Skip)
+                    }
                 })
             })
             .await
-            .is_ok_and(|r| r.is_ok());
-            if saved {
-                release_capped_copies_for_proxy(jobs, pid, &def, &worker_infos, true).await;
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(ProxyAction::Skip)
+        };
+
+        match action {
+            ProxyAction::ResetAndRelease => {
+                release_capped_copies_for_proxy(jobs, pid, true).await;
             }
-        } else if !is_capped(&state) {
-            // Uncapped proxy may still have copies stuck with `stopped_by_cap = 1` if the worker
-            // was unreachable when the cap was lifted; retry them now.
-            release_capped_copies_for_proxy(jobs, pid, &def, &worker_infos, false).await;
+            ProxyAction::RetryUncapped => {
+                release_capped_copies_for_proxy(jobs, pid, false).await;
+            }
+            ProxyAction::Skip => {}
         }
     }
 
