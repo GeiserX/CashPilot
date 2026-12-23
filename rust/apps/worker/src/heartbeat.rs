@@ -733,6 +733,11 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
         features.push("gpu_grant");
         features.push("runtime_choice");
         features.push("gvisor_check");
+        features.push("proxy_tunnel");
+        features.push("proxy_wireguard");
+        features.push("route_at_deploy");
+        features.push("proxied_if_running");
+        features.push("proxied_isolation");
     }
     if has_secure_vm {
         features.push("secure_vm");
@@ -817,8 +822,23 @@ pub async fn build_heartbeat_payload(
     sys.insert("gpu".into(), gpu);
     sys.insert("isolation".into(), isolation);
     sys.insert("layers".into(), layers);
-    sys.insert("proxied".into(), json!([]));
-    sys.insert("proxied_listed".into(), json!(false));
+    let (proxied, proxied_listed) = if docker_ok {
+        match crate::proxy_tunnel::status::status_with_inventory_ref(state, true).await {
+            Ok((list, listed)) => (list, listed),
+            Err(err) => {
+                let _ = writeln!(
+                    io::stderr(),
+                    "WARNING: Could not collect proxied copy status for heartbeat: {}",
+                    err.message()
+                );
+                (Vec::new(), false)
+            }
+        }
+    } else {
+        (Vec::new(), false)
+    };
+    sys.insert("proxied".into(), json!(proxied));
+    sys.insert("proxied_listed".into(), json!(proxied_listed));
     sys.insert("routes_read".into(), json!(true));
     sys.insert("proxied_only".into(), json!(state.proxied_only));
     sys.insert(

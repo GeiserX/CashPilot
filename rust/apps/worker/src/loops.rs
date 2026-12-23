@@ -366,6 +366,7 @@ pub async fn run_docker_guard_loop(
         refresh_egress_ip(&state).await;
         run_fence_reconcile_isolated(state.clone()).await;
         run_guard_pass_isolated(state.clone()).await;
+        crate::proxy_tunnel::status::spawn_resume_proxied_work(state.clone());
     } else {
         // Immediate observation records an initial Docker outage for `/api/health`.
         let state_bg = state.clone();
@@ -401,6 +402,7 @@ pub async fn run_docker_guard_loop(
                 refresh_egress_ip(&state).await;
                 run_fence_reconcile_isolated(state.clone()).await;
                 run_guard_pass_isolated(state.clone()).await;
+                crate::proxy_tunnel::status::spawn_resume_proxied_work(state.clone());
             }
         } else {
             run_guard_pass_isolated(state.clone()).await;
