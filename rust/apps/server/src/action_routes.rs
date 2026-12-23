@@ -2244,42 +2244,12 @@ async fn api_deploy(
 ) -> Response {
     let mut errs = Vec::new();
     let worker_id = parse_opt_query_int(raw_query.as_deref(), "worker_id", false, &mut errs);
-    let parsed = if !bytes.is_empty() && !crate::pycompat::is_json_content_type(&headers) {
-        if std::str::from_utf8(&bytes).is_err() {
-            return crate::pycompat::internal_server_error();
-        }
-        errs.push(crate::s6a_support::issue(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-            None,
-        ));
-        None
-    } else {
-        match crate::worker_routes::collect_422(
-            crate::worker_routes::model(
-                &bytes,
-                true,
-                &[
-                    crate::worker_routes::Field::NonNullStringMap("env"),
-                    crate::worker_routes::Field::StrictBool("replace_existing"),
-                    crate::worker_routes::Field::StringMap("expected_containers"),
-                    crate::worker_routes::Field::String("hostname"),
-                    crate::worker_routes::Field::OptionalInteger("instances"),
-                    crate::worker_routes::Field::String("image"),
-                    crate::worker_routes::Field::Bool("rename_devices"),
-                    crate::worker_routes::Field::String("step_up_password"),
-                    crate::worker_routes::Field::OptionalInteger("route"),
-                    crate::worker_routes::Field::OptionalStrings("route_acknowledged"),
-                    crate::worker_routes::Field::Bool("allow_shared_identity"),
-                    crate::worker_routes::Field::WalletSeed("wallet_seed"),
-                ],
-            ),
-            &mut errs,
-        ) {
-            Ok(v) => v,
-            Err(err) => return err.into_response(),
-        }
+    let parsed = match crate::worker_routes::collect_422(
+        crate::worker_routes::model(&headers, &bytes, true, crate::worker_routes::DEPLOY_FIELDS),
+        &mut errs,
+    ) {
+        Ok(v) => v,
+        Err(err) => return err.into_response(),
     };
     if !errs.is_empty() {
         return crate::s6a_support::validation(errs);
@@ -3245,35 +3215,23 @@ async fn api_worker_command(
             None
         }
     };
-    let parsed = if !bytes.is_empty() && !crate::pycompat::is_json_content_type(&headers) {
-        if std::str::from_utf8(&bytes).is_err() {
-            return crate::pycompat::internal_server_error();
-        }
-        errs.push(crate::s6a_support::issue(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-            None,
-        ));
-        None
-    } else {
-        match crate::worker_routes::collect_422(
-            crate::worker_routes::model(
-                &bytes,
-                true,
-                &[
-                    crate::worker_routes::Field::RequiredString("command"),
-                    crate::worker_routes::Field::NonNullString("slug"),
-                    crate::worker_routes::Field::Object("spec"),
-                    crate::worker_routes::Field::Bool("allow_shared_identity"),
-                    crate::worker_routes::Field::String("step_up_password"),
-                ],
-            ),
-            &mut errs,
-        ) {
-            Ok(v) => v,
-            Err(err) => return err.into_response(),
-        }
+    let parsed = match crate::worker_routes::collect_422(
+        crate::worker_routes::model(
+            &headers,
+            &bytes,
+            true,
+            &[
+                crate::worker_routes::Field::RequiredString("command"),
+                crate::worker_routes::Field::NonNullString("slug"),
+                crate::worker_routes::Field::Object("spec"),
+                crate::worker_routes::Field::Bool("allow_shared_identity"),
+                crate::worker_routes::Field::String("step_up_password"),
+            ],
+        ),
+        &mut errs,
+    ) {
+        Ok(v) => v,
+        Err(err) => return err.into_response(),
     };
     if !errs.is_empty() {
         return crate::s6a_support::validation(errs);
@@ -3570,23 +3528,36 @@ async fn import_deploy_inner(
     actor: Option<Extension<Principal>>,
     bytes: Bytes,
 ) -> Response {
-    let worker_id = match crate::worker_routes::query_id(&uri) {
-        Ok(v) => v,
-        Err(e) => return e.into_response(),
-    };
     use crate::worker_routes::Field;
-    let body = match crate::worker_routes::model(
-        &bytes,
-        false,
-        &[
-            Field::StringMap("expected_containers"),
-            Field::Bool("allow_shared_identity"),
-            Field::String("step_up_password"),
-        ],
+    let mut errs = Vec::new();
+    let worker_id = match crate::worker_routes::collect_422(
+        crate::worker_routes::query_id(&uri),
+        &mut errs,
     ) {
         Ok(v) => v,
         Err(e) => return e.into_response(),
     };
+    let body = match crate::worker_routes::collect_422(
+        crate::worker_routes::model(
+            &headers,
+            &bytes,
+            false,
+            &[
+                Field::StringMap("expected_containers"),
+                Field::Bool("allow_shared_identity"),
+                Field::String("step_up_password"),
+            ],
+        ),
+        &mut errs,
+    ) {
+        Ok(v) => v,
+        Err(e) => return e.into_response(),
+    };
+    if !errs.is_empty() {
+        return crate::s6a_support::validation(errs);
+    }
+    let worker_id = worker_id.expect("validated worker_id");
+    let body = body.expect("validated body");
     let allow = body["allow_shared_identity"].as_bool().unwrap_or(false);
     let draft = state
         .store

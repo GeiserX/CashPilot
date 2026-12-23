@@ -263,9 +263,29 @@ fn json_error(bytes: &[u8], err: serde_json::Error) -> ApiError {
     )
 }
 
+pub(crate) const DEPLOY_FIELDS: &[Field] = &[
+    Field::NonNullStringMap("env"),
+    Field::StrictBool("replace_existing"),
+    Field::StringMap("expected_containers"),
+    Field::String("hostname"),
+    Field::OptionalInteger("instances"),
+    Field::String("image"),
+    Field::Bool("rename_devices"),
+    Field::String("step_up_password"),
+    Field::OptionalInteger("route"),
+    Field::OptionalStrings("route_acknowledged"),
+    Field::Bool("allow_shared_identity"),
+    Field::WalletSeed("wallet_seed"),
+];
+
 // Pydantic collects all field errors in declaration order. Unknown properties
 // (notably env supplied to the draft route) never become deploy inputs.
-pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<Value, ApiError> {
+pub(crate) fn model(
+    headers: &HeaderMap,
+    bytes: &Bytes,
+    required: bool,
+    fields: &[Field],
+) -> Result<Value, ApiError> {
     let mut body: Value = if bytes.is_empty() {
         if required {
             return Err(invalid(
@@ -276,6 +296,13 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
             ));
         }
         json!({})
+    } else if !crate::pycompat::is_json_content_type(headers) {
+        return Err(invalid(
+            "model_attributes_type",
+            json!(["body"]),
+            "Input should be a valid dictionary or object to extract fields from",
+            &Value::String(String::from_utf8_lossy(bytes).into_owned()),
+        ));
     } else {
         serde_json::from_slice(bytes).map_err(|e| json_error(bytes, e))?
     };

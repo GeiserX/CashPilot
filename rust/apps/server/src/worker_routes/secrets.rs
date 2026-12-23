@@ -72,7 +72,7 @@ async fn reveal_inner(
     let lang = resolve_locale(&headers);
     crate::worker_proxy::validate_slug(&slug, lang)?;
     session(&user, lang)?;
-    let body = model(&bytes, true, &[Field::String("step_up_password")])?;
+    let body = model(&headers, &bytes, true, &[Field::String("step_up_password")])?;
     let seed = load_catalog().get(&slug).is_some_and(|s| {
         rows(&s.data()["docker"]["env"])
             .iter()

@@ -91,8 +91,17 @@ async fn test(
 }
 async fn test_inner(api: Shared, raw: String, headers: HeaderMap, uri: Uri) -> Reply {
     let lang = resolve_locale(&headers);
-    let id = parse(&raw)?;
-    let worker = query_id(&uri)?;
+    let mut errs = Vec::new();
+    let id = collect_422(parse(&raw), &mut errs)?;
+    let worker = collect_422(query_id(&uri), &mut errs)?;
+    if !errs.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Value::Array(errs),
+        ));
+    }
+    let id = id.expect("validated proxy_id");
+    let worker = worker.expect("validated worker_id");
     let store = api.store();
     let p = proxy(store, id, lang)?;
     let wid = crate::worker_proxy::resolve_worker_id_for(store, worker, lang)?;
@@ -285,6 +294,19 @@ async fn command_inner(
     let mut errs = Vec::new();
     let pid = collect_422(parse(&pid), &mut errs)?;
     let wid = collect_422(integer(&wid, "path", "worker_id"), &mut errs)?;
+    let body = collect_422(
+        model(
+            &headers,
+            &bytes,
+            false,
+            &[
+                Field::String("expected_container"),
+                Field::StringMap("expected_containers"),
+                Field::String("group_approval"),
+            ],
+        ),
+        &mut errs,
+    )?;
     if !errs.is_empty() {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -293,15 +315,7 @@ async fn command_inner(
     }
     let pid = pid.expect("validated proxy_id");
     let wid = wid.expect("validated worker_id");
-    let body = model(
-        &bytes,
-        false,
-        &[
-            Field::String("expected_container"),
-            Field::StringMap("expected_containers"),
-            Field::String("group_approval"),
-        ],
-    )?;
+    let body = body.expect("validated body");
     if !matches!(cmd.as_str(), "start" | "stop") {
         return Err(error(
             StatusCode::BAD_REQUEST,
