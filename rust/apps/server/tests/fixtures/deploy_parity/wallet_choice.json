@@ -1,0 +1,291 @@
+[
+  {
+    "name": "non_seed_service",
+    "slug": "honeygain",
+    "choice": null,
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": true,
+      "seed_key": null,
+      "wanted": null
+    }
+  },
+  {
+    "name": "capable_generate",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "generate"
+    },
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": {
+        "mode": "generate"
+      }
+    }
+  },
+  {
+    "name": "capable_import_valid",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "import",
+      "phrase": "__P1__"
+    },
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": {
+        "mode": "import",
+        "phrase": "__P1__"
+      }
+    }
+  },
+  {
+    "name": "capable_import_from_posted_env",
+    "slug": "sia-hostd",
+    "choice": null,
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {
+      "HOSTD_WALLET_SEED": "__P1__"
+    },
+    "recorded_env": {},
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": {
+        "mode": "import",
+        "phrase": "__P1__"
+      }
+    }
+  },
+  {
+    "name": "capable_keep_default",
+    "slug": "sia-hostd",
+    "choice": null,
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": {
+        "mode": "keep"
+      }
+    }
+  },
+  {
+    "name": "capable_migrate_legacy",
+    "slug": "sia-hostd",
+    "choice": null,
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {
+      "HOSTD_WALLET_SEED": "__P1__"
+    },
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": {
+        "mode": "migrate",
+        "phrase": "__P1__"
+      }
+    }
+  },
+  {
+    "name": "capable_migrate_generate_keeps_legacy",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "generate"
+    },
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {
+      "HOSTD_WALLET_SEED": "__P1__"
+    },
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": {
+        "mode": "migrate",
+        "phrase": "__P1__"
+      }
+    }
+  },
+  {
+    "name": "capable_migrate_conflict_other_phrase",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "import",
+      "phrase": "__P2__"
+    },
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {
+      "HOSTD_WALLET_SEED": "__P1__"
+    },
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": {
+        "error": "wallet_exists",
+        "message": "This node already runs another wallet, and CashPilotClub does not replace one. To change wallets, remove the service with its data first. Nothing was deployed."
+      }
+    }
+  },
+  {
+    "name": "capable_import_bad_len",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "import",
+      "phrase": "alpha beta gamma"
+    },
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": false,
+      "status": 400,
+      "detail": {
+        "error": "wallet_phrase",
+        "message": "A seed phrase has 12 words; this one has 3. Nothing was deployed."
+      }
+    }
+  },
+  {
+    "name": "capable_import_bad_word",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "import",
+      "phrase": "notaword abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon"
+    },
+    "is_desktop": false,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": false,
+      "status": 400,
+      "detail": {
+        "error": "wallet_phrase",
+        "message": "Word 1 is not a BIP-39 word. Check the spelling. Nothing was deployed."
+      }
+    }
+  },
+  {
+    "name": "old_worker_refuses_generate",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "generate"
+    },
+    "is_desktop": false,
+    "features": [],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "This worker is too old to keep the wallet seed out of CashPilotClub and out of the container's settings. Update the worker, then deploy again. Nothing was deployed."
+    }
+  },
+  {
+    "name": "old_worker_allows_legacy_env",
+    "slug": "sia-hostd",
+    "choice": null,
+    "is_desktop": false,
+    "features": [],
+    "posted_env": {},
+    "recorded_env": {
+      "HOSTD_WALLET_SEED": "__P1__"
+    },
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": null
+    }
+  },
+  {
+    "name": "old_worker_allows_posted_env",
+    "slug": "sia-hostd",
+    "choice": null,
+    "is_desktop": false,
+    "features": [],
+    "posted_env": {
+      "HOSTD_WALLET_SEED": "__P1__"
+    },
+    "recorded_env": {},
+    "expected": {
+      "ok": true,
+      "seed_key": "HOSTD_WALLET_SEED",
+      "wanted": null
+    }
+  },
+  {
+    "name": "old_worker_refuses_empty",
+    "slug": "sia-hostd",
+    "choice": null,
+    "is_desktop": false,
+    "features": [],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "This worker is too old to keep the wallet seed out of CashPilotClub and out of the container's settings. Update the worker, then deploy again. Nothing was deployed."
+    }
+  },
+  {
+    "name": "desktop_refuses_wallet_service",
+    "slug": "sia-hostd",
+    "choice": {
+      "mode": "generate"
+    },
+    "is_desktop": true,
+    "features": [
+      "wallet_seed_file"
+    ],
+    "posted_env": {},
+    "recorded_env": {},
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+    }
+  }
+]

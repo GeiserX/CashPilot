@@ -49,8 +49,8 @@ impl Entry {
     }
 
     fn from_row(row: &HistoryRow, platform: String, masks: &DeviceMasks) -> Self {
-        // Legacy notices can predate device masking. Mask before clipping.
-        let mut error = if row.kind == "notice" {
+        // Legacy notices and collector rows can predate redaction. Mask before clipping.
+        let mut error = if matches!(row.kind.as_str(), "notice" | "collector") {
             masks.redact(&row.message)
         } else {
             row.message.clone()
@@ -291,5 +291,36 @@ impl Store<'_> {
             // The server allows 2.5 collection intervals before declaring a stall.
             collection_stale: age_seconds > u64::from(interval_minutes) * 150,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::HistoryRow;
+
+    #[test]
+    fn collector_row_stored_before_redaction_is_redacted_on_read() {
+        let secret_val = format!("{}{}", "tok_", "0123456789abcdef");
+        let row = HistoryRow {
+            refused_at: None,
+            account_evidence: None,
+            kind: "collector".into(),
+            subject: "earnapp".into(),
+            message: format!("provider failed (token={secret_val})"),
+            category: Some("auth".into()),
+            created_at: "2026-12-22 00:00:00".into(),
+        };
+        let entry = Entry::from_row(
+            &row,
+            "earnapp".into(),
+            &DeviceMasks::from_catalog(std::iter::empty(), None),
+        );
+        assert!(
+            !entry.error.contains(&secret_val),
+            "raw stored collector token leaked: {}",
+            entry.error
+        );
+        assert!(entry.error.contains("<redacted>"), "got: {}", entry.error);
     }
 }

@@ -1,0 +1,126 @@
+{
+  "copies": [
+    {
+      "name": "three_to_one",
+      "containers_raw": "[{\"slug\": \"honeygain\", \"instance\": 1}, {\"slug\": \"honeygain\", \"instance\": 2}, {\"slug\": \"honeygain\", \"instance\": 3}]",
+      "slug": "honeygain",
+      "target_instances": 1,
+      "expected_running": [
+        1,
+        2,
+        3
+      ],
+      "expected_to_remove": [
+        2,
+        3
+      ]
+    },
+    {
+      "name": "three_to_two",
+      "containers_raw": "[{\"slug\": \"honeygain\", \"instance\": 1}, {\"slug\": \"honeygain\", \"instance\": 2}, {\"slug\": \"honeygain\", \"instance\": 3}]",
+      "slug": "honeygain",
+      "target_instances": 2,
+      "expected_running": [
+        1,
+        2,
+        3
+      ],
+      "expected_to_remove": [
+        3
+      ]
+    },
+    {
+      "name": "unsorted_with_other_slug",
+      "containers_raw": "[{\"slug\": \"other\", \"instance\": 5}, {\"slug\": \"honeygain\", \"instance\": 4}, {\"slug\": \"honeygain\", \"instance\": 2}, {\"slug\": \"honeygain\", \"instance\": 1}]",
+      "slug": "honeygain",
+      "target_instances": 1,
+      "expected_running": [
+        1,
+        2,
+        4
+      ],
+      "expected_to_remove": [
+        2,
+        4
+      ]
+    },
+    {
+      "name": "scale_up_none_removed",
+      "containers_raw": "[{\"slug\": \"honeygain\", \"instance\": 1}]",
+      "slug": "honeygain",
+      "target_instances": 3,
+      "expected_running": [
+        1
+      ],
+      "expected_to_remove": []
+    },
+    {
+      "name": "missing_instance_defaults_to_1",
+      "containers_raw": "[{\"slug\": \"honeygain\"}, {\"slug\": \"honeygain\", \"instance\": \"bad\"}, {\"slug\": \"honeygain\", \"instance\": 0}]",
+      "slug": "honeygain",
+      "target_instances": 1,
+      "expected_running": [
+        1
+      ],
+      "expected_to_remove": []
+    },
+    {
+      "name": "empty_containers",
+      "containers_raw": "[]",
+      "slug": "honeygain",
+      "target_instances": 1,
+      "expected_running": [],
+      "expected_to_remove": []
+    },
+    {
+      "name": "unreadable_containers_json",
+      "containers_raw": "not-json",
+      "slug": "honeygain",
+      "target_instances": 1,
+      "expected_running": [],
+      "expected_to_remove": []
+    }
+  ],
+  "copy_not_found": [
+    {
+      "name": "copy_not_found_404",
+      "status": 404,
+      "detail": {
+        "error": "copy_not_found",
+        "message": "gone"
+      },
+      "expected": true
+    },
+    {
+      "name": "other_error_404",
+      "status": 404,
+      "detail": {
+        "error": "not_found",
+        "message": "route missing"
+      },
+      "expected": false
+    },
+    {
+      "name": "string_detail_404",
+      "status": 404,
+      "detail": "Not Found",
+      "expected": false
+    },
+    {
+      "name": "copy_not_found_500",
+      "status": 500,
+      "detail": {
+        "error": "copy_not_found"
+      },
+      "expected": false
+    },
+    {
+      "name": "conflict_409",
+      "status": 409,
+      "detail": {
+        "error": "busy"
+      },
+      "expected": false
+    }
+  ]
+}

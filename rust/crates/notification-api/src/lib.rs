@@ -2,6 +2,7 @@
 //! No listener, authentication, wall clock, channel configuration or delivery.
 
 mod bell;
+pub use bell::view as bell_view;
 
 use std::sync::{Arc, Mutex};
 

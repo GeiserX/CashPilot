@@ -21,7 +21,7 @@ use cashpilot_config::{
 };
 use cashpilot_fleet_tls::listener::FleetListener;
 use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
-use cashpilot_server_jobs::LiveRates;
+use cashpilot_server_jobs::ServerJobs;
 use cashpilot_store_server::ServerStore;
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -40,20 +40,21 @@ pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Read a secret from `<NAME>_FILE` (trimmed) or `<NAME>` (nonblank).
 fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
+    use cashpilot_updates_api::trim_py_whitespace;
     let file_key = format!("{name}_FILE");
     if let Some(path_str) = env.raw(&file_key) {
-        let trimmed_path = path_str.trim();
+        let trimmed_path = trim_py_whitespace(path_str);
         if !trimmed_path.is_empty()
             && let Ok(content) = read_key_file(std::path::Path::new(trimmed_path))
         {
-            let v = content.trim();
+            let v = trim_py_whitespace(&content);
             if !v.is_empty() {
                 return Some(Secret::new(v.to_owned()));
             }
         }
     }
     env.raw(name)
-        .map(str::trim)
+        .map(trim_py_whitespace)
         .filter(|v| !v.is_empty())
         .map(|v| Secret::new(v.to_owned()))
 }
@@ -359,7 +360,7 @@ pub async fn prepare_with_store(
     bind_ip: IpAddr,
     ui_port: u16,
     scheduler: cashpilot_scheduler_runtime::Handle,
-    rates: LiveRates,
+    jobs: &ServerJobs,
 ) -> Result<PreparedServer, String> {
     let data_dir: PathBuf = settings.common.data_dir.clone();
     let fleet_dir: PathBuf = settings.common.fleet_dir.clone();
@@ -398,11 +399,15 @@ pub async fn prepare_with_store(
                 .unwrap_or(60),
             trusted_proxy: settings.trusted_proxy,
             scheduler: Some(scheduler),
-            rates: Some(rates),
+            rates: Some(jobs.rates.clone()),
             fixed_now: None,
         },
         false,
     )?;
+
+    jobs.image_tick
+        .set(routers.image_tick)
+        .map_err(|_| "image runner already bound".to_owned())?;
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
@@ -515,5 +520,25 @@ mod tests {
         let env = Env::from_pairs([("CASHPILOT_METRICS_TOKEN", String::new())]);
         assert!(read_metrics_token(&env).is_none());
         assert!(read_metrics_token(&Env::default()).is_none());
+    }
+
+    #[test]
+    fn tpzw_py_control_whitespace_key_is_blank_on_both_paths() {
+        let env = Env::from_pairs([("CASHPILOT_API_KEY", "\u{001f}")]);
+        assert!(
+            super::read_env_secret(&env, "CASHPILOT_API_KEY").is_none(),
+            "U+001F-only CASHPILOT_API_KEY must be treated as unset like Python str.strip()"
+        );
+        let info = cashpilot_updates_api::env_info_live(
+            |k| env.raw(k).map(str::to_owned),
+            &cashpilot_updates_api::EnvLabels::default(),
+        );
+        let entry = info
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["key"] == "CASHPILOT_API_KEY")
+            .unwrap();
+        assert_eq!(entry["set_via_env"], false);
     }
 }

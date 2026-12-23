@@ -385,6 +385,27 @@ fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Respo
 
     let mut fields = RawLoginFields::default();
     if media_type == "application/x-www-form-urlencoded" {
+        let mut field_count = 0usize;
+        for segment in body.split(|&b| b == b'&') {
+            if segment.is_empty() {
+                continue;
+            }
+            let size = match segment.iter().position(|&b| b == b'=') {
+                Some(_) => segment.len() - 1,
+                None => segment.len(),
+            };
+            if size > 1024 * 1024 {
+                return Err(bad_multipart_detail(
+                    "Field exceeded maximum size of 1024KB.",
+                ));
+            }
+            field_count += 1;
+            if field_count > 1000 {
+                return Err(bad_multipart_detail(
+                    "Too many fields. Maximum number of fields is 1000.",
+                ));
+            }
+        }
         for (k, v) in url::form_urlencoded::parse(body) {
             fields.set_text(&k, v.into_owned());
         }
@@ -1051,4 +1072,32 @@ fn valid_username(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+#[cfg(test)]
+mod ftjm_tests {
+    use super::*;
+
+    #[test]
+    fn ftjm_urlencoded_login_enforces_starlette_field_count_and_size_limits() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded".parse().unwrap(),
+        );
+        let many: String = (0..1001)
+            .map(|i| format!("k{i}=v"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let err = parse_login_form(&headers, many.as_bytes())
+            .err()
+            .expect("1001 urlencoded fields must fail");
+        assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+
+        let big = format!("username={}", "a".repeat(1024 * 1024));
+        let err = parse_login_form(&headers, big.as_bytes())
+            .err()
+            .expect("field exceeding 1024KB must fail");
+        assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+    }
 }

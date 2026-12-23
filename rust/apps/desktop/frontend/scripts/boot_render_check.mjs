@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Browser-free checks on the first draw of the window (src/render/boot.ts).
 //
-// The window can load before the Go side has finished starting. Every binding then
+// The window can load before the Rust side has finished starting. Every binding then
 // rejects with "app is still starting". These checks hold that:
 //
 //   1. A SLOW START WAITS. GetAppState rejects with the still-starting error twice,
@@ -16,7 +16,7 @@
 //   5. A SLOW START THAT ENDS AFTER THE WAIT MOVES ON BY ITSELF. Behind the failed
 //      page the boot keeps asking, and draws the first screen when the start
 //      finishes, with no click. Try again on that page stops the older boot, so
-//      two never ask at once.
+//      two never ask at once, and a read of the older one that ends late draws nothing.
 //
 // The boot here is createBoot, the same function main.ts runs: only the bindings,
 // the clock and #app are faked.
@@ -43,7 +43,7 @@ function check(name, condition, detail = "") {
 }
 
 const TITLEBAR = `<div class="titlebar"><button data-window-action="close"></button></div>`;
-// A Wails binding rejects with an Error whose message is the Go error's text.
+// A command rejects with an Error whose message is the Rust error's text.
 const stillStarting = () => new Error(STILL_STARTING);
 
 // #app: records every page drawn into it and finds its Try again buttons.
@@ -79,7 +79,7 @@ function fakeRoot(log) {
 }
 
 // main.ts's boot with the bindings faked: next(call, clock) says what GetAppState
-// does on each call ("ok" or an error to reject with), and a fake clock moves on
+// does on each call ("ok", an error to reject with, or a promise to wait for), and a fake clock moves on
 // with every sleep. sleep can be replaced to let a test step the boot by hand.
 function makeBoot(next, opts = {}) {
   const log = [];
@@ -94,9 +94,12 @@ function makeBoot(next, opts = {}) {
     load: async () => {
       const outcome = next(calls, clock);
       calls++;
-      if (outcome !== "ok") throw outcome;
-      root.innerHTML = "FIRST SCREEN";
-      log.push("first");
+      if (outcome instanceof Error) throw outcome;
+      const screen = (await outcome) === "ok" ? "FIRST SCREEN" : "OLD SCREEN";
+      return () => {
+        root.innerHTML = screen;
+        log.push("first");
+      };
     },
     sleep: opts.sleep ?? (async (ms) => { clock += ms; }),
     now: () => clock,
@@ -198,6 +201,28 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
   check("RULE 5: the newer boot reaches the first screen", run.root.innerHTML === "FIRST SCREEN", JSON.stringify(run.log));
   check("RULE 5: the first screen is drawn once", run.log.filter((k) => k === "first").length === 1, JSON.stringify(run.log));
   check("RULE 5: Try again asked again", run.calls() > callsAfterClick, `${run.calls()} vs ${callsAfterClick}`);
+}
+
+{
+  // The start takes too long, so the failed page shows, and the next read hangs. Try again
+  // starts a boot that draws. The hanging read then ends, with a value or an error.
+  for (const late of ["value", "error"]) {
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
+    let end;
+    const hanging = new Promise((resolve, reject) => { end = late === "value" ? () => resolve("old") : () => reject(new Error("too late")); });
+    let run;
+    run = makeBoot((_call, clock) => (clock < BOOT_WAIT_MS ? stillStarting() : [stillStarting(), hanging][run.asked++] ?? "ok"), { sleep: async (ms) => { run.tick(ms); await turn(); } });
+    run.asked = 0;
+    const older = run.boot();
+    for (let i = 0; i < 400 && !(run.log.includes("failed") && run.asked === 2); i++) await turn();
+    check(`RULE 5: a read hangs behind the failed page (${late})`, run.log.at(-1) === "failed" && run.asked === 2, JSON.stringify(run.log));
+    run.root.buttons[0]?.click();
+    for (let i = 0; i < 20; i++) await turn();
+    check(`RULE 5: Try again draws while the older read hangs (${late})`, run.root.innerHTML === "FIRST SCREEN", run.root.innerHTML);
+    const pages = run.root.pages.length;
+    end();
+    check(`RULE 5: the older boot ends without a draw (${late})`, (await older) === false && run.root.pages.length === pages && run.root.innerHTML === "FIRST SCREEN", run.root.innerHTML);
+  }
 }
 
 // ---------------------------------------------------------------------------

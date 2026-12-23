@@ -36,6 +36,7 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::ActivityPurge,
     Job::PrivacyPurge,
     Job::DbVacuum,
+    Job::ImageUpdates,
 ];
 
 /// Startup steps faithfully ported from 3.x and executed before the scheduler starts.
@@ -65,6 +66,10 @@ pub struct RuntimeHealth {
     pub job_runs: BTreeMap<&'static str, u64>,
 }
 
+/// The server binds the same image runner used by HTTP once the fleet key is resolved.
+pub type ImageTick =
+    Arc<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send>> + Send + Sync>;
+
 /// Real `Jobs` implementation wired to `ServerStore`, live HTTP collectors, and `RuntimeHealth`.
 #[derive(Clone)]
 pub struct ServerJobs {
@@ -75,6 +80,7 @@ pub struct ServerJobs {
     pub catalog: Arc<Catalog>,
     pub health: Arc<Mutex<RuntimeHealth>>,
     pub rates: LiveRates,
+    pub image_tick: Arc<std::sync::OnceLock<ImageTick>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -106,6 +112,7 @@ impl ServerJobs {
             catalog: Arc::new(load_default_catalog()),
             health: Arc::new(Mutex::new(health)),
             rates: LiveRates::with_provider(client, overrides),
+            image_tick: Default::default(),
         }
     }
 

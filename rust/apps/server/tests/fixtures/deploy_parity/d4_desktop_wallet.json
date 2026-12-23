@@ -1,0 +1,14 @@
+[
+  {
+    "lang": "en",
+    "slug": "sia-hostd",
+    "status": 409,
+    "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+  },
+  {
+    "lang": "es",
+    "slug": "sia-hostd",
+    "status": 409,
+    "detail": "Sia (hostd) solo se ejecuta en la máquina que guarda su billetera. Despliégalo desde CashPilotClub Desktop en esa máquina."
+  }
+]

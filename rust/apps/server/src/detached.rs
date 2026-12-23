@@ -3,7 +3,7 @@
 use std::{
     future::Future,
     sync::{
-        OnceLock,
+        Arc, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -15,21 +15,56 @@ struct Tracker {
     idle: Notify,
 }
 
-fn tracker() -> &'static Tracker {
-    static TRACKER: OnceLock<Tracker> = OnceLock::new();
-    TRACKER.get_or_init(|| Tracker {
-        active: AtomicUsize::new(0),
-        idle: Notify::new(),
-    })
+impl Tracker {
+    fn new() -> Self {
+        Self {
+            active: AtomicUsize::new(0),
+            idle: Notify::new(),
+        }
+    }
 }
 
-struct ActiveGuard;
+fn global_tracker() -> &'static Arc<Tracker> {
+    static TRACKER: OnceLock<Arc<Tracker>> = OnceLock::new();
+    TRACKER.get_or_init(|| Arc::new(Tracker::new()))
+}
+
+tokio::task_local! {
+    static SCOPED: Arc<Tracker>;
+}
+
+/// An isolated detached-task scope for concurrent tests; production code uses
+/// the process-wide tracker directly.
+#[derive(Clone)]
+pub struct Scope(Arc<Tracker>);
+
+impl Default for Scope {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Scope {
+    pub fn new() -> Self {
+        Self(Arc::new(Tracker::new()))
+    }
+
+    pub async fn run<F: Future>(&self, fut: F) -> F::Output {
+        SCOPED.scope(self.0.clone(), fut).await
+    }
+
+    pub async fn drain(&self, timeout: Duration) -> bool {
+        drain_tracker(&self.0, timeout).await
+    }
+}
+
+struct ActiveGuard(Arc<Tracker>);
 
 impl Drop for ActiveGuard {
     fn drop(&mut self) {
-        let prev = tracker().active.fetch_sub(1, Ordering::AcqRel);
+        let prev = self.0.active.fetch_sub(1, Ordering::AcqRel);
         if prev <= 1 {
-            tracker().idle.notify_waiters();
+            self.0.idle.notify_waiters();
         }
     }
 }
@@ -41,17 +76,22 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    tracker().active.fetch_add(1, Ordering::AcqRel);
+    let scoped = SCOPED.try_with(Arc::clone).ok();
+    let tracker = scoped
+        .clone()
+        .unwrap_or_else(|| Arc::clone(global_tracker()));
+    tracker.active.fetch_add(1, Ordering::AcqRel);
     tokio::spawn(async move {
-        let _guard = ActiveGuard;
-        fut.await
+        let _guard = ActiveGuard(tracker);
+        if let Some(scope) = scoped {
+            SCOPED.scope(scope, fut).await
+        } else {
+            fut.await
+        }
     })
 }
 
-/// Wait up to `timeout` for all currently running detached tasks to finish.
-/// Logs an error if the bound is hit and returns `false`.
-pub async fn drain(timeout: Duration) -> bool {
-    let t = tracker();
+async fn drain_tracker(t: &Tracker, timeout: Duration) -> bool {
     let wait = async {
         loop {
             let notified = t.idle.notified();
@@ -70,4 +110,10 @@ pub async fn drain(timeout: Duration) -> bool {
         return false;
     }
     true
+}
+
+/// Wait up to `timeout` for all currently running detached tasks to finish.
+/// Logs an error if the bound is hit and returns `false`.
+pub async fn drain(timeout: Duration) -> bool {
+    drain_tracker(global_tracker(), timeout).await
 }

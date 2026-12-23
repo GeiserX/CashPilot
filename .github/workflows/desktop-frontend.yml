@@ -9,6 +9,10 @@ on:
       - "rust/apps/desktop/frontend/**"
       # The message formatter runs on the cases of the Rust one.
       - "rust/crates/i18n/tests/desktop_vectors.json"
+      # The checks read the texts and links of the real service catalog.
+      - "services/**"
+      # The lockfile check below comes from this file.
+      - "tests/test_desktop_screens.py"
       - ".github/workflows/desktop-frontend.yml"
 
 concurrency:
@@ -32,6 +36,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      # Before npm downloads anything. The test needs only Python itself, so it is
+      # called directly and this step installs no package either.
+      - name: The lockfile names only known packages
+        working-directory: tests
+        run: python -c "import test_desktop_screens as t; t.test_the_lockfile_names_only_known_packages_from_the_npm_registry()"
       # No package needs its install script here, so none runs.
       - name: Install what the lockfile names
         run: npm ci --ignore-scripts
