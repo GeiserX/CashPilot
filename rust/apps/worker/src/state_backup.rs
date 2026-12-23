@@ -806,7 +806,7 @@ mod tests {
             ("anon/keys", Kind::File, b"k", "", 0o600),
             ("anon/alias", Kind::Symlink, b"", "keys", 0o777),
         ]);
-        assert_eq!(check_archives(&ok), Ok(()));
+        assert!(check_archives(&ok).is_ok());
         type Entry<'a> = (&'a str, Kind, &'a [u8], &'a str, u32);
         let cases: [(&[Entry], &str); 5] = [
             (

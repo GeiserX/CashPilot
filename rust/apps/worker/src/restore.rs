@@ -1041,7 +1041,7 @@ async fn restore_locked(
         }
         containers.retain(|c| c.id != mark.id);
 
-        let started = start_restored(state, slug, &service_mc.id, name, &started_ok)
+        let started = start_restored(state, slug, &service_mc.id, name, started_ok)
             .await
             .map_err(InternalError::Docker)?;
         #[cfg(feature = "fault-injection")]
