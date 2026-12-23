@@ -2814,6 +2814,7 @@ dependencies = [
  "cashpilot-store-server",
  "cashpilot-store-worker",
  "cashpilot-wallet-seed",
+ "cashpilot-worker",
  "cashpilot-worker-api",
  "cashpilot-worker-runtime",
  "chrono",

@@ -555,6 +555,7 @@ async fn api_restore(
         )
             .into_response();
     };
+    drop(parsed);
     let rest_obj = cashpilot_worker_api::lenient_json::PyJson::Object(rest_entries);
     let val = match lenient::pyjson_to_value_for_shape(&rest_obj, &lenient::DEPLOY_SHAPE) {
         Ok(v) => v,
@@ -566,6 +567,7 @@ async fn api_restore(
                 .into_response();
         }
     };
+    drop(rest_obj);
     let Some(obj) = val.as_object() else {
         return (
             StatusCode::BAD_REQUEST,
@@ -616,6 +618,25 @@ async fn api_restore(
             StatusCode::CONFLICT,
             Json(json!({
                 "detail": t("worker.cannot_restored_dashboard_keeps_state", json!({"slug": slug}))
+            })),
+        )
+            .into_response();
+    }
+    // Until the LAN fence lane is joined, refuse fence-gated restores without an operator
+    // network before spending the one-time approval or creating any mark/volume.
+    if guards::fence_gated(&state, &slug) && state.container_network.is_none() {
+        let problem = t(
+            "reason.fence.unread",
+            json!({"error": "this worker cannot confirm the LAN fence yet"}),
+        );
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "detail": t(
+                    "err.orchestrator.not_deployed_running_container_not",
+                    json!({"slug": slug, "problem": problem})
+                ),
+                "restored": false,
             })),
         )
             .into_response();
@@ -687,21 +708,32 @@ async fn api_restore(
     let locale = crate::i18n::current_locale();
     let slug_for_open = slug.clone();
     let opened = tokio::task::spawn_blocking(move || -> Result<_, String> {
-        let header = cashpilot_backup::read_header(&bundle).map_err(|e| e.to_string())?;
-        if header.mode != cashpilot_backup::MODE_PASSPHRASE {
+        let header = crate::state_backup::read_header(&bundle)?;
+        if header.get("mode").and_then(Value::as_str) != Some(cashpilot_backup::MODE_PASSPHRASE) {
             return Err("MODE_NOT_PASSPHRASE".to_owned());
         }
-        let payload = cashpilot_backup::open_bundle(
-            &bundle,
-            cashpilot_backup::OpenCredential::Passphrase(&passphrase),
-        )
-        .map_err(|e| e.to_string())?;
+        let payload = crate::state_backup::open_bundle(&bundle, Some(&passphrase), None)?;
         drop(passphrase);
-        let meta_slug = header.metadata.as_ref().and_then(|m| m.get("slug"));
+        let meta_slug = header
+            .get("metadata")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("slug"));
         if meta_slug.and_then(Value::as_str) != Some(slug_for_open.as_str()) {
             return Err(format!("WRONG_SLUG:{}", py_repr_value(meta_slug)));
         }
-        let archives = cashpilot_backup::split_archives(&payload)?;
+        crate::state_backup::check_archives(&payload)?;
+        let archives = cashpilot_backup::split_archives(&payload).map_err(|err| {
+            let trimmed = err.strip_prefix("backup: ").unwrap_or(&err);
+            let mut chars = trimmed.chars();
+            let mut sentence = match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            };
+            if !sentence.ends_with('.') {
+                sentence.push('.');
+            }
+            sentence
+        })?;
         drop(payload);
         Ok(archives)
     })
@@ -742,7 +774,9 @@ async fn api_restore(
     // never cancels cleanup or leaves containers/marks inconsistent.
     let target_volumes: Vec<String> = targets.values().cloned().collect();
     let docker_touched = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let started_ok = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let touched_task = docker_touched.clone();
+    let started_task = started_ok.clone();
     let state_task = state.clone();
     let slug_task = slug.clone();
     let handle = tokio::spawn(crate::i18n::with_locale(locale, async move {
@@ -753,6 +787,7 @@ async fn api_restore(
             archives,
             spec,
             touched_task,
+            started_task,
         )
         .await;
         if res.is_ok() {
@@ -786,21 +821,47 @@ async fn api_restore(
             }
         }
         Err(_) => {
-            // Never return an unmarked 500 once the restore task started: if Docker was touched,
-            // keep the unfinished mark on disk and report the service's volumes in `left`; if not,
-            // nothing was touched so report `restored: false`.
-            let detail = t(
-                "err.orchestrator.restore_failed_undone",
-                json!({"note": ""}),
-            );
-            if docker_touched.load(std::sync::atomic::Ordering::Acquire) {
+            // Never return an unmarked 500 once the restore task started:
+            // - After start_restored succeeded: node is running, do not mark unfinished, report `left`.
+            // - After Docker was touched before start: keep unfinished mark, name kept volumes in note & `left`.
+            // - Before Docker was touched: nothing touched, report `restored: false`.
+            if started_ok.load(std::sync::atomic::Ordering::Acquire) {
+                let detail = t(
+                    "err.orchestrator.restore_failed_undone",
+                    json!({"note": ""}),
+                );
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"detail": detail, "left": target_volumes})),
+                )
+                    .into_response()
+            } else if docker_touched.load(std::sync::atomic::Ordering::Acquire) {
                 guards::mark_restore_unfinished(&state, &slug, true, &target_volumes);
+                let kept_note = format!(
+                    " {}",
+                    t(
+                        "err.orchestrator.restore_note.kept",
+                        json!({
+                            "names": target_volumes.join(", "),
+                            "n": target_volumes.len(),
+                            "slug": slug,
+                        })
+                    )
+                );
+                let detail = t(
+                    "err.orchestrator.restore_failed_undone",
+                    json!({"note": kept_note}),
+                );
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({"detail": detail, "left": target_volumes})),
                 )
                     .into_response()
             } else {
+                let detail = t(
+                    "err.orchestrator.restore_failed_undone",
+                    json!({"note": ""}),
+                );
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({"detail": detail, "restored": false})),

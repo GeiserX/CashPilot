@@ -85,7 +85,7 @@ fn py_repr(value: Option<&Value>) -> String {
 }
 
 /// `state_backup.read_header`: the authenticated header, checked only for its magic and version.
-fn read_header(bundle: &[u8]) -> Result<Map<String, Value>, String> {
+pub(crate) fn read_header(bundle: &[u8]) -> Result<Map<String, Value>, String> {
     let len = bundle
         .get(..4)
         .map(|b| u32::from_be_bytes(b.try_into().expect("four bytes")) as usize)
@@ -113,7 +113,7 @@ fn is_hex_of(text: &str, bytes: usize) -> bool {
 }
 
 /// `state_backup.open_bundle` with its 3.x error texts.
-fn open_bundle(
+pub(crate) fn open_bundle(
     bundle: &[u8],
     passphrase: Option<&str>,
     recipient_private_key: Option<&str>,

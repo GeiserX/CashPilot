@@ -43,10 +43,12 @@ pub const RESTORE_HOLD_DIR: &str = "/run/cashpilot-restore-held";
 const REPLACED_SUFFIX: &str = "-replaced";
 
 /// Optional fault-injection point for verifying panic handling in restore tests.
+#[cfg(feature = "fault-injection")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoreFault {
     PanicBeforeWrite,
     PanicAfterWrite,
+    PanicAfterStart,
 }
 
 /// A restore that was refused or undone. `detail` is safe to show and names no secret.
@@ -99,10 +101,18 @@ fn worker_log_says_why() -> String {
     t("err.orchestrator.worker_log_says_why", json!({}))
 }
 
-fn random_nonce() -> String {
+fn random_nonce() -> Result<String, RestoreError> {
     let mut bytes = [0u8; 16];
-    let _ = SystemRandom::new().fill(&mut bytes);
-    hex::encode(bytes)
+    SystemRandom::new().fill(&mut bytes).map_err(|_| {
+        RestoreError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t(
+                "err.orchestrator.restore_failed_undone",
+                json!({"note": ""}),
+            ),
+        )
+    })?;
+    Ok(hex::encode(bytes))
 }
 
 /// `state_backup.restore_volumes(docker_conf)`: critical target -> literal named volume,
@@ -184,12 +194,15 @@ async fn created_new(
     state: &WorkerState,
     volume: &str,
     nonce: Option<&str>,
-) -> Result<Option<String>, DockerError> {
-    let nonce = nonce.map(ToOwned::to_owned).unwrap_or_else(random_nonce);
+) -> Result<Option<String>, InternalError> {
+    let nonce = match nonce {
+        Some(n) => n.to_owned(),
+        None => random_nonce().map_err(InternalError::Restore)?,
+    };
     let labels = json!({ LABEL_RESTORE: nonce });
     let res = state.docker.create_volume(volume, &labels).await;
     state.record_docker_result(&res);
-    let created = res?;
+    let created = res.map_err(InternalError::Docker)?;
     if volume_restore_nonce(&created) == Some(nonce.as_str()) {
         Ok(Some(nonce))
     } else {
@@ -202,16 +215,15 @@ async fn create_restore_volume(
     volume: &str,
     nonce: &str,
 ) -> Result<String, InternalError> {
-    match created_new(state, volume, Some(nonce)).await {
-        Ok(Some(n)) => Ok(n),
-        Ok(None) => Err(InternalError::Restore(RestoreError::new(
+    match created_new(state, volume, Some(nonce)).await? {
+        Some(n) => Ok(n),
+        None => Err(InternalError::Restore(RestoreError::new(
             StatusCode::CONFLICT,
             t(
                 "err.orchestrator.volume_already_existed_hidden_worker",
                 json!({"volume": volume}),
             ),
         ))),
-        Err(err) => Err(InternalError::Docker(err)),
     }
 }
 
@@ -371,7 +383,7 @@ async fn restore_refusal(
         Ok(m) => m,
         Err(_) => {
             return Ok(Some((
-                StatusCode::SERVICE_UNAVAILABLE,
+                StatusCode::CONFLICT,
                 t("err.orchestrator.restore_record_unreadable", json!({})),
             )));
         }
@@ -381,7 +393,7 @@ async fn restore_refusal(
             Ok(r) => r,
             Err(_) => {
                 return Ok(Some((
-                    StatusCode::SERVICE_UNAVAILABLE,
+                    StatusCode::CONFLICT,
                     t("err.orchestrator.restore_record_unreadable", json!({})),
                 )));
             }
@@ -508,8 +520,14 @@ async fn write_through_helper(
 
         if n > 0 {
             let rm_res = state.docker.remove_container(&writer.id, true).await;
-            if rm_res.is_ok() || matches!(rm_res, Err(DockerError::NotFound(_))) {
-                made_containers.retain(|c| c.id != writer.id);
+            match rm_res {
+                Ok(()) | Err(DockerError::NotFound(_)) => {
+                    made_containers.retain(|c| c.id != writer.id);
+                }
+                Err(err) => {
+                    write_res?;
+                    return Err(InternalError::Docker(err));
+                }
             }
         }
         write_res?;
@@ -618,19 +636,22 @@ pub async fn restore_state(
         archives,
         spec,
         Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
     )
     .await
 }
 
 /// Same as [`restore_state`], setting `docker_touched` right before the first durable mark /
-/// Docker write so the route handler can distinguish a panic before any write (`restored: false`)
-/// from a panic after Docker was touched (`left: [volumes...]`).
+/// Docker write and `started_ok` once the restored container has started, so the route handler
+/// can distinguish a panic before any write (`restored: false`), a panic mid-write (`left` +
+/// unfinished mark), and a panic after start (node running, no unfinished mark).
 pub async fn restore_state_tracked(
     state: Arc<WorkerState>,
     slug: String,
     archives: BTreeMap<String, Vec<u8>>,
     spec: DeploySpec,
     docker_touched: Arc<AtomicBool>,
+    started_ok: Arc<AtomicBool>,
 ) -> Result<Value, RestoreError> {
     let Some(targets) = restore_targets(&state, &slug) else {
         return Err(RestoreError::new(
@@ -741,6 +762,7 @@ pub async fn restore_state_tracked(
         &payloads,
         spec,
         &docker_touched,
+        &started_ok,
     )
     .await
 }
@@ -771,7 +793,9 @@ async fn restore_locked(
     payloads: &BTreeMap<String, Vec<u8>>,
     spec: DeploySpec,
     docker_touched: &AtomicBool,
+    started_ok: &AtomicBool,
 ) -> Result<Value, RestoreError> {
+    #[cfg(feature = "fault-injection")]
     if state
         .restore_fault
         .lock()
@@ -783,12 +807,10 @@ async fn restore_locked(
     }
     match restore_refusal(state, slug, name, targets).await {
         Ok(Some((status, why))) => {
-            let msg = if status == StatusCode::SERVICE_UNAVAILABLE {
-                why
-            } else {
-                t("err.orchestrator.nothing_restored", json!({"value": why}))
-            };
-            return Err(RestoreError::new(status, msg));
+            return Err(RestoreError::new(
+                status,
+                t("err.orchestrator.nothing_restored", json!({"value": why})),
+            ));
         }
         Ok(None) => {}
         Err(exc) => {
@@ -842,10 +864,10 @@ async fn restore_locked(
         false
     };
 
-    let nonces: BTreeMap<String, String> = targets
-        .values()
-        .map(|v| (v.clone(), random_nonce()))
-        .collect();
+    let mut nonces: BTreeMap<String, String> = BTreeMap::new();
+    for v in targets.values() {
+        nonces.insert(v.clone(), random_nonce()?);
+    }
     let nonce_entries: Vec<String> = nonces.iter().map(|(v, n)| format!("{v}:{n}")).collect();
 
     let outcome: Result<(Value, usize, bool), InternalError> = async {
@@ -886,7 +908,7 @@ async fn restore_locked(
             .collect();
         for volume in &extra_volumes {
             if !volume_exists(state, volume).await
-                && let Ok(Some(n)) = created_new(state, volume, None).await
+                && let Some(n) = created_new(state, volume, None).await?
             {
                 made.insert(volume.clone(), n);
             }
@@ -937,6 +959,7 @@ async fn restore_locked(
             &made,
         )
         .await?;
+        #[cfg(feature = "fault-injection")]
         if state
             .restore_fault
             .lock()
@@ -1009,12 +1032,26 @@ async fn restore_locked(
                 ),
             )));
         }
-        let _ = state.docker.remove_container(&mark.id, true).await;
+        match state.docker.remove_container(&mark.id, true).await {
+            Ok(()) | Err(DockerError::NotFound(_)) => {}
+            Err(err) => return Err(InternalError::Docker(err)),
+        }
         containers.retain(|c| c.id != mark.id);
 
         let started = start_restored(state, slug, &service_mc.id, name)
             .await
             .map_err(InternalError::Docker)?;
+        started_ok.store(true, Ordering::Release);
+        #[cfg(feature = "fault-injection")]
+        if state
+            .restore_fault
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            == Some(&RestoreFault::PanicAfterStart)
+        {
+            panic!("injected restore panic after start");
+        }
         Ok((reloaded, files, started))
     }
     .await;

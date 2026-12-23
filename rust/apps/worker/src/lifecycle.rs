@@ -930,7 +930,7 @@ async fn remove_primary_full(
         .filter(|v| !not_ours.contains(v))
         .all(|v| deleted.contains(v));
     if unfinished
-        && (!held.is_empty() || recorded.is_some())
+        && (!held.is_empty() || recorded.is_some_and(|r| !r.is_empty()))
         && all_held_deleted
         && unconfirmed.is_empty()
     {
