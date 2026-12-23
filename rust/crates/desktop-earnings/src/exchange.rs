@@ -30,6 +30,8 @@ pub const DEFAULT_CRYPTO_IDS: &[(&str, &str)] = &[
     ("BNB", "binancecoin"),
     ("DOGE", "dogecoin"),
     ("LTC", "litecoin"),
+    // unMineable's ticker for Nano (XNO); its API refuses "XNO" as a coin.
+    ("NANO", "nano"),
     ("SHIB", "shiba-inu"),
     ("TRX", "tron"),
     ("MYST", "mysterium"),
