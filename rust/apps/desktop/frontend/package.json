@@ -1,0 +1,19 @@
+{
+  "name": "cashpilot-desktop-frontend",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "harness:build": "tsc -p tsconfig.harness.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run harness:build && node scripts/run_checks.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

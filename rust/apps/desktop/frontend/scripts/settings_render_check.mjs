@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+// Browser-free checks on Settings > Environment Variables.
+//
+// THE RULE: a setting the backend marks Secret (the fleet API key, the pairing
+// key) never reaches the rendered HTML in clear text. The row shows that a value
+// is saved, lets the user type a replacement, and saving the form with the field
+// left untouched keeps the saved value.
+//
+//   node scripts/settings_render_check.mjs      # against ./.harness-build
+
+import { renderEnvSetting, renderSupportLine, SUPPORT_LINKS, settingField, settingsSaveValues, unsavedDrafts } from "../.harness-build/render/settings.js";
+import { setLocale } from "../.harness-build/render/i18n.js";
+import { readFileSync } from "node:fs";
+
+let failures = 0;
+let checks = 0;
+
+function check(name, condition, detail = "") {
+  checks++;
+  if (condition) return;
+  failures++;
+  console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
+}
+
+function setting(overrides = {}) {
+  return {key: "CASHPILOT_HOSTNAME_PREFIX", label: "Hostname Prefix", value: "cashpilot", source: "Config", secret: false, readOnly: false, help: "", ...overrides};
+}
+
+// Every setting GetSettingsState marks Secret today (app.go).
+const PAIRING = "example-pairing-key";
+const FLEET = "example-fleet-key";
+const secrets = [
+  setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: PAIRING, secret: true}),
+  setting({key: "CASHPILOT_API_KEY", label: "Fleet API Key", value: FLEET, secret: true, readOnly: true}),
+  // A hostile value: escaping must not be the only thing keeping it out.
+  setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: 'a"b<c>&d', secret: true}),
+];
+
+for (const item of secrets) {
+  const html = renderEnvSetting(item);
+  check(`${item.key}: the stored value is not in the HTML`, !html.includes(item.value) && !html.includes("a&quot;b&lt;c&gt;&amp;d"), html);
+  check(`${item.key}: the input is a password field`, /<input[^>]*type="password"/.test(html), html);
+  check(`${item.key}: the input has no value attribute`, !/<input[^>]*\svalue="/.test(html), html);
+  check(`${item.key}: the row says a value is saved`, /Saved/.test(html), html);
+}
+
+const pairing = renderEnvSetting(secrets[0]);
+check("an editable secret has a show/hide toggle", /<button type="button"[^>]*data-secret-toggle[^>]*>Show<\/button>/.test(pairing), pairing);
+check("an editable secret can be removed", /data-secret-clear/.test(pairing), pairing);
+check("an editable secret posts under its SaveSettings key", /data-setting="upstreamKey"/.test(pairing), pairing);
+check("an editable secret says how to keep it", /leave (it )?blank to keep/i.test(pairing), pairing);
+
+const fleet = renderEnvSetting(secrets[1]);
+check("a read-only secret can be copied", /data-secret-copy="CASHPILOT_API_KEY"/.test(fleet), fleet);
+check("a read-only secret offers no replace box", !/data-setting=/.test(fleet) || /readonly/.test(fleet), fleet);
+
+const unset = renderEnvSetting(setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: "", secret: true}));
+check("an empty secret does not claim to be saved", !/Saved/.test(unset), unset);
+check("an empty secret offers nothing to remove", !/data-secret-clear/.test(unset), unset);
+
+// A plain setting still shows its value, so the change did not hide everything.
+const plain = renderEnvSetting(setting());
+check("a plain setting still shows its value", plain.includes('value="cashpilot"') && !plain.includes('type="password"'), plain);
+
+// Saving: an untouched secret is left out, so the backend keeps the saved one.
+const field = (overrides) => ({name: "upstreamKey", value: "", readOnly: false, secret: true, clear: false, ...overrides});
+check("an untouched secret is not sent", !("upstreamKey" in settingsSaveValues([field({})])));
+check("a typed secret is sent", settingsSaveValues([field({value: "new-key"})]).upstreamKey === "new-key");
+check("a removed secret is sent empty", settingsSaveValues([field({clear: true})]).upstreamKey === "");
+check("a read-only field is not sent", !("x" in settingsSaveValues([field({name: "x", value: "v", readOnly: true})])));
+check("an empty plain field is still sent", settingsSaveValues([field({name: "upstreamUrl", secret: false})]).upstreamUrl === "");
+
+// A plain field is drawn with the value it holds, and Save leaves it out while it
+// still holds that value. Otherwise a form drawn before a leave in the "How this
+// computer runs" card sends the old server address back, which joins the server
+// again with no key and stops collection.
+check("a plain setting records the value it was drawn with", plain.includes('data-initial="cashpilot"'), plain);
+const plainField = (overrides) => field({name: "upstreamUrl", secret: false, ...overrides});
+check("leave, then Save: the stale server address is not sent",
+  !("upstreamUrl" in settingsSaveValues([plainField({value: "http://old.example:8080", initial: "http://old.example:8080"})])));
+check("join, then Save before Continue: the empty address and the hub are not sent", (() => {
+  const v = settingsSaveValues([plainField({value: "", initial: ""}), plainField({name: "fleetServerEnabled", value: "true", initial: "true"})]);
+  return !("upstreamUrl" in v) && !("fleetServerEnabled" in v);
+})());
+check("an edited plain field is sent", settingsSaveValues([plainField({value: "http://new.example:8080", initial: "http://old.example:8080"})]).upstreamUrl === "http://new.example:8080");
+check("a plain field cleared by hand is sent empty", settingsSaveValues([plainField({value: "", initial: "http://old.example:8080"})]).upstreamUrl === "");
+check("an untouched secret is still left out next to an untouched plain field", Object.keys(settingsSaveValues([field({}), plainField({value: "a", initial: "a"})])).length === 0);
+
+// A redraw (a language change, the background-helper toggle) draws the form from
+// the saved values again. A field typed into and not saved keeps the typed text,
+// unless its saved value changed underneath.
+{
+  const before = [plainField({value: "http://typed.example", initial: "http://old.example"}), plainField({name: "hostnamePrefix", value: "box", initial: "box"}), field({value: "typed-secret"})];
+  const same = [plainField({value: "http://old.example", initial: "http://old.example"}), plainField({name: "hostnamePrefix", value: "box", initial: "box"}), field({})];
+  const kept = unsavedDrafts(before, same);
+  check("a redraw keeps an unsaved edit", kept.get("upstreamUrl") === "http://typed.example", JSON.stringify([...kept]));
+  check("a redraw leaves an untouched field alone", !kept.has("hostnamePrefix"));
+  check("a redraw never refills a secret", !kept.has("upstreamKey"));
+  const saved = [plainField({value: "http://typed.example", initial: "http://typed.example"})];
+  check("a field whose saved value changed is not refilled", !unsavedDrafts(before, saved).has("upstreamUrl"));
+  check("a field no longer drawn is not refilled", unsavedDrafts(before, []).size === 0);
+}
+
+// The wiring between the two: Save reads each drawn input with settingField. The
+// input below is the one renderEnvSetting draws, parsed the way a browser would
+// expose it, so a read that drops data-initial sends an untouched field again.
+function drawnInput(html) {
+  const tag = html.match(/<input\b[^>]*>/)?.[0] || "";
+  const attrs = {};
+  for (const [, name, quoted] of tag.matchAll(/\s([\w-]+)(?:="([^"]*)")?/g)) {
+    attrs[name] = (quoted ?? "").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  }
+  const dataset = {};
+  for (const [name, value] of Object.entries(attrs)) {
+    if (name.startsWith("data-")) dataset[name.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = value;
+  }
+  return {value: attrs.value ?? "", readOnly: "readonly" in attrs, dataset, hasAttribute: (name) => name in attrs};
+}
+const address = setting({key: "CASHPILOT_UPSTREAM_URL", label: "CashPilotClub server", value: 'http://old.example:8080/?a="b"&c'});
+const untouched = drawnInput(renderEnvSetting(address));
+check("Save: a field drawn with a value and left unchanged is not sent", !("upstreamUrl" in settingsSaveValues([settingField(untouched)])), JSON.stringify(settingField(untouched)));
+const edited = drawnInput(renderEnvSetting(address));
+edited.value = "http://new.example:8080";
+check("Save: an edited field is sent", settingsSaveValues([settingField(edited)]).upstreamUrl === "http://new.example:8080", JSON.stringify(settingField(edited)));
+const typedSecret = drawnInput(renderEnvSetting(secrets[0]));
+typedSecret.value = "new-key";
+check("Save: a typed secret is read as a secret and sent", (() => {
+  const f = settingField(typedSecret);
+  return f.secret && f.name === "upstreamKey" && settingsSaveValues([f]).upstreamKey === "new-key";
+})(), JSON.stringify(settingField(typedSecret)));
+check("Save: an untouched secret box is not sent", Object.keys(settingsSaveValues([settingField(drawnInput(renderEnvSetting(secrets[0])))])).length === 0);
+
+// The support line: one sentence, two buttons the shell opens in the browser,
+// in the user's language, with nothing else drawn around it.
+const support = renderSupportLine();
+const urls = [...support.matchAll(/data-url="([^"]+)"/g)].map((m) => m[1]);
+check("Support: the line links GitHub Sponsors and Buy Me a Coffee, nothing else", JSON.stringify(urls) === JSON.stringify([SUPPORT_LINKS.sponsors, SUPPORT_LINKS.coffee]), support);
+check("Support: the sentence is drawn, not its key", support.includes("CashPilotClub") && !support.includes("main.settings.support") && !support.includes("{sponsors}"), support);
+check("Support: the links are buttons, not raw text", (support.match(/<button class="footer-link"/g) || []).length === 2, support);
+check("Support: a single paragraph, no card", support.startsWith("<p ") && !support.includes("<section"), support);
+const es = JSON.parse(readFileSync(new URL("../src/locales/es.json", import.meta.url), "utf8"));
+setLocale("es", es);
+const supportEs = renderSupportLine();
+check("Support: the line follows the chosen language", supportEs.includes("Apóyalo") && (supportEs.match(/data-url=/g) || []).length === 2, supportEs);
+setLocale("en", {});
+
+if (failures > 0) {
+  console.error(`\n${failures} of ${checks} settings checks FAILED`);
+  process.exit(1);
+}
+console.log(`settings_render_check: ${checks} checks passed`);

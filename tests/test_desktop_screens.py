@@ -18,6 +18,8 @@ ORIGIN = DESKTOP / "frontend" / "ORIGIN"
 LOCALES = DESKTOP / "frontend" / "src" / "locales"
 MESSAGES = ROOT / "rust" / "crates" / "desktop-app" / "locales" / "desktop_messages.json"
 GENERATOR = MESSAGES.with_name("generate_desktop_messages.py")
+# Licences a development package of the screens may have.
+LICENCES = {"MIT", "Apache-2.0", "MPL-2.0", "ISC", "BSD-3-Clause"}
 
 
 def git_files(*paths: str) -> list[str]:
@@ -114,3 +116,20 @@ def test_every_text_the_rust_desktop_asks_for_exists():
         if not (any(k.startswith(key[:-1]) for k in english) if key.endswith("*") else key in english)
     ]
     assert not missing, "\n".join(missing)
+
+
+def test_the_lockfile_names_only_known_packages_from_the_npm_registry():
+    lock = json.loads((DESKTOP / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
+    packages = {name: entry for name, entry in lock["packages"].items() if name}
+    assert packages, "the lockfile lists no package"
+    wrong = []
+    for name, entry in packages.items():
+        if not entry.get("resolved", "").startswith("https://registry.npmjs.org/"):
+            wrong.append(f"{name}: comes from {entry.get('resolved')}")
+        if not entry.get("integrity", "").startswith("sha512-"):
+            wrong.append(f"{name}: no SHA-512 hash")
+        if entry.get("license") not in LICENCES:
+            wrong.append(f"{name}: licence {entry.get('license')}")
+        if not (entry.get("dev") or entry.get("devOptional")):
+            wrong.append(f"{name}: ships with the app")
+    assert not wrong, "\n".join(wrong)
