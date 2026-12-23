@@ -1903,6 +1903,109 @@ impl ServerStore {
         Ok(out)
     }
 
+    /// List all pending device links regardless of due time (`app/database.py:list_pending_device_links`).
+    pub fn list_pending_device_links(&self) -> Result<Vec<PendingDeviceLink>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT slug, device_id, name, attempts, first_at, next_at, gave_up
+             FROM pending_device_links
+             ORDER BY next_at, slug, device_id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let gave_up: i64 = row.get(6)?;
+            Ok(PendingDeviceLink {
+                slug: row.get(0)?,
+                device_id: row.get(1)?,
+                name: row.get(2)?,
+                attempts: row.get(3)?,
+                first_at: row.get(4)?,
+                next_at: row.get(5)?,
+                gave_up: gave_up != 0,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:record_node_identity` (`:8587-8645`).
+    pub fn record_node_identity(
+        &self,
+        slug: &str,
+        worker_id: i64,
+        value: &str,
+        copy: i64,
+    ) -> Result<bool, StoreError> {
+        const MAX_COPY: i64 = 64;
+        const KEEP_RETIRED: i64 = 20;
+        let trimmed = value.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 128
+            || !trimmed
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'@' | b'-'))
+            || !(1..=MAX_COPY).contains(&copy)
+        {
+            return Ok(false);
+        }
+        let copy_str = copy.to_string();
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: Vec<(i64, String)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, value_encrypted FROM device_identities
+                 WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3 AND kind = 'node'
+                 ORDER BY id DESC",
+            )?;
+            let mapped = stmt.query_map(params![slug, worker_id, &copy_str], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            mapped.flatten().collect()
+        };
+        let matched_id = existing.iter().find_map(|(id, enc)| {
+            let plain = self.decrypt_lossy(enc);
+            plain.eq_ignore_ascii_case(trimmed).then_some(*id)
+        });
+        tx.execute(
+            "UPDATE device_identities
+             SET status = 'retired', retired_at = datetime('now')
+             WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3 AND kind = 'node'
+               AND status = 'active' AND id != ?4",
+            params![slug, worker_id, &copy_str, matched_id.unwrap_or(-1)],
+        )?;
+        if let Some(id) = matched_id {
+            tx.execute(
+                "UPDATE device_identities
+                 SET status = 'active', retired_at = NULL, last_seen = datetime('now')
+                 WHERE id = ?1",
+                params![id],
+            )?;
+        } else {
+            let encrypted = self.fernet().encrypt_value(trimmed).map_err(|e| {
+                StoreError::from(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+            })?;
+            tx.execute(
+                "INSERT INTO device_identities
+                 (slug, worker_id, instance, kind, source, value_encrypted, status, first_seen, last_seen)
+                 VALUES (?1, ?2, ?3, 'node', 'node', ?4, 'active', datetime('now'), datetime('now'))",
+                params![slug, worker_id, &copy_str, encrypted],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM device_identities
+             WHERE id IN (
+                 SELECT id FROM device_identities
+                 WHERE slug = ?1 AND worker_id = ?2 AND kind = 'node' AND status = 'retired'
+                 ORDER BY id DESC LIMIT -1 OFFSET ?3
+             )",
+            params![slug, worker_id, KEEP_RETIRED],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Port of `app/database.py:purge_activity_raw`:
     /// Delete raw destinations older than 24h (`now_unix - 86400`), delete every activity
     /// row belonging to removed workers, using `PRAGMA secure_delete = ON` (as 3.x
