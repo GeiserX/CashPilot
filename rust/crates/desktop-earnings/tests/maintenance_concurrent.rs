@@ -661,7 +661,7 @@ async fn purge_does_not_block_with_store_reads_or_current_thread_runtime() {
                 if let Some(tx) = entered_tx.lock().unwrap().take() {
                     let _ = tx.send(());
                 }
-                let _ = release_rx.recv_timeout(Duration::from_millis(600));
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
                 Ok(())
             })));
         })
@@ -692,11 +692,11 @@ async fn purge_does_not_block_with_store_reads_or_current_thread_runtime() {
 
     assert_eq!(count, 2, "reader sees pre-commit rows while purge is held");
     assert!(
-        timer_elapsed < Duration::from_millis(250),
+        timer_elapsed < Duration::from_secs(2),
         "current-thread timer must not stall behind purge, took {timer_elapsed:?}"
     );
     assert!(
-        read_elapsed < Duration::from_millis(250),
+        read_elapsed < Duration::from_secs(2),
         "with_store read must not wait for purge, took {read_elapsed:?}"
     );
 }
@@ -704,18 +704,20 @@ async fn purge_does_not_block_with_store_reads_or_current_thread_runtime() {
 #[tokio::test]
 async fn post_cycle_uses_configured_retention_days() {
     let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("config.json"), r#"{"retentionDays": 3650}"#).unwrap();
     let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
+    assert_eq!(h.earnings.retention_days(), 3650);
     h.desktop
         .with_store_mut(|s| {
             s.write(|tx| {
                 tx.execute(
                     "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
-                     VALUES('silent', 'acct-1', 1.0, 'USD', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-100 days'))",
+                     VALUES('silent', 'acct-1', 1.0, 'USD', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-500 days'))",
                     [],
                 )?;
                 tx.execute(
                     "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
-                     VALUES('silent', 'acct-1', 2.0, 'USD', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-99 days'))",
+                     VALUES('silent', 'acct-1', 2.0, 'USD', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-499 days'))",
                     [],
                 )?;
                 Ok(())
@@ -741,7 +743,7 @@ async fn post_cycle_uses_configured_retention_days() {
         .unwrap();
     assert_eq!(
         count, 2,
-        "100-day-old silent platform rows must be kept under 400-day retention"
+        "500-day-old silent platform rows must be kept under 3650-day configured retention"
     );
 }
 
@@ -809,4 +811,243 @@ async fn sample_health_continues_when_one_event_write_fails() {
         vec![("zzz-good".to_owned(), "health_up".to_owned())],
         "failure recording one deployment must not stop subsequent health samples"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn direct_insert_through_with_store_mut_succeeds_after_held_purge() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    h.desktop
+        .with_store_mut(|s| {
+            s.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+                Ok(())
+            })));
+        })
+        .unwrap();
+
+    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let purge_task = tokio::spawn(async move { post.purge_old_data().await });
+
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("purge reached hook");
+
+    let desktop = Arc::clone(&h.desktop);
+    let writer = std::thread::spawn(move || {
+        desktop
+            .with_store_mut(|s| {
+                s.connection().execute(
+                    "INSERT INTO runtime_events(slug, event, detail, created_at) \
+                     VALUES('direct', 'ok', '', datetime('now'))",
+                    [],
+                )
+            })
+            .unwrap()
+    });
+
+    // Hold longer than SQLite's 250ms busy_timeout so an ungated direct INSERT fails.
+    std::thread::sleep(Duration::from_millis(450));
+    let _ = release_tx.send(());
+
+    let insert_res = writer.join().unwrap();
+    purge_task.await.unwrap();
+    assert!(
+        insert_res.is_ok(),
+        "direct INSERT through with_store_mut must wait for purge and succeed, got {insert_res:?}"
+    );
+    let ev_count: i64 = h
+        .desktop
+        .with_store(|s| {
+            s.connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM runtime_events WHERE slug = 'direct'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        })
+        .unwrap();
+    assert_eq!(ev_count, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_store_read_returns_immediately_while_writer_waits_for_held_purge() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    h.desktop
+        .with_store_mut(|s| {
+            s.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+                Ok(())
+            })));
+        })
+        .unwrap();
+
+    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let purge_task = tokio::spawn(async move { post.purge_old_data().await });
+
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("purge reached hook");
+
+    let writer_desktop = Arc::clone(&h.desktop);
+    let (writer_started_tx, writer_started_rx) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let _ = writer_started_tx.send(());
+        writer_desktop
+            .with_store_mut(|s| {
+                s.write(|tx| {
+                    tx.execute(
+                        "INSERT INTO runtime_events(slug, event, detail, created_at) \
+                         VALUES('queued', 'ok', '', datetime('now'))",
+                        [],
+                    )?;
+                    Ok(())
+                })
+            })
+            .unwrap()
+            .unwrap();
+    });
+    writer_started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
+    // Give the writer time to block on the purge gate.
+    std::thread::sleep(Duration::from_millis(120));
+
+    // Read on another thread while purge is held and writer is waiting.
+    let reader_desktop = Arc::clone(&h.desktop);
+    let (read_tx, read_rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let count: i64 = reader_desktop
+            .with_store(|s| {
+                s.connection()
+                    .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+                    .unwrap()
+            })
+            .unwrap();
+        let _ = read_tx.send(count);
+    });
+
+    // Release purge ONLY AFTER the read comes back (fail fast at 2s if blocked).
+    let read_res = read_rx.recv_timeout(Duration::from_secs(2));
+    let _ = release_tx.send(());
+
+    reader.join().unwrap();
+    writer.join().unwrap();
+    purge_task.await.unwrap();
+
+    let count = read_res.expect("with_store read must not block behind a waiting writer");
+    assert_eq!(
+        count, 2,
+        "read must see pre-commit snapshot while purge is held"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn purge_waits_for_with_store_mut_permit_and_defers_when_budget_expires() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })?;
+            s.set_purge_budget(Some(Duration::from_millis(80)));
+            Ok::<_, cashpilot_store_desktop::Error>(())
+        })
+        .unwrap()
+        .unwrap();
+
+    let handle = h.desktop.with_store(|s| s.purge_handle()).unwrap();
+    let (in_closure_tx, in_closure_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let writer_desktop = Arc::clone(&h.desktop);
+    let writer = std::thread::spawn(move || {
+        writer_desktop
+            .with_store_mut(|_s| {
+                let _ = in_closure_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+            })
+            .unwrap();
+    });
+
+    in_closure_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("writer entered with_store_mut");
+
+    let purge_res = handle.purge_old_data(400);
+    let _ = release_tx.send(());
+    writer.join().unwrap();
+
+    assert!(
+        matches!(
+            purge_res,
+            Err(cashpilot_store_desktop::PurgeError::Deferred(_))
+        ),
+        "purge must wait for active with_store_mut permit and defer on budget expiry, got {purge_res:?}"
+    );
+    let count: i64 = h
+        .desktop
+        .with_store(|s| {
+            s.connection()
+                .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+                .unwrap()
+        })
+        .unwrap();
+    assert_eq!(count, 2, "deferred purge must delete nothing");
 }

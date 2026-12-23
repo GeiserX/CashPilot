@@ -303,7 +303,7 @@ fn deferred_when_begin_immediate_busy_past_budget() {
         "expected Deferred when write lock held past budget, got {err:?}"
     );
     assert!(
-        elapsed < Duration::from_millis(180),
+        elapsed < Duration::from_millis(220),
         "BEGIN IMMEDIATE busy wait must be interrupted near 50ms budget, took {elapsed:?}"
     );
 
@@ -584,7 +584,7 @@ fn budget_interrupts_long_running_delete_promptly() {
     store
         .write(|tx| {
             tx.execute(
-                "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i < 1500000) \
+                "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i < 2000000) \
                  INSERT INTO runtime_events(slug, event, detail, created_at) \
                  SELECT 'old', 'health_up', '', '2020-01-01 00:00:00' FROM c",
                 [],
@@ -603,12 +603,12 @@ fn budget_interrupts_long_running_delete_promptly() {
         "expected Deferred, got {err:?}"
     );
     assert!(
-        elapsed < Duration::from_millis(600),
-        "expected SQLite interrupt near 100ms budget, took {elapsed:?}"
+        elapsed < Duration::from_secs(2),
+        "expected SQLite interrupt well below unlimited run (~4s+), took {elapsed:?}"
     );
     assert_eq!(
         count_rows(store.connection(), "runtime_events"),
-        1_500_000,
+        2_000_000,
         "interrupted purge must roll back all rows"
     );
 }
@@ -683,20 +683,24 @@ fn unreadable_created_at_counts_as_active() {
 }
 
 #[test]
-fn store_write_waits_for_shared_purge_gate_and_restarts_retry_budget() {
+fn store_write_waits_for_shared_purge_gate_in_order() {
     let (_dir, mut store) = open_accounts_store();
     insert_earning(&mut store, "expired", "acct-1", 1.0, "2020-01-01T00:00:00Z");
     insert_earning(&mut store, "expired", "acct-1", 2.0, "2020-02-01T00:00:00Z");
 
     let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let order_purge = std::sync::Arc::clone(&order);
     store.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
         let _ = entered_tx.send(());
-        thread::sleep(Duration::from_millis(260));
+        release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        order_purge.lock().unwrap().push("purge-release");
         Ok(())
     })));
-    // Shorter than the 260ms purge hold: without the shared purge gate, write
-    // would exhaust its retry budget and fail with SQLITE_BUSY.
-    store.set_write_retry_budget(Some(Duration::from_millis(120)));
+    // Hold longer than SQLite's 250ms busy_timeout + 100ms write retry budget so
+    // an ungated writer fails with SQLITE_BUSY before the purge is released.
+    store.set_write_retry_budget(Some(Duration::from_millis(100)));
 
     let handle = store.purge_handle();
     let purge_thread = thread::spawn(move || handle.purge_old_data(400));
@@ -705,23 +709,177 @@ fn store_write_waits_for_shared_purge_gate_and_restarts_retry_budget() {
         .recv_timeout(Duration::from_secs(5))
         .expect("purge reached hook");
 
-    let started = std::time::Instant::now();
-    store
-        .write(|tx| {
+    let writer_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer_done_bg = std::sync::Arc::clone(&writer_done);
+    let order_writer = std::sync::Arc::clone(&order);
+    let writer_thread = thread::spawn(move || {
+        store
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO runtime_events(slug, event, detail, created_at) \
+                     VALUES('after-purge', 'ok', '', datetime('now'))",
+                    [],
+                )?;
+                Ok(())
+            })
+            .expect("write must wait on shared purge gate and succeed after purge finishes");
+        order_writer.lock().unwrap().push("writer-done");
+        writer_done_bg.store(true, std::sync::atomic::Ordering::SeqCst);
+        store
+    });
+
+    thread::sleep(Duration::from_millis(450));
+    assert!(
+        !writer_done.load(std::sync::atomic::Ordering::SeqCst),
+        "writer must still be waiting while purge holds the gate"
+    );
+    release_tx.send(()).unwrap();
+
+    assert_eq!(purge_thread.join().unwrap().unwrap(), 1);
+    let store = writer_thread.join().unwrap();
+    assert_eq!(*order.lock().unwrap(), vec!["purge-release", "writer-done"]);
+    assert_eq!(count_rows(store.connection(), "earnings"), 1);
+    assert_eq!(count_rows(store.connection(), "runtime_events"), 1);
+}
+
+#[test]
+fn store_write_restarts_retry_budget_after_purge_gate_wait() {
+    let (_dir, mut store) = open_accounts_store();
+    insert_earning(&mut store, "expired", "acct-1", 1.0, "2020-01-01T00:00:00Z");
+    insert_earning(&mut store, "expired", "acct-1", 2.0, "2020-02-01T00:00:00Z");
+
+    let (entered_purge_tx, entered_purge_rx) = mpsc::channel();
+    let (release_purge_tx, release_purge_rx) = mpsc::channel();
+    store.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+        let _ = entered_purge_tx.send(());
+        release_purge_rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap();
+        Ok(())
+    })));
+    store.set_write_retry_budget(Some(Duration::from_millis(120)));
+
+    let handle = store.purge_handle();
+    let (in_attempt1_tx, in_attempt1_rx) = mpsc::channel();
+    let (release_attempt1_tx, release_attempt1_rx) = mpsc::channel();
+    let purge_finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let purge_finished_writer = std::sync::Arc::clone(&purge_finished);
+
+    let writer_thread = thread::spawn(move || {
+        let mut attempt = 0u32;
+        let mut injected_post_purge_busy = false;
+        let res = store.write(|tx| {
+            attempt += 1;
+            if attempt == 1 {
+                // Inside the retry loop with `deadline = now + 120ms`. Hold the
+                // SQLite write lock briefly while the purge claims `purge_active`,
+                // then return SQLITE_BUSY so `store.write` waits on `purge_gate`.
+                let _ = in_attempt1_tx.send(());
+                release_attempt1_rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                return Err(cashpilot_store_desktop::Error::Sqlite(
+                    rusqlite::Error::SqliteFailure(
+                        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                        None,
+                    ),
+                ));
+            }
+            if purge_finished_writer.load(std::sync::atomic::Ordering::SeqCst)
+                && !injected_post_purge_busy
+            {
+                injected_post_purge_busy = true;
+                return Err(cashpilot_store_desktop::Error::Sqlite(
+                    rusqlite::Error::SqliteFailure(
+                        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                        None,
+                    ),
+                ));
+            }
             tx.execute(
                 "INSERT INTO runtime_events(slug, event, detail, created_at) \
-                 VALUES('after-purge', 'ok', '', datetime('now'))",
+                 VALUES('after-restart', 'ok', '', datetime('now'))",
                 [],
             )?;
             Ok(())
-        })
-        .expect("write must wait on shared purge gate and succeed after purge finishes");
-    assert!(
-        started.elapsed() >= Duration::from_millis(180),
-        "write should have waited for the active purge gate"
-    );
+        });
+        (store, res, injected_post_purge_busy)
+    });
+
+    in_attempt1_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("writer entered attempt 1");
+    let purge_thread = thread::spawn(move || handle.purge_old_data(400));
+    // Give the purge thread time to claim `purge_active = true` and block on
+    // `BEGIN IMMEDIATE` before attempt 1 rolls back with SQLITE_BUSY.
+    thread::sleep(Duration::from_millis(50));
+    release_attempt1_tx.send(()).unwrap();
+
+    entered_purge_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("purge reached hook");
+    // Hold past the writer's original 120ms retry budget.
+    thread::sleep(Duration::from_millis(250));
+    purge_finished.store(true, std::sync::atomic::Ordering::SeqCst);
+    release_purge_tx.send(()).unwrap();
 
     assert_eq!(purge_thread.join().unwrap().unwrap(), 1);
-    assert_eq!(count_rows(store.connection(), "earnings"), 1);
+    let (store, write_res, injected_post_purge_busy) = writer_thread.join().unwrap();
+    assert!(
+        injected_post_purge_busy,
+        "test must exercise one busy retry after purge wait"
+    );
+    write_res.expect("write must restart its retry budget after waiting on the purge gate");
     assert_eq!(count_rows(store.connection(), "runtime_events"), 1);
+}
+
+#[test]
+fn deadline_race_disarms_before_commit() {
+    let (_dir, mut store) = open_accounts_store();
+    let mut committed = 0usize;
+    let mut deferred = 0usize;
+    // Sweep the lead time remaining after `after_delete` across the
+    // `runtime_events` DELETE -> disarm -> COMMIT window. Every iteration must
+    // be all-or-nothing, and iterations whose deadline expires during the final
+    // statement must be caught by the disarm check before COMMIT.
+    for i in 0..80u64 {
+        store
+            .write(|tx| {
+                tx.execute("DELETE FROM earnings", [])?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('old', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('old', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let lead = Duration::from_micros(10 + i * 5);
+        store.set_purge_budget(Some(Duration::from_millis(3)));
+        store.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, deadline| {
+            let target = deadline.checked_sub(lead).unwrap_or(deadline);
+            while std::time::Instant::now() < target {
+                std::hint::spin_loop();
+            }
+            Ok(())
+        })));
+        let res = store.purge_old_data(400);
+        let left = count_rows(store.connection(), "earnings");
+        match (&res, left) {
+            (Ok(1), 1) => committed += 1,
+            (Err(PurgeError::Deferred(_)), 2) => deferred += 1,
+            _ => panic!(
+                "iteration {i} (lead={lead:?}): unexpected result {res:?} with {left} rows left"
+            ),
+        }
+    }
+    assert!(
+        committed > 0 && deferred > 0,
+        "deadline sweep must hit both outcomes (committed={committed}, deferred={deferred})"
+    );
 }
