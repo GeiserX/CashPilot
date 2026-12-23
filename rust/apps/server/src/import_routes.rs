@@ -242,11 +242,6 @@ fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
         if lines.is_empty() {
             continue;
         }
-        if lines.iter().all(|l| PROXY.is_match(l)) {
-            out.skip
-                .push(json!({"key":name,"reason":"Proxies are not imported."}));
-            continue;
-        }
         if lines.iter().all(|l| EARN.is_match(l)) {
             out.env.insert(
                 "earnapp.txt".into(),
@@ -257,6 +252,10 @@ fn read(body: &Value, msgs: &cashpilot_i18n::Catalog<'_>) -> Result<Upload> {
             .all(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
         {
             out.env.insert("proxyrack.txt".into(), json!(lines[0]));
+        } else if lines.iter().all(|l| PROXY.is_match(l)) {
+            out.skip
+                .push(json!({"key":name,"reason":"Proxies are not imported."}));
+            continue;
         } else {
             let mut env = Map::new();
             parse_env(text, source == "internetincome", &mut env);
