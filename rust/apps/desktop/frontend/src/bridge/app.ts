@@ -8,6 +8,7 @@
 // A command that is not in permissions/local.toml is not ready. Its call is refused here,
 // before anything is sent, so no screen can take it for an empty answer.
 // tests/test_desktop_screens.py compares the names and arguments with the Rust commands.
+import { fleetWithoutKey, settingsWithoutSecrets } from "../render/no_secrets";
 import type * as T from "../wails";
 
 /** The text of a refused call. Every screen shows a failed call's text as it is. */
@@ -31,6 +32,16 @@ function mayOpen(url: unknown): boolean {
 
 const ready = new Set(__READY_COMMANDS__);
 
+// Every answer with settings or with the fleet is checked here, so no screen can forget
+// it: an answer with a saved key in it is refused (render/no_secrets.ts).
+const CHECKS: Record<string, (answer: any) => unknown> = {
+  get_settings_state: settingsWithoutSecrets,
+  save_settings: settingsWithoutSecrets,
+  get_fleet_state: fleetWithoutKey,
+  add_fleet_device: fleetWithoutKey,
+  remove_fleet_device: fleetWithoutKey,
+};
+
 type Call = (...args: never[]) => Promise<unknown>;
 // One name per parameter: a missing or an extra name does not compile.
 type Names<P extends unknown[]> = { [K in keyof P]: string };
@@ -42,13 +53,16 @@ function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): 
     if (rust === "open_link" && !mayOpen(args[0])) throw new Error(LINK_REFUSED);
     // A missing value is sent as null: Tauri would drop the name, and Rust would refuse the call.
     const named = Object.fromEntries((names as string[]).map((name, i) => [name, args[i] ?? null]));
+    let answer: unknown;
     try {
-      return await window.__TAURI_INTERNALS__.invoke(rust, named);
+      answer = await window.__TAURI_INTERNALS__.invoke(rust, named);
     } catch (error) {
       // Rust sends the plain text of its error. The text stays exactly as it is, because
       // render/boot.ts and render/deploy_consent.ts compare it.
       throw error instanceof Error ? error : new Error(String(error));
     }
+    const check = CHECKS[rust];
+    return check ? check(answer) : answer;
   };
   return call as unknown as F;
 }

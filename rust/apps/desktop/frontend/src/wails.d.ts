@@ -836,7 +836,6 @@ export interface AppConfig {
   hostnamePrefix: string;
   collectIntervalMinutes: number;
   timezone: string;
-  fleetApiKey: string;
   fleetBindAddress: string;
   fleetPort: number;
   // Per service slug, the desktop-app risk disclosure the user accepted. Absent: none.

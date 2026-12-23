@@ -82,11 +82,32 @@ assert.deepEqual(sent, [], "a refused address is never sent");
 assert.equal((await rejection(app.OpenMyServer())).message, app.NOT_READY);
 assert.deepEqual(TABLE.get("OpenMyServer").args, [], "the server's address is not an argument");
 
+// Every answer with settings or with the fleet is refused when a key is in it.
+const MARKER = "example-marker-value";
+const source = readFileSync(new URL("../src/bridge/app.ts", import.meta.url), "utf8");
+const checked = [...source.matchAll(/^export const (\w+) = command<.*Promise<T\.(SettingsState|FleetState)>>/gm)];
+assert.deepEqual(checked.map(([, name]) => name).sort(), ["AddFleetDevice", "GetFleetState", "GetSettingsState", "RemoveFleetDevice", "SaveSettings"]);
+const guarded = await load("src/bridge/app.ts", checked.map(([, name]) => TABLE.get(name).rust));
+for (const [, name, shape] of checked) {
+  const args = TABLE.get(name).args.map(() => ({}));
+  const good = shape === "FleetState" ? { workerSnippet: "", mobileSnippet: "" } : { environment: [{ secret: true, value: "" }] };
+  answer = async () => good;
+  assert.equal(await guarded[name](...args), good, name);
+  answer = async () => (shape === "FleetState" ? { ...good, apiKey: MARKER } : { environment: [{ secret: true, value: MARKER }] });
+  const refused = await rejection(guarded[name](...args));
+  assert.ok(refused.message.includes("saved key") && !refused.message.includes(MARKER), name);
+}
+sent = [];
+answer = async () => null;
+
 // Built as the app is built, the finished commands are the ones the window may call.
 const real = await load("src/bridge/app.ts");
 await real.GetAppState();
 assert.equal(sent.length, 1, "get_app_state is in permissions/local.toml");
-assert.equal((await rejection(real.SecureVMPlace("honeygain", "vm"))).message, app.NOT_READY);
+for (const refused of [real.SecureVMPlace("honeygain", "vm"), real.GetSettingsState(), real.SaveSettings({ displayCurrency: "EUR" })]) {
+  assert.equal((await rejection(refused)).message, app.NOT_READY);
+}
+assert.equal(sent.length, 1, "a refused command is not sent");
 assert.equal(TABLE.size, Object.values(real).filter((value) => typeof value === "function").length, "the table was read whole");
 
 // Events: the payload alone, and listening() waits for every listener.
@@ -108,4 +129,10 @@ assert.equal(got[0], payload);
 answer = () => Promise.reject("event.listen not allowed");
 runtime.EventsOn("app:notice", () => {});
 assert.equal(await rejection(runtime.listening()), "event.listen not allowed", "a refused listener is an error");
+// Asked again, only the refused one starts, once.
+sent = [];
+answer = async () => 1;
+await runtime.listening();
+await runtime.listening();
+assert.deepEqual(sent.map(([, args]) => args.event), ["app:notice"], "the listeners in place stay as they are");
 console.log(`bridge_check: ${TABLE.size} calls, passed`);

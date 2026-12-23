@@ -106,7 +106,8 @@ function completeRuntimeCheck(request: number) {
 // The Rust backend emits these after background collection cycles and deployment
 // changes. Refresh state so passive earnings appear without the user navigating.
 function wireBackendEvents() {
-  // Once: a Try again after a failed start runs boot again.
+  // Once: a Try again after a failed start runs boot again, and listening() then asks
+  // for the listeners that Tauri refused.
   if (backendEventsWired) return;
   backendEventsWired = true;
   EventsOn("earnings:changed", () => void onBackendEvent());

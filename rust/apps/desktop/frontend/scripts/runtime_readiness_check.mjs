@@ -249,6 +249,24 @@ await checkCase("manual refresh feedback", async () => {
   assert.equal(notices().match(/Dashboard refreshed/g).length, 1);
 });
 
+await checkCase("Try again after a refused listener", async () => {
+  let refusals = 1;
+  const { root, events } = await openApp("retry", ready, true, async () => answered, {
+    GetUsage: async () => null,
+    listen: async (event) => { if (event === "app:error" && refusals-- > 0) throw "event.listen not allowed"; },
+  });
+  assert.match(root.innerHTML, /event\.listen not allowed/);
+  root.querySelector("[data-boot-retry]").click();
+  await setImmediate();
+  await setImmediate();
+  assert.ok(root.querySelector(".topbar-runtime"), "the second try starts the window");
+  for (const event of ["app:error", "app:notice"]) {
+    const before = notices().split("fixture message").length;
+    events.get(event)({ error: "fixture message", message: "fixture message" });
+    assert.equal(notices().split("fixture message").length - before, 1, `${event} calls its listener once`);
+  }
+});
+
 await checkCase("custom delete feedback", async () => {
   const view = { slug: "custom-box", name: "Box", image: "box:1", env: [] };
   let deleted = false;
