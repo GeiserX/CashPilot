@@ -86,28 +86,29 @@ fn custom_document(
     Some(svc)
 }
 
-pub(super) fn device_hostname(w: Option<&WorkerRecord>, id: i64) -> String {
+pub(super) fn hostname_prefix() -> String {
     let prefix = std::env::var("CASHPILOT_HOSTNAME_PREFIX")
         .unwrap_or_default()
         .to_ascii_lowercase();
     let clean = Regex::new("[^a-z0-9-]+").unwrap().replace_all(&prefix, "-");
     let clean = clean.trim_matches('-');
     let prefix = clean[..clean.len().min(32)].trim_matches('-');
+    if prefix.is_empty() {
+        "cashpilot".to_owned()
+    } else {
+        prefix.to_owned()
+    }
+}
+
+pub(super) fn device_hostname(w: Option<&WorkerRecord>, id: i64) -> String {
+    let prefix = hostname_prefix();
     let fallback = format!("worker-id:{id}");
     let cid = w
         .map(|w| w.client_id.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or(&fallback);
     let hash = hex::encode(Sha256::digest(format!("cashpilot-device-name:{cid}")));
-    format!(
-        "{}-{}",
-        if prefix.is_empty() {
-            "cashpilot"
-        } else {
-            prefix
-        },
-        &hash[..8]
-    )
+    format!("{prefix}-{}", &hash[..8])
 }
 
 pub(super) fn validate_vars(
