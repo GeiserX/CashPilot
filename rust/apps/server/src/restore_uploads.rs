@@ -1,5 +1,5 @@
 //! Disk-backed staging store for `.cpbackup` restore uploads
-//! (`app/main.py:17459-17538, 17695-17780`).
+//! (`app/main.py:api_restore_upload`, `_restore_sweep`, `_restore_expire`).
 //!
 //! Only ciphertext-sealed `.cpbackup` bundles are written to `<DB_DIR>/restore-uploads/`.
 //! The folder is created with `cashpilot_backup::create_private_dir` (`0o700` on Unix,

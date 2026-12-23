@@ -1,5 +1,5 @@
 //! Integration tests for server-side restore (`POST /api/restore/upload`, `POST /api/restore`,
-//! `Job::RestoreSweep`, `StartupStep::RestoreSweep`), ported from `oracle/tests/test_restore_from_ui.py`.
+//! `Job::RestoreSweep`, `StartupStep::RestoreSweep`), ported from `tests/test_restore_from_ui.py`.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -60,7 +60,7 @@ fn make_bundle(slug: &str, made_on: Option<&str>, passphrase: Option<&str>) -> V
     }
 }
 
-/// Verify an approval token identically to `oracle/app/step_up.py:check`.
+/// Verify an approval token identically to `app/step_up.py:check`.
 fn verify_approval(worker_key: &str, token: &str, expected_action: &str, expected_target: &str) {
     let (body_b64, mac_hex) = token.split_once('.').expect("token has dot");
     let outer = hmac::Key::new(hmac::HMAC_SHA256, worker_key.as_bytes());

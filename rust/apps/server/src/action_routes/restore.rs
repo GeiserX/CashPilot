@@ -1,5 +1,5 @@
 //! Server-side deploy spec builder and worker proxy call for `POST /api/restore`
-//! (`app/main.py:_deploy(..., restore=...)` and `_proxy_worker_restore`, lines 5433-6102, 9364-9420).
+//! (`app/main.py:_deploy` with `restore` and `_proxy_worker_restore`).
 
 use super::*;
 use crate::worker_proxy::{
@@ -124,7 +124,7 @@ pub(crate) async fn restore_deploy(
         .unwrap_or_default();
     let seed_key = wallet::seed_key(data);
     if let Some(sk) = seed_key {
-        // The restored volume brings the wallet seed file (`_wallet_choice`, main.py:6161).
+        // The restored volume brings the wallet seed file (`app/main.py:_wallet_choice`).
         env.remove(sk);
     }
 
@@ -343,7 +343,7 @@ pub(crate) async fn restore_deploy(
         None
     };
 
-    // Sign approval last, once the deploy lock is held (`main.py:9393-9399`).
+    // Sign approval last, once the deploy lock is held (`app/main.py:_proxy_worker_restore`).
     let approval = match sign_step_up_for(&worker_key, ACTION_RESTORE, &approval_target, locale) {
         Ok(tok) => tok,
         Err(e) => {
