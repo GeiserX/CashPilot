@@ -3670,8 +3670,9 @@ async fn spawn_cancel_backup_docker() -> (
                 if method == "GET" && path.starts_with("/containers/id-myst-cancel/archive") {
                     events.lock().unwrap().push("archive".into());
                     let _ = archive_tx.send(());
-                    // Hold the archive response open so the client can cancel mid-read.
-                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    // Hold the archive response open so the client can cancel mid-read. Longer than
+                    // the test waits for the unpause, so only the cancellation can cause it.
+                    std::thread::sleep(std::time::Duration::from_secs(20));
                     return;
                 }
                 if method == "GET" && path == "/containers/cashpilot-mysterium/json" {
@@ -3699,7 +3700,7 @@ async fn spawn_cancel_backup_docker() -> (
     });
     let client = cashpilot_worker_runtime::DockerClient::from_host(&format!("tcp://{addr}"))
         .unwrap()
-        .with_timeout(std::time::Duration::from_secs(10));
+        .with_timeout(std::time::Duration::from_secs(20));
     (client, events, archive_rx, unpause_rx, unpause_release_tx)
 }
 
@@ -4640,7 +4641,8 @@ async fn backup_pause_409_does_not_unpause_and_pause_timeout_attempts_unpause() 
                                     drop(sock);
                                 }
                                 "timeout" => {
-                                    std::thread::sleep(std::time::Duration::from_secs(10));
+                                    // Longer than the whole test, so only the client timeout ends it.
+                                    std::thread::sleep(std::time::Duration::from_secs(40));
                                 }
                                 _ => {}
                             }
