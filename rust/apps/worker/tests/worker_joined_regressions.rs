@@ -859,13 +859,17 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
         }
     });
 
-    // Wait until the fake Docker sees the container paused.
+    // Wait until the fake Docker sees the container paused, then abort the client connection
+    // so the HTTP handler finishes immediately and only the detached cleanup task remains.
     tokio::time::timeout(Duration::from_secs(5), paused_rx)
         .await
         .expect("backup did not pause container in time")
         .unwrap();
+    backup_task.abort();
+    let _ = backup_task.await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
 
-    // Send SIGTERM to the worker while the cleanup task (unpause) is still pending.
+    // Send SIGTERM to the worker while the detached cleanup task (unpause) is still pending.
     let _ = std::process::Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();
@@ -874,7 +878,6 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
         .await
         .unwrap()
         .unwrap();
-    let _ = backup_task.await;
     assert!(
         status.success(),
         "worker serve must exit cleanly on SIGTERM"
