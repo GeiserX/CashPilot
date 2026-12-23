@@ -85,6 +85,7 @@ pub(crate) fn refresh(state: &ActionState, outcomes: Outcomes) {
 pub(super) struct Update {
     pub image: String,
     pub answer: Arc<Mutex<Option<Value>>>,
+    pub malformed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(super) async fn run(State(state): State<ActionState>) -> Result<Json<Value>, ApiError> {
@@ -94,12 +95,12 @@ pub(super) async fn run(State(state): State<ActionState>) -> Result<Json<Value>,
         .clone()
         .try_lock_owned()
         .map_err(|_| ApiError::new(StatusCode::CONFLICT, "A check is already running."))?;
-    tokio::spawn(async move {
+    drop(crate::detached::spawn(async move {
         let _lock = lock;
         if let Err(e) = check_all(&state, true).await {
             eprintln!("Image update check failed ({})", e.status)
         }
-    });
+    }));
     Ok(Json(json!({"status":"started"})))
 }
 
@@ -386,6 +387,7 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
     let update = Update {
         image: new.to_owned(),
         answer: Default::default(),
+        malformed: Default::default(),
     };
     let body = DeployRequest {
         replace_existing: true,
@@ -407,6 +409,12 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
     .await;
     let worker = update.answer.lock().unwrap().take();
     if let Some(result) = worker {
+        if !response.status().is_success() {
+            eprintln!(
+                "Image update bookkeeping failed for {slug} on worker {wid} ({})",
+                response.status()
+            );
+        }
         event.result = "updated";
         let done = &result["image_update"];
         if let Some(id) = done["new_image"].as_str().filter(|v| !v.is_empty()) {
@@ -417,12 +425,13 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
         }
         return Ok(state.images.save(store, event, true));
     }
-    let v: Value = serde_json::from_slice(
-        &axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .map_err(internal)?,
-    )
-    .map_err(internal)?;
+    if update.malformed.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok("error");
+    }
+    let body_bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .map_err(internal)?;
+    let v: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
     let detail = &v["detail"];
     let message = detail["message"]
         .as_str()

@@ -2781,3 +2781,210 @@ async fn r4_enrollment_token_check_order_and_exact_3x_refusal_message() {
     .unwrap();
     assert_eq!(bound_elsewhere_body["detail"], EXPECTED_REFUSED);
 }
+
+#[tokio::test]
+async fn available_in_use_ignores_a_past_balance() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive().to_string();
+    let yesterday = (chrono::Utc::now().date_naive() - chrono::Duration::days(1)).to_string();
+    env.store.with_connection(|conn| {
+        // Past positive balance, now 0.0: must NOT count as in_use.
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('honeygain', 15.0, 'USD', ?1, 'server'),
+             ('honeygain', 0.0, 'USD', ?2, 'server')",
+            rusqlite::params![yesterday, today],
+        )
+        .unwrap();
+        // Removed service with a leftover positive balance: must NOT count as in_use.
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('earnapp', 5.0, 'USD', ?1, 'server')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('_removed_deployment:earnapp', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/available")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<Value> =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 2 * 1024 * 1024).await.unwrap())
+            .unwrap();
+    let hg = list
+        .iter()
+        .find(|s| s["slug"] == "honeygain")
+        .expect("honeygain in catalog");
+    assert_eq!(
+        hg["in_use"],
+        json!(false),
+        "past positive balance now zero must not mark honeygain in_use"
+    );
+    let earnapp = list
+        .iter()
+        .find(|s| s["slug"] == "earnapp")
+        .expect("earnapp in catalog");
+    assert_eq!(
+        earnapp["in_use"],
+        json!(false),
+        "removed service with leftover balance must not mark earnapp in_use"
+    );
+
+    // Same rule on GET /api/services/{slug}.
+    let resp_one = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_one.status(), StatusCode::OK);
+    let one: Value =
+        serde_json::from_slice(&to_bytes(resp_one.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    assert_eq!(one["in_use"], json!(false));
+}
+
+#[tokio::test]
+async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_with_400() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_clone = hits.clone();
+    let mock = axum::Router::new().route(
+        "/api/containers/{slug}/{cmd}",
+        axum::routing::post(move || {
+            let h = hits_clone.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                (StatusCode::OK, axum::Json(json!({"status": "ok"})))
+            }
+        }),
+    );
+    let lan_ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("192.0.2.1:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let listener = tokio::net::TcpListener::bind((lan_ip, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock).await;
+    });
+
+    let env = setup_server(false, true);
+    let wkey = env.store.fernet().encrypt_value("wk-cmd-test").unwrap();
+    let wid: i64 = env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, status, system_info)
+             VALUES ('w1', ?1, 'w1-cid', ?2, 1, 'online', '{}')",
+            rusqlite::params![format!("http://{addr}"), wkey],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    });
+
+    // Valid non-catalog names per PR #1501 rule: my.app and MyApp reach the worker.
+    for slug in ["my.app", "MyApp"] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/workers/{wid}/command"))
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"slug": slug, "command": "restart"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::OK,
+            "valid worker service name {slug:?} must reach worker"
+        );
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    // Invalid names: leading dot, .., /, ?, #, %, \, space, newline -> 400 and send nothing.
+    for bad in [
+        ".hidden", "..", "a/b", "a?b", "a#b", "a%20b", "a\\b", "a b", "a\nb",
+    ] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/workers/{wid}/command"))
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"slug": bad, "command": "restart"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "bad worker service name {bad:?} must return 400"
+        );
+        let detail: Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+        assert_eq!(detail["detail"], json!("Invalid service slug"));
+    }
+    // Order of checks: unknown command is reported before invalid slug.
+    let unknown_cmd_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/workers/{wid}/command"))
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"slug": "../bad", "command": "bogus"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unknown_cmd_resp.status(), StatusCode::BAD_REQUEST);
+    let unknown_detail: Value = serde_json::from_slice(
+        &to_bytes(unknown_cmd_resp.into_body(), 16 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        unknown_detail["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("bogus"),
+        "expected unknown command error before slug check: {unknown_detail}"
+    );
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        2,
+        "invalid names must send nothing to the worker"
+    );
+}
