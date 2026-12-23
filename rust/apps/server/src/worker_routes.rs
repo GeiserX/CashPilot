@@ -301,7 +301,8 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                     }
                 } else if v.is_number() {
                     if v.as_u64().is_some()
-                        || v.as_f64().is_some_and(|f| f.is_finite() && f.fract() == 0.0)
+                        || v.as_f64()
+                            .is_some_and(|f| f.is_finite() && f.fract() == 0.0)
                     {
                         push(
                             "int_parsing_size",

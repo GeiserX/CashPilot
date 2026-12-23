@@ -921,7 +921,11 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
         Value::Null,
     )
     .await;
-    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "true then maybe: {body}");
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "true then maybe: {body}"
+    );
     assert_eq!(body["detail"][0]["type"], "bool_parsing");
     assert!(st_worker.lock().unwrap().last_path.is_none());
 
@@ -963,7 +967,11 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
         Value::Null,
     )
     .await;
-    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "/api/remove maybe: {body}");
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "/api/remove maybe: {body}"
+    );
     assert_eq!(body["detail"][0]["type"], "bool_parsing");
     assert_eq!(body["detail"][0]["input"], "maybe");
     assert!(st_worker.lock().unwrap().last_path.is_none());

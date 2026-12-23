@@ -2227,7 +2227,11 @@ async fn validation_422_strips_input_and_ctx_on_secret_prefixes() {
     let marker = "SECRET_MARKER_VALUE_98765";
 
     for (method, path, payload) in [
-        (Method::POST, "/api/workers/abc/isolation-check", Value::Null),
+        (
+            Method::POST,
+            "/api/workers/abc/isolation-check",
+            Value::Null,
+        ),
         (
             Method::GET,
             "/api/services/sia-hostd/producer-state?worker_id=abc",
@@ -2245,7 +2249,11 @@ async fn validation_422_strips_input_and_ctx_on_secret_prefixes() {
         ),
     ] {
         let (st, body) = call(&env, method.clone(), path, payload).await;
-        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{method} {path}: {body}");
+        assert_eq!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{method} {path}: {body}"
+        );
         let text = body.to_string();
         assert!(
             !text.contains(marker),
