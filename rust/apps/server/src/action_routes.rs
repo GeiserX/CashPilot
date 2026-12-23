@@ -2240,13 +2240,75 @@ async fn api_deploy(
     RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
-    Json(body): Json<DeployRequest>,
+    bytes: Bytes,
 ) -> Response {
-    let worker_id = match crate::s6a_support::query_int(raw_query.as_deref(), "worker_id", false) {
-        Ok(id) => id,
-        Err(resp) => return resp,
+    let mut errs = Vec::new();
+    let worker_id = parse_opt_query_int(raw_query.as_deref(), "worker_id", false, &mut errs);
+    let parsed = if !bytes.is_empty() && !crate::pycompat::is_json_content_type(&headers) {
+        if std::str::from_utf8(&bytes).is_err() {
+            return crate::pycompat::internal_server_error();
+        }
+        errs.push(crate::s6a_support::issue(
+            json!(["body"]),
+            "model_attributes_type",
+            "Input should be a valid dictionary or object to extract fields from",
+            None,
+        ));
+        None
+    } else {
+        match crate::worker_routes::model(
+            &bytes,
+            true,
+            &[
+                crate::worker_routes::Field::StringMap("env"),
+                crate::worker_routes::Field::Bool("replace_existing"),
+                crate::worker_routes::Field::StringMap("expected_containers"),
+                crate::worker_routes::Field::String("hostname"),
+                crate::worker_routes::Field::String("image"),
+                crate::worker_routes::Field::String("step_up_password"),
+                crate::worker_routes::Field::Strings("route_acknowledged"),
+                crate::worker_routes::Field::Bool("allow_shared_identity"),
+            ],
+        ) {
+            Ok(v) => Some(v),
+            Err(err) => {
+                if let Some(items) = err.detail.as_array() {
+                    let is_json_invalid = items
+                        .first()
+                        .and_then(|v| v.get("type"))
+                        .and_then(Value::as_str)
+                        == Some("json_invalid");
+                    if is_json_invalid {
+                        return err.into_response();
+                    }
+                    errs.extend(items.iter().cloned());
+                } else {
+                    return err.into_response();
+                }
+                None
+            }
+        }
     };
+    let body = match parsed {
+        Some(v) => match serde_json::from_value::<DeployRequest>(v) {
+            Ok(req) => Some(req),
+            Err(_) => {
+                errs.push(crate::s6a_support::issue(
+                    json!(["body"]),
+                    "value_error",
+                    "Invalid deploy request body",
+                    None,
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+    if !errs.is_empty() {
+        return crate::s6a_support::validation(errs);
+    }
     let q = DeployQuery { worker_id };
+    let body = body.expect("validated deploy body");
     crate::detached::spawn(async move {
         let _claim = state.claim(&slug).await;
         deploy_locked(
@@ -3587,16 +3649,21 @@ async fn import_deploy_inner(
         expected_containers: serde_json::from_value(body["expected_containers"].clone()).ok(),
         ..Default::default()
     };
-    api_deploy(
-        ip,
-        State(state),
-        Path(slug),
-        RawQuery(worker_id.map(|id| format!("worker_id={id}"))),
-        headers,
-        actor,
-        Json(request),
-    )
+    crate::detached::spawn(async move {
+        let _claim = state.claim(&slug).await;
+        deploy_locked(
+            ip,
+            State(state),
+            Path(slug),
+            DeployQuery { worker_id },
+            headers,
+            actor,
+            Json(request),
+        )
+        .await
+    })
     .await
+    .unwrap_or_else(|_| crate::pycompat::internal_server_error())
 }
 
 #[cfg(test)]

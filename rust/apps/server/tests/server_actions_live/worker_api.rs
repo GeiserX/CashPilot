@@ -2213,4 +2213,65 @@ async fn validation_422_strips_input_and_ctx_on_secret_prefixes() {
             );
         }
     }
+
+    // Deploy route collects query + body errors, never quotes secrets, and replaces env keys.
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain?worker_id=abc",
+        json!({"env": {"MY_SECRET_KEY": 123}}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body,
+        json!({"detail":[
+            {"type":"int_parsing","loc":["query","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+            {"type":"string_type","loc":["body","env","<environment key>"],"msg":"Input should be a valid string"}
+        ]})
+    );
+
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain?worker_id=abc",
+        json!({"env": marker}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(!body.to_string().contains(marker), "must not echo marker");
+    assert_eq!(
+        body,
+        json!({"detail":[
+            {"type":"int_parsing","loc":["query","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+            {"type":"dict_type","loc":["body","env"],"msg":"Input should be a valid dictionary"}
+        ]})
+    );
+
+    // Proxy copy routes collect path + body / path + path errors together.
+    let (st, body) = call(&env, Method::POST, "/api/proxies/x/copies", Value::Null).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body,
+        json!({"detail":[
+            {"type":"int_parsing","loc":["path","proxy_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+            {"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from"}
+        ]})
+    );
+
+    let (st, body) = call(
+        &env,
+        Method::DELETE,
+        "/api/proxies/x/copies/abc/honeygain",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body,
+        json!({"detail":[
+            {"type":"int_parsing","loc":["path","proxy_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+            {"type":"int_parsing","loc":["path","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"}
+        ]})
+    );
 }
