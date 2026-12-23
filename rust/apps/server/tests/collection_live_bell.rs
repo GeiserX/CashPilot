@@ -1500,6 +1500,10 @@ async fn scheduler_skip_and_timeout_surface_in_bell_and_metrics() {
         &before_metrics,
         "cashpilot_collection_duration_seconds_count ",
     );
+    let duration_sum_before = metric_val(
+        &before_metrics,
+        "cashpilot_collection_duration_seconds_sum ",
+    );
     // Backdate last_collection_finished so timeout must reset age (not stay stale).
     if let Ok(mut g) = jobs.fleet.inner.lock() {
         g.last_collection_finished = std::time::Instant::now()
@@ -1584,6 +1588,11 @@ async fn scheduler_skip_and_timeout_surface_in_bell_and_metrics() {
     assert!(
         duration_count_after >= duration_count_before + 1.0,
         "timed-out run must observe collection_duration_seconds: before={duration_count_before} after={duration_count_after}"
+    );
+    let duration_sum_after = metric_val(&rendered, "cashpilot_collection_duration_seconds_sum ");
+    assert!(
+        duration_sum_after - duration_sum_before >= 0.2,
+        "timed-out run must record how long it ran: before={duration_sum_before} after={duration_sum_after}"
     );
 
     handle.shutdown();
