@@ -586,7 +586,8 @@ async fn api_restore(
                 .get(step_up::APPROVAL_HEADER)
                 .and_then(|v| v.to_str().ok())
         });
-    let wk = state.auth.worker_key.as_ref().map(|s| s.expose());
+    let wk = state.own_worker_key();
+    let wk = wk.as_ref().map(|s| s.expose());
     let target = step_up::restore_target(&slug, &state.client_id, &digest);
     if let Err(err) = step_up::check(
         &state.step_up_nonces,

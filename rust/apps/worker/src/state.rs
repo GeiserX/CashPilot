@@ -4,15 +4,16 @@ use std::{
     collections::{BTreeSet, HashMap},
     path::PathBuf,
     sync::{
-        Arc, LazyLock, Mutex,
+        Arc, LazyLock, Mutex, RwLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use cashpilot_catalog::Catalog;
-
+use cashpilot_config::secrets::Secret;
 use cashpilot_health::{Docker as HealthDocker, Heartbeat, HeartbeatError, Worker as WorkerHealth};
+use cashpilot_server_auth::ct_eq_secret;
 use cashpilot_worker_api::observations::Resume;
 use cashpilot_worker_runtime::{
     DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint, DockerError, MANAGED_LABEL,
@@ -21,8 +22,10 @@ use cashpilot_worker_runtime::{
 use serde_json::{Value, json};
 
 use crate::{
-    WorkerAuthConfig,
+    DEFAULT_WORKER_PORT, WorkerAuthConfig, WorkerAuthError, WorkerAuthKind,
     guards::{SlugWork, labels, name_of},
+    heartbeat::{self, HeartbeatRuntimeState},
+    layers::LayersCache,
     step_up::NonceReplayStore,
 };
 
@@ -108,11 +111,18 @@ impl IsolationState {
 
 /// Shared state injected into the live 8081 worker Axum router.
 pub struct WorkerState {
-    pub auth: WorkerAuthConfig,
+    pub auth: RwLock<WorkerAuthConfig>,
+    pub enroll_token: Option<Secret>,
     pub docker: DockerClient,
+    pub docker_host: String,
+    pub worker_port: u16,
     pub client_id: String,
     pub data_dir: PathBuf,
     pub ui_url: String,
+    pub egress_detect_off: bool,
+    pub egress_ip_override: Option<String>,
+    pub egress_ip_url: Option<String>,
+    pub worker_network_env: Option<String>,
     pub proxied_only: bool,
     pub container_runtime: Option<String>,
     pub container_network: Option<String>,
@@ -126,6 +136,10 @@ pub struct WorkerState {
     pub docker_proxied: bool,
     pub health: Mutex<HealthTracker>,
     pub isolation: Mutex<IsolationState>,
+    pub layers: LayersCache,
+    pub identity_values: Mutex<HashMap<String, HashMap<String, String>>>,
+    pub heartbeat_state: Mutex<HeartbeatRuntimeState>,
+    pub http_client: reqwest::Client,
     pub copy_deploys: Mutex<HashMap<(String, i64), usize>>,
     pub copy_starts: Mutex<HashMap<(String, i64), usize>>,
     pub copy_removals: Mutex<HashMap<(String, i64), usize>>,
@@ -248,12 +262,21 @@ impl WorkerState {
         let mut proxy_start_key = [0u8; 32];
         let _ =
             ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut proxy_start_key);
+        let http_client = heartbeat::build_http_client()
+            .expect("production worker TLS HTTP client must build cleanly");
         Self {
-            auth,
+            auth: RwLock::new(auth),
+            enroll_token: None,
             docker,
+            docker_host: DEFAULT_DOCKER_HOST.to_owned(),
+            worker_port: DEFAULT_WORKER_PORT,
             client_id,
             data_dir: PathBuf::from("/data"),
             ui_url: String::new(),
+            egress_detect_off: false,
+            egress_ip_override: None,
+            egress_ip_url: None,
+            worker_network_env: None,
             proxied_only: false,
             container_runtime: None,
             container_network: None,
@@ -266,6 +289,10 @@ impl WorkerState {
             docker_proxied,
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
+            layers: LayersCache::default(),
+            identity_values: Mutex::new(HashMap::new()),
+            heartbeat_state: Mutex::new(HeartbeatRuntimeState::default()),
+            http_client,
             copy_deploys: Mutex::new(HashMap::new()),
             copy_starts: Mutex::new(HashMap::new()),
             copy_removals: Mutex::new(HashMap::new()),
@@ -576,10 +603,139 @@ impl WorkerState {
             None => HealthDocker::Reachable,
         };
         WorkerHealth {
-            worker: self.auth.worker_name.clone(),
+            worker: self.worker_name(),
             heartbeat,
             docker,
         }
+    }
+
+    pub fn worker_name(&self) -> String {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .worker_name
+            .clone()
+    }
+
+    pub fn worker_url(&self) -> String {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .worker_url
+            .clone()
+    }
+
+    /// Key used for inbound verification and identity digests: own key once enrolled,
+    /// else shared fleet key. Never `enroll_token`.
+    pub fn active_key(&self) -> Option<Secret> {
+        let auth = self.auth.read().unwrap_or_else(|e| e.into_inner());
+        auth.worker_key.clone().or_else(|| auth.fleet_key.clone())
+    }
+
+    /// Key presented on outbound heartbeats: own key, else enrollment token, else shared key.
+    pub fn heartbeat_key(&self) -> Option<Secret> {
+        let auth = self.auth.read().unwrap_or_else(|e| e.into_inner());
+        auth.worker_key
+            .clone()
+            .or_else(|| self.enroll_token.clone())
+            .or_else(|| auth.fleet_key.clone())
+    }
+
+    pub fn own_worker_key(&self) -> Option<Secret> {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .worker_key
+            .clone()
+    }
+
+    /// Own per-worker key only once confirmed (`!key_pending`).
+    pub fn own_confirmed_worker_key(&self) -> Option<Secret> {
+        let auth = self.auth.read().unwrap_or_else(|e| e.into_inner());
+        if auth.key_pending {
+            None
+        } else {
+            auth.worker_key.clone()
+        }
+    }
+
+    pub fn is_key_pending(&self) -> bool {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .key_pending
+    }
+
+    pub(crate) fn authenticate_headers(
+        &self,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<WorkerAuthKind, WorkerAuthError> {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .authenticate(headers)
+    }
+
+    /// Persist a newly issued per-worker key atomically (`0600`) to `<data_dir>/.worker_key`
+    /// and adopt it in memory with `key_pending = true`.
+    ///
+    /// Never adopts a key if this worker already holds one (returns `Ok(false)`), and never
+    /// adopts a key in memory if persisting to disk fails (returns `Err`).
+    pub fn adopt_worker_key(&self, key: &str) -> std::io::Result<bool> {
+        let trimmed = key.trim();
+        if trimmed.is_empty() {
+            return Ok(false);
+        }
+        let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
+        if auth.worker_key.is_some() {
+            return Ok(false);
+        }
+        let key_path = self.data_dir.join(".worker_key");
+        heartbeat::write_secret_file_atomic(&key_path, trimmed)?;
+        auth.worker_key = Some(Secret::new(trimmed));
+        auth.key_pending = true;
+        Ok(true)
+    }
+
+    /// Complete the enrolment handover once the UI accepts a heartbeat signed with our own key.
+    pub fn confirm_worker_key(&self, sent_key: &str) {
+        let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref wk) = auth.worker_key
+            && ct_eq_secret(wk.expose(), sent_key)
+        {
+            auth.key_pending = false;
+        }
+    }
+
+    /// Forget this worker's per-worker key after sustained 401 rejection so the next heartbeat
+    /// re-enrols. Keeps the in-memory key untouched if the file on disk cannot be removed.
+    pub fn discard_worker_key(&self, reason: &str) -> bool {
+        let key_path = self.data_dir.join(".worker_key");
+        match std::fs::remove_file(&key_path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                eprintln!(
+                    "ERROR: Could not remove the stale per-worker key at {}: {err}. Delete it by \
+                     hand and restart this container to re-enrol.",
+                    key_path.display()
+                );
+                return false;
+            }
+        }
+        let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
+        auth.worker_key = None;
+        auth.key_pending = false;
+        let fallback = if self.enroll_token.is_some() {
+            "enrollment token"
+        } else {
+            "shared key"
+        };
+        eprintln!(
+            "WARNING: Discarded this worker's per-worker key ({reason}). Re-enrolling with the \
+             {fallback} on the next heartbeat."
+        );
+        true
     }
 
     /// `lan_fence.refresh_outside`: recount the earners outside the fence after a deploy or a

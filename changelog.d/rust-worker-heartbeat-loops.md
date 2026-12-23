@@ -1,0 +1,1 @@
+- The Rust worker now sends periodic heartbeats to the server, enrols and persists its per-worker key atomically with mode 0600, handles key cutover and 401 self-healing, reports layers/gVisor checks and container identity digests, and runs its guard/wait-for-Docker loops with clean shutdown.

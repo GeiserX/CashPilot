@@ -672,7 +672,7 @@ pub async fn api_backup(
     let mut metadata = Map::new();
     metadata.insert("slug".into(), json!(slug));
     metadata.insert("targets".into(), json!(targets));
-    metadata.insert("worker".into(), json!(state.auth.worker_name));
+    metadata.insert("worker".into(), json!(state.worker_name()));
     let sealed = tokio::task::spawn_blocking({
         let payload = payload.clone();
         let target = match target {

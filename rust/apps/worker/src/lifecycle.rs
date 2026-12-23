@@ -802,7 +802,8 @@ pub async fn remove_service(
         let token = headers
             .get(step_up::APPROVAL_HEADER)
             .and_then(|v| v.to_str().ok());
-        let wk = state.auth.worker_key.as_ref().map(|s| s.expose());
+        let wk = state.own_worker_key();
+        let wk = wk.as_ref().map(|s| s.expose());
         let target = step_up::delete_target(&slug, &state.client_id, flags.critical_set.as_deref());
         if let Err(err) = step_up::check(
             &state.step_up_nonces,
@@ -869,6 +870,7 @@ pub async fn remove_service(
              was removed."
         ));
     }
+    let identity_digests = crate::identity::copy_identity_digests(&state, &slug).await;
     let (mut result, missing_primary) = match find_container(&state, &slug, 1).await {
         Ok(container) => match remove_primary(
             &state,
@@ -909,6 +911,9 @@ pub async fn remove_service(
     {
         return detail(StatusCode::NOT_FOUND, text);
     }
+    if !identity_digests.is_empty() {
+        result.insert("identity_digests".to_owned(), json!(identity_digests));
+    }
     state.refresh_outside_earners().await;
     let mut body = Map::new();
     body.insert("status".to_owned(), json!("removed"));
@@ -939,6 +944,7 @@ pub async fn remove_instance(state: Arc<WorkerState>, slug: String, instance: i6
     };
     let id = container_id(&container).to_owned();
     let name = name_of(&container);
+    let identity_digest = crate::identity::container_identity_digest(&state, &id, &slug).await;
     // A stop that fails is logged in 3.x; the removal goes on.
     let _ = state
         .docker
@@ -967,6 +973,9 @@ pub async fn remove_instance(state: Arc<WorkerState>, slug: String, instance: i6
     let mut body = Map::new();
     body.insert("status".to_owned(), json!("removed"));
     body.insert("container".to_owned(), json!(name));
+    if let Some(digest) = identity_digest {
+        body.insert("identity_digest".to_owned(), json!(digest));
+    }
     if !deleted.is_empty() {
         body.insert("deleted_volumes".to_owned(), json!(deleted));
     }

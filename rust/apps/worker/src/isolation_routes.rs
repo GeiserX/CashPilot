@@ -149,7 +149,11 @@ async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
             }
         }
         let guard = Check(state);
-        crate::gvisor::run(&guard.0).await
+        let res = crate::gvisor::run(&guard.0).await;
+        if let Ok(ref result) = res {
+            guard.0.layers.set_last_check(result.clone());
+        }
+        res
     });
     match task.await {
         Ok(Ok(result)) => Json(result).into_response(),
@@ -168,18 +172,13 @@ async fn api_secure_vm_selftest(
     headers: HeaderMap,
 ) -> Response {
     // Only this worker's own, confirmed key may request a self-test (`app/worker_api.py:3088-3090`).
-    let own_confirmed = state
-        .auth
-        .worker_key
-        .as_ref()
-        .filter(|_| !state.auth.key_pending)
-        .is_some_and(|wk| {
-            headers
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(parse_bearer)
-                .is_some_and(|tok| ct_eq_secret(tok, wk.expose()))
-        });
+    let own_confirmed = state.own_confirmed_worker_key().is_some_and(|wk| {
+        headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_bearer)
+            .is_some_and(|tok| ct_eq_secret(tok, wk.expose()))
+    });
     if !own_confirmed {
         return (
             StatusCode::UNAUTHORIZED,
