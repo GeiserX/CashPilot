@@ -39,6 +39,20 @@ pub type WorkerJsonFuture = Pin<Box<dyn Future<Output = Result<Value, String>> +
 /// Returns `Ok(())` on success, or `Err(status_code)` (e.g. `504` on gateway timeout).
 pub type WorkerRestartFuture = Pin<Box<dyn Future<Output = Result<(), u16>> + Send>>;
 
+/// Outcome of a cap-triggered proxied-copy start (`app/main.py:_start_proxied_copy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxiedStartError {
+    /// Worker refused with 409 `tunnel_tripped` while the tunnel watchdog holds the copy.
+    TunnelTripped,
+    /// Worker refused with 409 `deploy_target_changed` or `confirm_proxy_start_targets`.
+    NeedsApproval,
+    /// Any other HTTP/transport failure (worker unreachable, timeout, etc.).
+    Other(u16),
+}
+
+pub type WorkerProxiedStartFuture =
+    Pin<Box<dyn Future<Output = Result<(), ProxiedStartError>> + Send>>;
+
 /// Server-to-worker HTTP bridge bound by `cashpilot-server` (or mocked in unit tests).
 pub trait WorkerCaller: Send + Sync {
     fn get_json(
@@ -56,6 +70,16 @@ pub trait WorkerCaller: Send + Sync {
         instance: i64,
         proxy_id: Option<i64>,
     ) -> WorkerRestartFuture;
+
+    fn start_proxied_copy(
+        &self,
+        _worker_id: i64,
+        _slug: String,
+        _proxy_id: i64,
+        _proxy_definition: Value,
+    ) -> WorkerProxiedStartFuture {
+        Box::pin(async { Err(ProxiedStartError::Other(501)) })
+    }
 }
 
 /// Port of `app/producer_state.py:is_windowed`.

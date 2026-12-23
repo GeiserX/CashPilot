@@ -27,7 +27,10 @@ use cashpilot_store_server::ServerStore;
 
 pub use fleet_state::{CopyKey, FleetHealthState};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
-pub use jobs::windowed_signals::{WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
+pub use jobs::windowed_signals::{
+    ProxiedStartError, WorkerCaller, WorkerJsonFuture, WorkerProxiedStartFuture,
+    WorkerRestartFuture,
+};
 pub use network_state::{
     ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState, is_newer_release,
 };
@@ -49,6 +52,7 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::UpdateCheck,
     Job::UpdateCheckAndroid,
     Job::UpdateCheckSecurity,
+    Job::ProxyCapResets,
     Job::ExchangeRates,
     Job::ActivityPurge,
     Job::PrivacyPurge,

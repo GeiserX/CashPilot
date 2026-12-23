@@ -560,6 +560,73 @@ impl WorkerCaller for ServerWorkerCaller {
             .map_err(|e| e.status.as_u16())
         })
     }
+
+    fn start_proxied_copy(
+        &self,
+        worker_id: i64,
+        slug: String,
+        proxy_id: i64,
+        proxy_definition: serde_json::Value,
+    ) -> cashpilot_server_jobs::WorkerProxiedStartFuture {
+        let store = self.store.clone();
+        let fleet_key = self.fleet_key.clone();
+        Box::pin(async move {
+            use cashpilot_server_jobs::ProxiedStartError;
+            let checked_body = serde_json::json!({
+                "proxy": proxy_definition,
+                "expected_container": serde_json::Value::Null,
+                "unless_tripped": true,
+            });
+            let path = format!("/api/proxied/{slug}/{proxy_id}/start");
+            let res = crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                worker_id,
+                reqwest::Method::POST,
+                &format!("{path}-checked"),
+                None,
+                Some(&checked_body),
+                None,
+                "en",
+                Duration::from_secs(90),
+            )
+            .await;
+            let res = match res {
+                Err(e)
+                    if e.status == axum::http::StatusCode::METHOD_NOT_ALLOWED
+                        || (e.status == axum::http::StatusCode::NOT_FOUND
+                            && e.detail == crate::worker_proxy::worker_failure_text(404)) =>
+                {
+                    let plain_body = serde_json::json!({"proxy": checked_body["proxy"]});
+                    crate::worker_proxy::proxy_to_worker(
+                        &store,
+                        fleet_key.as_ref(),
+                        worker_id,
+                        reqwest::Method::POST,
+                        &path,
+                        None,
+                        Some(&plain_body),
+                        None,
+                        "en",
+                        Duration::from_secs(90),
+                    )
+                    .await
+                }
+                other => other,
+            };
+            match res {
+                Ok(_) => Ok(()),
+                Err(e) if e.status == axum::http::StatusCode::CONFLICT => match e.error_code() {
+                    Some("tunnel_tripped") => Err(ProxiedStartError::TunnelTripped),
+                    Some("deploy_target_changed" | "confirm_proxy_start_targets") => {
+                        Err(ProxiedStartError::NeedsApproval)
+                    }
+                    _ => Err(ProxiedStartError::Other(409)),
+                },
+                Err(e) => Err(ProxiedStartError::Other(e.status.as_u16())),
+            }
+        })
+    }
 }
 
 pub fn default_bind_ip() -> IpAddr {
