@@ -14,7 +14,7 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -607,7 +607,7 @@ fn live_earnings_window(
 }
 
 /// Port of `app/main.py:api_fleet_economics` (`GET /api/fleet/economics`).
-async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
+async fn get_fleet_economics(State(state): State<InsightsState>, headers: HeaderMap) -> Response {
     let Ok(config) = state.store.get_all_config() else {
         return crate::s6a_support::internal_error();
     };
@@ -693,7 +693,10 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
         "measured": window.measured,
         "covered_days": window.covered_days,
     });
-    let summary = Snapshot::new(observations).economics();
+    let locale = cashpilot_server_auth::resolve_locale(&headers);
+    let summary = Snapshot::new(observations).economics_in(locale, &|key, params| {
+        crate::metadata_routes::tr(&headers, key, params)
+    });
     (StatusCode::OK, Json(summary)).into_response()
 }
 

@@ -568,3 +568,62 @@ async fn register_page_uses_styled_translated_auth_template_with_brand_name() {
     assert!(post_html.contains("class=\"auth-error\""));
     assert!(post_html.contains(&format!("value=\"{token}\"")));
 }
+
+#[tokio::test]
+async fn fleet_economics_summaries_follow_request_language_including_offline_and_fleet_line() {
+    let mut fiat = BTreeMap::new();
+    fiat.insert("EUR".to_owned(), 0.5);
+    let rates = LiveRates::from_rates(Rates {
+        fiat,
+        crypto_usd: BTreeMap::new(),
+    });
+    let (_dir, _store, app, cookie) = setup_economics_env(rates);
+
+    for (lang, expected_offline_not_en, expected_fleet_not_en) in [
+        ("es", "is not reporting", "Costs are known for"),
+        ("fr", "is not reporting", "Costs are known for"),
+        ("ja", "is not reporting", "Costs are known for"),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::get("/api/fleet/economics")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::ACCEPT_LANGUAGE, lang)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "lang={lang}");
+        let eco: Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+
+        let machines = eco["machines"].as_array().unwrap();
+        let online_summary = machines[0]["summary"].as_str().unwrap();
+        let offline_summary = machines[1]["summary"].as_str().unwrap();
+        let fleet_summary = eco["summary"].as_str().unwrap();
+
+        assert!(
+            !offline_summary.contains(expected_offline_not_en),
+            "offline summary stayed English for {lang}: {offline_summary}"
+        );
+        assert!(
+            !fleet_summary.contains(expected_fleet_not_en),
+            "fleet summary stayed English for {lang}: {fleet_summary}"
+        );
+        assert!(
+            !online_summary.contains("earns about"),
+            "online summary stayed English for {lang}: {online_summary}"
+        );
+        assert!(
+            machines[0]["summary_i18n"].is_object(),
+            "online row must keep summary_i18n for {lang}"
+        );
+        assert!(
+            machines[1].get("summary_i18n").is_none(),
+            "offline row must not carry summary_i18n for {lang}"
+        );
+    }
+}

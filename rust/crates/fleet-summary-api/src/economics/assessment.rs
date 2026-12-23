@@ -1,4 +1,4 @@
-use super::{Heat, Value, json, money, round, t};
+use super::{Heat, Value, json, money, round};
 use cashpilot_i18n::decimal;
 
 pub(super) struct Machine {
@@ -12,7 +12,14 @@ pub(super) struct Machine {
     pub rent_unpriced: bool,
 }
 
-fn describe(row: &mut Value, key: &str, mut params: Value, translate: bool) {
+fn describe(
+    row: &mut Value,
+    key: &str,
+    mut params: Value,
+    translate: bool,
+    locale: &str,
+    tr: &dyn Fn(&str, &Value) -> String,
+) {
     let key = format!("machine_economics.{key}");
     let mut formatted = params.clone();
     let mut amounts = Vec::new();
@@ -20,12 +27,12 @@ fn describe(row: &mut Value, key: &str, mut params: Value, translate: bool) {
         if k != "n"
             && let Some(n) = value.as_f64()
         {
-            formatted[k.as_str()] = json!(decimal("en", n, 2));
+            formatted[k.as_str()] = json!(decimal(locale, n, 2));
             *value = json!(money(n));
             amounts.push(k.clone());
         }
     }
-    row["summary"] = json!(t(&key, &formatted));
+    row["summary"] = json!(tr(&key, &formatted));
     if translate {
         amounts.sort();
         row["summary_i18n"] = json!({"key":key,"params":params,"money":amounts});
@@ -44,7 +51,14 @@ fn amount(value: f64) -> Value {
 }
 
 impl Machine {
-    pub fn assess(&self, price: Option<f64>, price_unpriced: bool, heat: &Heat) -> Value {
+    pub fn assess(
+        &self,
+        price: Option<f64>,
+        price_unpriced: bool,
+        heat: &Heat,
+        locale: &str,
+        tr: &dyn Fn(&str, &Value) -> String,
+    ) -> Value {
         let name = &self.name;
         let mut row = json!({"machine":name,"verdict":"unknown","monthly_gross":self.gross.map(money),
             "monthly_cost":null,"monthly_net":null,"break_even_watts":null,"watts":self.watts});
@@ -54,13 +68,22 @@ impl Machine {
                 "not_reporting_cashpilot_cannot_see",
                 json!({"name":name}),
                 false,
+                locale,
+                tr,
             );
             return row;
         };
         let rent = self.rent.filter(|r| r.is_finite() && *r > 0.0);
         if self.rent_unpriced {
             row["gross_unread"] = json!(!self.measured);
-            describe(&mut row, "rent_no_rate", json!({"name":name}), false);
+            describe(
+                &mut row,
+                "rent_no_rate",
+                json!({"name":name}),
+                false,
+                locale,
+                tr,
+            );
             return row;
         }
         let heating = !heat.parsed.is_null();
@@ -88,6 +111,8 @@ impl Machine {
                 "not_billed_kilowatt_hour_electricity",
                 json!({"name":name}),
                 false,
+                locale,
+                tr,
             );
             return row;
         }
@@ -107,6 +132,8 @@ impl Machine {
                     "earned_nothing_measurable",
                     json!({"name":name}),
                     false,
+                    locale,
+                    tr,
                 );
             } else {
                 describe(
@@ -114,6 +141,8 @@ impl Machine {
                     "earned_last_month_without_cashpilot",
                     json!({"name":name,"gross":gross,"missing":missing}),
                     true,
+                    locale,
+                    tr,
                 );
             }
             return row;
@@ -175,6 +204,8 @@ impl Machine {
                     json!({"name":name,"rent":rent,
                     "power":if incomplete{json!("unknown")}else{amount(electricity)}}),
                     true,
+                    locale,
+                    tr,
                 );
             } else if incomplete {
                 if net >= 0.0 {
@@ -186,6 +217,8 @@ impl Machine {
                     json!({"name":name,"gross":gross,"rent":rent,"net":net.abs(),
                     "missing":missing,"losing":yes_no(net<0.0)}),
                     true,
+                    locale,
+                    tr,
                 );
             } else {
                 let mut params = json!({"name":name,"gross":gross,"rent":rent,"power":amount(electricity),"heat":amount(credit)});
@@ -193,7 +226,7 @@ impl Machine {
                     params["net"] = json!(net.abs());
                     params["dedicated"] = json!(yes_no(self.dedicated));
                 }
-                describe(&mut row, &format!("rent_{key}"), params, true);
+                describe(&mut row, &format!("rent_{key}"), params, true, locale, tr);
             }
         } else {
             let mut params = json!({"name":name,"gross":gross,"cost":cost,"heat":amount(credit)});
@@ -201,13 +234,13 @@ impl Machine {
                 params["net"] = json!(net.abs());
                 params["dedicated"] = json!(yes_no(self.dedicated));
             }
-            describe(&mut row, key, params, true);
+            describe(&mut row, key, params, true, locale, tr);
         }
         if heating && power.is_some() {
             row["summary"] = json!(format!(
                 "{} {}",
                 row["summary"].as_str().unwrap_or_default(),
-                t("machine_economics.heat_assumption", &Value::Null)
+                tr("machine_economics.heat_assumption", &Value::Null)
             ));
             if row["summary_i18n"].is_object() {
                 row["summary_i18n"]["heat_assumption"] = json!(true)
@@ -217,7 +250,7 @@ impl Machine {
     }
 }
 
-pub(super) fn totals(rows: Vec<Value>) -> Value {
+pub(super) fn totals(rows: Vec<Value>, locale: &str, tr: &dyn Fn(&str, &Value) -> String) -> Value {
     let mut known = 0usize;
     let mut unmetered = 0usize;
     let mut unread = 0usize;
@@ -269,23 +302,25 @@ pub(super) fn totals(rows: Vec<Value>) -> Value {
             key,
             json!({"n":count,"gross":gross,"cost":cost,"rent":rent,"heat":amount(heat)}),
             true,
+            locale,
+            tr,
         );
     } else {
         let mut notes = Vec::new();
         if known + unknown > 0 {
-            notes.push(t(
+            notes.push(tr(
                 "machine_economics.fleet_costs_known",
                 &json!({"known":known,"n":known+unknown}),
             ))
         }
         if unmetered > 0 {
-            notes.push(t(
+            notes.push(tr(
                 "machine_economics.fleet_not_metered",
                 &json!({"n":unmetered}),
             ))
         }
         if unread > 0 {
-            notes.push(t(
+            notes.push(tr(
                 "machine_economics.fleet_not_reporting",
                 &json!({"n":unread}),
             ))

@@ -48,9 +48,16 @@ impl Tariff {
             json!({"currency":"USD","price_per_kwh":price})
         }
     }
-    fn assess(&self, machine: Machine, cfg: &Value, prefix: &str) -> Value {
+    fn assess(
+        &self,
+        machine: Machine,
+        cfg: &Value,
+        prefix: &str,
+        locale: &str,
+        tr: &dyn Fn(&str, &Value) -> String,
+    ) -> Value {
         let heat = Heat::read(cfg, prefix, self.rate, self.today);
-        let mut row = machine.assess(self.price(), self.price_unpriced(), &heat);
+        let mut row = machine.assess(self.price(), self.price_unpriced(), &heat, locale, tr);
         row["heat_settings"] = heat.settings;
         row["heat_prefix"] = json!(prefix);
         row["break_even_tariff"] = self.local_price(&row["break_even_price_per_kwh"]);
@@ -209,7 +216,15 @@ impl Snapshot {
         estimates
     }
 
-    fn worker_row(&self, w: &Worker, tariff: &Tariff, gross: f64, measured: bool) -> Value {
+    fn worker_row(
+        &self,
+        w: &Worker,
+        tariff: &Tariff,
+        gross: f64,
+        measured: bool,
+        locale: &str,
+        tr: &dyn Fn(&str, &Value) -> String,
+    ) -> Value {
         let cfg = &self.raw["config"];
         let client = w.row["client_id"]
             .as_str()
@@ -250,13 +265,17 @@ impl Snapshot {
             rent,
             rent_unpriced: local.is_some() && rent.is_none(),
         };
-        let mut row = tariff.assess(machine, cfg, &prefix);
+        let mut row = tariff.assess(machine, cfg, &prefix, locale, tr);
         row["kind"] = json!("machine");
         row["client_id"] = json!(client);
         row
     }
 
     pub fn economics(&self) -> Value {
+        self.economics_in("en", &t)
+    }
+
+    pub fn economics_in(&self, locale: &str, tr: &dyn Fn(&str, &Value) -> String) -> Value {
         let tariff = self.tariff();
         let cfg = &self.raw["config"];
         // Count copies, including routed ones, in heartbeat order. A stopped
@@ -290,7 +309,7 @@ impl Snapshot {
                     .get(&w.id)
                     .copied()
                     .unwrap_or_else(|| (0.0, complete(w)));
-                self.worker_row(w, &tariff, gross, measured)
+                self.worker_row(w, &tariff, gross, measured, locale, tr)
             })
             .collect();
         let mut seen = HashSet::new();
@@ -319,7 +338,7 @@ impl Snapshot {
                 rent: None,
                 rent_unpriced: false,
             };
-            let mut row = tariff.assess(machine, cfg, &prefix);
+            let mut row = tariff.assess(machine, cfg, &prefix, locale, tr);
             let accrued = service["collector"]["accrual"] == "pool";
             if accrued && measured {
                 row["summary"] = json!(format!(
@@ -334,7 +353,7 @@ impl Snapshot {
             row["expected"] = self.expected(slug, service, measured);
             rows.push(row);
         }
-        let mut result = totals(rows);
+        let mut result = totals(rows, locale, tr);
         let miners = self.miners(tariff.price());
         let mut costs = miners.iter().filter_map(|m| m["monthly_cost"].as_f64());
         result["lan_miners_monthly_cost"] = json!(
