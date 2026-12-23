@@ -299,7 +299,7 @@ fn spec_env_map(spec: &Value) -> BTreeMap<String, String> {
 fn copy_number_from_container(entry: &Value) -> Option<i64> {
     match entry.get("instance") {
         None | Some(Value::Null) => Some(1),
-        Some(Value::Bool(b)) => Some(if *b { 1 } else { 1 }),
+        Some(Value::Bool(_)) => Some(1),
         Some(Value::Number(n)) => {
             if let Some(i) = n.as_i64() {
                 Some(if i == 0 { 1 } else { i })
