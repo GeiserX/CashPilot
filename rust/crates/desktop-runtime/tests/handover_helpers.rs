@@ -608,6 +608,9 @@ fn only_the_names_and_paths_of_an_old_version_are_looked_at() {
     ] {
         assert_eq!(found(exe, &none), 0, "{exe}");
     }
+    // Linux cuts the name in the kernel, never the name of a file.
+    let linux = |case: &mut Case<'_>| case.os = TargetOs::Linux;
+    assert_eq!(found("/usr/bin/cashpilot-deskt", &linux), 0);
     // A renamed program is known by the registration, the record or the unfinished takeover.
     let renamed = "/opt/renamed";
     assert_eq!(found(renamed, &none), 0);
