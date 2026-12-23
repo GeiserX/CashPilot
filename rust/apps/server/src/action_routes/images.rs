@@ -406,7 +406,9 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
     )
     .await;
     let worker = update.answer.lock().unwrap().take();
-    if let Some(result) = worker {
+    if response.status().is_success()
+        && let Some(result) = worker
+    {
         event.result = "updated";
         let done = &result["image_update"];
         if let Some(id) = done["new_image"].as_str().filter(|v| !v.is_empty()) {
@@ -417,21 +419,23 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
         }
         return Ok(state.images.save(store, event, true));
     }
-    let v: Value = serde_json::from_slice(
-        &axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .map_err(internal)?,
-    )
-    .map_err(internal)?;
+    let body_bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .map_err(internal)?;
+    let v: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
     let detail = &v["detail"];
     let message = detail["message"]
         .as_str()
         .or_else(|| detail.as_str())
         .unwrap_or_default();
-    event.detail = Regex::new(r#"(?i)https?://[^\s"']+"#)
-        .unwrap()
-        .replace_all(message, "[redacted]")
-        .into_owned();
+    event.detail = if message.is_empty() && worker.is_some() {
+        "Worker replaced the container, but server bookkeeping failed; redeploy to repair.".into()
+    } else {
+        Regex::new(r#"(?i)https?://[^\s"']+"#)
+            .unwrap()
+            .replace_all(message, "[redacted]")
+            .into_owned()
+    };
     let code = text(&detail["error"]);
     event.result = match code {
         "image_update_rolled_back" => "rolled_back",
@@ -443,7 +447,7 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
         _ => "failed",
     };
     let unverified = code == "image_update_unverified";
-    let changed = event.result != "failed" || unverified;
+    let changed = event.result != "failed" || unverified || worker.is_some();
     let result = state.images.save(store, event, changed);
     Ok(if unverified { "unverified" } else { result })
 }
