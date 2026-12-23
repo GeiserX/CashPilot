@@ -1031,155 +1031,154 @@ async fn run_lifecycle_command_validated(
                         tr(locale, "api.removed_meanwhile", Value::Null),
                     )),
                     Ok(false) => match routed::proxy(&state.store, pid, locale) {
-                    Err(e) => Err(e),
-                    Ok(p) => {
-                        let mut eff_cmd = command;
-                        let mut restart_res: Option<Result<Value, ApiError>> = None;
-                        if eff_cmd == "restart" {
-                            let r = proxy_to_worker(
-                                &state.store,
-                                state.fleet_key.as_ref(),
-                                worker_id,
-                                Method::POST,
-                                &format!("/api/proxied/{slug}/{pid}/restart"),
-                                None,
-                                Some(&json!({"report_stopped": true})),
-                                None,
-                                locale,
-                                timeout,
-                            )
-                            .await
-                            .map_err(|e| p.mask(e));
-                            match r {
-                                Err(ref e)
-                                    if e.status == StatusCode::CONFLICT
-                                        && e.detail.get("error").and_then(Value::as_str)
-                                            == Some("proxied_copy_stopped") =>
-                                {
-                                    eff_cmd = "start";
-                                }
-                                other => {
-                                    restart_res = Some(other);
-                                }
-                            }
-                        }
-                        if let Some(res) = restart_res {
-                            res
-                        } else if eff_cmd == "start" {
-                            let wg_old = p.definition["kind"].as_str() == Some("wireguard")
-                                && !load_worker(&state.store, worker_id)
-                                    .map(|w| w.features())
-                                    .unwrap_or_default()
-                                    .iter()
-                                    .any(|f| f == "proxy_wireguard");
-                            if let Err(e) = p.check_cap(locale) {
-                                Err(e)
-                            } else if wg_old {
-                                Err(ApiError::new(
-                                    StatusCode::CONFLICT,
-                                    tr(locale, "api.worker_too_old_wireguard", Value::Null),
-                                ))
-                            } else {
-                                let start_body =
-                                    json!({"proxy": p.spec(), "expected_container": Value::Null});
-                                let res = match proxy_to_worker(
+                        Err(e) => Err(e),
+                        Ok(p) => {
+                            let mut eff_cmd = command;
+                            let mut restart_res: Option<Result<Value, ApiError>> = None;
+                            if eff_cmd == "restart" {
+                                let r = proxy_to_worker(
                                     &state.store,
                                     state.fleet_key.as_ref(),
                                     worker_id,
                                     Method::POST,
-                                    &format!("/api/proxied/{slug}/{pid}/start-checked"),
+                                    &format!("/api/proxied/{slug}/{pid}/restart"),
                                     None,
-                                    Some(&start_body),
+                                    Some(&json!({"report_stopped": true})),
                                     None,
                                     locale,
                                     timeout,
                                 )
                                 .await
-                                {
-                                    Ok(v) => Ok(v),
-                                    Err(e)
-                                        if e.status == StatusCode::METHOD_NOT_ALLOWED
-                                            || (e.status == StatusCode::NOT_FOUND
-                                                && e.detail
-                                                    .as_str()
-                                                    .is_some_and(|s| s.contains("HTTP 404"))) =>
+                                .map_err(|e| p.mask(e));
+                                match r {
+                                    Err(ref e)
+                                        if e.status == StatusCode::CONFLICT
+                                            && e.detail.get("error").and_then(Value::as_str)
+                                                == Some("proxied_copy_stopped") =>
                                     {
-                                        proxy_to_worker(
-                                            &state.store,
-                                            state.fleet_key.as_ref(),
-                                            worker_id,
-                                            Method::POST,
-                                            &format!("/api/proxied/{slug}/{pid}/start"),
-                                            None,
-                                            Some(&json!({"proxy": p.spec()})),
-                                            None,
-                                            locale,
-                                            timeout,
-                                        )
-                                        .await
+                                        eff_cmd = "start";
                                     }
-                                    Err(e) => Err(e),
+                                    other => {
+                                        restart_res = Some(other);
+                                    }
                                 }
-                                .map_err(|e| {
-                                    let masked = p.mask(e);
-                                    if masked.status == StatusCode::CONFLICT
-                                        && matches!(
-                                            masked.detail.get("error").and_then(Value::as_str),
-                                            Some(
-                                                "deploy_target_changed"
-                                                    | "confirm_proxy_start_targets"
-                                            )
-                                        )
+                            }
+                            if let Some(res) = restart_res {
+                                res
+                            } else if eff_cmd == "start" {
+                                let wg_old = p.definition["kind"].as_str() == Some("wireguard")
+                                    && !load_worker(&state.store, worker_id)
+                                        .map(|w| w.features())
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .any(|f| f == "proxy_wireguard");
+                                if let Err(e) = p.check_cap(locale) {
+                                    Err(e)
+                                } else if wg_old {
+                                    Err(ApiError::new(
+                                        StatusCode::CONFLICT,
+                                        tr(locale, "api.worker_too_old_wireguard", Value::Null),
+                                    ))
+                                } else {
+                                    let start_body = json!({"proxy": p.spec(), "expected_container": Value::Null});
+                                    let res = match proxy_to_worker(
+                                        &state.store,
+                                        state.fleet_key.as_ref(),
+                                        worker_id,
+                                        Method::POST,
+                                        &format!("/api/proxied/{slug}/{pid}/start-checked"),
+                                        None,
+                                        Some(&start_body),
+                                        None,
+                                        locale,
+                                        timeout,
+                                    )
+                                    .await
                                     {
-                                        ApiError::new(
-                                            StatusCode::CONFLICT,
-                                            tr(
+                                        Ok(v) => Ok(v),
+                                        Err(e)
+                                            if e.status == StatusCode::METHOD_NOT_ALLOWED
+                                                || (e.status == StatusCode::NOT_FOUND
+                                                    && e.detail.as_str().is_some_and(|s| {
+                                                        s.contains("HTTP 404")
+                                                    })) =>
+                                        {
+                                            proxy_to_worker(
+                                                &state.store,
+                                                state.fleet_key.as_ref(),
+                                                worker_id,
+                                                Method::POST,
+                                                &format!("/api/proxied/{slug}/{pid}/start"),
+                                                None,
+                                                Some(&json!({"proxy": p.spec()})),
+                                                None,
                                                 locale,
-                                                "api.starting_would_replace_container_worker",
-                                                json!({"slug": slug}),
-                                            ),
-                                        )
-                                    } else {
-                                        masked
+                                                timeout,
+                                            )
+                                            .await
+                                        }
+                                        Err(e) => Err(e),
                                     }
-                                });
-                                if res.is_ok() {
-                                    let _ = state.store.with_connection(|c| {
+                                    .map_err(|e| {
+                                        let masked = p.mask(e);
+                                        if masked.status == StatusCode::CONFLICT
+                                            && matches!(
+                                                masked.detail.get("error").and_then(Value::as_str),
+                                                Some(
+                                                    "deploy_target_changed"
+                                                        | "confirm_proxy_start_targets"
+                                                )
+                                            )
+                                        {
+                                            ApiError::new(
+                                                StatusCode::CONFLICT,
+                                                tr(
+                                                    locale,
+                                                    "api.starting_would_replace_container_worker",
+                                                    json!({"slug": slug}),
+                                                ),
+                                            )
+                                        } else {
+                                            masked
+                                        }
+                                    });
+                                    if res.is_ok() {
+                                        let _ = state.store.with_connection(|c| {
                                         c.execute(
                                             "UPDATE proxied_copies SET stopped_by_cap=0 WHERE proxy_id=? AND worker_id=? AND slug=?",
                                             rusqlite::params![pid, worker_id, slug],
                                         )
                                     });
+                                    }
+                                    res
                                 }
-                                res
-                            }
-                        } else {
-                            let res = proxy_to_worker(
-                                &state.store,
-                                state.fleet_key.as_ref(),
-                                worker_id,
-                                Method::POST,
-                                &format!("/api/proxied/{slug}/{pid}/{eff_cmd}"),
-                                None,
-                                None,
-                                None,
-                                locale,
-                                timeout,
-                            )
-                            .await
-                            .map_err(|e| p.mask(e));
-                            if res.is_ok() {
-                                let _ = state.store.with_connection(|c| {
+                            } else {
+                                let res = proxy_to_worker(
+                                    &state.store,
+                                    state.fleet_key.as_ref(),
+                                    worker_id,
+                                    Method::POST,
+                                    &format!("/api/proxied/{slug}/{pid}/{eff_cmd}"),
+                                    None,
+                                    None,
+                                    None,
+                                    locale,
+                                    timeout,
+                                )
+                                .await
+                                .map_err(|e| p.mask(e));
+                                if res.is_ok() {
+                                    let _ = state.store.with_connection(|c| {
                                     c.execute(
                                         "UPDATE proxied_copies SET stopped_by_cap=0 WHERE proxy_id=? AND worker_id=? AND slug=?",
                                         rusqlite::params![pid, worker_id, slug],
                                     )
                                 });
+                                }
+                                res
                             }
-                            res
                         }
-                    }
-                }
+                    },
                 }
             } else {
                 Err(err)

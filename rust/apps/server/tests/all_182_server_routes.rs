@@ -2969,9 +2969,12 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
         .await
         .unwrap();
     assert_eq!(unknown_cmd_resp.status(), StatusCode::BAD_REQUEST);
-    let unknown_detail: Value =
-        serde_json::from_slice(&to_bytes(unknown_cmd_resp.into_body(), 16 * 1024).await.unwrap())
-            .unwrap();
+    let unknown_detail: Value = serde_json::from_slice(
+        &to_bytes(unknown_cmd_resp.into_body(), 16 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert!(
         unknown_detail["detail"]
             .as_str()
