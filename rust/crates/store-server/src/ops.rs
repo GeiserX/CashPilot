@@ -1330,32 +1330,111 @@ impl ServerStore {
 
     /// Port of `app/database.py:delete_worker` (`_delete_worker_rows`) in one `BEGIN IMMEDIATE`
     /// transaction: retire active identities, unbind enrollment tokens, clear upgrade mode,
-    /// remove the worker and its `proxied_copies`.
+    /// remove the worker, its `proxied_copies`, and its Activity rows under `secure_delete = ON`.
     pub fn delete_worker_tx(&self, worker_id: i64) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, None)
+    }
+
+    /// Conditional stale-worker purge: deletes only when the worker is STILL `offline`,
+    /// still has no `api_key_enc`, and still has the exact `last_heartbeat` read by the sweep.
+    /// Prevents deleting a worker that enrolled or heartbeated while the sweep was running.
+    pub fn delete_stale_unenrolled_worker_tx(
+        &self,
+        worker_id: i64,
+        expected_heartbeat: &str,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, Some(expected_heartbeat))
+    }
+
+    fn delete_worker_inner(
+        &self,
+        worker_id: i64,
+        stale_heartbeat: Option<&str>,
+    ) -> Result<bool, StoreError> {
         let mut db = self.connection_lock();
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "UPDATE device_identities SET status = 'retired', retired_at = datetime('now')
-             WHERE worker_id = ?1 AND status = 'active'",
-            [worker_id],
-        )?;
-        tx.execute(
-            "UPDATE enrollment_tokens SET client_id = NULL
-             WHERE client_id = (SELECT client_id FROM workers WHERE id = ?1)",
-            [worker_id],
-        )?;
-        tx.execute(
-            "DELETE FROM config
-             WHERE key = 'worker_' || (SELECT client_id FROM workers WHERE id = ?1) || '_upgrade_mode'",
-            [worker_id],
-        )?;
-        let deleted = tx.execute("DELETE FROM workers WHERE id = ?1", [worker_id])?;
-        tx.execute(
-            "DELETE FROM proxied_copies WHERE worker_id = ?1",
-            [worker_id],
-        )?;
-        tx.commit()?;
-        Ok(deleted > 0)
+        let prev_secure: i64 = db
+            .query_row("PRAGMA secure_delete", [], |row| row.get(0))
+            .unwrap_or(0);
+        db.execute_batch("PRAGMA secure_delete = ON;")?;
+        let outcome = (|| -> Result<bool, StoreError> {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let client_id: Option<String> = if let Some(expected_hb) = stale_heartbeat {
+                tx.query_row(
+                    "SELECT client_id FROM workers
+                     WHERE id = ?1
+                       AND status = 'offline'
+                       AND (api_key_enc IS NULL OR api_key_enc = '')
+                       AND last_heartbeat = ?2",
+                    params![worker_id, expected_hb],
+                    |row| row.get(0),
+                )
+                .optional()?
+            } else {
+                tx.query_row(
+                    "SELECT client_id FROM workers WHERE id = ?1",
+                    [worker_id],
+                    |row| row.get(0),
+                )
+                .optional()?
+            };
+            let deleted = if let Some(expected_hb) = stale_heartbeat {
+                tx.execute(
+                    "DELETE FROM workers
+                     WHERE id = ?1
+                       AND status = 'offline'
+                       AND (api_key_enc IS NULL OR api_key_enc = '')
+                       AND last_heartbeat = ?2",
+                    params![worker_id, expected_hb],
+                )?
+            } else {
+                tx.execute("DELETE FROM workers WHERE id = ?1", [worker_id])?
+            };
+            if deleted == 0 {
+                tx.commit()?;
+                return Ok(false);
+            }
+            tx.execute(
+                "UPDATE device_identities SET status = 'retired', retired_at = datetime('now')
+                 WHERE worker_id = ?1 AND status = 'active'",
+                [worker_id],
+            )?;
+            if let Some(cid) = client_id.as_deref() {
+                tx.execute(
+                    "UPDATE enrollment_tokens SET client_id = NULL WHERE client_id = ?1",
+                    [cid],
+                )?;
+                tx.execute(
+                    "DELETE FROM config WHERE key = 'worker_' || ?1 || '_upgrade_mode'",
+                    [cid],
+                )?;
+            }
+            tx.execute(
+                "DELETE FROM proxied_copies WHERE worker_id = ?1",
+                [worker_id],
+            )?;
+            for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
+                let exists: i64 = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                        [table],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                if exists == 1 {
+                    tx.execute(
+                        &format!("DELETE FROM {table} WHERE worker_id = ?1"),
+                        [worker_id],
+                    )?;
+                }
+            }
+            tx.commit()?;
+            Ok(true)
+        })();
+        if outcome.as_ref().is_ok_and(|&deleted| deleted) {
+            let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
+        let _ = db.execute_batch(&format!("PRAGMA secure_delete = {prev_secure};"));
+        outcome
     }
 
     /// Port of `app/database.py:record_health_events`: insert all events for a health-check

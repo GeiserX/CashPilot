@@ -20,7 +20,7 @@ use crate::ServerJobs;
 use crate::fleet_state::{LogRefusalMap, MissingBellEntry, RefusingCopy};
 use crate::jobs::stale_workers::{STALE_WORKER_SECONDS, is_android_info};
 use crate::notify::{
-    background_locale, device_masks, push_account_disabled_alert, push_alert, translate,
+    background_locale, device_masks, spawn_push_account_disabled_alert, spawn_push_alert, translate,
 };
 use crate::startup::parse_timestamp;
 
@@ -585,14 +585,16 @@ async fn account_disabled_check(
         store_alert.account_evidence = Some(&evidence);
         store_alert.cooldown_hours = ACCOUNT_DISABLED_COOLDOWN_HOURS;
 
-        let alert_id = jobs
-            .store
-            .with_connection_mut(|conn| {
-                let mut ns = NotificationStore::new(conn, &masks)?;
-                ns.record_alert(&store_alert, now)
-            })
-            .ok()
-            .flatten();
+        let alert_id = match jobs.store.with_connection_mut(|conn| {
+            let mut ns = NotificationStore::new(conn, &masks)?;
+            ns.record_alert(&store_alert, now)
+        }) {
+            Ok(id) => id,
+            Err(_) => {
+                eprintln!("Could not save account_disabled alert for {slug}");
+                continue;
+            }
+        };
         if let Ok(mut g) = jobs.fleet.inner.lock() {
             g.account_disabled.insert(slug.clone(), message.clone());
         }
@@ -602,7 +604,7 @@ async fn account_disabled_check(
                 "alert.title.account_disabled",
                 &[("name", json!(name))],
             );
-            push_account_disabled_alert(jobs, slug, &title, &message, alert_id, now).await;
+            spawn_push_account_disabled_alert(jobs, slug, &title, &message, alert_id, now);
         }
     }
 
@@ -835,7 +837,7 @@ async fn container_down_check(
             .flatten();
         if let Some(alert_id) = alert_id {
             let title = translate(&locale, "alert.title.stopped", &[("name", json!(slug))]);
-            let _ = push_alert(
+            spawn_push_alert(
                 jobs,
                 "container",
                 &slug,
@@ -844,8 +846,7 @@ async fn container_down_check(
                 alert_id,
                 None,
                 now,
-            )
-            .await;
+            );
         }
     }
 }
@@ -1169,10 +1170,9 @@ async fn missing_deployment_check(
             } else {
                 translate(&locale, "alert.title.missing_box", &[("name", json!(name))])
             };
-            let _ = push_alert(
+            spawn_push_alert(
                 jobs, "missing", &slug, &title, &message, alert_id, None, now,
-            )
-            .await;
+            );
         }
     }
 }
@@ -1619,10 +1619,9 @@ async fn proxied_copy_check(
             .ok()
             .flatten();
         if let Some(alert_id) = alert_id {
-            let _ = push_alert(
+            spawn_push_alert(
                 jobs, "proxied", &subject, &title, &message, alert_id, None, now,
-            )
-            .await;
+            );
         }
     }
 }
@@ -1886,10 +1885,9 @@ async fn traffic_stall_check(
             .ok()
             .flatten();
         if let Some(alert_id) = alert_id {
-            let _ = push_alert(
+            spawn_push_alert(
                 jobs, "stall", &subject, &title, &message, alert_id, None, now,
-            )
-            .await;
+            );
         }
     }
 }
@@ -2016,7 +2014,7 @@ async fn worker_docker_check(jobs: &ServerJobs, workers: &[ParsedWorker], now: D
             .ok()
             .flatten();
         if let Some(alert_id) = alert_id {
-            let _ = push_alert(jobs, "docker", &cid, &title, &message, alert_id, None, now).await;
+            spawn_push_alert(jobs, "docker", &cid, &title, &message, alert_id, None, now);
         }
     }
 }

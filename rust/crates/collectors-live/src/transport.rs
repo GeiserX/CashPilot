@@ -700,11 +700,16 @@ impl HttpClient {
         );
         req_headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_USER_AGENT));
         for &(k, v) in headers {
-            if let (Ok(name), Ok(val)) = (
+            match (
                 HeaderName::from_bytes(k.as_bytes()),
                 HeaderValue::from_str(v),
             ) {
-                req_headers.insert(name, val);
+                (Ok(name), Ok(val)) => {
+                    req_headers.insert(name, val);
+                }
+                _ => {
+                    eprintln!("Dropping invalid HTTP request header '{k}'");
+                }
             }
         }
         if let Some(jar) = cookies

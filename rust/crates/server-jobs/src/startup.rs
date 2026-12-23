@@ -305,23 +305,29 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             }
         }
         Step::Startup(StartupStep::CheckNotificationChannels) => {
-            // Port of `oracle/app/main.py:3730-3740`: warn once loudly if no channel is configured.
+            // Port of `app/main.py:3883-3897`: warn once loudly if no channel is configured.
             if !jobs.notify.is_enabled() {
                 eprintln!(
                     "No notification channel configured — alerts will only appear in the UI bell, \
                      which somebody has to open. Set CASHPILOT_NTFY_URL, CASHPILOT_WEBHOOK_URL or \
-                     the CASHPILOT_TELEGRAM_* variables to get collector failures, offline workers \
-                     and payout prompts pushed out-of-band."
+                     the CASHPILOT_TELEGRAM_* variables to get offline workers, container outages \
+                     and fleet alerts pushed out-of-band."
                 );
             }
             Ok(())
         }
         // Cut/CARRIED startup steps must never silently return Ok(()).
         Step::Startup(_) => Err(Failed),
+        Step::StopScheduler => {
+            // Bounded wait for in-flight background alert pushes before exiting.
+            jobs.fleet
+                .drain_pushes(std::time::Duration::from_secs(5))
+                .await;
+            Ok(())
+        }
         // Runtime lifecycle hooks (not 3.x startup steps).
         Step::StartFleetListener
         | Step::StopFleetListener
-        | Step::StopScheduler
         | Step::StopIpChecks
         | Step::CloseDatabase
         | Step::CloseCollectors => Ok(()),

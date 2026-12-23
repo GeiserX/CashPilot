@@ -1409,79 +1409,11 @@ async fn get_worker(
 /// Port of `app/database.py:delete_worker` (`app/database.py:5059-5116`) in one
 /// `BEGIN IMMEDIATE` transaction: retire active device_identities, unbind enrollment_tokens,
 /// clear per-worker upgrade_mode, delete worker, delete proxied_copies, and delete activity rows.
-pub(crate) fn delete_worker_tx(store: &ServerStore, worker_id: i64) -> rusqlite::Result<bool> {
-    store.with_connection_mut(|conn| -> rusqlite::Result<bool> {
-        // The Activity rows hold destination addresses: delete them with `secure_delete` and fold
-        // the WAL back afterwards, as 3.x `delete_activity` does (`app/database.py:6301-6315`).
-        let prev_secure: i64 = conn
-            .query_row("PRAGMA secure_delete", [], |row| row.get(0))
-            .unwrap_or(0);
-        conn.execute_batch("PRAGMA secure_delete = ON;")?;
-        let outcome = delete_worker_rows(conn, worker_id);
-        if outcome.is_ok() {
-            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
-        }
-        let _ = conn.execute_batch(&format!("PRAGMA secure_delete = {prev_secure};"));
-        outcome
-    })
-}
-
-fn delete_worker_rows(conn: &rusqlite::Connection, worker_id: i64) -> rusqlite::Result<bool> {
-    {
-        conn.execute_batch("BEGIN IMMEDIATE")?;
-        let tx = (|| -> rusqlite::Result<bool> {
-            // Retire active device identities owned by this worker.
-            conn.execute(
-                "UPDATE device_identities SET status = 'retired', retired_at = datetime('now') \
-                 WHERE worker_id = ?1 AND status = 'active'",
-                [worker_id],
-            )?;
-            // Unbind any enrollment token that enrolled this worker's client_id.
-            conn.execute(
-                "UPDATE enrollment_tokens SET client_id = NULL \
-                 WHERE client_id = (SELECT client_id FROM workers WHERE id = ?1)",
-                [worker_id],
-            )?;
-            // Clear per-worker upgrade_mode config.
-            conn.execute(
-                "DELETE FROM config WHERE key = 'worker_' || (SELECT client_id FROM workers WHERE id = ?1) || '_upgrade_mode'",
-                [worker_id],
-            )?;
-            let deleted = conn.execute("DELETE FROM workers WHERE id = ?1", [worker_id])?;
-            // Delete proxied_copies belonging to this worker.
-            conn.execute(
-                "DELETE FROM proxied_copies WHERE worker_id = ?1",
-                [worker_id],
-            )?;
-            // Delete Activity rows if those tables exist in this database.
-            for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
-                let exists: i64 = conn
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-                        [table],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
-                if exists != 0 {
-                    conn.execute(
-                        &format!("DELETE FROM {table} WHERE worker_id = ?1"),
-                        [worker_id],
-                    )?;
-                }
-            }
-            Ok(deleted > 0)
-        })();
-        // A COMMIT that fails can leave the transaction open on the shared connection.
-        match tx.and_then(|deleted| conn.execute_batch("COMMIT").map(|()| deleted)) {
-            Ok(deleted) => Ok(deleted),
-            Err(e) => {
-                if !conn.is_autocommit() {
-                    let _ = conn.execute_batch("ROLLBACK");
-                }
-                Err(e)
-            }
-        }
-    }
+pub(crate) fn delete_worker_tx(
+    store: &ServerStore,
+    worker_id: i64,
+) -> Result<bool, cashpilot_store_server::StoreError> {
+    store.delete_worker_tx(worker_id)
 }
 
 async fn delete_worker(

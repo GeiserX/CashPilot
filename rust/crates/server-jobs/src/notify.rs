@@ -177,6 +177,36 @@ pub fn owner_local_time(jobs: &ServerJobs, now: DateTime<Utc>) -> Option<LocalTi
     )
 }
 
+/// Encode non-ASCII ntfy `Title` headers using RFC 2047 UTF-8 Base64 (`=?utf-8?B?...?=`)
+/// so accented/localized titles are never dropped by HTTP header validation.
+pub fn encode_ntfy_title(title: &str) -> String {
+    if title.is_ascii() && !title.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return title.to_owned();
+    }
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = title.as_bytes();
+    let mut b64 = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        b64.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        b64.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            b64.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        } else {
+            b64.push('=');
+        }
+        if chunk.len() > 2 {
+            b64.push(TABLE[(n & 0x3f) as usize] as char);
+        } else {
+            b64.push('=');
+        }
+    }
+    format!("=?utf-8?B?{b64}?=")
+}
+
 /// Deliver one planned payload list using the real TLS `HttpClient` with bounded timeout & size.
 /// Returns the number of targets that accepted the request (never logs secrets or full URLs).
 async fn deliver_payloads(
@@ -193,7 +223,8 @@ async fn deliver_payloads(
         let result = match payload {
             Payload::Ntfy { title, body } => {
                 if let Some(url) = config.ntfy_url.as_deref() {
-                    http.post_bytes(url, &[("Title", title.as_str())], body.clone())
+                    let encoded_title = encode_ntfy_title(title);
+                    http.post_bytes(url, &[("Title", encoded_title.as_str())], body.clone())
                         .await
                 } else {
                     continue;
@@ -350,4 +381,57 @@ pub async fn push_account_disabled_alert(
         jobs.fleet.clear_account_disabled_push_sent(alert_id);
     }
     jobs.fleet.end_account_disabled_push(alert_id);
+}
+
+/// Spawn `push_alert` in a background task tracked by `jobs.fleet` so a slow or hanging
+/// notification channel never blocks a scheduled sweep (`app/main.py:_spawn(_push_alert(...))`).
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_push_alert(
+    jobs: &ServerJobs,
+    kind: &str,
+    subject: &str,
+    title: &str,
+    message: &str,
+    alert_id: i64,
+    urgent: Option<bool>,
+    now: DateTime<Utc>,
+) {
+    let jobs_cloned = jobs.clone();
+    let kind = kind.to_owned();
+    let subject = subject.to_owned();
+    let title = title.to_owned();
+    let message = message.to_owned();
+    let handle = tokio::spawn(async move {
+        let _ = push_alert(
+            &jobs_cloned,
+            &kind,
+            &subject,
+            &title,
+            &message,
+            alert_id,
+            urgent,
+            now,
+        )
+        .await;
+    });
+    jobs.fleet.track_push_task(handle);
+}
+
+/// Spawn `push_account_disabled_alert` in a background task tracked by `jobs.fleet`.
+pub fn spawn_push_account_disabled_alert(
+    jobs: &ServerJobs,
+    subject: &str,
+    title: &str,
+    message: &str,
+    alert_id: i64,
+    now: DateTime<Utc>,
+) {
+    let jobs_cloned = jobs.clone();
+    let subject = subject.to_owned();
+    let title = title.to_owned();
+    let message = message.to_owned();
+    let handle = tokio::spawn(async move {
+        push_account_disabled_alert(&jobs_cloned, &subject, &title, &message, alert_id, now).await;
+    });
+    jobs.fleet.track_push_task(handle);
 }

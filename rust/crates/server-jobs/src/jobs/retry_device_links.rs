@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use shake::{ExtendableOutput, Shake256, Update, XofReader};
 
 use crate::ServerJobs;
-use crate::notify::{background_locale, device_masks, push_alert, translate};
+use crate::notify::{background_locale, device_masks, spawn_push_alert, translate};
 use crate::startup::parse_timestamp;
 
 /// First retry delay (`oracle/app/main.py:DEVICE_LINK_FIRST_RETRY = timedelta(minutes=6)`).
@@ -212,10 +212,9 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
                 .flatten();
             if let Some(alert_id) = alert_id {
                 let title = translate(&locale, "alert.title.device", &[("name", json!(svc_name))]);
-                let _ = push_alert(
+                spawn_push_alert(
                     jobs, "notice", &row.slug, &title, &message, alert_id, None, now,
-                )
-                .await;
+                );
             }
             continue;
         }

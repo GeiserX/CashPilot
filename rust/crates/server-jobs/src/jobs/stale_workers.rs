@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::ServerJobs;
 use crate::fleet_state::{STREAK_CLEARED, SUSTAINED_RECOVERY_SWEEPS, WORKER_OFFLINE_PUSH_COOLDOWN};
-use crate::notify::{background_locale, device_masks, push_alert, translate};
+use crate::notify::{background_locale, device_masks, spawn_push_alert, translate};
 use crate::startup::parse_timestamp;
 
 /// Docker / Desktop worker stale threshold (`oracle/app/constants.py:STALE_WORKER_SECONDS = 180`).
@@ -66,9 +66,7 @@ fn worker_id_now(jobs: &ServerJobs, worker_id: i64, cid: &str) -> String {
         let ns = NotificationStore::new(conn, &masks)?;
         ns.move_worker_alerts(cid, &current)
     });
-    if let Ok(mut g) = jobs.fleet.inner.lock() {
-        g.moved_worker_ids.insert(cid.to_owned(), current.clone());
-    }
+    jobs.fleet.rename_worker_client_id(cid, &current);
     current
 }
 
@@ -118,7 +116,7 @@ async fn raise_worker_offline_alert(
                 "alert.title.worker_offline",
                 &[("name", json!(display_name))],
             );
-            let _ = push_alert(jobs, "worker", &cid, &title, &msg, alert_id, None, now_utc).await;
+            spawn_push_alert(jobs, "worker", &cid, &title, &msg, alert_id, None, now_utc);
         }
     }
 }
@@ -155,6 +153,7 @@ pub async fn run_stale_workers_at(
             }
             match jobs.store.mark_worker_offline_if_unchanged(w.id, last_hb) {
                 Ok(true) => {
+                    eprintln!("Marked stale worker '{}' (id={}) offline", w.name, w.id);
                     raise_worker_offline_alert(jobs, w, now_utc, now_mono).await;
                 }
                 Ok(false) => {
@@ -167,7 +166,15 @@ pub async fn run_stale_workers_at(
                 g.worker_online_streak.remove(&cid);
             }
             if last < purge_cutoff && !w.has_api_key {
-                let _ = jobs.store.delete_worker_tx(w.id);
+                match jobs.store.delete_stale_unenrolled_worker_tx(w.id, last_hb) {
+                    Ok(true) => {
+                        eprintln!(
+                            "Purged stale unenrolled worker '{}' (id={}) after 1h offline",
+                            w.name, w.id
+                        );
+                    }
+                    Ok(false) | Err(_) => {}
+                }
             } else {
                 raise_worker_offline_alert(jobs, w, now_utc, now_mono).await;
             }

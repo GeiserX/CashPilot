@@ -115,6 +115,8 @@ pub struct FleetHealthState {
     pub account_disabled_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes startup and scheduled `_check_windowed_signals` (mirrors `_windowed_lock`).
     pub windowed_lock: Arc<tokio::sync::Mutex<()>>,
+    /// In-flight background alert push tasks (drained briefly on shutdown).
+    push_tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 
 impl std::fmt::Debug for FleetHealthState {
@@ -159,6 +161,55 @@ impl FleetHealthState {
         if let Ok(mut g) = self.inner.lock() {
             g.proxy_start_needs_approval
                 .remove(&(proxy_id, worker_id, slug.to_owned()));
+        }
+    }
+
+    /// Track a background alert push task, pruning already-finished handles.
+    pub fn track_push_task(&self, handle: tokio::task::JoinHandle<()>) {
+        if let Ok(mut list) = self.push_tasks.lock() {
+            list.retain(|h| !h.is_finished());
+            list.push(handle);
+        }
+    }
+
+    /// Wait up to `timeout` for in-flight background alert pushes to complete.
+    pub async fn drain_pushes(&self, timeout: Duration) {
+        let handles: Vec<_> = {
+            let mut list = self.push_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *list)
+        };
+        if handles.is_empty() {
+            return;
+        }
+        let _ = tokio::time::timeout(timeout, async move {
+            for h in handles {
+                let _ = h.await;
+            }
+        })
+        .await;
+    }
+
+    /// Rename per-worker counters when a phone changes its `client_id` (`app/main.py:16071`).
+    pub fn rename_worker_client_id(&self, old_cid: &str, new_cid: &str) {
+        if old_cid == new_cid {
+            return;
+        }
+        if let Ok(mut g) = self.inner.lock() {
+            if let Some(streak) = g.worker_online_streak.remove(old_cid) {
+                g.worker_online_streak.insert(new_cid.to_owned(), streak);
+            }
+            if let Some(ts) = g.worker_last_offline_push.remove(old_cid) {
+                g.worker_last_offline_push
+                    .entry(new_cid.to_owned())
+                    .and_modify(|cur| {
+                        if ts > *cur {
+                            *cur = ts;
+                        }
+                    })
+                    .or_insert(ts);
+            }
+            g.moved_worker_ids
+                .insert(old_cid.to_owned(), new_cid.to_owned());
         }
     }
 
