@@ -267,6 +267,9 @@ pub struct DesktopApp {
     events: Arc<dyn EventSink>,
     state: Arc<Mutex<Lifecycle>>,
     store: Mutex<Option<Store>>,
+    /// Clone of the live store's purge gate so `with_store_mut` and
+    /// `with_store_and_key_mut` take a writer permit BEFORE locking `store`.
+    write_gate: Mutex<Option<cashpilot_store_desktop::WriteGate>>,
     shutdown: Mutex<ShutdownState>,
     shutdown_done: Condvar,
     startup_claimed: AtomicBool,
@@ -332,6 +335,7 @@ impl DesktopApp {
             events,
             state: Arc::new(Mutex::new(Lifecycle::Starting)),
             store: Mutex::new(None),
+            write_gate: Mutex::new(None),
             shutdown: Mutex::new(ShutdownState {
                 hooks: Vec::new(),
                 phase: ShutdownPhase::Running,
@@ -656,8 +660,12 @@ impl DesktopApp {
             let _ = store.close();
             return Err("app has stopped".to_owned());
         }
+        let gate = store.write_gate();
         let mut store_guard = self.lock_store()?;
         *store_guard = Some(store);
+        if let Ok(mut slot) = self.write_gate.lock() {
+            *slot = Some(gate);
+        }
         *state_guard = Lifecycle::Ready(Box::new(core));
         drop(store_guard);
         drop(state_guard);
@@ -761,6 +769,9 @@ impl DesktopApp {
             let mut store_guard = self.lock_store()?;
             store_guard.take()
         };
+        if let Ok(mut slot) = self.write_gate.lock() {
+            *slot = None;
+        }
 
         let hooks: Vec<ShutdownHook> = {
             let mut st = self
@@ -1559,6 +1570,9 @@ impl DesktopApp {
         keep_key: &str,
     ) -> Result<(), CredentialError> {
         let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        let _permit = self
+            .acquire_write_permit()
+            .map_err(CredentialError::Sqlite)?;
         let mut store_guard = self.lock_store().map_err(CredentialError::Sqlite)?;
         let store = store_guard
             .as_mut()
@@ -1570,6 +1584,9 @@ impl DesktopApp {
     /// deletes do not advance `earnings_currency_cutoffs`.
     pub fn delete_credentials(&self, slug: &str) -> Result<(), CredentialError> {
         let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        let _permit = self
+            .acquire_write_permit()
+            .map_err(CredentialError::Sqlite)?;
         let mut store_guard = self.lock_store().map_err(CredentialError::Sqlite)?;
         let store = store_guard
             .as_mut()
@@ -1871,9 +1888,13 @@ impl DesktopApp {
 
     /// Execute a mutable closure against the live SQLite store (for Wave 1 crates and tests).
     ///
-    /// Callbacks receive `&mut Store` directly and must not re-enter `DesktopApp` store methods.
+    /// Takes a writer permit before locking the store so reads are not blocked
+    /// behind a writer waiting on an active purge, and direct writes inside `f`
+    /// never overlap an in-process purge. Callbacks must not re-enter `DesktopApp`
+    /// store methods.
     pub fn with_store_mut<T>(&self, f: impl FnOnce(&mut Store) -> T) -> Result<T, String> {
         self.ready()?;
+        let _permit = self.acquire_write_permit()?;
         let mut store_guard = self.lock_store()?;
         let store = store_guard
             .as_mut()
@@ -1900,18 +1921,40 @@ impl DesktopApp {
 
     /// Execute a mutable closure with both the SQLite store and the master key.
     ///
-    /// Callbacks receive `(&mut Store, &MasterKey)` directly and must not re-enter `DesktopApp`
+    /// Takes a writer permit before locking the store. Callbacks receive
+    /// `(&mut Store, &MasterKey)` directly and must not re-enter `DesktopApp`
     /// store methods.
     pub fn with_store_and_key_mut<T>(
         &self,
         f: impl FnOnce(&mut Store, &MasterKey) -> T,
     ) -> Result<T, String> {
         let key = self.master_key()?;
+        let _permit = self.acquire_write_permit()?;
         let mut store_guard = self.lock_store()?;
         let store = store_guard
             .as_mut()
             .ok_or_else(|| "desktop store is closed".to_owned())?;
         Ok(f(store, &key))
+    }
+
+    fn acquire_write_permit(&self) -> Result<cashpilot_store_desktop::WritePermit, String> {
+        let app_id = self as *const Self as usize;
+        let already_held = HELD_STORE_APPS.with(|held| held.borrow().contains(&app_id));
+        if already_held {
+            return Err(
+                "re-entrant DesktopApp store access is not permitted; use the borrowed &Store directly"
+                    .to_owned(),
+            );
+        }
+        let gate = {
+            let slot = self
+                .write_gate
+                .lock()
+                .map_err(|_| "desktop app write gate lock poisoned".to_owned())?;
+            slot.clone()
+                .ok_or_else(|| "desktop store is closed".to_owned())?
+        };
+        Ok(gate.acquire())
     }
 
     fn lock_state(&self) -> Result<MutexGuard<'_, Lifecycle>, String> {

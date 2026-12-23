@@ -21,6 +21,17 @@ DIRECT = "/api/containers/{slug}"
 PROXY = "/api/proxied/{slug}/{proxy_id}"
 GATE_ONLY = f"POST {DIRECT}/wallet-seed"
 OUTAGE = "synthetic outage"
+# 3.x renamed the product to CashPilotClub after this pin. Only these exact texts
+# may differ, each on its own operation, so any other difference still fails.
+RENAMED = {
+    "GET /docs": ("<title>CashPilot Worker - ", "<title>CashPilotClub Worker - "),
+    "GET /redoc": ("<title>CashPilot Worker - ", "<title>CashPilotClub Worker - "),
+    "GET /": ("CashPilot Worker", "CashPilotClub Worker"),
+    f"POST {DIRECT}/backup/verify": (
+        "That file is not a CashPilot backup bundle",
+        "That file is not a CashPilotClub backup bundle",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -206,6 +217,21 @@ def difference(left, right, path="$"):
     return f"{path} ASGI {repr(left)[:300]}, Rust {repr(right)[:300]}"
 
 
+def renamed(operation, reply):
+    """The pinned reply with the product name that 3.x uses today."""
+    body = reply["body"]
+    if operation == "GET /openapi.json" and body["info"]["title"] == "CashPilot Worker":
+        return {**reply, "body": {**body, "info": {**body["info"], "title": "CashPilotClub Worker"}}}
+    if operation not in RENAMED:
+        return reply
+    old, new = RENAMED[operation]
+    if isinstance(body, str):
+        return {**reply, "body": body.replace(old, new)}
+    if isinstance(body, dict) and body.get("detail") == old:
+        return {**reply, "body": {**body, "detail": new}}
+    return reply
+
+
 def compare(tests, reference, replies):
     public, caller, absent = (
         {t.operation for t in tests if t.group == group} for group in ("public", "caller", "absent")
@@ -228,6 +254,7 @@ def compare(tests, reference, replies):
     ):
         name = f"{index + 1} {test.group} {test.probe['method']} {test.probe['path']}"
         before = len(failures)
+        expected = renamed(test.operation, expected)
         if operation != test.operation:
             failures.append(f"{name} expected {test.operation}, ASGI matched {operation}")
         if expected["status"] != test.status:

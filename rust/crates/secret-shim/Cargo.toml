@@ -1,0 +1,13 @@
+[package]
+name = "cashpilot-secret-shim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "cashpilot-env"
+path = "src/bin/cashpilot-env.rs"
+
+[dev-dependencies]
+tempfile = "3"

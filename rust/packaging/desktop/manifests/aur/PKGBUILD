@@ -4,7 +4,7 @@ pkgname=cashpilot-desktop-bin
 pkgver=@VERSION@
 pkgrel=1
 pkgdesc='Deploy and track bandwidth sharing, DePIN, mining, GPU and storage earners in Docker or Podman'
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url='https://github.com/GeiserX/CashPilot'
 license=('GPL-3.0-or-later')
 depends=('gdk-pixbuf2' 'glib2' 'glibc' 'gtk3' 'libayatana-appindicator' 'libsoup3' 'webkit2gtk-4.1')
@@ -13,12 +13,14 @@ optdepends=('docker: run the earning services as containers'
 provides=('cashpilot-desktop')
 conflicts=('cashpilot-desktop')
 options=('!debug' '!strip')
-source=("cashpilot-desktop-${pkgver}.tar.gz::https://github.com/GeiserX/CashPilot/releases/download/v${pkgver}/CashPilot-Desktop-linux-amd64.tar.gz"
-        "cashpilot-desktop-${pkgver}.png::https://raw.githubusercontent.com/GeiserX/CashPilot/v${pkgver}/rust/apps/desktop/icons/icon.png"
+source=("cashpilot-desktop-${pkgver}.png::https://raw.githubusercontent.com/GeiserX/CashPilot/v${pkgver}/rust/apps/desktop/icons/icon.png"
         'cashpilot-desktop.desktop')
-sha256sums=('@SHA_LINUX_AMD64@'
-            '@SHA_ICON@'
+sha256sums=('@SHA_ICON@'
             '@SHA_DESKTOP_ENTRY@')
+source_x86_64=("cashpilot-desktop-${pkgver}-x86_64.tar.gz::https://github.com/GeiserX/CashPilot/releases/download/v${pkgver}/CashPilot-Desktop-linux-amd64.tar.gz")
+sha256sums_x86_64=('@SHA_LINUX_AMD64@')
+source_aarch64=("cashpilot-desktop-${pkgver}-aarch64.tar.gz::https://github.com/GeiserX/CashPilot/releases/download/v${pkgver}/CashPilot-Desktop-linux-arm64.tar.gz")
+sha256sums_aarch64=('@SHA_LINUX_ARM64@')
 
 package() {
   install -Dm755 "CashPilot Desktop" "${pkgdir}/usr/bin/cashpilot-desktop"

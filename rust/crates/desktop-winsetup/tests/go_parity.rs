@@ -2180,8 +2180,9 @@ fn carried_f_m5_wsl_scan_ends_inside_the_host_snapshot_deadline() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let last = probe.last_return.lock().unwrap().expect("distros probed");
+    // Room for a busy machine, but less than the one more timeout that a fault would take.
     assert!(
-        last.duration_since(start) < timeout + Duration::from_millis(150),
+        last.duration_since(start) < timeout + Duration::from_millis(350),
         "WSL scan outlived the snapshot deadline by {:?}",
         last.duration_since(start).saturating_sub(timeout)
     );

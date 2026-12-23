@@ -23,6 +23,10 @@ DIGESTS = {
 }
 
 
+# 3.x renamed the product to CashPilotClub after this pin. Only this exact text may differ.
+UNREACHABLE = "CashPilot could not reach its workers. Costs that need worker readings are unknown, not zero."
+
+
 def select(module, names, **bindings):
     """Compile named functions and constants only. Never import the application."""
     path = Path(sys.argv[1]) / "app" / f"{module}.py"
@@ -136,6 +140,8 @@ async def compare(case):
     crypto.clear()
     crypto.update(case["crypto"])
     actual = await main.api_earnings_net(None, days=case["days"])
+    if actual.get("cost_unavailable_reason") == UNREACHABLE:
+        actual["cost_unavailable_reason"] = UNREACHABLE.replace("CashPilot", "CashPilotClub", 1)
     if actual != case["expected"]:
         raise AssertionError((actual, case["expected"]))
 

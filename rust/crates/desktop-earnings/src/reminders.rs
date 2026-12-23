@@ -8,10 +8,10 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Go `fleetOfflineAfter`: 180 s.
-pub const FLEET_OFFLINE_AFTER_SECS: i64 = 180;
-/// Go `fleetOfflineAfterMobile`: 45 min.
-pub const FLEET_OFFLINE_AFTER_MOBILE_SECS: i64 = 45 * 60;
+pub use cashpilot_desktop_runtime::fleet_times::{
+    FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
+    fleet_offline_after_secs,
+};
 
 /// Go `RemindersView`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -22,15 +22,6 @@ pub struct RemindersView {
     pub unknown: bool,
     pub items: Vec<ReminderItem>,
     pub muted: Vec<ob::Muted>,
-}
-
-/// Go `fleetOfflineAfterFor`.
-pub fn fleet_offline_after_secs(kind: &str) -> i64 {
-    if kind == "mobile" {
-        FLEET_OFFLINE_AFTER_MOBILE_SECS
-    } else {
-        FLEET_OFFLINE_AFTER_SECS
-    }
 }
 
 /// Go `store.EffectiveFleetStatus` (`store.go:1321-1334`).
