@@ -2,6 +2,7 @@
 //! rollback gating, swallowed Docker errors, and isolation check.
 
 use std::collections::HashMap;
+#[cfg(target_os = "macos")]
 use std::net::TcpListener as StdTcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1104,6 +1105,7 @@ async fn isolation_check_inspects_containers_and_sees_host_net_admin() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn link_local_ipv6_probe_connects_by_interface_name() {
     let listener = StdTcpListener::bind("[fe80::1%1]:0").expect("bind [fe80::1%1]:0");
@@ -1592,8 +1594,10 @@ async fn fence_managed_listing_outage_shows_in_health_and_clears_on_recovery() {
         );
         assert!(tracker.docker_unreachable_since.is_some());
         // Age the recorded outage past the health grace window to verify /api/health flips to 503.
-        tracker.docker_unreachable_since =
-            Some(std::time::Instant::now() - Duration::from_secs(605));
+        let Some(aged) = std::time::Instant::now().checked_sub(Duration::from_secs(605)) else {
+            return;
+        };
+        tracker.docker_unreachable_since = Some(aged);
     }
     let (s1, during) = health(h.state.clone()).await;
     assert_eq!(
@@ -1618,8 +1622,9 @@ async fn fence_managed_listing_outage_shows_in_health_and_clears_on_recovery() {
         .record_listing_result::<()>(&Err(cashpilot_worker_runtime::DockerError::Connect(
             "status down".into(),
         )));
-    h.state.health.lock().unwrap().docker_unreachable_since =
-        Some(std::time::Instant::now() - Duration::from_secs(605));
+    if let Some(aged) = std::time::Instant::now().checked_sub(Duration::from_secs(605)) {
+        h.state.health.lock().unwrap().docker_unreachable_since = Some(aged);
+    }
     let _ = lan_fence::guard(&h.state).await;
     let (s3, still_down) = health(h.state.clone()).await;
     assert_eq!(

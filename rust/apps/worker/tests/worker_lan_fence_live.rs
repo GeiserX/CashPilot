@@ -1,5 +1,6 @@
 //! End-to-end tests for the LAN fence, fence guard, isolation check, and CLI helpers
 //! (`fence-helper` and `isolation-probe`).
+#![cfg(unix)]
 
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, TcpListener as StdTcpListener};
