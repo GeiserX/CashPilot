@@ -1142,10 +1142,11 @@ pub async fn proxy_to_worker(
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
         Err(_) if is_success => {
-            return Err(
-                ApiError::no_answer(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
-                    .with_kind(ApiErrorKind::MalformedWorkerJson),
-            );
+            return Err(ApiError::no_answer(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal Server Error",
+            )
+            .with_kind(ApiErrorKind::MalformedWorkerJson));
         }
         Err(_) => Value::Null,
     };

@@ -254,9 +254,12 @@ mod tests {
     #[test]
     fn baselines_prune_stale_copies_after_redeploys_and_keep_second_copy() {
         let mut baselines = Baselines::default();
-        let c1 = json!({"_worker_id": 1, "container_id": "c1", "net_rx_bytes": 100, "net_tx_bytes": 0});
-        let c2 = json!({"_worker_id": 1, "container_id": "c2", "net_rx_bytes": 200, "net_tx_bytes": 0});
-        let c3 = json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 300, "net_tx_bytes": 0});
+        let c1 =
+            json!({"_worker_id": 1, "container_id": "c1", "net_rx_bytes": 100, "net_tx_bytes": 0});
+        let c2 =
+            json!({"_worker_id": 1, "container_id": "c2", "net_rx_bytes": 200, "net_tx_bytes": 0});
+        let c3 =
+            json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 300, "net_tx_bytes": 0});
         baselines.sample("storj", &[&c1], 100.0);
         baselines.sample("storj", &[&c2], 110.0);
         baselines.sample("storj", &[&c3], 120.0);
@@ -266,13 +269,17 @@ mod tests {
             "two redeploys must leave only the active copy entry"
         );
 
-        let c3_t1 = json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 400, "net_tx_bytes": 0});
-        let c4_t1 = json!({"_worker_id": 1, "container_id": "c4", "net_rx_bytes": 1000, "net_tx_bytes": 0});
+        let c3_t1 =
+            json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 400, "net_tx_bytes": 0});
+        let c4_t1 =
+            json!({"_worker_id": 1, "container_id": "c4", "net_rx_bytes": 1000, "net_tx_bytes": 0});
         baselines.sample("storj", &[&c3_t1, &c4_t1], 130.0);
         assert_eq!(baselines.0.len(), 2, "second copy must keep its baseline");
 
-        let c3_t2 = json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 500, "net_tx_bytes": 0});
-        let c4_t2 = json!({"_worker_id": 1, "container_id": "c4", "net_rx_bytes": 1100, "net_tx_bytes": 0});
+        let c3_t2 =
+            json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 500, "net_tx_bytes": 0});
+        let c4_t2 =
+            json!({"_worker_id": 1, "container_id": "c4", "net_rx_bytes": 1100, "net_tx_bytes": 0});
         let traffic = baselines.sample("storj", &[&c3_t2, &c4_t2], 140.0);
         assert_eq!(baselines.0.len(), 2);
         assert_eq!(traffic, "moving");

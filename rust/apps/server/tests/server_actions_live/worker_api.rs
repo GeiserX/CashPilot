@@ -2839,7 +2839,9 @@ async fn deploy_command_preserves_unquoted_hash_before_token() {
     .await;
     assert_eq!(code, StatusCode::OK, "{body}");
     seen.take(Method::GET, "/api/proxied/custom-hash/1/deploy");
-    let sent = seen.take(Method::POST, "/api/proxied/custom-hash/1/deploy").body;
+    let sent = seen
+        .take(Method::POST, "/api/proxied/custom-hash/1/deploy")
+        .body;
     assert_eq!(
         sent["earner"]["command"],
         json!("run --tag '#1' --token abc"),
@@ -2871,7 +2873,10 @@ async fn copy_add_preserves_record_on_520_and_524_gateway_no_answer() {
         .await;
         assert_eq!(code.as_u16(), expected_status, "{body}");
         seen.take(Method::GET, &format!("/api/proxied/honeygain/{pid}/deploy"));
-        seen.take(Method::POST, &format!("/api/proxied/honeygain/{pid}/deploy"));
+        seen.take(
+            Method::POST,
+            &format!("/api/proxied/honeygain/{pid}/deploy"),
+        );
         assert_eq!(
             count(
                 &env,
