@@ -164,6 +164,8 @@ pub struct ProxyBindings {
     pub(crate) app: Arc<DesktopApp>,
     pub(crate) catalog: Arc<DesktopCatalogProvider>,
     pub(crate) slugs: SlugLocker,
+    /// How many changes wait for each service. The app's own passes let them go first.
+    pub(crate) waiting: Mutex<BTreeMap<String, usize>>,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     /// The last listing, with what was known of each tunnel when it was asked for.
     pub(crate) last: Mutex<Vec<(LiveCopy, Option<Tunnel>)>>,
@@ -232,6 +234,26 @@ pub(crate) fn stop_limit(copy: &Copy<'_>) -> Duration {
     Duration::from_secs(u64::from(copy.stop_timeout_secs) + STOP_ROOM)
 }
 
+/// One change that waits for a service, until its wait ends in whatever way.
+struct Waiting<'a>(&'a Mutex<BTreeMap<String, usize>>, &'a str);
+impl<'a> Waiting<'a> {
+    fn new(all: &'a Mutex<BTreeMap<String, usize>>, slug: &'a str) -> Self {
+        *all.lock().unwrap().entry(slug.into()).or_default() += 1;
+        Self(all, slug)
+    }
+}
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut all = self.0.lock().unwrap();
+        if let Some(n) = all.get_mut(self.1) {
+            *n -= 1;
+            if *n == 0 {
+                all.remove(self.1);
+            }
+        }
+    }
+}
+
 impl ProxyBindings {
     pub fn new(
         app: Arc<DesktopApp>,
@@ -242,6 +264,7 @@ impl ProxyBindings {
             app,
             catalog: services.catalog_provider(),
             slugs: services.locker().clone(),
+            waiting: Mutex::default(),
             provider,
             last: Mutex::default(),
             unstopped: Mutex::default(),
@@ -270,6 +293,7 @@ impl ProxyBindings {
     pub(crate) async fn hold(&self, slug: &str) -> Result<(HeldSlug, SlugReleaseGuard), String> {
         let room = Duration::from_secs(u64::from(self.stop_timeout(slug)) + HOLD_ROOM);
         let end = tokio::time::Instant::now() + HOLD.max(room);
+        let _waiting = Waiting::new(&self.waiting, slug);
         loop {
             match self.slugs.try_lock(slug) {
                 Ok(v) => return Ok(v),
@@ -279,6 +303,15 @@ impl ProxyBindings {
                 Err(e) => return Err(e.to_string()),
             }
         }
+    }
+    /// The service for something that the app does on its own: only when nobody has it or
+    /// waits for it. A pass can follow the one before it at once, so whoever waits would
+    /// otherwise lose to it every time.
+    pub(crate) fn try_hold(&self, slug: &str) -> Option<(HeldSlug, SlugReleaseGuard)> {
+        if self.waiting.lock().unwrap().contains_key(slug) {
+            return None;
+        }
+        self.slugs.try_lock(slug).ok()
     }
     pub(crate) async fn status(
         &self,
@@ -800,10 +833,11 @@ impl ProxyBindings {
         self.app.ready()?;
         {
             let (h, _guard) = self.hold(slug).await?;
+            let p = self.docker()?;
+            let copy = self.copy(&h, id);
             // Without an answer nobody knows whether its tunnel is still there.
             self.write(|db| db.forget(&h, id, false))?;
-            let copy = self.copy(&h, id);
-            answered(stop_limit(&copy), self.docker()?.remove(copy))
+            answered(stop_limit(&copy), p.remove(copy))
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
             self.owed.lock().unwrap().remove(&(id, slug.to_owned()));

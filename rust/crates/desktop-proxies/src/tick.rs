@@ -125,7 +125,7 @@ impl ProxyBindings {
             let (h, _guard) = if wait {
                 self.hold(&r.slug).await?
             } else {
-                let Ok(hold) = self.slugs.try_lock(&r.slug) else {
+                let Some(hold) = self.try_hold(&r.slug) else {
                     continue;
                 };
                 hold
@@ -168,7 +168,7 @@ impl ProxyBindings {
         own: Option<&str>,
         trip_only: bool,
     ) -> Result<(), String> {
-        let Ok((h, _guard)) = self.slugs.try_lock(&r.slug) else {
+        let Some((h, _guard)) = self.try_hold(&r.slug) else {
             return Ok(());
         };
         let id = r.id;
@@ -237,7 +237,7 @@ impl ProxyBindings {
         slug: &str,
         mut live: bool,
     ) {
-        let Ok((h, _guard)) = self.slugs.try_lock(slug) else {
+        let Some((h, _guard)) = self.try_hold(slug) else {
             self.stop_ended(
                 id,
                 slug,
@@ -368,7 +368,7 @@ impl ProxyBindings {
         let _serial = self.ticking.lock().await;
         let owed = self.owed.lock().unwrap().clone();
         for (id, slug) in owed.keys() {
-            if let Ok((h, _guard)) = self.slugs.try_lock(slug) {
+            if let Some((h, _guard)) = self.try_hold(slug) {
                 let _ = self.settle(&h, *id, |_| Ok(()));
             }
         }

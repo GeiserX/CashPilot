@@ -45,6 +45,8 @@ struct Provider {
     deploy_takes: Mutex<Duration>,
     /// How long the answer to a start is on its way, and one's own IP.
     start_takes: Mutex<Duration>,
+    /// The engine never answers a start, and starts nothing.
+    start_hangs: AtomicBool,
     own_takes: Mutex<Duration>,
     stop_takes: Mutex<Duration>,
     sweeps: AtomicUsize,
@@ -157,6 +159,9 @@ impl ProxyProvider for Provider {
         self.note(if req.unless_tripped { "auto" } else { "start" });
         if self.fail.load(SeqCst) {
             return answer(Err(ProxyError::Tripped("trip".into())));
+        }
+        if self.start_hangs.load(SeqCst) {
+            return Box::pin(std::future::pending());
         }
         for c in self.live.lock().unwrap().iter_mut() {
             c.status = "running".into();
@@ -1136,6 +1141,19 @@ async fn s41_a_removal_gives_up_the_exit_first() {
     h.b.delete_proxy(1).unwrap();
 }
 
+/// Without Docker nothing is removed, so the tunnel and its exit stay what they were.
+#[tokio::test]
+async fn s41_a_removal_without_docker_changes_nothing() {
+    let mut h = deployed().await;
+    h.b.tick_once().await;
+    let p = h.b.provider.take();
+    h.b.remove_proxied_copy("sample", 1).await.unwrap_err();
+    h.b.provider = p;
+    h.b.tick_once().await;
+    assert_eq!(shown(&h).1, "203.0.113.9");
+    assert!(h.up() && !h.p.calls().contains(&"remove".to_owned()));
+}
+
 /// The settings are the same again, but the test did not run with what was saved last.
 #[tokio::test(start_paused = true)]
 async fn s37_a_test_across_an_edit_and_back_is_not_kept() {
@@ -1737,6 +1755,91 @@ async fn s43_a_start_that_hangs_gives_way() {
             said.unwrap_or_else(|e| panic!("{at} {ended}: {e}"));
             assert!(!h.up());
         }
+    }
+}
+
+/// The minute passes follow each other at once when one took long. The owner who waits for
+/// the service still has the next turn, and what they asked for stays.
+#[tokio::test(start_paused = true)]
+async fn s43_the_owner_goes_before_the_next_pass() {
+    for stuck in ["start", "cap stop", "two proxies"] {
+        let h = deployed().await;
+        if stuck == "two proxies" {
+            let mut v = values();
+            v.insert("host".into(), "other.net".into());
+            h.b.save_proxy(0, &v).await.unwrap();
+            h.b.deploy_proxied_copy("sample", 2, &["account_risk".into()])
+                .await
+                .unwrap();
+            let mut other = h.p.live.lock().unwrap()[0].clone();
+            other.id = 2;
+            h.p.live.lock().unwrap().push(other);
+        }
+        let capped = stuck == "cap stop";
+        if capped {
+            h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+            h.p.stop_hangs.store(true, SeqCst);
+        } else {
+            for c in h.p.live.lock().unwrap().iter_mut() {
+                (c.status, c.tunnel_status) = ("exited".into(), "exited".into());
+            }
+            h.p.start_hangs.store(true, SeqCst);
+        }
+        h.p.calls.lock().unwrap().clear();
+        let cancel = CancellationToken::new();
+        let owner = || h.b.read(|db| db.records(1)).unwrap()[0].owner;
+        tokio::join!(h.b.run_ticker(cancel.clone()), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let said = h.b.stop_proxied_copy("sample", 1).await;
+            if capped {
+                // It had its turn, but Docker answers nobody.
+                assert!(said.unwrap_err().contains("not confirmed"));
+            } else {
+                said.unwrap_or_else(|e| panic!("{stuck}: {e}"));
+            }
+            assert!(owner(), "{stuck}");
+            h.p.stop_hangs.store(false, SeqCst);
+            tokio::time::sleep(Duration::from_secs(600)).await;
+            cancel.cancel();
+        });
+        let calls = h.p.calls();
+        assert!(calls.iter().filter(|c| *c == "tick").count() > 2);
+        if stuck == "start" {
+            let last = calls.iter().rposition(|c| c == "auto");
+            assert!(last < calls.iter().position(|c| c == "stop"), "{calls:?}");
+        }
+        if capped {
+            assert!(cap_notice(&h).starts_with("Stopped"));
+            h.b.reset_proxy_usage(1).await.unwrap();
+            assert!(!h.up());
+        }
+        assert!(owner() && h.b.waiting.lock().unwrap().is_empty());
+    }
+}
+
+/// Someone who waited and went away, or whose time ran out, keeps no pass from its turn.
+#[tokio::test(start_paused = true)]
+async fn s43_a_wait_that_ended_blocks_no_pass() {
+    for secs in [5, 3600] {
+        let h = deployed().await;
+        h.pair("exited", "exited");
+        h.p.live.lock().unwrap()[0].app_starts = true;
+        let hold = h.b.slugs.try_lock("sample").unwrap();
+        let waits = async {
+            let stop = h.b.stop_proxied_copy("sample", 1);
+            tokio::time::timeout(Duration::from_secs(secs), stop).await
+        };
+        let ((), stopped) = tokio::join!(
+            async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert!(h.b.try_hold("sample").is_none());
+            },
+            waits
+        );
+        assert_eq!(stopped.is_err(), secs == 5);
+        drop(hold);
+        h.b.tick_once().await;
+        assert!(h.up(), "{secs}");
     }
 }
 
