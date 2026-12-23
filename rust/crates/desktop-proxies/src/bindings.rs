@@ -126,6 +126,7 @@ pub type Operation<'a, T> = BoxFuture<'a, Result<T, ProxyError>>;
 /// What a call found out (the engine, a container's ID, labels, networks, fence or trip) holds
 /// only for that connection and container: after a reconnect it is read again before acting.
 pub trait ProxyProvider: Send + Sync {
+    /// This machine's public IP, or nothing when it was asked for and is not known.
     fn own_ip(&self) -> BoxFuture<'_, String>;
     /// The same checked engine and isolation controller used for copies.
     fn probe(&self) -> &dyn probe::ProbeHost;
@@ -171,10 +172,10 @@ pub struct ProxyBindings {
     /// compared with a listing since its cap was reached or this app started.
     pub(crate) unstopped: Mutex<BTreeMap<i64, BTreeMap<String, String>>>,
     /// The pairs that ran when their cap stopped them and whose mark could not be written,
-    /// by proxy and slug, with until when that stop can take effect. Each pass and each
-    /// reset writes them before it looks at the marks. Lost only when the app ends before
+    /// by proxy and slug, with until when a stop without an answer can take effect. Each
+    /// pass, each reset and the next change of the copy writes them first. Lost only when the app ends before
     /// the store can be written again.
-    pub(crate) owed: Mutex<BTreeMap<(i64, String), i64>>,
+    pub(crate) owed: Mutex<BTreeMap<(i64, String), Option<i64>>>,
     pub(crate) ticking: tokio::sync::Mutex<()>,
     pub exit_scorer: Option<Arc<Scorer>>,
     pub now: fn() -> i64,
@@ -195,6 +196,13 @@ pub(crate) fn uncapped(s: &State) -> Result<(), String> {
 
 /// How long a change of a service waits for the one before it: as long as a deploy lasts.
 const HOLD: Duration = Duration::from_secs(240);
+/// What the app may take for a service on its own, on top of its earner's stop timeout, and
+/// what a change by its owner waits at least on top of that. The longest of the app's own
+/// is a stop at the cap: `STATUS`, `STOP_ROOM` and that timeout.
+const AUTO_ROOM: u64 = 120;
+const HOLD_ROOM: u64 = 180;
+/// How long starting the copies again may keep the one who lifted a cap.
+const RELEASE: u64 = 240;
 /// How long the pass after a change may keep its caller.
 const REFRESH: Duration = Duration::from_secs(120);
 const STATUS: Duration = Duration::from_secs(60);
@@ -260,7 +268,8 @@ impl ProxyBindings {
             .unwrap_or_default()
     }
     pub(crate) async fn hold(&self, slug: &str) -> Result<(HeldSlug, SlugReleaseGuard), String> {
-        let end = tokio::time::Instant::now() + HOLD;
+        let room = Duration::from_secs(u64::from(self.stop_timeout(slug)) + HOLD_ROOM);
+        let end = tokio::time::Instant::now() + HOLD.max(room);
         loop {
             match self.slugs.try_lock(slug) {
                 Ok(v) => return Ok(v),
@@ -291,15 +300,21 @@ impl ProxyBindings {
         let _ = timeout(REFRESH, self.tick_once()).await;
     }
     pub(crate) fn copy<'a>(&self, held: &'a HeldSlug, id: i64) -> Copy<'a> {
-        let stop_timeout_secs = self
-            .catalog
-            .get(held.slug())
-            .map_or(30, |s| s.docker.stop_timeout_seconds());
         Copy {
             held,
             id,
-            stop_timeout_secs,
+            stop_timeout_secs: self.stop_timeout(held.slug()),
         }
+    }
+    fn stop_timeout(&self, slug: &str) -> u32 {
+        self.catalog
+            .get(slug)
+            .map_or(30, |s| s.docker.stop_timeout_seconds())
+    }
+    /// How long a start that the app makes on its own may hold the service. One that takes
+    /// longer has no known end: the marks stay, and a later pass looks.
+    pub(crate) fn auto_limit(&self, slug: &str) -> u64 {
+        u64::from(self.stop_timeout(slug)) + AUTO_ROOM
     }
     pub(crate) fn event(&self, h: &HeldSlug, id: i64, event: &str) {
         record_runtime_event(&self.app, h.slug(), event, &format!("proxy {id}"));
@@ -435,7 +450,7 @@ impl ProxyBindings {
         let today = Date::from_unix((self.now)());
         let (id, release) = self.write(|db| db.save(id, values, today))?;
         if release {
-            self.release(id, true).await?;
+            bounded(RELEASE, self.release(id, true)).await?;
         }
         self.list()?
             .into_iter()
@@ -657,7 +672,7 @@ impl ProxyBindings {
         let _ = self.write(|db| db.clear_removed(slug));
         let exit_ip = public_ip(&exit.exit_ip);
         let rotating = self
-            .read(|db| db.all())
+            .read(|db| db.readable())
             .unwrap_or_default()
             .into_iter()
             .filter(|(_, d, _)| d.rotating)
@@ -713,15 +728,11 @@ impl ProxyBindings {
         {
             let (h, _guard) = self.hold(slug).await?;
             let p = self.docker()?;
-            let mark = |change| {
-                self.mark(&h, id, change)
-                    .map_err(|e| format!("{}: {e}", ts("go.services.proxy.notMarkedStopped", &[])))
-            };
-            mark(Mark::Owner)?;
+            self.settle(&h, id, |db| db.mark(&h, id, Mark::Owner))
+                .map_err(|e| format!("{}: {e}", ts("go.services.proxy.notMarkedStopped", &[])))?;
             self.stop(p, self.copy(&h, id))
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
-            mark(Mark::Uncap)?;
             self.event(&h, id, "proxied_stopped");
         }
         self.refresh().await;
@@ -763,7 +774,7 @@ impl ProxyBindings {
                 })
                 .await
                 .map_err(|e| scrub(&d, e.message()))?;
-            let written = self.write(|db| {
+            let written = self.settle(&h, id, |db| {
                 db.released(&h, id, Mark::Clear, asked)?;
                 db.installed(
                     &h,
@@ -789,6 +800,8 @@ impl ProxyBindings {
         self.app.ready()?;
         {
             let (h, _guard) = self.hold(slug).await?;
+            // Without an answer nobody knows whether its tunnel is still there.
+            self.write(|db| db.forget(&h, id, false))?;
             let copy = self.copy(&h, id);
             answered(stop_limit(&copy), self.docker()?.remove(copy))
                 .await
@@ -805,7 +818,7 @@ impl ProxyBindings {
         self.app.ready()?;
         let today = Date::from_unix((self.now)());
         self.write(|db| db.save_state(id, &reset_state(&db.load(id)?.1, today)))?;
-        let started = bounded(240, self.release(id, true)).await?;
+        let started = bounded(RELEASE, self.release(id, true)).await?;
         self.refresh().await;
         Ok(started)
     }

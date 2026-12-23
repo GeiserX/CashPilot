@@ -70,6 +70,11 @@ impl Db<'_> {
         }
         Ok(out)
     }
+    /// Every proxy that can be read. One that cannot says nothing about the others.
+    pub fn readable(&self) -> Result<Vec<Row>> {
+        let row = |id| self.load(id).ok().map(|(d, s)| (id, d, s));
+        Ok(self.ids()?.into_iter().filter_map(row).collect())
+    }
     pub fn load(&self, id: i64) -> Result<(Definition, State)> {
         let (v, s) = self
             .conn
@@ -138,7 +143,10 @@ impl Db<'_> {
         Ok(out)
     }
     pub fn delete(&self, id: i64) -> Result<()> {
-        self.load(id)?;
+        // One that cannot be read can be deleted too.
+        if !self.ids()?.contains(&id) {
+            return Err(err(MISSING));
+        }
         let deleted=self.conn.execute(
             "DELETE FROM proxies WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM proxied_copies WHERE proxy_id=?1)",
             [id],
@@ -199,6 +207,26 @@ impl Db<'_> {
         }
         Ok((d, s.revision))
     }
+    /// The copy is about to be removed, or is `gone`: nothing is an exit of its tunnel any
+    /// more. A state that cannot be read shows none anyway, and does not keep the copy.
+    pub fn forget(&self, h: &HeldSlug, id: i64, gone: bool) -> Result<()> {
+        h.verify(h.slug()).map_err(err)?;
+        let sql = "SELECT state FROM proxies WHERE id=?";
+        let state = self
+            .conn
+            .query_row(sql, [id], |r| Ok(r.get::<_, String>(0).ok()))
+            .optional()?
+            .flatten();
+        let Some(mut s) = state.and_then(|s| serde_json::from_str::<State>(&s).ok()) else {
+            return Ok(());
+        };
+        let mut known = s.tunnels.remove(h.slug()).is_some();
+        known |= gone && s.stops_until.remove(h.slug()).is_some();
+        if known {
+            self.save_state(id, &s)?
+        }
+        Ok(())
+    }
     pub fn installed(&self, h: &HeldSlug, id: i64, tunnel: Tunnel) -> Result<()> {
         h.verify(h.slug()).map_err(err)?;
         let mut s = self.load(id)?.1;
@@ -234,13 +262,10 @@ impl Db<'_> {
         Ok(Some((marked, earlier)))
     }
     /// What `ask_stop` would have written for a pair that was live, had it been possible.
-    pub fn owe_start(&self, h: &HeldSlug, id: i64, until: i64) -> Result<()> {
-        h.verify(h.slug()).map_err(err)?;
-        self.conn.execute(
-            "UPDATE proxied_copies SET stopped_by_cap=1 WHERE proxy_id=? AND slug=? \
-             AND stopped_by_owner=0 AND tripped=0",
-            params![id, h.slug()],
-        )?;
+    /// Without `until` that stop has its answer.
+    pub fn owe_start(&self, h: &HeldSlug, id: i64, until: Option<i64>) -> Result<()> {
+        self.mark(h, id, Mark::Cap)?;
+        let Some(until) = until else { return Ok(()) };
         let mut s = self.load(id)?.1;
         let end = s.stops_until.entry(h.slug().into()).or_default();
         *end = until.max(*end);
@@ -282,17 +307,19 @@ impl Db<'_> {
     }
     pub fn mark(&self, h: &HeldSlug, id: i64, change: Mark) -> Result<()> {
         h.verify(h.slug()).map_err(err)?;
+        // The owner and the watchdog win over the cap, whichever comes first.
         let sql = match change {
-            Mark::Owner => "UPDATE proxied_copies SET stopped_by_owner=1",
-            Mark::Cap => "UPDATE proxied_copies SET stopped_by_cap=1",
+            Mark::Owner => "UPDATE proxied_copies SET stopped_by_owner=1,stopped_by_cap=0",
+            Mark::Cap => {
+                "UPDATE proxied_copies SET stopped_by_cap=(stopped_by_owner=0 AND tripped=0)"
+            }
             Mark::Uncap => "UPDATE proxied_copies SET stopped_by_cap=0",
             Mark::Trip => "UPDATE proxied_copies SET tripped=1,stopped_by_cap=0",
             Mark::Clear => {
                 "UPDATE proxied_copies SET stopped_by_owner=0,stopped_by_cap=0,tripped=0"
             }
             Mark::Remove => {
-                // What is known of its tunnel goes with it, if it can be read.
-                let _ = self.starting(h, id);
+                self.forget(h, id, true)?;
                 "DELETE FROM proxied_copies"
             }
         };

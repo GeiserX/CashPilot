@@ -2,7 +2,7 @@
 //! a candidate for action. Recheck the record and runtime under its slug lock.
 use crate::{
     bindings::*,
-    db::{CopyRecord, Mark},
+    db::{CopyRecord, Db, Mark},
     ledger::*,
     policy::{check_ticks, not_gated},
     probe::SeenTests,
@@ -85,15 +85,24 @@ impl ProxyBindings {
         }
     }
 
-    /// Write that a stopped pair has to come back, if that could not be written then. Its
-    /// slug is held, so nothing changes the marks meanwhile.
-    fn settle_owed(&self, h: &HeldSlug, id: i64) {
+    /// A change of a copy, after what is still owed to it, in one write. Its slug is held,
+    /// so nothing else changes the marks meanwhile.
+    pub(crate) fn settle<T>(
+        &self,
+        h: &HeldSlug,
+        id: i64,
+        mut f: impl FnMut(&Db<'_>) -> cashpilot_store_desktop::Result<T>,
+    ) -> Result<T, String> {
         let key = (id, h.slug().to_owned());
-        let until = self.owed.lock().unwrap().get(&key).copied();
-        // Told already when it failed first.
-        if until.is_some_and(|until| self.write(|db| db.owe_start(h, id, until)).is_ok()) {
-            self.owed.lock().unwrap().remove(&key);
-        }
+        let owed = self.owed.lock().unwrap().get(&key).copied();
+        let done = self.write(|db| {
+            if let Some(until) = owed {
+                db.owe_start(h, id, until)?
+            }
+            f(&db)
+        })?;
+        self.owed.lock().unwrap().remove(&key);
+        Ok(done)
     }
 
     pub(crate) async fn release(&self, id: i64, wait: bool) -> Result<Vec<String>, String> {
@@ -121,8 +130,9 @@ impl ProxyBindings {
                 };
                 hold
             };
-            self.settle_owed(&h, id);
-            let result = bounded(720, async {
+            // Told already when it failed first.
+            let _ = self.settle(&h, id, |_| Ok(()));
+            let result = bounded(self.auto_limit(&r.slug), async {
                 let ((_, s), record) = self.read(|db| {
                     Ok((
                         db.load(id)?,
@@ -149,11 +159,13 @@ impl ProxyBindings {
         Ok(started)
     }
 
+    /// Without `own`, because nobody asked for this machine's IP, it starts nothing: a
+    /// tunnel cannot tell then that its exit is this machine's.
     async fn recover(
         &self,
         p: &dyn ProxyProvider,
         r: &CopyRecord,
-        own: &str,
+        own: Option<&str>,
         trip_only: bool,
     ) -> Result<(), String> {
         let Ok((h, _guard)) = self.slugs.try_lock(&r.slug) else {
@@ -188,6 +200,8 @@ impl ProxyBindings {
             return Ok(());
         }
         self.check_copy(&c)?;
+        // It was up in the listing. The next one shows it down, and its pass asks first.
+        let Some(own) = own else { return Ok(()) };
         let asked = (self.now)();
         self.automatic(p, &h, id, own).await?;
         if c.capped {
@@ -250,35 +264,48 @@ impl ProxyBindings {
         let copy = self.copy(&h, id);
         // The call ends within its limit, and what it asked Docker for within another.
         let until = (self.now)() + 2 * stop_limit(&copy).as_secs() as i64;
-        let mut owed_now = false;
-        let (marked, earlier) = match self.write(|db| db.ask_stop(&h, id, live, until)) {
-            Ok(Some(asked)) => asked,
+        let key = (id, slug.to_owned());
+        let before = self.owed.lock().unwrap().get(&key).copied();
+        let asked = match self.settle(&h, id, |db| db.ask_stop(&h, id, live, until)) {
+            Ok(Some(asked)) => Some(asked),
             Ok(None) => return self.stop_ended(id, slug, None),
             Err(e) => {
                 // The cap is known and holds all the same.
                 record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
-                owed_now = live && self.owe(id, slug, until);
-                (false, None)
+                if live || before.is_some() {
+                    let until = before.flatten().map_or(until, |t| until.max(t));
+                    self.owed.lock().unwrap().insert(key.clone(), Some(until));
+                }
+                None
             }
         };
         let change = match self.stop(p, copy).await {
             Ok(true) => Some(Mark::Cap),
             // It was down before this stop, and no stop before this one can have done it.
-            Ok(false) | Err(ProxyError::Missing(_)) => marked.then_some(Mark::Uncap),
+            Ok(false) | Err(ProxyError::Missing(_)) => asked
+                .is_some_and(|(marked, _)| marked)
+                .then_some(Mark::Uncap),
             Err(e) => {
                 let e = clipped(&scrub(d, e.message()), 200);
                 return self.stop_ended(id, slug, Some(e));
             }
         };
         self.stop_ended(id, slug, None);
-        if owed_now && change.is_none() {
-            self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
+        if asked.is_none() {
+            // Only what was owed before this stop is left of it.
+            let mut owed = self.owed.lock().unwrap();
+            owed.remove(&key);
+            owed.extend(before.map(|b| (key.clone(), b)));
         }
-        let written = self.write(|db| {
+        let written = self.settle(&h, id, |db| {
             if let Some(change) = change {
                 db.mark(&h, id, change)?
             }
-            db.stop_answered(&h, id, earlier)
+            match asked {
+                Some((_, earlier)) => db.stop_answered(&h, id, earlier),
+                // What is stored is from the stops before this one.
+                None => Ok(()),
+            }
         });
         match written {
             Ok(()) if matches!(change, Some(Mark::Cap)) => self.event(&h, id, "proxied_capped"),
@@ -286,20 +313,10 @@ impl ProxyBindings {
             Err(e) => {
                 record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
                 if matches!(change, Some(Mark::Cap)) {
-                    self.owe(id, slug, 0);
+                    self.owed.lock().unwrap().entry(key).or_insert(None);
                 }
             }
         }
-    }
-
-    /// Remember that a stopped pair has to come back, until that can be written. True when
-    /// it was not owed before.
-    fn owe(&self, id: i64, slug: &str, until: i64) -> bool {
-        let mut owed = self.owed.lock().unwrap();
-        let had = owed.get(&(id, slug.to_owned())).copied();
-        let until = until.max(had.unwrap_or_default());
-        owed.insert((id, slug.to_owned()), until);
-        had.is_none()
     }
 
     fn message(&self, id: i64, d: &Definition, s: &State) -> String {
@@ -332,7 +349,7 @@ impl ProxyBindings {
     }
 
     pub fn proxy_notifications(&self) -> Vec<Notification> {
-        self.read(|db| db.all())
+        self.read(|db| db.readable())
             .unwrap_or_default()
             .into_iter()
             .filter(|(_, _, s)| !s.capped_at.is_empty())
@@ -352,7 +369,7 @@ impl ProxyBindings {
         let owed = self.owed.lock().unwrap().clone();
         for (id, slug) in owed.keys() {
             if let Ok((h, _guard)) = self.slugs.try_lock(slug) {
-                self.settle_owed(&h, *id)
+                let _ = self.settle(&h, *id, |_| Ok(()));
             }
         }
         let Ok(p) = self.docker() else { return };
@@ -380,7 +397,8 @@ impl ProxyBindings {
                         .iter()
                         .any(|c| c.id == r.id && c.slug == r.slug && c.tripped)
                 {
-                    let _ = bounded(720, self.recover(p, &r, "", true)).await;
+                    let _ =
+                        bounded(self.auto_limit(&r.slug), self.recover(p, &r, None, true)).await;
                 }
             }
         }
@@ -436,8 +454,8 @@ impl ProxyBindings {
                         own = Some(self.own_ip(p).await)
                     }
                     let _ = bounded(
-                        720,
-                        self.recover(p, r, own.as_deref().unwrap_or_default(), false),
+                        self.auto_limit(&r.slug),
+                        self.recover(p, r, own.as_deref(), false),
                     )
                     .await;
                 }
