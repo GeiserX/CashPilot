@@ -120,12 +120,12 @@ function scenario(name) {
       const first = await shown();
       await check();
       checks[1].fails();
-      await settle();
-      await redraw(); // the page draws again what it still holds
       const second = await shown();
+      await redraw(); // the page draws again what it still holds
+      const redrawn = await shown();
       await check();
       checks[2].works(3);
-      return [first, second, await shown()];
+      return [first, second, redrawn, await shown()];
     }
     await redraw();
     await check();
@@ -147,7 +147,7 @@ await checkPages("late answers DOM", {
   "older fails, then the newer works": [3, true],
   "newer works, then the older fails": [3, true],
   "the box was closed and opened again": [0, true],
-  "a Check that fails after one that worked": [[2, true], [0, true], [3, true]],
+  "a Check that fails after one that worked": [[2, true], [0, true], [0, true], [3, true]],
 }, async (name, wanted) => {
   assert.deepEqual(await openPage(scenario, name), wanted);
 });
