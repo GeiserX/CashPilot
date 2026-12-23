@@ -119,26 +119,38 @@ fn error(status: StatusCode, lang: &str, key: &str) -> ApiError {
 fn internal(_: impl std::fmt::Display) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
 }
-fn invalid(kind: &str, loc: Value, msg: &str, input: &Value) -> ApiError {
+fn invalid_opt(kind: &str, loc: Value, msg: &str, input: Option<&Value>) -> ApiError {
+    let mut item = serde_json::Map::new();
+    item.insert("type".to_owned(), json!(kind));
+    item.insert("loc".to_owned(), loc);
+    item.insert("msg".to_owned(), json!(msg));
+    if let Some(v) = input {
+        item.insert("input".to_owned(), v.clone());
+    }
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
-        json!([{"type":kind,"loc":loc,"msg":msg,"input":input}]),
+        Value::Array(vec![Value::Object(item)]),
     )
 }
+fn invalid(kind: &str, loc: Value, msg: &str, input: &Value) -> ApiError {
+    invalid_opt(kind, loc, msg, Some(input))
+}
 pub(crate) fn integer(raw: &str, source: &str, name: &str) -> Result<i64, ApiError> {
-    let s = raw.trim();
-    let number = s
-        .split_once('.')
-        .filter(|(_, part)| !part.is_empty() && part.bytes().all(|b| b == b'0'))
-        .map_or(s, |(v, _)| v);
-    number.parse().map_err(|_| {
-        invalid(
-            "int_parsing",
+    let include_input = !(source == "path" && name == "proxy_id");
+    let raw_val = json!(raw);
+    let input = include_input.then_some(&raw_val);
+    match crate::s6a_support::parse_query_int_checked(raw) {
+        crate::s6a_support::QueryInt::InRange(n) => Ok(n),
+        crate::s6a_support::QueryInt::Overflow => Err(invalid_opt(
+            "int_parsing_size",
             json!([source, name]),
-            "Input should be a valid integer, unable to parse string as an integer",
-            &json!(raw),
-        )
-    })
+            "Unable to parse input string as an integer, exceeded maximum size",
+            input,
+        )),
+        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
+            Err(invalid_opt(kind, json!([source, name]), msg, input))
+        }
+    }
 }
 pub(crate) fn query_id(uri: &Uri) -> Result<Option<i64>, ApiError> {
     url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
