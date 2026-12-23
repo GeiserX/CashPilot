@@ -148,7 +148,9 @@ export function drawsOver(slot: "empty" | "error" | "card", failed: boolean, can
 /**
  * Counts the owner's changes so a reload never draws over one that is not saved:
  * change() on each edit, sent() when a save starts (it returns the count the save
- * carries), saved(n) when that save went through. canRedraw is true only when
+ * carries), saved(n) when that save went through. A load that began before the
+ * save ended can hold the choices from before it, so saved() makes it an old one
+ * and the caller loads again. canRedraw is true only when
  * every change is saved. Pure state, so the check can drive it without a DOM.
  */
 export class ImageUpdateEdits {
@@ -157,7 +159,10 @@ export class ImageUpdateEdits {
   private loads = 0;
   change(): void { this.edits += 1; }
   sent(): number { return this.edits; }
-  saved(n: number): void { this.savedEdits = Math.max(this.savedEdits, n); }
+  saved(n: number): void {
+    this.savedEdits = Math.max(this.savedEdits, n);
+    this.loads += 1;
+  }
   canRedraw(): boolean { return this.edits === this.savedEdits; }
   /**
    * Numbers a load. Only the newest one's answer is drawn (isLatest): answers can
