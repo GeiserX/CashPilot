@@ -2861,3 +2861,98 @@ async fn available_in_use_ignores_a_past_balance() {
         serde_json::from_slice(&to_bytes(resp_one.into_body(), 256 * 1024).await.unwrap()).unwrap();
     assert_eq!(one["in_use"], json!(false));
 }
+
+#[tokio::test]
+async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_with_400() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_clone = hits.clone();
+    let mock = axum::Router::new().route(
+        "/api/containers/{slug}/{cmd}",
+        axum::routing::post(move || {
+            let h = hits_clone.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                (StatusCode::OK, axum::Json(json!({"status": "ok"})))
+            }
+        }),
+    );
+    let lan_ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("192.0.2.1:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let listener = tokio::net::TcpListener::bind((lan_ip, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock).await;
+    });
+
+    let env = setup_server(false, true);
+    let wkey = env.store.fernet().encrypt_value("wk-cmd-test").unwrap();
+    let wid: i64 = env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, status, system_info)
+             VALUES ('w1', ?1, 'w1-cid', ?2, 1, 'online', '{}')",
+            rusqlite::params![format!("http://{addr}"), wkey],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    });
+
+    // Valid non-catalog names per PR #1501 rule: my.app and MyApp reach the worker.
+    for slug in ["my.app", "MyApp"] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/workers/{wid}/command"))
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"slug": slug, "command": "restart"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::OK,
+            "valid worker service name {slug:?} must reach worker"
+        );
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    // Invalid names: leading dot, .., /, ?, #, %, \, space, newline -> 400 and send nothing.
+    for bad in [
+        ".hidden", "..", "a/b", "a?b", "a#b", "a%20b", "a\\b", "a b", "a\nb",
+    ] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/workers/{wid}/command"))
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"slug": bad, "command": "restart"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "bad worker service name {bad:?} must return 400"
+        );
+    }
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        2,
+        "invalid names must send nothing to the worker"
+    );
+}

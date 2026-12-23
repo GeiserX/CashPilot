@@ -963,6 +963,17 @@ async fn run_lifecycle_command(
     if let Err(e) = crate::worker_proxy::validate_slug(slug, locale) {
         return e.into_response();
     }
+    run_lifecycle_command_validated(state, slug, command, worker_id, instance, locale).await
+}
+
+async fn run_lifecycle_command_validated(
+    state: &ActionState,
+    slug: &str,
+    command: &str,
+    worker_id: Option<i64>,
+    instance: i64,
+    locale: &str,
+) -> Response {
     let worker_id = match resolve_worker_id_for(&state.store, worker_id, locale) {
         Ok(id) => id,
         Err(e) => return e.into_response(),
@@ -1325,6 +1336,18 @@ async fn svc_remove(
     if let Err(e) = crate::worker_proxy::validate_slug(slug, resolve_locale(headers)) {
         return e.into_response();
     }
+    svc_remove_validated(ip, state, slug, q, body_bytes, headers, principal).await
+}
+
+async fn svc_remove_validated(
+    ip: &str,
+    state: &ActionState,
+    slug: &str,
+    q: RemoveQuery,
+    body_bytes: Bytes,
+    headers: &HeaderMap,
+    principal: Option<&Principal>,
+) -> Response {
     if q.allow_delete_critical {
         let is_owner = principal.is_some_and(|p| p.role == Role::Owner);
         if !is_owner {
@@ -3160,6 +3183,15 @@ async fn api_worker_command(
     .unwrap_or_else(|_| crate::pycompat::internal_server_error())
 }
 
+fn is_valid_worker_service_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    first.is_ascii_alphanumeric()
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
 async fn api_worker_command_inner(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
@@ -3186,8 +3218,8 @@ async fn api_worker_command_inner(
         )
         .into_response();
     }
-    if let Err(e) = crate::worker_proxy::validate_slug(&body.slug, locale) {
-        return e.into_response();
+    if !is_valid_worker_service_name(&body.slug) {
+        return ApiError::new(StatusCode::BAD_REQUEST, "Invalid service name").into_response();
     }
     if cmd == "deploy" {
         let cat = load_catalog();
@@ -3363,7 +3395,15 @@ async fn api_worker_command_inner(
     }
 
     if matches!(cmd, "start" | "stop" | "restart") {
-        return run_lifecycle_command(&state, &body.slug, cmd, Some(worker_id), 1, locale).await;
+        return run_lifecycle_command_validated(
+            &state,
+            &body.slug,
+            cmd,
+            Some(worker_id),
+            1,
+            locale,
+        )
+        .await;
     }
 
     if cmd == "remove" {
@@ -3374,7 +3414,7 @@ async fn api_worker_command_inner(
             only_if_restore_unfinished: false,
             critical_set: None,
         };
-        return svc_remove(
+        return svc_remove_validated(
             &ip,
             &state,
             &body.slug,
