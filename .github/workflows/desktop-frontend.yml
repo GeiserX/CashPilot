@@ -1,0 +1,41 @@
+name: Desktop screens
+
+# The TypeScript screens of the Rust Desktop (rust/apps/desktop/frontend). The
+# checks draw them without a browser. tests/test_desktop_screens.py, which runs
+# on every PR, covers the translations, the lockfile and where each file came from.
+on:
+  pull_request:
+    paths:
+      - "rust/apps/desktop/frontend/**"
+      # The message formatter runs on the cases of the Rust one.
+      - "rust/crates/i18n/tests/desktop_vectors.json"
+      - ".github/workflows/desktop-frontend.yml"
+
+concurrency:
+  group: desktop-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust/apps/desktop/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+      # No package needs its install script here, so none runs.
+      - name: Install what the lockfile names
+        run: npm ci --ignore-scripts
+      - name: Types
+        run: npm run typecheck
+      - name: Checks of what the screens draw
+        run: npm test

@@ -1,5 +1,6 @@
-//! Embedded CashPilot-Desktop (`9aeb83bc`) translations across all 20 shipped locales
-//! (full Go locale maps with source-hash staleness filtering applied, plus 4.0 Settings keys),
+//! Embedded Desktop translations across all 20 shipped locales, generated from the locale
+//! files of the Desktop screens (`apps/desktop/frontend/src/locales`) by
+//! `locales/generate_desktop_messages.py`, which leaves out stale translations,
 //! formatted through `cashpilot_i18n::format_desktop` (ICU `{name}`, `plural`, and `select`).
 
 use serde_json::{Map, Value};

@@ -30,6 +30,13 @@ pub trait AppContext {
     fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String>;
     /// Go `a.emitError(scope, err)`: an `app:error` event for the window.
     fn emit_error(&self, scope: &str, err: &str);
+    /// Run `f` with the shared explicit-save map locked, so no other credential save lands
+    /// between its reads and its writes. `f` saves only through writes that do not take
+    /// this lock themselves (`ImportHost::save_credentials`).
+    fn with_explicit_credential_saves_lock<R>(
+        &self,
+        f: impl FnOnce(&mut BTreeMap<String, u64>) -> Result<R, String>,
+    ) -> Result<R, String>;
 }
 
 /// What `services.ReadState` returns: Docker's archive of every critical mount, the
@@ -137,5 +144,13 @@ impl AppContext for cashpilot_desktop_app::DesktopApp {
 
     fn emit_error(&self, scope: &str, err: &str) {
         cashpilot_desktop_app::DesktopApp::emit_error(self, scope, err);
+    }
+
+    fn with_explicit_credential_saves_lock<R>(
+        &self,
+        f: impl FnOnce(&mut BTreeMap<String, u64>) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut guard = self.lock_explicit_credential_saves()?;
+        f(&mut guard)
     }
 }
