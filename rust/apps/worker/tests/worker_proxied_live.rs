@@ -1120,13 +1120,13 @@ async fn stop_not_flushed_reports_durable_false_and_remove_all_reports_docker_fa
 }
 
 #[tokio::test]
-async fn part_a_cleanly_refuses_part_b_settings_change_without_mutating() {
+async fn settings_change_on_second_deploy_updates_tunnel_in_place() {
     let docker = Arc::new(Mutex::new(FakeDockerState::new()));
     let host = spawn_fake_docker(docker.clone()).await;
     let dir = TempDir::new().unwrap();
     let (_state, router) = make_worker(&host, &dir).await;
 
-    let (status, _) = send_json(
+    let (status, first_body) = send_json(
         &router,
         Method::POST,
         "/api/proxied/earnapp/12/deploy",
@@ -1138,10 +1138,10 @@ async fn part_a_cleanly_refuses_part_b_settings_change_without_mutating() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    let before_count = docker.lock().unwrap().containers.len();
+    assert_eq!(status, StatusCode::OK, "body={first_body}");
+    let first_tunnel = first_body["tunnel_id"].as_str().unwrap().to_owned();
 
-    // Deploy a second service through proxy 12 with DIFFERENT port (needs Part B in-place rewrite).
+    // Deploy a second service through proxy 12 with a different port (in-place rewrite).
     let (status, body) = send_json(
         &router,
         Method::POST,
@@ -1154,7 +1154,6 @@ async fn part_a_cleanly_refuses_part_b_settings_change_without_mutating() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "body={body}");
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
-    assert_eq!(docker.lock().unwrap().containers.len(), before_count);
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert_eq!(body["tunnel_id"].as_str().unwrap(), first_tunnel);
 }
