@@ -464,13 +464,8 @@ fn host_ipv4_interfaces() -> BTreeMap<String, String> {
     found
 }
 
-fn reach(target: &ProbeTarget) -> bool {
-    let addr_str = if target.host.contains(':') {
-        format!("[{}]:{}", target.host, target.port)
-    } else {
-        format!("{}:{}", target.host, target.port)
-    };
-    let Ok(addrs) = addr_str.to_socket_addrs() else {
+pub fn reach(target: &ProbeTarget) -> bool {
+    let Ok(addrs) = (target.host.as_str(), target.port).to_socket_addrs() else {
         return false;
     };
     let addrs: Vec<SocketAddr> = addrs.collect();

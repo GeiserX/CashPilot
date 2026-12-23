@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -65,6 +66,8 @@ pub struct FenceRuntime {
     pub helper_timeout: Duration,
     pub helper_grace: Duration,
     pub helper_poll: Duration,
+    pub reconcile_running: AtomicBool,
+    pub guard_running: AtomicBool,
 }
 
 impl Default for FenceRuntime {
@@ -81,6 +84,8 @@ impl Default for FenceRuntime {
             helper_timeout: HELPER_TIMEOUT,
             helper_grace: HELPER_GRACE,
             helper_poll: HELPER_POLL,
+            reconcile_running: AtomicBool::new(false),
+            guard_running: AtomicBool::new(false),
         }
     }
 }
@@ -145,7 +150,13 @@ pub fn set_fleet_exits(state: &WorkerState, values: &[String]) -> bool {
 /// Apply `fleet_exits` from a heartbeat reply (`app/worker_api.py:_apply_fleet_exits_reply`).
 /// Returns `true` when the list changed so the caller can re-run `reconcile`.
 pub fn apply_fleet_exits_reply(state: &WorkerState, reply: &Value) -> bool {
-    if let Some(arr) = reply.get("fleet_exits").and_then(Value::as_array) {
+    let Some(obj) = reply.as_object() else {
+        return false;
+    };
+    if let Some(val) = obj.get("fleet_exits") {
+        let Some(arr) = val.as_array() else {
+            return false;
+        };
         let vals: Vec<String> = arr
             .iter()
             .filter_map(Value::as_str)
@@ -263,17 +274,41 @@ pub async fn exit_env(state: &WorkerState) -> FenceExits {
     }
 }
 
+async fn read_tunnel_secret(state: &WorkerState, container_id: &str, file: &str) -> Option<String> {
+    let path = format!("{}/{file}", crate::guards::SECRET_DIR);
+    let archive = state
+        .docker
+        .get_archive(container_id, &path, 64 * 1024)
+        .await
+        .ok()?;
+    let members = cashpilot_backup::tar::members(&archive, false).ok()?;
+    let member = members.first()?;
+    if !member.is_file() {
+        return None;
+    }
+    let data = cashpilot_backup::tar::data(&archive, member).ok()?;
+    let text = std::str::from_utf8(data).ok()?.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 async fn tunnel_env(state: &WorkerState) -> Vec<String> {
     let filters = json!({
         "label": [format!("{MANAGED_LABEL}=true"), format!("{LABEL_ROLE}={ROLE_TUNNEL}")],
         "status": ["running"],
     });
-    let Ok(running) = state
+    let running = match state
         .docker
         .list_containers_with_filters(false, Some(&filters))
         .await
-    else {
-        return Vec::new();
+    {
+        Ok(list) => list,
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not list the proxy tunnels for the LAN fence: {err}"
+            );
+            return Vec::new();
+        }
     };
     let mut found = Vec::new();
     for c in running {
@@ -286,12 +321,32 @@ async fn tunnel_env(state: &WorkerState) -> Vec<String> {
         if src.is_empty() {
             continue;
         }
-        // Full proxy_tunnel secret-file reading lands with proxied copies; if a
-        // tunnel exposes its kind via labels/env in future, include it here.
-        if let Some(kind) = label(&c, "cashpilot.tunnel.kind")
-            && kind == "tailscale"
-        {
-            found.push(format!("{src}:udp"));
+        let cid = id_of(&c);
+        if cid.is_empty() {
+            continue;
+        }
+        let Some(kind) = read_tunnel_secret(state, cid, "kind").await else {
+            continue;
+        };
+        match kind.as_str() {
+            "tailscale" => found.push(format!("{src}:udp")),
+            "socks5" | "http" => {
+                if let (Some(ip), Some(port)) = (
+                    read_tunnel_secret(state, cid, "proxy_ip").await,
+                    read_tunnel_secret(state, cid, "proxy_port").await,
+                ) {
+                    found.push(format!("{src}:tcp:{ip}:{port}"));
+                }
+            }
+            "wireguard" => {
+                if let (Some(ip), Some(port)) = (
+                    read_tunnel_secret(state, cid, "proxy_ip").await,
+                    read_tunnel_secret(state, cid, "proxy_port").await,
+                ) {
+                    found.push(format!("{src}:udp:{ip}:{port}"));
+                }
+            }
+            _ => {}
         }
     }
     found.sort();
@@ -599,11 +654,22 @@ pub async fn helper_image(state: &WorkerState, fallback: bool) -> Option<String>
             return Some(img.to_owned());
         }
     }
-    if fallback {
-        state.helper_image.clone()
-    } else {
-        None
+    if let Some(named) = state
+        .helper_image
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(named.to_owned());
     }
+    if !fallback {
+        return None;
+    }
+    let ver = state.version.trim();
+    if ver.is_empty() {
+        return None;
+    }
+    Some(format!("drumsergio/cashpilot-worker:{ver}"))
 }
 
 fn parse_docker_timestamp(stamp: Option<&str>) -> Option<f64> {

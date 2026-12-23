@@ -92,6 +92,19 @@ pub async fn start(
     slug: String,
     params: HashMap<String, String>,
 ) -> Response {
+    // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
+    let task = tokio::spawn(async move { start_inner(state, slug, params).await });
+    match task.await {
+        Ok(resp) => resp,
+        Err(_) => crate::guards::internal_server_error(),
+    }
+}
+
+async fn start_inner(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
     let instance = match instance_param(&params) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -178,6 +191,19 @@ pub async fn stop(
 /// `orchestrator.restart_service`: the route lock, then `_restart_service` under
 /// `_holds_slug("start")`.
 pub async fn restart(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
+    // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
+    let task = tokio::spawn(async move { restart_inner(state, slug, params).await });
+    match task.await {
+        Ok(resp) => resp,
+        Err(_) => crate::guards::internal_server_error(),
+    }
+}
+
+async fn restart_inner(
     state: Arc<WorkerState>,
     slug: String,
     params: HashMap<String, String>,

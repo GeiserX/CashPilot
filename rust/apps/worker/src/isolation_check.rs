@@ -19,7 +19,7 @@ use cashpilot_worker_runtime::{DockerClient, DockerError, MANAGED_LABEL};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::guards::{LABEL_SERVICE, id_of, is_proxied, name_of, network_mode};
+use crate::guards::{LABEL_SERVICE, id_of, is_proxied, name_of, network_mode, status_of};
 use crate::i18n::t;
 use crate::lan_fence;
 use crate::state::WorkerState;
@@ -978,14 +978,30 @@ pub async fn run(state: &WorkerState) -> Result<Value, String> {
 
     let (mode, network) = lan_fence::effective_network(state).await?;
     let filters = json!({"label": [format!("{MANAGED_LABEL}=true")]});
-    let every = client
+    let listed = client
         .list_containers_with_filters(true, Some(&filters))
         .await
         .map_err(|e| e.to_string())?;
-    let running = client
-        .list_containers_with_filters(false, Some(&filters))
-        .await
-        .map_err(|e| e.to_string())?;
+    // Docker's /containers/json summary omits HostConfig.CapAdd, Privileged, and Dns.
+    // Inspect each managed container so host_netns_findings and dns_findings see real config.
+    let mut every = Vec::with_capacity(listed.len());
+    for item in &listed {
+        let cid = id_of(item);
+        if cid.is_empty() {
+            every.push(item.clone());
+            continue;
+        }
+        match client.inspect_container(cid).await {
+            Ok(full) => every.push(full),
+            Err(DockerError::NotFound(_)) => continue,
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    let running: Vec<Value> = every
+        .iter()
+        .filter(|c| status_of(c).eq_ignore_ascii_case("running"))
+        .cloned()
+        .collect();
 
     let mut findings = host_netns_findings(&every, Some(mode));
     findings.extend(placement_findings(&every, &network, Some(mode)));
@@ -1064,10 +1080,7 @@ async fn run_probes(
     network: &str,
     fenced: bool,
 ) -> String {
-    let Some(image) = lan_fence::helper_image(state, false)
-        .await
-        .or_else(|| state.helper_image.clone())
-    else {
+    let Some(image) = lan_fence::helper_image(state, false).await else {
         return t("isolation_check.reason.no_own_container", json!({}));
     };
 
