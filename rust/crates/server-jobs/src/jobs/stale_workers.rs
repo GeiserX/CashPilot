@@ -70,7 +70,7 @@ fn worker_id_now(jobs: &ServerJobs, worker_id: i64, cid: &str) -> String {
     current
 }
 
-async fn raise_worker_offline_alert(
+fn raise_worker_offline_alert(
     jobs: &ServerJobs,
     w: &WorkerFullRow,
     now_utc: DateTime<Utc>,
@@ -131,6 +131,13 @@ pub async fn run_stale_workers_at(
     now_utc: DateTime<Utc>,
     now_mono: Instant,
 ) -> Outcome {
+    let jobs = jobs.clone();
+    tokio::task::spawn_blocking(move || run_stale_workers_sync(&jobs, now_utc, now_mono))
+        .await
+        .unwrap_or(Outcome::Failed)
+}
+
+fn run_stale_workers_sync(jobs: &ServerJobs, now_utc: DateTime<Utc>, now_mono: Instant) -> Outcome {
     let Ok(workers) = jobs.store.list_workers_full() else {
         return Outcome::Failed;
     };
@@ -154,7 +161,7 @@ pub async fn run_stale_workers_at(
             match jobs.store.mark_worker_offline_if_unchanged(w.id, last_hb) {
                 Ok(true) => {
                     eprintln!("Marked stale worker '{}' (id={}) offline", w.name, w.id);
-                    raise_worker_offline_alert(jobs, w, now_utc, now_mono).await;
+                    raise_worker_offline_alert(jobs, w, now_utc, now_mono);
                 }
                 Ok(false) => {
                     // Recovery heartbeat won the race.
@@ -176,7 +183,7 @@ pub async fn run_stale_workers_at(
                     Ok(false) | Err(_) => {}
                 }
             } else {
-                raise_worker_offline_alert(jobs, w, now_utc, now_mono).await;
+                raise_worker_offline_alert(jobs, w, now_utc, now_mono);
             }
         } else if w.status == "online" {
             let should_clear = {

@@ -358,10 +358,12 @@ pub fn build_routers_with_clients(
                 },
                 None => (false, Duration::ZERO),
             };
-            let readable = store.with_connection(|conn| {
-                conn.query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
-                    .is_ok()
-            });
+            let store_for_health = store.clone();
+            let readable = tokio::task::spawn_blocking(move || {
+                store_for_health.health_check_readable(Duration::from_millis(500))
+            })
+            .await
+            .unwrap_or(false);
             Some((
                 HealthServer {
                     scheduler_running,

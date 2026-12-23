@@ -210,6 +210,29 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
 
 pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
     match step {
+        Step::StopScheduler => {
+            // Bounded wait for in-flight background alert pushes before exiting.
+            jobs.fleet
+                .drain_pushes(std::time::Duration::from_secs(5))
+                .await;
+            Ok(())
+        }
+        Step::StartFleetListener
+        | Step::StopFleetListener
+        | Step::StopIpChecks
+        | Step::CloseDatabase
+        | Step::CloseCollectors => Ok(()),
+        other => {
+            let jobs = jobs.clone();
+            tokio::task::spawn_blocking(move || run_step_sync(&jobs, other))
+                .await
+                .unwrap_or(Err(Failed))
+        }
+    }
+}
+
+fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
+    match step {
         Step::Startup(StartupStep::VerifyKeyPersistence) => {
             // Key persistence was verified during `ServerStore::open`; verify handle is healthy.
             jobs.store.user_count().map(|_| ()).map_err(|_| Failed)
@@ -318,16 +341,10 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
         }
         // Cut/CARRIED startup steps must never silently return Ok(()).
         Step::Startup(_) => Err(Failed),
-        Step::StopScheduler => {
-            // Bounded wait for in-flight background alert pushes before exiting.
-            jobs.fleet
-                .drain_pushes(std::time::Duration::from_secs(5))
-                .await;
-            Ok(())
-        }
-        // Runtime lifecycle hooks (not 3.x startup steps).
+        // Async lifecycle hooks are handled in `run_step` before `spawn_blocking`.
         Step::StartFleetListener
         | Step::StopFleetListener
+        | Step::StopScheduler
         | Step::StopIpChecks
         | Step::CloseDatabase
         | Step::CloseCollectors => Ok(()),

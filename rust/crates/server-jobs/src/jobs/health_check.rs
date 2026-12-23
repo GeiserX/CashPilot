@@ -423,7 +423,7 @@ fn balance_read_at(jobs: &ServerJobs, slug: &str) -> Option<DateTime<Utc>> {
 }
 
 /// Port of `oracle/app/main.py:_account_disabled_check` (`:841-966`).
-async fn account_disabled_check(
+fn account_disabled_check(
     jobs: &ServerJobs,
     statuses: &[WorkerStatus],
     now: DateTime<Utc>,
@@ -726,7 +726,7 @@ fn container_down_message(
 }
 
 /// Port of `oracle/app/main.py:_container_down_check` (`:649-735`).
-async fn container_down_check(
+fn container_down_check(
     jobs: &ServerJobs,
     statuses: &[WorkerStatus],
     account_disabled: &BTreeSet<String>,
@@ -992,7 +992,7 @@ fn missing_deployment_message(
 }
 
 /// Port of `oracle/app/main.py:_missing_deployment_check` (`:1048-1155`) + `placement.missing`.
-async fn missing_deployment_check(
+fn missing_deployment_check(
     jobs: &ServerJobs,
     workers: &[ParsedWorker],
     deployments: &[DeploymentRow],
@@ -1404,7 +1404,7 @@ fn proxied_alert_text(
 }
 
 /// Port of `oracle/app/main.py:_proxied_copy_check` (`:1195-1419`).
-async fn proxied_copy_check(
+fn proxied_copy_check(
     jobs: &ServerJobs,
     workers: &[ParsedWorker],
     placements: &[DeploymentPlacement],
@@ -1748,7 +1748,7 @@ fn judge_stalls(rows: &[&UsageHourlyRow], spec: StallSpec, now_unix: i64) -> Sta
 }
 
 /// Port of `oracle/app/main.py:_traffic_stall_check` (`:1454-1531`).
-async fn traffic_stall_check(
+fn traffic_stall_check(
     jobs: &ServerJobs,
     workers: &[ParsedWorker],
     statuses: &[WorkerStatus],
@@ -1959,7 +1959,7 @@ fn docker_alert_text(
 }
 
 /// Port of `oracle/app/main.py:_worker_docker_check` (`:1544-1660`).
-async fn worker_docker_check(jobs: &ServerJobs, workers: &[ParsedWorker], now: DateTime<Utc>) {
+fn worker_docker_check(jobs: &ServerJobs, workers: &[ParsedWorker], now: DateTime<Utc>) {
     let masks = device_masks(&jobs.catalog, None);
     let stored_at = jobs
         .store
@@ -2044,21 +2044,42 @@ pub async fn run_health_check(jobs: &ServerJobs) -> Outcome {
 
 /// Deterministic entry point for tests.
 pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcome {
-    let (workers, statuses) = {
+    let phase1 = {
         let _guard = jobs.fleet.account_disabled_lock.lock().await;
-        let Ok(raw_workers) = jobs.store.list_workers_full() else {
-            return Outcome::Failed;
-        };
-        let parsed: Vec<ParsedWorker> = raw_workers
-            .into_iter()
-            .map(ParsedWorker::from_row)
-            .collect();
-        let statuses = collect_parsed_statuses(&parsed);
-        let disabled = account_disabled_check(jobs, &statuses, now).await;
-        container_down_check(jobs, &statuses, &disabled, now).await;
-        (parsed, statuses)
+        let jobs = jobs.clone();
+        tokio::task::spawn_blocking(move || {
+            let Ok(raw_workers) = jobs.store.list_workers_full() else {
+                return None;
+            };
+            let parsed: Vec<ParsedWorker> = raw_workers
+                .into_iter()
+                .map(ParsedWorker::from_row)
+                .collect();
+            let statuses = collect_parsed_statuses(&parsed);
+            let disabled = account_disabled_check(&jobs, &statuses, now);
+            container_down_check(&jobs, &statuses, &disabled, now);
+            Some((parsed, statuses))
+        })
+        .await
+        .ok()
+        .flatten()
+    };
+    let Some((workers, statuses)) = phase1 else {
+        return Outcome::Failed;
     };
 
+    let jobs = jobs.clone();
+    tokio::task::spawn_blocking(move || run_health_check_phase2(&jobs, workers, statuses, now))
+        .await
+        .unwrap_or(Outcome::Failed)
+}
+
+fn run_health_check_phase2(
+    jobs: &ServerJobs,
+    workers: Vec<ParsedWorker>,
+    statuses: Vec<WorkerStatus>,
+    now: DateTime<Utc>,
+) -> Outcome {
     // Aggregate: slug -> best status (running wins); skip Android unknown.
     let mut slug_best: BTreeMap<String, String> = BTreeMap::new();
     for s in &statuses {
@@ -2117,10 +2138,10 @@ pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outco
     let Ok(placements) = jobs.store.list_deployment_placements() else {
         return Outcome::Failed;
     };
-    missing_deployment_check(jobs, &workers, &deployments, &placements, now).await;
-    proxied_copy_check(jobs, &workers, &placements, now).await;
-    traffic_stall_check(jobs, &workers, &statuses, now).await;
-    worker_docker_check(jobs, &workers, now).await;
+    missing_deployment_check(jobs, &workers, &deployments, &placements, now);
+    proxied_copy_check(jobs, &workers, &placements, now);
+    traffic_stall_check(jobs, &workers, &statuses, now);
+    worker_docker_check(jobs, &workers, now);
 
     Outcome::Success
 }

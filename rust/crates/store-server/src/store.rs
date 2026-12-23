@@ -675,6 +675,28 @@ impl ServerStore {
         f(&mut guard)
     }
 
+    /// Check database readability for `/api/health` on a dedicated read-only SQLite connection
+    /// with a short busy timeout so holding the shared connection mutex never stalls health probes.
+    /// Still returns `false` when the database file is missing, unreadable, or corrupt.
+    pub fn health_check_readable(&self, busy_timeout: std::time::Duration) -> bool {
+        if let Some(path) = self.db_path.as_deref() {
+            let Ok(conn) = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            ) else {
+                return false;
+            };
+            let _ = conn.busy_timeout(busy_timeout);
+            return conn
+                .query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
+                .is_ok();
+        }
+        self.with_connection(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
+                .is_ok()
+        })
+    }
+
     pub fn fernet(&self) -> &FernetKey {
         &self.fernet
     }

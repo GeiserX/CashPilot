@@ -561,7 +561,10 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
     }
     let _guard = jobs.fleet.windowed_lock.lock().await;
     let listed_at = now;
-    let Ok(workers) = jobs.store.list_workers_full() else {
+    let store_for_list = jobs.store.clone();
+    let Ok(Ok(workers)) =
+        tokio::task::spawn_blocking(move || store_for_list.list_workers_full()).await
+    else {
         return Outcome::Failed;
     };
     let worker_map: BTreeMap<i64, &WorkerFullRow> = workers.iter().map(|w| (w.id, w)).collect();
