@@ -2934,3 +2934,52 @@ async fn available_in_use_ignores_a_past_balance() {
         serde_json::from_slice(&to_bytes(resp_one.into_body(), 256 * 1024).await.unwrap()).unwrap();
     assert_eq!(one["in_use"], json!(false));
 }
+
+#[tokio::test]
+async fn reminders_blank_link_for_removed_referral_service() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive();
+    let old = (today - chrono::Duration::days(120)).to_string();
+    let today_str = today.to_string();
+    env.store.with_connection(|conn| {
+        // Honeygain (a referral provider with obligations) has a flat balance for 120 days
+        // and has been removed: its keep-active reminder still fires, but its link must be blank.
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('honeygain', 5.0, 'USD', ?1, 'server'),
+             ('honeygain', 5.0, 'USD', ?2, 'server')",
+            rusqlite::params![old, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('_removed_deployment:honeygain', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/obligations")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let items = body["items"].as_array().expect("items array");
+    let hg = items
+        .iter()
+        .find(|i| i["slug"] == "honeygain")
+        .expect("honeygain reminder should fire for leftover balance");
+    assert_eq!(
+        hg["url"],
+        json!(""),
+        "removed referral service reminder must have blank url"
+    );
+}
