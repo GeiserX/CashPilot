@@ -2044,3 +2044,72 @@ async fn worker_routes_integer_matches_3x_and_proxy_delete_patch_agree() {
         }
     }
 }
+
+#[tokio::test]
+async fn worker_routes_model_distinguishes_null_from_empty_body() {
+    let (env, _seen) = setup().await;
+    let send_raw = |path: &str, raw: &'static [u8]| {
+        let app = env.app.clone();
+        let cookie = env.owner_cookie.clone();
+        let path = path.to_owned();
+        async move {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri(&path)
+                .header(header::HOST, "localhost:8080")
+                .header(header::ORIGIN, "http://localhost:8080")
+                .header(header::COOKIE, cookie);
+            if !raw.is_empty() {
+                req = req.header(header::CONTENT_TYPE, "application/json");
+            }
+            let resp = app
+                .oneshot(req.body(Body::from(raw)).unwrap())
+                .await
+                .unwrap();
+            let status = resp.status();
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            (status, body)
+        }
+    };
+
+    // Required model bodies: null -> 422 model_attributes_type; empty -> 422 missing.
+    for path in [
+        "/api/proxies/1/copies",
+        "/api/services/sia-hostd/wallet-seed/reveal",
+    ] {
+        let (st, body) = send_raw(path, b"null").await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{path} null: {body}");
+        assert_eq!(
+            body["detail"][0]["type"], "model_attributes_type",
+            "{path} null: {body}"
+        );
+        assert_eq!(
+            body["detail"][0]["loc"],
+            json!(["body"]),
+            "{path} null: {body}"
+        );
+
+        let (st, body) = send_raw(path, b"").await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{path} empty: {body}");
+        assert_eq!(body["detail"][0]["type"], "missing", "{path} empty: {body}");
+        assert_eq!(
+            body["detail"][0]["loc"],
+            json!(["body"]),
+            "{path} empty: {body}"
+        );
+    }
+
+    // Optional model body: null and empty both remain valid (reach the handler).
+    for raw in [b"null".as_slice(), b"".as_slice()] {
+        let (st, body) = send_raw("/api/update", raw).await;
+        assert_ne!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "/api/update {:?} must not fail validation: {body}",
+            std::str::from_utf8(raw)
+        );
+    }
+}
