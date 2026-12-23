@@ -984,9 +984,11 @@ async fn hanging_provider_does_not_block_other_collectors_and_lock_skip_alerts()
         None,
     );
     let stamps = cashpilot_server_jobs::ServerStoreStamps::new(store2.clone());
-    let mut cfg = cashpilot_scheduler::Config::default();
-    cfg.enabled_jobs = Some(&[cashpilot_scheduler::Job::Collect]);
-    cfg.collection_timeout = Some(Duration::from_millis(350));
+    let cfg = cashpilot_scheduler::Config {
+        enabled_jobs: Some(&[cashpilot_scheduler::Job::Collect]),
+        collection_timeout: Some(Duration::from_millis(350)),
+        ..Default::default()
+    };
     let (handle, owner) = cashpilot_scheduler_runtime::driver_with_steps(
         cfg,
         &[],
