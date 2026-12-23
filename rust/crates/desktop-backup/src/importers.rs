@@ -1500,8 +1500,9 @@ fn conflicting_fields<'a>(files: &[FileSettings], app: &FoundApp<'a>, mixed: boo
                     texts.insert(text);
                 }
                 Some(_) => {}
-                // Neither absent nor blank: the file does say something here.
-                None => json_unread |= json_truthy(value),
+                None if matches!(value, None | Some(JsonValue::Null)) => {}
+                // The file does say something here.
+                None => json_unread = true,
             }
             for value in field.env.iter().filter_map(|alias| fs.env.get(alias)) {
                 if value.retype {

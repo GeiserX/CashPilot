@@ -1104,7 +1104,17 @@ fn b09_values_of_two_accounts_are_never_combined() {
         r#"{"apps":{"honeygain":{"enabled":true,"email":"alice@example.invalid","password":""}}}"#;
     let unread_json =
         r#"{"apps":{"honeygain":{"enabled":true,"email":{"invalid":1},"password":"alphaphrase"}}}"#;
-    let cases: [(&str, Vec<&str>, &str); 13] = [
+    let false_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":false,"password":"alphaphrase"}}}"#;
+    let empty_json =
+        r#"{"apps":{"honeygain":{"enabled":true,"email":{},"password":"alphaphrase"}}}"#;
+    let cases: [(&str, Vec<&str>, &str); 15] = [
+        ("a json email that is false", vec![false_json, bob], "Email"),
+        (
+            "a json email that is an empty object",
+            vec![empty_json, bob],
+            "Email",
+        ),
         (
             "a json email that cannot be read",
             vec![unread_json, bob],
