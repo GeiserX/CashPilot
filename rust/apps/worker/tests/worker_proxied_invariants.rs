@@ -75,6 +75,9 @@ struct FakeDocker {
     unanswered_start_ids: HashSet<String>,
     start_error_once: HashMap<String, (StatusCode, Option<(Duration, String, String)>)>,
     unanswered_put_archive_ids: HashSet<String>,
+    trip_on_put_archive_ids: HashSet<String>,
+    record_watchdog_on_put_archive: Option<(String, PathBuf, String)>,
+    suppress_ready_on_start_ids: HashSet<String>,
     freeze_dir_on_start_name: Option<(String, PathBuf)>,
     recreate_count: u64,
 }
@@ -389,11 +392,14 @@ async fn spawn_fake_docker(
                     } else {
                         g.seq += 1;
                         let ts = FakeDocker::stamp(g.seq);
+                        let suppress_ready = g.suppress_ready_on_start_ids.contains(&cid);
                         let c = g.containers.get_mut(&cid).unwrap();
                         c.status = "running".into();
                         c.exit_code = 0;
                         c.started_at = ts;
-                        if c.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL) {
+                        if c.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL)
+                            && !suppress_ready
+                        {
                             c.ready_json =
                                 Some(r#"{"ip":"8.8.4.4","country":"US","ms":15}"#.into());
                         }
@@ -548,10 +554,21 @@ async fn spawn_fake_docker(
                         )
                             .into_response();
                     };
+                    let trip_now = g.trip_on_put_archive_ids.remove(&cid);
                     let files = parse_tar_bytes(&body);
                     let c = g.containers.get_mut(&cid).unwrap();
                     for (k, v) in files {
                         c.secret_files.insert(k, v);
+                    }
+                    if trip_now {
+                        c.tripped = true;
+                    }
+                    if let Some((ref target_id, ref data_dir, ref ename)) =
+                        g.record_watchdog_on_put_archive
+                        && target_id == &cid
+                    {
+                        let p = markers::marker_path(data_dir, markers::TRIPPED_MARKER);
+                        let _ = std::fs::write(&p, format!("{ename}\n"));
                     }
                     StatusCode::OK.into_response()
                 },
@@ -4432,4 +4449,675 @@ fn concurrent_route_mark_and_release_never_lose_marks_or_corrupt_file() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn start_with_unless_tripped_refuses_tripped_tunnel_before_and_after_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    // First deploy a copy so tunnel + earner exist.
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/2/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["net_admin", "no_inbound"],
+            "expected_container": "none"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+
+    // Case 1 (first cap check): tunnel exited with TRIP_EXIT and earner stopped -> unless_tripped refuses before touching hold.
+    let (tid, eid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.resolve_id(&shared_tunnel_name(2, None)).unwrap();
+        let eid = g.resolve_id(&earner_name("earnapp", 2)).unwrap();
+        let t = g.containers.get_mut(&tid).unwrap();
+        t.status = "exited".into();
+        t.exit_code = TRIP_EXIT;
+        t.tripped = true;
+        g.containers.get_mut(&eid).unwrap().status = "exited".into();
+        (tid, eid)
+    };
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &earner_name("earnapp", 2),
+        true,
+        true,
+        false,
+        false,
+    )
+    .unwrap();
+    let err1 = cashpilot_worker::proxy_tunnel::ops::start(
+        &state,
+        "earnapp",
+        2,
+        None,
+        None,
+        Some(&eid),
+        None,
+        true,
+    )
+    .await
+    .expect_err("cap start must refuse when tunnel already tripped");
+    assert!(
+        matches!(err1, ProxyError::TunnelTripped { .. }),
+        "expected TunnelTripped on first cap check, got: {err1:?}"
+    );
+    assert!(
+        markers::held(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&earner_name("earnapp", 2)),
+        "first cap check must not clear the copy's hold"
+    );
+
+    // Case 2 (second cap check): tunnel is not tripped on entry (passes first cap check),
+    // then a watchdog trip is recorded for this copy while the tunnel updates in place
+    // -> second cap check refuses with TunnelTripped.
+    {
+        let mut g = fake.lock().unwrap();
+        let t = g.containers.get_mut(&tid).unwrap();
+        t.status = "running".into();
+        t.exit_code = 0;
+        t.tripped = false;
+        t.ready_json = Some(r#"{"ip":"8.8.8.8","country":"US"}"#.into());
+        g.record_watchdog_on_put_archive = Some((
+            tid.clone(),
+            state.data_dir.clone(),
+            earner_name("earnapp", 2),
+        ));
+    }
+    let mut proxy_map = serde_json::Map::new();
+    proxy_map.insert("kind".into(), json!("socks5"));
+    proxy_map.insert("host".into(), json!("1.2.3.5"));
+    proxy_map.insert("port".into(), json!(1080));
+    let err2 = cashpilot_worker::proxy_tunnel::ops::start(
+        &state,
+        "earnapp",
+        2,
+        Some(&proxy_map),
+        Some("1.1.1.1"),
+        Some(&eid),
+        None,
+        true,
+    )
+    .await
+    .expect_err("second cap check must refuse when tunnel trips while coming up");
+    assert!(
+        matches!(err2, ProxyError::TunnelTripped { .. }),
+        "expected TunnelTripped on second cap check, got: {err2:?}"
+    );
+
+    srv.abort();
+}
+
+#[tokio::test]
+async fn proxied_deploy_refuses_sys_admin_capability() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state);
+
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/4/deploy",
+        Some(json!({
+            "earner": {
+                "image": "earnapp/earnapp:latest",
+                "cap_add": ["SYS_ADMIN"]
+            },
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["net_admin", "no_inbound"],
+            "expected_container": "none"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "SYS_ADMIN must be refused: {body}");
+    srv.abort();
+}
+
+#[tokio::test]
+async fn held_copy_stays_held_when_redeploy_fails_before_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/5/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["net_admin", "no_inbound"],
+            "expected_container": "none"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let ename = earner_name("earnapp", 5);
+    let eid = fake.lock().unwrap().resolve_id(&ename).unwrap();
+
+    // Stop the copy so it is held on disk.
+    let (st_stop, b_stop) = send(&app, Method::POST, "/api/proxied/earnapp/5/stop", None).await;
+    assert_eq!(st_stop, StatusCode::OK, "{b_stop}");
+    assert!(
+        markers::held(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&ename)
+    );
+
+    // Make the held marker file read-only so `set_held(..., rewrite=true)` fails when `was_held` is true!
+    // If `was_held` were ignored, the redeploy would proceed instead of refusing before touching Docker.
+    let held_path = markers::marker_path(&state.data_dir, markers::HELD_MARKER);
+    let mut perms = std::fs::metadata(&held_path).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o444);
+    std::fs::set_permissions(&held_path, perms).unwrap();
+    // Also freeze data_dir so creating temp marker fails.
+    let mut dperms = std::fs::metadata(state.data_dir.as_path())
+        .unwrap()
+        .permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut dperms, 0o555);
+    std::fs::set_permissions(&state.data_dir, dperms).unwrap();
+
+    let (st_redep, b_redep) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/5/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "expected_container": eid
+        })),
+    )
+    .await;
+
+    // Restore permissions for cleanup.
+    let mut dperms2 = std::fs::metadata(state.data_dir.as_path())
+        .unwrap()
+        .permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut dperms2, 0o755);
+    std::fs::set_permissions(&state.data_dir, dperms2).unwrap();
+    let mut perms2 = std::fs::metadata(&held_path).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perms2, 0o644);
+    std::fs::set_permissions(&held_path, perms2).unwrap();
+
+    assert_ne!(
+        st_redep,
+        StatusCode::OK,
+        "redeploy of a held copy must fail when held marker cannot be rewritten: {b_redep}"
+    );
+    assert!(
+        markers::held(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&ename),
+        "held copy must remain held after failed redeploy"
+    );
+    assert_eq!(
+        fake.lock().unwrap().resolve_id(&ename).as_deref(),
+        Some(eid.as_str()),
+        "old earner must not be replaced when held marker cannot be rewritten"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn expired_deadline_refuses_before_creating_tunnel() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let earner = json!({"image": "earnapp/earnapp:latest"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080})
+        .as_object()
+        .unwrap()
+        .clone();
+    let past = std::time::Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .unwrap_or_else(std::time::Instant::now);
+    let err = cashpilot_worker::proxy_tunnel::ops::deploy(
+        &state,
+        "earnapp",
+        6,
+        &earner,
+        &proxy,
+        Some("1.1.1.1"),
+        false,
+        Some("none"),
+        past,
+    )
+    .await
+    .expect_err("already-expired deadline must refuse");
+    assert!(
+        err.message().to_lowercase().contains("too long")
+            || err.message().to_lowercase().contains("deadline")
+            || err.message().to_lowercase().contains("timed_out")
+            || err.message().to_lowercase().contains("did not finish"),
+        "expected past-deadline error, got: {}",
+        err.message()
+    );
+    assert!(
+        fake.lock().unwrap().containers.is_empty(),
+        "refuse_past must reject before creating any tunnel container"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn copy_deploy_clears_moved_mounts_and_strips_nvidia_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    let earner1 = json!({
+        "image": "earnapp/earnapp:latest",
+        "volumes": {"custom-copy-p12": {"bind": "/etc/earnapp", "mode": "rw"}},
+        "env": {"NVIDIA_VISIBLE_DEVICES": "all", "NVIDIA_DRIVER_CAPABILITIES": "compute", "KEEP_ME": "yes"}
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080})
+        .as_object()
+        .unwrap()
+        .clone();
+    let _ = cashpilot_worker::proxy_tunnel::ops::deploy(
+        &state,
+        "earnapp",
+        12,
+        &earner1,
+        &proxy,
+        Some("1.1.1.1"),
+        false,
+        Some("none"),
+        std::time::Instant::now() + Duration::from_secs(30),
+    )
+    .await
+    .expect("direct ops::deploy with NVIDIA_* env must succeed after stripping");
+    let _ = app;
+    let eid1 = fake
+        .lock()
+        .unwrap()
+        .resolve_id(&earner_name("earnapp", 12))
+        .unwrap();
+    {
+        let g = fake.lock().unwrap();
+        let env = &g.containers[&eid1].env;
+        assert!(
+            !env.iter().any(|e| e == "NVIDIA_VISIBLE_DEVICES=all")
+                && !env.iter().any(|e| e.starts_with("NVIDIA_DRIVER_CAPABILITIES=")),
+            "joined copy must strip caller NVIDIA_* env vars, got: {env:?}"
+        );
+        assert!(env.iter().any(|e| e == "KEEP_ME=yes"));
+    }
+
+    // Redeploy copy with `moved_mounts: ["/etc/earnapp"]`: non-routed copy must clear moved_mounts
+    // and therefore keep its live volume `custom-copy-p12`.
+    let (st2, b2) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/12/deploy",
+        Some(json!({
+            "earner": {
+                "image": "earnapp/earnapp:latest",
+                "volumes": {"earnapp-data-p12": {"bind": "/etc/earnapp", "mode": "rw"}},
+                "moved_mounts": ["/etc/earnapp"]
+            },
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "expected_container": eid1
+        })),
+    )
+    .await;
+    assert_eq!(st2, StatusCode::OK, "{b2}");
+    let g = fake.lock().unwrap();
+    let eid2 = g.resolve_id(&earner_name("earnapp", 12)).unwrap();
+    let vols: Vec<&str> = g.containers[&eid2]
+        .mounts
+        .iter()
+        .filter_map(|m| m.get("Name").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        vols,
+        vec!["custom-copy-p12"],
+        "non-routed copy must clear moved_mounts and keep live volume"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn start_stops_unwanted_tunnel_when_readiness_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/13/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["net_admin", "no_inbound"],
+            "expected_container": "none"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    // Stop the copy so it is held on disk; then stop the tunnel and suppress readiness.
+    let (st_stop, _) = send(&app, Method::POST, "/api/proxied/earnapp/13/stop", None).await;
+    assert_eq!(st_stop, StatusCode::OK);
+    let (tid, eid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.resolve_id(&shared_tunnel_name(13, None)).unwrap();
+        let eid = g.resolve_id(&earner_name("earnapp", 13)).unwrap();
+        let t = g.containers.get_mut(&tid).unwrap();
+        t.status = "exited".into();
+        t.ready_json = None;
+        g.suppress_ready_on_start_ids.insert(tid.clone());
+        (tid, eid)
+    };
+    let err = cashpilot_worker::proxy_tunnel::ops::start(
+        &state,
+        "earnapp",
+        13,
+        None,
+        None,
+        Some(&eid),
+        None,
+        false,
+    )
+    .await
+    .expect_err("start must fail when tunnel never becomes ready");
+    let _ = err;
+    assert_ne!(
+        fake.lock().unwrap().containers[&tid].status,
+        "running",
+        "stop_if_unwanted must stop the tunnel when start fails and no other copy wants it"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn concurrent_deploy_and_removal_refuse_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    // Deploy refused while removal is in flight.
+    state
+        .copy_removals
+        .lock()
+        .unwrap()
+        .insert(("earnapp".into(), 14), 1);
+    let (st_dep, b_dep) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/14/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["net_admin", "no_inbound"],
+            "expected_container": "none"
+        })),
+    )
+    .await;
+    state.copy_removals.lock().unwrap().clear();
+    assert_eq!(
+        st_dep,
+        StatusCode::CONFLICT,
+        "deploy during active removal must return 409: {b_dep}"
+    );
+
+    // Removal refused while deploy is in flight.
+    state
+        .copy_deploys
+        .lock()
+        .unwrap()
+        .insert(("earnapp".into(), 14), 1);
+    let (st_rem, b_rem) = send(&app, Method::DELETE, "/api/proxied/earnapp/14", None).await;
+    state.copy_deploys.lock().unwrap().clear();
+    assert_eq!(
+        st_rem,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "removal during active deploy must return 503: {b_rem}"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn routed_deploy_keeps_route_mark_when_copy_may_still_exist_on_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    // Initial routed deploy succeeds.
+    let (st1, b1) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/15/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080, "password": "secret-routed-pw"},
+            "routed": true,
+            "expected_container": "none"
+        })),
+    )
+    .await;
+    assert_eq!(st1, StatusCode::OK, "{b1}");
+    let eid = fake
+        .lock()
+        .unwrap()
+        .resolve_id(&earner_name("earnapp", 15))
+        .unwrap();
+    // Clear .routed to simulate switching/re-marking, then fail the second routed deploy
+    // inside deploy_inner (via invalid/unresolvable host) while the existing copy still exists.
+    cashpilot_worker::guards::route_release(dir.path(), "earnapp");
+    state.proxied.resolver_override.lock().unwrap().replace(
+        [(
+            "bad.proxy.invalid".to_owned(),
+            Err("dns error with secret-routed-pw".to_owned()),
+        )]
+        .into_iter()
+        .collect(),
+    );
+    let (st2, b2) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/15/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "bad.proxy.invalid", "port": 1080, "password": "secret-routed-pw"},
+            "routed": true,
+            "expected_container": eid
+        })),
+    )
+    .await;
+    assert_eq!(st2, StatusCode::CONFLICT, "{b2}");
+    assert_eq!(
+        b2.pointer("/detail/error").and_then(Value::as_str),
+        Some("routed_copy_may_exist"),
+        "must return routed_copy_may_exist when copy remains: {b2}"
+    );
+    assert!(
+        !b2.to_string().contains("secret-routed-pw"),
+        "routed_copy_may_exist must never leak proxy secrets: {b2}"
+    );
+    assert_eq!(
+        cashpilot_worker::guards::routed(dir.path())
+            .unwrap()
+            .get("earnapp")
+            .copied(),
+        Some(15),
+        "route mark must be kept when copy may still exist"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn only_if_running_refuses_stopped_copy_and_recorded_failed_refuses_start_and_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/16/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["net_admin", "no_inbound"],
+            "expected_container": "none"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let ename = earner_name("earnapp", 16);
+    let eid = fake.lock().unwrap().resolve_id(&ename).unwrap();
+
+    // Stop copy -> deploy with only_if_running=true must be refused.
+    let (st_stop, _) = send(&app, Method::POST, "/api/proxied/earnapp/16/stop", None).await;
+    assert_eq!(st_stop, StatusCode::OK);
+    let (st_oir, b_oir) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/16/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "only_if_running": true,
+            "expected_container": eid
+        })),
+    )
+    .await;
+    assert_eq!(
+        st_oir,
+        StatusCode::CONFLICT,
+        "only_if_running must refuse stopped copy: {b_oir}"
+    );
+
+    // Record the earner as failed -> both Start and Restart must refuse.
+    markers::set_id(
+        &state.proxied,
+        &state.data_dir,
+        markers::FAILED_MARKER,
+        &eid,
+        true,
+        true,
+    )
+    .unwrap();
+    let (st_start, b_start) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/16/start-checked",
+        Some(json!({
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "expected_container": eid
+        })),
+    )
+    .await;
+    assert_eq!(
+        st_start,
+        StatusCode::CONFLICT,
+        "start must refuse recorded_failed container: {b_start}"
+    );
+    let (st_restart, b_restart) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/16/restart",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        st_restart,
+        StatusCode::CONFLICT,
+        "restart must refuse recorded_failed container: {b_restart}"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn tunnel_gate_and_gate_network_carry_socket_policy_owner_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let earner = json!({
+        "image": "mysteriumnetwork/myst:latest",
+        "cap_add": ["NET_ADMIN"]
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080})
+        .as_object()
+        .unwrap()
+        .clone();
+    cashpilot_worker::proxy_tunnel::ops::deploy(
+        &state,
+        "mysterium",
+        17,
+        &earner,
+        &proxy,
+        Some("1.1.1.1"),
+        false,
+        Some("none"),
+        std::time::Instant::now() + Duration::from_secs(30),
+    )
+    .await
+    .expect("isolated deploy must succeed");
+
+    let g = fake.lock().unwrap();
+    let tname = shared_tunnel_name(17, Some("mysterium.own"));
+    let tid = g.resolve_id(&tname).expect("isolated tunnel must exist");
+    let tunnel = &g.containers[&tid];
+    assert_eq!(
+        tunnel.labels.get("cashpilot.deployed-by").map(String::as_str),
+        Some("worker"),
+        "tunnel must carry cashpilot.deployed-by=worker"
+    );
+    let tag = tunnel.labels.get(LABEL_GATE).expect("gate tag");
+    let gname = gate_name(tag);
+    let gid = g.resolve_id(&gname).expect("gate container must exist");
+    let gate_c = &g.containers[&gid];
+    assert_eq!(
+        gate_c.labels.get("cashpilot.deployed-by").map(String::as_str),
+        Some("worker"),
+        "gate container must carry cashpilot.deployed-by=worker"
+    );
+    let net = g.networks.get(&gname).expect("gate network must exist");
+    assert_eq!(
+        net.pointer("/Labels/cashpilot.deployed-by")
+            .and_then(Value::as_str),
+        Some("worker"),
+        "gate network must carry cashpilot.deployed-by=worker"
+    );
+    srv.abort();
 }
