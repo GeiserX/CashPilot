@@ -102,12 +102,17 @@ pub(super) fn hostname_prefix() -> String {
     }
 }
 
+/// `device_name_suffix(client_id)`: 8 hex characters of a hash of the client id.
+pub(crate) fn device_name_suffix(client_id: &str) -> String {
+    let hash = hex::encode(Sha256::digest(format!("cashpilot-device-name:{client_id}")));
+    hash[..8].to_owned()
+}
+
 pub(super) fn device_hostname_for(client_id: Option<&str>, id: i64) -> String {
     let prefix = hostname_prefix();
     let fallback = format!("worker-id:{id}");
     let cid = client_id.filter(|s| !s.is_empty()).unwrap_or(&fallback);
-    let hash = hex::encode(Sha256::digest(format!("cashpilot-device-name:{cid}")));
-    format!("{prefix}-{}", &hash[..8])
+    format!("{prefix}-{}", device_name_suffix(cid))
 }
 
 pub(super) fn device_hostname(w: Option<&WorkerRecord>, id: i64) -> String {

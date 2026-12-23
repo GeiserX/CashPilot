@@ -303,15 +303,6 @@ fn resolve_worker_id(store: &ServerStore, requested: Option<i64>, tr: Tr) -> Res
     }
 }
 
-/// `device_name_suffix(client_id)`: 8 hex characters of a hash of the client id.
-pub(crate) fn device_name_suffix(client_id: &str) -> String {
-    let digest = ring::digest::digest(
-        &ring::digest::SHA256,
-        format!("cashpilot-device-name:{client_id}").as_bytes(),
-    );
-    hex::encode(digest.as_ref())[..8].to_owned()
-}
-
 /// `str(var.get(key, ""))`.
 fn var_text(var: &Value, key: &str) -> String {
     py_display(&get_or(var, key, json!("")))
@@ -514,11 +505,12 @@ pub fn routes(store: Arc<ServerStore>) -> Router {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn device_name_suffix_matches_3x() {
         // sha256("cashpilot-device-name:cid-alpha")[:8], as the 3.x harness saw it.
-        assert_eq!(device_name_suffix("cid-alpha"), "0724a819");
+        assert_eq!(
+            crate::action_routes::deployment::device_name_suffix("cid-alpha"),
+            "0724a819"
+        );
     }
 }
