@@ -778,7 +778,9 @@ async fn read_ip_config_env_override_wins_over_db_config() {
     );
     store.set_config("ip_checks", "online").unwrap();
 
-    jobs.step(StartupStep::ReadIpConfig).await.unwrap();
+    jobs.step(Step::Startup(StartupStep::ReadIpConfig))
+        .await
+        .unwrap();
     assert_eq!(
         jobs.ip_checks.mode().as_deref(),
         Some("off"),
@@ -887,6 +889,8 @@ async fn ip_checks_mode_off_skips_downloads_but_purges_cache_and_respects_max_ag
             "30-day cache purge must still run in mode=off"
         );
     }
+    drop(jobs);
+    drop(store);
 
     // 2. Lists must refresh after their own max_age (6h for tor, 24h for others), NOT 30 days.
     let client2 = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &mock.ca_pem).unwrap();
@@ -934,7 +938,6 @@ async fn ip_checks_mode_off_skips_downloads_but_purges_cache_and_respects_max_ag
         LISTS.len(),
         "all lists must be due after 25h, not 30 days"
     );
-    drop(store);
 }
 
 #[tokio::test]
@@ -1100,7 +1103,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
     let bomb_gz = bomb_enc.finish().unwrap();
     let bomb_err = build_ipgeo_from_gzip(&bomb_gz, &bomb_target, Some(1)).unwrap_err();
     assert!(
-        bomb_err.contains("unpacked size cap"),
+        bomb_err.contains("unpacks more"),
         "512 MiB unpacked size cap must be enforced, got {bomb_err}"
     );
     assert!(!bomb_target.exists());
@@ -1221,7 +1224,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
     let foreign_for_mock = foreign_url.clone();
     let sec_mock = spawn_tls_mock(
         move |_m, path| {
-            if path == "/sec-foreign" {
+            if path.starts_with("/repos/GeiserX/CashPilot/releases") {
                 // Running version is 4.0.0; page 1 only has v4.5.0 (prerelease) and v4.4.0 (plain),
                 // so pagination DOES want to follow rel="next", which points to a foreign host!
                 TlsRouteReply {
@@ -1233,16 +1236,6 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
                     body: json!([
                         {"tag_name": "v4.5.0", "draft": false, "prerelease": true, "body": "### Security\nPre-release must be ignored"},
                         {"tag_name": "v4.4.0", "draft": false, "prerelease": false, "body": "### Security\nReal fix"}
-                    ])
-                    .to_string()
-                    .into_bytes(),
-                }
-            } else if path == "/sec-page2-fail" {
-                TlsRouteReply {
-                    status: StatusCode::OK,
-                    headers: vec![("Link".into(), "<https://localhost/sec-page2-500>; rel=\"next\"".into())],
-                    body: json!([
-                        {"tag_name": "v4.6.0", "draft": false, "prerelease": false, "body": "### Security\nPage 1"}
                     ])
                     .to_string()
                     .into_bytes(),
@@ -1261,10 +1254,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
 
     let dir3 = tempfile::tempdir().unwrap();
     let client3 = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &sec_mock.ca_pem).unwrap();
-    let overrides3 = EndpointOverrides::new().with_base(
-        OVERRIDE_SECURITY_KEY,
-        format!("{}/sec-foreign", sec_mock.base_url),
-    );
+    let overrides3 = EndpointOverrides::new().with_base(OVERRIDE_SECURITY_KEY, &sec_mock.base_url);
     let (_s3, jobs3) = open_jobs(
         dir3.path(),
         &[("CASHPILOT_VERSION", "4.0.0")],
@@ -1284,16 +1274,15 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
     );
 
     // Page-2 failure must return Outcome::Failed and preserve existing cached security tags.
-    let sec_page2_port = sec_mock.base_url.rsplit(':').next().unwrap().to_owned();
+    let sec_p2_base = Arc::new(Mutex::new(String::new()));
+    let sec_p2_base_handler = sec_p2_base.clone();
     let sec_mock_p2 = spawn_tls_mock(
         move |_m, path| {
-            if path == "/p1" {
+            if path.starts_with("/repos/GeiserX/CashPilot/releases") {
+                let base = sec_p2_base_handler.lock().unwrap().clone();
                 TlsRouteReply {
                     status: StatusCode::OK,
-                    headers: vec![(
-                        "Link".into(),
-                        format!("<https://localhost:{sec_page2_port}/p2-fail>; rel=\"next\""),
-                    )],
+                    headers: vec![("Link".into(), format!("<{base}/p2-fail>; rel=\"next\""))],
                     body: json!([
                         {"tag_name": "v4.6.0", "draft": false, "prerelease": false, "body": "### Security\nPage 1"}
                     ])
@@ -1311,15 +1300,12 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
         false,
     )
     .await;
+    *sec_p2_base.lock().unwrap() = sec_mock_p2.base_url.clone();
     let dir4 = tempfile::tempdir().unwrap();
-    let mut combined_ca = sec_mock_p2.ca_pem.clone();
-    combined_ca.push(b'\n');
-    combined_ca.extend_from_slice(&sec_mock.ca_pem);
-    let client4 = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &combined_ca).unwrap();
-    let overrides4 = EndpointOverrides::new().with_base(
-        OVERRIDE_SECURITY_KEY,
-        format!("{}/p1", sec_mock_p2.base_url),
-    );
+    let client4 =
+        HttpClient::with_extra_pem_ca(Duration::from_secs(5), &sec_mock_p2.ca_pem).unwrap();
+    let overrides4 =
+        EndpointOverrides::new().with_base(OVERRIDE_SECURITY_KEY, &sec_mock_p2.base_url);
     let (_s4, jobs4) = open_jobs(
         dir4.path(),
         &[("CASHPILOT_VERSION", "4.0.0")],
@@ -1392,33 +1378,37 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
     let w_optout = seed_worker("opt-out-box", "cid-optout", json!({"os": "Linux"}));
     let w_spike = seed_worker("spike-es-box", "cid-spike", json!({"os": "Linux"}));
 
-    store
-        .set_config(
-            "activity_workers",
-            &json!([
-                "cid-short",
-                "cid-phone",
-                "cid-floor",
-                "cid-ratio",
-                "cid-spike"
-            ])
-            .to_string(),
-        )
+    for cid in [
+        "cid-short",
+        "cid-phone",
+        "cid-floor",
+        "cid-ratio",
+        "cid-spike",
+    ] {
+        store
+            .set_config(&format!("worker_{cid}_activity"), "1")
+            .unwrap();
+    }
+    store.set_config("_background_locale", "es").unwrap();
+    jobs.step(Step::Startup(StartupStep::RestoreLocale))
+        .await
         .unwrap();
-    store.set_config("locale", "es").unwrap();
 
+    let last_hour = now_ts.div_euclid(3600) * 3600 - 3600;
     let seed_hourly = |wid: i64, hours: i64, base_bytes: i64, last_bytes: i64| {
         store
             .with_connection(|conn| -> rusqlite::Result<()> {
-                for h in 2..=hours {
+                for h in 1..hours {
                     conn.execute(
-                        "INSERT INTO activity_hourly (worker_id, service, hour, bytes_in, bytes_out, opens, exits) VALUES (?1, 'honeygain', ?2, ?3, 0, 10, 1)",
-                        params![wid, now_ts - h * 3600, base_bytes],
+                        "INSERT INTO usage_hourly (worker_id, container, hour, slug, rx_bytes, tx_bytes, net_seconds)
+                         VALUES (?1, 'cashpilot-hg', ?2, 'honeygain', 0, ?3, 3600.0)",
+                        params![wid, last_hour - h * 3600, base_bytes],
                     )?;
                 }
                 conn.execute(
-                    "INSERT INTO activity_hourly (worker_id, service, hour, bytes_in, bytes_out, opens, exits) VALUES (?1, 'honeygain', ?2, ?3, 0, 10, 1)",
-                    params![wid, now_ts - 3600, last_bytes],
+                    "INSERT INTO usage_hourly (worker_id, container, hour, slug, rx_bytes, tx_bytes, net_seconds)
+                     VALUES (?1, 'cashpilot-hg', ?2, 'honeygain', 0, ?3, 3600.0)",
+                    params![wid, last_hour, last_bytes],
                 )?;
                 Ok(())
             })
@@ -1455,7 +1445,11 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
         1,
         "only the opted-in non-phone worker meeting >=72h, >=10x, >=1GiB must alert; got {alerts:?}"
     );
-    assert_eq!(alerts[0].0, format!("{w_spike}:honeygain"));
+    assert!(
+        alerts[0].0.starts_with("cid-spike:"),
+        "expected spike subject for cid-spike, got {}",
+        alerts[0].0
+    );
     // Assert actual Spanish phrase from locale/es.json (not merely absence of English).
     assert!(
         alerts[0].1.contains("en la última hora") || alerts[0].1.contains("habitual"),
@@ -1541,7 +1535,7 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
         })
         .unwrap();
     bell_jobs
-        .step(StartupStep::RefreshActivityBell)
+        .step(Step::Startup(StartupStep::RefreshActivityBell))
         .await
         .unwrap();
     let startup_entries = bell_jobs.activity_bell.snapshot();
