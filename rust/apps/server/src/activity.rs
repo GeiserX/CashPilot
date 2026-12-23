@@ -30,8 +30,18 @@ impl Rounds {
             last: Default::default(),
         }
     }
-    pub(crate) fn clear(&self, wid: i64) {
-        self.last.lock().unwrap().remove(&wid);
+    pub(crate) fn purge<T, E>(
+        &self,
+        wid: i64,
+        always_clear: bool,
+        delete: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut last = self.last.lock().unwrap();
+        let res = delete();
+        if always_clear || res.is_ok() {
+            last.remove(&wid);
+        }
+        res
     }
     fn now(&self) -> i64 {
         self.fixed_now.unwrap_or_else(Utc::now).timestamp()
@@ -45,8 +55,8 @@ impl Rounds {
         window: &Value,
         reply: &mut Map<String, Value>,
     ) {
-        // Serialize the flag read with clear. A disable that commits during
-        // this read removes the round before returning to the owner.
+        // Serialize the flag read and sample write with purge/disable so a
+        // concurrent purge cannot be overwritten by an in-flight heartbeat.
         let mut last = self.last.lock().unwrap();
         let Ok(enabled) = store.with_connection(|db| window::enabled(db, wid, cid)) else {
             return;
@@ -57,7 +67,6 @@ impl Rounds {
             let stored = if let Some(round) = sanitise(window, now) {
                 let end = round["window_end"].as_i64().unwrap();
                 last.insert(wid, round);
-                drop(last);
                 window::record(store, wid, cid, now, end, &window["samples"]).is_ok()
             } else {
                 true

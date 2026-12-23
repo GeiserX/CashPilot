@@ -6,9 +6,16 @@
 
 #![deny(unsafe_code)]
 
+pub mod docker;
 pub mod events;
 pub mod producer;
 pub mod windowed;
+
+pub use docker::{
+    CatalogServiceLookup, DirectCopy, DockerHealthAdapter, FailClosedRestartPolicy,
+    MAX_FILTER_LINE, MAX_LAST_RUN_LOG_BYTES, REFUSED_RUN_PROVEN_AFTER, RestartPolicy,
+    proxied_container_name, tunnel_container_name,
+};
 
 pub use events::{
     AppEventRecorder, DETAIL_NATIVE_RESPAWN, DesktopHealthScore, EVENT_HEALTH_DOWN,

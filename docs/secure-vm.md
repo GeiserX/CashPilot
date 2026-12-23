@@ -75,6 +75,22 @@ If the first boot fails or takes too long, the install stops the guest and
 deletes its first-boot disk, which holds the fleet key. Run `remove`, then
 `install` again.
 
+The first-boot disk is under `/run`, which is empty after a restart. So if the
+computer loses power during the install, that disk is gone. (`/run` is in
+memory, but Linux can write parts of it to swap when memory runs short.) Then
+run `remove` and `install` again, both with the script you downloaded, because
+`cashpilot-vm` may not be installed yet:
+
+```bash
+sudo bash cashpilot-vm remove
+```
+
+If you set `CPVM_HOME` for the install, set the same value for `remove`:
+
+```bash
+sudo CPVM_HOME=<the same folder> bash cashpilot-vm remove
+```
+
 Options:
 
 - `--ref TAG`: the release that the guest takes its compose file from. Give

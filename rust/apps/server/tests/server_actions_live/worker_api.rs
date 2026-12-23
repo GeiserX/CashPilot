@@ -94,9 +94,28 @@ async fn observe(
             .into_response();
     }
     let result = match uri.path() {
-        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
+        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" | "/api/proxied/honeygain/7/deploy" | "/api/proxied/honeygain/8/deploy" | "/api/proxied/custom-hash/1/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
         "/api/proxied/honeygain/2/deploy" => return (StatusCode::CONFLICT,Json(json!({"detail":"Copy is busy"}))).into_response(),
         "/api/proxied/honeygain/3/deploy" => return (StatusCode::GATEWAY_TIMEOUT,Json(json!({"detail":"no answer"}))).into_response(),
+        "/api/proxied/honeygain/4/deploy" => return (StatusCode::BAD_GATEWAY,Json(json!({"detail":"upstream down"}))).into_response(),
+        "/api/proxied/honeygain/6/deploy" => return (StatusCode::OK, "<html>broken json").into_response(),
+        "/api/proxied/honeygain/7/deploy" => return (StatusCode::from_u16(520).unwrap(), Json(json!({"detail":"cf unknown error"}))).into_response(),
+        "/api/proxied/honeygain/8/deploy" => return (StatusCode::from_u16(524).unwrap(), Json(json!({"detail":"cf timeout"}))).into_response(),
+        "/api/containers/honeygain/start" | "/api/containers/honeygain/restart" => {
+            return (StatusCode::NOT_FOUND, Json(json!({"detail":"Container not found"}))).into_response();
+        }
+        "/api/containers/custom-cmd/image-check" | "/api/containers/custom-nocmd/image-check" | "/api/containers/custom-badjson/image-check" | "/api/containers/custom-hn/image-check" => {
+            json!({"latest":{"id":"new","digest":"new-digest"},"ref":"nginx:1.27","floating":true,"containers":[{"image_id":"old","digest":"old-digest","container_id":"a".repeat(64),"status":"running"}]})
+        }
+        "/api/containers/custom-cmd/deploy-checked" | "/api/containers/custom-nocmd/deploy-checked" | "/api/containers/custom-badjson/deploy-checked" | "/api/containers/custom-hn/deploy-checked" if uri.query().is_some() => {
+            json!({"expected_container":"a".repeat(64)})
+        }
+        "/api/containers/custom-badjson/deploy-checked" => {
+            return (StatusCode::OK, "<html>broken json").into_response();
+        }
+        "/api/containers/custom-cmd/deploy-checked" | "/api/containers/custom-nocmd/deploy-checked" | "/api/containers/custom-hn/deploy-checked" => {
+            json!({"container_id":"b".repeat(64)})
+        }
         "/api/proxied/honeygain/1/deploy" if bytes.is_empty()=>json!({"expected_container":"a".repeat(64)}),
         "/api/proxied/honeygain/1/deploy"=>json!({"exit":{"ip":"1.1.1.1","country":"AU"}}),
         "/api/containers/honeygain/image-check"=>{
@@ -2331,4 +2350,1515 @@ async fn validation_422_strips_input_and_ctx_on_secret_prefixes() {
             {"type":"int_parsing","loc":["path","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"}
         ]})
     );
+}
+
+#[tokio::test]
+async fn routed_start_and_restart_refuse_pending_removal() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    let mut spec = honey();
+    spec["route"] = json!({"proxy_id": 1});
+    let enc = env.store.fernet().encrypt_value(&spec.to_string()).unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE deployment_specs SET spec_encrypted=? WHERE worker_id=1 AND slug='honeygain'",
+            [enc],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT OR REPLACE INTO proxied_copies(proxy_id,worker_id,slug,removing_since) VALUES(1,1,'honeygain','2026-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+    for cmd in ["start", "restart"] {
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            &format!("/api/services/honeygain/{cmd}?worker_id=1"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(code, StatusCode::CONFLICT, "{cmd}: {body}");
+        assert_eq!(
+            body["detail"],
+            json!("it was removed meanwhile"),
+            "{cmd}: {body}"
+        );
+        seen.take(Method::POST, &format!("/api/containers/honeygain/{cmd}"));
+    }
+    seen.empty();
+}
+
+#[tokio::test]
+async fn copy_add_preserves_record_on_502_unknown_outcome() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO proxies(id,definition_encrypted,state) SELECT 4,definition_encrypted,state FROM proxies WHERE id=1",
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/4/copies",
+        json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_GATEWAY, "{body}");
+    seen.take(Method::GET, "/api/proxied/honeygain/4/deploy");
+    seen.take(Method::POST, "/api/proxied/honeygain/4/deploy");
+    assert_eq!(
+        count(&env, "SELECT count(*) FROM proxied_copies WHERE proxy_id=4"),
+        1,
+        "HTTP 502 has outcome_unknown=true and must preserve the new copy row"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn custom_service_added_command_blocks_auto_update_while_commandless_passes() {
+    // Part 1: custom service deployed without command, definition now has one -> skipped.
+    {
+        let (env, seen) = setup().await;
+        env.store
+            .set_config("image_updates", r#"{"mode":"auto"}"#)
+            .unwrap();
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+            .unwrap();
+        let def_cmd = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({"name":"Custom Cmd","image":"nginx:1.27","command":"nginx -g 'daemon off;'","env":[]})
+                    .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-cmd',?)",
+                rusqlite::params![def_cmd],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-cmd',?)",
+                rusqlite::params![rec],
+            )
+            .unwrap();
+            c.execute(
+                "UPDATE workers SET containers=?,system_info=?",
+                rusqlite::params![
+                    json!([
+                        {"slug":"custom-cmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}
+                    ])
+                    .to_string(),
+                    json!({"features":["image_updates"]}).to_string()
+                ],
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            call(&env, Method::POST, "/api/image-updates/run", json!({}))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while count(
+                &env,
+                "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-cmd'",
+            ) == 0
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let cmd_result: String = env.store.with_connection(|c| {
+            c.query_row(
+                "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-cmd'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            cmd_result, "skipped",
+            "custom service with newly added command must be skipped and ask for redeploy"
+        );
+        seen.take(Method::POST, "/api/containers/custom-cmd/image-check");
+        seen.empty();
+    }
+
+    // Part 2: unchanged commandless custom service -> still auto-updates.
+    {
+        let (env, seen) = setup().await;
+        env.store
+            .set_config("image_updates", r#"{"mode":"auto"}"#)
+            .unwrap();
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+            .unwrap();
+        let def_nocmd = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({"name":"Custom NoCmd","image":"nginx:1.27","env":[]}).to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-nocmd',?)",
+                rusqlite::params![def_nocmd],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-nocmd',?)",
+                rusqlite::params![rec],
+            )
+            .unwrap();
+            c.execute(
+                "UPDATE workers SET containers=?,system_info=?",
+                rusqlite::params![
+                    json!([
+                        {"slug":"custom-nocmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}
+                    ])
+                    .to_string(),
+                    json!({"features":["image_updates"]}).to_string()
+                ],
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            call(&env, Method::POST, "/api/image-updates/run", json!({}))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while count(
+                &env,
+                "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+            ) == 0
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let nocmd_result: String = env.store.with_connection(|c| {
+            c.query_row(
+                "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            nocmd_result, "updated",
+            "unchanged commandless custom service must still auto-update"
+        );
+        seen.take(Method::POST, "/api/containers/custom-nocmd/image-check");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-nocmd/deploy-checked?instance=1",
+        );
+        seen.take(Method::POST, "/api/containers/custom-nocmd/deploy-checked");
+        seen.empty();
+    }
+}
+
+#[tokio::test]
+async fn worker_dropped_2xx_body_returns_504_unknown_outcome_and_keeps_copy_record() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let lan_ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("192.0.2.1:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+
+    for (label, raw_post_reply) in [
+        (
+            "content-length-truncated",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"ok\":tr",
+        ),
+        (
+            "chunked-truncated",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n{\"ok\":true",
+        ),
+    ] {
+        let listener = tokio::net::TcpListener::bind((lan_ip, 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let reply = raw_post_reply.to_owned();
+        let server_task = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let reply = reply.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 8192];
+                    let Ok(n) = sock.read(&mut buf).await else {
+                        return;
+                    };
+                    let req_head = String::from_utf8_lossy(&buf[..n]);
+                    if req_head.starts_with("GET ") {
+                        let body = r#"{"expected_container":"none"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                    } else {
+                        let _ = sock.write_all(reply.as_bytes()).await;
+                    }
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+
+        let (env, _seen) = setup().await;
+        copy_fixture(&env);
+        env.store.with_connection(|c| {
+            c.execute(
+                "UPDATE workers SET url=? WHERE id=1",
+                [format!("http://{addr}")],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO proxies(id,definition_encrypted,state) SELECT 5,definition_encrypted,state FROM proxies WHERE id=1",
+                [],
+            )
+            .unwrap();
+        });
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/proxies/5/copies",
+            json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+        )
+        .await;
+        server_task.abort();
+        assert_eq!(code, StatusCode::GATEWAY_TIMEOUT, "{label}: {body}");
+        assert_eq!(
+            count(&env, "SELECT count(*) FROM proxied_copies WHERE proxy_id=5"),
+            1,
+            "{label}: dropped 2xx body must preserve the new copy row"
+        );
+    }
+}
+
+#[tokio::test]
+async fn reveal_and_backup_refuse_public_http_worker_url_before_sending() {
+    let (env, seen) = setup().await;
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET url='http://198.51.100.10:8081' WHERE id=1",
+            [],
+        )
+        .unwrap();
+    });
+    let pw = runtime_pw();
+    let (rev_code, rev_body) = call(
+        &env,
+        Method::POST,
+        "/api/services/sia-hostd/wallet-seed/reveal?worker_id=1",
+        json!({"step_up_password": pw}),
+    )
+    .await;
+    assert_eq!(rev_code, StatusCode::BAD_REQUEST, "{rev_body}");
+    assert!(
+        rev_body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("198.51.100.10"),
+        "{rev_body}"
+    );
+
+    let (bak_code, bak_body) = call(
+        &env,
+        Method::POST,
+        "/api/payout-registry/mysterium/backup-export",
+        json!({"worker_id": 1, "passphrase": pw, "passphrase_repeat": pw}),
+    )
+    .await;
+    assert_eq!(bak_code, StatusCode::BAD_REQUEST, "{bak_body}");
+    assert!(
+        bak_body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("198.51.100.10"),
+        "{bak_body}"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn copy_add_preserves_record_on_200_broken_json() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO proxies(id,definition_encrypted,state) SELECT 6,definition_encrypted,state FROM proxies WHERE id=1",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","proxied_isolation"]}' WHERE id=1"#,
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/6/copies",
+        json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["detail"], json!("Internal Server Error"));
+    seen.take(Method::GET, "/api/proxied/honeygain/6/deploy");
+    seen.take(Method::POST, "/api/proxied/honeygain/6/deploy");
+    assert_eq!(
+        count(&env, "SELECT count(*) FROM proxied_copies WHERE proxy_id=6"),
+        1,
+        "200 broken JSON must preserve the new copy row"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn routed_deploy_preserves_record_on_200_broken_json() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "DELETE FROM deployment_specs WHERE worker_id=1 AND slug='honeygain'",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO proxies(id,definition_encrypted,state) SELECT 6,definition_encrypted,state FROM proxies WHERE id=1",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","proxied_isolation"]}' WHERE id=1"#,
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain?worker_id=1",
+        json!({
+            "env": {"HONEYGAIN_EMAIL": "a@b.invalid", "HONEYGAIN_PASSWORD": "pw"},
+            "route": 6,
+            "route_acknowledged": ["account_risk", "reduced_isolation"]
+        }),
+    )
+    .await;
+    assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["detail"], json!("Internal Server Error"));
+    seen.take(Method::GET, "/api/proxied/honeygain/6/deploy");
+    seen.take(Method::POST, "/api/proxied/honeygain/6/deploy");
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM proxied_copies WHERE proxy_id=6 AND worker_id=1 AND slug='honeygain'"
+        ),
+        1,
+        "200 broken JSON on routed deploy must preserve the copy row"
+    );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM deployments WHERE slug='honeygain' AND container_id='remote'"
+        ),
+        1,
+        "200 broken JSON on new routed deploy must save the remote deployment record"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn deploy_command_preserves_unquoted_hash_before_token() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom Hash",
+                "image": "nginx:1.27",
+                "command": "run --tag #1 --token ${TOKEN}",
+                "env": [{"key": "TOKEN", "value": "abc", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "image": "nginx:1.27",
+                "command": "run --tag '#1' --token abc",
+                "env": {"TOKEN": "abc"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hash',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hash',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","proxied_isolation"]}' WHERE id=1"#,
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/1/copies",
+        json!({"worker_id":1,"slug":"custom-hash","acknowledged":["account_risk"]}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(Method::GET, "/api/proxied/custom-hash/1/deploy");
+    let sent = seen
+        .take(Method::POST, "/api/proxied/custom-hash/1/deploy")
+        .body;
+    assert_eq!(
+        sent["earner"]["command"],
+        json!("run --tag '#1' --token abc"),
+        "unquoted # must not truncate the remaining command tokens"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn copy_add_preserves_record_on_520_and_524_gateway_no_answer() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        for id in [7, 8] {
+            c.execute(
+                "INSERT INTO proxies(id,definition_encrypted,state) SELECT ?,definition_encrypted,state FROM proxies WHERE id=1",
+                [id],
+            )
+            .unwrap();
+        }
+    });
+    for (pid, expected_status) in [(7, 520u16), (8, 524u16)] {
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            &format!("/api/proxies/{pid}/copies"),
+            json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+        )
+        .await;
+        assert_eq!(code.as_u16(), expected_status, "{body}");
+        seen.take(Method::GET, &format!("/api/proxied/honeygain/{pid}/deploy"));
+        seen.take(
+            Method::POST,
+            &format!("/api/proxied/honeygain/{pid}/deploy"),
+        );
+        assert_eq!(
+            count(
+                &env,
+                &format!("SELECT count(*) FROM proxied_copies WHERE proxy_id={pid}")
+            ),
+            1,
+            "HTTP {expected_status} is gateway no-answer and must preserve the new copy row"
+        );
+    }
+    seen.empty();
+}
+
+#[tokio::test]
+async fn proxies_page_start_refuses_pending_removal() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT OR REPLACE INTO proxied_copies(proxy_id,worker_id,slug,removing_since) VALUES(1,1,'honeygain','2026-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/1/copies/1/honeygain/start",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"], json!("it was removed meanwhile"));
+    seen.empty();
+}
+
+#[tokio::test]
+async fn auto_image_update_records_updated_even_when_server_bookkeeping_fails() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+        .unwrap();
+    let def_nocmd = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"name":"Custom NoCmd","image":"nginx:1.27","env":[]}).to_string())
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-nocmd',?)",
+            [def_nocmd],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-nocmd',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([
+                    {"slug":"custom-nocmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}
+                ])
+                .to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+        // Force server-side bookkeeping write after worker 200 to fail.
+        c.execute(
+            "CREATE TRIGGER fail_dep_write BEFORE INSERT ON deployments BEGIN SELECT RAISE(ABORT, 'disk'); END",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while count(
+            &env,
+            "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+        ) == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let result: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        result, "updated",
+        "worker replaced the container and answered 200; history must record updated as in 3.x"
+    );
+    seen.take(Method::POST, "/api/containers/custom-nocmd/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-nocmd/deploy-checked?instance=1",
+    );
+    seen.take(Method::POST, "/api/containers/custom-nocmd/deploy-checked");
+    seen.empty();
+}
+
+#[tokio::test]
+async fn deploy_rejects_unclosed_quote_command_with_400_before_sending() {
+    let (env, seen) = setup().await;
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Bad Quote",
+                "image": "nginx:1.27",
+                "command": "run \"unclosed ${TOKEN}",
+                "env": [{"key": "TOKEN", "value": "abc", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-badquote',?)",
+            [def],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/custom-badquote?worker_id=1",
+        json!({}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .contains("command"),
+        "expected invalid command error, got: {body}"
+    );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM deployment_specs WHERE slug='custom-badquote'"
+        ),
+        0
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn auto_image_update_broken_2xx_json_returns_error_without_history_or_bell() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"name":"Bad Json","image":"nginx:1.27","env":[]}).to_string())
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-badjson',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-badjson',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([{"slug":"custom-badjson","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}]).to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            let (_, st) = call(&env, Method::GET, "/api/image-updates", Value::Null).await;
+            if st["running"] == json!(false) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM image_updates WHERE worker_id=1 AND slug='custom-badjson'"
+        ),
+        0,
+        "broken 2xx JSON on image update must not write a history row"
+    );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM alerts WHERE kind='image_update'"
+        ),
+        0,
+        "broken 2xx JSON on image update must not write a bell alert"
+    );
+    seen.take(Method::POST, "/api/containers/custom-badjson/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-badjson/deploy-checked?instance=1",
+    );
+    seen.take(
+        Method::POST,
+        "/api/containers/custom-badjson/deploy-checked",
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn worker_dropped_error_body_returns_504_and_keeps_copy_record() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let lan_ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("192.0.2.1:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+
+    let listener = tokio::net::TcpListener::bind((lan_ip, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let Ok(n) = sock.read(&mut buf).await else {
+                    return;
+                };
+                let req_head = String::from_utf8_lossy(&buf[..n]);
+                if req_head.starts_with("GET ") {
+                    let body = r#"{"expected_container":"none"}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                } else {
+                    let broken_err = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"detail\":\"tr";
+                    let _ = sock.write_all(broken_err.as_bytes()).await;
+                }
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+
+    let (env, _seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET url=? WHERE id=1",
+            [format!("http://{addr}")],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO proxies(id,definition_encrypted,state) SELECT 5,definition_encrypted,state FROM proxies WHERE id=1",
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/5/copies",
+        json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+    )
+    .await;
+    server_task.abort();
+    assert_eq!(code, StatusCode::GATEWAY_TIMEOUT, "{body}");
+    assert_eq!(
+        count(&env, "SELECT count(*) FROM proxied_copies WHERE proxy_id=5"),
+        1,
+        "dropped error body must count as no answer and preserve the new copy row"
+    );
+}
+
+#[tokio::test]
+async fn custom_service_legacy_hostname_default_passes_auto_update() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{"DEV":"cashpilot"}}).to_string())
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([{"slug":"custom-hn","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27","env_keys":["DEV"]}}]).to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while count(
+            &env,
+            "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-hn'",
+        ) == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let result: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-hn'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        result, "updated",
+        "legacy shared hostname prefix must be accepted for custom {{hostname}} defaults"
+    );
+    seen.take(Method::POST, "/api/containers/custom-hn/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("cashpilot"),
+        "auto image update must keep legacy device name in worker POST"
+    );
+    let saved_enc: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT spec_encrypted FROM deployment_specs WHERE worker_id=1 AND slug='custom-hn'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    let saved: Value =
+        serde_json::from_str(&env.store.fernet().decrypt_value(&saved_enc).unwrap()).unwrap();
+    assert_eq!(
+        saved["env"]["DEV"],
+        json!("cashpilot"),
+        "auto image update must keep legacy device name in saved record"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn copy_add_allows_shared_derived_device_id() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    let enc = env.store.fernet().encrypt_value("new-box-p1").unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO workers(id,name,url,client_id,api_key_enc,key_confirmed,status,system_info) VALUES(2,'Box2','http://10.0.0.2:8081','box-2',?,1,'online','{}')",
+            [&enc],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source,status) VALUES('honeygain',2,'1','env','HONEYGAIN_DEVICE_NAME',?,'deploy','active')",
+            [&enc],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/1/copies",
+        json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"],"expected_containers":{"p1":"a".repeat(64)}}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(Method::GET, "/api/proxied/honeygain/1/deploy");
+    seen.take(Method::POST, "/api/proxied/honeygain/1/deploy");
+    seen.empty();
+}
+
+#[tokio::test]
+async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
+    // Direct deploy (first copy) keeps pending identity hold (instance='u1') on 200 broken JSON.
+    {
+        let (env, seen) = setup().await;
+        set_worker_mode(&seen, WorkerMode::MalformedJson);
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            json!({
+                "env": {
+                    "HONEYGAIN_EMAIL": "a@b.invalid",
+                    "HONEYGAIN_PASSWORD": "pw",
+                    "HONEYGAIN_DEVICE_NAME": "held-direct"
+                },
+                "expected_containers": {"1": "none"}
+            }),
+        )
+        .await;
+        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        assert_eq!(
+            count(
+                &env,
+                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND instance='u1' AND status='active'"
+            ),
+            1,
+            "direct deploy must keep pending identity hold on 200 broken JSON"
+        );
+    }
+
+    // Raw worker command deploy keeps pending identity hold (instance='u1') on 200 broken JSON.
+    {
+        let (env, seen) = setup().await;
+        set_worker_mode(&seen, WorkerMode::MalformedJson);
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/workers/1/command",
+            json!({
+                "command": "deploy",
+                "slug": "honeygain",
+                "spec": {
+                    "image": "honeygain/honeygain:0.9.0",
+                    "expected_container": "none",
+                    "env": {
+                        "HONEYGAIN_EMAIL": "a@b.invalid",
+                        "HONEYGAIN_PASSWORD": "pw",
+                        "HONEYGAIN_DEVICE_NAME": "held-raw"
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        assert_eq!(
+            count(
+                &env,
+                "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND instance='u1' AND status='active'"
+            ),
+            1,
+            "raw command deploy must keep pending identity hold on 200 broken JSON"
+        );
+    }
+}
+
+fn saved_spec(env: &TestEnv, slug: &str) -> Value {
+    let enc: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT spec_encrypted FROM deployment_specs WHERE worker_id=1 AND slug=?",
+            [slug],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    serde_json::from_str(&env.store.fernet().decrypt_value(&enc).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn auto_image_update_keeps_literal_hostname_template_from_record() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{"DEV":"{hostname}"}}).to_string())
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([{"slug":"custom-hn","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27","env_keys":["DEV"]}}]).to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while count(
+            &env,
+            "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-hn'",
+        ) == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    seen.take(Method::POST, "/api/containers/custom-hn/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("{hostname}"),
+        "auto image update must keep literal {{hostname}} in worker POST"
+    );
+    assert_eq!(
+        saved_spec(&env, "custom-hn")["env"]["DEV"],
+        json!("{hostname}"),
+        "auto image update must keep literal {{hostname}} in saved record"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn blank_redeploy_of_custom_service_keeps_legacy_hostname_and_command() {
+    let (env, seen) = setup().await;
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "image": "nginx:1.27",
+                "command": "run --device cashpilot",
+                "env": {"DEV": "cashpilot"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "command": "run --device ${DEV}",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+            [rec],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/custom-hn?worker_id=1",
+        json!({"expected_containers": {"1": "none"}}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("cashpilot"),
+        "blank redeploy of custom service must keep cashpilot in worker POST"
+    );
+    assert_eq!(
+        sent["command"],
+        json!("run --device cashpilot"),
+        "filled command in worker POST must use kept legacy name"
+    );
+    let saved = saved_spec(&env, "custom-hn");
+    assert_eq!(
+        saved["env"]["DEV"],
+        json!("cashpilot"),
+        "blank redeploy of custom service must keep cashpilot in saved record"
+    );
+    assert_eq!(
+        saved["command"],
+        json!("run --device cashpilot"),
+        "filled command in saved record must use kept legacy name"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn running_unrecorded_service_keeps_legacy_shared_hostname_on_deploy() {
+    let (env, seen) = setup().await;
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=? WHERE id=1",
+            [json!([{"slug": "custom-hn", "status": "running"}]).to_string()],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/custom-hn?worker_id=1",
+        json!({"expected_containers": {"1": "none"}}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("cashpilot"),
+        "running unrecorded service must keep legacy shared name in worker POST"
+    );
+    assert_eq!(
+        saved_spec(&env, "custom-hn")["env"]["DEV"],
+        json!("cashpilot"),
+        "running unrecorded service must keep legacy shared name in saved record"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn hostname_controls_new_typed_secret_and_catalog_behave_as_expected() {
+    // 1. New custom deployment (no record, not running) gets per-worker name cashpilot-<8hex>;
+    //    secret variable with {hostname} is never renamed to legacy cashpilot.
+    {
+        let (env, seen) = setup().await;
+        let def = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "name": "Custom HN",
+                    "image": "nginx:1.27",
+                    "env": [
+                        {"key": "DEV", "value": "{hostname}", "secret": false},
+                        {"key": "SEC_DEV", "value": "{hostname}", "secret": true}
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+                [def],
+            )
+            .unwrap();
+        });
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/custom-hn?worker_id=1",
+            json!({"expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-hn/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+            .body;
+        let own = sent["env"]["DEV"].as_str().unwrap();
+        assert!(
+            own.starts_with("cashpilot-") && own.len() == "cashpilot-".len() + 8,
+            "new deployment must get per-worker name, got {own:?}"
+        );
+        assert_eq!(sent["env"]["SEC_DEV"], json!(own));
+        let saved = saved_spec(&env, "custom-hn");
+        assert_eq!(saved["env"]["DEV"], json!(own));
+        assert_eq!(saved["env"]["SEC_DEV"], json!(own));
+        seen.empty();
+    }
+
+    // 2. Secret variable with {hostname} on a recorded legacy deploy is NOT kept as cashpilot.
+    {
+        let (env, seen) = setup().await;
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{"SEC_DEV":"cashpilot"}}).to_string())
+            .unwrap();
+        let def = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "name": "Custom HN",
+                    "image": "nginx:1.27",
+                    "env": [{"key": "SEC_DEV", "value": "{hostname}", "secret": true}]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+                [def],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+                [rec],
+            )
+            .unwrap();
+        });
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/custom-hn?worker_id=1",
+            json!({"expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-hn/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+            .body;
+        let sec_val = sent["env"]["SEC_DEV"].as_str().unwrap();
+        assert!(
+            sec_val.starts_with("cashpilot-"),
+            "secret variable must not be in renames list, got {sec_val:?}"
+        );
+        assert_eq!(
+            saved_spec(&env, "custom-hn")["env"]["SEC_DEV"],
+            json!(sec_val)
+        );
+        seen.empty();
+    }
+
+    // 3. Typed hostname wins over legacy record.
+    {
+        let (env, seen) = setup().await;
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{"DEV":"cashpilot"}}).to_string())
+            .unwrap();
+        let def = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "name": "Custom HN",
+                    "image": "nginx:1.27",
+                    "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+                [def],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+                [rec],
+            )
+            .unwrap();
+        });
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/custom-hn?worker_id=1",
+            json!({"hostname": "my-box", "expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-hn/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+            .body;
+        assert_eq!(sent["env"]["DEV"], json!("my-box"));
+        assert_eq!(saved_spec(&env, "custom-hn")["env"]["DEV"], json!("my-box"));
+        seen.empty();
+    }
+
+    // 4. Typed value wins on catalog service; catalog service with record "cashpilot" keeps it.
+    {
+        let (env, seen) = setup().await;
+        let mut rec = honey();
+        rec["env"]["HONEYGAIN_DEVICE_NAME"] = json!("cashpilot");
+        let enc = env.store.fernet().encrypt_value(&rec.to_string()).unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'honeygain',?)",
+                [enc],
+            )
+            .unwrap();
+        });
+        // Blank redeploy keeps "cashpilot".
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            json!({"expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/honeygain/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/honeygain/deploy-checked")
+            .body;
+        assert_eq!(sent["env"]["HONEYGAIN_DEVICE_NAME"], json!("cashpilot"));
+        assert_eq!(
+            saved_spec(&env, "honeygain")["env"]["HONEYGAIN_DEVICE_NAME"],
+            json!("cashpilot")
+        );
+
+        // Typed value wins.
+        let (code2, body2) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            json!({
+                "env": {"HONEYGAIN_DEVICE_NAME": "typed-dev"},
+                "expected_containers": {"1": "none"}
+            }),
+        )
+        .await;
+        assert_eq!(code2, StatusCode::OK, "{body2}");
+        seen.take(
+            Method::GET,
+            "/api/containers/honeygain/deploy-checked?instance=1",
+        );
+        let sent2 = seen
+            .take(Method::POST, "/api/containers/honeygain/deploy-checked")
+            .body;
+        assert_eq!(sent2["env"]["HONEYGAIN_DEVICE_NAME"], json!("typed-dev"));
+        assert_eq!(
+            saved_spec(&env, "honeygain")["env"]["HONEYGAIN_DEVICE_NAME"],
+            json!("typed-dev")
+        );
+        seen.empty();
+    }
 }
