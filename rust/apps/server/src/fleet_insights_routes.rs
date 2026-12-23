@@ -458,7 +458,6 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
         return crate::s6a_support::internal_error();
     };
     let mut machines = Vec::new();
-    let mut total_gross = 0.0f64;
     let mut total_cost = 0.0f64;
     let mut any_cost = false;
 
@@ -481,33 +480,17 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
             .filter(|v| v.is_finite() && *v > 0.0);
 
         let online = w.status == "online";
-        let monthly_gross = if online { Some(0.0f64) } else { None };
-        let (verdict, monthly_cost, monthly_net) = match (monthly_gross, watts) {
-            (None, _) => ("unknown", None, None),
-            (Some(g), Some(wt)) if fx_ok && price_usd > 0.0 => {
+        let monthly_gross: Option<f64> = None;
+        let monthly_cost = watts
+            .filter(|_| online && fx_ok && price_usd > 0.0)
+            .map(|wt| {
                 let c = (wt / 1000.0) * HOURS_PER_MONTH * price_usd;
-                let net = g - c;
-                total_gross += g;
                 total_cost += c;
                 any_cost = true;
-                let v = if net < 0.0 {
-                    "losing_money"
-                } else if net < c * 0.1 {
-                    "marginal"
-                } else {
-                    "profitable"
-                };
-                (
-                    v,
-                    Some((c * 10000.0).round() / 10000.0),
-                    Some((net * 10000.0).round() / 10000.0),
-                )
-            }
-            (Some(g), _) => {
-                total_gross += g;
-                ("unknown", None, None)
-            }
-        };
+                (c * 10000.0).round() / 10000.0
+            });
+        let verdict = "unknown";
+        let monthly_net: Option<f64> = None;
         machines.push(json!({
             "machine": name,
             "kind": "machine",
@@ -521,6 +504,8 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
             "break_even_tariff": Value::Null,
             "summary": if !online {
                 format!("{name} is not reporting; CashPilot cannot see its earnings.")
+            } else if monthly_cost.is_some() {
+                format!("{name}: earnings attribution is not available yet.")
             } else {
                 format!("{name}: enter power draw and tariff to compute net economics.")
             },
@@ -529,9 +514,9 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
 
     let mut summary = json!({
         "machines": machines,
-        "total_monthly_gross": (total_gross * 10000.0).round() / 10000.0,
+        "total_monthly_gross": Value::Null,
         "total_monthly_cost": if any_cost { json!((total_cost * 10000.0).round() / 10000.0) } else { Value::Null },
-        "total_monthly_net": if any_cost { json!(((total_gross - total_cost) * 10000.0).round() / 10000.0) } else { Value::Null },
+        "total_monthly_net": Value::Null,
         "lan_miners": [],
         "lan_miners_monthly_cost": Value::Null,
         "currency": "USD",
