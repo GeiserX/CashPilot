@@ -588,6 +588,7 @@ mod tests {
             baselines: Mutex::default(),
             proxies: Default::default(),
             chains: Default::default(),
+            uploads: Arc::new(crate::restore_uploads::RestoreUploads::new(None, None)),
         });
         let expected = format!("Bearer {fixture}");
         let worker=Router::new().route("/api/node-earnings",get(move|headers:HeaderMap,bytes:Bytes|async move{

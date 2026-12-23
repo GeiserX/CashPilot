@@ -73,15 +73,17 @@ pub struct RestoreUploads {
     inner: Mutex<Inner>,
 }
 
+#[derive(Debug)]
 pub enum BeginError {
     TooManyPending,
     TooLarge,
     Io(io::Error),
 }
 
+#[derive(Debug)]
 pub enum AcquireError {
     NotFound,
-    Busy(UploadEntry),
+    Busy(Box<UploadEntry>),
 }
 
 pub enum ReadUploadError {
@@ -328,7 +330,7 @@ impl RestoreUploads {
             .cloned()
             .ok_or(AcquireError::NotFound)?;
         if !g.inflight.is_empty() {
-            return Err(AcquireError::Busy(entry));
+            return Err(AcquireError::Busy(Box::new(entry)));
         }
         g.inflight.insert(entry.sha256.clone());
         let guard = InflightGuard {

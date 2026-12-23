@@ -43,11 +43,13 @@ pub(crate) async fn restore_deploy(
     worker_id: i64,
     input: RestoreWorkerInput,
     locale: &str,
-) -> Result<RestoreWorkerOutcome, RestoreWorkerError> {
-    let fail = |err: ApiError| RestoreWorkerError {
-        err,
-        answered: false,
-        state_id: None,
+) -> Result<RestoreWorkerOutcome, Box<RestoreWorkerError>> {
+    let fail = |err: ApiError| {
+        Box::new(RestoreWorkerError {
+            err,
+            answered: false,
+            state_id: None,
+        })
     };
 
     crate::worker_proxy::validate_slug(slug, locale).map_err(fail)?;
@@ -135,7 +137,7 @@ pub(crate) async fn restore_deploy(
             let Some(key) = var.get("key").and_then(Value::as_str) else {
                 continue;
             };
-            if seed_key.as_deref() == Some(key) {
+            if seed_key == Some(key) {
                 continue;
             }
             let has_val = env.get(key).is_some_and(|v| !v.trim().is_empty());
@@ -385,11 +387,11 @@ pub(crate) async fn restore_deploy(
             if !err.outcome_unknown {
                 let _ = hold.finish(false);
             }
-            return Err(RestoreWorkerError {
+            return Err(Box::new(RestoreWorkerError {
                 err,
                 answered: false,
                 state_id: None,
-            });
+            }));
         }
     };
 
@@ -420,11 +422,11 @@ pub(crate) async fn restore_deploy(
     if let Err(err) = save_deployment_records(store, slug, worker_id, &container_id, &stored_spec)
         .and_then(|_| hold.finish(true))
     {
-        return Err(RestoreWorkerError {
+        return Err(Box::new(RestoreWorkerError {
             err,
             answered: true,
             state_id,
-        });
+        }));
     }
     record_health_event_best_effort(
         store,
