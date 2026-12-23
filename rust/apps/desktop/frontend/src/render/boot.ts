@@ -71,9 +71,11 @@ export function renderFailed(error: unknown): string {
 export interface BootSteps {
   /**
    * Read the state, and answer the step that draws the first screen. Rejects as the
-   * bindings do. It draws nothing itself: a newer boot can take over while it reads.
+   * bindings do. It changes nothing on the page itself: a newer boot can take over while
+   * it reads. beforePage takes what must hold before this boot draws any page of its own,
+   * such as the language.
    */
-  load(): Promise<() => void>;
+  load(beforePage: (run: () => void) => void): Promise<() => void>;
   /** Draw the starting page. Called once, on the first STILL_STARTING. */
   showStarting(): void;
   /** Draw the failed page for error. */
@@ -100,28 +102,35 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
   let delay = FIRST_DELAY_MS;
   let ended = false;
   let drawn = false;
+  let prepare = () => {};
+  const showFailed = (error: unknown) => {
+    prepare();
+    steps.showFailed(error);
+  };
   steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
     if (ended || !current()) return;
     drawn = true;
-    steps.showFailed(new Error(STILL_STARTING));
+    showFailed(new Error(STILL_STARTING));
   });
   for (;;) {
     if (!current()) return false;
     try {
-      const draw = await steps.load();
+      const draw = await steps.load((run) => { prepare = run; });
       // Try again started a newer boot during the read: that one draws.
       if (!current()) return false;
       ended = true;
+      prepare();
       draw();
       return true;
     } catch (error) {
       if (!current()) return false;
       if (!isStillStarting(error)) {
         ended = true;
-        steps.showFailed(error);
+        showFailed(error);
         return false;
       }
       if (!drawn) {
+        prepare();
         steps.showStarting();
         drawn = true;
       }
@@ -136,7 +145,9 @@ export interface BootPage {
   /** #app: the boot's pages go here. */
   root: ParentNode & { innerHTML: string };
   /** Read the state, and answer the step that draws the first screen (BootSteps.load). */
-  load(): Promise<() => void>;
+  load: BootSteps["load"];
+  /** What Try again does when asking again cannot help. True: it did, so no new boot. */
+  reload?(): boolean;
   sleep(ms: number): Promise<void>;
   after(ms: number, fn: () => void): void;
   waitMs?: number;
@@ -161,7 +172,7 @@ export function createBoot(page: BootPage): () => Promise<boolean> {
       showFailed: (error) => {
         page.root.innerHTML = renderFailed(error);
         focusHeading(page.root);
-        wireBootRetry(page.root, () => void boot());
+        wireBootRetry(page.root, () => void (page.reload?.() || boot()));
       },
       sleep: page.sleep,
       after: page.after,

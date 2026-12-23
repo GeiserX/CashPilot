@@ -241,6 +241,8 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   // The value a browser reads from the box: the selected option's, else the first one's.
   const chosen = (html) => (/<option value="([^"]*)" selected>/.exec(html) ?? /<option value="([^"]*)"/.exec(html))?.[1];
   const label = "Proxy 7 is not available on this computer";
+  // It never offers the own IP by name, also when only a proxy may be used.
+  const refusal = "CashPilotClub can’t use proxy 7, so nothing was deployed. Check your proxies in Fleet or choose another route.";
   const cases = [
     ["picked, another proxy is left", state(), 7],
     ["picked, the list is empty", state({ proxies: [] }), 7],
@@ -262,7 +264,7 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
         routed: async (id) => { ran.push(`routed ${id}`); return {}; },
         direct: async () => { ran.push("direct"); return {}; },
       });
-      check(`a deploy with a gone proxy runs nothing and says why: ${where}`, out.kind === "refused" && out.message === `${label}, so nothing was deployed.` && ran.length === 0, JSON.stringify([out, ran]));
+      check(`a deploy with a gone proxy runs nothing and says why: ${where}`, out.kind === "refused" && out.message === refusal && ran.length === 0, JSON.stringify([out, ran]));
     }
   }
   const there = routeChoiceSection(service, state(), 8);

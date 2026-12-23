@@ -30,7 +30,7 @@ export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undef
       <div class="card-header">
         <div>
           <span class="card-title">${ht("restore.title")}</span>
-          <p class="muted compact-copy">${ht("restore.help", { ext: ".cpbackup", guide: GUIDE })}</p>
+          <p class="muted compact-copy">${ht("restore.help", { ext: ".cpbackup", guide: raw(`<button class="guide-link" data-url="${escapeHtml(GUIDE)}">${ht("restore.guide")}</button>`) })}</p>
         </div>
         ${missing ? "" : `<button class="compact-btn" id="restore-choose">${ht("restore.choose")}</button>`}
       </div>

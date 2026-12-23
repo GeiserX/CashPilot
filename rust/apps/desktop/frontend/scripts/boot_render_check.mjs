@@ -163,7 +163,7 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
   check("RULE 3: it shows the starting page first, once", run.log[0] === "starting" && run.log.filter((k) => k === "starting").length === 1, JSON.stringify(run.log));
   check("RULE 3: it asks with a backoff, not in a tight loop", run.calls() < 80, String(run.calls()));
   check("RULE 3: it says the start did not finish, in plain words", failedPage.includes("did not finish starting within 60 seconds") && !failedPage.includes(STILL_STARTING), failedPage);
-  check("RULE 3: it says it keeps checking", failedPage.includes("It keeps checking"), failedPage);
+  check("RULE 3: it says it keeps waiting", failedPage.includes("It keeps waiting"), failedPage);
   check("RULE 3: it keeps the Try again button", failedPage.includes("data-boot-retry"), failedPage);
 
   // RULE 5: and then moves on by itself.

@@ -1,5 +1,5 @@
 import "./style.css";
-import { EventsOn, listening } from "./bridge/runtime";
+import { EventsOn, listenersHang, listening } from "./bridge/runtime";
 import {
   CompleteOnboarding,
   GetAppState,
@@ -42,7 +42,7 @@ import type { AppState, HostCheckResult, InstallGuide, NotificationItem, Runtime
 import { redrawActivity, renderActivity } from "./screens/activity";
 import { renderSecurityView } from "./screens/security";
 import { redrawFleetProxies, renderFleet } from "./screens/fleet";
-import { loadLanguage } from "./app/language";
+import { applyLanguage, readLanguage } from "./app/language";
 import { loadImageUpdates, renderSettings } from "./screens/settings";
 import { wireJoinForm } from "./app/join";
 import { renderCatalog } from "./screens/catalog";
@@ -69,23 +69,37 @@ let dockerGuide: DockerGuide | null = null;
 // wait for it on a calm page, and keep a Try again on the failed page.
 const boot = createBoot({
   root,
-  load: async () => {
+  // Everything it reads stays here until it draws: an older try that ends late, or an
+  // event meanwhile, finds no state, so it can neither draw nor switch the language.
+  load: async (beforePage) => {
     wireBackendEvents();
     await listening();
-    setVersion((await GetDesktopInfo()).version);
+    const { version } = await GetDesktopInfo();
     const note = startNote(await TakeoverStatus());
-    await loadLanguage();
-    await loadAppState();
+    const language = await readLanguage();
+    beforePage(() => applyLanguage(language));
+    const request = ++runtimeCheckStarted;
+    const next = await GetAppState();
     const landOnSetup = await setupResumeStep();
+    // Only a newer try draws while this one reads. A request it took from Rust is shown now.
+    if (state && setupAsked) void openAskedSetup();
     return () => {
+      setVersion(version);
       setStartNote(note);
+      publishRead("all", request, next);
       landOnSetup();
       render();
-      if (hostReadingPending) {
-        hostReadingPending = false;
-        void refreshRuntimeSnapshot();
-      }
+      if (hostReadingPending) void refreshRuntimeSnapshot();
+      if (eventDuringStart) void onBackendEvent();
+      if (setupDuringStart) void openAskedSetup();
+      hostReadingPending = eventDuringStart = setupDuringStart = false;
     };
+  },
+  // A listener that never answers would hold every new try as well.
+  reload: () => {
+    if (!listenersHang()) return false;
+    window.location.reload();
+    return true;
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   after: (ms, fn) => void setTimeout(fn, ms),
@@ -100,6 +114,9 @@ let eventRefreshPending = false;
 let liveRefreshPending = false;
 let lastFullRead = 0;
 let hostReadingPending = false;
+// What came before the first screen. It runs right after it.
+let eventDuringStart = false;
+let setupDuringStart = false;
 let runtimeCheckStarted = 0;
 let runtimeCheckCompleted = 0;
 
@@ -136,11 +153,17 @@ function wireBackendEvents() {
   EventsOn("app:error", (payload) => showErrorToast(payload));
   EventsOn("app:notice", (payload) => showInfoToast(payload));
   // Windows reopened CashPilot after a restart while this window was open.
-  EventsOn("setup:resume", () => void setupResumeStep().then((landOnSetup) => {
-    landOnSetup();
-    if (dockerGuide) dockerGuide.showResume(setupResume);
-    else render();
-  }));
+  EventsOn("setup:resume", () => {
+    if (state) void openAskedSetup();
+    else setupDuringStart = true;
+  });
+}
+
+async function openAskedSetup() {
+  const landOnSetup = await setupResumeStep();
+  landOnSetup();
+  if (dockerGuide) dockerGuide.showResume(setupResume);
+  else render();
 }
 
 // A setup a restart interrupted, or a start with --resume-setup, lands on the
@@ -244,7 +267,11 @@ async function loadAppState(scope: "all" | "runtime" = "all", quiet = false) {
   // A full read that started before the newest applied one carries nothing newer:
   // its in-use read, reminders and release notice are older than what is shown.
   if (scope === "all" && request < lastFullRead) return;
+  publishRead(scope, request, next, quiet);
+}
 
+// Makes what GetAppState answered the state of the window, and updates what shows it.
+function publishRead(scope: "all" | "runtime", request: number, next: AppState, quiet = false) {
   const previous = state;
   let current: AppState;
   if (completeRuntimeCheck(request)) {
@@ -287,6 +314,7 @@ function liveRefresh() {
 }
 
 async function queueRead(live: boolean) {
+  if (!state && !live) eventDuringStart = true;
   if (!state || !state.config.firstRunComplete) return;
   if (live && !liveRefreshWanted()) return;
   if (eventRefreshInFlight) {

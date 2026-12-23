@@ -17,7 +17,12 @@ export function setState(next: AppState | null) {
 export let activeView: View = "dashboard";
 
 export function setActiveView(next: View) {
-  if (next !== activeView) visit++;
+  if (next !== activeView) {
+    visit++;
+    // The old page stays until the new one has its data. Its buttons would act there.
+    // The next page is another element, and the views above it stay usable.
+    document.querySelector("main")?.setAttribute("inert", "");
+  }
   activeView = next;
 }
 
