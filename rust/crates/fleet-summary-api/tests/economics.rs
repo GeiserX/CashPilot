@@ -98,16 +98,26 @@ async fn heating_uses_trailing_calendar_days_and_miners_stay_outside_totals() {
     let result = economics(json!({"today":"2026-01-15","now":500,"rates_usd":{"EUR":2.0},
         "config":{"power_price_per_kwh":"0.10","worker_1_watts":"100","worker_1_heat":"Resistive","worker_1_heat_months":"01,1"},
         "workers":[{"id":1,"status":"online","containers":[{"slug":"a"}],"system_info":{"miners":{"devices":[
-            {"target":"miner-a","watts":50,"read_at":320,"ok":true},
-            {"target":"miner-a","watts":40,"read_at":500,"ok":true},
-            {"target":"miner-b","watts":40,"read_at":319,"ok":true},
-            {"target":"miner-c","watts":40,"read_at":501,"ok":true}
+            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":50,"read_at":320,"ok":true},
+            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"axeos://192.168.1.6","protocol":"axeos","watts":40,"read_at":319,"ok":true},
+            {"target":"axeos://192.168.1.7","protocol":"axeos","watts":40,"read_at":501,"ok":true},
+            {"target":"miner-1","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"axeos://8.8.8.8","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"axeos://[fd00:ec2::254]","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"axeos://user:pass@192.168.1.8","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"http://192.168.1.9","protocol":"http","watts":40,"read_at":500,"ok":true},
+            {"target":"cgminer://10.0.0.12:4028","protocol":"cgminer","watts":1200,"read_at":490,"ok":true}
         ]}}}],"earned":{"a":10}})).await;
     assert_eq!(result["monthly_cost"], 14.6);
     assert_eq!(result["monthly_heat_credit"], 7.3);
     assert_eq!(result["monthly_net"], 2.7);
-    assert_eq!(result["lan_miners_monthly_cost"], 7.3);
-    assert_eq!(result["lan_miners"].as_array().unwrap().len(), 1);
+    assert_eq!(result["lan_miners_monthly_cost"], 182.5);
+    let miners = result["lan_miners"].as_array().unwrap();
+    assert_eq!(miners.len(), 2);
+    assert_eq!(miners[0]["target"], "axeos://192.168.1.5");
+    assert_eq!(miners[1]["target"], "cgminer://10.0.0.12:4028");
+    assert!(!result.to_string().contains("user:pass"));
     assert_eq!(result["machines"][0]["heat_settings"]["heat_months"], "1");
     assert_eq!(result["machines"][0]["heat_covers_all_in_season"], true);
     assert_eq!(

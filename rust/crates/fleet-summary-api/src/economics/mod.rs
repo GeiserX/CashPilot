@@ -6,7 +6,10 @@ use assessment::{Machine, totals};
 use chrono::{DateTime, NaiveDate, Utc};
 use heat::Heat;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    net::{Ipv4Addr, Ipv6Addr},
+};
 
 fn money(v: f64) -> f64 {
     round(v, 4)
@@ -78,6 +81,133 @@ fn complete(w: &Worker) -> bool {
             .iter()
             .all(|&k| info[k] != false)
         && !info.get("proxied").is_some_and(Value::is_null)
+}
+
+fn is_lan_v4(addr: Ipv4Addr) -> bool {
+    let [a, b, _, _] = addr.octets();
+    a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+}
+
+fn is_lan_v6(addr: Ipv6Addr) -> bool {
+    const AWS_META_V6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+    addr != AWS_META_V6 && (addr.segments()[0] & 0xfe00) == 0xfc00
+}
+
+fn valid_dns_label(label: &str) -> bool {
+    let bytes = label.as_bytes();
+    (1..=63).contains(&bytes.len())
+        && bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
+/// Port of `app/miner_read.py:_target`: accepts `axeos://host[:port]` and
+/// `cgminer://host[:port]` for LAN IPs or DNS hostnames, rejecting credentials,
+/// paths, queries, fragments, non-LAN IPs, and AWS IPv6 metadata.
+fn sanitize_miner_target(raw: &str) -> Option<(&'static str, String)> {
+    if raw.len() > 200
+        || !raw.bytes().all(|b| (0x21..=0x7e).contains(&b))
+        || raw.contains('?')
+        || raw.contains('#')
+    {
+        return None;
+    }
+    let (scheme_raw, authority) = raw.split_once("://")?;
+    if authority.is_empty() || authority.contains('/') || authority.contains('@') {
+        return None;
+    }
+    let protocol = match scheme_raw.to_ascii_lowercase().as_str() {
+        "axeos" => "axeos",
+        "cgminer" => "cgminer",
+        _ => return None,
+    };
+
+    let (host_raw, port_raw, bracketed) = if let Some(rest) = authority.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let host = &rest[..end];
+        let after = &rest[end + 1..];
+        let port = if after.is_empty() {
+            None
+        } else {
+            Some(after.strip_prefix(':')?)
+        };
+        (host, port, true)
+    } else if let Some((host, port)) = authority.rsplit_once(':') {
+        (host, Some(port), false)
+    } else {
+        (authority, None, false)
+    };
+
+    let port = match port_raw {
+        None => None,
+        Some(p) if (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) => {
+            let parsed = p.parse::<u16>().ok()?;
+            if parsed == 0 {
+                return None;
+            }
+            Some(parsed)
+        }
+        Some(_) => return None,
+    };
+
+    let canonical_host = if bracketed {
+        if host_raw.is_empty()
+            || !host_raw
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        {
+            return None;
+        }
+        let v6 = host_raw.parse::<Ipv6Addr>().ok()?;
+        if let Some(v4) = v6.to_ipv4_mapped() {
+            if !is_lan_v4(v4) {
+                return None;
+            }
+            v4.to_string()
+        } else {
+            if !is_lan_v6(v6) {
+                return None;
+            }
+            v6.to_string()
+        }
+    } else {
+        if host_raw.is_empty()
+            || !host_raw
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        {
+            return None;
+        }
+        if let Ok(v4) = host_raw.parse::<Ipv4Addr>() {
+            if !is_lan_v4(v4) {
+                return None;
+            }
+            v4.to_string()
+        } else {
+            let lower = host_raw.to_ascii_lowercase();
+            let dns_name = lower.strip_suffix('.').unwrap_or(&lower);
+            if dns_name.is_empty()
+                || dns_name.len() > 253
+                || !dns_name.split('.').all(valid_dns_label)
+            {
+                return None;
+            }
+            lower
+        }
+    };
+
+    let host_disp = if canonical_host.contains(':') {
+        format!("[{canonical_host}]")
+    } else {
+        canonical_host
+    };
+    let url = match port {
+        Some(p) => format!("{protocol}://{host_disp}:{p}"),
+        None => format!("{protocol}://{host_disp}"),
+    };
+    Some((protocol, url))
 }
 
 impl Snapshot {
@@ -188,18 +318,16 @@ impl Snapshot {
         for worker in self.workers.iter().filter(|w| w.online()) {
             let mut seen = HashSet::new();
             for d in array(&worker.info()["miners"]["devices"]).iter().take(64) {
-                let target = text(&d["target"]);
-                if !target.starts_with("miner-")
-                    || !target
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                {
+                let Some((protocol, target)) = sanitize_miner_target(text(&d["target"])) else {
+                    continue;
+                };
+                if d["protocol"].as_str() != Some(protocol) {
                     continue;
                 }
                 let Some(read_at) = timestamp(&d["read_at"]) else {
                     continue;
                 };
-                if !seen.insert(target)
+                if !seen.insert(target.clone())
                     || d["ok"] != true
                     || !(0..=180).contains(&self.now.saturating_sub(read_at))
                 {
