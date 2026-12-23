@@ -110,6 +110,18 @@ pub async fn recover_moves(
     conflicts: Option<&mut BTreeMap<String, String>>,
     listed: Option<&[Value]>,
 ) -> Vec<String> {
+    recover_moves_collecting(state, min_age, conflicts, listed, None).await
+}
+
+/// Finish interrupted copy moves; when `down_tunnels` is `Some`, queue down-tunnel starts so
+/// the heartbeat can run them in the background after releasing `swap_lock` (`pt.py:7605`).
+pub async fn recover_moves_collecting(
+    state: &WorkerState,
+    min_age: Option<f64>,
+    conflicts: Option<&mut BTreeMap<String, String>>,
+    listed: Option<&[Value]>,
+    mut down_tunnels: Option<&mut Vec<(Value, i64, String, Option<String>)>>,
+) -> Vec<String> {
     let min_age = min_age.unwrap_or(state.proxied.staged_stale_seconds as f64);
     let owned_list;
     let containers: &[Value] = match listed {
@@ -191,7 +203,12 @@ pub async fn recover_moves(
                 done.push(msg);
             }
             Ok(SettleMoveOutcome::StartDownTunnel { tunnel, clone_id }) => {
-                super::status::start_down_tunnel(state, &tunnel, pid, &name, Some(&clone_id)).await;
+                if let Some(ref mut queue) = down_tunnels {
+                    queue.push((tunnel, pid, name, Some(clone_id)));
+                } else {
+                    super::status::start_down_tunnel(state, &tunnel, pid, &name, Some(&clone_id))
+                        .await;
+                }
             }
             Err(ProxyError::RecoveryConflict { message }) => {
                 let _ = writeln!(std::io::stderr(), "WARNING: {message}");
@@ -211,7 +228,34 @@ pub async fn recover_moves(
     done
 }
 
-/// Settle a single interrupted copy move (`_settle_move`).
+/// Stop `tunnel` if no other live earner (excluding `exclude_id`) still uses it (`pt.py:5869, 5884`).
+/// Returns `Ok(true)` if the tunnel is stopped or still wanted by another copy, `Ok(false)` if
+/// the stop was not confirmed.
+async fn stop_if_unwanted_excluding(
+    state: &WorkerState,
+    tunnel: &Value,
+    exclude_id: Option<&str>,
+) -> Result<bool, ProxyError> {
+    let members = sidecar::members(state, tunnel).await?;
+    let other_live = members.iter().any(|m| {
+        exclude_id.is_none_or(|ex| id_of(m) != ex)
+            && matches!(status_of(m), "running" | "restarting" | "paused")
+    });
+    if other_live {
+        return Ok(true);
+    }
+    let tid = id_of(tunnel);
+    let _ = state
+        .docker
+        .stop_container(tid, Some(SIDECAR_STOP_SECONDS))
+        .await;
+    let _ = gate::stop_gate(state, tunnel, false).await;
+    match state.docker.inspect_container(tid).await {
+        Ok(re) => Ok(!LIVE_STATES.contains(&status_of(&re))),
+        Err(DockerError::NotFound(_)) => Ok(true),
+        Err(err) => Err(ProxyError::Docker(err)),
+    }
+}
 pub async fn settle_move(
     state: &WorkerState,
     name: &str,
@@ -426,7 +470,7 @@ pub async fn settle_move(
         && is_tunnel(Some(src), None)
         && label(src, LABEL_PROXY) == label(a, LABEL_PROXY)
     {
-        super::ops::stop_if_unwanted(state, src).await;
+        let _ = stop_if_unwanted_excluding(state, src, Some(id_of(a))).await;
     }
 
     if let Some(ref a) = aside
@@ -461,7 +505,12 @@ pub async fn settle_move(
                     watchdog::hold_owed(state, name, a, clone_ref, ids, &phase).await?;
                     inspect_trip = false;
                 }
-                super::ops::stop_if_unwanted(state, dest).await;
+                if !stop_if_unwanted_excluding(state, dest, None)
+                    .await
+                    .unwrap_or(false)
+                {
+                    return Ok(SettleMoveOutcome::Nothing);
+                }
                 if inspect_trip
                     && watchdog::trip_seen(state, Some(dest), false, true, None).await
                         != Some(false)
@@ -852,15 +901,24 @@ pub async fn settle_move(
 
 pub use super::move_engine::aside_is_copy;
 
-/// Whether a `-moving` half has a committed move record (`_committed_move`).
+/// Whether a `-moving` half has a committed move record (`_committed_move`, `pt.py:649-666`).
 pub fn committed_move(
     state: &WorkerState,
     name: &str,
     holder: Option<&Value>,
     aside: &Value,
+    has_staged: bool,
 ) -> Option<String> {
+    let h = holder?;
+    if has_staged || !matches!(status_of(aside), "exited" | "dead" | "removing") {
+        return None;
+    }
     let (_, old_id, clone_id, phase) = markers::move_record(&state.data_dir, name).ok()?;
-    if id_of(aside) == old_id && holder.is_some_and(|h| id_of(h) == clone_id) {
+    if old_id != clone_id
+        && id_of(aside) == old_id
+        && id_of(h) == clone_id
+        && (phase == "committed" || (phase == "started-and-ready" && going(Some(aside))))
+    {
         Some(phase)
     } else {
         None
@@ -1054,32 +1112,49 @@ pub async fn settle_replaced_unless_busy(state: &WorkerState, aside: &Value) -> 
 /// Finish a stale staged shared tunnel that still holds copies (`_finish_stale_staged`).
 ///
 /// Caller must already hold `state.proxied.swap_lock` (e.g. `status::status_with_inventory_ref`).
-pub async fn finish_stale_staged(state: &WorkerState, staged: &Value) -> Option<String> {
+pub async fn finish_stale_staged(
+    state: &WorkerState,
+    staged: &Value,
+) -> Option<(String, Option<Value>)> {
     let pid = label(staged, LABEL_PROXY).and_then(|s| s.parse::<i64>().ok())?;
     if !is_shared(Some(staged), Some(pid)) {
         return None;
     }
     let lock = state.proxied.proxy_lock(pid);
     let Ok(_guard) = lock.try_lock() else {
-        return Some("Busy with another change to this proxy.".to_owned());
+        return Some((
+            t("reason.tunnel.busy", json!({})),
+            Some(json!({"code": "reason.tunnel.busy", "params": {}})),
+        ));
     };
     let key = own_key(Some(staged));
     let final_name = shared_tunnel_name(pid, key);
     let current = match sidecar::get_container(state, &final_name).await {
         Ok(c) => c,
-        Err(err) => return Some(redact::redact(&err.to_string(), &[])),
+        Err(err) => return Some((redact::redact(&err.to_string(), &[]), None)),
     };
     if let Some(ref cur) = current
         && !is_tunnel_for(Some(cur), pid, key)
     {
-        return Some(format!("Container {final_name} is not a CashPilot tunnel."));
+        return Some((
+            t("reason.tunnel.name_taken", json!({"name": final_name})),
+            Some(json!({"code": "reason.tunnel.name_taken", "params": {"name": final_name}})),
+        ));
     }
     if let Ok(half) = move_engine::moving_copies(state, staged, current.as_ref()).await
         && !half.is_empty()
     {
-        return Some(format!(
-            "Waiting for half-moved copies to settle: {}",
-            half.into_iter().collect::<Vec<_>>().join(", ")
+        let count = half.len();
+        let names = half.into_iter().collect::<Vec<_>>().join(", ");
+        return Some((
+            t(
+                "reason.tunnel.half_moved",
+                json!({"names": names, "count": count}),
+            ),
+            Some(json!({
+                "code": "reason.tunnel.half_moved",
+                "params": {"names": names, "count": count}
+            })),
         ));
     }
     if tunnel_mgr::replaced_before_use(staged) {
@@ -1092,9 +1167,9 @@ pub async fn finish_stale_staged(state: &WorkerState, staged: &Value) -> Option<
             .get(id_of(staged))
             .or_else(|| current.as_ref().and_then(|c| failed.get(id_of(c))))
         {
-            return Some(f.reason.clone());
+            return Some((f.reason.clone(), f.reason_wire.clone()));
         }
-        return Some("Waiting to replace an older tunnel.".to_owned());
+        return Some(("Waiting to replace an older tunnel.".to_owned(), None));
     }
     let res = tunnel_mgr::finish_staged(
         state,
@@ -1108,10 +1183,19 @@ pub async fn finish_stale_staged(state: &WorkerState, staged: &Value) -> Option<
     .await;
     match res {
         Ok(_) => None,
-        Err(tunnel_mgr::FinishStagedError::Unusable(msg)) => Some(msg),
+        Err(tunnel_mgr::FinishStagedError::Unusable(msg)) => Some((msg, None)),
+        Err(tunnel_mgr::FinishStagedError::Proxy(ProxyError::DeployTargetChanged { .. })) => {
+            Some((
+                t("reason.tunnel.recovery_skipped_target_changed", json!({})),
+                Some(json!({
+                    "code": "reason.tunnel.recovery_skipped_target_changed",
+                    "params": {}
+                })),
+            ))
+        }
         Err(tunnel_mgr::FinishStagedError::Proxy(err)) => {
             let txt = redact::redact(&err.message(), &[]);
-            Some(txt.chars().take(300).collect())
+            Some((txt.chars().take(300).collect(), None))
         }
     }
 }

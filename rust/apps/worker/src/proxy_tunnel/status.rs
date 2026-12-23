@@ -95,14 +95,14 @@ async fn status_with_inventory_inner(
     drop(swap_guard);
     match res {
         Ok((rows, listed, down_tunnels)) => {
-            for (tunnel_c, pid, ename) in down_tunnels {
+            for (tunnel_c, pid, ename, clone_id) in down_tunnels {
                 if let Some(ref arc) = bg_state {
                     let st = arc.clone();
                     tokio::spawn(async move {
-                        start_down_tunnel(&st, &tunnel_c, pid, &ename, None).await;
+                        start_down_tunnel(&st, &tunnel_c, pid, &ename, clone_id.as_deref()).await;
                     });
                 } else {
-                    start_down_tunnel(state, &tunnel_c, pid, &ename, None).await;
+                    start_down_tunnel(state, &tunnel_c, pid, &ename, clone_id.as_deref()).await;
                 }
             }
             Ok((rows, listed))
@@ -111,11 +111,28 @@ async fn status_with_inventory_inner(
     }
 }
 
+/// Whether an isolated copy's gate reports its WireGuard server went quiet (`pt.py:6445-6458`).
+async fn gate_stale(state: &WorkerState, sidecar_c: Option<&Value>) -> bool {
+    let Some(t_c) = sidecar_c else {
+        return false;
+    };
+    if !gate::is_isolated(Some(t_c)) {
+        return false;
+    }
+    let Ok(Some(g)) = gate::gate_of(state, t_c).await else {
+        return false;
+    };
+    sidecar::read_exit(state, &g, false)
+        .await
+        .and_then(|info| info.get("stale").and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
 async fn status_inner(
     state: &WorkerState,
     bg_state: Option<&Arc<WorkerState>>,
     collect_stats: bool,
-) -> Result<(Vec<Value>, bool, Vec<(Value, i64, String)>), ProxyError> {
+) -> Result<(Vec<Value>, bool, Vec<(Value, i64, String, Option<String>)>), ProxyError> {
     let mut found = list_inspected_proxied(state).await.map_err(|err| {
         ProxyError::tunnel(t(
             "err.proxy_tunnel.could_not_list_proxied_copies",
@@ -123,8 +140,16 @@ async fn status_inner(
         ))
     })?;
 
+    let mut down_tunnels: Vec<(Value, i64, String, Option<String>)> = Vec::new();
     let mut conflicts: BTreeMap<String, String> = BTreeMap::new();
-    let recovered = recovery::recover_moves(state, None, Some(&mut conflicts), Some(&found)).await;
+    let recovered = recovery::recover_moves_collecting(
+        state,
+        None,
+        Some(&mut conflicts),
+        Some(&found),
+        Some(&mut down_tunnels),
+    )
+    .await;
     if !recovered.is_empty()
         && let Ok(refreshed) = list_inspected_proxied(state).await
     {
@@ -166,15 +191,17 @@ async fn status_inner(
         {
             let cid = id_of(container);
             if every_earner.iter().any(|e| tunnel_id_of(e) == cid) {
-                if let Some(reason) = recovery::finish_stale_staged(state, container).await {
-                    stuck.insert(
-                        cid.to_owned(),
-                        json!({
-                            "tunnel": cname,
-                            "age_seconds": age_seconds(container) as i64,
-                            "reason": reason,
-                        }),
-                    );
+                if let Some((reason, reason_wire)) =
+                    recovery::finish_stale_staged(state, container).await
+                {
+                    let mut obj = Map::new();
+                    obj.insert("tunnel".into(), json!(cname));
+                    obj.insert("age_seconds".into(), json!(age_seconds(container) as i64));
+                    obj.insert("reason".into(), json!(reason));
+                    if let Some(wire) = reason_wire {
+                        obj.insert("reason_wire".into(), wire);
+                    }
+                    stuck.insert(cid.to_owned(), Value::Object(obj));
                 }
             } else {
                 let _ = sidecar::remove_quietly(state, container, SIDECAR_STOP_SECONDS, true, true)
@@ -285,7 +312,9 @@ async fn status_inner(
         let moving = hname.ends_with(MOVING_SUFFIX);
         if moving {
             let canonical = hname.strip_suffix(MOVING_SUFFIX).unwrap_or(&hname);
-            if recovery::committed_move(state, canonical, holder, half).as_deref()
+            let staged_name = format!("{canonical}{STAGED_SUFFIX}");
+            let has_staged = found.iter().any(|c| name_of(c) == staged_name);
+            if recovery::committed_move(state, canonical, holder, half, has_staged).as_deref()
                 == Some("committed")
             {
                 continue;
@@ -395,7 +424,6 @@ async fn status_inner(
     recovery::sweep_gates(state).await;
 
     let stopped = markers::held(&state.proxied, &state.data_dir).ok();
-    let mut down_tunnels: Vec<(Value, i64, String)> = Vec::new();
     for (key, (earner, sidecar_c)) in &pairs {
         if let Some(ref stopped_set) = stopped
             && let Some(e) = earner
@@ -410,7 +438,7 @@ async fn status_inner(
             let failed =
                 markers::recorded_failed(&state.data_dir, &ename, id_of(e)).unwrap_or(true);
             if !conflicts.contains_key(&ename) && !stopped_set.contains(&ename) && !failed {
-                down_tunnels.push((t_c.clone(), pid, ename));
+                down_tunnels.push((t_c.clone(), pid, ename, None));
             }
         }
     }
@@ -554,9 +582,11 @@ async fn status_inner(
                 .and_then(|e| e.get("country").cloned())
                 .unwrap_or(Value::Null),
         );
-        let stale = exit_info
-            .as_ref()
-            .is_some_and(|e| e.get("stale").and_then(Value::as_bool).unwrap_or(false));
+        let stale = exit_info.is_some()
+            && (exit_info
+                .as_ref()
+                .is_some_and(|e| e.get("stale").and_then(Value::as_bool).unwrap_or(false))
+                || gate_stale(state, sidecar_c.as_ref()).await);
         entry.insert("exit_stale".into(), json!(stale));
 
         if is_aside
@@ -570,10 +600,6 @@ async fn status_inner(
         }
         if let Some(ref conf) = conflict {
             entry.insert("recovery_skipped".into(), json!(conf));
-            entry.insert(
-                "recovery_skipped_wire".into(),
-                json!({"key": "err.proxy_tunnel.recovery_skipped_generic", "params": {"reason": conf}}),
-            );
         } else if let Some(t_c) = sidecar_c {
             let tid = id_of(t_c);
             let fail_info = {
@@ -595,8 +621,7 @@ async fn status_inner(
             if let Some((reason, reason_wire)) = fail_info {
                 entry.insert("recovery_skipped".into(), json!(reason));
                 if let Some(wire) = reason_wire {
-                    entry.insert("recovery_skipped_wire".into(), wire.clone());
-                    entry.insert("reason_wire".into(), wire);
+                    entry.insert("recovery_skipped_wire".into(), wire);
                 }
             }
         }
@@ -1131,25 +1156,27 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
     let Ok(all) = state.docker.list_containers(true).await else {
         return;
     };
+    let mut listed_ids: HashSet<String> = HashSet::new();
     let mut found = Vec::new();
     for item in all {
         if label(&item, LABEL_MANAGED) == Some("true")
             && label(&item, LABEL_ROLE) == Some(ROLE_TUNNEL)
             && label(&item, LABEL_PROXY).is_some()
-            && let Ok(inspected) = state.docker.inspect_container(id_of(&item)).await
         {
-            found.push(inspected);
+            listed_ids.insert(id_of(&item).to_owned());
+            if let Ok(inspected) = state.docker.inspect_container(id_of(&item)).await {
+                found.push(inspected);
+            }
         }
     }
-    let found_ids: HashSet<String> = found.iter().map(|t| id_of(t).to_owned()).collect();
-    recovery::retry_failed_gates(state, &found, &found_ids).await;
+    recovery::retry_failed_gates(state, &found, &listed_ids).await;
     {
         let mut failed = state
             .proxied
             .replace_failed
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        failed.retain(|tid, _| found_ids.contains(tid));
+        failed.retain(|tid, _| listed_ids.contains(tid));
     }
     {
         let mut waiting = state
@@ -1157,7 +1184,7 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
             .replace_waiting
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        waiting.retain(|tid, w| found_ids.contains(tid) && found_ids.contains(w));
+        waiting.retain(|tid, w| listed_ids.contains(tid) && listed_ids.contains(w));
     }
 
     let by_name: HashMap<String, Value> = found.iter().map(|t| (name_of(t), t.clone())).collect();
@@ -1312,12 +1339,12 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
     }
 }
 
-/// Resume interrupted proxied work on worker start and when Docker comes up (`_resume_proxied_work`).
+/// Resume interrupted proxied work on worker start and when Docker comes up (`worker_api.py:1385-1404`).
 pub fn spawn_resume_proxied_work(state: Arc<WorkerState>) {
     tokio::spawn(async move {
         let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
-        let _ = super::ops::sweep_test_tunnels(&state, 0.0).await;
-        let _ = legacy::migrate_legacy(&state).await;
+        let min_age = state.proxied.started_at.elapsed().as_secs_f64();
+        let _ = super::ops::sweep_test_tunnels(&state, min_age).await;
         replace_restarting_tunnels(&state).await;
     });
 }

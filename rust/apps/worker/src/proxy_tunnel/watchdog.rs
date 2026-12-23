@@ -207,7 +207,7 @@ pub fn hold_for_trip(state: &WorkerState, name: &str) -> Result<(), ProxyError> 
     let _ = markers::set_id(
         &state.proxied,
         &state.data_dir,
-        TRIPPED_MARKER,
+        markers::HELD_MARKER,
         &clearing,
         false,
         false,
@@ -811,6 +811,7 @@ pub fn record_unrecorded_trips(state: &WorkerState) -> std::collections::BTreeSe
             Ok(s) => s,
             Err(_) => continue,
         };
+        held_set.remove(&format!("{name}{}", markers::WATCHDOG_CLEAR_SUFFIX));
         held_set.insert(name.clone());
         if markers::write_names(&state.proxied, &held_path, &held_set).is_err() {
             continue;

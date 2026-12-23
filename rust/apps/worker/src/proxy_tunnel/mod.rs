@@ -83,6 +83,8 @@ pub struct ProxyTunnelState {
     pub resolver_override: Mutex<Option<HashMap<String, Result<String, String>>>>,
     pub egress_ip_override: Mutex<Option<Option<String>>>,
     pub folder_sync_error: Mutex<Option<String>>,
+    /// Process start time, used to avoid sweeping in-flight proxy test tunnels on Docker reconnect.
+    pub started_at: Instant,
 }
 
 impl Default for ProxyTunnelState {
@@ -110,6 +112,7 @@ impl Default for ProxyTunnelState {
             resolver_override: Mutex::new(None),
             egress_ip_override: Mutex::new(None),
             folder_sync_error: Mutex::new(None),
+            started_at: Instant::now(),
         }
     }
 }
