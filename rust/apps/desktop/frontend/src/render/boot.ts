@@ -15,10 +15,12 @@
 
 import { escapeHtml } from "./format.js";
 import { ht, t } from "./i18n.js";
+import type { TakeoverStatus } from "../wails";
 
 /**
  * The exact text of the error while Rust starts. A command rejects with an Error whose
  * message is the error's text, so this text is the signal.
+ * tests/test_desktop_screens.py compares it with the text in Rust.
  */
 export const STILL_STARTING = "app is still starting";
 
@@ -37,17 +39,31 @@ export function isStillStarting(error: unknown): boolean {
   return errorText(error) === STILL_STARTING;
 }
 
+/** Rust will not start with the data it found. Asking again gives the same answer. */
+export class StartRefused extends Error {}
+
+/**
+ * The start has three ends. Still running: the boot waits and asks again, so no event
+ * can be missed. Done: the note for the user, "" when there is none. Refused: an error.
+ */
+export function startNote(start: TakeoverStatus): string {
+  if (start.state === "done") return start.detail;
+  if (start.state === "pending") throw new Error(STILL_STARTING);
+  throw new StartRefused([start.reason, start.detail].filter(Boolean).join(": "));
+}
+
 /** The calm page shown while Rust starts. */
 export function renderStarting(): string {
   return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p>${ht("boot.starting.body")}</p></section></main>`;
 }
 
-/** The failed page, with the error and a Try again button. */
+/** The failed page, with the error, and a Try again button when that can help. */
 export function renderFailed(error: unknown): string {
   const text = isStillStarting(error)
     ? t("boot.failed.slow", { seconds: BOOT_WAIT_MS / 1000 })
     : errorText(error);
-  return `<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1><pre>${escapeHtml(text)}</pre><div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div></section></main>`;
+  const refused = error instanceof StartRefused;
+  return `<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1>${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
 }
 
 export interface BootSteps {

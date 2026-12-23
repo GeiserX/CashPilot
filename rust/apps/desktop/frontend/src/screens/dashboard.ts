@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup } from "../bridge/app";
+import { NotReady, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
@@ -57,8 +57,10 @@ async function loadUsage() {
     if (request !== usageRequest) return;
     usageView = view;
     usageContainer = view.container;
-  } catch {
+  } catch (error) {
     // The app is still starting or the store is busy: keep what is drawn.
+    const empty = document.querySelector<HTMLDivElement>("#usage-panel");
+    if (error instanceof NotReady && empty) empty.innerHTML = `<div class="chart-empty" data-not-ready><span>${escapeHtml(error.message)}</span></div>`;
     return;
   }
   const panel = document.querySelector<HTMLDivElement>("#usage-panel");
@@ -577,11 +579,12 @@ function drawReveal(slot: HTMLElement) {
 type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
 
 async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
-  const cli = await ContainerCLI(slug).catch(() => "");
+  const cli = await ContainerCLI(slug).catch(orWithout(""));
   let plan: RemovalPlan;
   try {
     plan = await PlanServiceRemoval(slug);
-  } catch {
+  } catch (error) {
+    if (error instanceof NotReady) throw error;
     // The removal keeps any saved login (services.Manager.remove).
     return (await ask(`${t("main.service.removeConfirm", {name: serviceName})}\n\n${t("removal.loginStays")}`)) === "yes" ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }

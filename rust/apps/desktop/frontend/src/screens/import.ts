@@ -1,6 +1,6 @@
 // Settings > Import: read another tool's configuration, show what it would add,
 // save it, and deploy what it found.
-import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminApproval, GetCredentials, PreflightService, PreviewImport } from "../bridge/app";
+import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminApproval, GetCredentials, PreflightService, PreviewImport, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { loadAppState } from "../app/hooks";
@@ -250,7 +250,7 @@ async function runImportDeploy(slug: string) {
     const service = state?.services?.find((item) => item.slug === slug);
     const fields = service ? serviceFormFields(service, state?.collectorFields) : [];
     const saved = await GetCredentials(slug);
-    const report = await PreflightService(slug).catch(() => null);
+    const report = await PreflightService(slug).catch(orWithout(null));
     if (statuses !== importDeploys || activeView !== "import") return;
     const gap = state && localDockerGap(service, state.runtime);
     if (gap) {

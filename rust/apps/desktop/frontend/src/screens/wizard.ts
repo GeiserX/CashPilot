@@ -1,6 +1,6 @@
 // The setup wizard: pick categories and services, fill each service's form, and
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
-import { CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, GetEarningsSummary, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
+import { NotReady, CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, GetEarningsSummary, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
@@ -26,7 +26,7 @@ import { thirdPartyAckGiven } from "../render/third_party";
 import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
 import { categoryTile, renderWizardServiceSetup, serviceTile, wizardServiceDeployedMark, wizardSummaryStatus } from "../render/wizard";
-import type { AdminStep, AppState, CredentialCheckResult, Deployment, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
+import type { AdminStep, AppState, CredentialCheckResult, Deployment, Payout, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
 import { hasBalanceReader } from "../render/actions";
 
@@ -320,8 +320,14 @@ export function renderSetupWizard(current: AppState) {
 async function hydratePayouts(service: Service) {
   const box = document.querySelector<HTMLElement>(`[data-payouts-slug="${CSS.escape(service.slug)}"]`);
   if (!box) return;
-  const payouts = await ListPayouts(service.slug).catch(() => null);
-  box.innerHTML = payoutLedger(service, payouts);
+  let payouts: Payout[] | null = null;
+  let why: string | undefined;
+  try {
+    payouts = await ListPayouts(service.slug);
+  } catch (error) {
+    if (error instanceof NotReady) why = error.message;
+  }
+  box.innerHTML = payoutLedger(service, payouts, why);
   box.querySelector<HTMLButtonElement>("[data-record-payout]")?.addEventListener("click", () => void recordPayout(service, box));
   box.querySelectorAll<HTMLButtonElement>("[data-remove-payout]").forEach((button) => {
     button.addEventListener("click", () => void removePayout(service, Number(button.dataset.removePayout)));
@@ -556,12 +562,15 @@ async function hydrateWizardPreflight(service: Service) {
   const select = document.querySelector<HTMLSelectElement>(`[data-wizard-where="${service.slug}"]`);
   const deploy = document.querySelector<HTMLButtonElement>(`[data-wizard-action="deploy"][data-slug="${service.slug}"]`);
   let report: PreflightReport | null = null;
+  let notReady = "";
   const draw = () => {
     if (!slot.isConnected || !state) return;
     const worker = whereChoice(select?.value);
     const gap = localDockerGap(service, state.runtime);
     if (deploy) deploy.disabled = service.manualOnly || (worker === null && !!gap);
-    slot.innerHTML = renderPreflight(report, worker, gap, service);
+    slot.innerHTML = notReady && worker === null && !gap
+      ? `<p class="tip" role="status" data-not-ready>${escapeHtml(notReady)}</p>`
+      : renderPreflight(report, worker, gap, service);
     slot.querySelector('[data-view="runtime"]')?.addEventListener("click", () => {
       ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav("runtime", wizardStep));
       wizardWhereDrafts = {};
@@ -572,7 +581,12 @@ async function hydrateWizardPreflight(service: Service) {
   wizardPreflightDraws.set(service.slug, draw);
   select?.addEventListener("change", draw);
   draw();
-  report = await PreflightService(service.slug).catch(() => null);
+  try {
+    report = await PreflightService(service.slug);
+  } catch (error) {
+    // No panel after an error: an empty one would look like an answer.
+    if (error instanceof NotReady) notReady = error.message;
+  }
   draw();
 }
 

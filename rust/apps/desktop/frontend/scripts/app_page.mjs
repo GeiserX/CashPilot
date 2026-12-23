@@ -48,6 +48,9 @@ function standIn(table) {
   window.setTimeout = (run, ms, ...values) => later(fire, ms, run, values);
   const own = {
     GetDesktopInfo: () => ({ name: "CashPilotClub Desktop", version: "0.0.0", setupAvailable: false }),
+    // The start is over and says nothing, unless a scenario sets window.start.
+    TakeoverStatus: () => window.start?.() ?? { state: "done", reason: "ok", detail: "" },
+    TakeSetupResume: () => window.setupAsked?.() ?? false,
     OpenLink: (url) => window.onOpen?.(url),
   };
   const callbacks = [];

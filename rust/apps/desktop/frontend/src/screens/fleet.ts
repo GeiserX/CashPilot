@@ -1,10 +1,10 @@
 // The Fleet page: the workers and phones that report here, how they reach this
 // computer, and the proxies.
-import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, ContainerCLI, CopySecret, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy } from "../bridge/app";
+import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, ContainerCLI, CopySecret, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
-import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
+import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { flashCopied } from "../render/copy";
@@ -64,6 +64,7 @@ export async function renderFleet() {
   try {
     fleet = await GetFleetState();
   } catch (error) {
+    if (!fleetRedrawIsCurrent(request, fleetRequest, activeView) || renderNotReady("fleet", t("main.fleet.title"), error)) return;
     showErrorToast({scope: "fleet", error: String(error)});
     return;
   }
@@ -405,7 +406,7 @@ function wireProxies() {
     // on the dashboard, which say its volumes stay.
     const plan = proxiedCopyPlan(slug, state?.deployments);
     const name = proxyById(id)?.copies.find((c) => c.slug === slug)?.name || slug;
-    const cli = plan ? await ContainerCLI(slug).catch(() => "") : "";
+    const cli = plan ? await ContainerCLI(slug).catch(orWithout("")) : "";
     if ((await ask(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) !== "yes") return;
     await RemoveProxiedCopy(slug, id);
     // Asked again: the runtime may not have answered before the removal.

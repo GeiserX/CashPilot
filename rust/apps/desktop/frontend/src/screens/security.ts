@@ -1,7 +1,8 @@
-import { SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMRemoveHostCopies, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMUndoPlan, SecureVMVerify } from "../bridge/app";
+import { NotReady, SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMRemoveHostCopies, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMUndoPlan, SecureVMVerify } from "../bridge/app";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
 import { activeView } from "../app/store";
 import { showErrorToast } from "../app/toast";
+import { escapeHtml } from "../render/format";
 import { t } from "../render/i18n";
 import { canEditSecureVMMedia, hasSecureVMMedia, renderSecureVM, secureVMInstallReady, unreadSecureVM, type SecureVMMedia } from "../render/securevm";
 import type { AppState, SecureVMRemoveResult, SecureVMStatus as SecureVMReading, SecureVMUndoPlan as SecureVMPlan } from "../wails";
@@ -82,6 +83,14 @@ async function refreshSecureVM() {
     status = await SecureVMStatus();
   } catch (error) {
     if (seq !== secureVMSeq) return;
+    const place = document.querySelector<HTMLDivElement>("#securevm-slot");
+    if (error instanceof NotReady && place) {
+      // The page says it once, and nothing asks again until the page is opened again.
+      place.innerHTML = `<p class="tip" role="status" data-not-ready>${escapeHtml(error.message)}</p>`;
+      window.clearInterval(secureVMTimer);
+      secureVMTimer = undefined;
+      return;
+    }
     showErrorToast({scope: "securevm", error: String(error)});
     // The last reading is stale now: show it as unread until a read works.
     if (!secureVM) return;

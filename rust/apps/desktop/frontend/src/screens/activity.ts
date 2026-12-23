@@ -1,7 +1,7 @@
 // The Activity page: what each container's network traffic looked like.
 import { DeleteActivityData, GetActivity, GetActivityDetail, RefreshActivityNetworks, SetActivityEnabled } from "../bridge/app";
 import { ask } from "../app/ask";
-import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
+import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { renderActivityPage } from "../render/activity";
@@ -37,6 +37,7 @@ export async function renderActivity(view?: ActivityView) {
     data = view || (await GetActivity(activityDays));
   } catch (error) {
     if (page !== activityPage || request !== activityRequest || activeView !== "activity") return;
+    if (renderNotReady("activity", t("main.activity.title"), error)) return;
     showErrorToast({scope: "activity", error: String(error)});
     return;
   }

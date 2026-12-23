@@ -293,7 +293,7 @@ code { color: var(--text-primary); }
 
 /* A newer release is out (render/release_notice.ts): one quiet line under the
    top bar, closed with ×. */
-.release-notice {
+.start-note, .release-notice {
   display: flex; gap: 8px; align-items: center;
   max-width: var(--page-max); width: 100%; margin: 0 auto; padding: 8px 24px;
   color: var(--text-muted); font-size: var(--fs-2);

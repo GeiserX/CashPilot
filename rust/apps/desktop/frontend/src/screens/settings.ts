@@ -7,7 +7,7 @@ import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app
 import { wireJoinForm } from "../app/join";
 import { chooseLanguage, languageState } from "../app/language";
 import { refreshState } from "../app/refresh";
-import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
+import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
 import { activeView, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { flashCopied } from "../render/copy";
@@ -58,6 +58,7 @@ export async function renderSettings(current: AppState) {
   try {
     settings = await GetSettingsState();
   } catch (error) {
+    if (request !== settingsRequest || activeView !== "settings" || renderNotReady("settings", t("main.settings.title"), error)) return;
     showErrorToast({scope: "settings", error: String(error)});
     return;
   }
