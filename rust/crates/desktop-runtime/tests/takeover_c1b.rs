@@ -353,7 +353,7 @@ impl HelperRegistrar for FakeRegistrar {
         &self,
         _exec_path: &str,
         _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
-        _before_unload: &dyn Fn() -> Result<(), String>,
+        _note: &dyn Fn(bool) -> Result<(), String>,
     ) -> Result<bool, String> {
         self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
         Ok(false)
@@ -5069,7 +5069,6 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
 
 const R10D_EXE: &str = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
-/// One live process with a fully described identity; it exits on the first signal.
 /// This version notes each of its processes, started at 1000, in the folder it serves.
 fn note_ours(folder: &Path, exe: &str, pid: u32) {
     let run = folder.join(TAKEOVER_RUN_DIR);
@@ -5085,6 +5084,7 @@ fn note_ours(folder: &Path, exe: &str, pid: u32) {
     .unwrap();
 }
 
+/// One live process with a fully described identity; it exits on the first signal.
 struct OneProc {
     pid: u32,
     id: ProcIdentity,
@@ -5248,9 +5248,9 @@ fn r10d_j1_env_or_xdg_folder_never_claims_a_bare_default_folder_helper() {
                 "{label}: a helper serving the default folder was stopped for B"
             );
             if with_registration {
-                // The bare registration may serve either folder: refuse, write nothing.
-                assert_eq!(out.state, TakeoverState::Refused, "{label}: {out:?}");
-                assert_eq!(out.reason, "registration_unknown", "{label}: {out:?}");
+                // The bare registration may serve either folder. It starts this program, so
+                // it stays as it is.
+                assert_eq!(out.state, TakeoverState::Done, "{label}: {out:?}");
                 assert!(
                     reg.writes.lock().unwrap().is_empty(),
                     "{label}: the bare registration was rewritten: {:?}",
@@ -5380,7 +5380,7 @@ fn r10d_m2_registration_env_read_error_refuses() {
     }
     impl HelperRegistrar for UnreadableEnvRegistrar {
         fn registered_exe(&self) -> Result<Option<String>, String> {
-            Ok(Some(R10D_EXE.to_owned()))
+            Ok(Some("/Applications/CashPilot 2.app/cp".to_owned()))
         }
         fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
             Ok(args == ["--daemon".to_owned()])
@@ -6026,11 +6026,11 @@ impl HelperRegistrar for LockingRegistrar {
         &self,
         exec_path: &str,
         _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
-        before_unload: &dyn Fn() -> Result<(), String>,
+        note: &dyn Fn(bool) -> Result<(), String>,
     ) -> Result<bool, String> {
         self.note_lock();
         self.inner
-            .fence_unregistered_launch_authority(exec_path, &|_| Ok(()), before_unload)
+            .fence_unregistered_launch_authority(exec_path, &|_| Ok(()), note)
     }
     fn fence_launch_authority(
         &self,
@@ -6195,22 +6195,20 @@ fn r12_done_path_repair_is_locked_and_unknown_refuses() {
     assert_eq!(reg.held_at_change.load(Ordering::SeqCst), before + 1);
     assert_eq!(reg.free_at_change.load(Ordering::SeqCst), 0);
 
-    // Its environment does not decide a folder: which folder it serves is unknown.
-    // Refuse.
+    // Its environment does not decide a folder. It starts this program, so it stays as it
+    // is.
     *reg.inner.current_content.lock().unwrap() = Some(format!("2x:{exe} --daemon"));
     *reg.inner.helper_env.lock().unwrap() = Some(BTreeMap::new());
     let writes = reg.inner.write_count();
     let out = takeover::run(&ctx()).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
-    assert_eq!(out.reason, "registration_unknown");
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert_eq!(reg.inner.write_count(), writes, "nothing was rewritten");
     assert_eq!(
         reg.inner.current_content.lock().unwrap().as_deref(),
         Some(format!("2x:{exe} --daemon").as_str())
     );
-    let refused = read_takeover_record(&app).unwrap().unwrap();
-    assert_eq!(refused.state, TakeoverState::Refused);
-    assert_eq!(refused.client_id, record.client_id);
+    let kept = read_takeover_record(&app).unwrap().unwrap();
+    assert_eq!(kept.client_id, record.client_id);
     assert!(procs.signalled_pids().is_empty());
 
     // The environment reads again and names another folder: unchanged success.
@@ -6894,11 +6892,11 @@ fn r15_unloaded_unregistered_job_is_replaced_by_a_registration() {
             &self,
             exec_path: &str,
             _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
-            before_unload: &dyn Fn() -> Result<(), String>,
+            note: &dyn Fn(bool) -> Result<(), String>,
         ) -> Result<bool, String> {
             self.0
-                .fence_unregistered_launch_authority(exec_path, &|_| Ok(()), before_unload)?;
-            before_unload()?;
+                .fence_unregistered_launch_authority(exec_path, &|_| Ok(()), note)?;
+            note(true)?;
             Ok(true)
         }
         fn rewrite_in_place(
@@ -7452,12 +7450,12 @@ fn r16_an_unloaded_jobs_replacement_survives_a_stopped_takeover() {
             &self,
             _exec_path: &str,
             _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
-            before_unload: &dyn Fn() -> Result<(), String>,
+            note: &dyn Fn(bool) -> Result<(), String>,
         ) -> Result<bool, String> {
             if !self.loaded.load(Ordering::SeqCst) {
                 return Ok(false);
             }
-            before_unload()?;
+            note(true)?;
             self.loaded.store(false, Ordering::SeqCst);
             Ok(true)
         }
@@ -7675,7 +7673,7 @@ impl HelperRegistrar for R17Registrar {
         &self,
         _exec_path: &str,
         _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
-        before_unload: &dyn Fn() -> Result<(), String>,
+        note: &dyn Fn(bool) -> Result<(), String>,
     ) -> Result<bool, String> {
         self.inner
             .unregistered_fences
@@ -7683,7 +7681,7 @@ impl HelperRegistrar for R17Registrar {
         if !self.loaded.load(Ordering::SeqCst) {
             return Ok(false);
         }
-        before_unload()?;
+        note(true)?;
         self.loaded.store(false, Ordering::SeqCst);
         Ok(true)
     }

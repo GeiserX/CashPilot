@@ -99,6 +99,28 @@ pub fn registration_unreadable(os: TargetOs) -> String {
     }
 }
 
+/// The setup is whole. What the new one needs is missing, and the cause names it.
+pub fn registration_not_written(os: TargetOs) -> String {
+    match os {
+        TargetOs::MacOs => {
+            "Keep the setup of background earning. Check this disk for room and errors, and make sure this computer account may write in ~/Library/LaunchAgents and in the logs folder of the CashPilot data folder. If this stays, restart this computer".to_owned()
+        }
+        TargetOs::Windows => {
+            "Keep the setup of background earning. Check this disk for room and errors, and make sure Task Scheduler opens without an error. If this stays, restart this computer".to_owned()
+        }
+        TargetOs::Linux => {
+            "Keep the setup of background earning. Check this disk for room and errors, and make sure this computer account may write in ~/.config/systemd/user. If this stays, restart this computer".to_owned()
+        }
+    }
+}
+
+/// `turn_off` takes the setup away.
+pub fn setup_with_an_unknown_setting(turn_off: &str) -> String {
+    format!(
+        "Take the named setting out of the setup of background earning. If you do not need background earning, you can also remove the whole setup. {turn_off}"
+    )
+}
+
 /// Nothing says that the process is CashPilot, so the text never tells the user to end it.
 pub fn unidentified_process() -> String {
     "Leave this process alone: CashPilot cannot tell which program it is. Restart this computer. If this stays and another account is signed in, sign that account out".to_owned()

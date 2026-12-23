@@ -56,6 +56,12 @@ struct Computer {
     fence_fails: bool,
     fence_does_nothing: bool,
     install_fails: bool,
+    /// The registration has something that no version writes.
+    odd_setting: bool,
+    /// A new registration has no place.
+    no_place: bool,
+    /// The job changes between the note and the unload.
+    changes_at_unload: bool,
     free: Option<u64>,
     /// The last attempt of the daemon made a copy.
     published_last_time: bool,
@@ -273,6 +279,18 @@ impl HelperRegistrar for World {
     fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
         Ok(self.get(|is| is.registration.as_ref().map(|job| job.args.clone())))
     }
+    fn unknown_setting(&self) -> Result<Option<String>, String> {
+        Ok(self.get(|is| is.odd_setting).then(|| "Nice=5".to_owned()))
+    }
+    fn has_loaded_job(&self) -> Result<bool, String> {
+        Ok(self.get(|is| is.loaded.is_some()))
+    }
+    fn prepare_rewrite(&self, _: &str, _: &[String]) -> Result<(), String> {
+        if self.get(|is| is.no_place) {
+            return Err("cannot write in LaunchAgents: no space left on device".to_owned());
+        }
+        Ok(())
+    }
     fn registered_helper_env(&self) -> Result<Option<Env>, String> {
         let folder = self.get(|is| is.registration.as_ref().and_then(|job| job.folder.clone()));
         Ok(Some(env_of(&folder.unwrap_or_else(|| self.app.clone()))))
@@ -305,7 +323,7 @@ impl HelperRegistrar for World {
         &self,
         _: &str,
         may_end: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
-        before_unload: &dyn Fn() -> Result<(), String>,
+        note: &dyn Fn(bool) -> Result<(), String>,
     ) -> Result<bool, String> {
         if self.get(|is| is.loaded.is_none()) {
             return Ok(false);
@@ -313,7 +331,11 @@ impl HelperRegistrar for World {
         if let Some(pid) = self.job_process() {
             may_end(pid)?;
         }
-        before_unload()?;
+        note(true)?;
+        if self.get(|is| is.changes_at_unload) {
+            note(false)?;
+            return Err("launchd started the helper job meanwhile".to_owned());
+        }
         self.set(|is| {
             is.events.push("unload".to_owned());
             is.loaded = None;
@@ -1065,6 +1087,124 @@ fn an_unloaded_job_without_a_registration_is_replaced() {
             .exists()
     );
     assert_taken_over(&world, "the owed job");
+}
+
+/// An attempt that ended before the unload leaves nothing to set up: when the user takes the
+/// job away afterwards, it stays away.
+#[test]
+fn a_job_that_was_not_unloaded_is_not_set_up_again() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.set(|is| {
+        is.loaded = is.registration.take();
+        is.changes_at_unload = true;
+    });
+    let out = world.refused();
+    assert!(out.detail.contains("meanwhile"), "{}", out.detail);
+    assert!(world.old_runs());
+    world.set(|is| {
+        is.loaded = None;
+        is.processes.clear();
+        is.changes_at_unload = false;
+    });
+    world.done();
+    assert_eq!(world.get(|is| is.registration.clone()), None);
+}
+
+/// Without a plist the new one still needs its place, and the user must not delete anything
+/// because the disk is full.
+#[test]
+fn the_place_of_the_new_registration_is_tried_before_the_stop() {
+    for loaded_only in [true, false] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        world.set(|is| {
+            is.no_place = true;
+            if loaded_only {
+                is.loaded = is.registration.take();
+            }
+        });
+        let out = world.refused();
+        assert!(out.detail.contains("no space left"), "{}", out.detail);
+        assert!(out.detail.contains("Keep the setup"), "{}", out.detail);
+        for order in ["rm ", "Delete", "bootout"] {
+            assert!(!out.detail.contains(order), "{order}: {}", out.detail);
+        }
+        assert_eq!(world.events(), ["start old"], "{loaded_only}");
+        assert!(world.old_runs());
+        world.set(|is| is.no_place = false);
+        world.done();
+        assert_taken_over(&world, "with a place");
+    }
+}
+
+/// `--check` and the start give one answer about the registration.
+#[test]
+fn an_old_registration_with_an_unknown_setting_refuses_everywhere() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.set(|is| is.odd_setting = true);
+    let report = world.check();
+    assert_eq!(report.exit_code, 1, "{:?}", report.findings);
+    let out = world.refused();
+    assert_eq!(out.reason, "registration_unknown");
+    assert_eq!(out.detail, report.findings[0].message);
+    assert!(out.detail.contains("Nice=5"), "{}", out.detail);
+    assert_eq!(world.events(), ["start old"]);
+}
+
+/// A registration that starts a program of this version brings no old version back. When it
+/// cannot be judged, it stays as it is, and CashPilot opens.
+#[test]
+fn a_registration_of_this_version_never_keeps_cashpilot_from_opening() {
+    type Change = fn(&mut Computer);
+    let odd_args: Change = |is| {
+        is.registration.as_mut().unwrap().args = vec!["--daemon".to_owned(), "--odd".to_owned()];
+    };
+    let odd_setting: Change = |is| is.odd_setting = true;
+    for (name, change) in [("arguments", odd_args), ("a setting", odd_setting)] {
+        for needs_update in [true, false] {
+            let tmp = old_folder();
+            let world = World::old(tmp.path());
+            if !needs_update {
+                world.done();
+            }
+            world.set(|is| {
+                is.processes.clear();
+                is.registration.as_mut().unwrap().exe = OWN.to_owned();
+                change(is);
+            });
+            let registration = world.get(|is| is.registration.clone());
+            assert_eq!(world.check().exit_code, 0, "{name} {needs_update}");
+            assert_eq!(world.done().migrated, needs_update, "{name}");
+            assert_eq!(
+                world.get(|is| is.registration.clone()),
+                registration,
+                "{name} {needs_update}"
+            );
+        }
+    }
+}
+
+/// A daemon that finished its own start does not look at the folder again.
+#[test]
+fn a_window_promises_no_try_of_a_daemon() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    let mut daemon = helper_process(Some(tmp.path().to_owned()));
+    daemon.exe_path = OWN.to_owned();
+    fs::create_dir_all(tmp.path().join(".takeover.run")).unwrap();
+    fs::write(
+        tmp.path().join(".takeover.run/3x-processes.json"),
+        r#"{"entries":[{"pid":50,"startTimeMs":1000}],"knownExes":[]}"#,
+    )
+    .unwrap();
+    world.set(|is| {
+        is.processes.insert(50, daemon);
+        is.no_place = true;
+    });
+    let out = world.refused();
+    assert!(!out.detail.contains("by itself"), "{}", out.detail);
 }
 
 /// Another folder's helper and registration are none of our business.

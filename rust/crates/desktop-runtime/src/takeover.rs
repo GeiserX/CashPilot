@@ -338,6 +338,18 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(None)
     }
 
+    /// What the registration has that no version of CashPilot writes
+    /// ([`crate::helper::unknown_setting`]). A new registration would lose it.
+    fn unknown_setting(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    /// Whether the service manager has a helper job loaded, also without a registration on
+    /// disk. Only launchd can.
+    fn has_loaded_job(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// Try to take the account-wide registration lock
     /// ([`crate::helper::try_lock_registration_at`]); `Ok(None)` while another process
     /// holds it. Test doubles that do not model it get an empty guard.
@@ -352,14 +364,14 @@ pub trait HelperRegistrar: Send + Sync {
     /// writes a registration for this version in its place, so the folder keeps a
     /// background helper.
     ///
-    /// `before_unload` runs after the job is verified and before it is unloaded; an
-    /// error from it leaves the job loaded and is returned. `may_end` is as in
-    /// [`Self::fence_launch_authority`].
+    /// `note(true)` runs after the job is verified and before it is unloaded; an error from
+    /// it leaves the job loaded and is returned. `note(false)` says that the job was not
+    /// unloaded after all. `may_end` is as in [`Self::fence_launch_authority`].
     fn fence_unregistered_launch_authority(
         &self,
         _exec_path: &str,
         _may_end: MayEnd<'_>,
-        _before_unload: &dyn Fn() -> Result<(), String>,
+        _note: &dyn Fn(bool) -> Result<(), String>,
     ) -> Result<bool, String> {
         Ok(false)
     }
@@ -3229,7 +3241,7 @@ impl HelperRegistrar for OsHelperRegistrar {
         &self,
         exec_path: &str,
         may_end: MayEnd<'_>,
-        before_unload: &dyn Fn() -> Result<(), String>,
+        note: &dyn Fn(bool) -> Result<(), String>,
     ) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
@@ -3238,12 +3250,12 @@ impl HelperRegistrar for OsHelperRegistrar {
                 exec_path,
                 &|print| self.verify_loaded_job_serves_this_folder(print),
                 may_end,
-                before_unload,
+                note,
             )
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (exec_path, may_end, before_unload);
+            let _ = (exec_path, may_end, note);
             Ok(false)
         }
     }
@@ -3274,6 +3286,18 @@ impl HelperRegistrar for OsHelperRegistrar {
                 Err(e) => Err(format!("cannot read {}: {e}", path.display())),
             }
         }
+    }
+
+    fn unknown_setting(&self) -> Result<Option<String>, String> {
+        match self.registration_content()? {
+            Some(setup) => crate::helper::unknown_setting(TargetOs::current(), &setup),
+            None => Ok(None),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn has_loaded_job(&self) -> Result<bool, String> {
+        loaded_launch_agent("", LAUNCHCTL_TIMEOUT).map(|job| job != LoadedLaunchAgent::NotLoaded)
     }
 
     fn check_loaded_job_leaves_this_folder(&self, exec_path: &str) -> Result<(), String> {
@@ -3344,7 +3368,9 @@ impl HelperRegistrar for OsHelperRegistrar {
             // Read now what the end needs, and try the places it writes to.
             launch_agent_is_disabled(LAUNCHCTL_TIMEOUT)?;
             try_new_file(plist.parent())?;
-            try_new_file(Some(&self.log_dir))
+            try_new_file(Some(&self.log_dir))?;
+            try_log_file(&self.log_dir.join("helper.out.log"))?;
+            try_log_file(&self.log_dir.join("helper.err.log"))
         }
         #[cfg(target_os = "windows")]
         {
@@ -3383,7 +3409,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                         exec_path,
                         &|print| self.verify_loaded_job_serves_this_folder(print),
                         may_end,
-                        &|| Ok(()),
+                        &|_| Ok(()),
                     )
                 },
                 || self.rewrite_in_place(exec_path, args, false),
@@ -3443,9 +3469,10 @@ impl HelperRegistrar for OsHelperRegistrar {
             // the rewritten plist now. Its daemon waits for `.takeover.lock`. A job that the
             // user has turned off is not loaded.
             if force_reload
-                && !launch_agent_is_disabled(LAUNCHCTL_TIMEOUT)?
                 && loaded_launch_agent(exec_path, LAUNCHCTL_TIMEOUT)?
                     == LoadedLaunchAgent::NotLoaded
+                // The last look before the start.
+                && !launch_agent_is_disabled(LAUNCHCTL_TIMEOUT)?
             {
                 bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
             }
@@ -3539,6 +3566,22 @@ pub fn try_new_file(dir: Option<&Path>) -> Result<(), String> {
         let _ = fs::remove_file(&path);
     }
     tried.map_err(|e| format!("cannot write in {}: {e}", dir.display()))
+}
+
+/// Can the service manager write this log? It is a file, or there is none yet. Nothing is
+/// written.
+pub fn try_log_file(path: &Path) -> Result<(), String> {
+    let failed = |why: String| format!("the log {} cannot be written: {why}", path.display());
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(failed(e.to_string())),
+        Ok(found) if !found.is_file() => Err(failed("it is no file".to_owned())),
+        Ok(_) => fs::OpenOptions::new()
+            .append(true)
+            .open(path)
+            .map(drop)
+            .map_err(|e| failed(e.to_string())),
+    }
 }
 
 /// The macOS fence: unload a loaded job that starts another executable (`unload`), then

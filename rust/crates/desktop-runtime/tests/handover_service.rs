@@ -2,9 +2,11 @@
 
 use cashpilot_desktop_runtime::helper::{
     LaunchdJob, keep_windows_task_switches, launchd_has_disabled, loaded_job_pid,
-    render_windows_task_xml, systemd_unit_is_enabled, unload_job_with, windows_task_is_enabled,
+    render_launch_agent_plist, render_systemd_user_unit, render_windows_task_xml,
+    systemd_unit_is_enabled, unknown_setting, unload_job_with, windows_task_is_enabled,
 };
-use cashpilot_desktop_runtime::takeover::try_new_file;
+use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_runtime::takeover::{try_log_file, try_new_file};
 use std::cell::{Cell, RefCell};
 
 const OWN: &str = "/Applications/New/cashpilot-desktop";
@@ -15,45 +17,75 @@ fn print(pid: u32) -> String {
     )
 }
 
-/// launchd runs these processes for the job, one after the other, at each look.
+/// launchd runs these processes for the job, one after the other, at each look. 0 is none.
+#[derive(Default)]
 struct Launchd {
     pids: Vec<u32>,
     looks: Cell<usize>,
     events: RefCell<Vec<String>>,
+    /// The unload fails, and the job stays.
+    holds: bool,
+    /// Somebody writes the plist at this event.
+    plist_changes_at: &'static str,
+}
+
+impl Launchd {
+    fn has(&self, event: &str) -> bool {
+        self.events.borrow().iter().any(|e| e == event)
+    }
 }
 
 impl LaunchdJob for Launchd {
     fn print(&self) -> Result<(bool, String, String), String> {
-        if self.events.borrow().iter().any(|e| e == "bootout") {
+        if self.has("bootout") && !self.holds {
             let gone = "Could not find service in domain for user gui: 501";
             return Ok((false, String::new(), gone.to_owned()));
         }
         let look = self.looks.replace(self.looks.get() + 1);
-        let pid = self.pids[look.min(self.pids.len() - 1)];
-        Ok((true, print(pid), String::new()))
+        let text = match self.pids[look.min(self.pids.len() - 1)] {
+            0 => idle(),
+            pid => print(pid),
+        };
+        Ok((true, text, String::new()))
     }
     fn bootout(&self) -> Result<(), String> {
         self.events.borrow_mut().push("bootout".to_owned());
+        if self.holds {
+            return Err("launchctl bootout failed".to_owned());
+        }
         Ok(())
+    }
+    fn plist(&self) -> Result<Option<String>, String> {
+        Ok(Some(format!("{}", self.has(self.plist_changes_at))))
     }
 }
 
+/// The print of a job that is loaded and runs nothing.
+fn idle() -> String {
+    print(41)
+        .replace("\tpid = 41\n", "")
+        .replace("state = running", "state = not running")
+}
+
 fn unload(pids: &[u32]) -> (Result<bool, String>, Vec<String>) {
-    let launchd = Launchd {
+    unload_from(Launchd {
         pids: pids.to_vec(),
-        looks: Cell::new(0),
-        events: RefCell::default(),
-    };
+        ..Launchd::default()
+    })
+}
+
+fn unload_from(launchd: Launchd) -> (Result<bool, String>, Vec<String>) {
     let result = unload_job_with(
         &launchd,
         OWN,
         &|_| Ok(()),
         &|pid| match pid {
-            41 => Ok(()),
+            41 | 43 => Ok(()),
             other => Err(format!("{other} is not proven")),
         },
-        &|| {
-            launchd.events.borrow_mut().push("note".to_owned());
+        &|unloads| {
+            let event = if unloads { "note" } else { "no note" };
+            launchd.events.borrow_mut().push(event.to_owned());
             Ok(())
         },
     );
@@ -63,16 +95,139 @@ fn unload(pids: &[u32]) -> (Result<bool, String>, Vec<String>) {
 /// The unload ends the process launchd runs at that moment, so exactly that one is proven.
 #[test]
 fn a_job_is_unloaded_only_while_it_runs_the_proven_process() {
-    assert_eq!(
-        unload(&[41]),
-        (Ok(true), vec!["note".into(), "bootout".into()])
-    );
+    for same in [41, 0] {
+        assert_eq!(
+            unload(&[same]),
+            (Ok(true), vec!["note".into(), "bootout".into()]),
+            "{same}"
+        );
+    }
     assert_eq!(unload(&[42]), (Err("42 is not proven".into()), vec![]));
-    // It was started again between the note and the unload.
-    assert_eq!(
-        unload(&[41, 42]),
-        (Err("42 is not proven".into()), vec!["note".into()])
-    );
+    // It was started, ended or started again between the note and the unload. 43 is proven
+    // too, but it is not what was looked at.
+    for pids in [[41, 42], [41, 43], [41, 0], [0, 41]] {
+        let (result, events) = unload(&pids);
+        assert!(
+            result.as_ref().unwrap_err().contains("left as it is"),
+            "{pids:?}: {result:?}"
+        );
+        assert_eq!(events, ["note", "no note"], "{pids:?}");
+    }
+}
+
+#[test]
+fn an_unload_is_told_only_when_it_happened_to_the_job_that_was_looked_at() {
+    let launchd = |holds, plist_changes_at| Launchd {
+        pids: vec![41],
+        holds,
+        plist_changes_at,
+        ..Launchd::default()
+    };
+    let (result, events) = unload_from(launchd(true, ""));
+    assert_eq!(result, Err("launchctl bootout failed".to_owned()));
+    assert_eq!(events, ["note", "bootout", "no note"]);
+
+    let (result, events) = unload_from(launchd(false, "note"));
+    assert!(result.unwrap_err().contains("left as it is"));
+    assert_eq!(events, ["note", "no note"]);
+
+    // The job is gone, so the note stays.
+    let (result, events) = unload_from(launchd(false, "bootout"));
+    assert!(result.unwrap_err().contains("was unloaded"));
+    assert_eq!(events, ["note", "bootout"]);
+}
+
+/// Every version writes the same setup, so anything else in it is the user's.
+#[test]
+fn a_setting_that_no_version_writes_is_found_in_each_setup() {
+    let args = ["--daemon".to_owned()];
+    let plist = render_launch_agent_plist("l", "/a/b", &args, "/o", "/e");
+    let task = render_windows_task_xml(r"C:\a.exe", &args, "u", "d");
+    let unit = render_systemd_user_unit("/a/b", &args, "d");
+    let trigger = {
+        let from = task.find("<LogonTrigger>").unwrap();
+        let to = task.find("  </Triggers>").unwrap();
+        &task[from..to]
+    };
+    let calendar = "<CalendarTrigger><Enabled>true</Enabled></CalendarTrigger>";
+    let env = "\t<key>EnvironmentVariables</key>\n\t<dict/>\n</dict>\n</plist>";
+    for (os, setup) in [
+        (TargetOs::MacOs, plist.clone()),
+        (TargetOs::MacOs, plist.replace("</dict>\n</plist>", env)),
+        (TargetOs::Windows, task.clone()),
+        // Task Scheduler leaves out an empty list. Without a start it stays without one.
+        (TargetOs::Windows, task.replace(trigger, "")),
+        (TargetOs::Windows, "<Task></Task>".to_owned()),
+        (TargetOs::Linux, unit.clone()),
+        (
+            TargetOs::Linux,
+            unit.replace("Restart=", "# mine\nEnvironment=HOME=/x\nRestart="),
+        ),
+    ] {
+        assert_eq!(unknown_setting(os, &setup), Ok(None), "{setup}");
+    }
+    let disabled = "\t<key>Disabled</key>\n\t<true/>\n</dict>\n</plist>";
+    let delay = "<Delay>PT5M</Delay></LogonTrigger>";
+    for (os, setup, setting) in [
+        (
+            TargetOs::MacOs,
+            plist.replace("</dict>\n</plist>", disabled),
+            "Disabled",
+        ),
+        (
+            TargetOs::MacOs,
+            plist.replacen("<true/>", "<false/>", 1),
+            "RunAtLoad",
+        ),
+        (
+            TargetOs::Windows,
+            task.replace(trigger, calendar),
+            "CalendarTrigger",
+        ),
+        (
+            TargetOs::Windows,
+            task.replace(trigger, &format!("{trigger}{calendar}")),
+            "CalendarTrigger",
+        ),
+        (
+            TargetOs::Windows,
+            task.replace("</LogonTrigger>", delay),
+            "Delay",
+        ),
+        (
+            TargetOs::Linux,
+            unit.replace("Restart=always", "Restart=no"),
+            "Restart=no",
+        ),
+        (
+            TargetOs::Linux,
+            unit.replace("[Install]", "Nice=5\n[Install]"),
+            "Nice=5",
+        ),
+    ] {
+        assert_eq!(
+            unknown_setting(os, &setup),
+            Ok(Some(setting.to_owned())),
+            "{setup}"
+        );
+    }
+    assert!(unknown_setting(TargetOs::MacOs, "no plist").is_err());
+}
+
+/// launchd opens the logs itself, so a place where it cannot is found before the stop.
+#[test]
+fn a_log_that_is_no_file_is_named() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join("helper.out.log");
+    assert_eq!(try_log_file(&log), Ok(()));
+    assert!(!log.exists());
+    std::fs::write(&log, b"line").unwrap();
+    assert_eq!(try_log_file(&log), Ok(()));
+    assert_eq!(std::fs::read(&log).unwrap(), b"line");
+    std::fs::remove_file(&log).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    let why = try_log_file(&log).unwrap_err();
+    assert!(why.contains("helper.out.log"), "{why}");
 }
 
 #[test]

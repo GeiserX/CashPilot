@@ -7,6 +7,7 @@
 //! - Linux systemd user unit: `cashpilot-helper.service`
 
 use crate::crypto::write_private_atomic;
+use crate::paths::TargetOs;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -761,6 +762,8 @@ pub trait LaunchdJob {
     fn print(&self) -> Result<(bool, String, String), String>;
     /// `launchctl bootout`: takes the job away and ends the process it runs.
     fn bootout(&self) -> Result<(), String>;
+    /// The text of the plist, which launchd reads at the next sign-in.
+    fn plist(&self) -> Result<Option<String>, String>;
 }
 
 /// The process launchd runs for the job right now, from its `launchctl print` output.
@@ -804,35 +807,63 @@ pub fn loaded_job_pid(print: &str) -> Result<Option<u32>, String> {
 /// job serves. A job that starts `own_exe` stays loaded.
 ///
 /// The unload ends the process the job runs. launchd may have started a new one since the
-/// processes were looked at, so its ID is read again and `may_end` must accept it, once
-/// before `before_unload` writes and once right before the unload.
+/// processes were looked at, so its ID is read again right before the unload: it must be the
+/// same as at the first look, and `may_end` must accept it both times. launchd has no unload
+/// that names a process, so a job that is started or replaced after the last look is unloaded
+/// too.
+///
+/// `note(true)` says that a job is about to be unloaded, and `note(false)` that it was not.
+/// When launchd gives no answer after the unload, the note stays.
 pub fn unload_job_with(
     launchd: &dyn LaunchdJob,
     own_exe: &str,
     verify: &dyn Fn(&str) -> Result<(), String>,
     may_end: &dyn Fn(u32) -> Result<(), String>,
-    before_unload: &dyn Fn() -> Result<(), String>,
+    note: &dyn Fn(bool) -> Result<(), String>,
 ) -> Result<bool, String> {
-    let check = || -> Result<bool, String> {
+    // `None`: there is nothing to unload.
+    let look = || -> Result<Option<Option<u32>>, String> {
         let print = launchd.print()?;
         let out = print.1.clone();
-        let unload = loaded_job_fence_needs_bootout(Ok(print), own_exe, verify)?;
-        if unload && let Some(pid) = loaded_job_pid(&out)? {
+        if !loaded_job_fence_needs_bootout(Ok(print), own_exe, verify)? {
+            return Ok(None);
+        }
+        let pid = loaded_job_pid(&out)?;
+        if let Some(pid) = pid {
             may_end(pid)?;
         }
-        Ok(unload)
+        Ok(Some(pid))
     };
-    if !check()? {
+    let plist = launchd.plist()?;
+    let Some(first) = look()? else {
         return Ok(false);
+    };
+    note(true)?;
+    let still_the_same = look().and_then(|now| {
+        if now != Some(first) {
+            return Err("launchd started or ended the helper job meanwhile".to_owned());
+        }
+        if launchd.plist()? != plist {
+            return Err("the setup of the helper job changed meanwhile".to_owned());
+        }
+        Ok(())
+    });
+    if let Err(why) = still_the_same {
+        note(false)?;
+        return Err(format!("{why}; the job was left as it is"));
     }
-    before_unload()?;
-    if check()? {
-        launchd.bootout()?;
+    let ended = launchd.bootout();
+    if classify_loaded_launch_agent(launchd.print(), own_exe)? != LoadedLaunchAgent::NotLoaded {
+        note(false)?;
+        ended?;
+        return Err("the helper job is still loaded after launchctl bootout".to_owned());
     }
-    match classify_loaded_launch_agent(launchd.print(), own_exe)? {
-        LoadedLaunchAgent::NotLoaded => Ok(true),
-        _ => Err("the helper job is still loaded after launchctl bootout".to_owned()),
+    if launchd.plist()? != plist {
+        return Err(
+            "the helper job was unloaded, and its setup changed at the same time".to_owned(),
+        );
     }
+    Ok(true)
 }
 
 /// The real launchd, with one deadline for all its answers.
@@ -870,6 +901,19 @@ impl LaunchdJob for Launchctl {
         }
         Ok(())
     }
+
+    fn plist(&self) -> Result<Option<String>, String> {
+        let home = std::env::var("HOME")
+            .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+        let path = Path::new(&home)
+            .join("Library/LaunchAgents")
+            .join(format!("{DEFAULT_LABEL}.plist"));
+        match crate::crypto::read_regular_file_nonblocking(&path) {
+            Ok(raw) => Ok(Some(raw)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+        }
+    }
 }
 
 /// Whether the user has turned the job `label` off, from `launchctl print-disabled`. A job
@@ -894,6 +938,82 @@ pub fn systemd_unit_is_enabled(stdout: &str, stderr: &str) -> Result<bool, Strin
             stderr.trim()
         )),
     }
+}
+
+/// What a setup of background earning has that no version of CashPilot writes: another start
+/// than the one at sign-in, or a switch in the file itself. A new setup would lose it. The
+/// folder variables are not among it, because they are kept.
+pub fn unknown_setting(os: TargetOs, setup: &str) -> Result<Option<String>, String> {
+    match os {
+        TargetOs::MacOs => unknown_plist_setting(setup),
+        TargetOs::Windows => unknown_task_trigger(setup),
+        TargetOs::Linux => Ok(unknown_unit_line(setup)),
+    }
+}
+
+fn unknown_plist_setting(plist: &str) -> Result<Option<String>, String> {
+    let is_known = |name: &str, tag: &str, value: &str| match name {
+        "RunAtLoad" | "KeepAlive" => tag == "true",
+        "ThrottleInterval" => value == "<integer>30</integer>",
+        "ProcessType" => value == "<string>Background</string>",
+        "Label"
+        | "ProgramArguments"
+        | "StandardOutPath"
+        | "StandardErrorPath"
+        | "EnvironmentVariables" => true,
+        _ => false,
+    };
+    Ok(plist_top_level_entries(plist)?
+        .into_iter()
+        .find(|(name, tag, value)| !is_known(name, tag, value))
+        .map(|(name, _, _)| name))
+}
+
+/// Task Scheduler writes a task in its own words, so only what starts it is compared. A
+/// task without a start is known: it stays without one.
+fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
+    let Some(from) = xml.find("<Triggers>") else {
+        return Ok(None);
+    };
+    let (_, all, _) = parse_xml_element(&xml[from..])?;
+    let mut left = inside(all, "Triggers");
+    let mut starts = 0;
+    while !skip_xml_trivia(left)?.is_empty() {
+        let (tag, trigger, after) = parse_xml_element(skip_xml_trivia(left)?)?;
+        starts += 1;
+        if tag != "LogonTrigger" || starts > 1 {
+            return Ok(Some(tag.to_owned()));
+        }
+        let mut parts = inside(trigger, tag);
+        while !skip_xml_trivia(parts)?.is_empty() {
+            let (part, _, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
+            if part != "Enabled" && part != "UserId" {
+                return Ok(Some(part.to_owned()));
+            }
+            parts = after;
+        }
+        left = after;
+    }
+    Ok(None)
+}
+
+/// What stands between the opening and the closing tag of `element`.
+fn inside<'a>(element: &'a str, tag: &str) -> &'a str {
+    find_tag_close(element)
+        .and_then(|end| element[end + 1..].strip_suffix(&format!("</{tag}>")))
+        .unwrap_or_default()
+}
+
+fn unknown_unit_line(unit: &str) -> Option<String> {
+    let rendered = render_systemd_user_unit("", &[], "");
+    let kept = ["Description=", "ExecStart=", "Environment="];
+    unit.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with(['#', ';']))
+        .find(|line| {
+            !kept.iter().any(|key| line.starts_with(key)) && !rendered.lines().any(|l| l == *line)
+        })
+        .map(str::to_owned)
 }
 
 const TASK_ON: &str = "<Enabled>true</Enabled>";

@@ -89,7 +89,7 @@ fn ignored_folder(
 
 impl Registration {
     fn read(ctx: &TakeoverContext<'_>) -> Result<Self, Stop> {
-        let failed = |e: String| registration_stop(ctx, "registration_failed", e);
+        let failed = |e: String| registration_unread(ctx, e);
         let exe = ctx.registrar.registered_exe().map_err(failed)?;
         let ours = match &exe {
             Some(exe) => {
@@ -112,23 +112,61 @@ impl Registration {
         self.exe.is_some() && self.serves == TargetFolderMatch::ThisFolder
     }
 
-    /// `Err` when it cannot be told which folder it serves.
+    /// `Err` when it cannot be told which folder an earlier version's registration serves.
+    /// One that starts a program of this version refuses nothing: no old version comes back
+    /// through it.
     fn must_be_clear(&self, ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
         match (&self.exe, &self.serves) {
-            (Some(exe), TargetFolderMatch::Unknown(why)) => Err(registration_stop(
-                ctx,
+            (Some(exe), TargetFolderMatch::Unknown(why)) if !self.ours => Err(Stop::new(
                 "registration_unknown",
                 format!(
                     "background earning is set up to start {exe}, and it cannot be told for which data folder ({why})"
                 ),
+                texts::turn_background_earning_off(ctx.os),
             )),
             _ => Ok(()),
         }
     }
+
+    /// The one answer of `--check`, the start and the takeover: may this version write its
+    /// own registration over this one? One of this version that cannot be judged stays as it
+    /// is. One of an earlier version refuses, because it would start that version again.
+    fn may_be_replaced(&self, ctx: &TakeoverContext<'_>) -> Result<bool, Stop> {
+        self.must_be_clear(ctx)?;
+        if !self.is_of_this_folder() {
+            return Ok(false);
+        }
+        match ctx.registrar.unknown_setting() {
+            Ok(None) => Ok(true),
+            _ if self.ours => Ok(false),
+            Ok(Some(setting)) => Err(Stop::new(
+                "registration_unknown",
+                format!(
+                    "the setup of background earning has a setting that this version does not know ({setting}), and a new setup would lose it"
+                ),
+                texts::setup_with_an_unknown_setting(&texts::turn_background_earning_off(ctx.os)),
+            )),
+            Err(e) => Err(registration_unread(ctx, e)),
+        }
+    }
 }
 
-fn registration_stop(ctx: &TakeoverContext<'_>, reason: &'static str, cause: String) -> Stop {
-    Stop::new(reason, cause, texts::turn_background_earning_off(ctx.os))
+/// The registration may be whole, so the user keeps it.
+fn registration_unread(ctx: &TakeoverContext<'_>, cause: String) -> Stop {
+    Stop::new(
+        "registration_failed",
+        cause,
+        texts::registration_unreadable(ctx.os),
+    )
+}
+
+/// The registration is whole, and the new one has no place or was not accepted.
+fn registration_not_written(ctx: &TakeoverContext<'_>, cause: String) -> Stop {
+    Stop::new(
+        "registration_failed",
+        cause,
+        texts::registration_not_written(ctx.os),
+    )
 }
 
 /// What a start has to do.
@@ -161,8 +199,7 @@ pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan
     let registration = Registration::read(ctx)?;
     let mut old_registration = None;
     if !registration.ours {
-        registration.must_be_clear(ctx)?;
-        if registration.is_of_this_folder() {
+        if registration.may_be_replaced(ctx)? {
             old_registration = registration.exe;
         }
     }
@@ -393,11 +430,8 @@ fn new_record(
 }
 
 fn outcome_of(ctx: &TakeoverContext<'_>, halt: &Halt, daemon_waits: bool) -> TakeoverOutcome {
-    let daemon_retries = !daemon_waits
-        && match ctx.role {
-            CallerRole::Daemon => true,
-            CallerRole::Window => our_daemon_runs(ctx),
-        };
+    // A daemon of this version that the window sees may be past its last try.
+    let daemon_retries = ctx.role == CallerRole::Daemon && !daemon_waits;
     let earning = halt.earning.unwrap_or_else(|| match old_helpers(ctx) {
         Ok(found) if !found.is_empty() => Earning::OldVersionRuns,
         Ok(_) if ctx.role == CallerRole::Daemon || !our_daemon_runs(ctx) => Earning::Off,
@@ -428,7 +462,7 @@ fn outcome_of(ctx: &TakeoverContext<'_>, halt: &Halt, daemon_waits: bool) -> Tak
     }
 }
 
-/// A daemon of this version is alive on this folder. It waits for the takeover, and tries it.
+/// A daemon of this version is alive on this folder.
 fn our_daemon_runs(ctx: &TakeoverContext<'_>) -> bool {
     read_recorded_3x(ctx.app_dir).is_ok_and(|list| {
         list.iter().filter(|rec| rec.pid != ctx.own_pid).any(|rec| {
@@ -518,13 +552,13 @@ fn keep_registration(
     ctx: &TakeoverContext<'_>,
     deadline: &LockDeadline<'_>,
 ) -> Result<(RegistrationStatus, bool), Stop> {
-    let failed = |e: String| registration_stop(ctx, "registration_failed", e);
     let owed = replacement_is_owed(ctx)?;
     let starts_us = |exe: &Option<String>| {
         exe.as_deref()
             .is_some_and(|exe| same_path(exe, ctx.own_exe, ctx.os))
     };
-    let first = ctx.registrar.registered_exe().map_err(failed)?;
+    let unread = |e| registration_unread(ctx, e);
+    let first = ctx.registrar.registered_exe().map_err(unread)?;
     if !starts_us(&first) && !(owed && first.is_none()) {
         return Ok((RegistrationStatus::Unchanged, false));
     }
@@ -537,11 +571,10 @@ fn keep_registration(
             .check_loaded_job_for_replacement(ctx.own_exe)
             .is_ok();
     let args = if starts_us(&now.exe) {
-        now.must_be_clear(ctx)?;
-        if !now.is_of_this_folder() {
+        if !now.may_be_replaced(ctx)? {
             return Ok((RegistrationStatus::Unchanged, false));
         }
-        replacement_helper_args(ctx).map_err(failed)?
+        replacement_helper_args(ctx).map_err(unread)?
     } else if now.exe.is_none() && may_load {
         helper_args(Some(ctx.app_dir))
     } else {
@@ -550,7 +583,7 @@ fn keep_registration(
     let written = ctx
         .registrar
         .rewrite_in_place(ctx.own_exe, &args, may_load)
-        .map_err(failed)?;
+        .map_err(|e| registration_not_written(ctx, e))?;
     Ok((status_of(written), may_load))
 }
 
@@ -598,23 +631,39 @@ fn take_over(
 
     // Everything that can fail and stay failed comes before the first stop.
     let registration = Registration::read(ctx).map_err(early)?;
-    registration.must_be_clear(ctx).map_err(early)?;
-    let ours_to_replace = registration.is_of_this_folder();
-    let failed = |e: String| registration_stop(ctx, "registration_failed", e);
+    let ours_to_replace = registration.may_be_replaced(ctx).map_err(early)?;
+    let owed = replacement_is_owed(ctx).map_err(early)?;
+    let not_written = |e: String| registration_not_written(ctx, e);
+    let unread = |e: String| registration_unread(ctx, e);
     let args = if ours_to_replace {
-        let args = replacement_helper_args(ctx).map_err(|e| early(failed(e)))?;
+        replacement_helper_args(ctx).map_err(|e| early(unread(e)))?
+    } else {
+        // Nothing on disk says which folder: name the one the loaded job serves.
+        helper_args(Some(ctx.app_dir))
+    };
+    let will_be_written = ours_to_replace
+        || (registration.exe.is_none()
+            && (owed
+                || ctx
+                    .registrar
+                    .has_loaded_job()
+                    .map_err(|e| early(unread(e)))?));
+    if will_be_written {
         ctx.registrar
             .prepare_rewrite(ctx.own_exe, &args)
-            .map_err(|e| early(failed(e)))?;
-        args
-    } else {
-        Vec::new()
-    };
+            .map_err(|e| early(not_written(e)))?;
+    }
     if registration.exe.is_some() && !ours_to_replace {
         // It is another folder's. What launchd still has loaded may be ours all the same.
         ctx.registrar
             .check_loaded_job_leaves_this_folder(ctx.own_exe)
-            .map_err(|e| early(failed(e)))?;
+            .map_err(|e| {
+                early(Stop::new(
+                    "registration_failed",
+                    e,
+                    texts::end_the_old_helper(ctx.os),
+                ))
+            })?;
     }
     preflight::check(&Preflight {
         app_dir: ctx.app_dir,
@@ -637,7 +686,6 @@ fn take_over(
             },
         )
         .map_err(|e| early(super::update::lock_stop(&e)))?;
-    let owed = replacement_is_owed(ctx).map_err(early)?;
 
     // The fence can end the helper on macOS, so the proof is read again right before it.
     let helpers = old_helpers(ctx).map_err(early)?;
@@ -658,11 +706,19 @@ fn take_over(
             .fence_launch_authority(ctx.own_exe, &args, &may_end)
             .map(|written| status_of(written) == RegistrationStatus::Rewritten)
     } else if registration.exe.is_none() {
-        // Written after the job is proven and before it is unloaded.
+        // Written after the job is proven and before it is unloaded, and taken back when it
+        // was not: a job that somebody else removes later is not set up again.
         let intent = intent_path(ctx.app_dir);
-        let note = || {
-            write_private_atomic(&intent, b"")
-                .map_err(|e| format!("cannot write {}: {e}", intent.display()))
+        let note = |unloads: bool| {
+            if unloads {
+                write_private_atomic(&intent, b"")
+                    .map_err(|e| format!("cannot write {}: {e}", intent.display()))
+            } else if owed {
+                Ok(())
+            } else {
+                fs::remove_file(&intent)
+                    .map_err(|e| format!("cannot remove {}: {e}", intent.display()))
+            }
         };
         ctx.registrar
             .fence_unregistered_launch_authority(ctx.own_exe, &may_end, &note)
@@ -694,7 +750,7 @@ fn take_over(
             Phase::Stopping
         },
         registration: published_status(ctx, &snapshot, RegistrationStatus::Unchanged),
-        ..Halt::from(failed(format!(
+        ..Halt::from(not_written(format!(
             "the old version could not be kept from starting again: {why}"
         )))
     })?;
@@ -786,8 +842,12 @@ fn take_over(
     // A registration that came back is reported, not written over.
     nothing_came_back(ctx).map_err(|stop| last(stop, fence_status))?;
     let snapshot = registration_snapshot(ctx);
-    let (registration, installed) = install_registration(ctx, unloaded)
-        .map_err(|e| last(failed(e), published_status(ctx, &snapshot, fence_status)))?;
+    let (registration, installed) = install_registration(ctx, unloaded).map_err(|e| {
+        last(
+            not_written(e),
+            published_status(ctx, &snapshot, fence_status),
+        )
+    })?;
     let registration = if rewritten {
         RegistrationStatus::Rewritten
     } else {
@@ -840,13 +900,11 @@ fn nothing_came_back(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
     }
     registration.must_be_clear(ctx)?;
     match registration.exe {
-        Some(exe) if registration.serves == TargetFolderMatch::ThisFolder => {
-            Err(registration_stop(
-                ctx,
-                "registration_failed",
-                format!("background earning is set up to start {exe} again"),
-            ))
-        }
+        Some(exe) if registration.serves == TargetFolderMatch::ThisFolder => Err(Stop::new(
+            "registration_failed",
+            format!("background earning is set up to start {exe} again"),
+            texts::quit_the_old_window(ctx.os),
+        )),
         _ => Ok(()),
     }
 }
@@ -887,8 +945,7 @@ fn install_registration(
     unloaded: bool,
 ) -> Result<(RegistrationStatus, bool), String> {
     let now = Registration::read(ctx).map_err(|stop| stop.cause)?;
-    now.must_be_clear(ctx).map_err(|stop| stop.cause)?;
-    let args = if now.is_of_this_folder() {
+    let args = if now.may_be_replaced(ctx).map_err(|stop| stop.cause)? {
         replacement_helper_args(ctx)?
     } else if now.exe.is_none() && unloaded {
         // Nothing on disk says which folder: name the one the unloaded job served.
