@@ -12908,10 +12908,16 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-  "reason.held.start_failed": "隔离守护无法将其启动 ({error})",
-  "reason.held.stop_failed": "无法停止且仍在运行 ({error})；原因：{reason}",
     "text": "它的一次恢复未完成，因此其数据可能只写入了一半。请从 CashPilotClub 仪表板连同数据一起移除该服务，然后再次恢复备份",
     "source": "d83142d49060"
+  },
+  "reason.held.start_failed": {
+    "text": "隔离守护无法将其启动 ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "无法停止且仍在运行 ({error})；原因：{reason}",
+    "source": "24072712e24b"
   },
   "reason.held.unread_after_start": {
     "text": "启动后无法回读它的信息（{error}）",

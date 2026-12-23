@@ -12908,10 +12908,16 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-  "reason.held.start_failed": "konnte vom Zaunwächter nicht gestartet werden ({error})",
-  "reason.held.stop_failed": "konnte nicht gestoppt werden und läuft weiter ({error}); Grund: {reason}",
     "text": "eine Wiederherstellung davon wurde nicht abgeschlossen, daher sind seine Daten möglicherweise nur halb geschrieben. Entferne den Dienst mit seinen Daten über das CashPilotClub-Dashboard und stelle die Sicherung dann erneut wieder her",
     "source": "d83142d49060"
+  },
+  "reason.held.start_failed": {
+    "text": "konnte vom Zaunwächter nicht gestartet werden ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "konnte nicht gestoppt werden und läuft weiter ({error}); Grund: {reason}",
+    "source": "24072712e24b"
   },
   "reason.held.unread_after_start": {
     "text": "er konnte nach seinem Start nicht zurückgelesen werden ({error})",

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU8};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -51,6 +51,10 @@ static MISMATCH_TEXT_RE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid mismatch regex")
 });
 
+pub const RECONCILE_IDLE: u8 = 0;
+pub const RECONCILE_RUNNING: u8 = 1;
+pub const RECONCILE_RUNNING_AGAIN: u8 = 2;
+
 /// Runtime state for the LAN fence and guard, attached to `WorkerState`.
 pub struct FenceRuntime {
     pub helper_lock: tokio::sync::Mutex<()>,
@@ -66,8 +70,9 @@ pub struct FenceRuntime {
     pub helper_timeout: Duration,
     pub helper_grace: Duration,
     pub helper_poll: Duration,
-    pub reconcile_running: AtomicBool,
+    pub reconcile_state: AtomicU8,
     pub guard_running: AtomicBool,
+    pub hold_running: AtomicBool,
     pub failed_starts_running: AtomicBool,
 }
 
@@ -85,8 +90,9 @@ impl Default for FenceRuntime {
             helper_timeout: HELPER_TIMEOUT,
             helper_grace: HELPER_GRACE,
             helper_poll: HELPER_POLL,
-            reconcile_running: AtomicBool::new(false),
+            reconcile_state: AtomicU8::new(RECONCILE_IDLE),
             guard_running: AtomicBool::new(false),
+            hold_running: AtomicBool::new(false),
             failed_starts_running: AtomicBool::new(false),
         }
     }
@@ -971,11 +977,13 @@ pub async fn apply_fence(state: &WorkerState) -> Result<FenceResult, FenceError>
             set_fence_state(state, "failed", None, &err.to_string());
             return Err(match err {
                 FenceError::Conflict(m) => FenceError::Conflict(m),
-                FenceError::Docker(derr @ (DockerError::Api { .. } | DockerError::NotFound(_))) => {
-                    FenceError::Runtime(format!(
-                        "The LAN fence could not be applied on this host: {derr}"
-                    ))
-                }
+                FenceError::Docker(
+                    derr @ (DockerError::Api { .. }
+                    | DockerError::NotFound(_)
+                    | DockerError::Timeout),
+                ) => FenceError::Runtime(format!(
+                    "The LAN fence could not be applied on this host: {derr}"
+                )),
                 other => other,
             });
         }
@@ -984,7 +992,12 @@ pub async fn apply_fence(state: &WorkerState) -> Result<FenceResult, FenceError>
         Ok(s) => s,
         Err(err) => {
             set_fence_state(state, "failed", None, &err.to_string());
-            return Err(err);
+            return Err(match err {
+                FenceError::Conflict(m) => FenceError::Conflict(m),
+                other => FenceError::Runtime(format!(
+                    "The LAN fence could not be applied on this host: {other}"
+                )),
+            });
         }
     };
     let result = match run_helper(state, "apply", &subnet, true).await {
@@ -1905,7 +1918,9 @@ async fn guard_stop(
         .docker
         .stop_container(cid, Some(stop_timeout(state, slug)))
         .await;
-    if let Err(ref err) = res {
+    if let Err(ref err) = res
+        && !matches!(err, DockerError::NotFound(_))
+    {
         let _ = writeln!(std::io::stderr(), "WARNING: Could not stop {cname}: {err}");
     }
     res
@@ -1964,11 +1979,9 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
                         std::io::stderr(),
                         "WARNING: Fence guard could not inspect {cid}: {err}"
                     );
-                    state
-                        .isolation
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clear_guard();
+                    let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+                    iso.unfenced.clear();
+                    iso.clear_guard();
                     return held;
                 }
             }
@@ -2016,6 +2029,7 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     };
 
     let mut stopped_now = BTreeSet::new();
+    let mut gone_now = BTreeSet::new();
     let mut stop_errors: HashMap<String, String> = HashMap::new();
     if let Some(ref f_reason) = fence
         && matches!(mode, Some(MODE_ON) | None)
@@ -2025,6 +2039,10 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
                 match guard_stop(state, c, &f_reason.text).await {
                     Ok(()) => {
                         stopped_now.insert(name_of(c));
+                    }
+                    Err(DockerError::NotFound(_)) => {
+                        stopped_now.insert(name_of(c));
+                        gone_now.insert(name_of(c));
                     }
                     Err(err) => {
                         stop_errors.insert(name_of(c), err.to_string());
@@ -2057,6 +2075,9 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     let mut held_reasons: BTreeMap<String, HeldReason> = BTreeMap::new();
     for c in &gated {
         let cname = name_of(c);
+        if gone_now.contains(&cname) {
+            continue;
+        }
         let slug = label(c, LABEL_SERVICE).unwrap_or("");
         let running = status_of(c).eq_ignore_ascii_case("running") && !stopped_now.contains(&cname);
         let direct_prob = if state.proxied_only && !is_proxied(c) {
@@ -2092,18 +2113,16 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             let stop_err = if let Some(prev_err) = stop_errors.get(&cname) {
                 Some(prev_err.clone())
             } else if running {
-                guard_stop(state, c, &prob.text)
-                    .await
-                    .err()
-                    .map(|e| e.to_string())
+                match guard_stop(state, c, &prob.text).await {
+                    Ok(()) => None,
+                    Err(DockerError::NotFound(_)) => continue,
+                    Err(e) => Some(e.to_string()),
+                }
             } else {
                 None
             };
             let final_reason = if let Some(err_str) = stop_err {
-                HeldReason::coded(
-                    "reason.held.stop_failed",
-                    json!({"reason": prob.text, "error": err_str}),
-                )
+                HeldReason::stop_failed(&prob, &err_str)
             } else {
                 prob
             };
@@ -2123,18 +2142,16 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             match state.docker.start_container(cid).await {
                 Ok(()) => {
                     if let Some(prob) = started_unattached_reason(state, cid, mode).await {
-                        let stop_err = guard_stop(state, c, &prob.text)
-                            .await
-                            .err()
-                            .map(|e| e.to_string());
+                        let stop_err = match guard_stop(state, c, &prob.text).await {
+                            Ok(()) => None,
+                            Err(DockerError::NotFound(_)) => continue,
+                            Err(e) => Some(e.to_string()),
+                        };
                         if !prob.text.starts_with(UNREAD_PREFIX) {
                             mark_failed(state, &cname, true);
                         }
                         let final_reason = if let Some(err_str) = stop_err {
-                            HeldReason::coded(
-                                "reason.held.stop_failed",
-                                json!({"reason": prob.text, "error": err_str}),
-                            )
+                            HeldReason::stop_failed(&prob, &err_str)
                         } else {
                             prob
                         };

@@ -46,6 +46,11 @@ struct MockDocker {
     break_on_rename: bool,
     exec_outputs: HashMap<String, (i64, String)>,
     last_helper_env: Vec<String>,
+    helper_missing_msg: Option<String>,
+    pull_hang: bool,
+    stop_gone: String,
+    docker_down: bool,
+    net_create_timeout: bool,
 }
 
 fn err_500(msg: &str) -> Response {
@@ -100,7 +105,15 @@ fn docker_summary(c: &Value) -> Value {
 async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
     type Q = Query<HashMap<String, String>>;
     let app = Router::new()
-        .route("/_ping", get(|| async { "OK" }))
+        .route(
+            "/_ping",
+            get(|State(m): State<SharedMock>| async move {
+                if m.lock().unwrap().docker_down {
+                    return err_500("docker down");
+                }
+                "OK".into_response()
+            }),
+        )
         .route(
             "/version",
             get(|| async {
@@ -119,6 +132,15 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                     return err_500("networks busy");
                 }
                 Json(json!(g.networks)).into_response()
+            }),
+        )
+        .route(
+            "/networks/create",
+            post(|State(m): State<SharedMock>| async move {
+                if m.lock().unwrap().net_create_timeout {
+                    std::future::pending::<()>().await;
+                }
+                (StatusCode::CREATED, Json(json!({"Id": "net-created"}))).into_response()
             }),
         )
         .route(
@@ -184,6 +206,13 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                         tokio::time::sleep(Duration::from_millis(delay)).await;
                     }
                     let mut g = m.lock().unwrap();
+                    if name == "cashpilot-fence"
+                        && let Some(msg) = g.helper_missing_msg.take()
+                    {
+                        g.log.push(format!("create-404 {name}"));
+                        return (StatusCode::NOT_FOUND, Json(json!({"message": msg})))
+                            .into_response();
+                    }
                     g.seq += 1;
                     let id = format!("id{}-{name}", g.seq);
                     g.log.push(format!("create {name}"));
@@ -240,9 +269,10 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
             post(
                 |State(m): State<SharedMock>, AxumPath(id): AxumPath<String>| async move {
                     let delay = {
-                        let g = m.lock().unwrap();
+                        let mut g = m.lock().unwrap();
                         if !g.start_delay_prefix.is_empty() && id.starts_with(&g.start_delay_prefix)
                         {
+                            g.log.push(format!("start-begin {id}"));
                             g.start_delay_ms
                         } else {
                             0
@@ -276,6 +306,11 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
             post(
                 |State(m): State<SharedMock>, AxumPath(id): AxumPath<String>| async move {
                     let mut g = m.lock().unwrap();
+                    if !g.stop_gone.is_empty() && id.contains(&g.stop_gone) {
+                        g.containers.retain(|c| c["Id"] != id.as_str());
+                        g.log.push(format!("stop-404 {id}"));
+                        return err_404();
+                    }
                     if !g.stop_500.is_empty() && id.contains(&g.stop_500) {
                         g.log.push(format!("stop-err {id}"));
                         return err_500("stop refused");
@@ -285,6 +320,21 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                     };
                     c["State"] = json!({"Status": "exited", "Running": false});
                     let entry = format!("stop {}", cname(c));
+                    g.log.push(entry);
+                    StatusCode::NO_CONTENT.into_response()
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}/restart",
+            post(
+                |State(m): State<SharedMock>, AxumPath(id): AxumPath<String>| async move {
+                    let mut g = m.lock().unwrap();
+                    let Some(c) = find_mut(&mut g.containers, &id) else {
+                        return err_404();
+                    };
+                    c["State"] = json!({"Status": "running", "Running": true, "Error": ""});
+                    let entry = format!("restart {} {}", cname(c), c["Id"].as_str().unwrap());
                     g.log.push(entry);
                     StatusCode::NO_CONTENT.into_response()
                 },
@@ -401,7 +451,20 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                 },
             ),
         )
-        .route("/images/create", post(|| async { "{\"status\":\"ok\"}\n" }))
+        .route(
+            "/images/create",
+            post(|State(m): State<SharedMock>| async move {
+                let hang = {
+                    let mut g = m.lock().unwrap();
+                    g.log.push("pull".into());
+                    g.pull_hang
+                };
+                if hang {
+                    std::future::pending::<()>().await;
+                }
+                "{\"status\":\"ok\"}\n"
+            }),
+        )
         .route(
             "/images/{*r}",
             get(|AxumPath(r): AxumPath<String>| async move {
@@ -646,7 +709,11 @@ async fn slow_failed_starts_do_not_block_guard_when_fence_breaks() {
     // Each failed-start retry takes 25s -> 4 retries = 100s total, well past the 30s wait.
     m.start_delay_prefix = "fail-".into();
     m.start_delay_ms = 25_000;
-    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.egress_detect_off = true;
+    })
+    .await;
 
     let loop_task = tokio::spawn(loops::run_docker_guard_loop(
         h.state.clone(),
@@ -654,8 +721,19 @@ async fn slow_failed_starts_do_not_block_guard_when_fence_breaks() {
         true,
     ));
 
-    // Wait until the first slow failed-start is in flight, then break the fence.
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Wait until the first slow failed-start is actually in flight, then break the fence.
+    let begin_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < begin_deadline {
+        if h.log().iter().any(|l| l == "start-begin fail-1") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        h.log().iter().any(|l| l == "start-begin fail-1"),
+        "expected fail-1 start to begin before breaking fence: {:?}",
+        h.log()
+    );
     h.mock.lock().unwrap().fence_ok = false;
 
     // Wait up to 35s (the first 30s wait on failed_starts + next 200ms guard pass),
@@ -855,19 +933,103 @@ async fn shutdown_during_redeploy_restores_identity_mismatch_hold() {
 
 #[tokio::test]
 async fn heartbeat_reconcile_respects_overlap_flag() {
-    let h = Harness::new(base_mock(), |s| {
+    let ui_app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(|| async { Json(json!({"status": "ok", "fleet_exits": ["9.9.9.9"]})) }),
+    );
+    let ui_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_addr = ui_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(ui_listener, ui_app).await;
+    });
+
+    let mut m = base_mock();
+    m.wait_delay_ms = 300;
+    let h = Harness::new(m, |s| {
         s.isolation_env = "on".into();
+        s.ui_url = format!("http://{ui_addr}");
         s.egress_ip_override = Some("8.8.4.4".into());
     })
     .await;
-    h.state
-        .fence
-        .reconcile_running
-        .store(true, Ordering::Release);
+    *h.state.fence.fleet_exits.lock().unwrap() = None;
+
+    // Start an initial reconcile that will be in flight when the heartbeat delivers 9.9.9.9.
+    let rec_task = tokio::spawn(loops::run_fence_reconcile_isolated(h.state.clone()));
+    tokio::time::sleep(Duration::from_millis(80)).await;
     let _ = heartbeat::send_heartbeat(&h.state).await;
+    rec_task.await.unwrap();
+
+    // Wait for the coalesced follow-up pass to finish and deliver 9.9.9.9 to the helper.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        if h.state.fence.reconcile_state.load(Ordering::Acquire) == lan_fence::RECONCILE_IDLE
+            && h.mock
+                .lock()
+                .unwrap()
+                .last_helper_env
+                .iter()
+                .any(|e| e.contains("9.9.9.9"))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let env = h.mock.lock().unwrap().last_helper_env.clone();
     assert!(
-        !h.log().iter().any(|l| l == "create cashpilot-fence"),
-        "heartbeat reconcile must skip when reconcile_running is already set"
+        env.iter().any(|e| e.contains("9.9.9.9")),
+        "new fleet exit arriving during an active reconcile must reach the helper afterwards: {env:?}"
+    );
+}
+
+#[tokio::test]
+async fn fleet_exits_arriving_during_start_reconcile_are_applied() {
+    let ui_app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(|| async { Json(json!({"status": "ok", "fleet_exits": ["9.9.9.9"]})) }),
+    );
+    let ui_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_addr = ui_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(ui_listener, ui_app).await;
+    });
+
+    let mut m = base_mock();
+    m.wait_delay_ms = 600;
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.ui_url = format!("http://{ui_addr}");
+        s.egress_ip_override = Some("8.8.4.4".into());
+    })
+    .await;
+    *h.state.fence.fleet_exits.lock().unwrap() = None;
+    let _loops = loops::spawn_background_loops(
+        h.state.clone(),
+        loops::LoopConfig {
+            initial_docker_available: true,
+            ..Default::default()
+        },
+    );
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < deadline {
+        if h.mock
+            .lock()
+            .unwrap()
+            .last_helper_env
+            .iter()
+            .any(|e| e.contains("9.9.9.9"))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let known = h.state.fence.fleet_exits.lock().unwrap().clone();
+    let env = h.mock.lock().unwrap().last_helper_env.clone();
+    assert_eq!(known, Some(vec!["9.9.9.9".to_owned()]));
+    assert!(
+        env.iter().any(|e| e.contains("9.9.9.9")),
+        "fleet exit arriving during startup reconcile must be fenced without waiting 5 minutes: {env:?}"
     );
 }
 
@@ -939,6 +1101,28 @@ async fn gated_start_and_restart_wait_for_gated_lock() {
     );
     drop(held_lock);
     let resp = start_task.await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Restart must also wait while gated_lock is held.
+    h.mock.lock().unwrap().log.clear();
+    let held_lock = h.state.gated_lock.lock().await;
+    let st = h.state.clone();
+    let restart_task =
+        tokio::spawn(
+            async move { lifecycle::restart(st, "mysterium".into(), HashMap::new()).await },
+        );
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert!(
+        !h.log().iter().any(|l| {
+            l.starts_with("restart cashpilot-mysterium")
+                || l.starts_with("stop cashpilot-mysterium")
+                || l.starts_with("start cashpilot-mysterium")
+        }),
+        "gated restart must wait while gated_lock is held: {:?}",
+        h.log()
+    );
+    drop(held_lock);
+    let resp = restart_task.await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 }
 
@@ -1057,18 +1241,32 @@ async fn overlap_flag_skips_second_concurrent_reconcile() {
     let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
 
     let st1 = h.state.clone();
-    let st2 = h.state.clone();
     let t1 = tokio::spawn(loops::run_fence_reconcile_isolated(st1));
     tokio::time::sleep(Duration::from_millis(40)).await;
-    loops::run_fence_reconcile_isolated(st2).await;
+    // Three overlapping requests during one pass must return immediately and coalesce into ONE extra pass.
+    for _ in 0..3 {
+        let start = tokio::time::Instant::now();
+        loops::run_fence_reconcile_isolated(h.state.clone()).await;
+        assert!(
+            start.elapsed() < Duration::from_millis(100),
+            "overlapping reconcile call must return immediately without stacking"
+        );
+    }
     t1.await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        if h.state.fence.reconcile_state.load(Ordering::Acquire) == lan_fence::RECONCILE_IDLE {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(
         h.log()
             .iter()
             .filter(|l| *l == "create cashpilot-fence")
             .count(),
-        1,
-        "overlap flag must skip second concurrent reconcile"
+        2,
+        "multiple overlapping requests during one pass must coalesce into exactly one follow-up pass"
     );
 }
 
@@ -1219,4 +1417,334 @@ async fn guard_clears_previous_holds_when_container_list_fails() {
     h.mock.lock().unwrap().list_500 = true;
     let _ = lan_fence::guard(&h.state).await;
     assert_eq!(lan_fence::status_json(&h.state)["guard"], json!({}));
+}
+
+async fn raw_stalling_server(reply: &'static str) -> std::net::SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                if !reply.is_empty() {
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                }
+                tokio::time::sleep(Duration::from_secs(600)).await;
+            });
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn pull_image_times_out_without_headers() {
+    let addr = raw_stalling_server("").await;
+    let client = DockerClient::new(DockerEndpoint::Tcp {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+    })
+    .with_timeout(Duration::from_millis(500));
+    let res = tokio::time::timeout(Duration::from_secs(5), client.pull_image("a/b:1")).await;
+    assert!(
+        matches!(res, Ok(Err(cashpilot_worker_runtime::DockerError::Timeout))),
+        "pull_image must time out when response headers never arrive: {res:?}"
+    );
+}
+
+#[tokio::test]
+async fn pull_image_times_out_when_error_body_stalls() {
+    let addr = raw_stalling_server("HTTP/1.1 500 Err\r\nContent-Length: 50\r\n\r\n{").await;
+    let client = DockerClient::new(DockerEndpoint::Tcp {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+    })
+    .with_timeout(Duration::from_millis(500));
+    let res = tokio::time::timeout(Duration::from_secs(5), client.pull_image("a/b:1")).await;
+    assert!(
+        matches!(res, Ok(Err(cashpilot_worker_runtime::DockerError::Timeout))),
+        "pull_image must time out when an error response body stalls: {res:?}"
+    );
+}
+
+#[tokio::test]
+async fn pull_image_times_out_when_stream_stalls() {
+    let addr = raw_stalling_server("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").await;
+    let client = DockerClient::new(DockerEndpoint::Tcp {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+    })
+    .with_timeout(Duration::from_millis(500));
+    let res = tokio::time::timeout(Duration::from_secs(5), client.pull_image("a/b:1")).await;
+    assert!(
+        matches!(res, Ok(Err(cashpilot_worker_runtime::DockerError::Timeout))),
+        "pull_image must time out when a 200 stream stalls: {res:?}"
+    );
+}
+
+#[tokio::test]
+async fn missing_helper_image_is_pulled_once_for_docker_and_proxy_404() {
+    for missing_msg in [
+        "No such image: drumsergio/cashpilot-worker:test",
+        "owner policy could not resolve image \"drumsergio/cashpilot-worker:test\" referenced by container",
+    ] {
+        let mut m = base_mock();
+        // Worker container absent -> helper_image falls back to state.helper_image.
+        m.containers.clear();
+        m.helper_missing_msg = Some(missing_msg.to_owned());
+        let h = Harness::new(m, |s| {
+            s.isolation_env = "on".into();
+            s.egress_detect_off = true;
+        })
+        .await;
+        let _ = lan_fence::reconcile(&h.state).await;
+        let log = h.log();
+        assert_eq!(
+            log.iter().filter(|l| *l == "pull").count(),
+            1,
+            "missing helper image ({missing_msg}) must be pulled once: {log:?}"
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|l| *l == "create cashpilot-fence")
+                .count(),
+            1,
+            "helper container must be created after pulling ({missing_msg}): {log:?}"
+        );
+        assert_eq!(
+            lan_fence::status_json(&h.state)["fence"]["state"],
+            "applied",
+            "fence must reach applied state after pull+create ({missing_msg})"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hung_helper_pull_does_not_block_guard_stopping_gated_node() {
+    let mut m = base_mock();
+    m.containers.retain(|c| c["Id"] != "w1");
+    m.containers
+        .push(myst_container("myst-1", "cashpilot-mysterium", true));
+    m.fence_ok = false;
+    m.pull_hang = true;
+    m.helper_missing_msg = Some("No such image: drumsergio/cashpilot-worker:test".into());
+    let h = Harness::new(m, |s| {
+        s.docker = s.docker.clone().with_timeout(Duration::from_secs(1));
+        s.isolation_env = "on".into();
+        s.egress_detect_off = true;
+    })
+    .await;
+    let loop_task = tokio::spawn(loops::run_docker_guard_loop(
+        h.state.clone(),
+        Duration::from_millis(250),
+        true,
+    ));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    let mut stopped = false;
+    while tokio::time::Instant::now() < deadline {
+        if h.log().iter().any(|l| l == "stop cashpilot-mysterium") {
+            stopped = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    loop_task.abort();
+    assert!(
+        stopped,
+        "running gated node without a fence must be stopped promptly even when helper image pull hangs: {:?}",
+        h.log()
+    );
+}
+
+#[tokio::test]
+async fn hold_direct_earners_runs_within_30s_when_guard_hangs() {
+    let mut m = base_mock();
+    m.containers
+        .push(myst_container("myst-1", "cashpilot-mysterium", false));
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.proxied_only = true;
+        s.egress_detect_off = true;
+    })
+    .await;
+    let loop_task = tokio::spawn(loops::run_docker_guard_loop(
+        h.state.clone(),
+        Duration::from_millis(500),
+        true,
+    ));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Make the next guard pass hang in the fence helper, then bring up a direct earner.
+    h.mock.lock().unwrap().wait_delay_ms = 60_000;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    h.mock
+        .lock()
+        .unwrap()
+        .containers
+        .push(running_direct_earner("hg-1", "honeygain"));
+    let t0 = tokio::time::Instant::now();
+    let mut stopped_at = None;
+    while t0.elapsed() < Duration::from_secs(34) {
+        if h.log().iter().any(|l| l == "stop cashpilot-honeygain") {
+            stopped_at = Some(t0.elapsed());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    loop_task.abort();
+    assert!(
+        stopped_at.is_some_and(|d| d < Duration::from_secs(33)),
+        "direct earner must be held within 30s even while guard hangs; stopped_at={stopped_at:?}, log={:?}",
+        h.log()
+    );
+}
+
+#[tokio::test]
+async fn container_gone_during_guard_stop_leaves_no_hold() {
+    let mut m = base_mock();
+    m.fence_ok = false;
+    m.containers
+        .push(myst_container("myst-1", "cashpilot-mysterium", true));
+    m.stop_gone = "myst-1".into();
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    let first = lan_fence::guard(&h.state).await;
+    let second = lan_fence::guard(&h.state).await;
+    assert!(
+        first.is_empty(),
+        "container that is already gone during stop must give no hold: {first:?}"
+    );
+    assert!(second.is_empty(), "second pass must stay empty: {second:?}");
+}
+
+#[tokio::test]
+async fn inspect_error_in_guard_clears_stale_unfenced_list() {
+    let mut m = base_mock();
+    let mut old = myst_container("myst-1", "cashpilot-mysterium", true);
+    old["HostConfig"]["NetworkMode"] = json!("host");
+    m.containers.push(old);
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    let _ = lan_fence::guard(&h.state).await;
+    assert_eq!(h.state.isolation.lock().unwrap().unfenced.len(), 1);
+    h.mock.lock().unwrap().inspect_500 = "myst-1".into();
+    let _ = lan_fence::guard(&h.state).await;
+    assert_eq!(
+        h.state.isolation.lock().unwrap().unfenced.len(),
+        0,
+        "inspect error in guard must clear stale unfenced list"
+    );
+}
+
+#[tokio::test]
+async fn proxied_only_holds_direct_earners_before_reconcile_after_docker_recovers() {
+    let mut m = base_mock();
+    m.docker_down = true;
+    m.containers
+        .push(running_direct_earner("hg-1", "honeygain"));
+    m.create_slow_name = "cashpilot-fence".into();
+    m.create_delay_ms = 250;
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.proxied_only = true;
+        s.egress_detect_off = true;
+    })
+    .await;
+
+    // Start in monitor-only mode (Docker initially unavailable), then bring Docker back.
+    let loop_task = tokio::spawn(loops::run_docker_guard_loop(
+        h.state.clone(),
+        Duration::from_millis(150),
+        false,
+    ));
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    {
+        let mut g = h.mock.lock().unwrap();
+        // Reset log and re-add the running direct earner so recovery sees it fresh.
+        g.log.clear();
+        g.containers.retain(|c| c["Id"] != "hg-1");
+        g.containers
+            .push(running_direct_earner("hg-1", "honeygain"));
+        g.docker_down = false;
+    }
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        if h.log().iter().any(|l| l == "create cashpilot-fence") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    loop_task.abort();
+    let log = h.log();
+    let stop_pos = log.iter().position(|l| l == "stop cashpilot-honeygain");
+    let fence_pos = log.iter().position(|l| l == "create cashpilot-fence");
+    assert!(
+        stop_pos.is_some() && fence_pos.is_some() && stop_pos < fence_pos,
+        "direct earner must be stopped before fence helper starts after Docker recovery: {log:?}"
+    );
+}
+
+#[tokio::test]
+async fn apply_fence_prefixes_bad_subnet_and_docker_timeout() {
+    // 1. Bad subnet on managed network -> prefixed with "The LAN fence could not be applied on this host:"
+    let mut m = base_mock();
+    m.networks = vec![json!({
+        "Id": "net-bad",
+        "Name": "cashpilot-isolated",
+        "Driver": "bridge",
+        "Options": {
+            "com.docker.network.bridge.name": "cp-isolated",
+            "com.docker.network.bridge.enable_ip_masquerade": "false",
+            "com.docker.network.bridge.enable_icc": "false"
+        },
+        "Labels": { "cashpilot.isolation": "managed" },
+        "IPAM": { "Config": [] },
+        "Containers": {}
+    })];
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    let err = lan_fence::apply_fence(&h.state).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .starts_with("The LAN fence could not be applied on this host: "),
+        "bad subnet error must carry 3.x prefix, got: {err}"
+    );
+
+    // 2. Docker timeout during ensure_network -> prefixed with "The LAN fence could not be applied on this host:"
+    let mut m2 = base_mock();
+    m2.networks.clear();
+    m2.net_create_timeout = true;
+    let h2 = Harness::new(m2, |s| {
+        s.docker = s.docker.clone().with_timeout(Duration::from_millis(300));
+        s.isolation_env = "on".into();
+    })
+    .await;
+    let err2 = lan_fence::apply_fence(&h2.state).await.unwrap_err();
+    assert!(
+        err2.to_string()
+            .starts_with("The LAN fence could not be applied on this host: "),
+        "Docker timeout error must carry 3.x prefix, got: {err2}"
+    );
+}
+
+#[tokio::test]
+async fn stop_failed_reason_translates_inner_reason_in_active_locale() {
+    let translated = cashpilot_worker::i18n::with_locale("es", async {
+        let inner =
+            cashpilot_worker::state::HeldReason::coded("reason.fence.incomplete", json!({}));
+        cashpilot_worker::state::HeldReason::stop_failed(&inner, "HTTP 500")
+    })
+    .await;
+    assert!(
+        !translated.text.contains("the LAN fence is not complete"),
+        "inner reason must be translated in Spanish, not English: {}",
+        translated.text
+    );
+    assert!(
+        !translated.text.contains("could not be stopped"),
+        "outer stop_failed reason must be translated in Spanish: {}",
+        translated.text
+    );
+    assert!(translated.text.contains("HTTP 500"), "{}", translated.text);
 }
