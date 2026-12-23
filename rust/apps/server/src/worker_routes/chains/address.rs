@@ -9,7 +9,10 @@ pub(super) fn evm(s: &str) -> bool {
 
 pub(super) fn valid(chain: &str, s: &str) -> bool {
     match chain {
-        "solana" => (32..=44).contains(&s.len()) && bs58::decode(s).into_vec().is_ok(),
+        "solana" => {
+            (32..=44).contains(&s.len())
+                && bs58::decode(s).into_vec().is_ok_and(|bytes| bytes.len() == 32)
+        }
         "bitcoin" => {
             if s.len() <= 35
                 && let Ok(bytes) = bs58::decode(s).into_vec()
