@@ -13,6 +13,7 @@ use cashpilot_claims_api::{
     reminders::{self, State as ObligationState},
 };
 use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationStore};
+use cashpilot_notifications::PushDecision;
 use cashpilot_scheduler::Outcome;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rusqlite::params;
@@ -55,13 +56,12 @@ fn tax_reminder_year(today: NaiveDate, done_on: Option<&str>) -> Option<i32> {
 }
 
 fn has_income_in_year(jobs: &ServerJobs, year: i32) -> bool {
-    let prefix = format!("{year}-");
-    let like = format!("{prefix}%");
+    let like = format!("{year}-%");
     jobs.store
         .with_connection(|conn| -> rusqlite::Result<bool> {
             let e: i64 = conn
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM earnings WHERE recorded_at LIKE ?1 AND amount > 0)",
+                    "SELECT EXISTS(SELECT 1 FROM earnings WHERE date LIKE ?1 AND balance > 0)",
                     [&like],
                     |r| r.get(0),
                 )
@@ -71,7 +71,7 @@ fn has_income_in_year(jobs: &ServerJobs, year: i32) -> bool {
             }
             let p: i64 = conn
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM payouts WHERE paid_at LIKE ?1 AND amount > 0)",
+                    "SELECT EXISTS(SELECT 1 FROM payouts WHERE confirmed = 1 AND detected_at LIKE ?1 AND amount > 0)",
                     [&like],
                     |r| r.get(0),
                 )
@@ -145,7 +145,7 @@ fn load_obligation_state(jobs: &ServerJobs) -> Result<ObligationState, String> {
                 return Ok(out);
             }
             let mut stmt = conn.prepare(
-                "SELECT slug, rule_id, done_for, done_at, snoozed_until, muted, anchor_at, anchor_censored
+                "SELECT slug, rule, done_for, done_at, snoozed_until, muted, anchor_at, anchor_censored
                  FROM obligation_state",
             )?;
             let rows = stmt.query_map([], |r| {
@@ -199,9 +199,9 @@ fn save_anchor_updates(jobs: &ServerJobs, before: &ObligationState, after: &Obli
                     .unwrap_or(false);
                 if cur_anchor != prev_anchor || cur_censored != prev_censored {
                     let _ = conn.execute(
-                        "INSERT INTO obligation_state (slug, rule_id, anchor_at, anchor_censored)
+                        "INSERT INTO obligation_state (slug, rule, anchor_at, anchor_censored)
                          VALUES (?1, ?2, ?3, ?4)
-                         ON CONFLICT(slug, rule_id) DO UPDATE SET
+                         ON CONFLICT(slug, rule) DO UPDATE SET
                            anchor_at = excluded.anchor_at,
                            anchor_censored = excluded.anchor_censored",
                         params![slug, rule_id, cur_anchor, i64::from(cur_censored)],
@@ -232,19 +232,44 @@ fn build_facts_for_in_use(jobs: &ServerJobs) -> Result<BTreeMap<String, Facts>, 
             let mut out = BTreeMap::new();
             for slug in slugs {
                 let mut facts = Facts::default();
-                if let Ok(bal) = conn.query_row(
-                    "SELECT balance_usd FROM earnings WHERE platform = ?1 ORDER BY recorded_at DESC LIMIT 1",
+                if let Ok((bal, cur, fx)) = conn.query_row(
+                    "SELECT balance, currency, fx_rate_usd FROM earnings WHERE platform = ?1 ORDER BY date DESC, id DESC LIMIT 1",
                     [&slug],
-                    |r| r.get::<_, f64>(0),
+                    |r| Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<f64>>(2)?)),
                 ) {
-                    facts.balance_usd = Some(bal);
+                    facts.balance = Some(bal);
+                    facts.currency = Some(cur.clone());
+                    facts.balance_usd = if cur == "USD" {
+                        Some(bal)
+                    } else {
+                        fx.map(|r| bal * r)
+                    };
+                    facts.collected = true;
                 }
-                if let Ok(last_payout) = conn.query_row(
-                    "SELECT MAX(paid_at) FROM payouts WHERE platform = ?1",
-                    [&slug],
-                    |r| r.get::<_, Option<String>>(0),
-                ) {
-                    facts.last_payout = last_payout;
+                if let Ok(mut e_stmt) = conn.prepare(
+                    "SELECT date, balance FROM earnings WHERE platform = ?1 ORDER BY date ASC, id ASC",
+                ) && let Ok(rows) = e_stmt.query_map([&slug], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))
+                }) {
+                    for (raw, bal) in rows.flatten() {
+                        if let Some(prefix) = raw.get(..10)
+                            && let Ok(date) = NaiveDate::parse_from_str(prefix, "%Y-%m-%d")
+                        {
+                            facts.readings.push((date, bal));
+                        }
+                    }
+                }
+                if let Ok(mut p_stmt) = conn.prepare(
+                    "SELECT detected_at FROM payouts WHERE platform = ?1 AND confirmed = 1 ORDER BY detected_at ASC",
+                ) && let Ok(rows) = p_stmt.query_map([&slug], |r| r.get::<_, String>(0))
+                {
+                    for raw in rows.flatten() {
+                        if let Some(prefix) = raw.get(..10)
+                            && let Ok(date) = NaiveDate::parse_from_str(prefix, "%Y-%m-%d")
+                        {
+                            facts.payouts.push(date);
+                        }
+                    }
                 }
                 out.insert(slug, facts);
             }
@@ -270,7 +295,7 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
     let local = owner_local_time(jobs, now);
 
     // 1. Yearly tax reminder runs first and independently of catalog evaluation.
-    if prefs.should_push("reminder", local) {
+    if prefs.decision("reminder", local, None) == PushDecision::Send {
         push_tax_reminder(jobs, now, today, &locale).await;
     }
 
@@ -308,12 +333,15 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
         .map_err(|e| e.to_string())
         .and_then(|r| r)
     };
-    let Ok(items) = eval_res else {
-        eprintln!("Obligations: evaluation failed");
-        return Outcome::Failed;
+    let items = match eval_res {
+        Ok(items) => items,
+        Err(err) => {
+            eprintln!("Obligations: evaluation failed: {err}");
+            return Outcome::Failed;
+        }
     };
 
-    if !prefs.should_push("obligation", local) {
+    if prefs.decision("obligation", local, None) != PushDecision::Send {
         return Outcome::Success;
     }
 
@@ -401,13 +429,15 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
             let catalog = jobs.catalog.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 let masks = device_masks(&catalog, None);
-                let _ = store.with_connection_mut(|conn| {
-                    let ns = NotificationStore::new(conn, &masks)?;
-                    for id in ids {
-                        let _ = ns.delete_alert(id);
-                    }
-                    Ok(())
-                });
+                let _ = store.with_connection_mut(
+                    |conn| -> Result<(), cashpilot_notification_store::Error> {
+                        let ns = NotificationStore::new(conn, &masks)?;
+                        for id in ids {
+                            let _ = ns.delete_alert(id);
+                        }
+                        Ok(())
+                    },
+                );
             })
             .await;
         }

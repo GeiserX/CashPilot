@@ -9,7 +9,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use cashpilot_collectors_live::{ClaimAction, EndpointOverrides, HttpClient, login_fingerprint};
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient, login_fingerprint};
 use cashpilot_config::{Env, ServerSettings};
 use cashpilot_scheduler::{Job, Outcome, StartupStep};
 use cashpilot_scheduler_runtime::{Jobs, Step};
@@ -18,7 +18,8 @@ use cashpilot_server_jobs::{
     WorkerCaller, WorkerJsonFuture, WorkerProxiedStartFuture, WorkerRestartFuture,
     jobs::{
         claims_tick::{
-            ClaimAdapterFuture, ClaimAdapterRunner, ClaimStepOutcome, run_claims_tick_with,
+            ClaimAction, ClaimAdapterFuture, ClaimAdapterRunner, ClaimStepOutcome,
+            run_claims_tick_with,
         },
         obligations::{TAX_REMINDER_KEY, account_url, run_obligations_at},
         proxy_cap_resets::run_proxy_cap_resets_on,
@@ -51,12 +52,12 @@ async fn warm_session_epochs_merges_password_change_and_revocation_max() {
     store
         .with_connection(|c| -> rusqlite::Result<()> {
             c.execute(
-                "INSERT INTO users (id, username, password_hash, role, password_changed_at)
+                "INSERT INTO users (id, username, password, role, password_changed_at)
                  VALUES (1, 'owner', 'hash', 'owner', 2000.0)",
                 [],
             )?;
             c.execute(
-                "INSERT INTO users (id, username, password_hash, role, password_changed_at)
+                "INSERT INTO users (id, username, password, role, password_changed_at)
                  VALUES (2, 'viewer', 'hash', 'viewer', 4000.0)",
                 [],
             )?;
@@ -384,8 +385,8 @@ async fn obligations_enforces_account_url_and_january_tax_reminder() {
     store
         .with_connection(|c| -> rusqlite::Result<()> {
             c.execute(
-                "INSERT INTO earnings (platform, amount, balance_usd, recorded_at)
-                 VALUES ('honeygain', 5.0, 5.0, '2025-07-01 12:00:00')",
+                "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd)
+                 VALUES ('honeygain', 5.0, 'USD', '2025-07-01', 1.0)",
                 [],
             )?;
             Ok(())
@@ -412,7 +413,12 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
 
     // Configure Mysterium credentials and compute login fingerprint.
-    store.set_config("mysterium_api_key", "myst-key-1").unwrap();
+    store
+        .set_config("mysterium_email", "owner@example.com")
+        .unwrap();
+    store
+        .set_config("mysterium_password", "myst-pass-1")
+        .unwrap();
     let cfg = store.get_all_config().unwrap();
     let fp = login_fingerprint("mysterium", &cfg);
 
@@ -514,7 +520,7 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
             _config: BTreeMap<String, String>,
         ) -> ClaimAdapterFuture {
             if action == ClaimAction::Status {
-                let _ = self.store.set_config("mysterium_api_key", "");
+                let _ = self.store.set_config("mysterium_password", "");
                 Box::pin(async {
                     ClaimStepOutcome {
                         result: "due".into(),
@@ -565,7 +571,9 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
     assert_eq!(enabled_after_clear, 0, "clearing login must lapse consent");
 
     // Case 3: Happy path claimed once per window (second tick in same window sends zero claims).
-    store.set_config("mysterium_api_key", "myst-key-1").unwrap();
+    store
+        .set_config("mysterium_password", "myst-pass-1")
+        .unwrap();
     seed_state(true, fp.as_deref());
     struct HappyRunner {
         claim_calls: AtomicUsize,
@@ -678,7 +686,12 @@ async fn claims_tick_consent_null_fp_concurrent_reconsent_failed_write_and_unrea
 
     // 1. No stored fingerprint (`login_fp = NULL`) with saved credentials -> counts as login_changed,
     //    sends ZERO claim POSTs, and ends consent (`auto_enabled = 0`, detail = 'login_changed').
-    store.set_config("mysterium_api_key", "myst-key-1").unwrap();
+    store
+        .set_config("mysterium_email", "owner@example.com")
+        .unwrap();
+    store
+        .set_config("mysterium_password", "myst-pass-1")
+        .unwrap();
     store
         .with_connection(|c| {
             c.execute(
@@ -780,7 +793,7 @@ async fn claims_tick_consent_null_fp_concurrent_reconsent_failed_write_and_unrea
     store
         .with_connection(|c| {
             c.execute(
-                "UPDATE config SET value = 'enc:corrupt-unreadable-ciphertext' WHERE key = 'mysterium_api_key'",
+                "UPDATE config SET value = 'enc:corrupt-unreadable-ciphertext' WHERE key = 'mysterium_password'",
                 [],
             )
         })

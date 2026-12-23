@@ -18,8 +18,8 @@ use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
 use cashpilot_collectors_live::{
-    ClaimAction, ClaimOutcome as LiveClaimOutcome, ClaimResult as LiveClaimResult,
-    MysteriumClaimAdapter, has_credentials, login_changed, login_fingerprint, login_gone_reason,
+    ClaimOutcome as LiveClaimOutcome, ClaimResult as LiveClaimResult, MysteriumClaimAdapter,
+    collector_kwargs, has_credentials, login_changed, login_fingerprint, login_gone_reason,
 };
 use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationStore};
 use cashpilot_scheduler::Outcome;
@@ -41,6 +41,13 @@ pub fn claim_lock() -> Arc<tokio::sync::Mutex<()>> {
     static LOCK: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
     LOCK.get_or_init(|| Arc::new(tokio::sync::Mutex::new(())))
         .clone()
+}
+
+/// Action sent to a provider claim adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimAction {
+    Status,
+    Claim,
 }
 
 /// Normalized adapter outcome for `ClaimsTick`.
@@ -83,35 +90,31 @@ impl ClaimAdapterRunner for LiveClaimAdapterRunner {
         Box::pin(async move {
             let outcome: LiveClaimOutcome = match slug.as_str() {
                 "mysterium" => {
-                    let adapter = MysteriumClaimAdapter::new(client, overrides);
-                    adapter.run(action, &config).await
+                    let (kwargs, missing) = collector_kwargs("mysterium", &config);
+                    if !missing.is_empty() {
+                        LiveClaimOutcome::new(LiveClaimResult::Error)
+                            .with_detail("missing_credentials")
+                    } else {
+                        let email = kwargs.get("email").cloned().unwrap_or_default();
+                        let password = kwargs.get("password").cloned().unwrap_or_default();
+                        let adapter = MysteriumClaimAdapter::new(email, password);
+                        match action {
+                            ClaimAction::Status => adapter.status(&client, &overrides).await,
+                            ClaimAction::Claim => adapter.claim(&client, &overrides).await,
+                        }
+                    }
                 }
-                _ => LiveClaimOutcome {
-                    result: LiveClaimResult::Error,
-                    amount: None,
-                    currency: None,
-                    detail: "unsupported_adapter".to_owned(),
-                    retry_after: None,
-                    posts: None,
-                },
-            };
-            let result_str = match outcome.result {
-                LiveClaimResult::Due => "due",
-                LiveClaimResult::NotDue => "not_due",
-                LiveClaimResult::Claimed => "claimed",
-                LiveClaimResult::Captcha => "captcha",
-                LiveClaimResult::Auth => "auth",
-                LiveClaimResult::RateLimited => "rate_limited",
-                LiveClaimResult::Error => "error",
-                LiveClaimResult::Unknown => "unknown",
+                _ => {
+                    LiveClaimOutcome::new(LiveClaimResult::Error).with_detail("unsupported_adapter")
+                }
             };
             ClaimStepOutcome {
-                result: result_str.to_owned(),
+                result: outcome.result.as_str().to_owned(),
                 amount: outcome.amount,
-                currency: outcome.currency,
+                currency: outcome.currency.map(str::to_owned),
                 detail: outcome.detail,
                 posts: outcome.posts.map(i64::from),
-                retry_after_secs: outcome.retry_after.map(|v| v.max(0) as i64),
+                retry_after_secs: outcome.retry_after.map(|v| v.max(0.0) as i64),
             }
         })
     }

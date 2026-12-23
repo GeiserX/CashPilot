@@ -68,14 +68,14 @@ pub const IMPLEMENTED_STARTUP_STEPS: &[StartupStep] = &[
     StartupStep::VerifyKeyMatches,
     StartupStep::ReadIpConfig,
     StartupStep::RestoreLocale,
-    StartupStep::WarmSessionEpochs,
     StartupStep::LoadNotificationPreferences,
+    StartupStep::WarmSessionEpochs,
     StartupStep::WarmCollectorAlerts,
     StartupStep::RefreshActivityBell,
     StartupStep::TrackConfiguredServices,
-    StartupStep::BackfillIdentities,
     StartupStep::SetupIfNoUsers,
     StartupStep::CheckNotificationChannels,
+    StartupStep::BackfillIdentities,
 ];
 
 /// Shared live runtime health & state updated by startup steps and implemented jobs.
