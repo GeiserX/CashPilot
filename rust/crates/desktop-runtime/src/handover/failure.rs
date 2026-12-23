@@ -101,6 +101,21 @@ mod tests {
     }
 
     #[test]
+    fn a_cause_of_several_lines_is_one_line() {
+        let mut failure = stopped();
+        failure.cause =
+            "a.db is damaged: *** in database main ***\nTree 62 page 62: error 11".to_owned();
+        let text = failure.message();
+        assert_eq!(text.lines().count(), stopped().message().lines().count());
+        assert!(
+            text.contains(
+                "Why: a.db is damaged: *** in database main *** Tree 62 page 62: error 11.\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_retry_without_the_user_is_promised_only_when_a_daemon_runs() {
         let mut failure = stopped();
         assert!(!failure.message().contains("by itself"));
