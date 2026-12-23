@@ -3865,15 +3865,18 @@ async fn fence_gated_restore_start_error_after_clear_restores_failed_and_unfinis
 #[tokio::test]
 async fn fence_gated_restore_waits_for_gated_lock() {
     let docker = FakeDocker::default();
-    docker.inner.lock().unwrap().networks.insert(
-        "op-net".into(),
-        json!({"Name": "op-net", "Id": "net-op-net", "Driver": "bridge"}),
-    );
+    {
+        let mut inner = docker.inner.lock().unwrap();
+        inner.hold_put_archive = true;
+        inner.networks.insert(
+            "op-net".into(),
+            json!({"Name": "op-net", "Id": "net-op-net", "Driver": "bridge"}),
+        );
+    }
     let host = start_fake_docker(docker.clone()).await;
     let dir = tempfile::tempdir().unwrap();
     let (state, app) = make_gated_worker(&host, dir.path(), "off", Some("op-net"));
 
-    let gated_guard = state.gated_lock.lock().await;
     let (_bundle, body) = mysterium_restore_body(&state, "n-gated-lock");
     let app_clone = app.clone();
     let task = tokio::spawn(async move {
@@ -3887,19 +3890,20 @@ async fn fence_gated_restore_waits_for_gated_lock() {
         .await
     });
 
-    let reached_while_locked = tokio::time::timeout(
-        Duration::from_millis(250),
-        docker.vol_create_entered.notified(),
-    )
-    .await
-    .is_ok();
+    tokio::time::timeout(Duration::from_secs(60), docker.put_entered.notified())
+        .await
+        .expect("gated restore should reach put_archive");
     assert!(
-        !reached_while_locked,
-        "gated restore must not create volumes while gated_lock is held"
+        state.gated_lock.try_lock().is_err(),
+        "gated restore must hold gated_lock while restore_locked is running"
     );
-    drop(gated_guard);
+    docker.put_barrier.notify_one();
     let (st, got) = task.await.unwrap();
     assert_eq!(st, StatusCode::OK, "{got}");
+    assert!(
+        state.gated_lock.try_lock().is_ok(),
+        "gated_lock must be released after restore completes"
+    );
 }
 
 #[cfg(unix)]
