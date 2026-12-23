@@ -335,7 +335,6 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         quote_endpoints(),
     );
     let shared_settings = jobs.settings.clone();
-    let shared_rates = jobs.rates.clone();
 
     runtime.block_on(async move {
         // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.
@@ -355,7 +354,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         let (handle, owner) = driver_with_steps(
             sched_cfg,
             IMPLEMENTED_STARTUP_STEPS,
-            jobs,
+            jobs.clone(),
             stamps,
             system_clock(),
         );
@@ -388,7 +387,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
             bind_ip,
             ui_port,
             handle.clone(),
-            shared_rates,
+            &jobs,
         )
         .await
         {

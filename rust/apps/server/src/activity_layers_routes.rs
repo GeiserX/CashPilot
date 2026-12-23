@@ -1,7 +1,6 @@
-//! Live `ServerStore`-backed activity read, security layers, runtime choice,
+//! Live `ServerStore`-backed activity container, security layers, runtime choice,
 //! and Secure VM commands routes.
 //!
-//! - `GET /api/activity/summary` (`app/routers/activity.py:73`)
 //! - `GET /api/activity/container` (`app/routers/activity.py:109`)
 //! - `GET /api/layers` (`app/routers/layers.py:34`)
 //! - `POST /api/workers/{worker_id}/runtime-choice` (`app/routers/layers.py:59`)
@@ -21,7 +20,7 @@ use axum::{
 };
 use cashpilot_server_auth::GuardDeferred;
 use cashpilot_store_server::{ServerStore, WorkerRow};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
@@ -86,25 +85,6 @@ fn activity_workers(store: &ServerStore) -> Result<Vec<WorkerRow>, rusqlite::Err
         .into_iter()
         .filter(|w| !is_android(&system_info(w)))
         .collect())
-}
-
-/// `activity_ui.enabled(config, worker)`.
-fn activity_enabled(config: &BTreeMap<String, String>, w: &WorkerRow) -> bool {
-    let first = if w.client_id.is_empty() {
-        w.id.to_string()
-    } else {
-        w.client_id.clone()
-    };
-    for key in [
-        format!("worker_{first}_activity"),
-        format!("worker_{}_activity", w.id),
-    ] {
-        let value = config.get(&key).map(|v| v.trim()).unwrap_or("");
-        if !value.is_empty() {
-            return matches!(value.to_lowercase().as_str(), "1" | "true" | "yes" | "on");
-        }
-    }
-    false
 }
 
 /// `database.get_activity_series` as `activity_ui.series` points, per (worker, container).
@@ -188,236 +168,6 @@ fn dims(rows: &[&DimRow], top: usize) -> Map<String, Value> {
             (dim, Value::Array(top))
         })
         .collect()
-}
-
-/// `ipgeo.status()`: the network table next to the database.
-fn asn_status(store: &ServerStore, now: DateTime<Utc>) -> Value {
-    let url = std::env::var("CASHPILOT_ACTIVITY_ASN_URL")
-        .unwrap_or_else(|_| "https://iptoasn.com/data/ip2asn-combined.tsv.gz".to_owned());
-    let mut out = json!({
-        "present": false,
-        "age_seconds": null,
-        "rows": null,
-        "download_enabled": !url.trim().is_empty(),
-    });
-    let Some(path) = store
-        .db_path()
-        .and_then(|p| p.parent())
-        .map(|d| d.join("ipgeo.sqlite"))
-    else {
-        return out;
-    };
-    if !path.is_file() {
-        return out;
-    }
-    let Ok(conn) = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-    else {
-        return out;
-    };
-    let rows: rusqlite::Result<Option<String>> = conn
-        .query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| {
-            sql_value(r, 0)
-        })
-        .map(|v| Some(py_display(&v)))
-        .or_else(|e| match e {
-            rusqlite::Error::QueryReturnedNoRows => Ok(None),
-            other => Err(other),
-        });
-    let Ok(rows) = rows else {
-        return out;
-    };
-    let mtime = std::fs::metadata(&path)
-        .and_then(|m| m.modified())
-        .ok()
-        .map(DateTime::<Utc>::from);
-    out["present"] = json!(true);
-    out["age_seconds"] = json!(mtime.map(|m| (now - m).num_seconds()));
-    out["rows"] = json!(rows.and_then(|r| r.trim().parse::<i64>().ok()));
-    out
-}
-
-type LatestRows = BTreeMap<i64, Vec<Value>>;
-
-/// Port of `app/routers/activity.py:api_activity_summary`.
-async fn get_activity_summary(
-    State(state): State<ActivityLayersState>,
-    deferred: Option<Extension<GuardDeferred>>,
-    RawQuery(query): RawQuery,
-    tr: Tr,
-) -> Response {
-    let mut errors = Vec::new();
-    let days = query_int_or(query.as_deref(), "days", 1, &mut errors);
-    if !errors.is_empty() {
-        return validation(errors);
-    }
-    if deferred.is_some() {
-        return StatusCode::OK.into_response();
-    }
-    if !matches!(days, 1 | 7 | 30) {
-        return detail(StatusCode::BAD_REQUEST, tr.s("api.days_must_1_7_30"));
-    }
-    match activity_summary(&state, days) {
-        Ok(v) => Json(v).into_response(),
-        Err(_) => internal_error(),
-    }
-}
-
-fn activity_summary(state: &ActivityLayersState, days: i64) -> Result<Value, rusqlite::Error> {
-    let store = &state.store;
-    let now_dt = now_utc(state.fixed_now);
-    let now = now_dt.timestamp();
-    let since = now - days * 86400;
-    let config = store
-        .get_all_config()
-        .map_err(|_| rusqlite::Error::InvalidQuery)?;
-    let cutoff = (now_dt - Duration::days(1))
-        .format("%Y-%m-%d %H:%M:%S")
-        .to_string();
-    let (latest, series, dim_list, alerts, last) = store.with_connection(|conn| {
-        let mut latest: LatestRows = BTreeMap::new();
-        let mut stmt = conn.prepare(
-            "SELECT s.worker_id, s.container, s.window_end, s.status, s.reason, s.members, \
-             s.network_mode, s.listen_ports, s.est_max, s.remotes_total, s.truncated, \
-             s.opens, s.attempt_fails \
-             FROM activity_samples s \
-             JOIN (SELECT worker_id, container, MAX(window_end) AS last FROM activity_samples \
-                   WHERE window_end >= ?1 GROUP BY worker_id, container) t \
-             ON s.worker_id = t.worker_id AND s.container = t.container AND s.window_end = t.last \
-             ORDER BY s.worker_id, s.container",
-        )?;
-        let rows = stmt.query_map(params![since], |r| {
-            let list = |raw: Option<String>| {
-                serde_json::from_str::<Value>(raw.as_deref().unwrap_or("[]"))
-                    .unwrap_or_else(|_| json!([]))
-            };
-            Ok((
-                r.get::<_, i64>(0)?,
-                json!({
-                    "container": r.get::<_, String>(1)?,
-                    "last_window": r.get::<_, i64>(2)?,
-                    "status": sql_value(r, 3)?,
-                    "reason": sql_value(r, 4)?,
-                    "members": list(r.get(5)?),
-                    "network_mode": sql_value(r, 6)?,
-                    "listen_ports": list(r.get(7)?),
-                    "est_max": r.get::<_, Option<i64>>(8)?,
-                    "remotes_total": r.get::<_, Option<i64>>(9)?,
-                    "truncated": r.get::<_, Option<i64>>(10)?.unwrap_or(0) != 0,
-                    "opens_last": r.get::<_, Option<i64>>(11)?,
-                    "attempt_fails_last": r.get::<_, Option<i64>>(12)?,
-                }),
-            ))
-        })?;
-        for row in rows {
-            let (wid, v) = row?;
-            latest.entry(wid).or_default().push(v);
-        }
-        let series = series_rows(conn, since, days > 1, None)?;
-        let dim_list = dim_rows(conn, since - since % 3600, None)?;
-        // `_alert_subjects`: the newest 500 alerts, then the activity ones of the last day.
-        let mut alerts: BTreeMap<String, i64> = BTreeMap::new();
-        let mut stmt = conn
-            .prepare("SELECT kind, subject, created_at FROM alerts ORDER BY id DESC LIMIT 500")?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?.unwrap_or_default(),
-            ))
-        })?;
-        for row in rows {
-            let (kind, subject, created) = row?;
-            if kind.starts_with("activity_") && created >= cutoff {
-                *alerts.entry(subject).or_insert(0) += 1;
-            }
-        }
-        let mut last: BTreeMap<i64, Value> = BTreeMap::new();
-        let mut stmt = conn.prepare(
-            "SELECT worker_id, MAX(window_end) FROM activity_samples GROUP BY worker_id",
-        )?;
-        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, sql_value(r, 1)?)))? {
-            let (wid, v) = row?;
-            last.insert(wid, v);
-        }
-        Ok::<_, rusqlite::Error>((latest, series, dim_list, alerts, last))
-    })?;
-
-    let mut workers = activity_workers(store)?;
-    workers.sort_by_key(|w| w.name.to_lowercase());
-    let mut out = Vec::new();
-    for w in workers {
-        let info = system_info(&w);
-        let cid = if w.client_id.is_empty() {
-            w.id.to_string()
-        } else {
-            w.client_id.clone()
-        };
-        let mut containers = Vec::new();
-        for mut row in latest.get(&w.id).cloned().unwrap_or_default() {
-            let cname = row["container"].as_str().unwrap_or("").to_owned();
-            let points: Vec<Value> = series
-                .iter()
-                .filter(|(wid, c, _)| *wid == w.id && *c == cname)
-                .map(|(_, _, p)| p.clone())
-                .collect();
-            let mine: Vec<&DimRow> = dim_list
-                .iter()
-                .filter(|d| d.0 == w.id && d.1 == cname)
-                .collect();
-            let top = dims(&mine, 5);
-            let all = dims(&mine, usize::MAX);
-            let as_map = |dim: &str| -> Value {
-                let m: Map<String, Value> = all
-                    .get(dim)
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|p| Some((p[0].as_str()?.to_owned(), p[1].clone())))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                Value::Object(m)
-            };
-            let prefix = format!("{cid}:{cname}");
-            let alert_count: i64 = alerts
-                .iter()
-                .filter(|(s, _)| **s == prefix || s.starts_with(&format!("{prefix}:")))
-                .map(|(_, n)| *n)
-                .sum();
-            if let Some(obj) = row.as_object_mut() {
-                obj.insert("series".into(), Value::Array(points));
-                obj.insert(
-                    "top_ports".into(),
-                    top.get("port").cloned().unwrap_or(json!([])),
-                );
-                obj.insert(
-                    "top_asn".into(),
-                    top.get("asn").cloned().unwrap_or(json!([])),
-                );
-                obj.insert("top_cc".into(), top.get("cc").cloned().unwrap_or(json!([])));
-                obj.insert("classes".into(), as_map("oclass"));
-                obj.insert("dirs".into(), as_map("dir"));
-                obj.insert("alerts".into(), json!(alert_count));
-            }
-            containers.push(row);
-        }
-        out.push(json!({
-            "worker_id": w.id,
-            "name": if w.name.is_empty() { format!("worker {}", w.id) } else { w.name.clone() },
-            "status": w.status,
-            "enabled": activity_enabled(&config, &w),
-            "supported": features(&info).contains("activity"),
-            "last_window": last.get(&w.id).cloned().unwrap_or(Value::Null),
-            "round": Value::Null,
-            "containers": containers,
-        }));
-    }
-    Ok(json!({
-        "days": days,
-        "now": now,
-        "workers": out,
-        "asn": asn_status(store, now_dt),
-    }))
 }
 
 /// Port of `app/routers/activity.py:api_activity_container`.
@@ -1145,7 +895,6 @@ async fn get_secure_vm_commands(
 
 pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
     Router::new()
-        .route("/api/activity/summary", get(get_activity_summary))
         .route("/api/activity/container", get(get_activity_container))
         .route("/api/layers", get(get_layers))
         .route(

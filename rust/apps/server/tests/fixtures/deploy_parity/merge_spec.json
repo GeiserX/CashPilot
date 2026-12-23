@@ -1,0 +1,371 @@
+[
+  {
+    "name": "full_record_blank_redeploy",
+    "catalog_spec": {
+      "image": "honeygain/honeygain:latest",
+      "env": {
+        "EMAIL": "cat@example.com",
+        "PASS": ""
+      },
+      "hostname": null,
+      "ports": {
+        "80/tcp": 8080
+      },
+      "volumes": {
+        "cat_vol": {
+          "bind": "/data",
+          "mode": "rw"
+        }
+      },
+      "network_mode": "bridge",
+      "cap_add": [
+        "NET_ADMIN"
+      ],
+      "resources": {
+        "mem_limit": "256m"
+      }
+    },
+    "recorded": {
+      "image": "honeygain/honeygain:old",
+      "env": {
+        "EMAIL": "user@example.com",
+        "PASS": "stored-pass"
+      },
+      "hostname": "my-old-name",
+      "ports": {
+        "9/tcp": 9
+      },
+      "volumes": {
+        "/mnt/own": {
+          "bind": "/data",
+          "mode": "rw"
+        }
+      },
+      "network_mode": "host",
+      "cap_add": [
+        "SETUID"
+      ],
+      "resources": {
+        "mem_limit": "128m",
+        "cpu_shares": 512
+      }
+    },
+    "user_env": {},
+    "keys_by_target": {},
+    "expected_spec": {
+      "image": "honeygain/honeygain:latest",
+      "env": {
+        "EMAIL": "user@example.com",
+        "PASS": "stored-pass"
+      },
+      "hostname": "my-old-name",
+      "ports": {
+        "9/tcp": 9
+      },
+      "volumes": {
+        "/mnt/own": {
+          "bind": "/data",
+          "mode": "rw"
+        }
+      },
+      "network_mode": "host",
+      "cap_add": [
+        "NET_ADMIN"
+      ],
+      "resources": {
+        "mem_limit": "256m",
+        "cpu_shares": 512
+      }
+    },
+    "expected_divergence": [
+      "ports: keeping the ports this service was deployed with; the catalog now declares different ports",
+      "mounts: keeping the mounts this service was deployed with; the catalog now declares different mounts",
+      "network_mode: keeping the deployed value",
+      "cap_add: using the capabilities the catalog declares now, not the ones it was deployed with",
+      "resources: using the limits the catalog declares now, not the ones it was deployed with",
+      "resources: keeping a limit the catalog no longer declares",
+      "hostname: keeping the hostname this service was deployed with"
+    ]
+  },
+  {
+    "name": "partial_record_hostname_only",
+    "catalog_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "1"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null
+    },
+    "recorded": {
+      "hostname": "persisted-host"
+    },
+    "user_env": {},
+    "keys_by_target": {},
+    "expected_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "1"
+      },
+      "hostname": "persisted-host",
+      "ports": {},
+      "volumes": {},
+      "network_mode": null
+    },
+    "expected_divergence": [
+      "hostname: keeping the hostname this service was deployed with"
+    ]
+  },
+  {
+    "name": "user_overrides_hostname_and_password",
+    "catalog_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "1",
+        "PASS": "newpass"
+      },
+      "hostname": "new-host",
+      "ports": {},
+      "volumes": {
+        "/new/data": {
+          "bind": "/data",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null
+    },
+    "recorded": {
+      "env": {
+        "A": "old-a",
+        "PASS": "oldpass"
+      },
+      "hostname": "old-host",
+      "volumes": {
+        "/old/data": {
+          "bind": "/data",
+          "mode": "rw"
+        }
+      }
+    },
+    "user_env": {
+      "PASS": "newpass"
+    },
+    "keys_by_target": {
+      "/data": [
+        "DATA_DIR"
+      ]
+    },
+    "expected_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "old-a",
+        "PASS": "newpass"
+      },
+      "hostname": "new-host",
+      "ports": {},
+      "volumes": {
+        "/old/data": {
+          "bind": "/data",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null
+    },
+    "expected_divergence": [
+      "mounts: keeping the mounts this service was deployed with; the catalog now declares different mounts"
+    ]
+  },
+  {
+    "name": "storj_relocate_one_mount_keep_other_and_add_new",
+    "catalog_spec": {
+      "image": "storjlabs/storagenode:latest",
+      "env": {
+        "IDENTITY_DIR": "/mnt/new-id",
+        "STORAGE_DIR": "/mnt/default-store"
+      },
+      "hostname": null,
+      "ports": {
+        "28967/tcp": 28967
+      },
+      "volumes": {
+        "/mnt/new-id": {
+          "bind": "/app/identity",
+          "mode": "rw"
+        },
+        "/mnt/default-store": {
+          "bind": "/app/config",
+          "mode": "rw"
+        },
+        "/mnt/new-extra": {
+          "bind": "/app/extra",
+          "mode": "ro"
+        }
+      },
+      "network_mode": null
+    },
+    "recorded": {
+      "env": {
+        "IDENTITY_DIR": "/mnt/old-id",
+        "STORAGE_DIR": "/mnt/custom-store"
+      },
+      "volumes": {
+        "/mnt/old-id": {
+          "bind": "/app/identity",
+          "mode": "rw"
+        },
+        "/mnt/custom-store": {
+          "bind": "/app/config",
+          "mode": "rw"
+        }
+      }
+    },
+    "user_env": {
+      "IDENTITY_DIR": "/mnt/new-id"
+    },
+    "keys_by_target": {
+      "/app/identity": [
+        "IDENTITY_DIR"
+      ],
+      "/app/config": [
+        "STORAGE_DIR"
+      ]
+    },
+    "expected_spec": {
+      "image": "storjlabs/storagenode:latest",
+      "env": {
+        "IDENTITY_DIR": "/mnt/new-id",
+        "STORAGE_DIR": "/mnt/custom-store"
+      },
+      "hostname": null,
+      "ports": {
+        "28967/tcp": 28967
+      },
+      "volumes": {
+        "/mnt/new-id": {
+          "bind": "/app/identity",
+          "mode": "rw"
+        },
+        "/mnt/custom-store": {
+          "bind": "/app/config",
+          "mode": "rw"
+        },
+        "/mnt/new-extra": {
+          "bind": "/app/extra",
+          "mode": "ro"
+        }
+      },
+      "network_mode": null
+    },
+    "expected_divergence": [
+      "mounts: using the paths you supplied this deploy for /app/identity",
+      "mounts: keeping the mounts this service was deployed with; the catalog now declares different mounts"
+    ]
+  },
+  {
+    "name": "empty_record_no_changes",
+    "catalog_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "1"
+      },
+      "hostname": null,
+      "ports": {
+        "80/tcp": 80
+      },
+      "volumes": {},
+      "network_mode": "bridge"
+    },
+    "recorded": {},
+    "user_env": {},
+    "keys_by_target": {},
+    "expected_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "1"
+      },
+      "hostname": null,
+      "ports": {
+        "80/tcp": 80
+      },
+      "volumes": {},
+      "network_mode": "bridge"
+    },
+    "expected_divergence": []
+  },
+  {
+    "name": "same_network_mode_and_caps_no_divergence",
+    "catalog_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "1"
+      },
+      "hostname": "same",
+      "ports": {
+        "80/tcp": 80
+      },
+      "volumes": {
+        "v1": {
+          "bind": "/d",
+          "mode": "rw"
+        }
+      },
+      "network_mode": "host",
+      "cap_add": [
+        "net_admin"
+      ],
+      "resources": {
+        "mem_limit": "256m"
+      }
+    },
+    "recorded": {
+      "env": {
+        "A": "1"
+      },
+      "hostname": "same",
+      "ports": {
+        "80/tcp": 80
+      },
+      "volumes": {
+        "v1": {
+          "bind": "/d",
+          "mode": "rw"
+        }
+      },
+      "network_mode": "host",
+      "cap_add": [
+        "NET_ADMIN"
+      ],
+      "resources": {
+        "mem_limit": "256m"
+      }
+    },
+    "user_env": {},
+    "keys_by_target": {},
+    "expected_spec": {
+      "image": "img:1",
+      "env": {
+        "A": "1"
+      },
+      "hostname": "same",
+      "ports": {
+        "80/tcp": 80
+      },
+      "volumes": {
+        "v1": {
+          "bind": "/d",
+          "mode": "rw"
+        }
+      },
+      "network_mode": "host",
+      "cap_add": [
+        "net_admin"
+      ],
+      "resources": {
+        "mem_limit": "256m"
+      }
+    },
+    "expected_divergence": []
+  }
+]

@@ -2,12 +2,10 @@ use std::net::IpAddr;
 
 use axum::http::HeaderMap;
 use cashpilot_collectors_live::{HttpClient, HttpError};
-use cashpilot_enrollment_api::cleartext::{bearer_allowed, host_of};
 use cashpilot_server_auth::request_messages;
 use cashpilot_store_server::ServerStore;
-use ipnet::IpNet;
 use serde_json::{Value, json};
-use url::{Host, Url};
+use url::Url;
 
 use crate::{metadata_routes::tr, placement};
 
@@ -38,133 +36,14 @@ where
     F: FnOnce(String, u16) -> Fut,
     Fut: std::future::Future<Output = Result<Vec<IpAddr>, ()>>,
 {
-    let msg = |key| tr(headers, key, &json!({}));
-    let scheme = raw
-        .split_once(':')
-        .map_or(String::new(), |(scheme, _)| scheme.to_ascii_lowercase());
-    if !matches!(scheme.as_str(), "http" | "https") {
-        return Err(tr(
-            headers,
-            "api.invalid_worker_url_scheme",
-            &json!({"scheme":scheme}),
-        ));
-    }
-    let url = Url::parse(raw).map_err(|_| msg("api.worker_url_has_no_host"))?;
-    let host = url
-        .host()
-        .ok_or_else(|| msg("api.worker_url_has_no_host"))?;
-    let parsed_host_display = host.to_string();
-    let parsed_host_bare = parsed_host_display.trim_matches(|c| c == '[' || c == ']');
-    let plain_http_err = |target: &str| {
-        tr(
-            headers,
-            "api.worker_s_address_plain_http",
-            &json!({"raw_url": target, "private_hosts_text": msg("cleartext.private_hosts")}),
-        )
-    };
-    let raw_host = host_of(raw);
-    let raw_parsed = if raw_host == "(unparseable)" {
-        None
-    } else if raw_host.contains(':') {
-        Host::parse(&format!("[{raw_host}]")).ok()
-    } else {
-        Host::parse(&raw_host).ok()
-    };
-    if raw_parsed.as_ref() != Some(&host.to_owned()) {
-        if url.scheme() == "http" && !bearer_allowed(url.as_str()) {
-            return Err(plain_http_err(parsed_host_bare));
-        }
-        return Err(msg("api.worker_url_has_no_host"));
-    }
-    if url.scheme() == "http" && (!bearer_allowed(raw) || !bearer_allowed(url.as_str())) {
-        return Err(plain_http_err(parsed_host_bare));
-    }
-    let mut allowed_name = false;
-    let entries = std::env::var("CASHPILOT_WORKER_ALLOWED_HOSTS")
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let mut networks = Vec::new();
-    for entry in entries.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        if let Ok(net) = entry.parse::<IpNet>() {
-            networks.push(net);
-        } else if let Ok(ip) = entry.parse::<IpAddr>() {
-            networks.push(IpNet::from(ip));
-        } else if let Host::Domain(name) = host {
-            allowed_name |= entry.strip_prefix("*.").map_or(name == entry, |suffix| {
-                name == suffix || name.ends_with(&format!(".{suffix}"))
-            });
-        }
-    }
-    let ips = match host {
-        Host::Ipv4(ip) => vec![IpAddr::V4(ip)],
-        Host::Ipv6(ip) => vec![IpAddr::V6(ip)],
-        Host::Domain("localhost" | "localhost.localdomain") => {
-            return Err(msg("api.worker_url_points_localhost"));
-        }
-        Host::Domain(name) => lookup(
-            name.to_owned(),
-            url.port_or_known_default().unwrap_or_default(),
-        )
+    let lang = request_messages(headers).locale();
+    crate::worker_url::validate_and_pin_with_lookup(raw, lang, lookup)
         .await
-        .map_err(|()| msg("api.worker_url_host_does_not"))?,
-    };
-    let allow_metadata = std::env::var("CASHPILOT_WORKER_ALLOW_METADATA")
-        .is_ok_and(|v| v.trim().eq_ignore_ascii_case("true"));
-    for ip in &ips {
-        let ip = ip.to_canonical();
-        if !allow_metadata && matches!(ip.to_string().as_str(), "169.254.169.254" | "fd00:ec2::254")
-        {
-            return Err(msg("api.worker_url_points_cloud_metadata"));
-        }
-        let blocked = match ip {
-            IpAddr::V4(v) => v.octets()[0] == 0 || v.is_link_local(),
-            IpAddr::V6(v) => v.is_unicast_link_local(),
-        };
-        if blocked || ip.is_loopback() || ip.is_unspecified() {
-            return Err(msg("api.worker_url_points_loopback_link"));
-        }
-    }
-    if !allowed_name
-        && std::env::var("CASHPILOT_WORKER_URL_POLICY")
-            .is_ok_and(|v| v.trim().eq_ignore_ascii_case("strict"))
-        && ips
-            .iter()
-            .any(|ip| !networks.iter().any(|net| net.contains(&ip.to_canonical())))
-    {
-        return Err(msg("api.worker_url_not_allowed_hosts"));
-    }
-    let ip = if url.scheme() == "http" {
-        if ips.is_empty() {
-            return Err(msg("api.worker_url_host_does_not"));
-        }
-        let is_private = |addr: &IpAddr| {
-            let ip_url = match addr {
-                IpAddr::V4(v4) => format!("http://{v4}"),
-                IpAddr::V6(v6) => format!("http://[{v6}]"),
-            };
-            bearer_allowed(&ip_url)
-        };
-        match ips
-            .iter()
-            .copied()
-            .filter(is_private)
-            .min_by_key(ToString::to_string)
-        {
-            Some(allowed) => allowed,
-            None => {
-                let rejected = ips
-                    .iter()
-                    .min_by_key(|addr| addr.to_string())
-                    .expect("ips checked non-empty");
-                return Err(plain_http_err(&rejected.to_string()));
-            }
-        }
-    } else {
-        ips.into_iter()
-            .min_by_key(ToString::to_string)
-            .ok_or_else(|| msg("api.worker_url_host_does_not"))?
-    };
-    Ok((url, ip))
+        .map_err(|e| e.detail.as_str().unwrap_or_default().to_owned())
+}
+
+fn status_endpoint(url: &Url) -> String {
+    crate::worker_url::join_path(url, "/api/status").into()
 }
 
 impl ProbeTarget {
@@ -199,7 +78,7 @@ impl ProbeTarget {
                     "api.worker_still_joining"
                 })
             })?;
-        let endpoint = format!("{}/api/status", url.as_str().trim_end_matches('/'));
+        let endpoint = status_endpoint(&url);
         let auth = format!("Bearer {key}");
         let request_headers = [
             ("Authorization", auth.as_str()),
@@ -397,5 +276,34 @@ mod tests {
             !err.contains("worker.lan"),
             "refusal should not blame the hostname when DNS was the cause, got: {err}"
         );
+    }
+
+    #[test]
+    fn kdo1_probe_builds_status_path_on_parsed_url() {
+        for (raw, expected) in [
+            (
+                "http://10.0.0.5:8080?x=1",
+                "http://10.0.0.5:8080/api/status",
+            ),
+            (
+                "http://10.0.0.5:8080#frag",
+                "http://10.0.0.5:8080/api/status",
+            ),
+            (
+                "http://10.0.0.5:8080/sub",
+                "http://10.0.0.5:8080/sub/api/status",
+            ),
+            (
+                "http://10.0.0.5:8080/sub/",
+                "http://10.0.0.5:8080/sub/api/status",
+            ),
+            (
+                "http://10.0.0.5:8080/sub/?a=1#b",
+                "http://10.0.0.5:8080/sub/api/status",
+            ),
+        ] {
+            let parsed = Url::parse(raw).unwrap();
+            assert_eq!(status_endpoint(&parsed), expected, "raw={raw}");
+        }
     }
 }

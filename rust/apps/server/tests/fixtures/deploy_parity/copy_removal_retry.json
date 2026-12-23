@@ -1,0 +1,38 @@
+[
+  {
+    "name": "worker_unreachable_503",
+    "status": 503,
+    "detail": "Worker unreachable",
+    "expected_pending": true
+  },
+  {
+    "name": "worker_timeout_504",
+    "status": 504,
+    "detail": "Worker timed out",
+    "expected_pending": true
+  },
+  {
+    "name": "worker_refused_key_503",
+    "status": 503,
+    "detail": "The worker refused the key this server uses for it. Nothing was done there. If it joined in the last minute, try again shortly; otherwise its log says why.",
+    "expected_pending": false
+  },
+  {
+    "name": "worker_conflict_409",
+    "status": 409,
+    "detail": "container busy",
+    "expected_pending": false
+  },
+  {
+    "name": "worker_error_500",
+    "status": 500,
+    "detail": "internal error",
+    "expected_pending": false
+  },
+  {
+    "name": "worker_not_found_404",
+    "status": 404,
+    "detail": "not found",
+    "expected_pending": false
+  }
+]

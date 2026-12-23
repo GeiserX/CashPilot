@@ -85,7 +85,7 @@ pub(crate) fn is_desktop_system_info(si: Option<&Value>) -> bool {
 /// Match 3.x `app/egress.py:public_ip` + `app/main.py:_fleet_exits` IPv4-only filter.
 /// Unwraps IPv6-mapped (`::ffff:a.b.c.d`) and deprecated IPv4-compatible (`::a.b.c.d`)
 /// forms, and rejects non-global / private / loopback / CGNAT / multicast / reserved ranges.
-fn public_ipv4(value: Option<&Value>) -> Option<String> {
+pub(crate) fn public_ipv4(value: Option<&Value>) -> Option<String> {
     let text = value
         .and_then(Value::as_str)
         .map(str::trim)
@@ -682,6 +682,10 @@ fn authenticate_heartbeat_for_cid(
 /// and synchronized with durable `ServerStore` persistence (`workers`, `api_key_enc`,
 /// and atomic `move_worker_client_id`).
 async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Request) -> Response {
+    let rounds = request
+        .extensions()
+        .get::<crate::activity::Rounds>()
+        .cloned();
     let Some(worker_principal) = request.extensions().get::<WorkerPrincipal>().cloned() else {
         return unauthorized("Invalid API key");
     };
@@ -1075,6 +1079,11 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         Err(PersistErr::Internal) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
+    crate::action_routes::routed::queue_copy_removals(
+        auth.store.clone(),
+        auth.bearer.fleet.clone(),
+        persisted.0,
+    );
     let is_phone = is_phone_system_info(obj.get("system_info"));
     let fleet_exits = if is_phone {
         None
@@ -1088,6 +1097,15 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         map.insert("earnings_account_ids".to_owned(), json!(true));
         if let Some(key) = persisted.1 {
             map.insert("worker_key".to_owned(), json!(key));
+        }
+        if !is_phone && let Some(rounds) = rounds {
+            rounds.receive(
+                &auth.store,
+                persisted.0,
+                effective_cid,
+                &payload["activity"],
+                map,
+            );
         }
         apply_fleet_exits_to_reply(map, fleet_exits);
         // The earnings of the platforms this worker runs, read after this heartbeat was

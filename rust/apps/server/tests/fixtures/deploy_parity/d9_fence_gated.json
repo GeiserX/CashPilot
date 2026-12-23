@@ -1,0 +1,32 @@
+[
+  {
+    "name": "mysterium_host_moves_to_fenced_bridge",
+    "slug": "mysterium",
+    "spec": {
+      "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
+      "env": {
+        "MYST_UDP_PORTS": "50000-50099"
+      },
+      "network_mode": "host",
+      "ports": {
+        "4449/tcp": 4449
+      },
+      "volumes": {
+        "/mnt/myst": {
+          "bind": "/var/lib/mysterium-node",
+          "mode": "rw"
+        }
+      }
+    },
+    "expected_network_mode": null,
+    "expected_ports": {
+      "4449/tcp": [
+        "127.0.0.1",
+        4449
+      ]
+    },
+    "expected_divergence": [
+      "network_mode: moving to the fenced bridge the catalog declares now"
+    ]
+  }
+]

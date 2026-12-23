@@ -165,6 +165,16 @@ pub fn classify_server_route(method: &Method, path: &str) -> AccessClass {
         }
     }
 
+    // These handlers implement the owner-session check themselves so they can
+    // return the localized 3.x detail for an admin Bearer key. `Owner` keeps
+    // writers and viewers on the middleware's "Owner access required" detail.
+    if matches!(
+        (method, segs.as_slice()),
+        (&Method::POST, ["api", "restore"]) | (&Method::POST, ["api", "identities", _, "change"])
+    ) {
+        return AccessClass::Owner;
+    }
+
     // OwnerSession routes: /api/identities* and /api/restore*
     match segs.as_slice() {
         ["api", "identities", ..] | ["api", "restore", ..] => return AccessClass::OwnerSession,
@@ -185,14 +195,14 @@ pub fn classify_server_route(method: &Method, path: &str) -> AccessClass {
         | (&Method::GET, ["api", "services", _, "logs"])
         | (&Method::POST, ["api", "services", _, "start" | "stop" | "restart"])
         | (&Method::DELETE, ["api", "services", _])
-        | (&Method::GET | &Method::POST, ["api", "star-prompt"])
-        | (&Method::POST, ["api", "workers", _, "command"]) => return AccessClass::Writer,
+        | (&Method::GET | &Method::POST, ["api", "star-prompt"]) => return AccessClass::Writer,
         _ => {}
     }
 
     // Auth routes (`_require_auth_api`: denies reader and fleet, allows viewer/writer/owner)
     match (method, segs.as_slice()) {
         (&Method::GET, ["api", "mode"])
+        | (&Method::POST, ["api", "workers", _, "command"])
         | (&Method::GET | &Method::POST, ["api", "preferences"])
         | (&Method::GET, ["api", "status"])
         | (&Method::GET, ["api", "collector-alerts"])

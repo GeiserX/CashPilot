@@ -1,0 +1,192 @@
+[
+  {
+    "name": "earner_gvisor_ready",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [\"runtime_choice\"], \"layers\": {\"runtimes\": [{\"name\": \"runsc\", \"gvisor\": true, \"hostnet\": true, \"net_raw\": true}]}}"
+    },
+    "config": {
+      "default": "runc",
+      "earners": {
+        "honeygain": "gvisor"
+      }
+    },
+    "slug": "honeygain",
+    "routed": false,
+    "network_mode": "",
+    "expected": {
+      "ok": true,
+      "choice": "gvisor"
+    }
+  },
+  {
+    "name": "default_gvisor_ready",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [\"runtime_choice\"], \"layers\": {\"runtimes\": [{\"name\": \"runsc\", \"gvisor\": true, \"hostnet\": true, \"net_raw\": true}]}}"
+    },
+    "config": {
+      "default": "gvisor",
+      "earners": {}
+    },
+    "slug": "honeygain",
+    "routed": false,
+    "network_mode": "",
+    "expected": {
+      "ok": true,
+      "choice": "gvisor"
+    }
+  },
+  {
+    "name": "default_runc_ready",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [\"runtime_choice\"], \"layers\": {\"runtimes\": [{\"name\": \"runsc\", \"gvisor\": true, \"hostnet\": true, \"net_raw\": true}]}}"
+    },
+    "config": {
+      "default": "runc",
+      "earners": {}
+    },
+    "slug": "honeygain",
+    "routed": false,
+    "network_mode": "",
+    "expected": {
+      "ok": true,
+      "choice": "runc"
+    }
+  },
+  {
+    "name": "no_config",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [\"runtime_choice\"], \"layers\": {\"runtimes\": [{\"name\": \"runsc\", \"gvisor\": true, \"hostnet\": true, \"net_raw\": true}]}}"
+    },
+    "config": null,
+    "slug": "honeygain",
+    "routed": false,
+    "network_mode": "",
+    "expected": {
+      "ok": true,
+      "choice": null
+    }
+  },
+  {
+    "name": "desktop_ignored",
+    "worker": {
+      "id": 1,
+      "client_id": "desk-1",
+      "name": "Desk",
+      "system_info": "{\"device_type\": \"desktop\", \"os\": \"Linux\"}"
+    },
+    "config": {
+      "default": "gvisor",
+      "earners": {
+        "honeygain": "gvisor"
+      }
+    },
+    "slug": "honeygain",
+    "routed": false,
+    "network_mode": "",
+    "expected": {
+      "ok": true,
+      "choice": null
+    }
+  },
+  {
+    "name": "routed_earner_gvisor_refused",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [\"runtime_choice\"], \"layers\": {\"runtimes\": [{\"name\": \"runsc\", \"gvisor\": true, \"hostnet\": true, \"net_raw\": true}]}}"
+    },
+    "config": {
+      "default": "runc",
+      "earners": {
+        "honeygain": "gvisor"
+      }
+    },
+    "slug": "honeygain",
+    "routed": true,
+    "network_mode": "",
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "This earner is set to run under gVisor on Box, and a copy routed through a proxy runs under Standard only. Set it back to Standard on the Fleet page to route it. Nothing was deployed."
+    }
+  },
+  {
+    "name": "routed_default_gvisor_allowed_none",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [\"runtime_choice\"], \"layers\": {\"runtimes\": [{\"name\": \"runsc\", \"gvisor\": true, \"hostnet\": true, \"net_raw\": true}]}}"
+    },
+    "config": {
+      "default": "gvisor",
+      "earners": {}
+    },
+    "slug": "honeygain",
+    "routed": true,
+    "network_mode": "",
+    "expected": {
+      "ok": true,
+      "choice": null
+    }
+  },
+  {
+    "name": "old_worker_refused",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [], \"layers\": {\"runtimes\": [{\"name\": \"runsc\", \"gvisor\": true, \"hostnet\": true, \"net_raw\": true}]}}"
+    },
+    "config": {
+      "default": "gvisor",
+      "earners": {
+        "honeygain": "gvisor"
+      }
+    },
+    "slug": "honeygain",
+    "routed": false,
+    "network_mode": "",
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "This earner is set to run under gvisor on Box, and the worker is too old to take a runtime choice. Update the worker, or set the earner back to Standard on the Fleet page. Nothing was deployed."
+    }
+  },
+  {
+    "name": "no_runsc_refused",
+    "worker": {
+      "id": 1,
+      "client_id": "box-1",
+      "name": "Box",
+      "system_info": "{\"os\": \"Linux\", \"features\": [\"runtime_choice\"], \"layers\": {\"runtimes\": []}}"
+    },
+    "config": {
+      "default": "gvisor",
+      "earners": {
+        "honeygain": "gvisor"
+      }
+    },
+    "slug": "honeygain",
+    "routed": false,
+    "network_mode": "",
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "This earner is set to run under gVisor on Box, and it cannot: Install gVisor on this host first. Set it back to Standard on the Fleet page, or fix that first. Nothing was deployed."
+    }
+  }
+]

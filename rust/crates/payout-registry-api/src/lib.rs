@@ -2,7 +2,7 @@
 mod observations;
 mod registry;
 
-pub use observations::{balances, receipts};
+pub use observations::{balances, candidate, receipts};
 pub use registry::registry;
 
 use axum::{

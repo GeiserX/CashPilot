@@ -478,7 +478,7 @@ fn synthetic_catalog_masks_new_alerts_and_legacy_notices() {
     assert_eq!(store.list_alerts(1).unwrap()[0].message, "new ...7890");
     let bell = store.bell(false, start(), 0, 60).unwrap();
     assert_eq!(bell.alerts[1].error, "old ...7890");
-    assert_eq!(bell.alerts[2].error, "old SAMPLE1234567890");
+    assert_eq!(bell.alerts[2].error, "old ...7890");
     assert_eq!(bell.alerts[2].category, None);
 }
 

@@ -597,6 +597,16 @@ pub(crate) fn obligation_zone(name: Option<&str>) -> Option<jiff::tz::TimeZone> 
 /// 3.x `_obligations_now().date()`: today in the first owner's timezone, then
 /// the container's `TZ`, then UTC (app/main.py:11732-11743).
 fn obligations_today(store: &ServerStore, now: DateTime<Utc>) -> String {
+    obligations_now(store, now).map_or_else(
+        || now.format("%Y-%m-%d").to_string(),
+        |t| t.date().to_string(),
+    )
+}
+
+pub(crate) fn obligations_now(
+    store: &ServerStore,
+    now: DateTime<Utc>,
+) -> Option<jiff::ZonedDateTime> {
     let owner: Option<String> = store.with_connection(|conn| {
         conn.query_row(
             "SELECT p.timezone FROM users u JOIN user_preferences p ON p.user_id = u.id \
@@ -614,10 +624,11 @@ fn obligations_today(store: &ServerStore, now: DateTime<Utc>) -> String {
     });
     let env_tz = std::env::var("TZ").ok();
     let zone = obligation_zone(owner.as_deref()).or_else(|| obligation_zone(env_tz.as_deref()));
-    match (zone, jiff::Timestamp::from_second(now.timestamp())) {
-        (Some(tz), Ok(ts)) => ts.to_zoned_datetime(tz).date().to_string(),
-        _ => now.format("%Y-%m-%d").to_string(),
-    }
+    Some(
+        jiff::Timestamp::from_second(now.timestamp())
+            .ok()?
+            .to_zoned_datetime(zone.unwrap_or(jiff::tz::TimeZone::UTC)),
+    )
 }
 
 /// Port of `app/main.py:api_tax_reminder_done` (`POST /api/reminders/tax-export/done`).
