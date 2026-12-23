@@ -34,7 +34,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
     CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, PAIRING_LOCK_FILE, Pairing, PairingCredential,
-    PendingCarryOver, carry_over_env_into_config, load_config, write_config_unlocked,
+    PendingCarryOver, carry_over_env_into_config, load_config,
 };
 #[cfg(test)]
 use cashpilot_desktop_runtime::config::{read_pairing, save_config};
@@ -527,7 +527,7 @@ impl DesktopApp {
 
         // Before anything below writes: data of an earlier version belongs to the takeover,
         // which copies it first. A setting carried over from the environment would change it.
-        let opened = ready_to_open(&opts.app_dir, &opts.env).and_then(|state| {
+        let opened = ready_to_open(&opts.app_dir, &opts.env).and_then(|(state, _)| {
             if state == DataState::Fresh {
                 // First, so the files written next are not taken for an earlier version's.
                 ClientIdentity::load_or_init(&opts.app_dir, None)?;
@@ -572,11 +572,13 @@ impl DesktopApp {
         // interrupted pairing change hid a Desktop 1.x folder from it. Data that needs a
         // takeover now is refused unchanged: the next start copies it first.
         let loaded = with_config_lock(&opts.app_dir, || {
-            ready_to_open(&opts.app_dir, &opts.env)?;
-            let (mut cfg, existed) = load_config(&opts.app_dir)?;
+            let (_, settings) = ready_to_open(&opts.app_dir, &opts.env)?;
+            let mut cfg = settings.config.clone();
             let carried = carry_over_env_into_config(&mut cfg, &opts.env);
-            if !existed || !carried.is_empty() {
-                write_config_unlocked(&opts.app_dir, &cfg)?;
+            if !settings.existed() || !carried.is_empty() {
+                settings
+                    .replace_with(&opts.app_dir, &cfg)
+                    .map_err(|e| format!("{e}. Open CashPilot again"))?;
             }
             Ok(cfg)
         });
@@ -5539,6 +5541,28 @@ mod tests {
         let refused = start_in(opts);
         set_hook(None);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), old);
+        let why = refused.unwrap_err();
+        assert!(why.contains("Open CashPilot again"), "{why}");
+    }
+
+    /// Settings that appear between the decision and the save were not looked at.
+    #[test]
+    fn settings_that_change_after_the_start_decision_are_never_replaced() {
+        use cashpilot_desktop_runtime::fault::set_hook;
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        let other = r#"{"timezone":"Europe/Madrid"}"#;
+        let (late, mut decisions) = (config.clone(), 0);
+        set_hook(Some(Box::new(move |point| {
+            decisions += usize::from(point.starts_with("decided "));
+            if point.starts_with("decided ") && decisions == 2 {
+                std::fs::write(&late, other).unwrap();
+            }
+            Ok(())
+        })));
+        let refused = start_in(StartupOptions::new(dir.path()));
+        set_hook(None);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), other);
         let why = refused.unwrap_err();
         assert!(why.contains("Open CashPilot again"), "{why}");
     }

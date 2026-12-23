@@ -37,6 +37,8 @@ impl std::fmt::Display for FolderProblem {
 enum Kind {
     File,
     Folder,
+    /// Only a link is refused. Without a log the program works all the same.
+    Log,
 }
 
 /// May this version write here at all? Every mode asks before its first write. A missing
@@ -140,6 +142,8 @@ fn check(path: &Path, kind: Kind) -> Result<bool, FolderProblem> {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        // The log folder is a file: there is nothing below it.
+        Err(e) if kind == Kind::Log && e.kind() == ErrorKind::NotADirectory => return Ok(false),
         Err(e) => return Err(unreadable(path, &e)),
     };
     if is_link(&meta) {
@@ -148,6 +152,7 @@ fn check(path: &Path, kind: Kind) -> Result<bool, FolderProblem> {
     let (right, wanted) = match kind {
         Kind::File => (meta.is_file(), "a file"),
         Kind::Folder => (meta.is_dir(), "a folder"),
+        Kind::Log => return Ok(true),
     };
     if right {
         return Ok(true);

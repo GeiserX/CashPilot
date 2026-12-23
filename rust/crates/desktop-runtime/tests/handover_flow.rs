@@ -1178,13 +1178,14 @@ fn the_app_opens_only_a_new_or_a_current_folder() {
     let tmp = old_folder();
     let env = Env::new();
     let before = picture(tmp.path(), &|_| false);
-    let why = ready_to_open(tmp.path(), &env).unwrap_err();
+    let ready_to_open = |app: &Path| ready_to_open(app, &env).map(|(state, _)| state);
+    let why = ready_to_open(tmp.path()).unwrap_err();
     assert!(why.contains("Open CashPilot again"), "{why}");
     assert_eq!(before, picture(tmp.path(), &|_| false));
     World::old(tmp.path()).done();
-    assert_eq!(ready_to_open(tmp.path(), &env), Ok(DataState::Current));
+    assert_eq!(ready_to_open(tmp.path()), Ok(DataState::Current));
     let new = tempfile::tempdir().unwrap();
-    assert_eq!(ready_to_open(new.path(), &env), Ok(DataState::Fresh));
+    assert_eq!(ready_to_open(new.path()), Ok(DataState::Fresh));
 }
 
 /// A daemon has no user who sees a full disk: when each attempt makes another copy and
@@ -1352,6 +1353,7 @@ fn an_old_version_that_comes_back_is_seen_before_the_update_and_before_done() {
             ("listed", true),
             ("publish handover-", true),
             ("compared ", true),
+            ("committed ", false),
             ("installed ", false),
         ] {
             for (what, back) in [("process", process), ("registration", registration)] {
@@ -1401,6 +1403,11 @@ fn comes_back(at: &'static str, before_the_update: bool, what: &str, back: fn(&m
         ));
     }
     assert!(!world.events().contains(&"Term 77".to_owned()));
+    if what == "registration" {
+        // It is reported, and not written over.
+        let starts = world.get(|is| is.registration.as_ref().map(|job| job.exe.clone()));
+        assert_eq!(starts.as_deref(), Some(OLD), "{at}");
+    }
     world.done();
     assert_taken_over(&world, &format!("{at}, {what}"));
 }

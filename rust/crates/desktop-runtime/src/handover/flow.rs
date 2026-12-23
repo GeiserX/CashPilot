@@ -769,6 +769,8 @@ fn take_over(
         registration,
         ..late(stop)
     };
+    // A registration that came back is reported, not written over.
+    nothing_came_back(ctx).map_err(|stop| last(stop, fence_status))?;
     let snapshot = registration_snapshot(ctx);
     let (registration, installed) = install_registration(ctx, unloaded)
         .map_err(|e| last(failed(e), published_status(ctx, &snapshot, fence_status)))?;

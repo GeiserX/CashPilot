@@ -1225,17 +1225,58 @@ fn parse_bool_uniform(raw: &str) -> Option<bool> {
 
 /// Load `config.json` from `app_dir`, returning defaults if the file does not exist yet.
 pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
-    let path = app_dir.join(CONFIG_FILE);
-    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((DesktopConfig::default(), false));
+    ConfigSnapshot::read(app_dir).map(|found| (found.config, found.raw.is_some()))
+}
+
+/// `config.json` as one read found it. A decision about these settings and the save that
+/// follows it use the same snapshot, so settings that nobody looked at are never replaced.
+pub struct ConfigSnapshot {
+    raw: Option<String>,
+    pub config: DesktopConfig,
+}
+
+impl ConfigSnapshot {
+    pub fn read(app_dir: &Path) -> Result<Self, String> {
+        Self::of(read_raw_config(app_dir)?)
+    }
+
+    /// `None`: there is no file.
+    pub(crate) fn of(raw: Option<String>) -> Result<Self, String> {
+        let config = match &raw {
+            None => DesktopConfig::default(),
+            Some(raw) => serde_json::from_str(raw).map_err(|_| {
+                "failed to parse config.json: invalid JSON format or field type".to_owned()
+            })?,
+        };
+        Ok(Self { raw, config })
+    }
+
+    pub fn existed(&self) -> bool {
+        self.raw.is_some()
+    }
+
+    /// `Err` when the file is no longer the one that was read.
+    pub fn check_unchanged(&self, app_dir: &Path) -> Result<(), String> {
+        if read_raw_config(app_dir)? == self.raw {
+            return Ok(());
         }
-        Err(e) => return Err(format!("failed to read config.json: {e}")),
-    };
-    let cfg: DesktopConfig = serde_json::from_str(&raw)
-        .map_err(|_| "failed to parse config.json: invalid JSON format or field type".to_owned())?;
-    Ok((cfg, true))
+        Err("another program changed config.json meanwhile, and nothing was written to it".into())
+    }
+
+    /// Save `cfg` in the place of this snapshot, and of nothing else. The caller holds
+    /// `config.json.lock`.
+    pub fn replace_with(&self, app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
+        self.check_unchanged(app_dir)?;
+        write_config_unlocked(app_dir, cfg)
+    }
+}
+
+pub(crate) fn read_raw_config(app_dir: &Path) -> Result<Option<String>, String> {
+    match crate::crypto::read_regular_file_nonblocking(&app_dir.join(CONFIG_FILE)) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("failed to read config.json: {e}")),
+    }
 }
 
 /// Like [`write_config_unlocked`], but on error returns `(published, err)` where

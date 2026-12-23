@@ -9,7 +9,7 @@ use super::texts;
 use super::work::{self, CheckedCopy, FreeBytes};
 use crate::client_id::ClientIdentity;
 use crate::config::{
-    CONFIG_FILE, CONFIG_LOCK_FILE, carry_over_env_into_config, load_config, write_config_unlocked,
+    CONFIG_FILE, CONFIG_LOCK_FILE, ConfigSnapshot, carry_over_env_into_config, read_raw_config,
 };
 use crate::fault::reached;
 use crate::keychain::{KeychainBackend, VerifyKeyError, preflight_master_key_full_scan};
@@ -205,6 +205,8 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
     })?;
     let changed = RefCell::new(None);
     let not_alone = RefCell::new(None);
+    // The settings that were compared with the copy. Only they are replaced below.
+    let settings = RefCell::new(None);
     let refuse = |what: String| {
         let err = StoreError::Unsupported(what.clone());
         *changed.borrow_mut() = Some(what);
@@ -225,7 +227,7 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
             // From here on nobody else can commit to this database.
             checks += 1;
             let live = compare.path().join(format!("check-{checks}.db"));
-            let same = same_inputs(u, copy, tx, &live).map_err(StoreError::Io)?;
+            let same = same_inputs(u, copy, tx, &live, &settings).map_err(StoreError::Io)?;
             same.map_err(&refuse)?;
             reached("compared", &database).map_err(StoreError::Io)?;
             (u.before_change)().map_err(|stop| {
@@ -275,7 +277,15 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
         )
     };
     reached("committed", &database).map_err(|e| after(e.to_string()))?;
-    save_config(u).map_err(after)?;
+    let settings = settings
+        .take()
+        .ok_or_else(|| after("the settings were not compared".into()))?;
+    save_config(u, settings).map_err(|e| match e {
+        NotSaved::Changed(cause) => {
+            stopped("data_changing", cause, texts::data_keeps_changing(), true)
+        }
+        NotSaved::Failed(cause) => after(cause),
+    })?;
     let identity = ClientIdentity::load_or_init_by(
         u.app_dir,
         Some(&u.legacy_hostname),
@@ -344,20 +354,27 @@ fn same_inputs(
     copy: &CheckedCopy,
     tx: &Connection,
     live: &Path,
+    settings: &RefCell<Option<Option<String>>>,
 ) -> std::io::Result<Result<(), String>> {
-    for rel in [
-        CONFIG_FILE.to_owned(),
-        format!("data/{}", crate::client_id::CLIENT_ID_FILE),
+    let raw = read_raw_config(u.app_dir).map_err(std::io::Error::other)?;
+    let rel = format!("data/{}", crate::client_id::CLIENT_ID_FILE);
+    let identity = match fs::read(u.app_dir.join(&rel)) {
+        Ok(bytes) => Some(sha256_hex(&bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    for (rel, now) in [
+        (
+            CONFIG_FILE.to_owned(),
+            raw.as_ref().map(|raw| sha256_hex(raw.as_bytes())),
+        ),
+        (rel, identity),
     ] {
-        let now = match fs::read(u.app_dir.join(&rel)) {
-            Ok(bytes) => Some(sha256_hex(&bytes)),
-            Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        };
         if now.as_ref() != copy.manifest.files.get(&rel) {
             return Ok(Err(rel));
         }
     }
+    *settings.borrow_mut() = Some(raw);
     let rel = format!("data/{DATABASE_NAME}");
     if !copy.manifest.files.contains_key(&rel) || fs::metadata(copy.path.join(&rel))?.len() == 0 {
         // The copy holds no database, so the live one must still be empty.
@@ -430,16 +447,29 @@ fn file_id(path: &Path) -> std::io::Result<(u64, u64)> {
     }
 }
 
+enum NotSaved {
+    /// The file is no longer the one that was compared with the copy.
+    Changed(String),
+    Failed(String),
+}
+
 /// Apply the settings the environment carries and drop what this version no longer has.
-/// The config lock is held, and the file is read again under it.
-fn save_config(u: &Update<'_>) -> Result<(), String> {
-    let (mut config, existed) = load_config(u.app_dir)?;
+/// `raw` is what was compared with the copy, and only that is replaced. The config lock is
+/// held.
+fn save_config(u: &Update<'_>, raw: Option<String>) -> Result<(), NotSaved> {
+    let compared = ConfigSnapshot::of(raw).map_err(NotSaved::Failed)?;
+    compared
+        .check_unchanged(u.app_dir)
+        .map_err(NotSaved::Changed)?;
+    let (mut config, existed) = (compared.config.clone(), compared.existed());
     let carried = carry_over_env_into_config(&mut config, u.env);
     let old_fields = !config.legacy_timezone.is_empty() || config.legacy_auto_update;
     if carried.is_empty() && !old_fields && existed {
         // An earlier try may have been cut off between the rename and its sync.
         return crate::crypto::sync_folder(u.app_dir)
-            .map_err(|e| format!("cannot sync {}: {e}", u.app_dir.display()));
+            .map_err(|e| NotSaved::Failed(format!("cannot sync {}: {e}", u.app_dir.display())));
     }
-    write_config_unlocked(u.app_dir, &config)
+    compared
+        .replace_with(u.app_dir, &config)
+        .map_err(NotSaved::Failed)
 }

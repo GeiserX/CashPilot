@@ -3,7 +3,7 @@
 
 mod support;
 
-use cashpilot_backup::{MigrateLock, restore_backup};
+use cashpilot_backup::{MigrateLock, copy_database, restore_backup, same_database_copy};
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::fault::set_hook;
@@ -442,6 +442,76 @@ fn an_input_that_changes_after_the_copy_is_copied_again() {
             let config = fs::read_to_string(done.copy.path.join(name)).unwrap();
             assert!(config.contains("Paris"));
         }
+    }
+}
+
+/// The database is updated and the settings are not saved yet. What another program puts there
+/// now is in no copy, so it is never replaced; the next start copies and updates it.
+#[test]
+fn settings_that_change_after_the_comparison_are_never_replaced() {
+    let tmp = old_folder();
+    let app = tmp.path().to_path_buf();
+    let restored = r#"{"timezone":"Asia/Tokyo"}"#;
+    let config = app.join("config.json");
+    let late = config.clone();
+    at_point("committed ", move || fs::write(&late, restored).unwrap());
+    let failed = update(&app).map(drop);
+    set_hook(None);
+    assert_eq!(fs::read_to_string(&config).unwrap(), restored);
+    let failed = failed.unwrap_err();
+    assert_eq!(failed.stop.reason, "data_changing");
+    assert!(
+        failed.stop.cause.contains("config.json") && failed.data_changed,
+        "{}",
+        failed.stop.cause
+    );
+    let done = update(&app).unwrap();
+    assert_eq!(
+        fs::read_to_string(done.copy.path.join("config.json")).unwrap(),
+        restored
+    );
+    assert_finished(&app, &["first"], "");
+}
+
+/// A database may be created, or get its journal set up, before the comparison. When that
+/// refuses, every page is as it was, and a file we created is gone.
+#[test]
+fn an_update_refused_at_the_comparison_leaves_every_row_as_it_was() {
+    for with_database in [true, false] {
+        let tmp = old_folder();
+        let app = tmp.path();
+        let aside = tempfile::tempdir().unwrap();
+        let (live, before, after) = (
+            app.join(DATABASE),
+            aside.path().join("before.db"),
+            aside.path().join("after.db"),
+        );
+        if with_database {
+            copy_database(&live, &before).unwrap();
+        } else {
+            fs::remove_file(&live).unwrap();
+        }
+        set_hook(Some(Box::new(|point| {
+            match point.starts_with("compared ") {
+                true => Err(Error::other("no")),
+                false => Ok(()),
+            }
+        })));
+        let failed = update(app).map(drop);
+        set_hook(None);
+        assert!(!failed.unwrap_err().data_changed);
+        if with_database {
+            copy_database(&live, &after).unwrap();
+            assert!(same_database_copy(&before, &after).unwrap());
+        } else if live.exists() {
+            let tables: i64 = Connection::open(&live)
+                .unwrap()
+                .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(tables, 0);
+        }
+        update(app).unwrap();
+        assert_eq!(state(app), Ok(DataState::Current));
     }
 }
 

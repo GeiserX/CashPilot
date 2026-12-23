@@ -6,7 +6,7 @@
 use super::Stop;
 use super::texts;
 use crate::client_id::ClientIdentity;
-use crate::config::{CONFIG_FILE, carry_over_env_into_config, detect_desktop_1x, load_config};
+use crate::config::{CONFIG_FILE, ConfigSnapshot, carry_over_env_into_config, detect_desktop_1x};
 use crate::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR};
 use cashpilot_store_desktop::{DATABASE_NAME, SchemaWork, Store};
 use std::collections::BTreeMap;
@@ -32,6 +32,15 @@ pub fn data_state(
     env: &BTreeMap<String, String>,
     recorded_id: Option<&str>,
 ) -> Result<DataState, Stop> {
+    data_state_and_settings(app_dir, env, recorded_id).map(|(state, _)| state)
+}
+
+/// [`data_state`], and the settings it looked at.
+fn data_state_and_settings(
+    app_dir: &Path,
+    env: &BTreeMap<String, String>,
+    recorded_id: Option<&str>,
+) -> Result<(DataState, ConfigSnapshot), Stop> {
     let mut reasons = Vec::new();
     if ["desktop.db", "data/desktop.db"]
         .iter()
@@ -40,13 +49,14 @@ pub fn data_state(
         return Err(desktop_1x("the database desktop.db is here".to_owned()));
     }
 
-    let (mut config, has_config) = load_config(app_dir).map_err(|e| {
+    let settings = ConfigSnapshot::read(app_dir).map_err(|e| {
         Stop::new(
             "invalid_config",
             e,
             texts::settings_are_damaged(&app_dir.join(CONFIG_FILE)),
         )
     })?;
+    let (mut config, has_config) = (settings.config.clone(), settings.existed());
     if let Some(why) = detect_desktop_1x(app_dir, &config) {
         return Err(desktop_1x(why));
     }
@@ -71,7 +81,7 @@ pub fn data_state(
     let has_helper = app_dir.join(crate::helper::HELPER_RECORD_FILE).exists();
     let has_data = has_config || has_native || has_helper || database != SchemaWork::New;
     match &identity {
-        None if !has_data && recorded_id.is_none() => return Ok(DataState::Fresh),
+        None if !has_data && recorded_id.is_none() => return Ok((DataState::Fresh, settings)),
         None => reasons.push("this computer has no identity here yet".to_owned()),
         Some(found) if recorded_id.is_some_and(|recorded| recorded != found.id) => {
             reasons.push("the identity of this computer is not the recorded one".to_owned());
@@ -82,25 +92,33 @@ pub fn data_state(
     if carried && has_data {
         reasons.push("settings from the environment go into config.json".to_owned());
     }
-    Ok(if reasons.is_empty() {
+    let state = if reasons.is_empty() {
         DataState::Current
     } else {
         DataState::NeedsUpdate(reasons)
-    })
+    };
+    Ok((state, settings))
 }
 
 /// The question before this version opens the folder for writing, after the takeover. `Err`
-/// says why it must not, for the user.
-pub fn ready_to_open(app_dir: &Path, env: &BTreeMap<String, String>) -> Result<DataState, String> {
+/// says why it must not, for the user. The settings are the ones the answer is about: only
+/// they may be replaced.
+pub fn ready_to_open(
+    app_dir: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<(DataState, ConfigSnapshot), String> {
     let recorded = crate::takeover::read_takeover_record(app_dir)?.and_then(|rec| rec.client_id);
-    let state = data_state(app_dir, env, recorded.as_deref())
+    let (state, settings) = data_state_and_settings(app_dir, env, recorded.as_deref())
         .map_err(|stop| format!("{}. {}", stop.cause.trim_end_matches('.'), stop.next))?;
     match state {
         DataState::NeedsUpdate(why) => Err(format!(
             "this folder has data of an earlier version ({}), and it was not copied yet. Open CashPilot again",
             why.join("; ")
         )),
-        ready => Ok(ready),
+        ready => {
+            let _ = crate::fault::reached("decided", app_dir);
+            Ok((ready, settings))
+        }
     }
 }
 
