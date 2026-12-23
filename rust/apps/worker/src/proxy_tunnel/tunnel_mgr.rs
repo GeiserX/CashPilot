@@ -765,8 +765,7 @@ pub async fn in_place(
                         rollback_ok = false;
                     }
                 }
-                if rollback_ok
-                    && let Err(undo) = sidecar::put_secret_files(state, &cid, prev).await
+                if rollback_ok && let Err(undo) = sidecar::put_secret_files(state, &cid, prev).await
                 {
                     let _ = writeln!(
                         std::io::stderr(),

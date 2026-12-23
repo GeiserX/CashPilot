@@ -654,7 +654,11 @@ async fn send(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (
         }
         None => Body::empty(),
     };
-    let resp: Response = app.clone().oneshot(req.body(raw_body).unwrap()).await.unwrap();
+    let resp: Response = app
+        .clone()
+        .oneshot(req.body(raw_body).unwrap())
+        .await
+        .unwrap();
     let st = resp.status();
     let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
         .await
@@ -717,7 +721,10 @@ async fn joined_container_omits_hostname_for_real_docker() {
         .get("cashpilot-honeygain-p7")
         .cloned()
         .unwrap();
-    assert!(body.get("Hostname").is_none(), "Hostname set on joined container: {body}");
+    assert!(
+        body.get("Hostname").is_none(),
+        "Hostname set on joined container: {body}"
+    );
 }
 
 #[tokio::test]
@@ -728,7 +735,8 @@ async fn redeploy_refuses_when_old_earner_does_not_stop() {
     {
         let mut g = h.fake.lock().unwrap();
         g.fail_stop.insert("cashpilot-honeygain-p7".into());
-        g.fail_remove.insert("cashpilot-honeygain-p7-replaced".into());
+        g.fail_remove
+            .insert("cashpilot-honeygain-p7-replaced".into());
     }
     let (st, b) = deploy_copy(&h, "honeygain", 7, Some(&e1)).await;
     let g = h.fake.lock().unwrap();
@@ -738,7 +746,11 @@ async fn redeploy_refuses_when_old_earner_does_not_stop() {
         .filter(|c| c.name.contains("honeygain") && c.status == "running")
         .map(|c| c.name.clone())
         .collect();
-    assert_eq!((st != StatusCode::OK, up.len()), (true, 1), "{st} {b} running={up:?}");
+    assert_eq!(
+        (st != StatusCode::OK, up.len()),
+        (true, 1),
+        "{st} {b} running={up:?}"
+    );
 }
 
 #[tokio::test]
@@ -784,7 +796,10 @@ async fn original_earner_survives_two_failed_redeploys() {
         g.fail_remove.insert(n.into());
     }
     let r2 = deploy_copy(&h, "honeygain", 7, Some(&e1)).await;
-    assert!(h.fake.lock().unwrap().containers.contains_key(&e1), "gone after 2");
+    assert!(
+        h.fake.lock().unwrap().containers.contains_key(&e1),
+        "gone after 2"
+    );
     let kept = read_marker(&h, ".proxied_kept");
     let bad = cid_of(&h, n).unwrap();
     assert_ne!(bad, e1);
@@ -857,7 +872,10 @@ async fn secret_file_mode_keeps_earner_password_out_of_create_body() {
         .map(Value::to_string)
         .unwrap_or_default();
     assert!(!body.is_empty(), "{r:?}");
-    assert!(!body.contains("hunter2-secret"), "password leaked into create body");
+    assert!(
+        !body.contains("hunter2-secret"),
+        "password leaked into create body"
+    );
 }
 
 #[tokio::test]
@@ -942,7 +960,11 @@ async fn redeploy_over_unfinished_first_deploy_clears_stale_new_marker() {
     let h = make_harness(FakeDocker::default()).await;
     let (_, b) = deploy_copy(&h, "honeygain", 7, None).await;
     let e1 = b["container_id"].as_str().unwrap().to_owned();
-    std::fs::write(h.state.data_dir.join(".proxied_new"), "cashpilot-honeygain-p7\n").unwrap();
+    std::fs::write(
+        h.state.data_dir.join(".proxied_new"),
+        "cashpilot-honeygain-p7\n",
+    )
+    .unwrap();
     let r2 = deploy_copy(&h, "honeygain", 7, Some(&e1)).await;
     assert_eq!(r2.0, StatusCode::OK, "{r2:?}");
     let r = send(&h.app, Method::POST, "/api/proxied/honeygain/7/start", None).await;
@@ -961,7 +983,10 @@ async fn running_downgrade_updater_blocks_tunnel_changes() {
         let mut g = h.fake.lock().unwrap();
         let i = g.next_id();
         let mut l = BTreeMap::new();
-        l.insert("cashpilot.updater.downgrade".to_string(), "true".to_string());
+        l.insert(
+            "cashpilot.updater.downgrade".to_string(),
+            "true".to_string(),
+        );
         g.by_name.insert("cashpilot-updater".into(), i.clone());
         g.containers.insert(
             i.clone(),
@@ -1088,8 +1113,14 @@ async fn earner_never_starts_in_unready_tunnel() {
         g.containers.get_mut(&eid).unwrap().status = "exited".into();
         g.containers.get_mut(&tid).unwrap().ready_json = None;
     }
-    let earner = sidecar::get_container(&h.state, &eid).await.unwrap().unwrap();
-    let tunnel = sidecar::get_container(&h.state, &tid).await.unwrap().unwrap();
+    let earner = sidecar::get_container(&h.state, &eid)
+        .await
+        .unwrap()
+        .unwrap();
+    let tunnel = sidecar::get_container(&h.state, &tid)
+        .await
+        .unwrap()
+        .unwrap();
     let started = sidecar::start_in_ready_run(&h.state, &earner, &tunnel, "honeygain", false)
         .await
         .unwrap();
@@ -1106,11 +1137,16 @@ async fn earner_stopped_when_tunnel_restarts_during_start() {
     {
         let mut g = h.fake.lock().unwrap();
         g.containers.get_mut(&eid).unwrap().status = "exited".into();
-        g.restart_tunnel_on_earner_start =
-            Some(("cashpilot-honeygain-p7".into(), tid.clone()));
+        g.restart_tunnel_on_earner_start = Some(("cashpilot-honeygain-p7".into(), tid.clone()));
     }
-    let earner = sidecar::get_container(&h.state, &eid).await.unwrap().unwrap();
-    let tunnel = sidecar::get_container(&h.state, &tid).await.unwrap().unwrap();
+    let earner = sidecar::get_container(&h.state, &eid)
+        .await
+        .unwrap()
+        .unwrap();
+    let tunnel = sidecar::get_container(&h.state, &tid)
+        .await
+        .unwrap()
+        .unwrap();
     let ok = sidecar::start_in_ready_run(&h.state, &earner, &tunnel, "honeygain", false)
         .await
         .unwrap();
@@ -1137,7 +1173,8 @@ async fn isolated_earner_refuses_start_when_gate_is_down() {
         tl.insert(LABEL_PROXY.into(), "9".into());
         tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         tl.insert(LABEL_GATE.into(), tag.into());
-        g.by_name.insert("cashpilot-tunnel-p9-mysterium.own".into(), tid.clone());
+        g.by_name
+            .insert("cashpilot-tunnel-p9-mysterium.own".into(), tid.clone());
         g.containers.insert(
             tid.clone(),
             FakeContainer {
@@ -1170,7 +1207,8 @@ async fn isolated_earner_refuses_start_when_gate_is_down() {
         el.insert(LABEL_MANAGED.into(), "true".into());
         el.insert(LABEL_PROXY.into(), "9".into());
         el.insert(LABEL_SERVICE.into(), "mysterium".into());
-        g.by_name.insert("cashpilot-mysterium-p9".into(), eid.clone());
+        g.by_name
+            .insert("cashpilot-mysterium-p9".into(), eid.clone());
         g.containers.insert(
             eid.clone(),
             FakeContainer {
@@ -1184,8 +1222,14 @@ async fn isolated_earner_refuses_start_when_gate_is_down() {
         );
         (tid, eid)
     };
-    let earner = sidecar::get_container(&h.state, &eid).await.unwrap().unwrap();
-    let tunnel = sidecar::get_container(&h.state, &tid).await.unwrap().unwrap();
+    let earner = sidecar::get_container(&h.state, &eid)
+        .await
+        .unwrap()
+        .unwrap();
+    let tunnel = sidecar::get_container(&h.state, &tid)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         sidecar::read_exit(&h.state, &tunnel, true).await.is_none(),
         "isolated tunnel must not read ready when gate is stopped"
@@ -1209,12 +1253,21 @@ async fn earner_refuses_start_in_self_restarting_tunnel() {
         g.containers.get_mut(&tid).unwrap().host_config =
             json!({"RestartPolicy": {"Name": "unless-stopped"}});
     }
-    let earner = sidecar::get_container(&h.state, &eid).await.unwrap().unwrap();
-    let tunnel = sidecar::get_container(&h.state, &tid).await.unwrap().unwrap();
+    let earner = sidecar::get_container(&h.state, &eid)
+        .await
+        .unwrap()
+        .unwrap();
+    let tunnel = sidecar::get_container(&h.state, &tid)
+        .await
+        .unwrap()
+        .unwrap();
     let ok = sidecar::start_in_ready_run(&h.state, &earner, &tunnel, "honeygain", false)
         .await
         .unwrap();
-    assert!(!ok, "earner must not start in a tunnel that Docker restarts by itself");
+    assert!(
+        !ok,
+        "earner must not start in a tunnel that Docker restarts by itself"
+    );
     assert_eq!(h.fake.lock().unwrap().containers[&eid].status, "exited");
 }
 
@@ -1230,7 +1283,10 @@ async fn stopping_one_copy_keeps_shared_tunnel_running_for_other_copies() {
     let eid_hg = &g.by_name["cashpilot-honeygain-p7"];
     let eid_ea = &g.by_name["cashpilot-earnapp-p7"];
     assert_eq!(g.containers[eid_hg].status, "exited");
-    assert_eq!(g.containers[tid].status, "running", "shared tunnel stopped while earnapp still runs");
+    assert_eq!(
+        g.containers[tid].status, "running",
+        "shared tunnel stopped while earnapp still runs"
+    );
     assert_eq!(g.containers[eid_ea].status, "running");
 }
 
@@ -1240,7 +1296,10 @@ async fn in_place_settings_change_preserves_recorded_own_ip() {
     deploy_copy(&h, "honeygain", 7, None).await;
     let tid = cid_of(&h, "cashpilot-tunnel-p7").unwrap();
     assert_eq!(
-        h.fake.lock().unwrap().containers[&tid].secret_files.get("own_ip").map(String::as_str),
+        h.fake.lock().unwrap().containers[&tid]
+            .secret_files
+            .get("own_ip")
+            .map(String::as_str),
         Some("1.1.1.1")
     );
     // Clear live egress override so second deploy has own_ip=None and must carry recorded own_ip.
@@ -1254,7 +1313,10 @@ async fn in_place_settings_change_preserves_recorded_own_ip() {
     .await;
     assert_eq!(st, StatusCode::OK, "{b}");
     assert_eq!(
-        h.fake.lock().unwrap().containers[&tid].secret_files.get("own_ip").map(String::as_str),
+        h.fake.lock().unwrap().containers[&tid]
+            .secret_files
+            .get("own_ip")
+            .map(String::as_str),
         Some("1.1.1.1"),
         "recorded own_ip was lost on settings change"
     );
@@ -1312,9 +1374,15 @@ async fn deploy_refuses_when_deadline_already_expired() {
         Some("none"),
     )
     .await;
-    assert!(routed_res.is_err(), "expired deadline must refuse routed deploy");
+    assert!(
+        routed_res.is_err(),
+        "expired deadline must refuse routed deploy"
+    );
     let routes = cashpilot_worker::guards::routed(&h.state.data_dir).unwrap();
-    assert!(!routes.contains_key("honeygain"), "route mark leaked after deadline expiry");
+    assert!(
+        !routes.contains_key("honeygain"),
+        "route mark leaked after deadline expiry"
+    );
 }
 
 #[tokio::test]
@@ -1331,7 +1399,10 @@ async fn isolated_gate_refuses_foreign_network_with_gate_name() {
         }),
     );
     let res = gate::gate_network(&h.state, "p9-mysterium").await;
-    assert!(res.is_err(), "foreign network with gate name must be refused");
+    assert!(
+        res.is_err(),
+        "foreign network with gate name must be refused"
+    );
 }
 
 #[tokio::test]
@@ -1363,9 +1434,21 @@ async fn routed_deploy_refuses_same_service_through_second_proxy() {
         "acknowledged": ["account_risk"],
         "routed": true
     });
-    let (st1, b1) = send(&h.app, Method::POST, "/api/proxied/honeygain/7/deploy", Some(body.clone())).await;
+    let (st1, b1) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(body.clone()),
+    )
+    .await;
     assert_eq!(st1, StatusCode::OK, "{b1}");
-    let (st2, b2) = send(&h.app, Method::POST, "/api/proxied/honeygain/8/deploy", Some(body)).await;
+    let (st2, b2) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/honeygain/8/deploy",
+        Some(body),
+    )
+    .await;
     assert_eq!(st2, StatusCode::CONFLICT, "{b2}");
 }
 

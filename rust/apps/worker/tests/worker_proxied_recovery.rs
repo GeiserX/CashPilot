@@ -966,17 +966,32 @@ async fn settle_replaced_restores_orphan_aside_and_retires_committed_aside() {
         (tid, hid, oid)
     };
     let _ = tid;
-    markers::record_created(&h.state.proxied, &h.state.data_dir, &cname, &old_aside_id, &holder_id)
-        .unwrap();
+    markers::record_created(
+        &h.state.proxied,
+        &h.state.data_dir,
+        &cname,
+        &old_aside_id,
+        &holder_id,
+    )
+    .unwrap();
     let _ = status::status_with_inventory(&h.state, false)
         .await
         .unwrap();
     assert!(
-        !h.fake.lock().unwrap().containers.contains_key(&old_aside_id),
+        !h.fake
+            .lock()
+            .unwrap()
+            .containers
+            .contains_key(&old_aside_id),
         "committed aside must be retired once holder runs in a ready tunnel"
     );
     assert_eq!(
-        h.fake.lock().unwrap().by_name.get(&cname).map(String::as_str),
+        h.fake
+            .lock()
+            .unwrap()
+            .by_name
+            .get(&cname)
+            .map(String::as_str),
         Some(holder_id.as_str())
     );
 }
@@ -1195,17 +1210,14 @@ async fn proxied_status_reports_sidecar_byte_counts_and_identity_digest() {
     let svc = h.state.catalog.get("earnapp").unwrap().data();
     let mut env_map = HashMap::new();
     env_map.insert("EARNAPP_UUID".to_owned(), uuid.to_owned());
-    let expected_digest =
-        cashpilot_worker::identity::identity_digest(svc, &env_map, TOK).unwrap();
+    let expected_digest = cashpilot_worker::identity::identity_digest(svc, &env_map, TOK).unwrap();
     assert_eq!(
         rows_no_stats[0]["identity_digest"].as_str(),
         Some(expected_digest.as_str())
     );
 
     // With collect_stats=true: sidecar byte counts are summed across interfaces.
-    let (rows_stats, _) = status::status_with_inventory(&h.state, true)
-        .await
-        .unwrap();
+    let (rows_stats, _) = status::status_with_inventory(&h.state, true).await.unwrap();
     assert_eq!(rows_stats[0]["net_rx_bytes"], 1256);
     assert_eq!(rows_stats[0]["net_tx_bytes"], 3478);
     assert_eq!(
@@ -1219,9 +1231,7 @@ async fn proxied_status_reports_sidecar_byte_counts_and_identity_digest() {
         format!("{eid}\n"),
     )
     .unwrap();
-    let (rows_failed, _) = status::status_with_inventory(&h.state, true)
-        .await
-        .unwrap();
+    let (rows_failed, _) = status::status_with_inventory(&h.state, true).await.unwrap();
     assert!(
         rows_failed[0].get("identity_digest").is_none(),
         "failed copy must not report identity_digest: {}",

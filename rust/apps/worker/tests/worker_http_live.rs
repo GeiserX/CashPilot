@@ -2971,7 +2971,10 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
     )
     .await;
     assert!(
-        !matches!(st, StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY),
+        !matches!(
+            st,
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+        ),
         "ignored nonfinite fields must pass validation, got {st}: {body}"
     );
 

@@ -144,7 +144,10 @@ fn check_start_invariants(g: &mut FakeDockerUnix, cid: &str) -> Result<(), Strin
     if c.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL) {
         return Ok(());
     }
-    let nm = c.host_config["NetworkMode"].as_str().unwrap_or("").to_owned();
+    let nm = c.host_config["NetworkMode"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
     let name = c.name.clone();
     let svc = c.labels.get(LABEL_SERVICE).cloned();
     let pid = c.labels.get(LABEL_PROXY).cloned();
@@ -154,9 +157,14 @@ fn check_start_invariants(g: &mut FakeDockerUnix, cid: &str) -> Result<(), Strin
             .push(format!("{name} started outside a tunnel ({nm})")),
         Some(tid) => {
             if g.containers.get(tid).is_none_or(|t| t.status != "running") {
-                return Err(format!("cannot join network of non-running container: {tid}"));
+                return Err(format!(
+                    "cannot join network of non-running container: {tid}"
+                ));
             }
-            if g.containers.get(tid).is_some_and(|t| t.ready_json.is_none()) {
+            if g.containers
+                .get(tid)
+                .is_some_and(|t| t.ready_json.is_none())
+            {
                 g.violations
                     .push(format!("{name} started in unproven tunnel {tid}"));
             }
@@ -852,7 +860,11 @@ async fn stale_staged_tunnel_heartbeat_finishes_without_deadlock() {
     .expect("heartbeat deadlocked on swap_lock while finishing stale staged tunnel");
     assert!(res.is_ok(), "{res:?}");
     assert_eq!(
-        fake.lock().unwrap().by_name.get(&final_name).map(String::as_str),
+        fake.lock()
+            .unwrap()
+            .by_name
+            .get(&final_name)
+            .map(String::as_str),
         Some(st_id.as_str()),
         "stale staged tunnel must be promoted to final name"
     );
@@ -940,31 +952,70 @@ async fn cut_off_redeploy_and_aside_rules_match_3x() {
     let _ = tid;
 
     // 1. Missing CREATED_MARKER -> require_resolved_deploy returns RecoveryConflict!
-    let holder_val = sidecar::get_container(&state, &cname).await.unwrap().unwrap();
-    let aside_val = sidecar::get_container(&state, &aside_name).await.unwrap().unwrap();
+    let holder_val = sidecar::get_container(&state, &cname)
+        .await
+        .unwrap()
+        .unwrap();
+    let aside_val = sidecar::get_container(&state, &aside_name)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(matches!(
         move_engine::require_resolved_deploy(&state, &holder_val, Some(&aside_val)),
         Err(cashpilot_worker::proxy_tunnel::ProxyError::RecoveryConflict { .. })
     ));
     assert!(!move_engine::aside_is_copy(&state, &holder_val, &aside_val).unwrap());
-    assert!(!move_engine::committed_aside(&state, &holder_val, &aside_val));
+    assert!(!move_engine::committed_aside(
+        &state,
+        &holder_val,
+        &aside_val
+    ));
 
     // 2. CREATED_MARKER present + KEPT_MARKER present (cut-off redeploy!) -> NOT committed;
     //    settle_replaced restores old copy and NEVER deletes its anonymous volume.
     markers::record_created(&state.proxied, &state.data_dir, &cname, &old_id, &new_id).unwrap();
-    markers::set_id(&state.proxied, &state.data_dir, markers::KEPT_MARKER, &old_id, true, true)
-        .unwrap();
-    assert!(!move_engine::committed_aside(&state, &holder_val, &aside_val));
+    markers::set_id(
+        &state.proxied,
+        &state.data_dir,
+        markers::KEPT_MARKER,
+        &old_id,
+        true,
+        true,
+    )
+    .unwrap();
+    assert!(!move_engine::committed_aside(
+        &state,
+        &holder_val,
+        &aside_val
+    ));
     assert!(move_engine::aside_is_copy(&state, &holder_val, &aside_val).unwrap());
 
     // 3. Failed holder WITHOUT KEPT_MARKER -> aside_is_copy is STILL true, committed_aside is false,
     //    and start/deploy do NOT run the failed holder!
-    markers::set_id(&state.proxied, &state.data_dir, markers::KEPT_MARKER, &old_id, false, false)
-        .unwrap();
-    markers::set_id(&state.proxied, &state.data_dir, markers::FAILED_MARKER, &new_id, true, true)
-        .unwrap();
+    markers::set_id(
+        &state.proxied,
+        &state.data_dir,
+        markers::KEPT_MARKER,
+        &old_id,
+        false,
+        false,
+    )
+    .unwrap();
+    markers::set_id(
+        &state.proxied,
+        &state.data_dir,
+        markers::FAILED_MARKER,
+        &new_id,
+        true,
+        true,
+    )
+    .unwrap();
     assert!(move_engine::aside_is_copy(&state, &holder_val, &aside_val).unwrap());
-    assert!(!move_engine::committed_aside(&state, &holder_val, &aside_val));
+    assert!(!move_engine::committed_aside(
+        &state,
+        &holder_val,
+        &aside_val
+    ));
     let (st_start, _) = send(&app, Method::POST, "/api/proxied/honeygain/15/start", None).await;
     assert_eq!(st_start, StatusCode::OK);
     // Start settled the failed holder and restored old_id as the canonical copy!
@@ -979,7 +1030,8 @@ async fn cut_off_redeploy_and_aside_rules_match_3x() {
     );
 
     // 4. Aside being removed (`going`) -> aside_is_copy returns false.
-    let removing_aside = json!({"Id": old_id, "Name": format!("/{aside_name}"), "State": {"Status": "removing"}});
+    let removing_aside =
+        json!({"Id": old_id, "Name": format!("/{aside_name}"), "State": {"Status": "removing"}});
     assert!(!move_engine::aside_is_copy(&state, &holder_val, &removing_aside).unwrap());
 
     // 5. Unreadable KEPT_MARKER (with CREATED_MARKER present) -> committed_aside returns false
@@ -988,7 +1040,11 @@ async fn cut_off_redeploy_and_aside_rules_match_3x() {
     let kept_path = markers::marker_path(&state.data_dir, markers::KEPT_MARKER);
     let _ = std::fs::remove_file(&kept_path);
     std::fs::create_dir(&kept_path).unwrap();
-    assert!(!move_engine::committed_aside(&state, &holder_val, &aside_val));
+    assert!(!move_engine::committed_aside(
+        &state,
+        &holder_val,
+        &aside_val
+    ));
     assert!(move_engine::aside_is_copy(&state, &holder_val, &aside_val).is_err());
 
     srv.abort();
@@ -1090,14 +1146,20 @@ async fn replace_restarting_backup_tunnel_moves_copies_without_overwriting_newer
     };
     markers::record_container(&state.proxied, &state.data_dir, &ename, Some(&eid));
 
-    let backup_val = sidecar::get_container(&state, &old_tid).await.unwrap().unwrap();
+    let backup_val = sidecar::get_container(&state, &old_tid)
+        .await
+        .unwrap()
+        .unwrap();
     let (res_tunnel, _) = status::replace_restarting(&state, &backup_val, None, None, None)
         .await
         .expect("backup tunnel migration must succeed");
     assert_eq!(res_tunnel["Id"].as_str(), Some(cur_tid.as_str()));
     let g = fake.lock().unwrap();
     assert_eq!(
-        g.containers[&cur_tid].secret_files.get("proxy_ip").map(String::as_str),
+        g.containers[&cur_tid]
+            .secret_files
+            .get("proxy_ip")
+            .map(String::as_str),
         Some("5.5.5.5"),
         "newer settings on current tunnel must NEVER be overwritten by backup's old settings"
     );
@@ -1225,8 +1287,15 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         eid
     };
     markers::record_created(&state.proxied, &state.data_dir, &ename_m3, "none", &eid_m3).unwrap();
-    markers::set_id(&state.proxied, &state.data_dir, markers::FAILED_MARKER, &eid_m3, true, true)
-        .unwrap();
+    markers::set_id(
+        &state.proxied,
+        &state.data_dir,
+        markers::FAILED_MARKER,
+        &eid_m3,
+        true,
+        true,
+    )
+    .unwrap();
     let _ = status::status_with_inventory(&state, false).await.unwrap();
     assert!(
         !fake.lock().unwrap().containers.contains_key(&eid_m3),
@@ -1247,7 +1316,8 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         ltl.insert(LABEL_MANAGED.into(), "true".into());
         ltl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         ltl.insert(LABEL_GATE.into(), live_tag.into());
-        g.by_name.insert("cashpilot-tunnel-p40".into(), live_tid.clone());
+        g.by_name
+            .insert("cashpilot-tunnel-p40".into(), live_tid.clone());
         g.containers.insert(
             live_tid.clone(),
             FakeContainer {
@@ -1308,9 +1378,18 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
     recovery::sweep_gates(&state).await;
     {
         let g = fake.lock().unwrap();
-        assert!(g.containers.contains_key(&live_gid), "M4: live gate must NOT be removed");
-        assert!(!g.containers.contains_key(&orphan_gid), "M4: orphan gate must be removed");
-        assert!(!g.networks.contains_key(&orphan_net), "M4: orphan gate network must be removed");
+        assert!(
+            g.containers.contains_key(&live_gid),
+            "M4: live gate must NOT be removed"
+        );
+        assert!(
+            !g.containers.contains_key(&orphan_gid),
+            "M4: orphan gate must be removed"
+        );
+        assert!(
+            !g.networks.contains_key(&orphan_net),
+            "M4: orphan gate network must be removed"
+        );
     }
 
     // M5: Unreadable gate counts as tripped (fail closed).
@@ -1334,8 +1413,12 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         let mut tl = BTreeMap::new();
         tl.insert(LABEL_MANAGED.into(), "true".into());
         tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
-        tl.insert(LABEL_SERVICE.into(), cashpilot_tunnel_spec::TEST_SLUG.into());
-        g.by_name.insert("cashpilot-tunnel-test-abcdef1234".into(), tid.clone());
+        tl.insert(
+            LABEL_SERVICE.into(),
+            cashpilot_tunnel_spec::TEST_SLUG.into(),
+        );
+        g.by_name
+            .insert("cashpilot-tunnel-test-abcdef1234".into(), tid.clone());
         g.containers.insert(
             tid.clone(),
             FakeContainer {
@@ -1450,7 +1533,13 @@ async fn crash_sweep_legacy_redeploy_inplace_replace_and_isolated() {
                 "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
                 "acknowledged": ["account_risk"]
             });
-            let (st, b) = send(&app, Method::POST, "/api/proxied/honeygain/7/deploy", Some(req_body.clone())).await;
+            let (st, b) = send(
+                &app,
+                Method::POST,
+                "/api/proxied/honeygain/7/deploy",
+                Some(req_body.clone()),
+            )
+            .await;
             assert_eq!(st, StatusCode::OK, "{b}");
             let e1 = b["container_id"].as_str().unwrap().to_owned();
 
@@ -1465,7 +1554,12 @@ async fn crash_sweep_legacy_redeploy_inplace_replace_and_isolated() {
             redeploy_body["expected_container"] = json!(e1);
             let _ = tokio::time::timeout(
                 Duration::from_millis(250),
-                send(&app, Method::POST, "/api/proxied/honeygain/7/deploy", Some(redeploy_body)),
+                send(
+                    &app,
+                    Method::POST,
+                    "/api/proxied/honeygain/7/deploy",
+                    Some(redeploy_body),
+                ),
             )
             .await;
 
@@ -1583,7 +1677,9 @@ async fn crash_sweep_legacy_redeploy_inplace_replace_and_isolated() {
             let sock = dir.path().join("docker.sock");
             let (docker, srv) = spawn_unix_docker(fake.clone(), sock.clone(), dead).await;
             let state = make_worker_state(docker, dir.path().to_path_buf());
-            let _ = tokio::time::timeout(Duration::from_millis(250), legacy::migrate_legacy(&state)).await;
+            let _ =
+                tokio::time::timeout(Duration::from_millis(250), legacy::migrate_legacy(&state))
+                    .await;
             srv.abort();
             {
                 let mut g = fake.lock().unwrap();
@@ -1604,7 +1700,11 @@ async fn crash_sweep_legacy_redeploy_inplace_replace_and_isolated() {
             let running: usize = g
                 .containers
                 .values()
-                .filter(|c| c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("honeygain") && !c.labels.contains_key(LABEL_ROLE) && c.status == "running")
+                .filter(|c| {
+                    c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("honeygain")
+                        && !c.labels.contains_key(LABEL_ROLE)
+                        && c.status == "running"
+                })
                 .count();
             assert_eq!(running, 1, "legacy sweep mode={mode} fault_at={fault_at}");
             srv2.abort();

@@ -208,8 +208,10 @@ async fn fake_pull_image(
     };
     let mut s = st.lock().unwrap();
     s.call_log.push(format!("POST /images/create {full}"));
-    s.images.insert(full, json!({"Id": "sha256:1111", "Config": {}}));
-    s.images.insert(img, json!({"Id": "sha256:1111", "Config": {}}));
+    s.images
+        .insert(full, json!({"Id": "sha256:1111", "Config": {}}));
+    s.images
+        .insert(img, json!({"Id": "sha256:1111", "Config": {}}));
     (StatusCode::OK, "{\"status\":\"Pull complete\"}\n").into_response()
 }
 

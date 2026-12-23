@@ -3292,7 +3292,8 @@ async fn deploy_raw_with_opts(
             Ok(aside_c) => {
                 let proxy_matches = match proxied_opts.as_ref() {
                     Some(o) => {
-                        guards::label(&aside_c, LABEL_PROXY) == Some(o.proxy_id.to_string().as_str())
+                        guards::label(&aside_c, LABEL_PROXY)
+                            == Some(o.proxy_id.to_string().as_str())
                     }
                     None => guards::label(&aside_c, LABEL_PROXY).is_none(),
                 };

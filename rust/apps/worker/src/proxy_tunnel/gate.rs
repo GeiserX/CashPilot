@@ -20,9 +20,8 @@ use crate::{
     proxy_tunnel::{
         ProxyError, SIDECAR_STOP_SECONDS, TRIP_EXIT, resolve_tunnel_image,
         sidecar::{
-            container_dns, container_network_bridge, exit_code_of, exited_killed,
-            exited_tripped, get_container, is_live, put_secret_files, read_secret_file_or_raise,
-            wait_ready,
+            container_dns, container_network_bridge, exit_code_of, exited_killed, exited_tripped,
+            get_container, is_live, put_secret_files, read_secret_file_or_raise, wait_ready,
         },
     },
     state::{LABEL_DEPLOYED_BY, WorkerState},

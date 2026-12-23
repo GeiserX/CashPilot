@@ -779,7 +779,8 @@ async fn deploy_inner(
         }
     } else {
         if stale_new
-            && let Err(err) = markers::bind_new(&state.proxied, &state.data_dir, &name, &previous_id)
+            && let Err(err) =
+                markers::bind_new(&state.proxied, &state.data_dir, &name, &previous_id)
         {
             cleanup_tunnel_if_empty(true).await;
             return Err(err);
@@ -876,10 +877,9 @@ async fn deploy_inner(
     };
 
     let deploy_and_commit = async {
-        let outcome =
-            crate::deploy::deploy_raw_proxied(state, slug, deploy_spec, deadline, opts)
-                .await
-                .map_err(deploy_err_to_proxy_err)?;
+        let outcome = crate::deploy::deploy_raw_proxied(state, slug, deploy_spec, deadline, opts)
+            .await
+            .map_err(deploy_err_to_proxy_err)?;
         commit_deploy(
             state,
             &name,
@@ -1054,13 +1054,7 @@ async fn deploy_inner(
         {
             let _swap = state.proxied.swap_lock.lock().await;
             if let Err(exc) = super::move_engine::remove_original(
-                state,
-                &candidate,
-                &tunnel,
-                None,
-                "",
-                None,
-                false,
+                state, &candidate, &tunnel, None, "", None, false,
             )
             .await
             {
@@ -1165,16 +1159,17 @@ async fn commit_deploy(
 }
 
 /// Restore the old earner left aside after a failed redeploy (`_put_old_back`).
-async fn put_old_back(
-    state: &WorkerState,
-    name: &str,
-    slug: &str,
-    proxy_id: i64,
-    was_held: bool,
-) {
+async fn put_old_back(state: &WorkerState, name: &str, slug: &str, proxy_id: i64, was_held: bool) {
     if was_held {
-        let _ =
-            markers::set_held(&state.proxied, &state.data_dir, name, true, false, false, false);
+        let _ = markers::set_held(
+            &state.proxied,
+            &state.data_dir,
+            name,
+            true,
+            false,
+            false,
+            false,
+        );
     }
     let aside_name = format!("{name}{REPLACED_SUFFIX}");
     if let Ok(Some(aside)) = get_container(state, &aside_name).await {
@@ -1222,7 +1217,8 @@ async fn settle_before_deploy(
         return Ok(());
     }
     let aside_c = aside.unwrap();
-    if let Err(err) = super::recovery::settle_replaced_with_expected(state, &aside_c, expected).await
+    if let Err(err) =
+        super::recovery::settle_replaced_with_expected(state, &aside_c, expected).await
     {
         match err {
             ProxyError::RecoveryConflict { .. } | ProxyError::DeployTargetChanged { .. } => {

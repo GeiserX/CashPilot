@@ -649,11 +649,11 @@ pub async fn recover_earner(
     if name_of(&earner) != listed_name {
         return;
     }
-    let aside = match sidecar::get_container(state, &format!("{listed_name}{REPLACED_SUFFIX}")).await
-    {
-        Ok(c) => c,
-        Err(_) => return,
-    };
+    let aside =
+        match sidecar::get_container(state, &format!("{listed_name}{REPLACED_SUFFIX}")).await {
+            Ok(c) => c,
+            Err(_) => return,
+        };
     if let Err(err) = move_engine::require_resolved_deploy(state, &earner, aside.as_ref()) {
         let _ = writeln!(std::io::stderr(), "WARNING: {}", err.message());
         return;
@@ -1005,7 +1005,10 @@ pub async fn replace_restarting(
         if status_of(&target_c) != "running" {
             sidecar::refresh_proxy_ip(state, &target_c).await?;
             if (!retry_inner && watchdog::exited_tripped(Some(&target_c)))
-                || (!retry_trip && sidecar::tripped(state, Some(&target_c)).await.unwrap_or(true))
+                || (!retry_trip
+                    && sidecar::tripped(state, Some(&target_c))
+                        .await
+                        .unwrap_or(true))
             {
                 watchdog::hold_others(state, &target_c, None).await?;
                 return Err(ProxyError::tunnel(t(

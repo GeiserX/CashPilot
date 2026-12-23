@@ -949,11 +949,11 @@ pub async fn start_in_ready_run(
             // No answer is not a refusal: Docker may have started the earner.
             // Poll by container ID until it runs or the wait budget expires, then
             // verify the tunnel is still on the same ready run.
-            let wait_limit = state
+            let wait_limit = state.proxied.ready_timeout.min(Duration::from_secs(10));
+            let poll_step = state
                 .proxied
-                .ready_timeout
-                .min(Duration::from_secs(10));
-            let poll_step = state.proxied.ready_poll_interval.max(Duration::from_millis(20));
+                .ready_poll_interval
+                .max(Duration::from_millis(20));
             let mut running = false;
             loop {
                 if let Ok(Some(cur)) = get_container(state, earner_id).await

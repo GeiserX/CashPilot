@@ -706,8 +706,9 @@ pub fn is_committed_leftover_sync(state: &WorkerState, member: &Value) -> bool {
     };
     let prefix = format!("{canonical}@{mid}@");
     created.iter().any(|k| {
-        k.strip_prefix(&prefix)
-            .is_some_and(|holder_id| super::move_engine::committed_aside_ids(state, canonical, mid, holder_id))
+        k.strip_prefix(&prefix).is_some_and(|holder_id| {
+            super::move_engine::committed_aside_ids(state, canonical, mid, holder_id)
+        })
     })
 }
 
@@ -825,10 +826,9 @@ pub fn drop_cleared_trips(state: &WorkerState) {
         .held_lock
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let Ok(held_set) = markers::read_names(&markers::marker_path(
-        &state.data_dir,
-        markers::HELD_MARKER,
-    )) else {
+    let Ok(held_set) =
+        markers::read_names(&markers::marker_path(&state.data_dir, markers::HELD_MARKER))
+    else {
         return;
     };
     let Ok(mut tripped_set) =

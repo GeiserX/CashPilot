@@ -449,7 +449,13 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    for always_on in ["instances", "deploy_deadline", "expected_container", "copy_volumes", "upgrade_lock"] {
+    for always_on in [
+        "instances",
+        "deploy_deadline",
+        "expected_container",
+        "copy_volumes",
+        "upgrade_lock",
+    ] {
         assert!(
             down_features.contains(&always_on),
             "{always_on:?} must be advertised even when docker_ok=false"

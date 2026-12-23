@@ -79,11 +79,7 @@ pub fn created_by_deploy(
 ///
 /// Exact 3.x rule: not going(aside), created_by_deploy(holder, aside.id), and either
 /// aside.id is in KEPT_MARKER or holder is recorded failed.
-pub fn aside_is_copy(
-    state: &WorkerState,
-    holder: &Value,
-    aside: &Value,
-) -> std::io::Result<bool> {
+pub fn aside_is_copy(state: &WorkerState, holder: &Value, aside: &Value) -> std::io::Result<bool> {
     if sidecar::going(Some(aside)) {
         return Ok(false);
     }
@@ -436,7 +432,9 @@ pub fn earner_action(earner: &Value, sidecar: &Value, ready: bool) -> Option<&'s
         return if in_this_run { Some("stop") } else { None };
     }
     if st == "running" {
-        if earner_started.is_empty() || sidecar_started.is_empty() || sidecar_started > earner_started
+        if earner_started.is_empty()
+            || sidecar_started.is_empty()
+            || sidecar_started > earner_started
         {
             return Some("restart");
         }

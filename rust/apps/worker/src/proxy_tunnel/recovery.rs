@@ -17,9 +17,7 @@ use crate::i18n::t;
 use crate::state::WorkerState;
 
 use super::gate;
-use super::markers::{
-    self, CONTAINER_MARKER, FAILED_MARKER, KEPT_MARKER, MOVE_MARKER,
-};
+use super::markers::{self, CONTAINER_MARKER, FAILED_MARKER, KEPT_MARKER, MOVE_MARKER};
 use super::move_engine::{self, FinishMoveError};
 use super::sidecar::{
     self, LIVE_STATES, age_seconds, going, is_earner, is_shared, is_tunnel, is_tunnel_for, own_key,
@@ -27,9 +25,7 @@ use super::sidecar::{
 };
 use super::tunnel_mgr;
 use super::watchdog;
-use super::{
-    MOVING_SUFFIX, ProxyError, SIDECAR_STOP_SECONDS, STAGED_SUFFIX, UNREAD_TRIP_PASSES,
-};
+use super::{MOVING_SUFFIX, ProxyError, SIDECAR_STOP_SECONDS, STAGED_SUFFIX, UNREAD_TRIP_PASSES};
 
 /// Outcome of settling a single move record.
 pub enum SettleMoveOutcome {
@@ -628,8 +624,14 @@ pub async fn settle_move(
         .remove(name);
     if verdict == Some(true) {
         if phase == "committed" {
-            watchdog::hold_move_for_trip(state, name, aside.as_ref().unwrap(), holder.as_ref(), true)
-                .await?;
+            watchdog::hold_move_for_trip(
+                state,
+                name,
+                aside.as_ref().unwrap(),
+                holder.as_ref(),
+                true,
+            )
+            .await?;
         }
         can_finish = false;
     }
@@ -1160,7 +1162,11 @@ pub async fn sweep_gates(state: &WorkerState) {
     };
     let live_tags: HashSet<String> = all
         .iter()
-        .filter_map(|c| label(c, LABEL_GATE).filter(|s| !s.is_empty()).map(str::to_owned))
+        .filter_map(|c| {
+            label(c, LABEL_GATE)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
         .collect();
     let stale_secs = state.proxied.staged_stale_seconds as f64;
     let mut gated_tags: HashSet<String> = HashSet::new();
