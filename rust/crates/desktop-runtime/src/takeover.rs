@@ -51,7 +51,6 @@
 
 use crate::crypto::write_private_atomic;
 use crate::handover::old_vm::{OsVmHost, VmHost};
-use crate::handover::replace::HelperJob;
 use crate::handover::{Stop, texts};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::LINUX_UNIT_NAME;
@@ -68,7 +67,6 @@ use crate::helper::{
 #[cfg(target_os = "windows")]
 use crate::helper::{
     WINDOWS_TASK_NAME, keep_windows_task_switches, render_windows_task_xml, utf16le_with_bom,
-    windows_task_is_enabled,
 };
 use crate::keychain::KeychainBackend;
 use crate::paths::TargetOs;
@@ -2790,100 +2788,6 @@ impl OsHelperRegistrar {
     }
 }
 
-impl HelperJob for OsHelperRegistrar {
-    fn enabled(&self) -> Result<bool, String> {
-        #[cfg(target_os = "macos")]
-        {
-            launch_agent_is_disabled(LAUNCHCTL_TIMEOUT).map(|off| !off)
-        }
-        #[cfg(target_os = "windows")]
-        {
-            Ok(query_windows_task_xml()?.is_some_and(|xml| windows_task_is_enabled(&xml)))
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            let out = systemctl_user("is-enabled")?;
-            crate::helper::systemd_unit_is_enabled(
-                &String::from_utf8_lossy(&out.stdout),
-                &String::from_utf8_lossy(&out.stderr),
-            )
-        }
-    }
-
-    /// Only macOS has a loaded job beside the registration. Of whatever program it is, it must
-    /// serve this folder.
-    fn unload(&self, may_end: MayEnd<'_>) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        {
-            unload_job_with(
-                &Launchctl::new(LAUNCHCTL_TIMEOUT),
-                "",
-                true,
-                &|print| self.verify_loaded_job_serves_this_folder(print),
-                may_end,
-                &|| Ok(()),
-            )
-            .map(drop)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = may_end;
-            Ok(())
-        }
-    }
-
-    fn start(&self) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        {
-            let home = std::env::var("HOME").map_err(|_| "HOME not set".to_owned())?;
-            let plist = Path::new(&home)
-                .join("Library")
-                .join("LaunchAgents")
-                .join(format!("{DEFAULT_LABEL}.plist"));
-            bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)
-        }
-        #[cfg(target_os = "windows")]
-        {
-            let mut cmd = std::process::Command::new("schtasks");
-            cmd.args(["/run", "/tn", WINDOWS_TASK_NAME]);
-            started(
-                crate::helper::run_command_with_timeout(
-                    cmd,
-                    SUPERVISOR_COMMAND_TIMEOUT,
-                    "schtasks /run",
-                )?,
-                "schtasks /run",
-            )
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            started(systemctl_user("start")?, "systemctl --user start")
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn started(out: std::process::Output, what: &str) -> Result<(), String> {
-    if out.status.success() {
-        return Ok(());
-    }
-    Err(format!(
-        "{what} failed: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
-    ))
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn systemctl_user(verb: &str) -> Result<std::process::Output, String> {
-    let mut cmd = std::process::Command::new("systemctl");
-    cmd.args(["--user", verb, LINUX_UNIT_NAME]);
-    crate::helper::run_command_with_timeout(
-        cmd,
-        SUPERVISOR_COMMAND_TIMEOUT,
-        &format!("systemctl --user {verb}"),
-    )
-}
-
 impl OsHelperRegistrar {
     /// What the service manager has loaded for the helper, as a binding to `app_dir`
     /// (see [`effective_registration_binding`]). `None` when nothing is loaded, or on
@@ -3328,7 +3232,6 @@ impl HelperRegistrar for OsHelperRegistrar {
             unload_job_with(
                 &Launchctl::new(LAUNCHCTL_TIMEOUT),
                 exec_path,
-                false,
                 &|print| self.verify_loaded_job_serves_this_folder(print),
                 may_end,
                 before_unload,
@@ -3474,7 +3377,6 @@ impl HelperRegistrar for OsHelperRegistrar {
                     unload_job_with(
                         &Launchctl::new(LAUNCHCTL_TIMEOUT),
                         exec_path,
-                        false,
                         &|print| self.verify_loaded_job_serves_this_folder(print),
                         may_end,
                         &|| Ok(()),

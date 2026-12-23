@@ -5,12 +5,11 @@ mod support;
 use cashpilot_desktop_runtime::handover::Stop;
 use cashpilot_desktop_runtime::handover::helpers::{OldHelper, old_helpers, stop_old_helpers};
 use cashpilot_desktop_runtime::handover::old_vm::{GuardState, VmHost, guard_state, notice};
-use cashpilot_desktop_runtime::handover::replace::{HelperJob, replace_own_helper};
 use cashpilot_desktop_runtime::handover::texts;
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
-    CallerRole, Clock, HelperRegistrar, MayEnd, ObservedProcessRole, ProcIdentity, ProcProbe,
-    ProcessTable, RewriteResult, StopSignal, TakeoverContext, run_check,
+    CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable,
+    RewriteResult, StopSignal, TakeoverContext, run_check,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -808,147 +807,4 @@ fn the_steps_do_not_ask_for_an_icon_that_was_not_there() {
         }
     }
     assert!(texts::TRY_AGAIN.contains("close the CashPilot window"));
-}
-
-/// A service manager that notes what it is asked for.
-#[derive(Default)]
-struct Service {
-    events: Mutex<Vec<&'static str>>,
-    fails: Option<&'static str>,
-    disabled: bool,
-    /// The process that runs for the loaded job, if there is one.
-    job: Option<u32>,
-}
-
-impl Service {
-    fn step(&self, name: &'static str) -> Result<(), String> {
-        self.events.lock().unwrap().push(name);
-        match self.fails == Some(name) {
-            true => Err(format!("{name} failed")),
-            false => Ok(()),
-        }
-    }
-}
-
-impl HelperRegistrar for Service {
-    fn registered_exe(&self) -> Result<Option<String>, String> {
-        Ok(Some(OWN.to_owned()))
-    }
-    fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
-        self.step("register").map(|()| RewriteResult::Rewritten)
-    }
-}
-
-impl HelperJob for Service {
-    fn enabled(&self) -> Result<bool, String> {
-        Ok(!self.disabled)
-    }
-    fn unload(&self, may_end: MayEnd<'_>) -> Result<(), String> {
-        if let Some(pid) = self.job {
-            may_end(pid)?;
-        }
-        self.step("unload")
-    }
-    fn start(&self) -> Result<(), String> {
-        self.step("start")
-    }
-}
-
-fn replace(app: &Path, table: &Table, service: &Service) -> Result<bool, String> {
-    Case::new(app, table).with(|ctx| replace_own_helper(ctx, service, service, &[]))
-}
-
-fn our_daemon(app: &Path) -> ProcIdentity {
-    ProcIdentity {
-        exe_path: OWN.to_owned(),
-        ..daemon(app)
-    }
-}
-
-/// An update proves and stops the helper the way a takeover does, and after a failed step
-/// nothing is started.
-#[test]
-fn a_replacement_proves_registers_stops_and_then_starts() {
-    let tmp = tempfile::tempdir().unwrap();
-    let app = tmp.path();
-    let table = Table::new([(PID, alive(our_daemon(app)))]);
-    let service = Service {
-        job: Some(PID),
-        ..Service::default()
-    };
-    assert_eq!(replace(app, &table, &service), Ok(true));
-    assert_eq!(
-        *service.events.lock().unwrap(),
-        ["register", "unload", "start"]
-    );
-    assert_eq!(table.signals(), [(PID, StopSignal::Term)]);
-
-    for (fails, events, stops) in [
-        ("register", &["register"][..], false),
-        ("unload", &["register", "unload"], false),
-        ("start", &["register", "unload", "start"], true),
-    ] {
-        let table = Table::new([(PID, alive(our_daemon(app)))]);
-        let service = Service {
-            fails: Some(fails),
-            ..Service::default()
-        };
-        let why = replace(app, &table, &service).expect_err(fails);
-        assert!(why.contains(&format!("{fails} failed")), "{why}");
-        assert_eq!(why.contains("background earning is off"), stops, "{why}");
-        assert_eq!(*service.events.lock().unwrap(), events, "{fails}");
-        assert_eq!(!table.signals().is_empty(), stops, "{fails}");
-    }
-
-    // It ignores the stop: no second one beside it.
-    let mut table = Table::new([(PID, alive(our_daemon(app)))]);
-    table.signalled = Box::new(|_, _, _| {});
-    let service = Service::default();
-    assert!(replace(app, &table, &service).is_err());
-    assert_eq!(*service.events.lock().unwrap(), ["register", "unload"]);
-}
-
-#[test]
-fn a_replacement_stops_nothing_that_is_not_proven() {
-    let tmp = tempfile::tempdir().unwrap();
-    let app = tmp.path();
-    // Its folder cannot be read.
-    let mut unread = our_daemon(app);
-    unread.env_known = false;
-    let table = Table::new([(PID, alive(unread))]);
-    let service = Service::default();
-    assert!(replace(app, &table, &service).is_err());
-    assert_eq!(table.signals(), []);
-    assert_eq!(*service.events.lock().unwrap(), [""; 0]);
-
-    // The service manager has started another process since the look.
-    let table = Table::new([(PID, alive(our_daemon(app)))]);
-    let service = Service {
-        job: Some(PID + 1),
-        ..Service::default()
-    };
-    assert!(replace(app, &table, &service).is_err());
-    assert_eq!(table.signals(), []);
-    assert_eq!(*service.events.lock().unwrap(), ["register"]);
-
-    // Another folder's helper, and another window of this folder, stay.
-    let other = tempfile::tempdir().unwrap();
-    let mut window = our_daemon(app);
-    window.role = ObservedProcessRole::Window;
-    let table = Table::new([(40, alive(our_daemon(other.path()))), (PID, alive(window))]);
-    assert_eq!(replace(app, &table, &Service::default()), Ok(true));
-    assert_eq!(table.signals(), []);
-}
-
-#[test]
-fn a_helper_the_user_turned_off_is_not_started_by_an_update() {
-    let tmp = tempfile::tempdir().unwrap();
-    let table = Table::new([(PID, alive(our_daemon(tmp.path())))]);
-    let service = Service {
-        disabled: true,
-        ..Service::default()
-    };
-    assert_eq!(replace(tmp.path(), &table, &service), Ok(false));
-    assert_eq!(*service.events.lock().unwrap(), [""; 0]);
-    assert_eq!(table.signals(), []);
 }

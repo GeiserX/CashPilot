@@ -1,18 +1,12 @@
-//! L20–L23 against Go `app.go:2788-2829`, `helper_follow.go`, `helper_follow_test.go`
-//! and the per-OS `Replace` of `internal/bgservice` at `9aeb83bc`.
+//! L20–L22 against Go `app.go:2788-2829` at `9aeb83bc`, and the record of the helper.
 
-use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::sync::Mutex;
 
-use cashpilot_desktop_runtime::helper::{
-    HelperManager, HelperStatus, RegistrationBinding, RegistrationLock,
-};
-use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus, RegistrationLock};
 use cashpilot_desktop_shell::helper::{
     BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, background_helper_status,
-    helper_is_current, install_background_helper, remove_background_helper, replace_older_helper,
-    same_path, write_helper_run_record,
+    install_background_helper, remove_background_helper, write_helper_run_record,
 };
 
 #[derive(Default)]
@@ -20,8 +14,6 @@ struct FakeManager {
     status: Mutex<HelperStatus>,
     calls: Mutex<Vec<String>>,
     lock_busy: bool,
-    binding: Option<RegistrationBinding>,
-    registered: Option<String>,
 }
 
 impl FakeManager {
@@ -73,12 +65,6 @@ impl HelperManager for FakeManager {
         st.installed = true;
         st.running = true;
         Ok(())
-    }
-    fn registration_binding(&self, _: &Path) -> Result<Option<RegistrationBinding>, String> {
-        Ok(self.binding.clone())
-    }
-    fn registered_exe(&self) -> Result<Option<String>, String> {
-        Ok(self.registered.clone())
     }
     fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
         self.calls.lock().unwrap().push("lock".into());
@@ -176,241 +162,6 @@ fn the_record_has_go_field_names() {
         !dir.path().join("helper-version").exists(),
         "the 2.x signal is never written"
     );
-}
-
-#[test]
-fn helper_is_current_only_for_a_live_process_running_this_exe_at_this_version() {
-    let dir = tempfile::tempdir().unwrap();
-    let alive = |pid: i64| (pid == 42).then_some(1000);
-    let mac = TargetOs::MacOs;
-    // No record: a 1.x or 2.x helper, or a helper that never recorded itself.
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    record(dir.path(), "4.0.0", EXE, 42, 1000);
-    assert!(helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    // An update replaced the file under the running helper.
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.1", mac, &alive).unwrap());
-    // The user opened another copy.
-    assert!(
-        !helper_is_current(
-            dir.path(),
-            "/Users/x/Downloads/CashPilot Desktop",
-            "4.0.0",
-            mac,
-            &alive
-        )
-        .unwrap()
-    );
-    // The recorded helper exited and its PID was reused.
-    record(dir.path(), "4.0.0", EXE, 42, 999);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    // Gone.
-    record(dir.path(), "4.0.0", EXE, 43, 1000);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    // A record without a start time or PID never matches.
-    record(dir.path(), "4.0.0", EXE, 42, 0);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    record(dir.path(), "4.0.0", EXE, 0, 1000);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &|_| Some(1000)).unwrap());
-    // A torn record is no match, not an error.
-    std::fs::write(dir.path().join(HELPER_RUN_RECORD), b"{not json").unwrap();
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-}
-
-#[test]
-fn same_path_cleans_and_folds_case_only_on_windows() {
-    assert!(same_path("/a/./b/../c", "/a/c", TargetOs::Linux));
-    assert!(!same_path("/A/c", "/a/c", TargetOs::MacOs));
-    assert!(same_path(
-        r"C:\Users\X\AppData\Local\Programs\CashPilot Desktop\CashPilot Desktop.exe",
-        r"c:\users\x\appdata\local\programs\cashpilot desktop\CASHPILOT DESKTOP.EXE",
-        TargetOs::Windows
-    ));
-}
-
-#[test]
-fn replace_older_helper_follows_go() {
-    let dir = tempfile::tempdir().unwrap();
-    let alive = |pid: i64| (pid == 42).then_some(1000);
-    let replaced = RefCell::new(Vec::new());
-    let replace = |exe: &str, args: &[String]| {
-        replaced
-            .borrow_mut()
-            .push(format!("{exe} {}", args.join(" ")));
-        Ok(true)
-    };
-    let run = |m: &FakeManager, version: &str| {
-        replace_older_helper(
-            m,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            version,
-            TargetOs::MacOs,
-            &alive,
-        )
-    };
-    // Never registers a helper that is not there.
-    assert!(!run(&FakeManager::default(), "4.0.0").unwrap());
-    assert!(replaced.borrow().is_empty());
-    // Installed with no record: replace.
-    assert!(run(&FakeManager::installed(true), "4.0.0").unwrap());
-    assert_eq!(replaced.borrow().as_slice(), [format!("{EXE} --daemon")]);
-    // Current: leave it.
-    record(dir.path(), "4.0.0", EXE, 42, 1000);
-    assert!(!run(&FakeManager::installed(true), "4.0.0").unwrap());
-    assert_eq!(replaced.borrow().len(), 1);
-    // An older version under the same path: replace.
-    assert!(run(&FakeManager::installed(true), "4.0.1").unwrap());
-    assert_eq!(replaced.borrow().len(), 2);
-    // Another process is changing the registration: skip this open.
-    let busy = FakeManager {
-        lock_busy: true,
-        ..FakeManager::installed(true)
-    };
-    assert!(!run(&busy, "4.0.2").unwrap());
-    assert_eq!(replaced.borrow().len(), 2);
-    // An empty exe never replaces (Go `exe == ""`).
-    assert!(
-        !replace_older_helper(
-            &FakeManager::installed(true),
-            &replace,
-            "",
-            dir.path(),
-            None,
-            "4.0.3",
-            TargetOs::MacOs,
-            &alive
-        )
-        .unwrap()
-    );
-}
-
-#[test]
-fn the_follow_takes_the_lock_before_it_reads_whether_a_helper_is_installed() {
-    let dir = tempfile::tempdir().unwrap();
-    let m = FakeManager::installed(true);
-    let replace = |_: &str, _: &[String]| Ok(true);
-    let alive = |_: i64| None;
-    assert!(
-        replace_older_helper(
-            &m,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            "4.0.0",
-            TargetOs::MacOs,
-            &alive
-        )
-        .unwrap()
-    );
-    // A removal that finished before the lock is seen: the lock comes first.
-    assert_eq!(m.trace()[..2], ["lock".to_owned(), "status".to_owned()]);
-    let busy = FakeManager {
-        lock_busy: true,
-        ..FakeManager::installed(true)
-    };
-    assert!(
-        !replace_older_helper(
-            &busy,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            "4.0.0",
-            TargetOs::MacOs,
-            &alive
-        )
-        .unwrap()
-    );
-    assert_eq!(busy.trace(), ["lock"]);
-}
-
-#[test]
-fn the_follow_never_moves_a_helper_that_serves_another_data_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let replaced = Cell::new(0);
-    let replace = |_: &str, _: &[String]| {
-        replaced.set(replaced.get() + 1);
-        Ok(true)
-    };
-    let alive = |_: i64| None;
-    let with = |binding| FakeManager {
-        binding: Some(binding),
-        ..FakeManager::installed(true)
-    };
-    let run = |m: &FakeManager| {
-        replace_older_helper(
-            m,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            "4.0.0",
-            TargetOs::MacOs,
-            &alive,
-        )
-    };
-    assert!(!run(&with(RegistrationBinding::AnotherFolder("/a".into()))).unwrap());
-    assert!(!run(&with(RegistrationBinding::NotRegistered)).unwrap());
-    let err = run(&with(RegistrationBinding::Unknown("unreadable".into()))).unwrap_err();
-    assert!(err.contains("unreadable"), "{err}");
-    assert_eq!(replaced.get(), 0);
-    assert!(run(&with(RegistrationBinding::ThisFolder)).unwrap());
-    assert_eq!(replaced.get(), 1);
-}
-
-#[test]
-fn the_follow_never_moves_a_registration_of_an_earlier_version() {
-    let dir = tempfile::tempdir().unwrap();
-    let replaced = Cell::new(0);
-    let replace = |_: &str, _: &[String]| {
-        replaced.set(replaced.get() + 1);
-        Ok(true)
-    };
-    let run = |registered: &str| {
-        let manager = FakeManager {
-            binding: Some(RegistrationBinding::ThisFolder),
-            registered: Some(registered.to_owned()),
-            ..FakeManager::installed(true)
-        };
-        replace_older_helper(
-            &manager,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            "4.0.0",
-            TargetOs::MacOs,
-            &|_| None,
-        )
-    };
-    let old = "/Applications/Older/CashPilot Desktop";
-    let err = run(old).unwrap_err();
-    assert!(
-        err.contains(old) && err.contains("next start of CashPilot"),
-        "{err}"
-    );
-    assert_eq!(replaced.get(), 0);
-    // This program, and one that has run on this folder as a version like this one.
-    assert!(run(EXE).unwrap());
-    std::fs::create_dir_all(dir.path().join(".takeover.run")).unwrap();
-    std::fs::write(
-        dir.path().join(".takeover.run/3x-processes.json"),
-        serde_json::json!({ "entries": [], "knownExes": [old] }).to_string(),
-    )
-    .unwrap();
-    assert!(run(old).unwrap());
-    assert_eq!(replaced.get(), 2);
-    // A list that cannot be read proves nothing.
-    std::fs::write(
-        dir.path().join(".takeover.run/3x-processes.json"),
-        "not json",
-    )
-    .unwrap();
-    assert!(run(old).is_err());
-    assert_eq!(replaced.get(), 2);
 }
 
 #[cfg(unix)]

@@ -647,7 +647,7 @@ fn take_over(
     // What the service manager runs right now must be one of these helpers.
     let restarted = RefCell::new(None);
     let may_end = |pid: u32| {
-        may_end(ctx, &helpers, pid, false).map_err(|stop| {
+        may_end(ctx, &helpers, pid).map_err(|stop| {
             let cause = stop.cause.clone();
             *restarted.borrow_mut() = Some(stop);
             cause

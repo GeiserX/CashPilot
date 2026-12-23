@@ -153,13 +153,13 @@ pub fn end_the_old_helper(os: TargetOs) -> String {
 pub fn turn_background_earning_off(os: TargetOs) -> String {
     match os {
         TargetOs::MacOs => format!(
-            "Open Terminal and run: launchctl bootout gui/$(id -u)/{DEFAULT_LABEL}; rm ~/Library/LaunchAgents/{DEFAULT_LABEL}.plist. Then try again and turn background earning on in Settings"
+            "Open Terminal and run: launchctl bootout gui/$(id -u)/{DEFAULT_LABEL}; rm ~/Library/LaunchAgents/{DEFAULT_LABEL}.plist. Then try again"
         ),
         TargetOs::Windows => {
-            "Open Task Scheduler, go to Task Scheduler Library, CashPilot, right-click Helper and choose End, then Delete. Then try again and turn background earning on in Settings".to_owned()
+            "Open Task Scheduler, go to Task Scheduler Library, CashPilot, right-click Helper and choose End, then Delete. Then try again".to_owned()
         }
         TargetOs::Linux => format!(
-            "Open a terminal and run: systemctl --user disable --now {LINUX_UNIT_NAME}; rm ~/.config/systemd/user/{LINUX_UNIT_NAME}. Then try again and turn background earning on in Settings"
+            "Open a terminal and run: systemctl --user disable --now {LINUX_UNIT_NAME}; rm ~/.config/systemd/user/{LINUX_UNIT_NAME}. Then try again"
         ),
     }
 }

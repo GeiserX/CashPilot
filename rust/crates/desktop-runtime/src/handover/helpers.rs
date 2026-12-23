@@ -15,8 +15,7 @@ use crate::process_probe::{LINUX_NAME_BYTES, strip_linux_deleted_suffix};
 use crate::takeover::{
     FolderComparison, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable, StopSignal,
     TakeoverContext, compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe,
-    known_programs_of_ours, matches_any_target, old_program_paths, path_basename, read_recorded_3x,
-    same_path,
+    matches_any_target, old_program_paths, path_basename, read_recorded_3x, same_path,
 };
 use std::path::{Path, PathBuf};
 
@@ -44,19 +43,8 @@ pub struct OldHelper {
     pub process: ProcIdentity,
 }
 
-/// Whose helpers a look is for. The proof is the same for both.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Whose {
-    /// Of an earlier version. Processes of this version are left alone.
-    Old,
-    /// Of this version or a later one, for the change to another copy of the program.
-    Ours,
-}
-
 struct Known {
-    whose: Whose,
-    /// The programs of the registration, the old record and an unfinished takeover, or for
-    /// [`Whose::Ours`] the programs this version has run from on this folder.
+    /// The programs of the registration, the old record and an unfinished takeover.
     paths: Vec<String>,
     /// Process ID and start time of the old helper that noted itself last. They name it also
     /// when its program was renamed or hides its path. They never prove its folder.
@@ -77,27 +65,12 @@ fn list_stop(ctx: &TakeoverContext<'_>, why: String) -> Stop {
 /// window of this folder is open.
 pub fn old_helpers(ctx: &TakeoverContext<'_>) -> Result<Vec<OldHelper>, Stop> {
     let known = Known {
-        whose: Whose::Old,
         paths: old_program_paths(ctx)?,
         noted: read_helper_record_strict(ctx.app_dir)
             .ok()
             .flatten()
             .map(|rec| (rec.pid, rec.started)),
         ours: read_recorded_3x(ctx.app_dir).map_err(|e| list_stop(ctx, e))?,
-    };
-    look(ctx, &known)
-}
-
-/// Every live helper of this version on this folder, with the same proof. Another window of
-/// ours is none.
-pub fn own_helpers(ctx: &TakeoverContext<'_>) -> Result<Vec<OldHelper>, Stop> {
-    let mut paths = known_programs_of_ours(ctx.app_dir).map_err(|e| list_stop(ctx, e))?;
-    paths.push(ctx.own_exe.to_owned());
-    let known = Known {
-        whose: Whose::Ours,
-        paths,
-        noted: None,
-        ours: Vec::new(),
     };
     look(ctx, &known)
 }
@@ -147,8 +120,7 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
     }
     // Ours, by process ID and start time. A program started after this one from the same
     // file is ours too: it may not have recorded itself yet.
-    if known.whose == Whose::Old
-        && let Some(start) = start
+    if let Some(start) = start
         && (is_recorded_3x(&known.ours, pid, start)
             || (start >= ctx.own_start_time_ms
                 && exe
@@ -174,13 +146,7 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
         .noted
         .zip(start)
         .is_some_and(|((noted, at), start)| noted == pid && at.abs_diff(start) <= SAME_START_MS);
-    let looked_for = match known.whose {
-        Whose::Old => noted || may_be_old_desktop(ctx, known, &exe),
-        Whose::Ours => {
-            matches_any_target(&exe, &known.paths, ctx.os) || is_name_of(ctx.os, &known.paths, &exe)
-        }
-    };
-    if !looked_for {
+    if !noted && !may_be_old_desktop(ctx, known, &exe) {
         return Answer::LeaveAlone;
     }
 
@@ -201,7 +167,7 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
     if start.is_none() {
         return refuse("its start time cannot be read".to_owned());
     }
-    match folder_of(ctx.os, known.whose, pid, &id) {
+    match folder_of(ctx.os, pid, &id) {
         Err(why) => return refuse(why),
         Ok(folder) => match compare_folders(&folder, ctx.app_dir, ctx.os) {
             FolderComparison::Different => return Answer::LeaveAlone,
@@ -213,9 +179,6 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
     }
     match id.role {
         ObservedProcessRole::Daemon => Answer::ServesThisFolder(OldHelper { pid, process: id }),
-        ObservedProcessRole::Window | ObservedProcessRole::Other if known.whose == Whose::Ours => {
-            Answer::LeaveAlone
-        }
         ObservedProcessRole::Window => Answer::Refuse(Stop::new(
             REASON,
             format!("a CashPilot window of an earlier version is open ({exe}, process {pid})"),
@@ -324,7 +287,7 @@ pub fn note_on_other_accounts(
 /// Only this version knows a folder argument. An earlier one ignores it and uses its
 /// environment, so the argument counts only for a process that has noted itself, by ID and
 /// start time, in the folder it names.
-fn folder_of(os: TargetOs, whose: Whose, pid: u32, id: &ProcIdentity) -> Result<PathBuf, String> {
+fn folder_of(os: TargetOs, pid: u32, id: &ProcIdentity) -> Result<PathBuf, String> {
     if !id.argv_known {
         return Err("its arguments cannot be read".to_owned());
     }
@@ -332,9 +295,8 @@ fn folder_of(os: TargetOs, whose: Whose, pid: u32, id: &ProcIdentity) -> Result<
         if !crate::paths::is_absolute_for(os, dir) {
             return Err(format!("its data folder is a relative path ({dir})"));
         }
-        let knows_it = whose == Whose::Ours
-            || read_recorded_3x(Path::new(dir))
-                .is_ok_and(|list| is_recorded_3x(&list, pid, id.start_time_ms));
+        let knows_it = read_recorded_3x(Path::new(dir))
+            .is_ok_and(|list| is_recorded_3x(&list, pid, id.start_time_ms));
         return if knows_it {
             Ok(PathBuf::from(dir))
         } else {
@@ -362,7 +324,7 @@ pub fn stop_old_helpers(
         still_the_same(ctx, helper).map_err(|stop| (stop, Vec::new()))?;
     }
     for helper in helpers {
-        match stop_one(ctx, Whose::Old, helper) {
+        match stop_one(ctx, helper) {
             Ok(true) => stopped.push(helper.pid),
             Ok(false) => {}
             Err(stop) => return Err((stop, stopped)),
@@ -374,29 +336,11 @@ pub fn stop_old_helpers(
     }
 }
 
-/// Stop helpers of ours, each one read again right before. A supervisor may start the
-/// program it now has registered at once, so only these processes must be gone.
-pub fn stop_own_helpers(ctx: &TakeoverContext<'_>, helpers: &[OldHelper]) -> Result<(), Stop> {
-    for helper in helpers {
-        still_the_same_of(ctx, Whose::Ours, helper)?;
-    }
-    for helper in helpers {
-        stop_one(ctx, Whose::Ours, helper)?;
-    }
-    Ok(())
-}
-
 /// Whether the service manager may end the process `pid` that it runs for its job right now:
 /// only when it is one of `helpers`, read again at this moment.
-pub fn may_end(
-    ctx: &TakeoverContext<'_>,
-    helpers: &[OldHelper],
-    pid: u32,
-    ours: bool,
-) -> Result<(), Stop> {
-    let whose = if ours { Whose::Ours } else { Whose::Old };
+pub fn may_end(ctx: &TakeoverContext<'_>, helpers: &[OldHelper], pid: u32) -> Result<(), Stop> {
     let same = match helpers.iter().find(|helper| helper.pid == pid) {
-        Some(helper) => still_the_same_of(ctx, whose, helper)?,
+        Some(helper) => still_the_same(ctx, helper)?,
         None => false,
     };
     if same {
@@ -430,17 +374,9 @@ fn runs_again(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Stop {
     )
 }
 
-fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop> {
-    still_the_same_of(ctx, Whose::Old, helper)
-}
-
 /// `true`: this is still the process that was judged, and all four parts are read again.
 /// `false`: it has ended. `Err`: something of it cannot be read now, or changed.
-fn still_the_same_of(
-    ctx: &TakeoverContext<'_>,
-    whose: Whose,
-    helper: &OldHelper,
-) -> Result<bool, Stop> {
+fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop> {
     let probe = ctx.processes.probe(helper.pid);
     match &probe {
         ProcProbe::Gone => return Ok(false),
@@ -453,7 +389,6 @@ fn still_the_same_of(
         _ => {}
     }
     let known = Known {
-        whose,
         paths: vec![helper.process.exe_path.clone()],
         noted: None,
         ours: read_recorded_3x(ctx.app_dir).map_err(|e| list_stop(ctx, e))?,
@@ -472,14 +407,14 @@ fn still_the_same_of(
     }
 }
 
-fn stop_one(ctx: &TakeoverContext<'_>, whose: Whose, helper: &OldHelper) -> Result<bool, Stop> {
+fn stop_one(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop> {
     let asked = u64::try_from(ctx.stop_timeout.as_millis()).unwrap_or(u64::MAX);
     let poll = u64::try_from(ctx.poll_interval.as_millis()).unwrap_or(u64::MAX);
     for (signal, wait) in [
         (StopSignal::Term, asked),
         (StopSignal::Kill, asked.min(2_000).max(poll)),
     ] {
-        if !still_the_same_of(ctx, whose, helper)? {
+        if !still_the_same(ctx, helper)? {
             // Gone before the first signal: it ended by itself.
             return Ok(signal == StopSignal::Kill);
         }

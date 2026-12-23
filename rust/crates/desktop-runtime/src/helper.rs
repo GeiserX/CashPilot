@@ -71,12 +71,6 @@ pub trait HelperManager {
     fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(None)
     }
-
-    /// The program the registration starts. `Ok(None)` when nothing is registered, and for
-    /// test doubles that do not model a registration.
-    fn registered_exe(&self) -> Result<Option<String>, String> {
-        Ok(None)
-    }
 }
 
 /// Whether the account's helper registration (one per OS account) serves a data folder.
@@ -807,7 +801,7 @@ pub fn loaded_job_pid(print: &str) -> Result<Option<u32>, String> {
 ///
 /// `verify` gets the `launchctl print` output of any loaded job, this executable's included,
 /// and must accept it first: the plist on disk does not prove which data folder the loaded
-/// job serves. A job that starts `own_exe` stays loaded unless `ours_too`.
+/// job serves. A job that starts `own_exe` stays loaded.
 ///
 /// The unload ends the process the job runs. launchd may have started a new one since the
 /// processes were looked at, so its ID is read again and `may_end` must accept it, once
@@ -815,7 +809,6 @@ pub fn loaded_job_pid(print: &str) -> Result<Option<u32>, String> {
 pub fn unload_job_with(
     launchd: &dyn LaunchdJob,
     own_exe: &str,
-    ours_too: bool,
     verify: &dyn Fn(&str) -> Result<(), String>,
     may_end: &dyn Fn(u32) -> Result<(), String>,
     before_unload: &dyn Fn() -> Result<(), String>,
@@ -823,11 +816,7 @@ pub fn unload_job_with(
     let check = || -> Result<bool, String> {
         let print = launchd.print()?;
         let out = print.1.clone();
-        let foreign = loaded_job_fence_needs_bootout(Ok(print.clone()), own_exe, verify)?;
-        let unload = foreign
-            || (ours_too
-                && classify_loaded_launch_agent(Ok(print), own_exe)?
-                    != LoadedLaunchAgent::NotLoaded);
+        let unload = loaded_job_fence_needs_bootout(Ok(print), own_exe, verify)?;
         if unload && let Some(pid) = loaded_job_pid(&out)? {
             may_end(pid)?;
         }
@@ -1930,11 +1919,6 @@ impl OsHelperManager {
 impl HelperManager for OsHelperManager {
     fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
         try_lock_registration_at(&registration_lock_path()?)
-    }
-
-    fn registered_exe(&self) -> Result<Option<String>, String> {
-        use crate::takeover::HelperRegistrar as _;
-        crate::takeover::OsHelperRegistrar::new(&self.app_dir).registered_exe()
     }
 
     fn registration_binding(&self, app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {

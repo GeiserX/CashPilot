@@ -3,7 +3,6 @@
 //! Ledger rows, each ported from CashPilot-Desktop at `9aeb83bc`:
 //! - L20–L22 [`helper`]: the `InstallBackgroundHelper`, `RemoveBackgroundHelper` and
 //!   `BackgroundHelperStatus` bindings (Go `app.go:2788-2829`).
-//! - L23 [`helper`]: keep the helper on the copy that was opened (Go `helper_follow.go`).
 //! - L24–L25 [`release`]: the daily release check and `DismissReleaseNotice`
 //!   (Go `app_release_check.go`, `internal/releasecheck`), reading CashPilot's lockstep
 //!   release instead of the old Desktop repository.

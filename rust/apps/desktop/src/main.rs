@@ -121,7 +121,7 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
 /// `--daemon` (`C1B-SPEC.md`, Finding 5):
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
 /// - Never stops its own OS service job, never launches a window, never writes `helper-version`;
-///   it records itself in `helper-run.json` instead (L23).
+///   it records itself in `helper-run.json` instead.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
 /// - After takeover it hands over to [`run_background_workload`]. This build has no 4.0
@@ -142,9 +142,8 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // L23: record who this helper is before anything else, so a window that opens
-    // during the start does not take it for an older copy (Go `daemon.go`
-    // `writeHelperRecord`). A failure is logged only. A folder that this version may not
+    // Record who this helper is before anything else, so a later version can read which
+    // program works on the folder. A failure is logged only. A folder that this version may not
     // write in gets the record once it is repaired.
     let recorded = std::cell::Cell::new(false);
     let record = || {

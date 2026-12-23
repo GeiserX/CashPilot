@@ -47,7 +47,6 @@ fn unload(pids: &[u32]) -> (Result<bool, String>, Vec<String>) {
     let result = unload_job_with(
         &launchd,
         OWN,
-        false,
         &|_| Ok(()),
         &|pid| match pid {
             41 => Ok(()),
