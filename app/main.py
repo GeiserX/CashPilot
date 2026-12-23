@@ -8695,7 +8695,7 @@ async def _desktop_deploy_body(path: str, spec: dict[str, Any], desktop_json: di
     return body
 
 
-_WORKER_SLUG_RE = re.compile(r"[a-z0-9][a-z0-9_-]*", re.ASCII)
+_WORKER_SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*", re.ASCII)
 _WORKER_LIFECYCLE_COMMANDS = frozenset({"stop", "restart", "start", "remove"})
 
 
