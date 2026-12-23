@@ -45,6 +45,7 @@ use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
@@ -2241,28 +2242,35 @@ fn c1a_add_linux_secret_service_op_error_mapping() {
     }
 }
 
-/// A clock that really passes, for deadline tests.
-struct RealTestClock(std::time::Instant);
-impl Clock for RealTestClock {
+/// A clock that only waiting moves, so a slow computer changes nothing. After 2.4 s of
+/// waiting it lets go of the lock it was given.
+struct WaitedClock<'a> {
+    waited_ms: AtomicU64,
+    holder: &'a fs::File,
+}
+impl Clock for WaitedClock<'_> {
     fn now_rfc3339(&self) -> String {
         "2026-12-15T00:00:00Z".to_owned()
     }
     fn now_ms(&self) -> u64 {
-        1_700_000_000_000 + self.0.elapsed().as_millis() as u64
+        1_700_000_000_000 + self.waited_ms.load(Ordering::SeqCst)
     }
     fn sleep(&self, dur: Duration) {
-        std::thread::sleep(dur);
+        let step = dur.as_millis() as u64;
+        let before = self.waited_ms.fetch_add(step, Ordering::SeqCst);
+        if before < 2_400 && before + step >= 2_400 {
+            self.holder.unlock().unwrap();
+        }
     }
 }
 
 /// CodeRabbit #1452 review 6412176100 (config.rs:665, r18): the window's wait for
 /// `config.json.lock` stays within its one takeover deadline. Here the window first
 /// waits 2.4 s of its 3 s for `.takeover.lock`, then meets a held `config.json.lock`.
-/// It returns `lock_timeout` at about 3 s; a wait that restarted the full 3 s for the
-/// config lock would return at about 5.4 s.
+/// It returns `lock_timeout` after 3 s of waiting; a wait that restarted the full 3 s for
+/// the config lock would return after 5.4 s.
 #[test]
 fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
-    use std::time::Instant;
     let kc = FakeKeychain::default();
     let tmp = TempDir::new().unwrap();
     let app = tmp.path();
@@ -2292,13 +2300,13 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
 
     let procs = EmptyProcs;
     let reg = NoopRegistrar;
-    let clock = RealTestClock(Instant::now());
+    let clock = WaitedClock {
+        waited_ms: AtomicU64::new(0),
+        holder: &takeover_holder,
+    };
     let deadline = Duration::from_millis(3_000);
-    let (out, elapsed) = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(2_400));
-            takeover_holder.unlock().unwrap();
-        });
+    let clock_ref = &clock;
+    let out = std::thread::scope(|scope| {
         // The takeover runs in a worker, so a wait without a deadline fails the test
         // (after releasing the config lock) instead of hanging it.
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2316,16 +2324,14 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
                 &procs,
                 &reg,
                 &kc,
-                &clock,
+                clock_ref,
             )
             .with_timeouts(
                 deadline,
                 Duration::from_millis(50),
                 Duration::from_millis(20),
             );
-            let start = Instant::now();
-            let out = run_takeover(&tk);
-            let _ = tx.send((out, start.elapsed()));
+            let _ = tx.send(run_takeover(&tk));
         });
         match rx.recv_timeout(Duration::from_secs(20)) {
             Ok(done) => done,
@@ -2339,9 +2345,10 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
     let out = out.unwrap();
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "lock_timeout", "{out:?}");
-    assert!(
-        elapsed < Duration::from_millis(4_200),
-        "the config lock wait went past the takeover deadline: {elapsed:?}"
+    assert_eq!(
+        clock.waited_ms.load(Ordering::SeqCst),
+        3_000,
+        "the config lock wait did not end at the takeover deadline"
     );
     assert_eq!(load_config(app).unwrap().0.proxied_only, None);
 }
@@ -2352,7 +2359,6 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
 #[test]
 fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
     use cashpilot_desktop_runtime::helper::RegistrationLock;
-    use std::time::Instant;
     const EXE: &str = "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop";
     struct HeldRegistration;
     impl HelperRegistrar for HeldRegistration {
@@ -2391,7 +2397,10 @@ fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
 
     let procs = EmptyProcs;
     let reg = HeldRegistration;
-    let clock = RealTestClock(Instant::now());
+    let clock = WaitedClock {
+        waited_ms: AtomicU64::new(0),
+        holder: &takeover_holder,
+    };
     let tk = TakeoverContext::new(
         CallerRole::Window,
         TargetOs::current(),
@@ -2412,21 +2421,13 @@ fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
         Duration::from_millis(50),
         Duration::from_millis(20),
     );
-    let (out, elapsed) = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(2_400));
-            takeover_holder.unlock().unwrap();
-        });
-        let start = Instant::now();
-        let out = run_takeover(&tk);
-        (out, start.elapsed())
-    });
-    let out = out.unwrap();
+    let out = run_takeover(&tk).unwrap();
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "lock_timeout", "{out:?}");
-    assert!(
-        elapsed < Duration::from_millis(4_200),
-        "the registration lock wait went past the takeover deadline: {elapsed:?}"
+    assert_eq!(
+        clock.waited_ms.load(Ordering::SeqCst),
+        3_000,
+        "the registration lock wait did not end at the takeover deadline"
     );
 }
 
