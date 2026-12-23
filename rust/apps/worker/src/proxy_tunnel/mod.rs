@@ -3,8 +3,11 @@
 
 pub mod gate;
 pub mod markers;
+pub mod move_engine;
 pub mod ops;
 pub mod sidecar;
+pub mod tunnel_mgr;
+pub mod watchdog;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -55,7 +58,7 @@ pub struct ReplacementFailure {
 /// -> `proxied.swap_lock` -> `proxied.held_lock`.
 /// `held_lock` is a synchronous mutex and is never held across `.await`.
 pub struct ProxyTunnelState {
-    deploy_locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    pub deploy_locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
     pub swap_lock: tokio::sync::Mutex<()>,
     pub held_lock: Mutex<()>,
     pub trips_unrecorded: Mutex<BTreeSet<String>>,
@@ -260,6 +263,24 @@ impl ProxyError {
             Self::NotImplementedYet { message } => crate::guards::not_ported(message),
             Self::Docker(err) => docker_error_to_response(&err, secrets),
         }
+    }
+}
+
+impl From<std::io::Error> for ProxyError {
+    fn from(err: std::io::Error) -> Self {
+        Self::tunnel(err.to_string())
+    }
+}
+
+impl From<DockerError> for ProxyError {
+    fn from(err: DockerError) -> Self {
+        Self::Docker(err)
+    }
+}
+
+impl std::fmt::Display for ProxyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message())
     }
 }
 

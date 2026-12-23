@@ -627,3 +627,152 @@ pub fn promotion_pending(data_dir: &Path, final_name: &str) -> bool {
         Err(_) => true,
     }
 }
+
+/// Record a `name@previous@container_id[@phase]` pair atomically, replacing any prior entry for `name`.
+///
+/// For the first record of a promotion or move (`check_downgrade == true`), refuses under `held_lock`
+/// if a downgrade hold is active.
+#[allow(clippy::too_many_arguments)]
+pub fn record_pair(
+    state: &ProxyTunnelState,
+    data_dir: &Path,
+    filename: &str,
+    name: &str,
+    previous: &str,
+    container_id: &str,
+    phase: &str,
+    check_downgrade: bool,
+) -> Result<(), ProxyError> {
+    let path = marker_path(data_dir, filename);
+    let prefix = format!("{name}@");
+    let _guard = state.held_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let existing = read_names(&path).map_err(|_| {
+        ProxyError::tunnel(t(
+            "err.proxy_tunnel.could_not_record_created_container",
+            json!({"name": name}),
+        ))
+    })?;
+    let is_first = check_downgrade && !existing.iter().any(|line| line.starts_with(&prefix));
+    if is_first
+        && state
+            .downgrade
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    {
+        return Err(ProxyError::tunnel(t(
+            "err.proxy_tunnel.downgrade_running",
+            json!({"name": name}),
+        )));
+    }
+    let mut records: BTreeSet<String> = existing
+        .into_iter()
+        .filter(|line| !line.starts_with(&prefix))
+        .collect();
+    let key = created_key(name, previous, container_id);
+    let entry = if phase.is_empty() {
+        key
+    } else {
+        format!("{key}@{phase}")
+    };
+    records.insert(entry);
+    write_names(state, &path, &records).map_err(|_| {
+        ProxyError::tunnel(t(
+            "err.proxy_tunnel.could_not_record_created_container",
+            json!({"name": name}),
+        ))
+    })?;
+    Ok(())
+}
+
+/// Read the single move record for `name` as `(full_key, old_id, clone_id, phase)`.
+pub fn move_record(
+    data_dir: &Path,
+    name: &str,
+) -> Result<(String, String, String, String), ProxyError> {
+    let prefix = format!("{name}@");
+    let names = read_names(&marker_path(data_dir, MOVE_MARKER)).map_err(|_| {
+        ProxyError::RecoveryConflict {
+            message: t(
+                "err.proxy_tunnel.recovery_skipped_move_record_cannot",
+                json!({"name": name}),
+            ),
+        }
+    })?;
+    let matching: Vec<String> = names
+        .into_iter()
+        .filter(|k| k.starts_with(&prefix))
+        .collect();
+    if matching.len() != 1 {
+        return Err(ProxyError::RecoveryConflict {
+            message: t(
+                "err.proxy_tunnel.recovery_skipped_move_record_cannot",
+                json!({"name": name}),
+            ),
+        });
+    }
+    let full = matching.into_iter().next().unwrap();
+    let fields: Vec<&str> = full.split('@').collect();
+    if fields.len() != 3 && fields.len() != 4 {
+        return Err(ProxyError::RecoveryConflict {
+            message: t(
+                "err.proxy_tunnel.recovery_skipped_move_record_cannot",
+                json!({"name": name}),
+            ),
+        });
+    }
+    let old_id = fields[1].to_owned();
+    let clone_id = fields[2].to_owned();
+    let phase = fields.get(3).copied().unwrap_or("").to_owned();
+    Ok((full, old_id, clone_id, phase))
+}
+
+/// Flush the unchanged `.proxied_moves` file to disk (`_flush_move_commit`).
+pub fn flush_move_commit(state: &ProxyTunnelState, data_dir: &Path) -> Result<(), MarkerError> {
+    let _guard = state.held_lock.lock().unwrap_or_else(|e| e.into_inner());
+    flush_unchanged(state, &marker_path(data_dir, MOVE_MARKER))
+}
+
+/// Copies and tunnels whose move or promotion is recorded as half done (`half_done_changes`).
+pub fn half_done_changes(data_dir: &Path) -> io::Result<Vec<String>> {
+    let mut pending = BTreeSet::new();
+    for file in [MOVE_MARKER, PROMOTION_MARKER] {
+        for record in read_names(&marker_path(data_dir, file))? {
+            if let Some(name) = record.split('@').next()
+                && !name.is_empty()
+            {
+                pending.insert(name.to_owned());
+            }
+        }
+    }
+    for name in watchdog_clears(data_dir)? {
+        pending.insert(name);
+    }
+    Ok(pending.into_iter().collect())
+}
+
+/// Remove every move record matching `name@old_id@clone_id[@...]` and return whether all cleared.
+pub fn clear_move_records(
+    state: &ProxyTunnelState,
+    data_dir: &Path,
+    name: &str,
+    old_id: &str,
+    clone_id: &str,
+) -> io::Result<bool> {
+    let path = marker_path(data_dir, MOVE_MARKER);
+    let prefix = format!("{name}@{old_id}@{clone_id}");
+    let entries = read_names(&path)?;
+    let mut all_ok = true;
+    for key in entries {
+        let mut parts = key.split('@');
+        if parts.next() == Some(name)
+            && parts.next() == Some(old_id)
+            && parts.next() == Some(clone_id)
+            && key.starts_with(&prefix)
+            && set_id(state, data_dir, MOVE_MARKER, &key, false, false).is_err()
+        {
+            all_ok = false;
+        }
+    }
+    Ok(all_ok)
+}
