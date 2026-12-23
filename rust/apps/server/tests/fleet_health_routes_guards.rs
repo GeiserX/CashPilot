@@ -427,6 +427,7 @@ async fn proxied_stop_waits_for_shared_copy_lock_and_cap_release_records_approva
                     axum::Json(json!({
                         "detail": {
                             "error": "deploy_target_changed",
+                            "current_container": "a".repeat(64),
                             "message": "container changed"
                         }
                     })),
