@@ -1,7 +1,9 @@
 //! R37. Go app.go:419-441 and internal/runtime/lanfence.go:853-1260.
 use crate::{
-    docker::{Docker, FENCE_NETWORK, LABEL_SERVICE, Summary, is_desktop_container},
-    gated::{FENCE_GUARD, GatedStarts, HELD_CHANGE_BOUND, container_label},
+    docker::{
+        DEADLINE_EXCEEDED, Docker, FENCE_NETWORK, LABEL_SERVICE, Summary, is_desktop_container,
+    },
+    gated::{FENCE_GUARD, GatedStarts, HELD_CHANGE_BOUND, container_label, earner},
     lanfence::*,
 };
 use cashpilot_desktop_app::{BoxFuture, FenceStatus as AppStatus, FirewallError, LanFence};
@@ -28,6 +30,25 @@ impl Network {
             .get(FENCE_LABEL)
             .is_some_and(|s| s == FENCE_LABEL_VALUE)
     }
+    /// Only a network that carries our label and has an ID is ever filtered or used.
+    fn check_ours(&self) -> Result<(), String> {
+        if !self.managed() {
+            let used = if self.in_use {
+                "containers use it"
+            } else {
+                "a stopped stack may still need it"
+            };
+            return Err(format!(
+                "{ERR_FENCE_CONFLICT}: a network named {FENCE_NETWORK} already exists, CashPilotClub did not create it, and {used}. It was left as it is. If you no longer need it, remove it so CashPilotClub can create its own"
+            ));
+        }
+        if self.id.is_empty() {
+            return Err(format!(
+                "Docker did not say the ID of the {FENCE_NETWORK} network"
+            ));
+        }
+        Ok(())
+    }
     fn subnet(&self) -> Result<&str, String> {
         self.subnets
             .iter()
@@ -52,6 +73,8 @@ pub trait FenceIo: Send + Sync {
     fn remember(&self, on: bool);
     fn podman(&self) -> BoxFuture<'_, bool>;
     fn network(&self) -> BoxFuture<'_, Result<Option<Network>, String>>;
+    /// Create it and inspect it by the ID that Docker returned. A name that is taken (409) is
+    /// an error, never a success: the network may be someone else's.
     fn create_network(&self, config: NetworkCreate) -> BoxFuture<'_, Result<Network, String>>;
     fn attached<'a>(&'a self, network: &'a str) -> BoxFuture<'a, Result<Vec<Summary>, String>>;
     fn disconnect_force<'a>(
@@ -112,17 +135,6 @@ pub async fn run_fence(fence: &dyn LanFence, jobs: Arc<dyn GuardJobs>, cancel: C
 
 const RETRY_STOP_BOUND: Duration = Duration::from_secs(10);
 
-fn earner(c: &Summary) -> FenceEarner {
-    earner_from_summary(
-        &c.id,
-        &c.names,
-        &c.state,
-        &c.labels,
-        &c.network_mode,
-        Some(&c.networks),
-    )
-}
-
 #[derive(Default)]
 struct Cached {
     attempt: Option<Instant>,
@@ -181,19 +193,14 @@ impl<D: Docker> Reconciler<D> {
     }
     async fn ensure(&self) -> Result<Network, String> {
         let net = match self.io.network().await? {
-            Some(n) if n.managed() => n,
-            Some(n) => {
-                let used = if n.in_use {
-                    "containers use it"
-                } else {
-                    "a stopped stack may still need it"
-                };
-                return Err(format!(
-                    "{ERR_FENCE_CONFLICT}: a network named {FENCE_NETWORK} already exists, CashPilotClub did not create it, and {used}. It was left as it is. If you no longer need it, remove it so CashPilotClub can create its own"
-                ));
-            }
-            None => self.io.create_network(fence_network_options()).await?,
+            Some(n) => n,
+            None => match self.io.create_network(fence_network_options()).await {
+                Ok(n) => n,
+                // Someone may have taken the name since the look: ask again whose it is.
+                Err(e) => self.io.network().await?.ok_or(e)?,
+            },
         };
+        net.check_ours()?;
         check_fence_network(&net.config.driver, &net.config.options)?;
         Ok(net)
     }
@@ -288,22 +295,23 @@ impl<D: Docker> Reconciler<D> {
         }
     }
 
-    async fn apply(&self) -> Result<(), String> {
+    /// Filter our network. Returns its ID.
+    async fn apply(&self) -> Result<String, String> {
         let result = async {
             let net = self.ensure().await?;
             let result = self.table(&net, true).await?;
             if result.ok {
                 self.reattach(&net.id).await
             }
-            Ok::<_, String>(result)
+            Ok::<_, String>((net.id, result))
         }
         .await;
         let (backend, error) = match result {
-            Ok(r) if r.ok => {
+            Ok((id, r)) if r.ok => {
                 self.record("applied", r.backend, r.error);
-                return Ok(());
+                return Ok(id);
             }
-            Ok(r) => {
+            Ok((_, r)) => {
                 let msg = ts(
                     "go.runtime.fence.applyFailedBackend",
                     &[("backend", &r.backend), ("error", &r.error)],
@@ -320,25 +328,28 @@ impl<D: Docker> Reconciler<D> {
         Err(error)
     }
 
-    fn must_stop(&self, c: &Summary, applied: bool) -> bool {
-        self.gated(c) && is_live(&c.state) && !(applied && fenced_alone(&earner(c)))
+    /// `filtered` is the ID of the network the filter holds, when it holds one.
+    fn must_stop(&self, c: &Summary, filtered: Option<&str>) -> bool {
+        self.gated(c)
+            && is_live(&c.state)
+            && !filtered.is_some_and(|id| behind_filter(&earner(c), id))
     }
 
     /// Apply the filter and stop every fence-gated earner it does not hold: all of them when
     /// it could not be applied, since the table may be gone.
-    async fn enforce(&self) -> Result<(), String> {
+    async fn enforce(&self) -> Result<String, String> {
         let applied = self.apply().await;
-        self.append(self.stop_gated(applied.is_ok()).await);
+        self.append(self.stop_gated(applied.as_deref().ok()).await);
         applied
     }
 
-    async fn stop_gated(&self, applied: bool) -> Result<(), String> {
+    async fn stop_gated(&self, filtered: Option<&str>) -> Result<(), String> {
         let items = self
             .list()
             .await
             .map_err(|e| format!("could not list the fence-gated earners: {e}"))?;
         let mut failed = vec![];
-        for c in items.iter().filter(|c| self.must_stop(c, applied)) {
+        for c in items.iter().filter(|c| self.must_stop(c, filtered)) {
             let service = c.labels.get(LABEL_SERVICE);
             let slug = service.cloned().unwrap_or_default();
             let stop = async {
@@ -346,7 +357,7 @@ impl<D: Docker> Reconciler<D> {
                 if self.list().await?.iter().any(|x| {
                     x.id == c.id
                         && x.labels.get(LABEL_SERVICE) == service
-                        && self.must_stop(x, applied)
+                        && self.must_stop(x, filtered)
                 }) {
                     self.io.stop(&c.id).await?;
                 }
@@ -369,7 +380,10 @@ impl<D: Docker> Reconciler<D> {
     /// Drop the filter, only while nothing fence-gated can run without it. Every gated
     /// service is held from the check to the end of the change, so the app cannot create or
     /// start one meanwhile, and a deploy that has not made its container yet keeps the filter.
+    /// Docker must not start one by itself either, after a reboot for example, so each one
+    /// must be known to have no restart policy.
     async fn reduce(&self, net: &Network) -> Result<(), String> {
+        net.check_ours().map_err(kept)?;
         let slug = |c: &Summary| c.labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
         let mut slugs: BTreeSet<String> = self.io.gated_services().into_iter().collect();
         let before = self.list().await.map_err(kept)?;
@@ -403,6 +417,27 @@ impl<D: Docker> Reconciler<D> {
             let names = busy.into_iter().collect::<Vec<_>>().join(", ");
             return Err(kept(ts(
                 "go.runtime.fence.stopGatedFailed",
+                &[("names", &names)],
+            )));
+        }
+        let mut restarts = BTreeSet::new();
+        for c in now.iter().chain(&attached).filter(|c| self.gated(c)) {
+            let found = timeout(HELD_CHANGE_BOUND, self.gated.docker.inspect(&c.id)).await;
+            let why = match found {
+                Ok(Ok(got)) => match got.restart_policy.as_deref() {
+                    Some("no" | "") => continue,
+                    Some(policy) => policy.to_owned(),
+                    None => "?".to_owned(),
+                },
+                Ok(Err(e)) => e.to_string(),
+                Err(_) => DEADLINE_EXCEEDED.to_owned(),
+            };
+            restarts.insert(format!("{} ({why})", container_label(c)));
+        }
+        if !restarts.is_empty() {
+            let names = restarts.into_iter().collect::<Vec<_>>().join(", ");
+            return Err(kept(ts(
+                "go.runtime.fence.restartPolicyFailed",
                 &[("names", &names)],
             )));
         }
@@ -473,20 +508,19 @@ impl<D: Docker> Reconciler<D> {
     async fn pass(&self) -> Result<(), String> {
         let setting = self.chosen();
         let (mode, managed, mut earners) = self.mode(setting).await?;
-        let pin = self.gated.pin_gated_restart().await;
+        let mut pin = self.gated.pin_gated_restart().await;
         let mut start = Ok(());
         if mode == FENCE_MODE_ON {
-            let applied = self.enforce().await.is_ok();
-            if applied {
-                start = self.gated.start_gated().await
+            if let Ok(net) = self.enforce().await {
+                start = self.gated.start_gated(&net).await
             }
             if let Ok(fresh) = self.earners().await {
                 earners = fresh
             }
         } else {
-            let stop = self.stop_gated(false).await;
+            let stop = self.stop_gated(None).await;
             match (mode, managed.as_ref()) {
-                (FENCE_MODE_OFF, Some(net)) => match stop {
+                (FENCE_MODE_OFF, Some(net)) => match stop.and_then(|()| pin_failure(&mut pin)) {
                     Err(e) => {
                         let mut s = self.gated.status.lock().unwrap();
                         s.state = "failed".into();
@@ -528,6 +562,11 @@ impl<D: Docker> Reconciler<D> {
             s.error = e;
         }
     }
+}
+
+/// Takes the error of the restart policy step, so that it is reported once.
+fn pin_failure(pin: &mut Result<(), String>) -> Result<(), String> {
+    std::mem::replace(pin, Ok(()))
 }
 
 fn kept(error: String) -> String {

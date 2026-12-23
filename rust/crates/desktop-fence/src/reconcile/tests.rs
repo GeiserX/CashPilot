@@ -706,3 +706,117 @@ async fn the_repair_still_starts_a_tunnel_of_a_routed_service() {
     f.reconcile_once().await;
     assert_eq!(io.docker.starts(), 1);
 }
+
+/// Someone else can create a network of that name between the look and the creation. Only a
+/// network with our label and an ID is filtered and used.
+#[tokio::test]
+async fn a_network_made_by_another_during_the_creation_is_not_used() {
+    for (race, says) in [
+        ("answer without our label", ERR_FENCE_CONFLICT),
+        ("taken by another", ERR_FENCE_CONFLICT),
+        ("answer without an ID", "ID"),
+        ("refused", "409 Conflict"),
+    ] {
+        let (f, io) = fixture("exited");
+        io.absent.store(true, SeqCst);
+        *io.race.lock().unwrap() = race;
+        let error = f.network_for_deploy(false).await.unwrap_err();
+        assert!(error.contains(says), "{race}: {error}");
+        assert_eq!(*io.trace.lock().unwrap(), ["create"], "{race}");
+        assert_eq!(io.docker.starts(), 0, "{race}");
+    }
+    // Another start of the app made it: it is ours.
+    let (f, io) = fixture("exited");
+    io.absent.store(true, SeqCst);
+    *io.race.lock().unwrap() = "taken by us";
+    assert_eq!(f.network_for_deploy(false).await.unwrap(), FENCE_NETWORK);
+    assert_eq!(*io.trace.lock().unwrap(), ["create", "lookup", "apply"]);
+}
+
+/// The filter holds one network, by its ID. A container on another network of that name, or
+/// one whose network Docker does not say, is not behind it: it is stopped and not started.
+#[tokio::test]
+async fn only_the_filtered_network_counts_as_behind_the_filter() {
+    for id in ["another", ""] {
+        for state in ["running", "exited"] {
+            let (f, io) = fixture(state);
+            io.connect_fails.store(true, SeqCst);
+            io.docker.containers.lock().unwrap()[0]
+                .network_ids
+                .insert(FENCE_NETWORK.into(), id.into());
+            f.reconcile_once().await;
+            let case = format!("ID {id:?}, {state}");
+            assert_eq!(f.snapshot().state, "applied", "{case}");
+            assert_eq!(io.docker.starts(), 0, "{case}");
+            let node = io.docker.container("cashpilot-node").unwrap();
+            assert_eq!(node.state, "exited", "{case}");
+            assert!(f.snapshot().error.contains("cashpilot-node"), "{case}");
+            assert!(
+                !f.gated.guard().await,
+                "{case}: not again before the recheck"
+            );
+        }
+    }
+}
+
+/// The filter goes only when Docker confirms that it starts no gated copy by itself, also for
+/// a copy that the earlier step did not reach.
+#[tokio::test]
+async fn the_filter_stays_while_docker_may_restart_a_gated_earner() {
+    for case in ["refused", "ignored", "list failed", "unreadable"] {
+        let (f, io) = fixture("running");
+        io.off.store(true, SeqCst);
+        io.docker.containers.lock().unwrap()[0].restart_policy = "always".into();
+        let listed = "GET /containers/json";
+        match case {
+            "refused" => io
+                .docker
+                .fail_call("POST /containers/cashpilot-node/update", "busy"),
+            "ignored" => {
+                // Docker says the change worked, and the policy is there again.
+                let d = io.docker.clone();
+                io.docker.before_call(listed, move || {
+                    d.containers.lock().unwrap()[0].restart_policy = "always".into();
+                    Box::pin(async {})
+                });
+            }
+            "list failed" => {
+                // Only the list that the policy step reads fails.
+                let d = io.docker.clone();
+                io.docker.before_call(listed, move || {
+                    let n = d
+                        .calls
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|c| *c == listed)
+                        .count();
+                    if n == 2 {
+                        d.fail_call(listed, "daemon busy");
+                    } else {
+                        d.fail.lock().unwrap().clear();
+                    }
+                    Box::pin(async {})
+                });
+            }
+            _ => io
+                .docker
+                .fail_call("GET /containers/node/json", "daemon busy"),
+        }
+        f.reconcile_once().await;
+        let status = f.snapshot();
+        let trace = io.trace.lock().unwrap().clone();
+        assert!(!trace.contains(&"reduce".into()), "{case}: {trace:?}");
+        assert_eq!(status.state, "failed", "{case}");
+        assert!(
+            status.error.contains("cashpilot-node"),
+            "{case}: {}",
+            status.error
+        );
+        // It goes once Docker does what it is told.
+        io.docker.fail.lock().unwrap().clear();
+        io.docker.before_call(listed, || Box::pin(async {}));
+        f.reconcile_once().await;
+        assert_eq!(f.snapshot().state, "reduced", "{case}");
+    }
+}

@@ -522,9 +522,23 @@ pub fn is_gated(labels: &Labels, gated_slug: impl Fn(&str) -> bool) -> bool {
         .is_some_and(|s| !s.is_empty() && gated_slug(s))
 }
 
-/// Go `fencedAlone` (lanfence.go:1173-1184).
+/// Go `fencedAlone` (lanfence.go:1173-1184): by the network's name, so it says where a
+/// container belongs. [`behind_filter`] says whether the filter holds it.
 pub fn fenced_alone(e: &FenceEarner) -> bool {
     e.network_mode == FENCE_NETWORK && only_on(e, FENCE_NETWORK)
+}
+
+/// Whether `e` is attached to nothing but the network `id`, which the filter was applied to.
+/// Another network can have the same name, so an ID that is missing is not a yes.
+pub fn behind_filter(e: &FenceEarner, id: &str) -> bool {
+    fenced_alone(e) && !id.is_empty() && e.networks.get(FENCE_NETWORK).is_some_and(|n| n == id)
+}
+
+/// Why an earner that [`behind_filter`] refuses is not started.
+pub(crate) fn not_behind_filter() -> String {
+    format!(
+        "Docker does not show it on the {FENCE_NETWORK} network that is filtered now. Deploy it again"
+    )
 }
 
 /// Go `setOutside` (lanfence.go:1033-1043): the status fields one listing sets.
