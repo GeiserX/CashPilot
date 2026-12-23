@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use cashpilot_config::IpChecks;
 use cashpilot_scheduler::Outcome;
 use chrono::Utc;
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use ipnet::{Ipv4Net, Ipv6Net};
 use rusqlite::{Connection, params};
 use serde_json::Value;
@@ -325,7 +325,7 @@ pub fn build_list_db(
     let _ = std::fs::remove_file(&tmp);
     let _ = std::fs::remove_file(&journal);
 
-    let (net_rows, asn_rows) = match spec.kind {
+    let (net_rows, asn_rows, row_count) = match spec.kind {
         ListKind::Nets => {
             let mut ranges: Vec<(u128, u128)> = Vec::new();
             let mut bad = 0usize;
@@ -378,15 +378,15 @@ pub fn build_list_db(
                     }
                 }
             }
-            let collapsed = collapse_ranges(ranges);
-            if collapsed.len() < min_rows {
+            let raw_count = ranges.len();
+            if raw_count < min_rows {
                 return Err(format!(
                     "{}: {} rows, fewer than any real list",
-                    spec.id,
-                    collapsed.len()
+                    spec.id, raw_count
                 ));
             }
-            (collapsed, Vec::new())
+            let collapsed = collapse_ranges(ranges);
+            (collapsed, Vec::new(), raw_count)
         }
         ListKind::Asns => {
             let mut asns: BTreeSet<u64> = BTreeSet::new();
@@ -440,20 +440,15 @@ pub fn build_list_db(
                     }
                 }
             }
-            if asns.len() < min_rows {
+            let count = asns.len();
+            if count < min_rows {
                 return Err(format!(
                     "{}: {} rows, fewer than any real list",
-                    spec.id,
-                    asns.len()
+                    spec.id, count
                 ));
             }
-            (Vec::new(), asns.into_iter().collect())
+            (Vec::new(), asns.into_iter().collect(), count)
         }
-    };
-
-    let row_count = match spec.kind {
-        ListKind::Nets => net_rows.len(),
-        ListKind::Asns => asn_rows.len(),
     };
     let write_res = (|| -> Result<(), String> {
         let mut conn = Connection::open(&tmp).map_err(|e| e.to_string())?;
@@ -523,7 +518,7 @@ pub fn build_ipgeo_from_gzip(
     let _ = std::fs::remove_file(&tmp);
 
     let write_res = (|| -> Result<usize, String> {
-        let decoder = GzDecoder::new(gz_bytes);
+        let decoder = MultiGzDecoder::new(gz_bytes);
         let mut reader = BufReader::new(decoder.take((IPGEO_MAX_TABLE_BYTES + 1) as u64));
         let mut conn = Connection::open(&tmp).map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -545,6 +540,8 @@ pub fn build_ipgeo_from_gzip(
         loop {
             buf.clear();
             let n = reader
+                .by_ref()
+                .take((IPGEO_MAX_LINE_BYTES + 1) as u64)
                 .read_until(b'\n', &mut buf)
                 .map_err(|e| e.to_string())?;
             if n == 0 {
@@ -621,25 +618,41 @@ pub fn build_ipgeo_from_gzip(
     }
 }
 
+/// Single process-wide lock shared by the hourly `ipgeo` refresh and the "Download now"
+/// HTTP route (`app/ipgeo.py:_lock`), preventing concurrent builds from clobbering `ipgeo.sqlite.tmp`.
+pub fn shared_ipgeo_lock() -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    static LOCK: std::sync::OnceLock<std::sync::Arc<tokio::sync::Mutex<()>>> =
+        std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
 async fn fetch_https_bytes(
     jobs: &ServerJobs,
     url: &str,
-    timeout: Duration,
+    idle_timeout: Duration,
     max_bytes: usize,
     require_https: bool,
 ) -> Result<Vec<u8>, String> {
     let mut current = url.to_owned();
+    let total_timeout = idle_timeout.saturating_mul(5);
     let client = jobs
         .client
         .clone()
-        .with_timeout(timeout)
+        .with_timeout(total_timeout)
+        .with_idle_timeout(idle_timeout)
         .with_max_body(max_bytes + 1);
     for _ in 0..6 {
         if require_https && !current.to_ascii_lowercase().starts_with("https://") {
             return Err("list URL must use https".into());
         }
         let resp = client
-            .get(&current, &[], None, false)
+            .get(
+                &current,
+                &[("User-Agent", crate::jobs::update_check::NEUTRAL_USER_AGENT)],
+                None,
+                false,
+            )
             .await
             .map_err(|e| e.to_string())?;
         if matches!(resp.status, 301 | 302 | 303 | 307 | 308) {
@@ -674,7 +687,8 @@ pub async fn refresh_ipgeo_if_due(
     if !ipgeo_needs_refresh(jobs, now_unix) {
         return Ok(None);
     }
-    let Ok(_guard) = jobs.ip_checks.ipgeo_lock.try_lock() else {
+    let lock = shared_ipgeo_lock();
+    let Ok(_guard) = lock.try_lock_owned() else {
         return Ok(None);
     };
     let url = ipgeo_url(jobs);
@@ -682,21 +696,34 @@ pub async fn refresh_ipgeo_if_due(
         return Ok(None);
     }
     let require_https = url.to_ascii_lowercase().starts_with("https://");
-    let bytes = fetch_https_bytes(
+    let bytes = match fetch_https_bytes(
         jobs,
         &url,
         IPGEO_TIMEOUT,
         IPGEO_MAX_DOWNLOAD_BYTES,
         require_https,
     )
-    .await?;
+    .await
+    {
+        Ok(b) => b,
+        Err(err) => {
+            eprintln!("ipgeo download failed: {err}");
+            return Err(err);
+        }
+    };
     let target = db_dir(jobs).join("ipgeo.sqlite");
     let rows = tokio::task::spawn_blocking(move || {
         build_ipgeo_from_gzip(&bytes, &target, min_rows_override)
     })
     .await
-    .map_err(|e| e.to_string())??;
-    Ok(Some(rows))
+    .map_err(|e| e.to_string())?;
+    match rows {
+        Ok(n) => Ok(Some(n)),
+        Err(err) => {
+            eprintln!("ipgeo build failed: {err}");
+            Err(err)
+        }
+    }
 }
 
 /// Download and atomically rebuild any due blocklists (single-flight).
@@ -723,7 +750,8 @@ pub async fn refresh_lists_if_due(
             let url = jobs.overrides.get(&override_key).unwrap_or(default_url);
             match fetch_https_bytes(jobs, url, LIST_TIMEOUT, MAX_LIST_BYTES, true).await {
                 Ok(bytes) => texts.push(String::from_utf8_lossy(&bytes).into_owned()),
-                Err(_) => {
+                Err(err) => {
+                    eprintln!("IP blocklist '{}' download failed: {err}", spec.id);
                     ok = false;
                     break;
                 }
@@ -733,13 +761,14 @@ pub async fn refresh_lists_if_due(
             continue;
         }
         let target = dir.join(format!("ipq-{}.sqlite", spec.id));
-        if tokio::task::spawn_blocking(move || {
+        match tokio::task::spawn_blocking(move || {
             build_list_db(spec, &texts, &target, min_rows_override)
         })
         .await
-        .is_ok_and(|r| r.is_ok())
         {
-            refreshed += 1;
+            Ok(Ok(_)) => refreshed += 1,
+            Ok(Err(err)) => eprintln!("IP blocklist '{}' build failed: {err}", spec.id),
+            Err(err) => eprintln!("IP blocklist '{}' build task failed: {err}", spec.id),
         }
     }
     refreshed

@@ -119,6 +119,9 @@ fn next_releases_page(
     Some(next)
 }
 
+/// Neutral User-Agent without product name or version (`app/update_check.py`).
+pub const NEUTRAL_USER_AGENT: &str = "Mozilla/5.0";
+
 async fn fetch_latest_tag(jobs: &ServerJobs, url: &str) -> Result<String, ()> {
     let client = jobs
         .client
@@ -128,9 +131,12 @@ async fn fetch_latest_tag(jobs: &ServerJobs, url: &str) -> Result<String, ()> {
     let resp = client
         .get(
             url,
-            &[("Accept", "application/vnd.github+json")],
+            &[
+                ("Accept", "application/vnd.github+json"),
+                ("User-Agent", NEUTRAL_USER_AGENT),
+            ],
             None,
-            true,
+            false,
         )
         .await
         .map_err(|_| ())?;
@@ -201,9 +207,12 @@ pub async fn run_update_check_security(jobs: &ServerJobs) -> Outcome {
         let Ok(resp) = client
             .get(
                 &url,
-                &[("Accept", "application/vnd.github+json")],
+                &[
+                    ("Accept", "application/vnd.github+json"),
+                    ("User-Agent", NEUTRAL_USER_AGENT),
+                ],
                 None,
-                true,
+                false,
             )
             .await
         else {

@@ -227,7 +227,10 @@ pub async fn run_activity_hourly_at(
     ipgeo_min_rows_override: Option<usize>,
 ) -> Outcome {
     // 1. Always purge raw addresses past 24 h and rows of removed boxes.
-    let _ = jobs.store.purge_activity_raw(now.timestamp());
+    if let Err(err) = jobs.store.purge_activity_raw(now.timestamp()) {
+        eprintln!("Activity raw address purge failed: {err}");
+        return Outcome::Failed;
+    }
 
     // 2. Find non-Android workers opted into Activity.
     let Ok(config) = jobs.store.get_all_config() else {
