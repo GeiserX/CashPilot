@@ -1421,7 +1421,7 @@ impl ServerStore {
                     if keys.is_empty() {
                         continue;
                     }
-                    let Ok(plain) = self.fernet.decrypt_value(&enc) else {
+                    let Ok(plain) = self.fernet().decrypt_value(&enc) else {
                         continue;
                     };
                     let Ok(spec) = serde_json::from_str::<serde_json::Value>(&plain) else {
@@ -1455,9 +1455,9 @@ impl ServerStore {
                                 r.get::<_, String>(0)
                             })?
                             .filter_map(Result::ok)
-                            .any(|ct| self.fernet.decrypt_value(&ct).is_ok_and(|p| p == val));
+                            .any(|ct| self.fernet().decrypt_value(&ct).is_ok_and(|p| p == val));
                         drop(existing_stmt);
-                        if !already && let Ok(ct) = self.fernet.encrypt_value(val) {
+                        if !already && let Ok(ct) = self.fernet().encrypt_value(val) {
                             let _ = tx.execute(
                                 "INSERT INTO device_identities
                                  (slug, worker_id, instance, kind, name, value_encrypted, source, status, retired_at)
