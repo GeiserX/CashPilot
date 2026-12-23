@@ -511,6 +511,8 @@ pub fn probe_config(spec: &ProbeSpec) -> Result<ProbeContainerConfig, String> {
     let mut labels = BTreeMap::new();
     labels.insert(PROBE_LABEL.to_owned(), PROBE_KIND.to_owned());
     labels.insert(WORKER_LABEL.to_owned(), spec.worker.clone());
+    // Only the two probe labels, as Go sets them: with the managed labels every pass that
+    // lists CashPilot's own containers would take a running helper for an earner.
     let mut tmpfs = BTreeMap::new();
     tmpfs.insert("/data".to_owned(), "size=64k".to_owned());
 

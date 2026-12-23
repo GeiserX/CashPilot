@@ -1733,4 +1733,116 @@ mod tests {
         assert_eq!(pending_copy_number("u3.2"), Some(3));
         assert_eq!(pending_copy_number("p1"), None);
     }
+
+    #[tokio::test]
+    async fn restore_upload_records_created_after_body_arrives() {
+        use std::task::{Context, Poll};
+        use tower::ServiceExt;
+
+        struct ChannelBody {
+            rx: tokio::sync::mpsc::Receiver<
+                Result<hyper::body::Frame<axum::body::Bytes>, axum::Error>,
+            >,
+        }
+
+        impl hyper::body::Body for ChannelBody {
+            type Data = axum::body::Bytes;
+            type Error = axum::Error;
+
+            fn poll_frame(
+                mut self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+                self.rx.poll_recv(cx)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let auth = Arc::new(
+            AuthState::new(
+                Arc::clone(&store),
+                cashpilot_config::secrets::Secret::new(
+                    "0123456789abcdef0123456789abcdef".to_owned(),
+                ),
+                cashpilot_server_auth::BearerKeys::default(),
+                0.0,
+                cashpilot_server_auth::SecureCookiePolicy::Never,
+                false,
+            )
+            .unwrap(),
+        );
+        let uploads = Arc::new(Mutex::new(UploadSlots::default()));
+        let state = IdentitiesState {
+            store,
+            auth,
+            fixed_now: None,
+            uploads: Arc::clone(&uploads),
+        };
+        let app = Router::new()
+            .route("/api/restore/upload", post(restore_upload))
+            .with_state(state);
+
+        let header = serde_json::to_vec(&json!({
+            "magic": "CASHPILOT-BACKUP",
+            "version": 1,
+            "mode": "passphrase",
+            "metadata": { "slug": "mysterium" },
+        }))
+        .unwrap();
+        let mut bundle = (header.len() as u32).to_be_bytes().to_vec();
+        bundle.extend_from_slice(&header);
+        bundle.extend_from_slice(b"ciphertext");
+
+        let (tx, rx) = tokio::sync::mpsc::channel(2);
+        let req = axum::http::Request::builder()
+            .method(axum::http::Method::POST)
+            .uri("/api/restore/upload")
+            .body(Body::new(ChannelBody { rx }))
+            .unwrap();
+
+        let before = Utc::now().timestamp();
+        let handle = tokio::spawn(async move { app.oneshot(req).await.unwrap() });
+        tx.send(Ok(hyper::body::Frame::data(
+            axum::body::Bytes::copy_from_slice(&bundle[..4]),
+        )))
+        .await
+        .unwrap();
+
+        // Wait until wall-clock seconds advance past `before` while the body is still streaming.
+        while Utc::now().timestamp() < before + 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let after_delay = Utc::now().timestamp();
+        assert!(after_delay >= before + 2);
+
+        tx.send(Ok(hyper::body::Frame::data(
+            axum::body::Bytes::copy_from_slice(&bundle[4..]),
+        )))
+        .await
+        .unwrap();
+        drop(tx);
+
+        let resp = handle.await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let slots = uploads.lock().unwrap();
+        assert_eq!(slots.uploads.len(), 1);
+        let entry = slots.uploads.values().next().unwrap();
+        assert!(
+            entry.created >= after_delay,
+            "expected created ({}) >= after_delay ({}) (started at {})",
+            entry.created,
+            after_delay,
+            before
+        );
+    }
 }

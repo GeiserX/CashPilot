@@ -460,8 +460,11 @@ fn only_main_opens_server_store() {
         if path.extension().and_then(|e| e.to_str()) != Some("rs") {
             continue;
         }
-        let body = std::fs::read_to_string(&path).unwrap();
-        let count = body.matches("ServerStore::open(").count();
+        let body = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        let prod = body.split("#[cfg(test)]\nmod").next().unwrap_or("");
+        let count = prod.matches("ServerStore::open(").count();
         if count > 0 {
             sites.push((
                 path.file_name().unwrap().to_string_lossy().into_owned(),

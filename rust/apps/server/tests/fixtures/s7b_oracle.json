@@ -1,0 +1,90 @@
+{
+  "bell": [
+    {
+      "kind": "image_update",
+      "platform": "free",
+      "error": "A new build is out for Box. Redeploy it from the dashboard to install it.",
+      "focus_id": "feafa9b1ffef4acd0b9aedaa53d957008b1e46c213557fb9e0e0639bb9ceda7f",
+      "category": "notice"
+    },
+    {
+      "kind": "image_update",
+      "platform": "x",
+      "error": "An update on Box left the old container stopped. Start it from the dashboard.",
+      "focus_id": "21ae272e456c80ce201373f3dad5b6e6dc8f342816f20671c65c34b0b0230691"
+    },
+    {
+      "kind": "image_update",
+      "platform": "demo",
+      "error": "The update on Box did not go through. busy",
+      "focus_id": "5dc9922e1c6b6fe59053416d72f4362fce0a4e013afd64b574ea815d14752572"
+    },
+    {
+      "kind": "image_update",
+      "platform": "Storj",
+      "error": "On Box: restored",
+      "focus_id": "ab8ce43d7a3f0463dbf2c9b0215daa734b10ec8969f76841ec69d1f2bcbd2125"
+    }
+  ],
+  "marks": {
+    "1|demo": 3,
+    "1|storj": 2,
+    "1|x": 4
+  },
+  "deduped": 3,
+  "read_retry": true,
+  "retry": [
+    [
+      "1|demo",
+      "demo: update failed",
+      "The update on Box did not go through. busy"
+    ],
+    [
+      "1|demo",
+      "demo: update failed",
+      "The update on Box did not go through. busy"
+    ]
+  ],
+  "stamp": "2026-12-15",
+  "started": {
+    "status": "started"
+  },
+  "running": true,
+  "conflict": {
+    "detail": "A check is already running."
+  },
+  "manual": "available",
+  "flushed": "rolled_back",
+  "checks": [
+    "honeygain",
+    "honeygain"
+  ],
+  "rounds": [
+    [
+      "delete",
+      {
+        "worker_status": "busy",
+        "leftover_probes": [
+          "one"
+        ],
+        "window_end": 1797336000
+      },
+      null
+    ],
+    [
+      "settings",
+      {
+        "worker_status": "busy",
+        "leftover_probes": [
+          "one"
+        ],
+        "window_end": 1797336000
+      },
+      null
+    ]
+  ],
+  "retry_stamp_cleared": {
+    "1|honeygain": 1
+  },
+  "summary_broken": 500
+}

@@ -1,0 +1,47 @@
+[
+  {
+    "name": "capped_with_reason",
+    "command": "start",
+    "state": {
+      "capped_at": "2026-01-01",
+      "cap_reason": "Monthly cap reached"
+    },
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "Monthly cap reached"
+    }
+  },
+  {
+    "name": "capped_default_reason",
+    "command": "start",
+    "state": {
+      "capped_at": "2026-01-01"
+    },
+    "expected": {
+      "ok": false,
+      "status": 409,
+      "detail": "This proxy reached its cap"
+    }
+  },
+  {
+    "name": "capped_stop_allowed_and_clears_mark",
+    "command": "stop",
+    "state": {
+      "capped_at": "2026-01-01"
+    },
+    "expected": {
+      "ok": true,
+      "cleared": true
+    }
+  },
+  {
+    "name": "uncapped_start_clears_mark",
+    "command": "start",
+    "state": {},
+    "expected": {
+      "ok": true,
+      "cleared": true
+    }
+  }
+]

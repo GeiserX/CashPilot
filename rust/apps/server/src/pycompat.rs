@@ -969,12 +969,8 @@ pub enum Body {
 }
 
 /// FastAPI's body read for a single pydantic model parameter.
-pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
-    if bytes.is_empty() {
-        errs.push("missing", loc(&["body"]), "Field required", PyVal::Null);
-        return Body::Invalid;
-    }
-    let is_json = headers
+pub(crate) fn is_json_content_type(headers: &HeaderMap) -> bool {
+    headers
         .get(header::CONTENT_TYPE)
         .map(|v| {
             v.as_bytes()
@@ -991,8 +987,15 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
             }
             let (maintype, subtype) = main.split_once('/').unwrap_or(("", ""));
             maintype == "application" && (subtype == "json" || subtype.ends_with("+json"))
-        });
-    if !is_json {
+        })
+}
+
+pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
+    if bytes.is_empty() {
+        errs.push("missing", loc(&["body"]), "Field required", PyVal::Null);
+        return Body::Invalid;
+    }
+    if !is_json_content_type(headers) {
         // The raw bytes reach pydantic; jsonable_encoder decodes them as UTF-8.
         let Ok(text) = std::str::from_utf8(bytes) else {
             return Body::Reject(internal_server_error());

@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{Caller, Fixture};
 
-pub(super) fn view(store: &Store<'_>, fixture: &Fixture, caller: Caller) -> Result<Value, Error> {
+pub fn view(store: &Store<'_>, fixture: &Fixture, caller: Caller) -> Result<Value, Error> {
     let owner = caller.owner().is_some();
     let clock = &fixture.clock;
     let bell = store.bell(

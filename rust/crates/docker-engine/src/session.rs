@@ -385,7 +385,7 @@ impl EngineSession {
     /// pinned equivalent. An engine that cannot be checked (no stable daemon ID, no socket
     /// identity) is never reopened: `open_pinned` refuses it, since another engine at the
     /// same address could not be told apart from it.
-    pub async fn redial(&self) -> Result<(), SessionError> {
+    async fn redial(&self) -> Result<(), SessionError> {
         let fresh = Self::open_pinned(
             &self.target,
             &self.engine_ref.api_version,
@@ -450,6 +450,26 @@ impl EngineSession {
         Ok(status)
     }
 
+    /// `request_each_chunk` whose `sink` returns `false` to stop early
+    /// ([`PinnedConnection::stream`]). A closed connection is replaced as `request`
+    /// replaces it, both here and by the request after an early stop.
+    pub async fn stream(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        timeout: Duration,
+        sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
+    ) -> Result<StatusCode, TransportError> {
+        let path = versioned_path(&self.engine_ref.api_version, path_and_query);
+        match self.conn.stream(method.clone(), &path, timeout, sink).await {
+            Err(TransportError::Closed(msg)) => {
+                self.reopen(msg).await?;
+                self.conn.stream(method, &path, timeout, sink).await
+            }
+            other => other,
+        }
+    }
+
     pub async fn close(&self) {
         self.conn.close().await;
     }
@@ -475,6 +495,7 @@ mod tests {
     use hyper_util::rt::TokioIo;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     #[tokio::test]
@@ -735,6 +756,103 @@ mod tests {
         server.abort();
     }
 
+    #[tokio::test]
+    async fn engine_session_streams_multiple_chunks_and_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            loop {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = stream.read(&mut chunk).await.unwrap();
+                    if n == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                let first = String::from_utf8_lossy(&request);
+                let path = first.split_whitespace().nth(1).unwrap_or_default();
+                match path {
+                    "/_ping" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nAPI-Version: 1.45\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nOK")
+                            .await
+                            .unwrap();
+                    }
+                    "/v1.45/info" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 23\r\nConnection: keep-alive\r\n\r\n{\"ID\":\"SESSION-STREAM\"}")
+                            .await
+                            .unwrap();
+                    }
+                    "/v1.45/logs" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n3\r\none\r\n3\r\ntwo\r\n0\r\n\r\n")
+                            .await
+                            .unwrap();
+                    }
+                    "/v1.45/timeout" => {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n3\r\nfoo\r\n")
+                            .await
+                            .unwrap();
+                        std::future::pending::<()>().await;
+                    }
+                    _ => {
+                        stream
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n")
+                            .await
+                            .unwrap();
+                    }
+                }
+            }
+        });
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let session = EngineSession::open(&target, "", &ResolveEnv::default())
+            .await
+            .unwrap();
+        let mut received = Vec::new();
+        let status = session
+            .stream(Method::GET, "/logs", Duration::from_secs(2), &mut |chunk| {
+                received.extend_from_slice(chunk);
+                true
+            })
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(received, b"onetwo");
+        // The clock stops at the first piece and then jumps to the deadline, so the deadline
+        // always cuts the body and never the wait for the answer.
+        let mut received = Vec::new();
+        let error = session
+            .stream(
+                Method::GET,
+                "/timeout",
+                Duration::from_secs(60),
+                &mut |chunk| {
+                    if received.is_empty() {
+                        tokio::time::pause();
+                    }
+                    received.extend_from_slice(chunk);
+                    true
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(received, b"foo");
+        tokio::time::resume();
+        assert!(matches!(error, TransportError::Timeout(_)), "{error}");
+        session.close().await;
+        server.abort();
+    }
+
     #[test]
     fn unix_socket_pin_rejects_swapped_inode() {
         let ref_a = EngineRef {
@@ -813,25 +931,44 @@ mod tests {
             tls: None,
         };
         let long = Duration::from_secs(5);
-        for first in ["/stall", "/closing"] {
-            for next in ["request", "bounded", "chunks"] {
+        for first in ["/stall", "/closing", "/stopped"] {
+            for next in ["request", "bounded", "chunks", "stream"] {
                 for bound in [false, true] {
-                    let mut sess = EngineSession::open(&target, "1.45", &ResolveEnv::default())
-                        .await
-                        .unwrap();
-                    if bound {
-                        sess = sess.without_reconnect();
-                    }
-                    let (short, limit) = if first == "/stall" {
-                        (Duration::from_millis(100), 5)
-                    } else {
-                        (long, 3)
+                    let open = async || {
+                        let sess = EngineSession::open(&target, "1.45", &ResolveEnv::default())
+                            .await
+                            .unwrap();
+                        if bound {
+                            sess.without_reconnect()
+                        } else {
+                            sess
+                        }
                     };
-                    let kept = sess
-                        .request_bounded(Method::GET, first, short, limit)
-                        .await
-                        .unwrap();
-                    assert_eq!(kept.body.len(), limit);
+                    let mut sess = open().await;
+                    if first == "/stopped" {
+                        sess.stream(Method::GET, "/stall", long, &mut |_| false)
+                            .await
+                            .unwrap();
+                    } else {
+                        let (mut wait, limit) = if first == "/stall" {
+                            (Duration::from_millis(100), 5)
+                        } else {
+                            (long, 3)
+                        };
+                        // Only the tail is meant to run into the deadline. When a loaded
+                        // machine is late with the first bytes, ask again with more time.
+                        let kept = loop {
+                            match sess.request_bounded(Method::GET, first, wait, limit).await {
+                                Err(TransportError::Timeout(_)) if wait < 2 * long => {
+                                    wait *= 4;
+                                    sess.close().await;
+                                    sess = open().await;
+                                }
+                                other => break other.unwrap(),
+                            }
+                        };
+                        assert_eq!(kept.body.len(), limit);
+                    }
                     let before = conns.load(Ordering::SeqCst);
                     let got = match next {
                         "request" => sess
@@ -842,6 +979,15 @@ mod tests {
                             .request_bounded(Method::GET, "/next", long, 64)
                             .await
                             .map(|r| r.body.to_vec()),
+                        "stream" => {
+                            let mut all = Vec::new();
+                            sess.stream(Method::GET, "/next", long, &mut |c| {
+                                all.extend_from_slice(c);
+                                true
+                            })
+                            .await
+                            .map(|_| all)
+                        }
                         _ => {
                             let mut all = Vec::new();
                             sess.request_each_chunk(Method::GET, "/next", long, &mut |c| {
