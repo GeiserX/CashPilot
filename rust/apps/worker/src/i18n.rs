@@ -90,3 +90,48 @@ pub fn t(key: &str, params: Value) -> String {
         None => key.to_owned(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn guard_held_keys_resolve_in_every_bundled_locale() {
+        let keys = [
+            "reason.held.restore_unfinished",
+            "reason.held.start_failed",
+            "reason.held.stop_failed",
+        ];
+        for &(code, _) in &cashpilot_i18n::LANGUAGES {
+            let cat = CATALOGS
+                .get(code)
+                .unwrap_or_else(|| panic!("missing bundled catalog for locale {code}"));
+            for key in keys {
+                assert!(
+                    cat.lookup(key).is_some(),
+                    "locale {code} is missing key {key}"
+                );
+                assert!(
+                    !cat.is_fallback(key),
+                    "locale {code} fell back to English for key {key}"
+                );
+            }
+            let start_msg = cat.t("reason.held.start_failed", &json!({ "error": "boom" }));
+            assert!(
+                start_msg.contains("boom") && start_msg != "reason.held.start_failed",
+                "locale {code} did not format reason.held.start_failed: {start_msg}"
+            );
+            let stop_msg = cat.t(
+                "reason.held.stop_failed",
+                &json!({ "error": "boom", "reason": "broken" }),
+            );
+            assert!(
+                stop_msg.contains("boom")
+                    && stop_msg.contains("broken")
+                    && stop_msg != "reason.held.stop_failed",
+                "locale {code} did not format reason.held.stop_failed: {stop_msg}"
+            );
+        }
+    }
+}

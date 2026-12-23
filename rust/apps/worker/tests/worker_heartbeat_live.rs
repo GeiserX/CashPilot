@@ -422,6 +422,9 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         "copy_volumes",
         "wallet_seed_file",
         "image_updates",
+        "isolation_check",
+        "isolation_default",
+        "fence_gated",
         "gpu_grant",
         "runtime_choice",
         "state_restore",
@@ -434,13 +437,10 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
 
     // Every still-unported feature MUST stay out of the list.
     for unported in [
-        "isolation_check",
         "activity",
         "proxy_tunnel",
         "proxy_wireguard",
         "miner_read",
-        "isolation_default",
-        "fence_gated",
         "route_at_deploy",
         "proxied_if_running",
         "proxied_isolation",
@@ -949,6 +949,7 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
             heartbeat_interval: Duration::from_millis(50),
             guard_interval: Duration::from_secs(60),
             initial_docker_available: true,
+            ..Default::default()
         },
     );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
@@ -1007,6 +1008,7 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
             heartbeat_interval: Duration::from_secs(60),
             guard_interval: Duration::from_secs(60),
             initial_docker_available: true,
+            ..LoopConfig::default()
         },
     );
     let confirm_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -1800,6 +1802,7 @@ async fn wait_for_docker_loop_recovers_when_docker_comes_back() {
     let up1 = docker_up.clone();
     let stopped = Arc::new(AtomicUsize::new(0));
     let st1 = stopped.clone();
+    let up2 = docker_up.clone();
     let app = Router::new()
         .route(
             "/_ping",
@@ -1816,13 +1819,20 @@ async fn wait_for_docker_loop_recovers_when_docker_comes_back() {
         )
         .route(
             "/containers/json",
-            get(|| async {
-                Json(json!([{
-                    "Id": "d1",
-                    "Names": ["/cashpilot-honeygain"],
-                    "State": "running",
-                    "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
-                }]))
+            get(move || {
+                let up = up2.load(Ordering::SeqCst);
+                async move {
+                    if !up {
+                        return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
+                    }
+                    Json(json!([{
+                        "Id": "d1",
+                        "Names": ["/cashpilot-honeygain"],
+                        "State": "running",
+                        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+                    }]))
+                    .into_response()
+                }
             }),
         )
         .route(
@@ -1862,6 +1872,7 @@ async fn wait_for_docker_loop_recovers_when_docker_comes_back() {
             heartbeat_interval: Duration::from_secs(60),
             guard_interval: Duration::from_millis(30),
             initial_docker_available: false,
+            ..LoopConfig::default()
         },
     );
 

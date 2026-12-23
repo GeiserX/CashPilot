@@ -371,15 +371,8 @@ impl DockerClient {
         Ok(DockerResponse { status, body })
     }
 
-    fn check_status(resp: DockerResponse, context: &str) -> Result<DockerResponse, DockerError> {
-        if (200..=299).contains(&resp.status) {
-            return Ok(resp);
-        }
-        if resp.status == 404 {
-            return Err(DockerError::NotFound(context.to_owned()));
-        }
-        let msg = resp
-            .json()
+    fn extract_error_message(resp: &DockerResponse) -> String {
+        resp.json()
             .ok()
             .and_then(|v| {
                 let message = v
@@ -401,7 +394,17 @@ impl DockerClient {
                     _ => None,
                 }
             })
-            .unwrap_or_else(|| resp.text());
+            .unwrap_or_else(|| resp.text())
+    }
+
+    fn check_status(resp: DockerResponse, context: &str) -> Result<DockerResponse, DockerError> {
+        if (200..=299).contains(&resp.status) {
+            return Ok(resp);
+        }
+        if resp.status == 404 {
+            return Err(DockerError::NotFound(context.to_owned()));
+        }
+        let msg = Self::extract_error_message(&resp);
         Err(DockerError::Api {
             status: resp.status,
             message: msg,
@@ -553,7 +556,19 @@ impl DockerClient {
             .append_pair("name", name)
             .finish();
         let path = format!("/containers/create?{encoded}");
-        let resp = Self::check_status(self.request(Method::POST, &path, Some(body)).await?, name)?;
+        let raw_resp = self.request(Method::POST, &path, Some(body)).await?;
+        if raw_resp.status == 404 {
+            // Preserve Docker/proxy error text on create 404 so callers can distinguish
+            // a missing image ("No such image" / sockguard "could not resolve image") from other 404s.
+            let detail = Self::extract_error_message(&raw_resp);
+            let msg = if detail.trim().is_empty() {
+                name.to_owned()
+            } else {
+                detail
+            };
+            return Err(DockerError::NotFound(msg));
+        }
+        let resp = Self::check_status(raw_resp, name)?;
         let value = resp.json()?;
         let id = value
             .get("Id")
@@ -642,13 +657,15 @@ impl DockerClient {
         Ok(value)
     }
 
+    /// Alias for `version_info`.
+    pub async fn version(&self) -> Result<Value, DockerError> {
+        self.version_info().await
+    }
+
     /// `GET /version`: the daemon's `ApiVersion` (docker-py `version="auto"`).
     pub async fn api_version(&self) -> Result<String, DockerError> {
-        let resp = Self::check_status(
-            self.request(Method::GET, "/version", None).await?,
-            "version",
-        )?;
-        resp.json()?
+        self.version_info()
+            .await?
             .get("ApiVersion")
             .and_then(Value::as_str)
             .filter(|v| !v.is_empty())
@@ -701,6 +718,14 @@ impl DockerClient {
     pub async fn container_logs_stdout(&self, id_or_name: &str) -> Result<String, DockerError> {
         let seg = encode_path_segment(id_or_name);
         let path = format!("/containers/{seg}/logs?stdout=1&stderr=0");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
+        Ok(demux_docker_stream(&resp.body))
+    }
+
+    /// `GET /containers/{id}/logs?stdout=0&stderr=1`, demultiplexed (docker-py `logs(stdout=False, stderr=True)`).
+    pub async fn container_logs_stderr(&self, id_or_name: &str) -> Result<String, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/logs?stdout=0&stderr=1");
         let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
         Ok(demux_docker_stream(&resp.body))
     }
@@ -1139,16 +1164,25 @@ impl DockerClient {
     /// Default 3.x deadline for `orchestrator.check_image` pulls (900 seconds).
     pub const IMAGE_CHECK_PULL_TIMEOUT: Duration = Duration::from_secs(900);
 
-    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming progress lines
-    /// under the client's normal request timeout (`self.timeout`).
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`) with a per-read idle timeout
+    /// (`self.timeout`) instead of a total transfer deadline, matching 3.x's docker-py read timeout.
     pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
-        self.pull_image_with_deadline(image_ref, self.timeout).await
+        self.pull_image_stream_inner(image_ref, Some(self.timeout))
+            .await
     }
 
     /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming newline-delimited
     /// JSON progress lines without buffering the whole response, with no internal deadline
     /// (callers bound their own wait or share the pull across checks).
     pub async fn pull_image_stream(&self, image_ref: &str) -> Result<(), DockerError> {
+        self.pull_image_stream_inner(image_ref, None).await
+    }
+
+    async fn pull_image_stream_inner(
+        &self,
+        image_ref: &str,
+        per_read_timeout: Option<Duration>,
+    ) -> Result<(), DockerError> {
         const MAX_PULL_LINE_BYTES: usize = 1024 * 1024;
         let query = {
             let (from_image, tag) = split_image_ref(image_ref);
@@ -1168,9 +1202,22 @@ impl DockerClient {
             ser.finish()
         };
         let path = format!("/images/create?{query}");
-        let (status, mut body) = self.open_stream(Method::POST, &path).await?;
+        let (status, mut body) = match per_read_timeout {
+            Some(limit) => timeout(limit, self.open_stream(Method::POST, &path))
+                .await
+                .map_err(|_| DockerError::Timeout)??,
+            None => self.open_stream(Method::POST, &path).await?,
+        };
         if !(200..=299).contains(&status) {
-            let bytes = Self::read_limited_body(body, self.max_response_bytes).await?;
+            let bytes = match per_read_timeout {
+                Some(limit) => timeout(
+                    limit,
+                    Self::read_limited_body(body, self.max_response_bytes),
+                )
+                .await
+                .map_err(|_| DockerError::Timeout)??,
+                None => Self::read_limited_body(body, self.max_response_bytes).await?,
+            };
             let resp = DockerResponse {
                 status,
                 body: bytes,
@@ -1215,7 +1262,16 @@ impl DockerClient {
             Ok(())
         };
         let mut pending: Vec<u8> = Vec::new();
-        while let Some(frame) = body.frame().await {
+        loop {
+            let next_frame = match per_read_timeout {
+                Some(limit) => tokio::time::timeout(limit, body.frame())
+                    .await
+                    .map_err(|_| DockerError::Timeout)?,
+                None => body.frame().await,
+            };
+            let Some(frame) = next_frame else {
+                break;
+            };
             let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
             let Some(chunk) = frame.data_ref() else {
                 continue;

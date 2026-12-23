@@ -1109,22 +1109,3 @@ pub fn mark_stopped(data_dir: &Path, name: &str, stopped: bool) -> io::Result<()
     let body: String = names.iter().map(|n| format!("{n}\n")).collect();
     std::fs::write(&path, body)
 }
-
-/// `_require_startable` for a fence-gated container. 3.x starts one only once its LAN fence
-/// reads complete (`lan_fence.fence_problem`); this worker cannot read the fence table yet
-/// (rust/PLAN.md, CARRIED `lan_fence`), so it never confirms it and refuses, as 3.x refuses
-/// a fence it cannot read. `ContainerNetworkError` is a plain RuntimeError, so the start and
-/// restart routes answer it with 503.
-pub fn fence_unconfirmed(slug: &str) -> Response {
-    let problem = t(
-        "reason.fence.unread",
-        json!({"error": "this worker cannot read its LAN fence table yet"}),
-    );
-    detail(
-        StatusCode::SERVICE_UNAVAILABLE,
-        t(
-            "err.orchestrator.not_started",
-            json!({"slug": slug, "problem": problem}),
-        ),
-    )
-}

@@ -12911,6 +12911,14 @@
     "text": "een herstel ervan is niet voltooid, dus de gegevens kunnen half geschreven zijn. Verwijder de dienst samen met zijn gegevens vanaf het CashPilotClub-dashboard en herstel daarna de back-up opnieuw",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "kon niet worden gestart door de afschermingswachter ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "kon niet worden gestopt en draait nog steeds ({error}); reden: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "hij kon na het starten niet worden teruggelezen ({error})",
     "source": "7d31f8905cd3"

@@ -1,19 +1,13 @@
 //! Worker background loop manager (`app/worker_api.py:1221-1580`).
 //!
-//! Runs the heartbeat loop and the Docker observer / guard / wait-for-Docker
-//! loop with clean shutdown and panic isolation so a failure or panic in one
-//! round never kills a loop.
-//!
-//! Not started yet (deferred until their backing operations are implemented):
-//! - Fence loop (`_fence_loop`): no LAN fence backend is available yet; never
-//!   reports a fence as active or confirmed when nothing checked it.
-//! - Activity loop (`_activity_loop`): activity probe is not yet implemented.
-//! - Miner loop (`_miner_loop`): miner reader is not yet implemented.
+//! Runs the heartbeat loop, the periodic LAN fence reconcile loop, and the
+//! Docker observer / guard / wait-for-Docker loop with clean shutdown and
+//! panic isolation so a failure or panic in one round never kills a loop.
 
 use std::{
     collections::HashMap,
     io::Write,
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 
@@ -35,11 +29,16 @@ pub const START_RETRY_SECONDS: Duration = Duration::from_secs(300);
 
 const LABEL_VERSION: &str = "cashpilot.version";
 
+/// Interval between periodic LAN fence checks (`lan_fence.RECHECK_SECONDS`).
+pub const FENCE_RECHECK_INTERVAL: Duration =
+    Duration::from_secs(cashpilot_lan_fence::RECHECK_SECONDS);
+
 /// Configuration for the worker's background loops.
 #[derive(Debug, Clone, Copy)]
 pub struct LoopConfig {
     pub heartbeat_interval: Duration,
     pub guard_interval: Duration,
+    pub fence_interval: Duration,
     pub initial_docker_available: bool,
 }
 
@@ -48,6 +47,7 @@ impl Default for LoopConfig {
         Self {
             heartbeat_interval: HEARTBEAT_INTERVAL,
             guard_interval: GUARD_INTERVAL,
+            fence_interval: FENCE_RECHECK_INTERVAL,
             initial_docker_available: false,
         }
     }
@@ -96,7 +96,13 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         config.initial_docker_available,
     )));
 
-    // 2. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
+    // 2. Periodic LAN fence reconcile loop.
+    tasks.push(tokio::spawn(run_fence_loop(
+        state.clone(),
+        config.fence_interval,
+    )));
+
+    // 3. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
     if !state.ui_url.trim().is_empty() {
         let host = heartbeat::ui_host(&state.ui_url);
         let _ = writeln!(
@@ -120,11 +126,6 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
             "WARNING: No CASHPILOT_UI_URL — running without UI connection"
         );
     }
-
-    // Placeholders for loops not yet started:
-    // - fence loop (LAN fence reconcile)
-    // - activity loop (activity probe)
-    // - miner loop (miner reader)
 
     LoopHandles { tasks }
 }
@@ -353,6 +354,26 @@ pub async fn start_failed_starts_with_log(
             retries.insert(cid.clone(), now);
         }
         let name = guards::name_of(&inspected);
+        // Re-check hold and owner stop right before starting: a concurrent guard pass
+        // or owner action may have held or stopped this container while earlier starts ran.
+        let held_reason = state
+            .isolation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held_entry(&name)
+            .map(|(text, _)| text);
+        if let Some(why) = held_reason {
+            log(&format!(
+                "INFO: Left {name} stopped, which Docker could not start ({why})"
+            ));
+            continue;
+        }
+        if crate::lan_fence::user_stopped(&state.data_dir).contains(&name) {
+            log(&format!(
+                "INFO: Left {name} stopped, which Docker could not start (stopped by owner)"
+            ));
+            continue;
+        }
         let instance = guards::instance_of(&inspected);
         let mut params = HashMap::new();
         params.insert("instance".to_owned(), instance.to_string());
@@ -418,19 +439,255 @@ async fn extract_response_reason(resp: axum::response::Response) -> String {
     }
 }
 
-async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
+struct ClearFlag<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl Drop for ClearFlag<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+async fn refresh_egress_ip(state: &WorkerState) {
+    if let Ok(Some(ip)) =
+        tokio::time::timeout(Duration::from_secs(10), heartbeat::detect_egress_ip(state)).await
+    {
+        crate::lan_fence::set_egress_ip(state, Some(&ip));
+    }
+}
+
+struct ReconcileStateGuard<'a>(&'a std::sync::atomic::AtomicU8);
+
+impl Drop for ReconcileStateGuard<'_> {
+    fn drop(&mut self) {
+        self.0
+            .store(crate::lan_fence::RECONCILE_IDLE, Ordering::Release);
+    }
+}
+
+pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
+    let transition = state.fence.reconcile_state.try_update(
+        Ordering::AcqRel,
+        Ordering::Acquire,
+        |cur| match cur {
+            crate::lan_fence::RECONCILE_IDLE => Some(crate::lan_fence::RECONCILE_RUNNING),
+            crate::lan_fence::RECONCILE_RUNNING => Some(crate::lan_fence::RECONCILE_RUNNING_AGAIN),
+            _ => None,
+        },
+    );
+    match transition {
+        Ok(crate::lan_fence::RECONCILE_IDLE) => {}
+        Ok(crate::lan_fence::RECONCILE_RUNNING) | Err(_) => {
+            return true;
+        }
+        Ok(_) => return true,
+    }
     let state_for_round = state.clone();
-    let mut guard = AbortOnDrop(tokio::spawn(async move {
-        state_for_round.observe_docker().await;
-        let _ = hold_direct_earners(&state_for_round).await;
-        let _ = start_failed_starts(&state_for_round).await;
-    }));
-    match (&mut guard.0).await {
-        Ok(()) => {}
-        Err(join_err) if join_err.is_panic() => {
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    // Detached task: a 30s wait timeout stops waiting without aborting helper cleanup.
+    tokio::spawn(async move {
+        let state_guard = ReconcileStateGuard(&state_for_round.fence.reconcile_state);
+        let mut done_tx = Some(done_tx);
+        loop {
+            let state_inner = state_for_round.clone();
+            let res = tokio::spawn(async move {
+                crate::lan_fence::reconcile(&state_inner).await;
+            })
+            .await;
+            if let Err(join_err) = res
+                && join_err.is_panic()
+            {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ERROR: Fence reconcile panicked — continuing"
+                );
+            }
+            if let Some(tx) = done_tx.take() {
+                let _ = tx.send(());
+            }
+            let next = state_for_round.fence.reconcile_state.try_update(
+                Ordering::AcqRel,
+                Ordering::Acquire,
+                |cur| match cur {
+                    crate::lan_fence::RECONCILE_RUNNING_AGAIN => {
+                        Some(crate::lan_fence::RECONCILE_RUNNING)
+                    }
+                    _ => Some(crate::lan_fence::RECONCILE_IDLE),
+                },
+            );
+            if !matches!(next, Ok(crate::lan_fence::RECONCILE_RUNNING_AGAIN)) {
+                // Atomically moved to IDLE; disarm drop guard so a concurrent new caller is not clobbered.
+                std::mem::forget(state_guard);
+                break;
+            }
+        }
+    });
+    if tokio::time::timeout(Duration::from_secs(30), done_rx)
+        .await
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: LAN fence check did not finish: timed out after 30s"
+        );
+        return false;
+    }
+    true
+}
+
+fn log_startup_isolation(state: &WorkerState, elapsed: Duration) {
+    let iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+    let mode = iso.mode.as_deref().unwrap_or("unknown");
+    let fence_state = iso
+        .fence
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("n/a");
+    let fence_err = iso.fence.get("error").and_then(Value::as_str).unwrap_or("");
+    let err_suffix = if fence_err.is_empty() {
+        String::new()
+    } else {
+        format!(": {fence_err}")
+    };
+    let _ = writeln!(
+        std::io::stderr(),
+        "INFO: Isolation: mode {mode}, fence {fence_state}{err_suffix} ({:.1} s after start)",
+        elapsed.as_secs_f64()
+    );
+}
+
+/// Periodic LAN fence reconcile loop (`app/worker_api.py:_fence_loop`).
+pub async fn run_fence_loop(state: Arc<WorkerState>, interval: Duration) {
+    let mut shutdown_rx = state.shutdown_rx();
+    loop {
+        if sleep_or_shutdown(&mut shutdown_rx, interval).await {
+            break;
+        }
+        run_fence_reconcile_isolated(state.clone()).await;
+    }
+}
+
+async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
+    if state
+        .fence
+        .guard_running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Guard pass still running — skipping overlapping pass"
+        );
+        return;
+    }
+    let state_for_round = state.clone();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    // Detached task: a 30s wait timeout stops waiting without aborting helper/stop cleanup.
+    tokio::spawn(async move {
+        let _flag = ClearFlag(&state_for_round.fence.guard_running);
+        let state_inner = state_for_round.clone();
+        let res = tokio::spawn(async move {
+            crate::lan_fence::guard(&state_inner).await;
+            state_inner.observe_docker().await;
+        })
+        .await;
+        if let Err(join_err) = res
+            && join_err.is_panic()
+        {
             let _ = writeln!(std::io::stderr(), "ERROR: Guard pass panicked — continuing");
         }
-        Err(_) => {}
+        let _ = done_tx.send(());
+    });
+    if tokio::time::timeout(Duration::from_secs(30), done_rx)
+        .await
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Fence guard pass did not finish: timed out after 30s"
+        );
+    }
+}
+
+async fn run_hold_direct_earners_isolated(state: Arc<WorkerState>) {
+    if state
+        .fence
+        .hold_running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let state_for_round = state.clone();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let _flag = ClearFlag(&state_for_round.fence.hold_running);
+        let state_inner = state_for_round.clone();
+        let res = tokio::spawn(async move {
+            let _ = hold_direct_earners(&state_inner).await;
+        })
+        .await;
+        if let Err(join_err) = res
+            && join_err.is_panic()
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ERROR: Direct-earner hold pass panicked — continuing"
+            );
+        }
+        let _ = done_tx.send(());
+    });
+    if tokio::time::timeout(Duration::from_secs(30), done_rx)
+        .await
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not check for earners outside a tunnel: timed out after 30s"
+        );
+    }
+}
+
+async fn run_failed_starts_isolated(state: Arc<WorkerState>) {
+    if state
+        .fence
+        .failed_starts_running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Failed-start retries still running — skipping overlapping pass"
+        );
+        return;
+    }
+    let state_for_round = state.clone();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    // Detached task with its own flag so slow container starts never block the fence guard.
+    tokio::spawn(async move {
+        let _flag = ClearFlag(&state_for_round.fence.failed_starts_running);
+        let state_inner = state_for_round.clone();
+        let res = tokio::spawn(async move {
+            let _ = start_failed_starts(&state_inner).await;
+        })
+        .await;
+        if let Err(join_err) = res
+            && join_err.is_panic()
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ERROR: Failed-start retry pass panicked — continuing"
+            );
+        }
+        let _ = done_tx.send(());
+    });
+    if tokio::time::timeout(Duration::from_secs(30), done_rx)
+        .await
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Failed-start retries exceeded 30s — continuing in background"
+        );
     }
 }
 
@@ -438,8 +695,8 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
 ///
 /// Always observes Docker immediately on entry so `/api/health` tracks outages even when
 /// no external request calls Docker. If Docker starts unreachable (monitor-only), polls
-/// until Docker answers, logs recovery, runs `hold_direct_earners` and `start_failed_starts`,
-/// and then continues as the periodic guard/observer loop.
+/// until Docker answers, logs recovery, runs `hold_direct_earners`, `reconcile`, `guard`,
+/// and `start_failed_starts`, and then continues as the periodic guard/observer loop.
 pub async fn run_docker_guard_loop(
     state: Arc<WorkerState>,
     interval: Duration,
@@ -449,8 +706,19 @@ pub async fn run_docker_guard_loop(
     let mut docker_ready = initial_docker_available;
 
     if docker_ready {
+        run_hold_direct_earners_isolated(state.clone()).await;
+        refresh_egress_ip(&state).await;
+        let started = Instant::now();
+        if run_fence_reconcile_isolated(state.clone()).await {
+            log_startup_isolation(&state, started.elapsed());
+        }
         run_guard_pass_isolated(state.clone()).await;
+        run_hold_direct_earners_isolated(state.clone()).await;
+        run_failed_starts_isolated(state.clone()).await;
     } else {
+        if state.proxied_only {
+            run_hold_direct_earners_isolated(state.clone()).await;
+        }
         // Immediate observation records an initial Docker outage for `/api/health`.
         let state_bg = state.clone();
         let mut guard = AbortOnDrop(tokio::spawn(async move {
@@ -482,10 +750,20 @@ pub async fn run_docker_guard_loop(
                     std::io::stderr(),
                     "INFO: Docker: direct ({access}, came back after start)"
                 );
+                run_hold_direct_earners_isolated(state.clone()).await;
+                refresh_egress_ip(&state).await;
+                let started = Instant::now();
+                if run_fence_reconcile_isolated(state.clone()).await {
+                    log_startup_isolation(&state, started.elapsed());
+                }
                 run_guard_pass_isolated(state.clone()).await;
+                run_hold_direct_earners_isolated(state.clone()).await;
+                run_failed_starts_isolated(state.clone()).await;
             }
         } else {
             run_guard_pass_isolated(state.clone()).await;
+            run_hold_direct_earners_isolated(state.clone()).await;
+            run_failed_starts_isolated(state.clone()).await;
         }
     }
 }

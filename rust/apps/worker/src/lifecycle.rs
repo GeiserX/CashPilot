@@ -94,6 +94,19 @@ pub async fn start(
     slug: String,
     params: HashMap<String, String>,
 ) -> Response {
+    // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
+    let task = tokio::spawn(async move { start_inner(state, slug, params).await });
+    match task.await {
+        Ok(resp) => resp,
+        Err(_) => crate::guards::internal_server_error(),
+    }
+}
+
+async fn start_inner(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
     let instance = match instance_param(&params) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -105,6 +118,11 @@ pub async fn start(
     if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
         return resp;
     }
+    let _gated = if guards::fence_gated(&state, &slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
     let container = match find_container(&state, &slug, instance).await {
         Ok(c) => c,
         Err(err) => return lookup_failure(&state, err),
@@ -113,8 +131,16 @@ pub async fn start(
         return resp;
     }
     if gated_container(&state, &slug, &container) {
-        // `_require_startable` needs the LAN fence read complete; it cannot be read here.
-        return guards::fence_unconfirmed(&slug);
+        if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
+            return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+        }
+        if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
+        {
+            eprintln!(
+                "WARNING: Could not clear stopped mark for {}: {err}",
+                name_of(&container)
+            );
+        }
     }
     let res = state.docker.start_container(container_id(&container)).await;
     state.record_docker_result(&res);
@@ -177,6 +203,19 @@ pub async fn restart(
     slug: String,
     params: HashMap<String, String>,
 ) -> Response {
+    // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
+    let task = tokio::spawn(async move { restart_inner(state, slug, params).await });
+    match task.await {
+        Ok(resp) => resp,
+        Err(_) => crate::guards::internal_server_error(),
+    }
+}
+
+async fn restart_inner(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
     let instance = match instance_param(&params) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -198,6 +237,11 @@ pub async fn restart(
     if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
         return resp;
     }
+    let _gated = if guards::fence_gated(&state, &slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
     let container = match find_container(&state, &slug, instance).await {
         Ok(c) => c,
         Err(err) => return lookup_failure(&state, err),
@@ -206,7 +250,16 @@ pub async fn restart(
         return resp;
     }
     if gated_container(&state, &slug, &container) {
-        return guards::fence_unconfirmed(&slug);
+        if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
+            return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+        }
+        if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
+        {
+            eprintln!(
+                "WARNING: Could not clear stopped mark for {}: {err}",
+                name_of(&container)
+            );
+        }
     }
     let res = state
         .docker

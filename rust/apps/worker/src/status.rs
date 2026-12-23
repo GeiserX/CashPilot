@@ -610,14 +610,11 @@ async fn fatal_entry(
 
 fn held_entries(state: &WorkerState, container_name: &str, entry: &mut Map<String, Value>) {
     let iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(why) = iso
-        .guard
-        .as_object()
-        .and_then(|g| g.get(container_name))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some((why, wired)) = iso.held_entry(container_name) {
         entry.insert("held".into(), json!(why));
+        if let Some(reason) = wired {
+            entry.insert("held_reason".into(), reason);
+        }
     }
 }
 

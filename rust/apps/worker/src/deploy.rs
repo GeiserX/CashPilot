@@ -1131,223 +1131,61 @@ fn past_deadline(deadline: Instant, image: &str, state: &WorkerState) -> Result<
     Ok(())
 }
 
-const ISOLATION_ON_MARKER: &str = ".isolation_on";
-const ISOLATION_NETWORK_LABEL: &str = "cashpilot.isolation=managed";
-
-fn isolation_refusal_message(slug: &str, problem: &str) -> String {
-    t(
-        "err.orchestrator.not_deployed_running_container_not",
-        json!({"slug": slug, "problem": problem}),
-    )
-}
-
-fn is_podman_version(version: &Value) -> bool {
-    let platform_match = version
-        .pointer("/Platform/Name")
-        .and_then(Value::as_str)
-        .is_some_and(|s| s.to_ascii_lowercase().contains("podman"));
-    let component_match = version
-        .get("Components")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c.get("Name").and_then(Value::as_str))
-        .any(|s| s.to_ascii_lowercase().contains("podman"));
-    platform_match || component_match
-}
-
-fn on_default_bridge(container: &Value) -> bool {
-    let mode = container
-        .pointer("/HostConfig/NetworkMode")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if matches!(mode, "bridge" | "default") {
-        return true;
-    }
-    container
-        .pointer("/NetworkSettings/Networks")
-        .and_then(Value::as_object)
-        .is_some_and(|nets| nets.contains_key("bridge"))
-}
-
-/// Single replaceable isolation-mode gate for direct deploys (`lan_fence.resolve_mode` +
-/// `lan_fence.network_for_deploy`). Until the LAN fence helper lands, refuses before pulling
-/// or stopping anything unless one of these is certain: `CASHPILOT_ISOLATION=off`, an operator
-/// network is configured, Podman in `auto` mode, or the 3.x `legacy` case (existing managed
-/// default-bridge earners with no `.isolation_on`, no managed isolated network, and no earner
-/// bound to a removed isolated network). Fails closed if Docker cannot answer.
-async fn resolve_isolation_network_for_deploy(
-    state: &WorkerState,
-    slug: &str,
-) -> Result<Option<String>, DeployError> {
-    if let Some(op_net) = state
-        .container_network
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let res = state.docker.inspect_network(op_net).await;
-        state.record_docker_result(&res);
-        let net = match res {
-            Ok(n) => n,
-            Err(DockerError::NotFound(_)) => {
-                return Err(DeployError::Network(t(
-                    "err.orchestrator.cashpilot_container_network_no_network",
-                    json!({
-                        "container_network": py_repr(op_net),
-                        "container_network2": op_net,
-                    }),
-                )));
-            }
-            Err(err) => return Err(DeployError::Docker(err)),
-        };
-        let name = net.get("Name").and_then(Value::as_str).unwrap_or("");
-        let default_bridge = net
-            .pointer("/Options/com.docker.network.bridge.default_bridge")
-            .and_then(Value::as_str)
-            == Some("true");
-        if name == "bridge" || default_bridge {
-            return Err(DeployError::Network(t(
-                "err.orchestrator.cashpilot_container_network_names_docker",
-                json!({}),
-            )));
-        }
-        let driver = net.get("Driver").and_then(Value::as_str).unwrap_or("");
-        if driver != "bridge" {
-            return Err(DeployError::Network(t(
-                "err.orchestrator.cashpilot_container_network_network_only",
-                json!({
-                    "container_network": py_repr(op_net),
-                    "driver": py_repr(driver),
-                }),
-            )));
-        }
-        return Ok(Some(op_net.to_owned()));
-    }
-
-    let chosen = match state.isolation_env.trim().to_ascii_lowercase().as_str() {
-        "on" => "on",
-        "off" => "off",
-        _ => "auto",
-    };
-    if chosen == "off" {
-        return Ok(None);
-    }
-
-    let version_res = state.docker.version_info().await;
-    state.record_docker_result(&version_res);
-    let version = match version_res {
-        Ok(v) => v,
-        Err(err) => {
-            return Err(DeployError::Network(isolation_refusal_message(
-                slug,
-                &t("reason.fence.unread", json!({"error": err.to_string()})),
-            )));
-        }
-    };
-    if is_podman_version(&version) {
-        if chosen == "on" {
-            return Err(DeployError::Network(isolation_refusal_message(
-                slug,
-                "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on",
-            )));
-        }
-        return Ok(None);
-    }
-
-    let fence_unavailable = || {
-        isolation_refusal_message(
-            slug,
-            &t(
-                "reason.fence.unread",
-                json!({"error": "this worker cannot apply or verify the LAN fence yet"}),
-            ),
-        )
-    };
-
-    if chosen == "on" {
-        return Err(DeployError::Network(fence_unavailable()));
-    }
-    if state.data_dir.join(ISOLATION_ON_MARKER).is_file() {
-        return Err(DeployError::Network(fence_unavailable()));
-    }
-
-    let net_filters = json!({"label": [ISOLATION_NETWORK_LABEL]});
-    let nets_res = state.docker.list_networks_with_filters(&net_filters).await;
-    state.record_docker_result(&nets_res);
-    let nets = match nets_res {
-        Ok(n) => n,
-        Err(err) => {
-            return Err(DeployError::Network(isolation_refusal_message(
-                slug,
-                &t("reason.fence.unread", json!({"error": err.to_string()})),
-            )));
-        }
-    };
-    if nets
-        .iter()
-        .any(|n| n.get("Name").and_then(Value::as_str) == Some(crate::state::ISOLATION_NETWORK))
-    {
-        return Err(DeployError::Network(fence_unavailable()));
-    }
-
-    let managed_filters = json!({"label": [format!("{MANAGED_LABEL}=true")]});
-    let managed_res = state
-        .docker
-        .list_containers_with_filters(true, Some(&managed_filters))
-        .await;
-    state.record_docker_result(&managed_res);
-    let managed = match managed_res {
-        Ok(c) => c,
-        Err(err) => {
-            return Err(DeployError::Network(isolation_refusal_message(
-                slug,
-                &t("reason.fence.unread", json!({"error": err.to_string()})),
-            )));
-        }
-    };
-
-    match state
-        .docker
-        .inspect_network(crate::state::ISOLATION_NETWORK)
-        .await
-    {
-        Ok(_) => {}
-        Err(DockerError::NotFound(_)) => {
-            let bound_to_removed = managed.iter().any(|c| {
-                c.pointer("/NetworkSettings/Networks")
-                    .and_then(Value::as_object)
-                    .is_some_and(|m| m.contains_key(crate::state::ISOLATION_NETWORK))
-            });
-            if bound_to_removed {
-                return Err(DeployError::Network(fence_unavailable()));
-            }
-        }
-        Err(err) => {
-            return Err(DeployError::Network(isolation_refusal_message(
-                slug,
-                &t("reason.fence.unread", json!({"error": err.to_string()})),
-            )));
-        }
-    }
-
-    if !managed.iter().any(on_default_bridge) {
-        return Err(DeployError::Network(fence_unavailable()));
-    }
-
-    Ok(None)
-}
-
 async fn resolve_container_network(
     state: &WorkerState,
-    slug: &str,
     network_mode: Option<&str>,
 ) -> Result<Option<String>, DeployError> {
     let mode = network_mode.filter(|m| !m.is_empty()).unwrap_or("bridge");
     if !matches!(mode, "bridge" | "default") {
         return Ok(None);
     }
-    resolve_isolation_network_for_deploy(state, slug).await
+    let Some(op_net) = state
+        .container_network
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return crate::lan_fence::network_for_deploy(state)
+            .await
+            .map_err(DeployError::Network);
+    };
+    let res = state.docker.inspect_network(op_net).await;
+    state.record_docker_result(&res);
+    let net = match res {
+        Ok(n) => n,
+        Err(DockerError::NotFound(_)) => {
+            return Err(DeployError::Network(t(
+                "err.orchestrator.cashpilot_container_network_no_network",
+                json!({
+                    "container_network": py_repr(op_net),
+                    "container_network2": op_net,
+                }),
+            )));
+        }
+        Err(err) => return Err(DeployError::Docker(err)),
+    };
+    let name = net.get("Name").and_then(Value::as_str).unwrap_or("");
+    let default_bridge = net
+        .pointer("/Options/com.docker.network.bridge.default_bridge")
+        .and_then(Value::as_str)
+        == Some("true");
+    if name == "bridge" || default_bridge {
+        return Err(DeployError::Network(t(
+            "err.orchestrator.cashpilot_container_network_names_docker",
+            json!({}),
+        )));
+    }
+    let driver = net.get("Driver").and_then(Value::as_str).unwrap_or("");
+    if driver != "bridge" {
+        return Err(DeployError::Network(t(
+            "err.orchestrator.cashpilot_container_network_network_only",
+            json!({
+                "container_network": py_repr(op_net),
+                "driver": py_repr(driver),
+            }),
+        )));
+    }
+    Ok(Some(op_net.to_owned()))
 }
 
 fn resolve_container_dns(
@@ -2292,15 +2130,40 @@ async fn stays_running(state: &WorkerState, id: &str) -> Option<String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn start_again(
     state: &WorkerState,
-    old_id: &str,
+    old: &Value,
     was_running: bool,
+    gated: bool,
+    joined: bool,
+    name: &str,
+    slug: &str,
     watch: bool,
 ) -> (String, bool) {
     if !was_running {
         return ("is stopped as it was.".to_owned(), true);
     }
+    if joined {
+        return (
+            "is stopped until its proxy tunnel is ready; the worker starts it then.".to_owned(),
+            true,
+        );
+    }
+    if gated
+        && !guards::predates_fence(old)
+        && let Some(fence) =
+            crate::lan_fence::fence_problem(state, &guards::service_name(state, slug)).await
+    {
+        eprintln!("WARNING: Not starting {name} again yet: {fence}");
+        return (
+            format!(
+                "is kept stopped until the LAN fence is complete again ({fence}); the worker starts it then."
+            ),
+            true,
+        );
+    }
+    let old_id = guards::id_of(old);
     if let Err(exc) = state.docker.start_container(old_id).await {
         return (format!("could not be started again ({exc})."), false);
     }
@@ -2317,8 +2180,13 @@ async fn roll_back(
     slug: &str,
     replaced: Option<&Value>,
     was_running: bool,
+    identity_before: Option<&str>,
+    held_before: Option<crate::state::HeldReason>,
+    stopped_before: bool,
     created_id: Option<&str>,
     conflict: bool,
+    gated: bool,
+    joined: bool,
     watch: bool,
 ) -> (String, bool) {
     let mut leftover_gone = true;
@@ -2351,6 +2219,13 @@ async fn roll_back(
             leftover_gone = false;
         }
     }
+    crate::lan_fence::restore_identity(state, name, identity_before, held_before);
+    if let Err(err) = guards::mark_stopped(&state.data_dir, name, stopped_before) {
+        eprintln!("WARNING: Could not restore stopped mark for {name}: {err}");
+    }
+    if gated && !leftover_gone && !taken {
+        crate::lan_fence::mark_failed(state, name, true);
+    }
     let Some(old) = replaced else {
         return (
             "No container ran under that name before, so nothing was put back.".to_owned(),
@@ -2382,7 +2257,8 @@ async fn roll_back(
             false,
         );
     }
-    let (msg, restored) = start_again(state, old_id, was_running, watch).await;
+    let (msg, restored) =
+        start_again(state, old, was_running, gated, joined, name, slug, watch).await;
     (
         format!("The previous container was put back and {msg}"),
         restored,
@@ -2436,6 +2312,7 @@ fn format_deploy_failure(
             status,
             message: format!("{message} {restored_text}"),
         },
+        DeployError::Network(message) => DeployError::Network(format!("{message} {restored_text}")),
         DeployError::Docker(derr) => {
             if let Some(refusal) = proxy_refusal(&derr) {
                 return DeployError::Runtime {
@@ -2605,6 +2482,21 @@ async fn settle_state(
     Ok(None)
 }
 
+async fn fence_broken(
+    state: &WorkerState,
+    slug: &str,
+    container_id: &str,
+    since_wall: f64,
+) -> Option<String> {
+    if !guards::fence_gated(state, slug) {
+        return None;
+    }
+    if crate::lan_fence::guard_stopped_since(state, container_id, since_wall) {
+        return Some("its guard stopped the container".to_owned());
+    }
+    crate::lan_fence::fence_problem(state, &guards::service_name(state, slug)).await
+}
+
 async fn settle(
     state: &WorkerState,
     container_id: &str,
@@ -2684,6 +2576,16 @@ async fn settle(
         };
 
         if let Some(problem) = problem {
+            if let Some(fence) = fence_broken(state, slug, container_id, since_wall as f64).await {
+                return Err(DeployError::ImageUpdateFailed {
+                    message: format!(
+                        "The new {name} {problem} within its {} s check while the LAN fence was not complete ({fence}), so it was undone.",
+                        seconds as i64
+                    ),
+                    verified: false,
+                    restored: true,
+                });
+            }
             if already.is_none() && problem.starts_with("logged a known failure") {
                 return Err(DeployError::ImageUpdateFailed {
                     message: format!(
@@ -3008,6 +2910,13 @@ async fn deploy_raw_inner(
             .await
             .map_err(DeployError::Response)?;
     }
+    // Lock order: route_lock / restore_lock -> slug_work claim -> gated_lock -> fence.helper_lock.
+    // On create-only restore (`!start`), restore takes gated_lock around start_restored instead.
+    let _gated_lock = if start && guards::fence_gated(state, slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
 
     let name = container_name(slug, spec.instance);
     if name.starts_with(guards::TUNNEL_PREFIX) {
@@ -3020,17 +2929,11 @@ async fn deploy_raw_inner(
         });
     }
 
-    // Refuse fence-gated services before touching anything until the LAN fence helper is wired
-    // (operator mode has an explicit network and can create a restored container).
-    if guards::fence_gated(state, slug) && (start || state.container_network.is_none()) {
-        return Err(DeployError::Network(isolation_refusal_message(
-            slug,
-            &t(
-                "reason.fence.unread",
-                json!({"error": "this worker cannot confirm the LAN fence yet"}),
-            ),
-        )));
-    }
+    let joined = spec
+        .network_mode
+        .as_deref()
+        .is_some_and(|m| m.starts_with("container:"));
+    let gated = guards::fence_gated(state, slug) && !joined;
 
     // Validate command splitting before touching Docker so direct callers of deploy_raw
     // never stop a running earner or start without a command on an unclosed quote.
@@ -3059,7 +2962,26 @@ async fn deploy_raw_inner(
         .await
         .map_err(DeployError::Response)?;
 
-    let network = resolve_container_network(state, slug, spec.network_mode.as_deref()).await?;
+    let network = resolve_container_network(state, spec.network_mode.as_deref()).await?;
+    let gated_mode = if gated {
+        let mode = crate::lan_fence::resolve_mode(state)
+            .await
+            .map_err(DeployError::Network)?;
+        if let Some(problem) =
+            crate::lan_fence::mode_problem(mode, &guards::service_name(state, slug))
+        {
+            return Err(DeployError::Network(t(
+                "err.orchestrator.not_deployed_running_container_not",
+                json!({
+                    "slug": slug,
+                    "problem": problem,
+                }),
+            )));
+        }
+        Some(mode)
+    } else {
+        None
+    };
     let runtime = resolve_container_runtime(
         state,
         slug,
@@ -3154,6 +3076,9 @@ async fn deploy_raw_inner(
     )?;
     past_deadline(deadline, &spec.image, state)?;
 
+    let (identity_before, held_before) = crate::lan_fence::identity_snapshot(state, &name);
+    let stopped_before = crate::lan_fence::user_stopped(&state.data_dir).contains(&name);
+
     // Inspect target again right before stopping/replacing (create-only restore never replaces).
     let old = if start {
         let found = deploy_target(state, &name).await?;
@@ -3241,11 +3166,39 @@ async fn deploy_raw_inner(
         };
 
         replaced_running = guards::status_of(&old_c) == "running";
+        if gated {
+            crate::lan_fence::clear_mismatch_held(state, &name);
+        }
+        if gated && crate::lan_fence::pending_identity(state, &name).is_none() {
+            let running = guards::status_of(&old_c) == "running";
+            let identity = if running {
+                crate::lan_fence::read_node_identity(state, &old_c, slug).await
+            } else {
+                None
+            };
+            if running && identity.is_none() && crate::lan_fence::reads_identity(state, slug) {
+                crate::lan_fence::restore_mismatch_held_if_absent(state, &name, held_before);
+                return Err(DeployError::Runtime {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    message: t(
+                        "err.orchestrator.not_replaced_identity_could_not",
+                        json!({"name": name}),
+                    ),
+                });
+            }
+            crate::lan_fence::remember_identity(state, &name, identity.as_deref());
+        }
         if spec.settle_seconds > 0.0 && replaced_running {
             already_signals = signals_already(state, guards::id_of(&old_c), slug).await;
         }
 
         if state.is_shutting_down() {
+            crate::lan_fence::restore_identity(
+                state,
+                &name,
+                identity_before.as_deref(),
+                held_before,
+            );
             return Err(DeployError::Runtime {
                 status: StatusCode::SERVICE_UNAVAILABLE,
                 message: t(
@@ -3269,6 +3222,12 @@ async fn deploy_raw_inner(
             }
             Err(exc) => {
                 if still_running(state, &old_id).await {
+                    crate::lan_fence::restore_identity(
+                        state,
+                        &name,
+                        identity_before.as_deref(),
+                        held_before,
+                    );
                     return Err(DeployError::Runtime {
                         status: StatusCode::CONFLICT,
                         message: t(
@@ -3292,8 +3251,23 @@ async fn deploy_raw_inner(
             {
                 let _ = state.docker.rename_container(&old_id, &name).await;
             }
-            let (again_msg, mut ok_restored) =
-                start_again(state, &old_id, replaced_running, spec.settle_seconds > 0.0).await;
+            crate::lan_fence::restore_identity(
+                state,
+                &name,
+                identity_before.as_deref(),
+                held_before,
+            );
+            let (again_msg, mut ok_restored) = start_again(
+                state,
+                &old_c,
+                replaced_running,
+                gated,
+                joined,
+                &name,
+                slug,
+                spec.settle_seconds > 0.0,
+            )
+            .await;
             let mut restored_text =
                 format!("The previous container was not replaced and {again_msg}");
             let current_name = state
@@ -3479,7 +3453,7 @@ async fn deploy_raw_inner(
         state.pids_limit,
         secrets_plan.as_ref().map(secret_env::Plan::mount_json),
     );
-    if guards::fence_gated(state, slug)
+    if (gated || joined)
         && let Some(hc) = create_payload
             .get_mut("HostConfig")
             .and_then(Value::as_object_mut)
@@ -3529,13 +3503,34 @@ async fn deploy_raw_inner(
                         })?;
                 }
                 if start {
-                    match state.docker.start_container(&cid).await {
+                    if gated {
+                        if let Err(err) = guards::mark_stopped(&state.data_dir, &name, false) {
+                            eprintln!("WARNING: Could not clear stopped mark for {name}: {err}");
+                        }
+                        crate::lan_fence::require_fence(state, slug)
+                            .await
+                            .map_err(DeployError::Network)?;
+                    }
+                    let started = match state.docker.start_container(&cid).await {
                         Ok(()) => ins,
                         Err(err) if outcome_unknown(&err) => {
                             await_start(state, &name, Some(&cid), began, &err).await?
                         }
                         Err(err) => return Err(DeployError::Docker(err)),
+                    };
+                    if gated
+                        && let Some(problem) =
+                            crate::lan_fence::started_unattached(state, &cid, gated_mode).await
+                    {
+                        return Err(DeployError::Runtime {
+                            status: StatusCode::INTERNAL_SERVER_ERROR,
+                            message: t(
+                                "err.orchestrator.did_not_come_up_network",
+                                json!({"name": name, "problem": problem}),
+                            ),
+                        });
                     }
+                    started
                 } else {
                     ins
                 }
@@ -3543,6 +3538,7 @@ async fn deploy_raw_inner(
             Err(err)
                 if start
                     && outcome_unknown(&err)
+                    && !gated
                     && spec.expect_image.is_empty()
                     && spec.settle_seconds <= 0.0
                     && secrets_plan.is_none() =>
@@ -3575,6 +3571,17 @@ async fn deploy_raw_inner(
 
     let started_container = match create_and_start {
         Ok(c) => c,
+        Err(DeployError::Network(msg)) if !(spec.settle_seconds > 0.0 && replaced.is_some()) => {
+            if gated && start {
+                crate::lan_fence::mark_failed(state, &name, false);
+            }
+            if let Some(ref old_c) = replaced
+                && let Err(err) = remove_container_for_slug(state, old_c, slug).await
+            {
+                eprintln!("WARNING: Could not remove replaced {name}: {err}");
+            }
+            return Err(DeployError::Network(msg));
+        }
         Err(mut err) => {
             let create_conflict = created_id.is_none()
                 && matches!(
@@ -3588,8 +3595,13 @@ async fn deploy_raw_inner(
                 slug,
                 replaced.as_ref(),
                 replaced_running,
+                identity_before.as_deref(),
+                held_before,
+                stopped_before,
                 created_id.as_deref(),
                 create_conflict || !start,
+                gated,
+                joined,
                 spec.settle_seconds > 0.0,
             )
             .await;
@@ -3631,6 +3643,9 @@ async fn deploy_raw_inner(
         }
     };
 
+    if gated && start {
+        crate::lan_fence::mark_failed(state, &name, false);
+    }
     let old_image = replaced
         .as_ref()
         .and_then(|r| r.get("Image"))

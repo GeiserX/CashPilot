@@ -75,6 +75,52 @@ impl Default for HealthTracker {
     }
 }
 
+/// A guard hold reason carrying both English text and its structured i18n wire form
+/// (`{"code": "reason....", "params": {...}}`), matching `app/i18n/__init__.py:Reason`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldReason {
+    pub text: String,
+    pub wire: Option<Value>,
+}
+
+impl HeldReason {
+    pub fn coded(code: &str, params: Value) -> Self {
+        let text = crate::i18n::t(code, params.clone());
+        let wire = code
+            .starts_with("reason.")
+            .then(|| json!({"code": code, "params": params}));
+        Self { text, wire }
+    }
+
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            wire: None,
+        }
+    }
+
+    /// Render this reason in the current request/task locale, falling back to `self.text`.
+    pub fn localized(&self) -> String {
+        if let Some(obj) = self.wire.as_ref().and_then(Value::as_object)
+            && let Some(code) = obj.get("code").and_then(Value::as_str)
+            && let Some(params) = obj.get("params")
+        {
+            return crate::i18n::t(code, params.clone());
+        }
+        self.text.clone()
+    }
+
+    /// Build a `reason.held.stop_failed` reason whose inner reason is translated in the
+    /// active locale alongside the outer message (3.x `reword` has no nested reason wire form).
+    pub fn stop_failed(inner: &HeldReason, error: &str) -> Self {
+        let translated_inner = inner.localized();
+        HeldReason::coded(
+            "reason.held.stop_failed",
+            json!({"reason": translated_inner, "error": error}),
+        )
+    }
+}
+
 /// Live LAN-isolation state matching `app/lan_fence.py:status()`.
 #[derive(Debug, Clone)]
 pub struct IsolationState {
@@ -85,6 +131,8 @@ pub struct IsolationState {
     pub earners_outside_stopped: Vec<String>,
     pub fence: Value,
     pub guard: Value,
+    /// Structured wire reasons (`{"code", "params"}`) paired with `guard` by container name.
+    pub guard_reasons: std::collections::BTreeMap<String, Value>,
     pub unfenced: Vec<Value>,
 }
 
@@ -98,6 +146,7 @@ impl Default for IsolationState {
             earners_outside_stopped: Vec::new(),
             fence: json!({"state": "n/a", "backend": null, "error": "", "applied_at": null}),
             guard: json!({}),
+            guard_reasons: std::collections::BTreeMap::new(),
             unfenced: Vec::new(),
         }
     }
@@ -115,6 +164,21 @@ impl IsolationState {
             "guard": self.guard,
             "unfenced": self.unfenced,
         })
+    }
+
+    /// Read both English text and structured wire reason for `name` atomically under one lock.
+    pub fn held_entry(&self, name: &str) -> Option<(String, Option<Value>)> {
+        let text = self.guard.get(name)?.as_str()?.to_owned();
+        if text.is_empty() {
+            return None;
+        }
+        let wire = self.guard_reasons.get(name).cloned();
+        Some((text, wire))
+    }
+
+    pub fn clear_guard(&mut self) {
+        self.guard = json!({});
+        self.guard_reasons.clear();
     }
 }
 
@@ -148,6 +212,7 @@ pub struct WorkerState {
     pub docker_proxied: bool,
     pub health: Mutex<HealthTracker>,
     pub isolation: Mutex<IsolationState>,
+    pub fence: crate::lan_fence::FenceRuntime,
     pub layers: LayersCache,
     /// Cached full status rows (`orchestrator._status_cache`, 600 s max age).
     pub status_cache: Mutex<Option<(Instant, Vec<Value>)>>,
@@ -177,6 +242,7 @@ pub struct WorkerState {
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
+    /// Lock order across worker operations: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
     pub gated_lock: tokio::sync::Mutex<()>,
     /// `orchestrator._RESTORE_LOCK`: one state restore at a time on a box.
     pub restore_lock: tokio::sync::Mutex<()>,
@@ -355,6 +421,7 @@ impl WorkerState {
             docker_proxied,
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
+            fence: crate::lan_fence::FenceRuntime::default(),
             layers: LayersCache::default(),
             status_cache: Mutex::new(None),
             identity_values: Mutex::new(HashMap::new()),

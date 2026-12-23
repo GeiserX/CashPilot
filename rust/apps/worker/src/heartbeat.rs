@@ -805,9 +805,8 @@ fn best_effort_local_ip(fallback_hostname: &str) -> String {
 }
 
 /// Truthful feature list advertised by this Rust worker today.
-/// Advertises direct deploy features now that `deploy_raw`, `wallet_seed`, `secret_env`,
-/// `gpu_grant`, `image_updates`, and `runtime_choice` are live; every still-unported feature
-/// (fence/isolation, restore, proxied copies, activity/miner) stays out of the list.
+/// Advertises direct deploy, LAN fence, and isolation-check features; still-unported
+/// features (restore, proxied copies, activity/miner) stay out of the list.
 pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static str> {
     let mut features = vec![
         "instances",
@@ -817,9 +816,12 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
         crate::wallet_seed::FEATURE,
     ];
     if docker_ok {
+        features.push("isolation_check");
         features.push("state_backup");
         features.push("state_restore");
         features.push("image_updates");
+        features.push("isolation_default");
+        features.push("fence_gated");
         features.push("gpu_grant");
         features.push("runtime_choice");
         features.push("gvisor_check");
@@ -1014,6 +1016,9 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
     let docker_ok = ping.is_ok() && docker_down_secs.is_none();
 
     let egress_ip = detect_egress_ip(state).await;
+    if crate::lan_fence::set_egress_ip(state, egress_ip.as_deref()) && docker_ok {
+        crate::loops::run_fence_reconcile_isolated(state.clone()).await;
+    }
 
     // Plain-HTTP refusal blocks only the outbound POST, never local upkeep above.
     if let Some(refusal) = ui_url_refusal(&state.ui_url, true) {
@@ -1246,6 +1251,10 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
     let Ok(reply_json) = serde_json::from_slice::<Value>(&body_bytes) else {
         return HeartbeatOutcome::Ok;
     };
+
+    if crate::lan_fence::apply_fleet_exits_reply(state, &reply_json) && docker_ok {
+        crate::loops::run_fence_reconcile_isolated(state.clone()).await;
+    }
 
     // Enrolment: adopt `worker_key` ONLY when we hold no per-worker key yet.
     // A worker that already has a key NEVER adopts a second key from a reply.

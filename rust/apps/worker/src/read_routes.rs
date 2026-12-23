@@ -169,16 +169,22 @@ pub fn parse_path_i64(raw: &str, key: &str) -> Result<i64, (StatusCode, Json<Val
     })
 }
 
-/// Fetch live CashPilot-managed containers from Docker and project them to 3.x's JSON shape
-/// (`app/orchestrator.py:get_status_light`).
-pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
+/// Fetch raw Docker summaries for all CashPilot-managed containers and record
+/// the `Managed`-scoped listing outage (`app/lan_fence.py:_managed`).
+pub async fn list_managed_containers_raw(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
     let filters = json!({ "label": [format!("{MANAGED_LABEL}=true")] });
     let res = state
         .docker
         .list_containers_with_filters(true, Some(&filters))
         .await;
     state.record_listing_result_scoped(&res, crate::state::ListingOutageScope::Managed);
-    let raw_list = res?;
+    res
+}
+
+/// Fetch live CashPilot-managed containers from Docker and project them to 3.x's JSON shape
+/// (`app/orchestrator.py:get_status_light`).
+pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
+    let raw_list = list_managed_containers_raw(state).await?;
     let mut rows = Vec::new();
     for c in raw_list {
         // `get_status_light` lists proxied copies and tunnels apart (`is_proxied`), and skips
@@ -258,6 +264,17 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
         if let Some(digest) = crate::identity::container_identity_digest(state, full_id, slug).await
         {
             row["identity_digest"] = json!(digest);
+        }
+        let held_entry = state
+            .isolation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held_entry(name);
+        if let Some((held_text, held_reason)) = held_entry {
+            row["held"] = json!(held_text);
+            if let Some(wired) = held_reason {
+                row["held_reason"] = wired;
+            }
         }
         rows.push(row);
     }

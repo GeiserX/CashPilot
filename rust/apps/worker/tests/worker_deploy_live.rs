@@ -822,6 +822,7 @@ async fn safety_rule_2_fault_injection_at_every_step_restores_old_container() {
             docker,
         );
         raw_state.data_dir = tmp.path().to_path_buf();
+        raw_state.isolation_env = "off".into();
         raw_state.earner_secrets_mode = secret_env::MODE_FILE.into();
         raw_state.shim_binary = shim;
         raw_state.settle_poll_interval = Duration::from_millis(10);
@@ -1853,6 +1854,7 @@ async fn isolation_mode_gate_matches_3x_lan_fence() {
             g.networks.insert(
                 "cashpilot-isolated".into(),
                 json!({
+                    "Id": "cashpilot-isolated",
                     "Name": "cashpilot-isolated",
                     "Driver": "bridge",
                     "Labels": {"cashpilot.isolation": "managed"}

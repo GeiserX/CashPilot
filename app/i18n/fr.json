@@ -12911,6 +12911,14 @@
     "text": "une restauration de ce service ne s'est pas terminée : ses données sont donc peut-être à moitié écrites. Supprimez le service avec ses données depuis le tableau de bord CashPilotClub, puis restaurez de nouveau la sauvegarde",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "n'a pas pu être démarré par le garde de la barrière ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "n'a pas pu être arrêté et continue de tourner ({error}) ; motif : {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "il n'a pas pu être relu après son démarrage ({error})",
     "source": "7d31f8905cd3"

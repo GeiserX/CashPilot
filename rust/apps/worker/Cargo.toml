@@ -19,6 +19,7 @@ cashpilot-config = { path = "../../crates/config" }
 cashpilot-enrollment-api = { path = "../../crates/enrollment-api" }
 cashpilot-health = { path = "../../crates/health" }
 cashpilot-i18n = { path = "../../crates/i18n" }
+cashpilot-lan-fence = { path = "../../crates/lan-fence" }
 cashpilot-server-auth = { path = "../../crates/server-auth" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-worker = { path = "../../crates/store-worker" }
@@ -30,6 +31,7 @@ chrono = "0.4"
 fs2 = "0.4"
 gethostname = "1.1"
 hex = "0.4"
+if-addrs = "0.16"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 ring = "0.17"
