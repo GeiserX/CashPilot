@@ -79,9 +79,6 @@ pub struct Counter {
     pub seen_at: i64,
     #[serde(default)]
     pub started_at: String,
-    /// This run of the tunnel is from before the connection was edited.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub outdated: bool,
 }
 
 /// Go `TestResult` (proxies.go:95-99).
@@ -97,6 +94,9 @@ pub struct TestResult {
 
 fn is_empty(s: &str) -> bool {
     s.is_empty()
+}
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Go `State` (proxies.go:102-112): what changes while a proxy is used, no secret.
@@ -120,6 +120,21 @@ pub struct State {
     pub last_test: Option<TestResult>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counters: BTreeMap<String, Counter>,
+    /// Counts the edits of the connection.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub revision: u64,
+    /// The revision that the last successful deploy or start gave the tunnel of each copy,
+    /// by slug. None while that is not known.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub installed: BTreeMap<String, u64>,
+}
+impl State {
+    /// Whether the exit of a copy, read after `before` was, is the exit of this connection.
+    pub fn owns_exit(&self, slug: &str, before: &Self) -> bool {
+        [self, before]
+            .iter()
+            .all(|s| s.installed.get(slug) == Some(&self.revision))
+    }
 }
 
 /// Go `InputError`: a definition the owner has to fix.
@@ -618,7 +633,6 @@ pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (St
         let (prx, ptx) = prev.as_ref().map_or((0, 0), |p| (p.rx, p.tx));
         used = used.wrapping_add(cap_delta(prev.as_ref(), rx, prx, &r.started_at));
         used = used.wrapping_add(cap_delta(prev.as_ref(), tx, ptx, &r.started_at));
-        let outdated = prev.is_some_and(|p| p.outdated && p.started_at == r.started_at);
         counters.insert(
             r.tunnel_id.clone(),
             Counter {
@@ -626,11 +640,10 @@ pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (St
                 tx,
                 seen_at: now,
                 started_at: r.started_at.clone(),
-                outdated,
             },
         );
         let ip = public_ip(&r.exit_ip);
-        if !ip.is_empty() && !outdated {
+        if !ip.is_empty() {
             out.last_exit_ip = ip;
             out.last_country = r.exit_country.clone();
             out.last_checked_at = rfc3339(now);
@@ -707,15 +720,13 @@ pub fn reset_state(s: &State, today: Date) -> State {
 }
 
 /// Drop what was learned about the connection before an edit. Tunnels that run keep that
-/// connection until they start again, so their exit is not the proxy's either.
+/// connection until they start again, so with a new revision their exit does not count.
 pub fn forget_connection(s: &mut State) {
     s.last_exit_ip.clear();
     s.last_country.clear();
     s.last_checked_at.clear();
     s.last_test = None;
-    for c in s.counters.values_mut() {
-        c.outdated = true;
-    }
+    s.revision += 1;
 }
 
 /// Go `ResetDue` (proxies.go:789-809).

@@ -4,14 +4,17 @@ use crate::{
     bindings::*,
     db::{CopyRecord, Mark},
     ledger::*,
-    policy::check_ticks,
+    policy::{check_ticks, not_gated},
     probe::SeenTests,
     scrub::scrub,
 };
 use cashpilot_desktop_app::{HeldSlug, Notification};
 use cashpilot_desktop_native::i18n::ts;
 use cashpilot_desktop_services::lifecycle::record_runtime_event;
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 use tokio_util::sync::CancellationToken;
 
 fn running(s: &str) -> bool {
@@ -35,6 +38,7 @@ fn down(c: &LiveCopy) -> bool {
 impl ProxyBindings {
     pub(crate) fn check_copy(&self, r: &CopyRecord) -> Result<(), String> {
         if let Some(s) = self.catalog.get(&r.slug) {
+            not_gated(&s)?;
             check_ticks(&s, &r.acknowledged)?
         }
         Ok(())
@@ -52,12 +56,12 @@ impl ProxyBindings {
         p: &dyn ProxyProvider,
         h: &HeldSlug,
         id: i64,
-        d: &Definition,
         own: &str,
     ) -> Result<(), String> {
+        let (d, revision) = self.write(|db| db.starting(h, id))?;
         let req = Start {
             copy: self.copy(h, id),
-            definition: d,
+            definition: &d,
             own_ip: own,
             unless_tripped: true,
         };
@@ -65,9 +69,9 @@ impl ProxyBindings {
             if matches!(e, ProxyError::Tripped(_)) {
                 self.trip(h, id)
             }
-            return Err(scrub(d, e.message()));
+            return Err(scrub(&d, e.message()));
         }
-        Ok(())
+        self.write(|db| db.installed(h, id, revision))
     }
 
     pub(crate) async fn release(&self, id: i64, wait: bool) -> Result<Vec<String>, String> {
@@ -93,7 +97,7 @@ impl ProxyBindings {
                 hold
             };
             let result = bounded(720, async {
-                let ((d, s), record) = self.read(|db| {
+                let ((_, s), record) = self.read(|db| {
                     Ok((
                         db.load(id)?,
                         db.records(id)?.into_iter().find(|c| c.slug == r.slug),
@@ -104,7 +108,7 @@ impl ProxyBindings {
                     return Ok(false);
                 }
                 self.check_copy(&c)?;
-                self.automatic(p, &h, id, &d, &own).await?;
+                self.automatic(p, &h, id, &own).await?;
                 self.mark(&h, id, Mark::Uncap)?;
                 Ok(true)
             })
@@ -136,8 +140,8 @@ impl ProxyBindings {
             ))
         })?;
         let Some(c) = record else { return Ok(()) };
-        let live = p
-            .status(false)
+        let live = self
+            .status(p, false)
             .await
             .map_err(|e| scrub(&d, e.message()))?
             .into_iter()
@@ -156,7 +160,7 @@ impl ProxyBindings {
             return Ok(());
         }
         self.check_copy(&c)?;
-        self.automatic(p, &h, id, &d, own).await?;
+        self.automatic(p, &h, id, own).await?;
         if c.capped {
             self.write(|db| {
                 if db.load(id)?.1.capped_at.is_empty() {
@@ -191,7 +195,15 @@ impl ProxyBindings {
         }
     }
 
-    async fn stop_capped(&self, p: &dyn ProxyProvider, id: i64, d: &Definition, slug: &str) {
+    /// Stop a copy of a capped proxy. `live` is whether the listing had it running.
+    async fn stop_capped(
+        &self,
+        p: &dyn ProxyProvider,
+        id: i64,
+        d: &Definition,
+        slug: &str,
+        live: bool,
+    ) {
         let Ok((h, _guard)) = self.slugs.try_lock(slug) else {
             self.stop_ended(
                 id,
@@ -200,62 +212,41 @@ impl ProxyBindings {
             );
             return;
         };
-        if self
-            .read(|db| db.load(id))
-            .is_ok_and(|(_, s)| s.capped_at.is_empty())
-        {
-            self.stop_ended(id, slug, None);
-            return;
-        }
-        let stopped = p.stop(self.copy(&h, id)).await;
-        match stopped {
-            Err(e) if !matches!(e, ProxyError::Missing(_)) => {
-                self.stop_ended(id, slug, Some(clipped(&scrub(d, e.message()), 200)));
-                return;
-            }
-            _ => self.stop_ended(id, slug, None),
-        }
-        if !matches!(stopped, Ok(true)) {
-            return;
-        }
-        // A reset can finish while Docker is stopping the copy (Go:1401).
-        let fresh = self.write(|db| {
-            let (fresh, s) = db.load(id)?;
-            if !s.capped_at.is_empty() {
-                db.mark(&h, id, Mark::Cap)?;
+        // Marked first: whatever becomes of the answer, a copy that ran comes back when the
+        // cap is lifted, also when that happens during the stop.
+        let marked = self.write(|db| {
+            if db.load(id)?.1.capped_at.is_empty() {
                 return Ok(None);
             }
-            Ok(Some(fresh))
-        });
-        match fresh {
-            Ok(None) => self.event(&h, id, "proxied_capped"),
-            Ok(Some(d)) => {
-                let record =
-                    self.read(|db| Ok(db.records(id)?.into_iter().find(|c| c.slug == slug)));
-                match record {
-                    Err(e) => {
-                        record_runtime_event(&self.app, slug, "proxied_start_error", &e);
-                        let _ = self.mark(&h, id, Mark::Cap);
-                    }
-                    Ok(Some(r)) if !r.tripped && !r.owner => {
-                        if let Err(e) = self.check_copy(&r) {
-                            record_runtime_event(&self.app, slug, "proxied_start_error", &e);
-                            return;
-                        }
-                        let own = self.own_ip(p).await;
-                        if let Err(e) = self.automatic(p, &h, id, &d, &own).await {
-                            record_runtime_event(&self.app, slug, "proxied_start_error", &e);
-                            let _ = self.write(|db| {
-                                if db.records(id)?.iter().any(|r| r.slug == slug && !r.tripped) {
-                                    db.mark(&h, id, Mark::Cap)?
-                                }
-                                Ok(())
-                            });
-                        }
-                    }
-                    _ => {}
-                }
+            let ran = |r: &CopyRecord| r.slug == slug && !r.capped && !r.owner && !r.tripped;
+            let mark = live && db.records(id)?.iter().any(ran);
+            if mark {
+                db.mark(&h, id, Mark::Cap)?
             }
+            Ok(Some(mark))
+        });
+        let marked = match marked {
+            Ok(Some(marked)) => marked,
+            Ok(None) => return self.stop_ended(id, slug, None),
+            Err(e) => {
+                record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
+                return self.stop_ended(id, slug, Some(e));
+            }
+        };
+        let change = match self.stop(p, self.copy(&h, id)).await {
+            Ok(true) => Some(Mark::Cap),
+            // It was down before this stop, and no stop before this one can have done it.
+            Ok(false) | Err(ProxyError::Missing(_)) => marked.then_some(Mark::Uncap),
+            Err(e) => {
+                let e = clipped(&scrub(d, e.message()), 200);
+                return self.stop_ended(id, slug, Some(e));
+            }
+        };
+        self.stop_ended(id, slug, None);
+        let Some(change) = change else { return };
+        match self.mark(&h, id, change) {
+            Ok(()) if matches!(change, Mark::Cap) => self.event(&h, id, "proxied_capped"),
+            Ok(()) => {}
             Err(e) => record_runtime_event(&self.app, slug, "proxied_mark_error", &e),
         }
     }
@@ -308,7 +299,17 @@ impl ProxyBindings {
     pub async fn tick_once(&self) {
         let _serial = self.ticking.lock().await;
         let Ok(p) = self.docker() else { return };
-        let Ok(status) = p.status(true).await else {
+        // An exit read below is only theirs if these copies had this connection by now.
+        let before = self
+            .read(|db| {
+                let state = |id| Some((id, db.load(id).ok()?.1));
+                Ok(db.ids()?.into_iter().filter_map(state).collect())
+            })
+            .unwrap_or_else(|_| BTreeMap::new());
+        let Ok(status) = self.status(p, true).await else {
+            // What was confirmed as stopped may run again by now.
+            let mut all = self.unstopped.lock().unwrap();
+            all.retain(|_, open| !open.is_empty());
             return;
         };
         *self.last.lock().unwrap() = status.clone();
@@ -330,13 +331,22 @@ impl ProxyBindings {
         let today = Date::from_unix(now);
         for id in ids {
             let mine = status.iter().filter(|x| x.id == id).collect::<Vec<_>>();
-            let readings = mine.iter().map(|x| x.traffic.clone()).collect::<Vec<_>>();
             let Ok((d, next, crossed, reset)) = self.write(|db| {
                 let (d, mut s) = db.load(id)?;
                 let reset = reset_due(&d, &s, today);
                 if reset {
                     s = reset_state(&s, today)
                 }
+                let readings = mine
+                    .iter()
+                    .map(|x| {
+                        let mut t = x.traffic.clone();
+                        if !before.get(&id).is_some_and(|b| s.owns_exit(&x.slug, b)) {
+                            t.exit_ip.clear();
+                        }
+                        t
+                    })
+                    .collect::<Vec<_>>();
                 let (next, crossed) = account(&s, &d, &readings, now);
                 db.save_state(id, &next)?;
                 Ok((d, next, crossed, reset))
@@ -374,19 +384,17 @@ impl ProxyBindings {
                 .map(|x| x.slug.clone())
                 .collect::<BTreeSet<_>>();
             if crossed {
-                targets.extend(records.into_iter().map(|c| c.slug))
+                // Not a copy that was down already, unless a change of it is running.
+                targets.extend(records.into_iter().map(|c| c.slug).filter(|slug| {
+                    !mine.iter().any(|x| x.slug == *slug) || self.slugs.try_lock(slug).is_err()
+                }))
             }
             self.listed(id, &targets);
             for slug in targets {
-                if tokio::time::timeout(
-                    Duration::from_secs(720),
-                    self.stop_capped(p, id, &d, &slug),
-                )
-                .await
-                .is_err()
-                {
-                    self.stop_ended(id, &slug, Some("context deadline exceeded".into()));
-                }
+                let live = mine
+                    .iter()
+                    .any(|x| x.slug == slug && (running(&x.status) || running(&x.tunnel_status)));
+                self.stop_capped(p, id, &d, &slug, live).await;
             }
             if crossed {
                 self.app
@@ -396,13 +404,13 @@ impl ProxyBindings {
     }
 
     /// Clear away old test tunnels, for a minute at most. What went wrong is said once,
-    /// and again only after a pass that ended with nothing left to watch.
+    /// and again only after a pass that listed the tunnels and had none left to watch.
     async fn sweep_tests(&self, seen: &mut SeenTests, reported: &mut String) {
         let Ok(p) = self.docker() else { return };
         let swept = tokio::time::timeout(Duration::from_secs(60), p.sweep_tests(seen)).await;
         let problem = match &swept {
-            Ok(Ok(())) => {
-                if seen.is_empty() {
+            Ok(Ok(checked)) => {
+                if *checked && seen.is_empty() {
                     reported.clear();
                 }
                 return;

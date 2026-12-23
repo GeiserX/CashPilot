@@ -187,6 +187,22 @@ impl Db<'_> {
         }
         Ok(had)
     }
+    /// A deploy or a start of the copy begins: until `installed`, nothing says which
+    /// connection its tunnel uses. The connection to give it, and its revision.
+    pub fn starting(&self, h: &HeldSlug, id: i64) -> Result<(Definition, u64)> {
+        h.verify(h.slug()).map_err(err)?;
+        let (d, mut s) = self.load(id)?;
+        if s.installed.remove(h.slug()).is_some() {
+            self.save_state(id, &s)?;
+        }
+        Ok((d, s.revision))
+    }
+    pub fn installed(&self, h: &HeldSlug, id: i64, revision: u64) -> Result<()> {
+        h.verify(h.slug()).map_err(err)?;
+        let mut s = self.load(id)?.1;
+        s.installed.insert(h.slug().into(), revision);
+        self.save_state(id, &s)
+    }
     /// The new copy runs: what stopped the one before it no longer holds.
     pub fn deployed(&self, h: &HeldSlug, id: i64, needs: &[String]) -> Result<()> {
         self.mark(h, id, Mark::Clear)?;

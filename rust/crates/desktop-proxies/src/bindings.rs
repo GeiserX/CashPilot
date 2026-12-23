@@ -132,7 +132,8 @@ pub trait ProxyProvider: Send + Sync {
         })
     }
     /// Remove the tunnels that tests of an app that is gone left behind ([`probe::sweep`]).
-    fn sweep_tests<'a>(&'a self, seen: &'a mut SeenTests) -> Operation<'a, ()> {
+    /// False when the engine could not be asked for them.
+    fn sweep_tests<'a>(&'a self, seen: &'a mut SeenTests) -> Operation<'a, bool> {
         Box::pin(async move {
             probe::sweep(self.probe(), seen)
                 .await
@@ -175,6 +176,24 @@ pub(crate) fn uncapped(s: &State) -> Result<(), String> {
     }
 }
 
+/// How long a change of a service waits for the one before it: as long as a deploy lasts.
+const HOLD: Duration = Duration::from_secs(240);
+/// How long the pass after a change may keep its caller.
+const REFRESH: Duration = Duration::from_secs(120);
+const STATUS: Duration = Duration::from_secs(60);
+/// What stopping or removing a pair may take on top of its earner's own stop timeout.
+const STOP_ROOM: u64 = 90;
+const NO_ANSWER: &str = "Docker did not answer in time, so the result is not confirmed.";
+const NOT_CREATED: &str = "The copy could not be deployed, and nothing of it was created. Test the proxy, then try again.";
+const NOT_DEPLOYED: &str = "The copy could not be deployed. The answer is not shown, because it can hold settings of the service. Test the proxy, then try again.";
+
+/// An operation of the provider that ends in time, or is not confirmed.
+async fn answered<T>(limit: Duration, op: Operation<'_, T>) -> Result<T, ProxyError> {
+    timeout(limit, op)
+        .await
+        .unwrap_or_else(|_| Err(ProxyError::Failed(NO_ANSWER.into())))
+}
+
 pub(crate) async fn bounded<T>(
     seconds: u64,
     f: impl Future<Output = Result<T, String>>,
@@ -182,6 +201,10 @@ pub(crate) async fn bounded<T>(
     timeout(Duration::from_secs(seconds), f)
         .await
         .map_err(|_| "context deadline exceeded".to_string())?
+}
+
+fn stop_limit(copy: &Copy<'_>) -> Duration {
+    Duration::from_secs(u64::from(copy.stop_timeout_secs) + STOP_ROOM)
 }
 
 impl ProxyBindings {
@@ -219,13 +242,35 @@ impl ProxyBindings {
             .unwrap_or_default()
     }
     pub(crate) async fn hold(&self, slug: &str) -> Result<(HeldSlug, SlugReleaseGuard), String> {
+        let end = tokio::time::Instant::now() + HOLD;
         loop {
             match self.slugs.try_lock(slug) {
                 Ok(v) => return Ok(v),
-                Err(ContainerError::Busy(_)) => tokio::time::sleep(Duration::from_millis(25)).await,
+                Err(ContainerError::Busy(_)) if tokio::time::Instant::now() < end => {
+                    tokio::time::sleep(Duration::from_millis(25)).await
+                }
                 Err(e) => return Err(e.to_string()),
             }
         }
+    }
+    pub(crate) async fn status(
+        &self,
+        p: &dyn ProxyProvider,
+        counters: bool,
+    ) -> Result<Vec<LiveCopy>, ProxyError> {
+        answered(STATUS, p.status(counters)).await
+    }
+    pub(crate) async fn stop(
+        &self,
+        p: &dyn ProxyProvider,
+        copy: Copy<'_>,
+    ) -> Result<bool, ProxyError> {
+        answered(stop_limit(&copy), p.stop(copy)).await
+    }
+    /// The pass that follows a change, so that the change shows. The next minute does what
+    /// it leaves.
+    async fn refresh(&self) {
+        let _ = timeout(REFRESH, self.tick_once()).await;
     }
     pub(crate) fn copy<'a>(&self, held: &'a HeldSlug, id: i64) -> Copy<'a> {
         let stop_timeout_secs = self
@@ -260,6 +305,7 @@ impl ProxyBindings {
     fn list(&self) -> Result<Vec<View>, String> {
         let (rows, records) = self.read(|db| Ok((db.all()?, db.records(0)?)))?;
         let live = self.last.lock().unwrap().clone();
+        let open = self.unstopped.lock().unwrap().clone();
         let mut views = vec![];
         for (id, d, s) in rows {
             let mut copies = vec![];
@@ -269,7 +315,10 @@ impl ProxyBindings {
                     name: self.service_name(&r.slug),
                     status: "unknown".into(),
                     tunnel_status: "unknown".into(),
-                    stopped_by_cap: r.capped,
+                    // Marked before it is stopped, so the mark alone is no proof.
+                    stopped_by_cap: r.capped
+                        && (s.capped_at.is_empty()
+                            || open.get(&id).is_some_and(|o| !o.contains_key(&r.slug))),
                     tripped: r.tripped,
                     reduced: Some(
                         r.acknowledged
@@ -424,15 +473,16 @@ impl ProxyBindings {
             db.save_state(id, &state)?;
             Ok(true)
         });
-        if kept == Ok(false) {
-            let changed = "The connection of this proxy was changed during the test, so the result was not kept. Test it again.";
-            return Err(match result {
-                Ok(_) => changed.into(),
-                // It can name a tunnel that stays.
-                Err(e) => format!("{changed} The test of the connection before ended with: {e}"),
-            });
-        }
-        result
+        let lost = match kept {
+            Ok(true) => return result,
+            Ok(false) => "The connection of this proxy was changed during the test, so the result was not kept. Test it again.".to_owned(),
+            Err(e) => format!("The result of the test could not be saved: {e}."),
+        };
+        Err(match result {
+            Ok(_) => lost,
+            // It can name a tunnel that stays.
+            Err(e) => format!("{lost} The test itself ended with: {e}"),
+        })
     }
 
     pub async fn deploy_proxied_copy(
@@ -494,7 +544,7 @@ impl ProxyBindings {
             .await
             .map_err(|_| "context deadline exceeded")?;
         let ticks = needs(&svc);
-        let (d, had) = self.write(|db| {
+        let (d, revision, had, before) = self.write(|db| {
             let (d, s) = db.load(id)?;
             uncapped(&s).map_err(db::err)?;
             if svc.docker.udp_port_range.is_some() && d.kind != "tailscale" {
@@ -503,7 +553,9 @@ impl ProxyBindings {
                     &[("name", name(&svc))],
                 )));
             }
-            Ok((d, db.reserve(&h, id, &ticks)?))
+            let had = db.reserve(&h, id, &ticks)?;
+            let (d, revision) = db.starting(&h, id)?;
+            Ok((d, revision, had, s.installed.get(slug).copied()))
         })?;
         self.event(&h, id, "proxied_deploy_start");
         let start = Start {
@@ -521,22 +573,35 @@ impl ProxyBindings {
                 acknowledged: &ticks,
             }),
         )
-        .await
-        .unwrap_or_else(|_| Err(ProxyError::Failed("context deadline exceeded".into())));
-        let exit = match result {
-            Err(e) => {
-                let msg = scrub(&d, e.message());
+        .await;
+        // The provider had the settings of the service, so its own text is not repeated.
+        let (outcome, created) = match result {
+            Ok(Ok(exit)) => (Ok(exit), true),
+            Ok(Err(ProxyError::Tripped(_))) => (Err(ts("go.runtime.proxy.tripped", &[])), true),
+            Ok(Err(ProxyError::NotCreated(_))) => (Err(NOT_CREATED.into()), false),
+            Ok(Err(_)) => (Err(NOT_DEPLOYED.into()), true),
+            Err(_) => (Err(NO_ANSWER.to_owned()), true),
+        };
+        let exit = match outcome {
+            Err(msg) => {
                 record_runtime_event(&self.app, slug, "proxied_deploy_error", &msg);
                 // Any other end, the deadline too, can leave a copy that runs: its record
                 // stays, so it is shown and its proxy cannot be deleted under it.
-                if !had && matches!(e, ProxyError::NotCreated(_)) {
-                    let _ = self.mark(&h, id, Mark::Remove);
+                if !created {
+                    let _ = self.write(|db| match before {
+                        _ if !had => db.mark(&h, id, Mark::Remove),
+                        Some(revision) => db.installed(&h, id, revision),
+                        None => Ok(()),
+                    });
                 }
                 return Err(msg);
             }
             Ok(exit) => exit,
         };
-        if let Err(e) = self.write(|db| db.deployed(&h, id, &ticks)) {
+        if let Err(e) = self.write(|db| {
+            db.deployed(&h, id, &ticks)?;
+            db.installed(&h, id, revision)
+        }) {
             record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
         }
         self.event(&h, id, "proxied_deployed");
@@ -604,13 +669,13 @@ impl ProxyBindings {
                     .map_err(|e| format!("{}: {e}", ts("go.services.proxy.notMarkedStopped", &[])))
             };
             mark(Mark::Owner)?;
-            p.stop(self.copy(&h, id))
+            self.stop(p, self.copy(&h, id))
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
             mark(Mark::Uncap)?;
             self.event(&h, id, "proxied_stopped");
         }
-        self.tick_once().await;
+        self.refresh().await;
         Ok(())
     }
 
@@ -624,8 +689,7 @@ impl ProxyBindings {
         self.app.ready()?;
         bounded(120, async {
             let (h, _guard) = self.hold(slug).await?;
-            let (d, s) = self.read(|db| db.load(id))?;
-            uncapped(&s)?;
+            uncapped(&self.read(|db| db.load(id))?.1)?;
             if let Some(r) = self
                 .read(|db| db.records(id))?
                 .into_iter()
@@ -635,6 +699,7 @@ impl ProxyBindings {
             }
             let p = self.docker()?;
             let own = self.own_ip(p).await;
+            let (d, revision) = self.write(|db| db.starting(&h, id))?;
             p.start(Start {
                 copy: self.copy(&h, id),
                 definition: &d,
@@ -643,12 +708,15 @@ impl ProxyBindings {
             })
             .await
             .map_err(|e| scrub(&d, e.message()))?;
-            let _ = self.mark(&h, id, Mark::Clear);
+            let _ = self.write(|db| {
+                db.mark(&h, id, Mark::Clear)?;
+                db.installed(&h, id, revision)
+            });
             self.event(&h, id, "proxied_started");
             Ok(())
         })
         .await?;
-        self.tick_once().await;
+        self.refresh().await;
         Ok(())
     }
 
@@ -656,14 +724,14 @@ impl ProxyBindings {
         self.app.ready()?;
         {
             let (h, _guard) = self.hold(slug).await?;
-            self.docker()?
-                .remove(self.copy(&h, id))
+            let copy = self.copy(&h, id);
+            answered(stop_limit(&copy), self.docker()?.remove(copy))
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
             self.event(&h, id, "proxied_removed");
             self.mark(&h, id, Mark::Remove)?;
         }
-        self.tick_once().await;
+        self.refresh().await;
         Ok(())
     }
 
@@ -672,7 +740,7 @@ impl ProxyBindings {
         let today = Date::from_unix((self.now)());
         self.write(|db| db.save_state(id, &reset_state(&db.load(id)?.1, today)))?;
         let started = bounded(240, self.release(id, true)).await?;
-        self.tick_once().await;
+        self.refresh().await;
         Ok(started)
     }
 }

@@ -82,6 +82,15 @@ pub(crate) fn docker_only(s: &ServiceRecord, runtime: &str) -> Result<(), String
     }
 }
 
+/// The fence stops a gated container that is not alone on its own network, and a copy
+/// behind a tunnel never is.
+pub(crate) fn not_gated(s: &ServiceRecord) -> Result<(), String> {
+    if s.docker.fence_gated {
+        return Err(ts("go.proxies.refusal.fenceGated", &[("name", name(s))]));
+    }
+    Ok(())
+}
+
 pub(crate) fn eligible(s: &ServiceRecord) -> Result<(), String> {
     let name = name(s);
     let d = &s.docker;
@@ -96,11 +105,7 @@ pub(crate) fn eligible(s: &ServiceRecord) -> Result<(), String> {
         "hostNetwork"
     } else if d.network_mode.starts_with("container:") {
         "containerNetwork"
-    } else if d.fence_gated
-        && !c.contains("NET_ADMIN")
-        && !c.contains("NET_RAW")
-        && d.devices.is_empty()
-    {
+    } else if d.fence_gated {
         "fenceGated"
     } else if !d.ports.is_empty() {
         "ports"
@@ -221,12 +226,6 @@ pub fn tunnel_image(value: &str) -> Result<String, String> {
     } else {
         return Ok(v.into());
     };
-    Err(ts(
-        "go.runtime.proxy.tunnelImageBad",
-        &[
-            ("var", "CASHPILOT_TUNNEL_IMAGE"),
-            ("value", &format!("{v:?}")),
-            ("error", &ts(error, &[])),
-        ],
-    ))
+    // Without the value: a pasted address can hold a login.
+    Err(format!("CASHPILOT_TUNNEL_IMAGE: {}", ts(error, &[])))
 }

@@ -36,8 +36,13 @@ struct Provider {
     hang: AtomicBool,
     /// A failed deploy was refused before anything was created.
     not_created: AtomicBool,
-    /// The engine never answers a stop.
+    /// The engine never answers a stop or a removal.
     stop_hangs: AtomicBool,
+    status_hangs: AtomicBool,
+    status_fails: AtomicBool,
+    /// How long a listing is on its way, and a deploy.
+    status_takes: Mutex<Duration>,
+    deploy_takes: Mutex<Duration>,
     sweeps: AtomicUsize,
     sweep: Mutex<Sweep>,
 }
@@ -48,6 +53,8 @@ enum Sweep {
     Hangs,
     /// Nothing failed, but a tunnel is still watched.
     Waits,
+    /// The engine could not be asked.
+    Unchecked,
     Clean,
 }
 fn answer<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
@@ -103,12 +110,17 @@ impl ProxyProvider for Provider {
             return Box::pin(std::future::pending());
         }
         let not_created = self.not_created.load(SeqCst);
-        answer(self.exit(req.start.definition).map_err(|e| match e {
+        let exit = self.exit(req.start.definition).map_err(|e| match e {
             ProxyError::Failed(e) if not_created => ProxyError::NotCreated(e),
             e => e,
-        }))
+        });
+        let takes = *self.deploy_takes.lock().unwrap();
+        Box::pin(async move {
+            tokio::time::sleep(takes).await;
+            exit
+        })
     }
-    fn sweep_tests<'a>(&'a self, seen: &'a mut SeenTests) -> Operation<'a, ()> {
+    fn sweep_tests<'a>(&'a self, seen: &'a mut SeenTests) -> Operation<'a, bool> {
         self.sweeps.fetch_add(1, SeqCst);
         seen.clear();
         match *self.sweep.lock().unwrap() {
@@ -116,9 +128,10 @@ impl ProxyProvider for Provider {
             Sweep::Hangs => Box::pin(std::future::pending()),
             Sweep::Waits => {
                 seen.insert("a1".into(), tokio::time::Instant::now());
-                answer(Ok(()))
+                answer(Ok(true))
             }
-            Sweep::Clean => answer(Ok(())),
+            Sweep::Unchecked => answer(Ok(false)),
+            Sweep::Clean => answer(Ok(true)),
         }
     }
     fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, ()> {
@@ -143,15 +156,20 @@ impl ProxyProvider for Provider {
         if self.fail.load(SeqCst) {
             return answer(Err(ProxyError::Failed("busy".into())));
         }
+        let mut ran = false;
         for c in self.live.lock().unwrap().iter_mut() {
+            ran |= c.status == "running" || c.tunnel_status == "running";
             c.status = "exited".into();
             c.tunnel_status = "exited".into()
         }
-        answer(Ok(true))
+        answer(Ok(ran))
     }
     fn remove<'a>(&'a self, req: Copy<'a>) -> Operation<'a, ()> {
         req.held.verify("sample").unwrap();
         self.note("remove");
+        if self.stop_hangs.load(SeqCst) {
+            return Box::pin(std::future::pending());
+        }
         if self.fail.load(SeqCst) {
             return answer(Err(ProxyError::Failed("busy".into())));
         }
@@ -160,7 +178,20 @@ impl ProxyProvider for Provider {
     }
     fn status(&self, counters: bool) -> Operation<'_, Vec<LiveCopy>> {
         self.note(if counters { "tick" } else { "reread" });
-        answer(Ok(self.live.lock().unwrap().clone()))
+        if self.status_hangs.load(SeqCst) {
+            return Box::pin(std::future::pending());
+        }
+        if self.status_fails.load(SeqCst) {
+            return answer(Err(ProxyError::Failed("no listing".into())));
+        }
+        let (live, takes) = (
+            self.live.lock().unwrap().clone(),
+            *self.status_takes.lock().unwrap(),
+        );
+        Box::pin(async move {
+            tokio::time::sleep(takes).await;
+            Ok(live)
+        })
     }
 }
 
@@ -427,12 +458,8 @@ async fn s38_go_refusal_reservation_and_rollback() {
     h.p.fail.store(true, SeqCst);
     h.p.not_created.store(true, SeqCst);
     let ack = ["account_risk".into()];
-    assert_eq!(
-        h.b.deploy_proxied_copy("sample", 1, &ack)
-            .await
-            .unwrap_err(),
-        "refused *** ***"
-    );
+    let said = h.b.deploy_proxied_copy("sample", 1, &ack).await;
+    assert!(said.unwrap_err().contains("nothing of it was created"));
     assert!(h.b.read(|db| db.records(1)).unwrap().is_empty());
     h.p.fail.store(false, SeqCst);
     let result = h.b.deploy_proxied_copy("sample", 1, &ack).await.unwrap();
@@ -739,7 +766,7 @@ async fn a_provider_error_never_carries_the_login() {
                 })
                 .unwrap()
                 .unwrap();
-        assert!(stored.contains("***"));
+        assert!(stored.contains("xxx"));
         clean(&stored, "database");
     }
 }
@@ -839,23 +866,94 @@ async fn s37_only_an_edit_of_the_connection_drops_a_result() {
     }
 }
 
-/// A copy keeps the connection that its tunnel started with. Its exit is shown for the
-/// proxy again once the tunnel ran anew.
+/// A copy keeps the connection that its tunnel started with, whatever its timing data says
+/// and also when nothing was read of it before the edit. Only a start or a deploy that
+/// succeeded makes its exit the proxy's again. Its bytes always count.
 #[tokio::test]
 async fn s43_a_tunnel_from_before_an_edit_gives_the_proxy_no_exit() {
-    let h = deployed().await;
-    let started = |at: &str| h.p.live.lock().unwrap()[0].traffic.started_at = at.into();
-    started("2024-01-01T00:00:00Z");
-    h.b.tick_once().await;
-    assert_eq!(shown(&h).1, "203.0.113.9");
-    h.b.save_proxy(1, &other_server()).await.unwrap();
-    for _ in 0..2 {
+    for sampled in [true, false] {
+        let h = deployed().await;
+        let traffic = |rx: Option<u64>, at: &str| {
+            let t = &mut h.p.live.lock().unwrap()[0].traffic;
+            (t.rx, t.started_at) = (rx, at.into());
+        };
+        traffic(sampled.then_some(1), "2024-01-01T00:00:00Z");
+        h.b.tick_once().await;
+        assert_eq!(shown(&h).1.is_empty(), !sampled);
+        h.b.save_proxy(1, &other_server()).await.unwrap();
+        // The same run, one whose start is not known, and one that something else started.
+        for (i, at) in [
+            "2024-01-01T00:00:00Z",
+            "",
+            "2024-01-01T00:00:00Z",
+            "2024-01-01T01:00:00Z",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            traffic(Some(100 + i as u64), at);
+            h.b.tick_once().await;
+            assert_eq!(shown(&h).1, "", "{sampled} {i}");
+        }
+        assert!(h.b.get_proxies_state().unwrap().proxies[0].cap.used_bytes >= 100);
+        h.p.fail.store(true, SeqCst);
+        h.b.start_proxied_copy("sample", 1).await.unwrap_err();
         h.b.tick_once().await;
         assert_eq!(shown(&h).1, "");
+        h.p.fail.store(false, SeqCst);
+        h.b.start_proxied_copy("sample", 1).await.unwrap();
+        assert_eq!(shown(&h).1, "203.0.113.9", "{sampled}");
     }
-    started("2024-01-01T01:00:00Z");
-    h.b.tick_once().await;
-    assert_eq!(shown(&h).1, "203.0.113.9");
+}
+
+/// An edit can come while a deploy hands the earlier connection to the tunnel, and a start
+/// with the new one can end while a listing of the earlier tunnel is on its way.
+#[tokio::test(start_paused = true)]
+async fn s43_an_exit_read_across_a_change_is_not_shown() {
+    let h = deployed().await;
+    let new = other_server();
+    let wait = |secs| tokio::time::sleep(Duration::from_secs(secs));
+    *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(10);
+    let ack = ["account_risk".into()];
+    let (deploy, ()) = tokio::join!(h.b.deploy_proxied_copy("sample", 1, &ack), async {
+        wait(1).await;
+        h.b.save_proxy(1, &new).await.unwrap();
+    });
+    deploy.unwrap();
+    assert_eq!(shown(&h).1, "");
+
+    *h.p.status_takes.lock().unwrap() = Duration::from_secs(10);
+    let ((), start, ()) = tokio::join!(
+        h.b.tick_once(),
+        async {
+            wait(1).await;
+            h.p.live.lock().unwrap()[0].traffic.exit_ip = "203.0.113.77".into();
+            h.b.start_proxied_copy("sample", 1).await
+        },
+        async {
+            wait(15).await;
+            assert_eq!(shown(&h).1, "");
+        }
+    );
+    start.unwrap();
+    assert_eq!(shown(&h).1, "203.0.113.77");
+}
+
+/// A redeploy that was refused before it changed anything leaves the exit to the proxy.
+#[tokio::test]
+async fn s38_a_refused_redeploy_keeps_what_the_copy_runs_with() {
+    let h = deployed().await;
+    h.p.fail.store(true, SeqCst);
+    for (not_created, want) in [(true, "203.0.113.77"), (false, "203.0.113.77")] {
+        h.p.not_created.store(not_created, SeqCst);
+        let ip = if not_created { want } else { "203.0.113.78" };
+        h.b.deploy_proxied_copy("sample", 1, &["account_risk".into()])
+            .await
+            .unwrap_err();
+        h.p.live.lock().unwrap()[0].traffic.exit_ip = ip.into();
+        h.b.tick_once().await;
+        assert_eq!(shown(&h).1, want, "{not_created}");
+    }
 }
 
 fn cap_notice(h: &Harness) -> String {
@@ -872,7 +970,7 @@ async fn s43_a_stop_that_is_not_confirmed_is_never_called_stopped() {
     h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
     h.p.stop_hangs.store(true, SeqCst);
     let (cut, ()) = tokio::join!(
-        tokio::time::timeout(Duration::from_secs(240), h.b.tick_once()),
+        tokio::time::timeout(Duration::from_secs(60), h.b.tick_once()),
         async {
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert_eq!(h.p.calls(), ["tick", "stop"]);
@@ -952,16 +1050,286 @@ async fn s43_a_copy_that_is_being_changed_is_not_called_stopped() {
     assert!(cap_notice(&h).starts_with("Stopped"));
 }
 
-/// A paused copy is not a stopped one.
+/// A paused copy, or one with only a paused part, is not a stopped one: every pass tries.
 #[tokio::test]
 async fn s43_a_paused_copy_is_stopped_before_it_is_called_stopped() {
+    for tunnel in [false, true] {
+        let h = deployed().await;
+        h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+        h.b.tick_once().await;
+        {
+            let c = &mut h.p.live.lock().unwrap()[0];
+            *(if tunnel {
+                &mut c.tunnel_status
+            } else {
+                &mut c.status
+            }) = "paused".into();
+        }
+        h.p.fail.store(true, SeqCst);
+        h.p.calls.lock().unwrap().clear();
+        for _ in 0..2 {
+            h.b.tick_once().await;
+            assert!(!cap_notice(&h).contains("Stopped"), "{}", cap_notice(&h));
+        }
+        assert_eq!(h.p.calls(), ["tick", "stop", "tick", "stop"]);
+        h.p.fail.store(false, SeqCst);
+        h.b.tick_once().await;
+        assert!(cap_notice(&h).starts_with("Stopped"));
+        let live = h.p.live.lock().unwrap()[0].clone();
+        assert_eq!((&*live.status, &*live.tunnel_status), ("exited", "exited"));
+    }
+}
+
+/// Without a listing nothing says that a stopped copy still is, so the notice waits for
+/// the next one. What was open stays open.
+#[tokio::test(start_paused = true)]
+async fn s43_without_a_listing_nothing_is_called_stopped() {
+    for hangs in [false, true] {
+        let h = deployed().await;
+        h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+        h.b.tick_once().await;
+        assert!(cap_notice(&h).starts_with("Stopped"));
+        let run = |status: &str| {
+            let c = &mut h.p.live.lock().unwrap()[0];
+            c.status = status.into();
+            c.tunnel_status = status.into();
+        };
+        run("running");
+        let broken = if hangs {
+            &h.p.status_hangs
+        } else {
+            &h.p.status_fails
+        };
+        broken.store(true, SeqCst);
+        for _ in 0..2 {
+            h.b.tick_once().await;
+            assert!(!cap_notice(&h).contains("Stopped"), "{}", cap_notice(&h));
+        }
+        assert!(!h.b.get_proxies_state().unwrap().proxies[0].copies[0].stopped_by_cap);
+        broken.store(false, SeqCst);
+        h.p.fail.store(true, SeqCst);
+        h.b.tick_once().await;
+        broken.store(true, SeqCst);
+        h.b.tick_once().await;
+        assert!(
+            cap_notice(&h).contains("sample (busy)"),
+            "{}",
+            cap_notice(&h)
+        );
+        broken.store(false, SeqCst);
+        h.p.fail.store(false, SeqCst);
+        h.b.tick_once().await;
+        assert!(cap_notice(&h).starts_with("Stopped"));
+        assert!(h.b.get_proxies_state().unwrap().proxies[0].copies[0].stopped_by_cap);
+    }
+}
+
+/// A copy that ran when its cap was reached runs again after a reset, also when Docker's
+/// answer to the stop was lost. One that its owner stopped, or that was down, does not.
+#[tokio::test(start_paused = true)]
+async fn s43_a_lost_stop_answer_does_not_strand_a_copy() {
+    #[derive(PartialEq, Debug)]
+    enum Then {
+        Reset,
+        ResetDuringTheStop,
+        OwnerStops,
+        WasDown,
+    }
+    for then in [
+        Then::Reset,
+        Then::ResetDuringTheStop,
+        Then::OwnerStops,
+        Then::WasDown,
+    ] {
+        let h = deployed().await;
+        let set = |status: &str| {
+            let c = &mut h.p.live.lock().unwrap()[0];
+            // Made by an earlier version: Docker, not the app, starts it after a crash.
+            c.app_starts = false;
+            c.traffic.rx = Some(900_000);
+            c.status = status.into();
+            c.tunnel_status = status.into();
+        };
+        set(if then == Then::WasDown {
+            "exited"
+        } else {
+            "running"
+        });
+        h.p.stop_hangs.store(true, SeqCst);
+        let tick = tokio::time::timeout(Duration::from_secs(240), h.b.tick_once());
+        if then == Then::ResetDuringTheStop {
+            let (_, started) = tokio::join!(tick, async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert!(!h.b.get_proxies_state().unwrap().proxies[0].copies[0].stopped_by_cap);
+                h.p.live.lock().unwrap()[0].traffic.rx = Some(900_001);
+                h.b.reset_proxy_usage(1).await
+            });
+            assert_eq!(started.unwrap(), ["sample"]);
+        } else {
+            let _ = tick.await;
+        }
+        h.p.stop_hangs.store(false, SeqCst);
+        if then != Then::ResetDuringTheStop {
+            set("exited");
+            h.b.tick_once().await;
+            assert!(cap_notice(&h).starts_with("Stopped"), "{then:?}");
+        }
+        if then == Then::OwnerStops {
+            h.b.stop_proxied_copy("sample", 1).await.unwrap();
+        }
+        h.b.reset_proxy_usage(1).await.unwrap();
+        h.b.tick_once().await;
+        let runs = h.p.live.lock().unwrap()[0].status == "running";
+        let back = matches!(then, Then::Reset | Then::ResetDuringTheStop);
+        assert_eq!(runs, back, "{then:?}");
+        assert!(!h.b.read(|db| db.records(1)).unwrap()[0].capped, "{then:?}");
+    }
+}
+
+/// An engine that never answers keeps neither the service nor the minute pass: a stop and
+/// a removal end as not confirmed, the next caller has its turn, and so has the sweep.
+#[tokio::test(start_paused = true)]
+async fn s43_an_engine_that_never_answers_holds_nothing_forever() {
+    let hour = Duration::from_secs(3600);
     let h = deployed().await;
-    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
-    h.b.tick_once().await;
-    h.p.live.lock().unwrap()[0].status = "paused".into();
+    h.p.stop_hangs.store(true, SeqCst);
+    let both = async {
+        tokio::join!(
+            h.b.stop_proxied_copy("sample", 1),
+            h.b.remove_proxied_copy("sample", 1)
+        )
+    };
+    let (stop, remove) = tokio::time::timeout(hour, both)
+        .await
+        .expect("still waiting");
+    for said in [stop.unwrap_err(), remove.unwrap_err()] {
+        assert!(said.contains("not confirmed"), "{said}");
+    }
+    assert_eq!(h.b.read(|db| db.records(1)).unwrap().len(), 1);
+    assert!(h.b.slugs.try_lock("sample").is_ok());
+
+    // Another change that never ends is not waited for forever either.
+    let hold = h.b.slugs.try_lock("sample").unwrap();
+    let stop = tokio::time::timeout(hour, h.b.stop_proxied_copy("sample", 1));
+    stop.await.expect("still waiting").unwrap_err();
+    drop(hold);
+
+    h.p.stop_hangs.store(false, SeqCst);
+    h.p.status_hangs.store(true, SeqCst);
+    *h.p.sweep.lock().unwrap() = Sweep::Clean;
+    let stop = tokio::time::timeout(hour, h.b.stop_proxied_copy("sample", 1));
+    stop.await.expect("still waiting").unwrap();
+    let cancel = CancellationToken::new();
+    let _ = tokio::time::timeout(hour, h.b.run_ticker(cancel)).await;
+    assert!(h.p.sweeps.load(SeqCst) > 10, "{}", h.p.sweeps.load(SeqCst));
+}
+
+/// The provider has the settings of the service during a deploy, so nothing of its text
+/// is passed on.
+#[tokio::test]
+async fn s38_a_failed_deploy_never_repeats_the_provider() {
+    let h = fixture();
+    h.b.save_proxy(0, &values()).await.unwrap();
     h.p.fail.store(true, SeqCst);
+    *h.p.says.lock().unwrap() = "service rejected marker-value".into();
+    for not_created in [false, true] {
+        h.p.not_created.store(not_created, SeqCst);
+        let said =
+            h.b.deploy_proxied_copy("sample", 1, &["account_risk".into()])
+                .await;
+        let stored: String = h.b.app
+            .with_store(|s| {
+                let sql = "SELECT detail FROM runtime_events WHERE event='proxied_deploy_error' ORDER BY id DESC LIMIT 1";
+                s.connection().query_row(sql, [], |r| r.get(0))
+            })
+            .unwrap()
+            .unwrap();
+        let said = said.unwrap_err();
+        assert!(
+            !said.contains("marker") && !stored.contains("marker"),
+            "{said} {stored}"
+        );
+        assert!(said.contains("could not be deployed"));
+        assert_eq!(said, stored);
+    }
+}
+
+#[test]
+fn a_refused_tunnel_image_is_not_repeated() {
+    for image in [
+        "https://user:synthetic@registry.invalid/image:1",
+        "synthetic/image:latest",
+    ] {
+        let said = tunnel_image(image).unwrap_err();
+        assert!(
+            said.contains("CASHPILOT_TUNNEL_IMAGE") && !said.contains("synthetic"),
+            "{said}"
+        );
+    }
+}
+
+/// The fence would stop such a copy at every pass, so none is made and none is started.
+#[tokio::test]
+async fn a_service_that_needs_the_fence_gets_no_copy() {
+    let h = deployed().await;
+    let mut s = service();
+    s.docker.fence_gated = true;
+    s.docker.cap_add = vec!["NET_ADMIN".into()];
+    s.docker.devices = vec!["/dev/net/tun".into()];
+    s.docker.udp_port_range = Some(Default::default());
+    h.b.catalog.set_custom(vec![s]);
+    let row = h.b.get_proxies_state().unwrap().candidates.remove(0);
+    assert!(row.refusal.contains("LAN fence"), "{}", row.refusal);
+    let said = h.b.deploy_proxied_copy("sample", 1, &row.needs).await;
+    assert_eq!(said.unwrap_err(), row.refusal);
+    // Nor one that is there already, with everything agreed to.
+    h.b.app
+        .with_store(|s| {
+            s.connection().execute(
+                "UPDATE proxied_copies SET acknowledged=?",
+                [row.needs.join(",")],
+            )
+        })
+        .unwrap()
+        .unwrap();
+    h.p.live.lock().unwrap()[0].tunnel_status = "exited".into();
     h.b.tick_once().await;
-    assert!(!cap_notice(&h).contains("Stopped"), "{}", cap_notice(&h));
+    assert_eq!(
+        h.b.start_proxied_copy("sample", 1).await.unwrap_err(),
+        row.refusal
+    );
+    let calls = h.p.calls();
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c == "auto" || c == "start" || c == "deploy"),
+        "{calls:?}"
+    );
+}
+
+/// A test whose proxy was deleted, or whose result cannot be written, is no success.
+#[tokio::test(start_paused = true)]
+async fn s37_a_result_that_is_not_saved_is_no_success() {
+    for (fails, delete) in [(false, true), (true, true), (false, false)] {
+        let h = fixture();
+        h.b.save_proxy(0, &values()).await.unwrap();
+        *h.p.test_takes.lock().unwrap() = Duration::from_secs(30);
+        h.p.fail.store(fails, SeqCst);
+        *h.p.says.lock().unwrap() = "the tunnel stays".into();
+        let (tested, ()) = tokio::join!(h.b.test_proxy(1), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if delete {
+                return h.b.delete_proxy(1).unwrap();
+            }
+            h.b.app
+                .with_store(|s| s.connection().execute_batch("CREATE TRIGGER full BEFORE UPDATE ON proxies BEGIN SELECT RAISE(ABORT,'blocked'); END;"))
+                .unwrap()
+                .unwrap();
+        });
+        let said = tested.unwrap_err();
+        assert!(said.contains("could not be saved"), "{said}");
+        assert_eq!(said.contains("the tunnel stays"), fails, "{said}");
+    }
 }
 
 /// A sweep that does not end in its minute is said once, and again only after one that
@@ -996,7 +1364,13 @@ async fn s43_a_sweep_that_runs_out_of_time_is_said_once() {
     assert!(said()[0].contains("may still hold a proxy login"));
     // The tunnels that stay are named once. A slow pass after that has no news, and one
     // that only waits for a tunnel is no recovery.
-    for sweep in [Sweep::Stays, Sweep::Hangs, Sweep::Waits, Sweep::Stays] {
+    for sweep in [
+        Sweep::Stays,
+        Sweep::Hangs,
+        Sweep::Waits,
+        Sweep::Unchecked,
+        Sweep::Stays,
+    ] {
         pass(sweep).await;
         assert_eq!(said().len(), 2, "{:?}", said());
     }

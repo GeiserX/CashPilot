@@ -369,10 +369,11 @@ pub type SeenTests = BTreeMap<String, Instant>;
 /// during a test left behind. `seen` lives as long as the caller sweeps: a tunnel goes
 /// once this process has seen it for longer than any test lasts, so the test of another
 /// process is never cut off and no clock is compared with the engine's. An engine that
-/// does not answer is left for the next sweep; the error names tunnels that stay.
-pub async fn sweep(host: &dyn ProbeHost, seen: &mut SeenTests) -> Result<(), String> {
+/// does not answer is left for the next sweep; the error names tunnels that stay. Says
+/// whether the engine listed its containers.
+pub async fn sweep(host: &dyn ProbeHost, seen: &mut SeenTests) -> Result<bool, String> {
     let Ok(session) = host.engine().open_engine_session().await else {
-        return Ok(());
+        return Ok(false);
     };
     let label = |key: &str, value: &str| format!("{key}={value}");
     let filters = json!({"label":[
@@ -385,10 +386,10 @@ pub async fn sweep(host: &dyn ProbeHost, seen: &mut SeenTests) -> Result<(), Str
     let filters = utf8_percent_encode(&filters, UNRESERVED);
     let path = format!("/containers/json?all=1&filters={filters}");
     let Ok(raw) = request(&session, Method::GET, &path, None).await else {
-        return Ok(());
+        return Ok(false);
     };
     let Ok(list) = serde_json::from_slice::<Vec<Value>>(&raw) else {
-        return Ok(());
+        return Ok(false);
     };
     let found: BTreeSet<&str> = list
         .iter()
@@ -409,7 +410,7 @@ pub async fn sweep(host: &dyn ProbeHost, seen: &mut SeenTests) -> Result<(), Str
         }
     }
     if stay.is_empty() {
-        return Ok(());
+        return Ok(true);
     }
     Err(format!(
         "Old proxy test tunnels could not be removed and may still hold a proxy login: {}",
@@ -851,6 +852,22 @@ mod engine_test {
             }
         });
         (host, asked)
+    }
+
+    /// Only a list that was read says that nothing is left.
+    #[tokio::test]
+    async fn a_sweep_without_a_list_says_so() {
+        for (status, body, checked) in [(200, "[]", true), (500, "[]", false), (200, "{", false)] {
+            let (host, _) = engine(json!("PROBE-ENGINE"), move |_, _| {
+                Reply::Json(status, body.into())
+            });
+            let swept = sweep(&host, &mut SeenTests::new()).await;
+            assert_eq!(swept, Ok(checked), "{status} {body}");
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let host = host(&listener);
+        drop(listener);
+        assert_eq!(sweep(&host, &mut SeenTests::new()).await, Ok(false));
     }
 
     fn changes(asked: &Mutex<Vec<String>>) -> Vec<String> {
