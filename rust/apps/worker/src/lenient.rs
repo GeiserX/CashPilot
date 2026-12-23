@@ -499,8 +499,7 @@ fn parse_py_int_str(raw: &str) -> Option<ParsedInt> {
     };
     let int_digits = if let Some((whole, frac)) = rest.split_once('.') {
         let w = clean_part(whole)?;
-        let f = clean_part(frac)?;
-        if !f.bytes().all(|b| b == b'0') {
+        if frac.is_empty() || !frac.bytes().all(|b| b == b'0') {
             return None;
         }
         w
@@ -532,11 +531,19 @@ fn parse_int_for_shape(
                 ));
                 return Value::Null;
             }
-            if f.fract() != 0.0 || *f < i64::MIN as f64 || *f >= (i64::MAX as f64) {
+            if f.fract() != 0.0 {
                 issues.push(issue(
                     path,
                     "int_from_float",
                     "Input should be a valid integer, got a number with a fractional part",
+                ));
+                return Value::Null;
+            }
+            if *f <= i64::MIN as f64 || *f >= (i64::MAX as f64) {
+                issues.push(issue(
+                    path,
+                    "int_parsing_size",
+                    "Unable to parse input string as an integer, exceeded maximum size",
                 ));
                 return Value::Null;
             }
@@ -813,6 +820,9 @@ fn convert_shaped(
                         path.pop();
                     }
                     Value::Array(out)
+                } else if items.len() > 2 && !items.iter().any(|it| matches!(it, PyJson::Array(_)))
+                {
+                    convert_port_pair(items, path, issues)
                 } else {
                     issues.push(issue(
                         path,
@@ -828,12 +838,28 @@ fn convert_shaped(
 }
 
 fn convert_port_pair(pair: &[PyJson], path: &mut Vec<Value>, issues: &mut Vec<Value>) -> Value {
-    if pair.len() != 2 {
+    if pair.len() < 2 {
         issues.push(issue(
             path,
             "too_short",
             "Tuple should have 2 items: (host, port)",
         ));
+        return Value::Null;
+    }
+    if pair.len() > 2 {
+        issues.push(json!({
+            "loc": path,
+            "type": "too_long",
+            "msg": format!(
+                "Tuple should have at most 2 items after validation, not {}",
+                pair.len()
+            ),
+            "ctx": {
+                "field_type": "Tuple",
+                "max_length": 2,
+                "actual_length": pair.len(),
+            },
+        }));
         return Value::Null;
     }
     path.push(Value::Number(Number::from(0)));
@@ -975,6 +1001,142 @@ mod tests {
             assert!(
                 pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE).is_ok(),
                 "expected 3.x to accept port binding {good}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn integer_strings_reject_underscores_in_fraction_and_keep_valid_grouping() {
+        for bad in [r#""1_0.0_0""#, r#""1.0_0""#] {
+            let raw = format!(r#"{{"image":"a:latest","instance":{bad}}}"#);
+            let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
+            let err = pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE)
+                .expect_err("underscore inside fractional part must be rejected");
+            let resp = err.into_response();
+            assert_eq!(resp.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+            let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["detail"][0]["type"], "int_parsing", "{body}");
+            assert_eq!(
+                body["detail"][0]["loc"],
+                json!(["body", "instance"]),
+                "{body}"
+            );
+        }
+
+        for (good, expected) in [
+            (r#""1_000""#, 1000),
+            (r#""1.00""#, 1),
+            (r#""1_000.00""#, 1000),
+        ] {
+            let raw = format!(r#"{{"image":"a:latest","instance":{good}}}"#);
+            let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
+            let val = pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE)
+                .unwrap_or_else(|_| panic!("expected {good} to remain accepted"));
+            assert_eq!(val["instance"], expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn oversized_integral_float_returns_int_parsing_size_while_fractions_keep_int_from_float()
+    {
+        for raw_num in ["1e20", "-1e20", "9223372036854775808.0"] {
+            let raw = format!(r#"{{"image":"a:latest","instance":{raw_num}}}"#);
+            let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
+            let err = pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE)
+                .expect_err("oversized integral float must be rejected");
+            let resp = err.into_response();
+            assert_eq!(resp.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+            let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["detail"][0]["type"], "int_parsing_size", "{body}");
+            assert_eq!(
+                body["detail"][0]["msg"],
+                "Unable to parse input string as an integer, exceeded maximum size",
+                "{body}"
+            );
+            assert_eq!(
+                body["detail"][0]["loc"],
+                json!(["body", "instance"]),
+                "{body}"
+            );
+        }
+
+        let frac_raw = r#"{"image":"a:latest","instance":1.5}"#;
+        let frac_parsed = parse_body(frac_raw.as_bytes()).expect("valid JSON");
+        let frac_err = pyjson_to_value_for_shape(&frac_parsed, &DEPLOY_SHAPE)
+            .expect_err("fractional float must be rejected");
+        let frac_resp = frac_err.into_response();
+        assert_eq!(
+            frac_resp.status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let frac_bytes = axum::body::to_bytes(frac_resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let frac_body: Value = serde_json::from_slice(&frac_bytes).unwrap();
+        assert_eq!(
+            frac_body["detail"][0]["type"], "int_from_float",
+            "{frac_body}"
+        );
+
+        let ok_raw = r#"{"image":"a:latest","instance":1e18}"#;
+        let ok_parsed = parse_body(ok_raw.as_bytes()).expect("valid JSON");
+        let ok_val = pyjson_to_value_for_shape(&ok_parsed, &DEPLOY_SHAPE)
+            .expect("in-range integral float stays accepted");
+        assert_eq!(ok_val["instance"], 1_000_000_000_000_000_000_i64);
+    }
+
+    #[tokio::test]
+    async fn three_item_port_binding_returns_too_long_with_pydantic_fields() {
+        for (raw_binding, expected_loc) in [
+            (
+                r#"["127.0.0.1",8080,9999]"#,
+                json!(["body", "ports", "80/tcp"]),
+            ),
+            (
+                r#"[["127.0.0.1",8080,9999]]"#,
+                json!(["body", "ports", "80/tcp", 0]),
+            ),
+        ] {
+            let raw = format!(r#"{{"image":"a:latest","ports":{{"80/tcp":{raw_binding}}}}}"#);
+            let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
+            let err = pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE)
+                .expect_err("three-item port binding must be rejected");
+            let resp = err.into_response();
+            assert_eq!(resp.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+            let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            let detail = &body["detail"][0];
+            assert_eq!(detail["type"], "too_long", "{body}");
+            assert_eq!(detail["loc"], expected_loc, "{body}");
+            assert_eq!(
+                detail["msg"], "Tuple should have at most 2 items after validation, not 3",
+                "{body}"
+            );
+            assert_eq!(
+                detail["ctx"],
+                json!({
+                    "field_type": "Tuple",
+                    "max_length": 2,
+                    "actual_length": 3
+                }),
+                "{body}"
+            );
+        }
+
+        for good in [r#"["127.0.0.1",8080]"#, r#"[["127.0.0.1",8080]]"#] {
+            let raw = format!(r#"{{"image":"a:latest","ports":{{"80/tcp":{good}}}}}"#);
+            let parsed = parse_body(raw.as_bytes()).expect("valid JSON");
+            assert!(
+                pyjson_to_value_for_shape(&parsed, &DEPLOY_SHAPE).is_ok(),
+                "two-item port binding {good} must stay accepted"
             );
         }
     }
