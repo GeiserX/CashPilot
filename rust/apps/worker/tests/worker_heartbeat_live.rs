@@ -2658,17 +2658,108 @@ async fn start_failed_starts_leaves_container_with_restart_policy_no_stopped() {
 
 #[tokio::test]
 async fn start_failed_starts_leaves_proxied_copy_stopped() {
-    let calls = run_single_failed_start_case(json!({
-        "Id": "proxied_exited_1",
-        "Name": "/cashpilot-honeygain-p1",
-        "State": {"Status": "exited", "Error": "OCI runtime create failed"},
-        "Config": {"Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain", "cashpilot.proxy": "1"}},
-        "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}, "NetworkMode": "container:cashpilot-tunnel-p1"}
-    }))
-    .await;
+    // Include a user-stopped direct copy beside the exited proxied copy: if the proxied
+    // guard is missing, lifecycle::start resolves the slug to the direct copy and starts it.
+    let start_calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sc = start_calls.clone();
+    let app = Router::new()
+        .route(
+            "/containers/json",
+            get(|| async {
+                Json(json!([
+                    {
+                        "Id": "proxied_exited_1",
+                        "Names": ["/cashpilot-honeygain-p1"],
+                        "State": "exited",
+                        "HostConfig": {"NetworkMode": "container:cashpilot-tunnel-p1"},
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.service": "honeygain",
+                            "cashpilot.proxy": "1"
+                        }
+                    },
+                    {
+                        "Id": "direct_user_stopped_1",
+                        "Names": ["/cashpilot-honeygain"],
+                        "State": "exited",
+                        "HostConfig": {"NetworkMode": "bridge"},
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.service": "honeygain",
+                            "cashpilot.instance": "1"
+                        }
+                    }
+                ]))
+            }),
+        )
+        .route(
+            "/containers/{id}/json",
+            get(|Path(id): Path<String>| async move {
+                match id.as_str() {
+                    "proxied_exited_1" => Json(json!({
+                        "Id": "proxied_exited_1",
+                        "Name": "/cashpilot-honeygain-p1",
+                        "State": {"Status": "exited", "Error": "OCI runtime create failed"},
+                        "Config": {
+                            "Labels": {
+                                "cashpilot.managed": "true",
+                                "cashpilot.service": "honeygain",
+                                "cashpilot.proxy": "1"
+                            }
+                        },
+                        "HostConfig": {
+                            "RestartPolicy": {"Name": "unless-stopped"},
+                            "NetworkMode": "container:cashpilot-tunnel-p1"
+                        }
+                    })),
+                    _ => Json(json!({
+                        "Id": "direct_user_stopped_1",
+                        "Name": "/cashpilot-honeygain",
+                        "State": {"Status": "exited", "Error": ""},
+                        "Config": {
+                            "Labels": {
+                                "cashpilot.managed": "true",
+                                "cashpilot.service": "honeygain",
+                                "cashpilot.instance": "1"
+                            }
+                        },
+                        "HostConfig": {
+                            "RestartPolicy": {"Name": "unless-stopped"},
+                            "NetworkMode": "bridge"
+                        }
+                    })),
+                }
+            }),
+        )
+        .route(
+            "/containers/{id}/start",
+            post(move |Path(id): Path<String>| {
+                let sc = sc.clone();
+                async move {
+                    sc.lock().unwrap().push(id);
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), addr, "", None, None);
+    let started = loops::start_failed_starts(&state).await;
+    handle.abort();
+
+    assert!(
+        started.is_empty(),
+        "must report no started containers: {started:?}"
+    );
+    let calls = start_calls.lock().unwrap().clone();
     assert!(
         calls.is_empty(),
-        "proxied copy must stay stopped in start_failed_starts"
+        "proxied copy must not trigger a Docker start call (including on a stopped direct copy): {calls:?}"
     );
 }
 
@@ -3049,4 +3140,683 @@ async fn drift_warnings_off_paused_stats_and_malformed_runtime_overrides() {
     );
 
     docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 30. List routes preserve open status outage (11 min -> /api/health 503) and list externals
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn list_routes_preserve_open_status_outage_and_include_external_containers() {
+    let fail_inspect = Arc::new(AtomicBool::new(true));
+    let fail_clone = fail_inspect.clone();
+    let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_addr = docker_listener.local_addr().unwrap();
+    let docker_handle = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = docker_listener.accept().await {
+            let fail = fail_clone.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let Ok(n) = stream.read(&mut buf).await else {
+                    return;
+                };
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("");
+                if path.starts_with("/_ping") {
+                    let _ = stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK",
+                        )
+                        .await;
+                } else if path.starts_with("/containers/json") {
+                    let body = if path.contains("filters=") {
+                        r#"[{"Id":"managed_r1","Names":["/cashpilot-honeygain"],"Image":"honeygain/honeygain:latest","ImageID":"sha256:img_hg","State":"running","Labels":{"cashpilot.managed":"true","cashpilot.service":"honeygain","cashpilot.deployed-by":"worker"}}]"#
+                    } else {
+                        r#"[{"Id":"managed_r1","Names":["/cashpilot-honeygain"],"Image":"honeygain/honeygain:latest","ImageID":"sha256:img_hg","State":"running","Labels":{"cashpilot.managed":"true","cashpilot.service":"honeygain","cashpilot.deployed-by":"worker"}},{"Id":"ext_r1","Names":["/my-old-pawns"],"Image":"iproyal/pawns-cli:0.30.0","ImageID":"sha256:img_pawns","State":"running"}]"#
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                } else if path.starts_with("/containers/managed_r1/json") {
+                    if fail.load(Ordering::SeqCst) {
+                        drop(stream);
+                    } else {
+                        let body = r#"{"Id":"managed_r1","Name":"/cashpilot-honeygain","Created":"2026-04-01T10:00:00Z","Image":"sha256:img_hg","State":{"Status":"running"},"Config":{"Image":"honeygain/honeygain:latest","Labels":{"cashpilot.managed":"true","cashpilot.service":"honeygain","cashpilot.deployed-by":"worker"}},"HostConfig":{"NetworkMode":"bridge"}}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = stream.write_all(resp.as_bytes()).await;
+                    }
+                } else if path.starts_with("/containers/ext_r1/json") {
+                    let body = r#"{"Id":"ext_r1","Name":"/my-old-pawns","Created":"2026-04-01T10:00:00Z","Image":"sha256:img_pawns","State":{"Status":"running"},"Config":{"Image":"iproyal/pawns-cli:0.30.0","Labels":{}},"HostConfig":{"NetworkMode":"bridge"}}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                } else if path.starts_with("/images/sha256:img_pawns/json") {
+                    let body = r#"{"RepoTags":["iproyal/pawns-cli:0.30.0"]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                } else if path.starts_with("/images/") {
+                    let body = r#"{"RepoTags":["honeygain/honeygain:latest"]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                } else {
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                        .await;
+                }
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", Some("worker-key-r1"), None);
+    let router = build_worker_router_with_state(state.clone());
+
+    // Open a Status-scoped outage via full heartbeat status collection.
+    let (_rows, listed) = cashpilot_worker::status::collect_heartbeat_containers(&state).await;
+    assert!(!listed);
+    // Backdate outage to 11 minutes so /api/health must return 503.
+    {
+        let mut h = state.health.lock().unwrap();
+        h.docker_unreachable_since = Some(std::time::Instant::now() - Duration::from_secs(11 * 60));
+    }
+
+    let get_route = |uri: &str| {
+        let app = router.clone();
+        let uri = uri.to_owned();
+        async move {
+            let req = Request::builder()
+                .uri(&uri)
+                .header(header::AUTHORIZATION, "Bearer worker-key-r1")
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap();
+            (status, String::from_utf8_lossy(&bytes).into_owned())
+        }
+    };
+
+    assert_eq!(
+        get_route("/api/health").await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    // Calling /, /api/status, /api/containers, AND list_managed_containers while the inspect
+    // still fails must NOT clear the Status-scoped outage or flip /api/health to 200.
+    assert_eq!(get_route("/").await.0, StatusCode::OK);
+    assert_eq!(get_route("/api/status").await.0, StatusCode::OK);
+    assert_eq!(get_route("/api/containers").await.0, StatusCode::OK);
+    let _ = cashpilot_worker::read_routes::list_managed_containers(&state).await;
+
+    assert!(
+        state
+            .health
+            .lock()
+            .unwrap()
+            .docker_unreachable_since
+            .is_some_and(|t| t.elapsed() >= Duration::from_secs(10 * 60)),
+        "list routes and managed-only listing must not reset an open 11-minute Status outage"
+    );
+    assert_eq!(
+        get_route("/api/health").await.0,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "/api/health must stay 503 while Docker status read is still broken"
+    );
+
+    // Once inspect succeeds, /api/containers, /api/status, and / end the outage and include
+    // both managed AND external containers.
+    fail_inspect.store(false, Ordering::SeqCst);
+    let (st_list, body_list) = get_route("/api/containers").await;
+    assert_eq!(st_list, StatusCode::OK);
+    let list_json: Value = serde_json::from_str(&body_list).unwrap();
+    let slugs: Vec<&str> = list_json
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["slug"].as_str())
+        .collect();
+    assert!(
+        slugs.contains(&"honeygain") && slugs.contains(&"iproyal"),
+        "/api/containers must include external containers; got {slugs:?}"
+    );
+
+    let (st_status, body_status) = get_route("/api/status").await;
+    assert_eq!(st_status, StatusCode::OK);
+    let status_json: Value = serde_json::from_str(&body_status).unwrap();
+    assert_eq!(status_json["container_count"], json!(2));
+    assert_eq!(status_json["running_count"], json!(2));
+
+    let (st_page, html_page) = get_route("/").await;
+    assert_eq!(st_page, StatusCode::OK);
+    assert!(
+        html_page.contains("iproyal"),
+        "worker status page must include external container"
+    );
+    assert_eq!(get_route("/api/health").await.0, StatusCode::OK);
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 31. Proxied marker ignores .proxied_moves.tmp and .move-* files
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn proxied_marker_ignores_tmp_and_unrelated_move_files() {
+    let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", None, None);
+
+    fs::write(dir.path().join(".proxied_moves.tmp"), "leftover\n").unwrap();
+    fs::write(dir.path().join(".move-123"), "unrelated\n").unwrap();
+    let p_tmp = heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
+    assert_eq!(p_tmp["system_info"]["proxied"], json!([]));
+    assert_eq!(
+        p_tmp["system_info"]["proxied_listed"],
+        json!(true),
+        "leftover .proxied_moves.tmp or .move-* must not mark proxied inventory partial"
+    );
+
+    fs::write(dir.path().join(".proxied_moves"), "honeygain\n").unwrap();
+    let p_real = heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
+    assert!(p_real["system_info"]["proxied"].is_null());
+    assert_eq!(p_real["system_info"]["proxied_listed"], json!(false));
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 32. Managed container with missing or untagged image (R4 + R8)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn managed_container_with_missing_or_untagged_image_keeps_row_and_sha256_short_id() {
+    let docker_app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route(
+            "/containers/json",
+            get(|Query(q): Query<HashMap<String, String>>| async move {
+                if q.get("filters").is_some_and(|f| f.contains("cashpilot.managed")) {
+                    Json(json!([
+                        {
+                            "Id": "gone_img_managed_1",
+                            "Names": ["/cashpilot-honeygain"],
+                            "State": "running",
+                            "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+                        },
+                        {
+                            "Id": "untagged_managed_2",
+                            "Names": ["/cashpilot-pawns"],
+                            "State": "running",
+                            "Labels": {"cashpilot.managed": "true", "cashpilot.service": "pawns"}
+                        }
+                    ]))
+                } else {
+                    Json(json!([]))
+                }
+            }),
+        )
+        .route(
+            "/containers/{id}/json",
+            get(|Path(id): Path<String>| async move {
+                match id.as_str() {
+                    "gone_img_managed_1" => Json(json!({
+                        "Id": "gone_img_managed_1",
+                        "Name": "/cashpilot-honeygain",
+                        "Created": "2026-04-01T10:00:00Z",
+                        "Image": "sha256:aaaa111122223333",
+                        "State": {"Status": "running"},
+                        "Config": {
+                            "Image": "honeygain/honeygain:latest",
+                            "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+                        },
+                        "HostConfig": {"NetworkMode": "bridge"}
+                    })),
+                    _ => Json(json!({
+                        "Id": "untagged_managed_2",
+                        "Name": "/cashpilot-pawns",
+                        "Created": "2026-04-01T10:00:00Z",
+                        "Image": "sha256:693200000000deadbeef",
+                        "State": {"Status": "running"},
+                        "Config": {
+                            "Image": "",
+                            "Labels": {"cashpilot.managed": "true", "cashpilot.service": "pawns"}
+                        },
+                        "HostConfig": {"NetworkMode": "bridge"}
+                    })),
+                }
+            }),
+        )
+        .route(
+            "/images/{id}/json",
+            get(|Path(id): Path<String>| async move {
+                if id == "sha256:aaaa111122223333" {
+                    StatusCode::NOT_FOUND.into_response()
+                } else {
+                    Json(json!({"RepoTags": [], "RepoDigests": []})).into_response()
+                }
+            }),
+        )
+        .route("/containers/{id}/stats", get(|| async { Json(json!({})) }));
+    let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_addr = docker_listener.local_addr().unwrap();
+    let docker_handle = tokio::spawn(async move {
+        let _ = axum::serve(docker_listener, docker_app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", None, None);
+    let (containers, listed) = cashpilot_worker::status::collect_heartbeat_containers(&state).await;
+    assert!(
+        listed,
+        "managed container with missing image keeps its row and containers_listed=true"
+    );
+    assert_eq!(containers.len(), 2);
+    let hg = containers
+        .iter()
+        .find(|c| c["slug"] == "honeygain")
+        .unwrap();
+    assert_eq!(hg["image"], json!("honeygain/honeygain:latest"));
+    let pawns = containers.iter().find(|c| c["slug"] == "pawns").unwrap();
+    assert_eq!(
+        pawns["image"],
+        json!("sha256:693200000000"),
+        "managed container with untagged image must preserve sha256: prefix"
+    );
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 33. External inspect HTTP 500 marks list partial (R6)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn external_inspect_http_500_marks_list_partial() {
+    let docker_app = Router::new()
+        .route(
+            "/containers/json",
+            get(|Query(q): Query<HashMap<String, String>>| async move {
+                if q.contains_key("filters") {
+                    Json(json!([]))
+                } else {
+                    Json(json!([
+                        {
+                            "Id": "ext_500_1",
+                            "Names": ["/broken-external"],
+                            "Image": "honeygain/honeygain:latest",
+                            "ImageID": "sha256:img_hg",
+                            "State": "running"
+                        }
+                    ]))
+                }
+            }),
+        )
+        .route(
+            "/images/{id}/json",
+            get(|| async { Json(json!({"RepoTags": ["honeygain/honeygain:latest"]})) }),
+        )
+        .route(
+            "/containers/ext_500_1/json",
+            get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+        );
+    let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_addr = docker_listener.local_addr().unwrap();
+    let docker_handle = tokio::spawn(async move {
+        let _ = axum::serve(docker_listener, docker_app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", None, None);
+    let (_containers, listed) =
+        cashpilot_worker::status::collect_heartbeat_containers(&state).await;
+    assert!(
+        !listed,
+        "HTTP 500 on external container inspect must set containers_listed=false"
+    );
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 34. hold_direct_earners includes paused containers (R6)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn hold_direct_earners_includes_paused_containers() {
+    let seen_filters: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let stopped: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sf = seen_filters.clone();
+    let st = stopped.clone();
+    let app = Router::new()
+        .route(
+            "/containers/json",
+            get(move |Query(q): Query<HashMap<String, String>>| {
+                let sf = sf.clone();
+                async move {
+                    let f = q.get("filters").cloned().unwrap_or_default();
+                    sf.lock().unwrap().push(f.clone());
+                    if f.contains("paused") {
+                        Json(json!([
+                            {
+                                "Id": "paused_direct_1",
+                                "Names": ["/cashpilot-honeygain"],
+                                "State": "paused",
+                                "HostConfig": {"NetworkMode": "bridge"},
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.service": "honeygain"
+                                }
+                            }
+                        ]))
+                    } else {
+                        Json(json!([]))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/containers/{id}/stop",
+            post(move |Path(id): Path<String>| {
+                let st = st.clone();
+                async move {
+                    st.lock().unwrap().push(id);
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = Arc::try_unwrap(make_worker_state(dir.path(), addr, "", None, None))
+        .ok()
+        .unwrap();
+    state.proxied_only = true;
+    let held = loops::hold_direct_earners(&state).await;
+    handle.abort();
+
+    assert!(
+        seen_filters
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|f| f.contains("paused")),
+        "hold_direct_earners must include paused in its Docker status filter"
+    );
+    assert_eq!(held, vec!["cashpilot-honeygain".to_owned()]);
+    assert_eq!(*stopped.lock().unwrap(), vec!["paused_direct_1".to_owned()]);
+}
+
+// ---------------------------------------------------------------------------
+// 35. Shared repository first-service-wins in build_image_slug_map (R6)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn shared_repository_first_service_wins_in_image_slug_map() {
+    let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", None, None);
+
+    let map = cashpilot_worker::status::build_image_slug_map(&state);
+    // Find any repository shared by 2+ catalog services (e.g. cashpilot-xmrig, cashpilot-srbminer-multi).
+    let mut by_repo: HashMap<String, Vec<String>> = HashMap::new();
+    for svc in state.catalog.services() {
+        let Some(img) = svc
+            .data()
+            .get("docker")
+            .and_then(|d| d.get("image"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let without_digest = img.split('@').next().unwrap_or(img);
+        let repo = match without_digest.rfind(':') {
+            Some(colon) if Some(colon) > without_digest.rfind('/') => &without_digest[..colon],
+            _ => without_digest,
+        };
+        by_repo
+            .entry(repo.to_owned())
+            .or_default()
+            .push(svc.slug().to_owned());
+    }
+    let shared: Vec<(&String, &Vec<String>)> = by_repo
+        .iter()
+        .filter(|(_, slugs)| slugs.len() >= 2)
+        .collect();
+    assert!(
+        !shared.is_empty(),
+        "catalog must contain shared repositories"
+    );
+    for (repo, slugs) in shared {
+        assert_eq!(
+            map.get(repo).map(String::as_str),
+            Some(slugs[0].as_str()),
+            "shared repository {repo} must map to first service {} (not last {})",
+            slugs[0],
+            slugs.last().unwrap()
+        );
+    }
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 36. secret_env requires label and reads deploy-side Plan container format
+// ---------------------------------------------------------------------------
+
+#[test]
+fn secret_env_requires_label_and_reads_deploy_side_format() {
+    use cashpilot_worker::secret_env::{
+        LABEL_ENTRYPOINT_LEN, LABEL_KEYS, SECRET_DIR, SHIM_PATH, VOLUME_PREFIX, is_shimmed,
+        logical_view,
+    };
+
+    // Without LABEL_KEYS, even the shim entrypoint is NOT shimmed.
+    let without_label = json!({
+        "Config": {
+            "Entrypoint": [SHIM_PATH],
+            "Cmd": ["/bin/earner", "--run"],
+            "Labels": {
+                LABEL_ENTRYPOINT_LEN: "1"
+            }
+        }
+    });
+    assert!(
+        !is_shimmed(&without_label),
+        "is_shimmed must require cashpilot.secret-env label"
+    );
+
+    // Exact container config written by the deploy lane's secret_env::Plan:
+    // Entrypoint = [SHIM_PATH], Cmd = [earner_ep..., args...], Labels = {LABEL_KEYS, LABEL_ENTRYPOINT_LEN},
+    // Mount = {Destination: SECRET_DIR, Name: VOLUME_PREFIX + 16 hex chars}.
+    let deploy_created = json!({
+        "Config": {
+            "Entrypoint": [SHIM_PATH],
+            "Cmd": ["/bin/earner", "serve", "-email", "a@example.com", "-pass", "${PASS}", "-tok", "${TOKEN}"],
+            "Env": ["EMAIL=a@example.com"],
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.service": "honeygain",
+                "cashpilot.deployed-by": "worker",
+                LABEL_KEYS: "PASS,TOKEN",
+                LABEL_ENTRYPOINT_LEN: "2"
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Destination": SECRET_DIR,
+                "Name": format!("{VOLUME_PREFIX}0123456789abcdef")
+            }
+        ]
+    });
+    assert!(is_shimmed(&deploy_created));
+    let (ep, keys) = logical_view(&deploy_created);
+    assert_eq!(ep, Some(vec!["/bin/earner".to_owned(), "serve".to_owned()]));
+    assert_eq!(keys, vec!["PASS".to_owned(), "TOKEN".to_owned()]);
+}
+
+// ---------------------------------------------------------------------------
+// 37. CASHPILOT_DRIFT_WARNINGS=0/false/no and empty-side runtime overrides (R6 + R7)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn drift_warnings_all_off_values_and_empty_side_runtime_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    fs::create_dir_all(&data_dir).unwrap();
+    fs::create_dir_all(&fleet_dir).unwrap();
+
+    for val in ["0", "false", "no", "off", "FALSE"] {
+        let env = cashpilot_config::Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", data_dir.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("CASHPILOT_WORKER_NAME", "drift-all"),
+            ("CASHPILOT_API_KEY", TEST_FLEET_KEY),
+            ("CASHPILOT_DRIFT_WARNINGS", val),
+        ]);
+        let (_, settings) = cashpilot_config::check::worker(&env, "drift-all");
+        let bound = cashpilot_worker::bind(
+            &env,
+            settings.unwrap(),
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            0,
+        )
+        .await
+        .unwrap();
+        assert!(
+            !bound.state().drift_warnings_enabled,
+            "CASHPILOT_DRIFT_WARNINGS={val} must disable drift warnings"
+        );
+    }
+
+    for bad in ["a=", "=runc"] {
+        let env = cashpilot_config::Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", data_dir.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("CASHPILOT_WORKER_NAME", "ov-bad"),
+            ("CASHPILOT_API_KEY", TEST_FLEET_KEY),
+            ("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES", bad),
+        ]);
+        let (_, settings) = cashpilot_config::check::worker(&env, "ov-bad");
+        let bound = cashpilot_worker::bind(
+            &env,
+            settings.unwrap(),
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            0,
+        )
+        .await
+        .unwrap();
+        let err = bound
+            .state()
+            .container_runtime_overrides_error
+            .clone()
+            .expect("empty side override must record an error");
+        let expected = cashpilot_worker::i18n::t(
+            "err.orchestrator.cashpilot_container_runtime_overrides_has",
+            json!({"entry": format!("'{bad}'")}),
+        );
+        assert_eq!(err, expected, "override error must use 3.x translated key");
+        assert!(bound.state().container_runtime_overrides.is_empty());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 38. Refused failed-start logs the response reason, not just HTTP status (R6)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn start_failed_starts_logs_refusal_reason_from_response() {
+    let app = Router::new()
+        .route(
+            "/containers/json",
+            get(|| async {
+                Json(json!([
+                    {
+                        "Id": "fenced_myst_log_1",
+                        "Names": ["/cashpilot-mysterium"],
+                        "State": "exited",
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.service": "mysterium"
+                        }
+                    }
+                ]))
+            }),
+        )
+        .route(
+            "/containers/fenced_myst_log_1/json",
+            get(|| async {
+                Json(json!({
+                    "Id": "fenced_myst_log_1",
+                    "Name": "/cashpilot-mysterium",
+                    "State": {"Status": "exited", "Error": "OCI runtime create failed"},
+                    "Config": {
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.service": "mysterium"
+                        }
+                    },
+                    "HostConfig": {
+                        "RestartPolicy": {"Name": "unless-stopped"},
+                        "NetworkMode": "bridge"
+                    }
+                }))
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), addr, "", None, None);
+    let mut logs = Vec::new();
+    let started = loops::start_failed_starts_with_log(&state, |line| {
+        logs.push(line.to_owned());
+    })
+    .await;
+    handle.abort();
+
+    assert!(started.is_empty());
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("cashpilot-mysterium") && l.contains("LAN fence")),
+        "refused failed-start log must include the refusal reason from the response; got {logs:?}"
+    );
 }
