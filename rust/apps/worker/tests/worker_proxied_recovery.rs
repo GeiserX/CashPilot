@@ -882,6 +882,86 @@ async fn settle_replaced_restores_orphan_aside_and_retires_committed_aside() {
             .map(String::as_str),
         Some(aside_id.as_str())
     );
+
+    // Part 2: Committed redeploy aside (CREATED_MARKER present, not in KEPT_MARKER, holder not
+    // in FAILED_MARKER, holder running in a ready tunnel) -> retired and removed!
+    let (tid, holder_id, old_aside_id) = {
+        let mut g = h.fake.lock().unwrap();
+        g.containers.clear();
+        g.by_name.clear();
+        let tid = g.next_id();
+        let hid = g.next_id();
+        let oid = g.next_id();
+        let mut t_lbls = BTreeMap::new();
+        t_lbls.insert(LABEL_MANAGED.into(), "true".into());
+        t_lbls.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        t_lbls.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        t_lbls.insert(LABEL_PROXY.into(), "68".into());
+        g.by_name.insert(shared_tunnel_name(68, None), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: shared_tunnel_name(68, None),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: t_lbls,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: Some(r#"{"ip":"8.8.4.4","country":"US","ms":12}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut e_lbls = BTreeMap::new();
+        e_lbls.insert(LABEL_MANAGED.into(), "true".into());
+        e_lbls.insert(LABEL_ROLE.into(), ROLE_EARNER.into());
+        e_lbls.insert(LABEL_SERVICE.into(), "honeygain".into());
+        e_lbls.insert(LABEL_PROXY.into(), "68".into());
+        g.by_name.insert(cname.clone(), hid.clone());
+        g.containers.insert(
+            hid.clone(),
+            FakeContainer {
+                id: hid.clone(),
+                name: cname.clone(),
+                image: "honeygain/honeygain:latest".into(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:01Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: e_lbls.clone(),
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        g.by_name.insert(aside_name.clone(), oid.clone());
+        g.containers.insert(
+            oid.clone(),
+            FakeContainer {
+                id: oid.clone(),
+                name: aside_name.clone(),
+                image: "honeygain/honeygain:latest".into(),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: e_lbls,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        (tid, hid, oid)
+    };
+    let _ = tid;
+    markers::record_created(&h.state.proxied, &h.state.data_dir, &cname, &old_aside_id, &holder_id)
+        .unwrap();
+    let _ = status::status_with_inventory(&h.state, false)
+        .await
+        .unwrap();
+    assert!(
+        !h.fake.lock().unwrap().containers.contains_key(&old_aside_id),
+        "committed aside must be retired once holder runs in a ready tunnel"
+    );
+    assert_eq!(
+        h.fake.lock().unwrap().by_name.get(&cname).map(String::as_str),
+        Some(holder_id.as_str())
+    );
 }
 
 #[tokio::test]
