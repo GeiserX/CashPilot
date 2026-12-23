@@ -710,6 +710,36 @@ fn a_lost_identity_comes_back_from_the_record() {
     assert_eq!(again.identity.legacy_hostname.as_deref(), Some("old-host"));
 }
 
+/// A large database is read whole here, so once is enough, also when the folder has a second
+/// path through a link.
+#[test]
+fn the_main_database_is_read_once_before_the_stop() {
+    let tmp = old_folder();
+    let folders = vec![
+        tmp.path().to_owned(),
+        fs::canonicalize(tmp.path()).unwrap(),
+        #[cfg(unix)]
+        {
+            let alias = tmp.path().with_extension("alias");
+            std::os::unix::fs::symlink(tmp.path(), &alias).unwrap();
+            alias
+        },
+    ];
+    for app in &folders {
+        let read = Rc::new(Cell::new(0));
+        let count = Rc::clone(&read);
+        set_hook(Some(Box::new(move |point| {
+            count.set(count.get() + usize::from(point == "stage cashpilot-desktop.db"));
+            Ok(())
+        })));
+        check(app, &TestKeychain::default(), true).unwrap();
+        set_hook(None);
+        assert_eq!(read.get(), 1, "{}", app.display());
+    }
+    #[cfg(unix)]
+    fs::remove_file(folders.last().unwrap()).unwrap();
+}
+
 fn store_secret(app: &Path, key: &MasterKey) {
     let db = Connection::open(app.join(DATABASE)).unwrap();
     db.execute(

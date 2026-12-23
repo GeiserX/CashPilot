@@ -92,10 +92,13 @@ fn check_write_access(app_dir: &Path) -> Result<(), Stop> {
 fn check_database_and_key(p: &Preflight<'_>) -> Result<(), Stop> {
     let ours = p.app_dir.join("data").join(DATABASE_NAME);
     let spec = final_snapshot_spec_for(p.app_dir, "check", None);
+    // The list has resolved paths, and the data folder may be reached through a link.
+    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let main = real(&ours);
     for path in cashpilot_backup::databases_in(&spec)
         .map_err(|e| unreadable(&ours, &e.to_string()))?
         .iter()
-        .filter(|path| **path != ours)
+        .filter(|path| real(path) != main)
     {
         open_whole(path)?;
     }
