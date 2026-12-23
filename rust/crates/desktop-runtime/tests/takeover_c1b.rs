@@ -2304,7 +2304,18 @@ fn n4_macos_probe_returns_real_exe_not_argv0() {
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
-        let probed = probe_pid(pid);
+        // Linux wakes the parent a moment before it shows the new program of the child.
+        // Until then the child has the path of this test.
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        let probed = loop {
+            let probed = probe_pid(pid);
+            let is_there =
+                matches!(&probed, LiveProcessProbe::Alive(id) if id.exe_path.ends_with("/sleep"));
+            if is_there || std::time::Instant::now() >= until {
+                break probed;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
         let _ = child.kill();
         let _ = child.wait();
 
