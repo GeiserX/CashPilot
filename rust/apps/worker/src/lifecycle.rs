@@ -1243,9 +1243,55 @@ fn allowlist_refusal(entry: &str) -> bool {
     false
 }
 
-/// `worker_api.validate_device_spec` for the fixed allowlisted devices (serial passthrough is
-/// refused: `serial_devices` services are not deployable here yet).
-fn device_refusal(entry: &str, allowed: &BTreeSet<String>) -> Option<String> {
+fn is_valid_serial_device(path: &str) -> bool {
+    if path.contains('\0') {
+        return false;
+    }
+    let rest = path
+        .strip_prefix("/dev/ttyUSB")
+        .or_else(|| path.strip_prefix("/dev/ttyACM"));
+    rest.is_some_and(|r| r.len() == 1 && r.as_bytes()[0].is_ascii_digit())
+}
+
+fn serial_receiver_mismatch(
+    env: Option<&Map<String, Value>>,
+    devices: &[String],
+) -> Option<String> {
+    let raw = env
+        .and_then(|m| m.get("SERIAL_DEVICE"))
+        .and_then(|v| match v {
+            Value::Null => None,
+            Value::String(s) => Some(s.clone()),
+            other => Some(guards::py_str(other)),
+        })
+        .unwrap_or_default();
+    let chosen = raw.trim();
+    let mapped: Vec<&str> = devices
+        .iter()
+        .filter_map(|d| {
+            let host = d.split(':').next().unwrap_or("");
+            is_valid_serial_device(host).then_some(host)
+        })
+        .collect();
+    let expected: Vec<&str> = if chosen.is_empty() {
+        Vec::new()
+    } else {
+        vec![chosen]
+    };
+    if raw == chosen && mapped == expected {
+        return None;
+    }
+    let mapped_str = if mapped.is_empty() {
+        "-".to_owned()
+    } else {
+        mapped.join(", ")
+    };
+    let raw_str = if raw.is_empty() { "-" } else { raw.as_str() };
+    Some(format!("{mapped_str} (SERIAL_DEVICE={raw_str})"))
+}
+
+/// `worker_api.validate_device_spec` for fixed allowlisted devices and opt-in serial receivers.
+fn device_refusal(entry: &str, allowed: &BTreeSet<String>, allow_serial: bool) -> Option<String> {
     if entry.is_empty() || entry.contains('\0') || entry.chars().any(char::is_whitespace) {
         return Some(if entry.is_empty() {
             "<empty>".to_owned()
@@ -1259,10 +1305,22 @@ fn device_refusal(entry: &str, allowed: &BTreeSet<String>) -> Option<String> {
     }
     let host = parts[0];
     let container = parts.get(1).copied();
+    let perms = parts.get(2).copied();
     if host.split('/').any(|p| p == "..")
         || container.is_some_and(|c| c.split('/').any(|p| p == ".."))
     {
         return Some(host.to_owned());
+    }
+    if allow_serial && is_valid_serial_device(host) {
+        if container != Some(host) {
+            return Some(entry.to_owned());
+        }
+        let valid_perms =
+            perms.is_some_and(|p| !p.is_empty() && p.chars().all(|c| c == 'r' || c == 'w'));
+        if !valid_perms {
+            return Some(entry.to_owned());
+        }
+        return None;
     }
     let normalized = host.trim_end_matches('/');
     if allowed.contains(normalized) {
@@ -1421,6 +1479,10 @@ pub(crate) async fn validate_deploy_spec(
             ));
         }
     }
+    let allow_serial = guards::docker_conf(state, slug)
+        .and_then(|d| d.get("serial_devices"))
+        .and_then(Value::as_bool)
+        == Some(true);
     let devices = str_list(spec.get("devices"));
     if !devices.is_empty() {
         let allowed: BTreeSet<String> = catalog_list(state, slug, "devices")
@@ -1436,7 +1498,7 @@ pub(crate) async fn validate_deploy_spec(
             .collect();
         let blocked: BTreeSet<String> = devices
             .iter()
-            .filter_map(|d| device_refusal(d, &allowed))
+            .filter_map(|d| device_refusal(d, &allowed, allow_serial))
             .collect();
         if !blocked.is_empty() {
             return Err(refuse(
@@ -1445,6 +1507,33 @@ pub(crate) async fn validate_deploy_spec(
                 json!({"blocked_devices": blocked.into_iter().collect::<Vec<_>>().join(", ")}),
             ));
         }
+        let mut serial: Vec<&str> = devices
+            .iter()
+            .map(String::as_str)
+            .filter(|d| is_valid_serial_device(d.split(':').next().unwrap_or("")))
+            .collect();
+        serial.sort();
+        if serial.len() > 1 {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.blocked_devices",
+                json!({"blocked_devices": serial[1..].join(", ")}),
+            ));
+        }
+        if instance > 1 && !serial.is_empty() {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "api.reads_machine_s_receiver_which",
+                json!({"name": guards::service_name(state, slug)}),
+            ));
+        }
+    }
+    if allow_serial && let Some(mismatch) = serial_receiver_mismatch(env, &devices) {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "worker.blocked_devices",
+            json!({"blocked_devices": mismatch}),
+        ));
     }
     let network_mode = spec.get("network_mode").and_then(Value::as_str);
     if let Some(mode) = network_mode

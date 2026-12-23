@@ -2514,3 +2514,135 @@ async fn volume_allowlist_compose_dir_and_proxy_bind_checks_match_3x() {
         handle.abort();
     }
 }
+
+#[tokio::test]
+async fn serial_devices_for_onocoy_match_3x_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let state = make_worker_state(docker, tmp.path());
+    let onocoy_img = state
+        .catalog
+        .get("onocoy")
+        .unwrap()
+        .data()
+        .pointer("/docker/image")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+    docker_state.lock().unwrap().images.insert(
+        onocoy_img.clone(),
+        json!({"Id": "sha256:img-onocoy-1", "Config": {"Entrypoint": ["/bin/sh"], "Cmd": []}}),
+    );
+    let router = build_worker_router_with_state(state);
+
+    // 1. Valid onocoy serial receiver (/dev/ttyUSB0:/dev/ttyUSB0:rw + SERIAL_DEVICE=/dev/ttyUSB0) -> 200 OK.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "valid onocoy serial deploy failed: {body}"
+    );
+    let created = docker_state
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-onocoy")
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        created["HostConfig"]["Devices"],
+        json!([{"PathOnHost": "/dev/ttyUSB0", "PathInContainer": "/dev/ttyUSB0", "CgroupPermissions": "rw"}])
+    );
+
+    // 2. Mismatched SERIAL_DEVICE -> 403 blocked_devices.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB1"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "mismatched SERIAL_DEVICE must be 403: {body}"
+    );
+
+    // 3. mknod permission (`rwm`) or bare mapping refused -> 403.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rwm"]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "rwm must be 403: {body}");
+
+    // 4. Two serial receivers -> 403.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw", "/dev/ttyACM0:/dev/ttyACM0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "two serial devices must be 403: {body}"
+    );
+
+    // 5. Second copy (instance 2) with serial receiver -> 400.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "instance": 2,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "instance 2 with serial must be 400: {body}"
+    );
+
+    // 6. Non-serial service (honeygain) asking for /dev/ttyUSB0 -> 403.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "honeygain serial device must be 403: {body}"
+    );
+    handle.abort();
+}
