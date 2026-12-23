@@ -45,7 +45,7 @@ fn build_live_app(
             secret_key: Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
             bearer: BearerKeys {
                 admin: Some(Secret::new(admin_key)),
-                readonly: None,
+                readonly: Some(Secret::new("test-readonly-key-1234567890")),
                 fleet: Some(Secret::new("test-fleet-key-123456")),
                 metrics: None,
             },
@@ -368,5 +368,146 @@ async fn bell_reads_db_health_alerts_immediately_and_never_panics_on_splice() {
             .iter()
             .any(|a| a["kind"] == "payout" && a["platform"] == "traffmonetizer"),
         "rejected payout must vanish at once"
+    );
+}
+
+#[tokio::test]
+async fn delete_config_takes_login_clear_lock_and_bell_filters_worker_and_activity_by_role() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, owner_key) = build_live_app(dir.path(), EndpointOverrides::new());
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+
+    // 1. Hold login_clear_lock while calling DELETE /api/config/ocean -> must wait for lock
+    //    and increment login_clears["ocean"] once released.
+    let gen_before = jobs.fleet.login_clear_generation();
+    let guard = jobs.fleet.login_clear_lock.clone().lock_owned().await;
+    let app_del = app.clone();
+    let key_del = owner_key.clone();
+    let del_task = tokio::spawn(async move {
+        app_del
+            .oneshot(
+                Request::builder()
+                    .method(Method::DELETE)
+                    .uri("/api/config/ocean")
+                    .header(header::AUTHORIZATION, format!("Bearer {key_del}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert!(
+        !del_task.is_finished(),
+        "DELETE /api/config/{{slug}} must wait on login_clear_lock"
+    );
+    drop(guard);
+    let del_resp = del_task.await.unwrap();
+    assert_eq!(del_resp.status(), StatusCode::OK);
+    assert!(
+        jobs.fleet.login_cleared_since(&gen_before, "ocean"),
+        "DELETE /api/config/{{slug}} must bump login_clears counter"
+    );
+
+    // 2. Offline worker alert appears in bell; activity alert is shown to owner and hidden from reader.
+    jobs.fleet.mark_collection_finished();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('worker', 'box-offline', 'Worker box-offline is offline', datetime('now'))",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('activity_alert', 'honeygain', 'Unusual outbound traffic', datetime('now'))",
+                [],
+            )
+        })
+        .unwrap();
+
+    let viewer_cookie = {
+        use cashpilot_server_auth::{Role, SessionManager};
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO users (id, username, password, role) VALUES (2, 'viewer1', 'unused', 'viewer')",
+                    [],
+                )
+            })
+            .unwrap();
+        let mgr = SessionManager::new(
+            &Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+            0.0,
+            SecureCookiePolicy::Never,
+        );
+        format!(
+            "cashpilot_session={}",
+            mgr.create_token(2, "viewer1", Role::Viewer)
+        )
+    };
+
+    let owner_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/collector-alerts")
+                .header(header::AUTHORIZATION, format!("Bearer {owner_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(owner_resp.status(), StatusCode::OK);
+    let owner_body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(owner_resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let owner_alerts = owner_body["alerts"].as_array().unwrap();
+    assert!(
+        owner_alerts
+            .iter()
+            .any(|a| a["kind"] == "worker" && a["platform"] == "box-offline"),
+        "offline worker must appear in bell: {owner_alerts:?}"
+    );
+    assert!(
+        owner_alerts
+            .iter()
+            .any(|a| a["kind"] == "activity_alert" && a["platform"] == "honeygain"),
+        "activity alert must appear for owner: {owner_alerts:?}"
+    );
+
+    let reader_resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/collector-alerts")
+                .header(header::COOKIE, viewer_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reader_resp.status(), StatusCode::OK);
+    let reader_body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(reader_resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let reader_alerts = reader_body["alerts"].as_array().unwrap();
+    assert!(
+        !reader_alerts
+            .iter()
+            .any(|a| a["kind"].as_str().unwrap_or("").starts_with("activity_")),
+        "activity alerts must be hidden from reader: {reader_alerts:?}"
     );
 }
