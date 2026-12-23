@@ -451,13 +451,13 @@ pub async fn managed_network(state: &WorkerState) -> Result<Option<Value>, Docke
     let filters = json!({ "label": [format!("{NETWORK_LABEL}={NETWORK_LABEL_VALUE}")] });
     let nets = state.docker.list_networks_with_filters(&filters).await?;
     for net in nets {
-        if net.get("Name").and_then(Value::as_str) == Some(NETWORK_NAME) {
-            let lookup = net
+        if net.get("Name").and_then(Value::as_str) == Some(NETWORK_NAME)
+            && let Some(id) = net
                 .get("Id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-                .unwrap_or(NETWORK_NAME);
-            match state.docker.inspect_network(lookup).await {
+        {
+            match state.docker.inspect_network(id).await {
                 Ok(full) => return Ok(Some(full)),
                 Err(DockerError::NotFound(_)) => continue,
                 Err(err) => return Err(err),
@@ -496,29 +496,32 @@ pub async fn resolve_mode(state: &WorkerState) -> Result<&'static str, String> {
     if is_podman(state).await.map_err(|e| e.to_string())? {
         return Ok(MODE_UNSUPPORTED);
     }
-    let has_managed = managed_network(state)
+    if chosen == "on" || remembered_on(&state.data_dir) {
+        remember_on(&state.data_dir, true);
+        return Ok(MODE_ON);
+    }
+    if managed_network(state)
         .await
         .map_err(|e| format!("could not read managed network: {e}"))?
-        .is_some();
-    let rem = remembered_on(&state.data_dir);
+        .is_some()
+    {
+        remember_on(&state.data_dir, true);
+        return Ok(MODE_ON);
+    }
     let containers = managed_containers(state)
         .await
         .map_err(|e| format!("could not list managed containers: {e}"))?;
     let earners = to_fence_earners(&containers);
-    let bound = if has_managed {
-        false
-    } else {
-        bound_to_removed_network(state, &earners)
-            .await
-            .map_err(|e| format!("could not inspect {NETWORK_NAME}: {e}"))?
-    };
+    let bound = bound_to_removed_network(state, &earners)
+        .await
+        .map_err(|e| format!("could not inspect {NETWORK_NAME}: {e}"))?;
     let mode = resolve_worker_mode(
         state.container_network.as_deref(),
         &state.isolation_env,
         false,
-        has_managed,
+        false,
         bound,
-        rem,
+        false,
         &earners,
     );
     if mode == MODE_ON {
@@ -960,7 +963,15 @@ pub async fn apply_fence(state: &WorkerState) -> Result<FenceResult, FenceError>
         Ok(n) => n,
         Err(err) => {
             set_fence_state(state, "failed", None, &err.to_string());
-            return Err(err);
+            return Err(match err {
+                FenceError::Conflict(m) => FenceError::Conflict(m),
+                FenceError::Docker(derr @ (DockerError::Api { .. } | DockerError::NotFound(_))) => {
+                    FenceError::Runtime(format!(
+                        "The LAN fence could not be applied on this host: {derr}"
+                    ))
+                }
+                other => other,
+            });
         }
     };
     let subnet = match network_subnet(&net) {
@@ -1852,7 +1863,11 @@ pub async fn started_unattached(
         .map(|r| r.text)
 }
 
-async fn guard_stop(state: &WorkerState, container: &Value, reason: &str) {
+async fn guard_stop(
+    state: &WorkerState,
+    container: &Value,
+    reason: &str,
+) -> Result<(), DockerError> {
     let cname = name_of(container);
     let cid = id_of(container);
     let slug = label(container, LABEL_SERVICE).unwrap_or("");
@@ -1869,10 +1884,14 @@ async fn guard_stop(state: &WorkerState, container: &Value, reason: &str) {
             stops.insert(cid.to_owned(), now);
         }
     }
-    let _ = state
+    let res = state
         .docker
         .stop_container(cid, Some(stop_timeout(state, slug)))
         .await;
+    if let Err(ref err) = res {
+        let _ = writeln!(std::io::stderr(), "WARNING: Could not stop {cname}: {err}");
+    }
+    res
 }
 
 pub fn guard_stopped_since(state: &WorkerState, container_id: &str, since: f64) -> bool {
@@ -1928,6 +1947,11 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
                         std::io::stderr(),
                         "WARNING: Fence guard could not inspect {cid}: {err}"
                     );
+                    state
+                        .isolation
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clear_guard();
                     return held;
                 }
             }
@@ -1975,13 +1999,20 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     };
 
     let mut stopped_now = BTreeSet::new();
+    let mut stop_errors: HashMap<String, String> = HashMap::new();
     if let Some(ref f_reason) = fence
         && matches!(mode, Some(MODE_ON) | None)
     {
         for c in &gated {
             if status_of(c).eq_ignore_ascii_case("running") {
-                guard_stop(state, c, &f_reason.text).await;
-                stopped_now.insert(name_of(c));
+                match guard_stop(state, c, &f_reason.text).await {
+                    Ok(()) => {
+                        stopped_now.insert(name_of(c));
+                    }
+                    Err(err) => {
+                        stop_errors.insert(name_of(c), err.to_string());
+                    }
+                }
             }
         }
         if mode == Some(MODE_ON) {
@@ -2041,11 +2072,26 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             });
 
         if let Some(prob) = problem {
-            held.insert(cname.clone(), prob.text.clone());
-            held_reasons.insert(cname, prob.clone());
-            if running {
-                guard_stop(state, c, &prob.text).await;
-            }
+            let stop_err = if let Some(prev_err) = stop_errors.get(&cname) {
+                Some(prev_err.clone())
+            } else if running {
+                guard_stop(state, c, &prob.text)
+                    .await
+                    .err()
+                    .map(|e| e.to_string())
+            } else {
+                None
+            };
+            let final_reason = if let Some(err_str) = stop_err {
+                HeldReason::coded(
+                    "reason.held.stop_failed",
+                    json!({"reason": prob.text, "error": err_str}),
+                )
+            } else {
+                prob
+            };
+            held.insert(cname.clone(), final_reason.text.clone());
+            held_reasons.insert(cname, final_reason);
         } else if let Some(ref u) = unread
             && !running
         {
@@ -2057,19 +2103,41 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             && !cname.ends_with(REPLACED_SUFFIX)
         {
             let cid = id_of(c);
-            if state.docker.start_container(cid).await.is_ok() {
-                if let Some(prob) = started_unattached_reason(state, cid, mode).await {
-                    held.insert(cname.clone(), prob.text.clone());
-                    held_reasons.insert(cname.clone(), prob.clone());
-                    guard_stop(state, c, &prob.text).await;
-                    if !prob.text.starts_with(UNREAD_PREFIX) {
-                        mark_failed(state, &cname, true);
+            match state.docker.start_container(cid).await {
+                Ok(()) => {
+                    if let Some(prob) = started_unattached_reason(state, cid, mode).await {
+                        let stop_err = guard_stop(state, c, &prob.text)
+                            .await
+                            .err()
+                            .map(|e| e.to_string());
+                        if !prob.text.starts_with(UNREAD_PREFIX) {
+                            mark_failed(state, &cname, true);
+                        }
+                        let final_reason = if let Some(err_str) = stop_err {
+                            HeldReason::coded(
+                                "reason.held.stop_failed",
+                                json!({"reason": prob.text, "error": err_str}),
+                            )
+                        } else {
+                            prob
+                        };
+                        held.insert(cname.clone(), final_reason.text.clone());
+                        held_reasons.insert(cname.clone(), final_reason);
+                    } else {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "INFO: Started {cname}: the LAN fence is confirmed and it is on its network"
+                        );
                     }
-                } else {
-                    let _ = writeln!(
-                        std::io::stderr(),
-                        "INFO: Started {cname}: the LAN fence is confirmed and it is on its network"
+                }
+                Err(err) => {
+                    let _ = writeln!(std::io::stderr(), "WARNING: Could not start {cname}: {err}");
+                    let start_reason = HeldReason::coded(
+                        "reason.held.start_failed",
+                        json!({"error": err.to_string()}),
                     );
+                    held.insert(cname.clone(), start_reason.text.clone());
+                    held_reasons.insert(cname, start_reason);
                 }
             }
         }
