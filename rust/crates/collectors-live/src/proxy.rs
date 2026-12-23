@@ -134,19 +134,61 @@ impl ProxyEnv {
     }
 
     /// Resolve the proxy URL string for `target`, or `None` if direct.
+    ///
+    /// Matches `httpx` 0.28.1 mount resolution: builds one list containing the
+    /// proxy mounts (`http://`, `https://`, `all://`) and the `NO_PROXY` entries
+    /// (an identical key replaces the earlier entry in place), sorts stably by
+    /// `URLPattern.priority` (explicit port, host length, scheme length), and
+    /// takes the first matching entry.
     pub fn resolve_for(&self, target: &Url) -> Option<String> {
         let host = target.host_str()?;
+        let target_host = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
+        let target_scheme = target.scheme();
         let explicit_port = target.port();
-        if let Some(no_proxy) = self.no_proxy.as_deref()
-            && matches_no_proxy_with_scheme(target.scheme(), host, explicit_port, no_proxy)
-        {
-            return None;
+
+        let mut raw_mounts: Vec<(String, Option<String>)> = Vec::new();
+        let mut insert_mount = |key: String, value: Option<String>| {
+            if let Some(existing) = raw_mounts.iter_mut().find(|(k, _)| *k == key) {
+                existing.1 = value;
+            } else {
+                raw_mounts.push((key, value));
+            }
+        };
+
+        if let Some(p) = &self.http_proxy {
+            insert_mount("http://".to_owned(), Some(p.clone()));
         }
-        match target.scheme() {
-            "https" => self.https_proxy.clone().or_else(|| self.all_proxy.clone()),
-            "http" => self.http_proxy.clone().or_else(|| self.all_proxy.clone()),
-            _ => None,
+        if let Some(p) = &self.https_proxy {
+            insert_mount("https://".to_owned(), Some(p.clone()));
         }
+        if let Some(p) = &self.all_proxy {
+            insert_mount("all://".to_owned(), Some(p.clone()));
+        }
+
+        if let Some(no_proxy) = self.no_proxy.as_deref() {
+            for raw in no_proxy.split(',') {
+                let entry = raw.trim();
+                if entry == "*" {
+                    return None;
+                }
+                if !entry.is_empty() {
+                    insert_mount(no_proxy_entry_to_pattern(entry), None);
+                }
+            }
+        }
+
+        let mut mounts: Vec<(UrlPattern, Option<String>)> = raw_mounts
+            .into_iter()
+            .filter_map(|(k, v)| UrlPattern::parse(&k).map(|p| (p, v)))
+            .collect();
+        mounts.sort_by_key(|(pat, _)| pat.priority());
+
+        for (pat, proxy) in mounts {
+            if pat.matches(target_scheme, &target_host, explicit_port) {
+                return proxy;
+            }
+        }
+        None
     }
 }
 
@@ -356,18 +398,23 @@ impl UrlPattern {
         } else {
             scheme_lc
         };
-        // Strip path/query/fragment from authority, matching `httpx.URL`.
+        // Strip path/query/fragment from authority, then strip optional userinfo (`user:pw@`),
+        // matching `httpx.URL`.
         let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
-        if authority.is_empty() {
+        let host_port = authority
+            .rsplit_once('@')
+            .map(|(_, h)| h)
+            .unwrap_or(authority);
+        if host_port.is_empty() {
             return Some(Self {
                 scheme,
                 host: String::new(),
                 port: None,
             });
         }
-        // Bracketed IPv6 literal (`[::1]` or `[::1]:8080`). Note that `*[::1]` does NOT start
-        // with `[` and contains `[` / `]`, so it is rejected below as invalid, matching httpx.
-        let (raw_host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        // Bracketed IPv6 literal (`[::1]`, `[::1]:`, or `[::1]:8080`). Note that `*[::1]` does NOT
+        // start with `[` and contains `[` / `]`, so it is rejected below as invalid, matching httpx.
+        let (raw_host, port) = if let Some(rest) = host_port.strip_prefix('[') {
             let (h, tail) = rest.split_once(']')?;
             if h.parse::<std::net::Ipv6Addr>().is_err() {
                 return None;
@@ -376,14 +423,18 @@ impl UrlPattern {
                 None
             } else {
                 let p_str = tail.strip_prefix(':')?;
-                Some(p_str.parse::<u16>().ok()?)
+                if p_str.is_empty() {
+                    None
+                } else {
+                    Some(p_str.parse::<u16>().ok()?)
+                }
             };
             (h.to_ascii_lowercase(), port)
         } else {
-            if authority.contains('[') || authority.contains(']') {
+            if host_port.contains('[') || host_port.contains(']') {
                 return None;
             }
-            let (h, port) = if let Some((h, p_str)) = authority.rsplit_once(':') {
+            let (h, port) = if let Some((h, p_str)) = host_port.rsplit_once(':') {
                 if h.contains(':') {
                     return None;
                 }
@@ -394,11 +445,11 @@ impl UrlPattern {
                 };
                 (h, p)
             } else {
-                (authority, None)
+                (host_port, None)
             };
             (h.to_ascii_lowercase(), port)
         };
-        // Normalize default port to None for http/https patterns, matching `httpx.URL.port`.
+        // Lower-case scheme already computed above; drop default port for http/https.
         let port = match (scheme.as_str(), port) {
             ("http", Some(80)) | ("https", Some(443)) => None,
             _ => port,
@@ -409,6 +460,15 @@ impl UrlPattern {
             raw_host
         };
         Some(Self { scheme, host, port })
+    }
+
+    /// Priority tuple matching `httpx._utils.URLPattern.priority`:
+    /// explicit port first, then longer host, then longer scheme.
+    fn priority(&self) -> (u8, isize, isize) {
+        let port_priority = u8::from(self.port.is_none());
+        let host_priority = -(self.host.len() as isize);
+        let scheme_priority = -(self.scheme.len() as isize);
+        (port_priority, host_priority, scheme_priority)
     }
 
     fn matches(&self, target_scheme: &str, target_host: &str, target_port: Option<u16>) -> bool {
@@ -500,11 +560,7 @@ pub(crate) async fn connect_http_tunnel(
 ) -> Result<TransportStream, HttpError> {
     let label = proxy.safe_label();
     let mut stream = dial_proxy_stream(proxy, tls).await?;
-    let authority = if target_host.contains(':') && !target_host.starts_with('[') {
-        format!("[{target_host}]:{target_port}")
-    } else {
-        format!("{target_host}:{target_port}")
-    };
+    let authority = format!("{target_host}:{target_port}");
     let mut req = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some(auth) = proxy.basic_auth_header() {
         req.push_str(&format!("Proxy-Authorization: {auth}\r\n"));

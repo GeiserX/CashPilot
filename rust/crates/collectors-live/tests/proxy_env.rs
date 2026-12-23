@@ -568,7 +568,7 @@ fn no_proxy_matches_httpx_513_case_fixture_with_zero_differences() {
 
 #[tokio::test]
 async fn connect_rejects_oversized_response_headers_and_sends_proxy_auth() {
-    // Oversized CONNECT response (>16 KiB without \r\n\r\n) must fail closed (break 115).
+    // Oversized CONNECT response (>16 KiB without \r\n\r\n) must fail closed.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let seen_req = Arc::new(Mutex::new(String::new()));
@@ -580,6 +580,9 @@ async fn connect_rejects_oversized_response_headers_and_sends_proxy_auth() {
             *seen_bg.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
             let huge = format!("HTTP/1.1 200 OK\r\nX-Pad: {}", "a".repeat(20_000));
             let _ = s.write_all(huge.as_bytes()).await;
+            let _ = s.flush().await;
+            // Keep the socket open so the client hits the 16 KiB header limit rather than EOF.
+            tokio::time::sleep(Duration::from_secs(5)).await;
         }
     });
 
@@ -593,8 +596,8 @@ async fn connect_rejects_oversized_response_headers_and_sends_proxy_auth() {
         .expect_err("oversized CONNECT headers without terminator must fail");
     let msg = err.to_string();
     assert!(
-        msg.contains("too large") || msg.contains("CONNECT"),
-        "expected CONNECT header size error, got: {msg}"
+        msg.contains("too large"),
+        "expected CONNECT header size limit error ('too large'), got: {msg}"
     );
     let req = seen_req.lock().unwrap().clone();
     assert!(
@@ -607,4 +610,68 @@ async fn connect_rejects_oversized_response_headers_and_sends_proxy_auth() {
         "CONNECT request must include Proxy-Authorization header, got: {req}"
     );
     srv.abort();
+}
+
+#[test]
+fn no_proxy_mount_priority_and_edge_entries_match_httpx() {
+    // Fixed table covering httpx 0.28.1 mount priority, duplicate key replacement,
+    // default-port normalization after lower-casing scheme, bracketed IPv6 empty port,
+    // and userinfo stripping (no Python required).
+    let proxy = "http://proxy.internal:8080";
+    let cases: &[(&str, &str, bool)] = &[
+        // Hostless entries sort at or behind the proxy mount, so proxy wins.
+        ("all://", "https://example.com/", true),
+        ("all://*", "https://example.com/", true),
+        ("https://*", "https://example.com/", true),
+        ("http://*", "http://example.com/", true),
+        ("https://*:443", "https://example.com/", true),
+        ("https:///", "https://example.com/", true),
+        ("://", "https://example.com/", true),
+        (":", "https://example.com/", true),
+        // Exact same key as proxy mount replaces it -> direct.
+        ("https://", "https://example.com/", false),
+        ("https://", "http://example.com/", true),
+        ("http://", "http://example.com/", false),
+        ("http://", "https://example.com/", true),
+        // Upper-case scheme lower-cased before dropping default port -> direct on 443, proxy on 8443.
+        ("HTTPS://example.com:443", "https://example.com/", false),
+        ("HTTPS://example.com:443", "https://example.com:443/", false),
+        (
+            "HTTPS://example.com:443",
+            "https://example.com:8443/",
+            false,
+        ),
+        ("HTTPS://example.com:443", "http://example.com/", true),
+        // Bracketed IPv6 with trailing empty colon -> direct.
+        ("all://[::1]:", "https://[::1]/", false),
+        ("all://[::1]:", "http://[::1]:8080/", false),
+        ("http://[::1]:", "http://[::1]/", false),
+        ("http://[::1]:", "https://[::1]/", true),
+        // Userinfo stripped before host matching -> direct.
+        ("https://user:pw@example.com", "https://example.com/", false),
+        (
+            "https://user:pw@example.com",
+            "https://example.com:8443/",
+            false,
+        ),
+        ("https://user:pw@example.com", "http://example.com/", true),
+        // Wildcard `*` clears all mounts -> direct.
+        ("*", "https://example.com/", false),
+        ("example.org, *", "http://example.com/", false),
+    ];
+
+    for &(no_proxy, url_str, expect_proxy) in cases {
+        let env = ProxyEnv {
+            http_proxy: Some(proxy.to_owned()),
+            https_proxy: Some(proxy.to_owned()),
+            all_proxy: Some(proxy.to_owned()),
+            no_proxy: Some(no_proxy.to_owned()),
+        };
+        let url = url::Url::parse(url_str).unwrap();
+        let got = env.resolve_for(&url).is_some();
+        assert_eq!(
+            got, expect_proxy,
+            "NO_PROXY={no_proxy:?} target={url_str}: expected proxy={expect_proxy}, got {got}"
+        );
+    }
 }
