@@ -1732,7 +1732,7 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
                  VALUES (1, 'cid-act', 'act-box', '', 'online', '{}')",
                 [],
             )?;
-            c.execute("DROP TABLE activity_raw", [])?;
+            c.execute("DROP TABLE activity_dest_raw", [])?;
             Ok(())
         })
         .unwrap();

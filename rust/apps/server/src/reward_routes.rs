@@ -655,6 +655,6 @@ pub fn routes(
         fixed,
         client,
         rates,
-        lock: cashpilot_server_jobs::jobs::claims_tick::claim_lock(),
+        lock: cashpilot_server_jobs::jobs::claims_tick::claim_lock(&store),
     })
 }

@@ -38,11 +38,24 @@ pub const MAX_POSTS_PER_WINDOW: i64 = 3;
 /// or restart between send and store never double-sends in the same window.
 pub const PRE_SEND_HOLD_HOURS: i64 = 24;
 
-/// Single process-wide lock serializing claim actions across the HTTP buttons
+/// Shared per-database lock serializing claim actions across the HTTP buttons
 /// (`reward_routes`) and the scheduled `ClaimsTick` job (`routers/claims.py:claim_lock`).
-pub fn claim_lock() -> Arc<tokio::sync::Mutex<()>> {
-    static LOCK: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
-    LOCK.get_or_init(|| Arc::new(tokio::sync::Mutex::new(())))
+/// Keyed by `store.db_path()` so every route and job on the same server shares
+/// one lock while independent test stores never contend on each other.
+pub fn claim_lock(store: &ServerStore) -> Arc<tokio::sync::Mutex<()>> {
+    let Some(path) = store.db_path() else {
+        return Arc::new(tokio::sync::Mutex::new(()));
+    };
+    static LOCKS: OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>,
+        >,
+    > = OnceLock::new();
+    let map = LOCKS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .entry(path.to_path_buf())
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
         .clone()
 }
 
@@ -1081,7 +1094,7 @@ pub async fn run_claims_tick_with_jitter(
 
         let jitter = fixed_jitter.unwrap_or_else(random_fraction);
         let event = {
-            let _guard = claim_lock().lock_owned().await;
+            let _guard = claim_lock(&jobs.store).lock_owned().await;
             match attempt_one(jobs, &item, now, &locale, jitter, runner).await {
                 Ok(ev) => ev,
                 Err(err) => {

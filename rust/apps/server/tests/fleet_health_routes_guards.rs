@@ -598,12 +598,9 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
     let mut stop_task = tokio::spawn(async move {
         let req = Request::builder()
             .method(Method::POST)
-            .uri("/api/workers/1/command")
+            .uri("/api/services/honeygain/stop?worker_id=1")
             .header(header::AUTHORIZATION, format!("Bearer {key_c}"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                json!({"action": "stop", "slug": "honeygain"}).to_string(),
-            ))
+            .body(Body::empty())
             .unwrap();
         app_c.oneshot(req).await.unwrap()
     });
@@ -631,7 +628,8 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
 async fn bind_worker_caller_attaches_live_caller_and_worker_calls_ignore_http_proxy() {
     let dir = tempfile::tempdir().unwrap();
     let env = Env::from_pairs([
-        ("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap()),
+        ("DATA_DIR", dir.path().to_str().unwrap()),
+        ("FLEET_DIR", dir.path().to_str().unwrap()),
         ("CASHPILOT_FLEET_API_KEY", "test-fleet-key-bind"),
     ]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
