@@ -71,6 +71,27 @@ fn fail_at(at: &'static str, kind: ErrorKind) {
     })));
 }
 
+/// The copy leaves our private work folder, so it must not depend on what a parent gives:
+/// Windows marks every right that comes from a parent with `(I)`.
+#[cfg(windows)]
+#[test]
+fn a_published_copy_has_only_access_rights_of_its_own() {
+    let tmp = old_folder();
+    let copy = make_copy(tmp.path()).unwrap().path;
+    let rights = |path: &Path| {
+        let out = std::process::Command::new("icacls")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let own = rights(&copy);
+    assert!(own.contains("(F)") && !own.contains("(I)"), "{own}");
+    let parent = rights(&tmp.path().join("data"));
+    assert!(parent.contains("(I)"), "this folder only inherits: {parent}");
+}
+
 #[test]
 fn a_copy_holds_the_whole_folder_and_leaves_nothing_else() {
     let tmp = old_folder();
