@@ -4211,7 +4211,7 @@ async fn flatline_skips_bad_dates_and_handles_infinite_balances() {
         "flat service must still be detected alongside bad-date and infinite-balance rows"
     );
     assert!(
-        series.get("bad_dates").is_none(),
+        !series.contains_key("bad_dates"),
         "bad-date rows must be skipped"
     );
     assert!(
