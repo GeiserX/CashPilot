@@ -25,13 +25,12 @@ static EN_MESSAGES: LazyLock<Value> = LazyLock::new(|| {
 });
 
 fn format_retention_alert(locale: &str, platform: &str, figure: &str, day: Option<&str>) -> String {
-    let template = EN_MESSAGES
-        .get(ALERT_RETENTION_KEY)
-        .and_then(Value::as_str)
-        .unwrap_or(ALERT_RETENTION_KEY);
-    cashpilot_i18n::format_message(
-        locale,
-        template,
+    let active = cashpilot_bundled_assets::locale_json(locale)
+        .and_then(|raw| serde_json::from_slice::<Value>(raw).ok())
+        .unwrap_or(Value::Null);
+    let catalog = cashpilot_i18n::Catalog::web(locale, &EN_MESSAGES, &active);
+    catalog.t(
+        ALERT_RETENTION_KEY,
         &json!({
             "platform": platform,
             "figure": figure,
@@ -244,17 +243,21 @@ async fn run_data_retention_inner(
             Outcome::Success
         }
         Err(err @ (RetainError::WouldChangeReport { .. } | RetainError::Incomplete { .. })) => {
-            let (subject, figure) = match &err {
-                RetainError::WouldChangeReport { table, platform } => (platform.as_str(), *table),
-                RetainError::Incomplete { platform } => (platform.as_str(), "earnings"),
-                _ => ("earnings", "earnings"),
+            let (subject, figure, day) = match &err {
+                RetainError::WouldChangeReport {
+                    table,
+                    platform,
+                    day,
+                } => (platform.as_str(), *table, day.as_deref()),
+                RetainError::Incomplete { platform } => (platform.as_str(), "earnings", None),
+                _ => ("earnings", "earnings", None),
             };
             let locale = jobs
                 .health
                 .lock()
                 .map(|h| h.background_locale.clone())
                 .unwrap_or_else(|_| "en".to_owned());
-            let msg = format_retention_alert(&locale, subject, figure, None);
+            let msg = format_retention_alert(&locale, subject, figure, day);
             if let Ok(mut h) = jobs.health.lock() {
                 h.retention_warning = Some(msg.clone());
             }

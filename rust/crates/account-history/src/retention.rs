@@ -29,6 +29,7 @@ pub enum RetainError {
     WouldChangeReport {
         table: &'static str,
         platform: String,
+        day: Option<String>,
     },
     /// Closes of an expired platform were still present after the delete.
     Incomplete {
@@ -42,7 +43,19 @@ impl fmt::Display for RetainError {
         match self {
             Self::JournalingDisabled => f.write_str("SQLite rollback requires journaling"),
             Self::History(error) => error.fmt(f),
-            Self::WouldChangeReport { table, platform } => write!(
+            Self::WouldChangeReport {
+                table,
+                platform,
+                day: Some(day),
+            } => write!(
+                f,
+                "retention would change {table} rows of platform {platform} on {day}"
+            ),
+            Self::WouldChangeReport {
+                table,
+                platform,
+                day: None,
+            } => write!(
                 f,
                 "retention would change {table} rows of platform {platform}"
             ),
@@ -132,23 +145,65 @@ impl From<ValueRef<'_>> for Cell {
     }
 }
 
-/// Rows per table and platform, each list in primary-key order.
-type Inputs = BTreeMap<(&'static str, String), Vec<Vec<Cell>>>;
+/// Rows per table and platform, each list in primary-key order, plus the
+/// optional column index of the date/effective field in each row's `Vec<Cell>`.
+struct Inputs {
+    rows: BTreeMap<(&'static str, String), Vec<Vec<Cell>>>,
+    day_col: BTreeMap<&'static str, usize>,
+}
 
 fn inputs(db: &Connection) -> rusqlite::Result<Inputs> {
-    let mut out = Inputs::new();
+    let mut rows_map = BTreeMap::<(&'static str, String), Vec<Vec<Cell>>>::new();
+    let mut day_col = BTreeMap::new();
     for (table, sql) in INPUTS {
         let mut statement = db.prepare(sql)?;
         let width = statement.column_count();
+        let day_idx = match table {
+            "earnings" => statement.column_index("date").ok(),
+            "account_rules" => statement.column_index("effective").ok(),
+            _ => None,
+        };
+        if let Some(idx) = day_idx.filter(|&i| i >= 1) {
+            day_col.insert(table, idx - 1);
+        }
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let cells = (1..width)
                 .map(|index| row.get_ref(index).map(Cell::from))
                 .collect::<Result<_, _>>()?;
-            out.entry((table, row.get(0)?)).or_default().push(cells);
+            rows_map
+                .entry((table, row.get(0)?))
+                .or_default()
+                .push(cells);
         }
     }
-    Ok(out)
+    Ok(Inputs {
+        rows: rows_map,
+        day_col,
+    })
+}
+
+fn changed_day(
+    before: Option<&Vec<Vec<Cell>>>,
+    after: Option<&Vec<Vec<Cell>>>,
+    day_idx: Option<usize>,
+) -> Option<String> {
+    let idx = day_idx?;
+    let b = before.map(Vec::as_slice).unwrap_or_default();
+    let a = after.map(Vec::as_slice).unwrap_or_default();
+    let diff_row = b
+        .iter()
+        .zip(a.iter())
+        .find_map(|(r1, r2)| (r1 != r2).then_some(r1))
+        .or_else(|| b.get(a.len()))
+        .or_else(|| a.get(b.len()))?;
+    match diff_row.get(idx) {
+        Some(Cell::Text(bytes)) => std::str::from_utf8(bytes)
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    }
 }
 
 /// Delete the closes of every platform whose last close is before `cutoff`,
@@ -255,7 +310,9 @@ pub fn retain_in_tx_at(
 
     let mut before = inputs(tx)?;
     let removed: BTreeSet<&str> = report.removed.iter().map(String::as_str).collect();
-    before.retain(|(table, platform), _| *table != "earnings" || !removed.contains(&**platform));
+    before
+        .rows
+        .retain(|(table, platform), _| *table != "earnings" || !removed.contains(&**platform));
     for platform in &report.removed {
         report.earnings += tx.execute(DELETE, [platform])?;
     }
@@ -268,15 +325,27 @@ pub fn retain_in_tx_at(
     }
     let after = inputs(tx)?;
     let changed = before
+        .rows
         .keys()
-        .chain(after.keys())
-        .find(|key| before.get(*key) != after.get(*key))
-        .map(|(table, platform)| (*table, platform.clone()));
+        .chain(after.rows.keys())
+        .find(|key| before.rows.get(*key) != after.rows.get(*key))
+        .map(|key| {
+            let day = changed_day(
+                before.rows.get(key),
+                after.rows.get(key),
+                before.day_col.get(key.0).copied(),
+            );
+            (key.0, key.1.clone(), day)
+        });
     // Free both copies before returning.
     drop(before);
     drop(after);
-    if let Some((table, platform)) = changed {
-        return Err(RetainError::WouldChangeReport { table, platform });
+    if let Some((table, platform, day)) = changed {
+        return Err(RetainError::WouldChangeReport {
+            table,
+            platform,
+            day,
+        });
     }
     Ok(report)
 }

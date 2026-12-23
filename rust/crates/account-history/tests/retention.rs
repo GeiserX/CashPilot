@@ -424,6 +424,7 @@ fn a_changed_row_on_an_intermediate_day_is_refused_and_rolled_back() {
             RetainError::WouldChangeReport {
                 table: at,
                 platform: of,
+                ..
             } => assert_eq!((at, of.as_str()), (table, platform), "{body}"),
             other => panic!("{body}: {other:?}"),
         }
