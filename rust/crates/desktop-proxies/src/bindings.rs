@@ -123,6 +123,8 @@ pub type Operation<'a, T> = BoxFuture<'a, Result<T, ProxyError>>;
 
 /// The Go runtime.ProxyProvider boundary. Implementations use the checked
 /// engine session and must clean up throwaway sidecars on cancellation.
+/// What a call found out (the engine, a container's ID, labels, networks, fence or trip) holds
+/// only for that connection and container: after a reconnect it is read again before acting.
 pub trait ProxyProvider: Send + Sync {
     fn own_ip(&self) -> BoxFuture<'_, String>;
     /// The same checked engine and isolation controller used for copies.
@@ -168,6 +170,11 @@ pub struct ProxyBindings {
     /// try failed, or nothing while none has ended. A proxy that is not here was not
     /// compared with a listing since its cap was reached or this app started.
     pub(crate) unstopped: Mutex<BTreeMap<i64, BTreeMap<String, String>>>,
+    /// The pairs that ran when their cap stopped them and whose mark could not be written,
+    /// by proxy and slug, with until when that stop can take effect. Each pass and each
+    /// reset writes them before it looks at the marks. Lost only when the app ends before
+    /// the store can be written again.
+    pub(crate) owed: Mutex<BTreeMap<(i64, String), i64>>,
     pub(crate) ticking: tokio::sync::Mutex<()>,
     pub exit_scorer: Option<Arc<Scorer>>,
     pub now: fn() -> i64,
@@ -230,6 +237,7 @@ impl ProxyBindings {
             provider,
             last: Mutex::default(),
             unstopped: Mutex::default(),
+            owed: Mutex::default(),
             ticking: tokio::sync::Mutex::new(()),
             exit_scorer: None,
             now: || {
@@ -451,11 +459,16 @@ impl ProxyBindings {
     }
     pub fn delete_proxy(&self, id: i64) -> Result<(), String> {
         self.app.ready()?;
-        self.write(|db| db.delete(id))
+        self.write(|db| db.delete(id))?;
+        self.owed
+            .lock()
+            .unwrap()
+            .retain(|(proxy, _), _| *proxy != id);
+        Ok(())
     }
     pub async fn test_proxy(&self, id: i64) -> Result<ProxyTestResult, String> {
         self.app.ready()?;
-        let (d, _) = self.read(|db| db.load(id))?;
+        let (d, began) = self.read(|db| db.load(id))?;
         let p = self.docker()?;
         let result = bounded(probe::WHOLE_TEST.as_secs(), async {
             let own = self.own_ip(p).await;
@@ -472,14 +485,18 @@ impl ProxyBindings {
         let at = rfc3339((self.now)());
         let kept = self.write(|db| {
             let (now, mut state) = db.load(id)?;
-            if !now.same_connection(&d) {
+            // Saved back and forth it is the same again, but not what was tested.
+            if state.revision != began.revision || !now.same_connection(&d) {
                 return Ok(false);
             }
             if let Ok(exit) = &result {
                 state.last_exit_ip = exit.exit_ip.clone();
                 state.last_country = exit.country.clone();
                 state.last_checked_at = at.clone();
-                state.exit_revision = Some(state.revision);
+                state.exit_source = Some(Tunnel {
+                    id: String::new(),
+                    revision: began.revision,
+                });
             }
             state.last_test = Some(TestResult {
                 ok: result.is_ok(),
@@ -562,6 +579,10 @@ impl ProxyBindings {
         let own = tokio::time::timeout_at(deadline, self.own_ip(p))
             .await
             .map_err(|_| "context deadline exceeded")?;
+        // The catalog can have changed during that wait.
+        if let Some(s) = self.catalog.get(slug) {
+            not_gated(&s)?
+        }
         let ticks = needs(&svc);
         let (d, revision, had, before) = self.write(|db| {
             let (d, s) = db.load(id)?;
@@ -631,6 +652,7 @@ impl ProxyBindings {
         }) {
             record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
         }
+        self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
         self.event(&h, id, "proxied_deployed");
         let _ = self.write(|db| db.clear_removed(slug));
         let exit_ip = public_ip(&exit.exit_ip);
@@ -716,6 +738,9 @@ impl ProxyBindings {
         self.app.ready()?;
         bounded(120, async {
             let (h, _guard) = self.hold(slug).await?;
+            // Before the checks: they hold only for a start that follows at once.
+            let p = self.docker()?;
+            let own = self.own_ip(p).await;
             uncapped(&self.read(|db| db.load(id))?.1)?;
             if let Some(s) = self.catalog.get(slug) {
                 not_gated(&s)?
@@ -727,8 +752,7 @@ impl ProxyBindings {
             {
                 self.check_copy(&r)?
             }
-            let p = self.docker()?;
-            let own = self.own_ip(p).await;
+            let asked = (self.now)();
             let (d, revision) = self.write(|db| db.starting(&h, id))?;
             let tunnel = p
                 .start(Start {
@@ -739,8 +763,8 @@ impl ProxyBindings {
                 })
                 .await
                 .map_err(|e| scrub(&d, e.message()))?;
-            let _ = self.write(|db| {
-                db.released(&h, id, Mark::Clear, (self.now)())?;
+            let written = self.write(|db| {
+                db.released(&h, id, Mark::Clear, asked)?;
                 db.installed(
                     &h,
                     id,
@@ -750,6 +774,9 @@ impl ProxyBindings {
                     },
                 )
             });
+            if let Err(e) = written {
+                record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
+            }
             self.event(&h, id, "proxied_started");
             Ok(())
         })
@@ -766,6 +793,7 @@ impl ProxyBindings {
             answered(stop_limit(&copy), self.docker()?.remove(copy))
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
+            self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
             self.event(&h, id, "proxied_removed");
             self.mark(&h, id, Mark::Remove)?;
         }

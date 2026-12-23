@@ -233,6 +233,19 @@ impl Db<'_> {
             )? == 1;
         Ok(Some((marked, earlier)))
     }
+    /// What `ask_stop` would have written for a pair that was live, had it been possible.
+    pub fn owe_start(&self, h: &HeldSlug, id: i64, until: i64) -> Result<()> {
+        h.verify(h.slug()).map_err(err)?;
+        self.conn.execute(
+            "UPDATE proxied_copies SET stopped_by_cap=1 WHERE proxy_id=? AND slug=? \
+             AND stopped_by_owner=0 AND tripped=0",
+            params![id, h.slug()],
+        )?;
+        let mut s = self.load(id)?.1;
+        let end = s.stops_until.entry(h.slug().into()).or_default();
+        *end = until.max(*end);
+        self.save_state(id, &s)
+    }
     /// The stop has its answer. Only an earlier one without can still take effect.
     pub fn stop_answered(&self, h: &HeldSlug, id: i64, earlier: Option<i64>) -> Result<()> {
         h.verify(h.slug()).map_err(err)?;
@@ -241,7 +254,8 @@ impl Db<'_> {
         s.stops_until.extend(earlier.map(|t| (h.slug().into(), t)));
         self.save_state(id, &s)
     }
-    /// The pair runs, as seen or started at `now`. While an earlier stop can still end it,
+    /// The pair runs, as seen or started at `now`: when that was asked for, since the answer
+    /// can come after a stop that ended the pair again. While an earlier stop can still end it,
     /// it stays marked, so that a later pass brings it back.
     pub fn released(&self, h: &HeldSlug, id: i64, change: Mark, now: i64) -> Result<()> {
         self.mark(h, id, change)?;

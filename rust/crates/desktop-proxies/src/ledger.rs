@@ -127,9 +127,10 @@ pub struct State {
     /// None while that is not known.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tunnels: BTreeMap<String, Tunnel>,
-    /// The revision that `last_exit_ip` was read for. None when that is not known.
+    /// The tunnel that `last_exit_ip` was read from, and the revision it was read for. A
+    /// test of the proxy names no tunnel. None when that is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_revision: Option<u64>,
+    pub exit_source: Option<Tunnel>,
     /// Until when a stop at the cap that got no answer can still take effect, by slug.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stops_until: BTreeMap<String, i64>,
@@ -145,6 +146,14 @@ pub struct Tunnel {
 }
 
 impl State {
+    /// Whether `last_exit_ip` is the exit of this connection: it was read for it, by a test
+    /// or from a tunnel that a copy still runs behind.
+    pub fn exit_holds(&self) -> bool {
+        self.exit_source.as_ref().is_some_and(|from| {
+            from.revision == self.revision
+                && (from.id.is_empty() || self.tunnels.values().any(|t| t == from))
+        })
+    }
     /// Whether an exit read of `tunnel` is the exit of this connection. `before` is what
     /// was known of the copy when the reading was asked for: a start since then can have
     /// given the same tunnel another connection.
@@ -488,10 +497,8 @@ pub struct View {
 
 /// Go `PublicView` (proxies.go:352-376).
 pub fn public_view(id: i64, d: &Definition, s: &State, copies: Vec<CopyView>) -> View {
-    let known = |v: &str| match s.exit_revision {
-        Some(r) if r == s.revision => v.to_owned(),
-        _ => String::new(),
-    };
+    let holds = s.exit_holds();
+    let known = |v: &String| if holds { v.clone() } else { String::new() };
     View {
         id,
         name: d.name.clone(),
@@ -672,7 +679,10 @@ pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (St
             out.last_exit_ip = ip;
             out.last_country = r.exit_country.clone();
             out.last_checked_at = rfc3339(now);
-            out.exit_revision = Some(s.revision);
+            out.exit_source = Some(Tunnel {
+                id: r.tunnel_id.clone(),
+                revision: s.revision,
+            });
         }
     }
     counters.retain(|_, v| now - v.seen_at < BASELINE_KEEP_SECS);
@@ -752,7 +762,7 @@ pub fn forget_connection(s: &mut State) {
     s.last_country.clear();
     s.last_checked_at.clear();
     s.last_test = None;
-    s.exit_revision = None;
+    s.exit_source = None;
     s.revision += 1;
 }
 

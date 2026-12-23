@@ -85,12 +85,25 @@ impl ProxyBindings {
         }
     }
 
+    /// Write that a stopped pair has to come back, if that could not be written then. Its
+    /// slug is held, so nothing changes the marks meanwhile.
+    fn settle_owed(&self, h: &HeldSlug, id: i64) {
+        let key = (id, h.slug().to_owned());
+        let until = self.owed.lock().unwrap().get(&key).copied();
+        // Told already when it failed first.
+        if until.is_some_and(|until| self.write(|db| db.owe_start(h, id, until)).is_ok()) {
+            self.owed.lock().unwrap().remove(&key);
+        }
+    }
+
     pub(crate) async fn release(&self, id: i64, wait: bool) -> Result<Vec<String>, String> {
         self.unstopped.lock().unwrap().remove(&id);
+        let owed = self.owed.lock().unwrap().clone();
+        let owed = |r: &CopyRecord| owed.contains_key(&(id, r.slug.clone()));
         let records = self
             .read(|db| db.records(id))
             .map_err(|e| format!("{}: {e}", ts("go.services.proxy.capLiftedNoList", &[])))?;
-        if !records.iter().any(|r| r.capped) {
+        if !records.iter().any(|r| r.capped || owed(r)) {
             return Ok(vec![]);
         }
         let p = self
@@ -98,7 +111,8 @@ impl ProxyBindings {
             .map_err(|e| format!("{}: {e}", ts("go.services.proxy.capLiftedNoStart", &[])))?;
         let own = self.own_ip(p).await;
         let mut started = vec![];
-        for r in records.into_iter().filter(|r| r.capped && !r.tripped) {
+        let back = |r: &CopyRecord| (r.capped || owed(r)) && !r.tripped;
+        for r in records.into_iter().filter(back) {
             let (h, _guard) = if wait {
                 self.hold(&r.slug).await?
             } else {
@@ -107,6 +121,7 @@ impl ProxyBindings {
                 };
                 hold
             };
+            self.settle_owed(&h, id);
             let result = bounded(720, async {
                 let ((_, s), record) = self.read(|db| {
                     Ok((
@@ -119,8 +134,9 @@ impl ProxyBindings {
                     return Ok(false);
                 }
                 self.check_copy(&c)?;
+                let asked = (self.now)();
                 self.automatic(p, &h, id, &own).await?;
-                self.write(|db| db.released(&h, id, Mark::Uncap, (self.now)()))?;
+                self.write(|db| db.released(&h, id, Mark::Uncap, asked))?;
                 Ok(true)
             })
             .await;
@@ -172,11 +188,12 @@ impl ProxyBindings {
             return Ok(());
         }
         self.check_copy(&c)?;
+        let asked = (self.now)();
         self.automatic(p, &h, id, own).await?;
         if c.capped {
             self.write(|db| {
                 if db.load(id)?.1.capped_at.is_empty() {
-                    db.released(&h, id, Mark::Uncap, (self.now)())?
+                    db.released(&h, id, Mark::Uncap, asked)?
                 }
                 Ok(())
             })?;
@@ -233,12 +250,14 @@ impl ProxyBindings {
         let copy = self.copy(&h, id);
         // The call ends within its limit, and what it asked Docker for within another.
         let until = (self.now)() + 2 * stop_limit(&copy).as_secs() as i64;
+        let mut owed_now = false;
         let (marked, earlier) = match self.write(|db| db.ask_stop(&h, id, live, until)) {
             Ok(Some(asked)) => asked,
             Ok(None) => return self.stop_ended(id, slug, None),
             Err(e) => {
                 // The cap is known and holds all the same.
                 record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
+                owed_now = live && self.owe(id, slug, until);
                 (false, None)
             }
         };
@@ -252,6 +271,9 @@ impl ProxyBindings {
             }
         };
         self.stop_ended(id, slug, None);
+        if owed_now && change.is_none() {
+            self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
+        }
         let written = self.write(|db| {
             if let Some(change) = change {
                 db.mark(&h, id, change)?
@@ -261,8 +283,23 @@ impl ProxyBindings {
         match written {
             Ok(()) if matches!(change, Some(Mark::Cap)) => self.event(&h, id, "proxied_capped"),
             Ok(()) => {}
-            Err(e) => record_runtime_event(&self.app, slug, "proxied_mark_error", &e),
+            Err(e) => {
+                record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
+                if matches!(change, Some(Mark::Cap)) {
+                    self.owe(id, slug, 0);
+                }
+            }
         }
+    }
+
+    /// Remember that a stopped pair has to come back, until that can be written. True when
+    /// it was not owed before.
+    fn owe(&self, id: i64, slug: &str, until: i64) -> bool {
+        let mut owed = self.owed.lock().unwrap();
+        let had = owed.get(&(id, slug.to_owned())).copied();
+        let until = until.max(had.unwrap_or_default());
+        owed.insert((id, slug.to_owned()), until);
+        had.is_none()
     }
 
     fn message(&self, id: i64, d: &Definition, s: &State) -> String {
@@ -312,6 +349,12 @@ impl ProxyBindings {
 
     pub async fn tick_once(&self) {
         let _serial = self.ticking.lock().await;
+        let owed = self.owed.lock().unwrap().clone();
+        for (id, slug) in owed.keys() {
+            if let Ok((h, _guard)) = self.slugs.try_lock(slug) {
+                self.settle_owed(&h, *id)
+            }
+        }
         let Ok(p) = self.docker() else { return };
         let known = self
             .read(|db| {
@@ -408,8 +451,10 @@ impl ProxyBindings {
             {
                 let mut all = self.unstopped.lock().unwrap();
                 // A listing can be older than a start, so one that is down is looked at
-                // again below: at first all of them, later those that are open.
+                // again below: at first all of them, later those that are open. One that
+                // has no record, or none that can be read, is a copy all the same.
                 if crossed || !all.contains_key(&id) {
+                    targets.extend(mine.iter().map(|c| c.slug.clone()));
                     targets.extend(records.into_iter().map(|c| c.slug))
                 }
                 let open = all.entry(id).or_default();
