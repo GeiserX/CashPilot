@@ -50,7 +50,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Linux and its Arm version on the system the release files are built on.
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -88,12 +89,14 @@ jobs:
           DESKTOP_RUNNER: ${{ runner.environment }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = Join-Path $env:RUNNER_TEMP 'CashPilot-Desktop-windows-amd64.exe'
+          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
+          $exe = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch.exe"
           $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
               Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
           Copy-Item -LiteralPath target/debug/cashpilot-desktop.exe -Destination $exe
           try {
-              ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $version
+              ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $version -Arch $arch
+              ./packaging/desktop/windows/open.ps1 -Application $exe
           } finally {
               Remove-Item -LiteralPath $exe
           }
@@ -112,12 +115,17 @@ jobs:
           $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
               Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
           $binary = (Resolve-Path target/debug/cashpilot-desktop.exe).Path
-          $setup = Join-Path $env:RUNNER_TEMP 'CashPilot-Desktop-windows-amd64-setup.exe'
+          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
+          $other = @{ amd64 = 'arm64'; arm64 = 'amd64' }[$arch]
+          $setup = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch-setup.exe"
+          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
           # makensis moves into the script's folder, so ${__FILEDIR__} needs an absolute path.
           $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
-          & $makensis -V2 "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$setup" $script
-          if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
-          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup
+          foreach ($target in @(@($arch, $setup), @($other, $wrong))) {
+              & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$($target[1])" $script
+              if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
+          }
+          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
 
   windows-task-proof:
     runs-on: windows-latest

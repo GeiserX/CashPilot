@@ -632,8 +632,11 @@ DESKTOP_FILES = (
     "CashPilot-Desktop-darwin-amd64.zip",
     "CashPilot-Desktop-darwin-arm64.zip",
     "CashPilot-Desktop-linux-amd64.tar.gz",
+    "CashPilot-Desktop-linux-arm64.tar.gz",
     "CashPilot-Desktop-windows-amd64-setup.exe",
     "CashPilot-Desktop-windows-amd64.exe",
+    "CashPilot-Desktop-windows-arm64-setup.exe",
+    "CashPilot-Desktop-windows-arm64.exe",
 )
 
 

@@ -3,7 +3,7 @@
 # window of its own on the screen.
 #
 #   packaging/desktop/open.sh CashPilot-Desktop-darwin-ARCH.zip
-#   dbus-run-session -- xvfb-run -a packaging/desktop/open.sh CashPilot-Desktop-linux-amd64.tar.gz
+#   dbus-run-session -- xvfb-run -a packaging/desktop/open.sh CashPilot-Desktop-linux-ARCH.tar.gz
 #
 # The application writes into the user's folders, so it is for a disposable CI runner.
 set -euo pipefail

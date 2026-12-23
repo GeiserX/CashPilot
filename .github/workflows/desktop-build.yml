@@ -89,8 +89,13 @@ jobs:
             name: darwin-amd64
           - os: windows-latest
             name: windows-amd64
-          - os: ubuntu-24.04 # The oldest glibc a user needs is this system's.
+          - os: windows-11-arm
+            name: windows-arm64
+          # A program needs the glibc it was built with, and Debian 12 has 2.36. This has 2.35.
+          - os: ubuntu-22.04
             name: linux-amd64
+          - os: ubuntu-22.04-arm
+            name: linux-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
@@ -141,9 +146,9 @@ jobs:
           DESKTOP_RUNNER: ${{ runner.environment }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = Join-Path $env:RUNNER_TEMP 'desktop\CashPilot-Desktop-windows-amd64.exe'
+          $exe = Join-Path $env:RUNNER_TEMP "desktop\CashPilot-Desktop-$env:NAME.exe"
           Copy-Item -LiteralPath target/release/cashpilot-desktop.exe -Destination $exe
-          ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $env:VERSION
+          ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $env:VERSION -Arch ($env:NAME.Split('-')[1])
           ./packaging/desktop/windows/open.ps1 -Application $exe
       - name: Build and check the Windows setup
         if: runner.os == 'Windows'
@@ -154,15 +159,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
           $makensis = ./packaging/desktop/windows/nsis.ps1
           $out = Join-Path $env:RUNNER_TEMP desktop
-          $setup = Join-Path $out 'CashPilot-Desktop-windows-amd64-setup.exe'
-          $portable = Join-Path $out 'CashPilot-Desktop-windows-amd64.exe'
+          $arch = $env:NAME.Split('-')[1]
+          $other = @{ amd64 = 'arm64'; arm64 = 'amd64' }[$arch]
+          $setup = Join-Path $out "CashPilot-Desktop-$env:NAME-setup.exe"
+          $portable = Join-Path $out "CashPilot-Desktop-$env:NAME.exe"
+          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
           # makensis moves into the script's folder, so every path is absolute.
           $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
-          & $makensis -V2 "-DARG_BINARY=$portable" "-DINFO_PRODUCTVERSION=$env:VERSION" "-DOUTFILE=$setup" $script
-          if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
+          foreach ($target in @(@($arch, $setup), @($other, $wrong))) {
+              & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$portable" "-DINFO_PRODUCTVERSION=$env:VERSION" "-DOUTFILE=$($target[1])" $script
+              if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
+          }
           $found = (Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim()
           if ($found -cne $env:VERSION) { throw "the setup has version $found, expected $env:VERSION" }
-          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup
+          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-file-${{ matrix.name }}
@@ -170,8 +180,45 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Raspberry Pi OS is Debian. Its two current versions get only the packages the README names.
+  open-debian:
+    needs: native
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: linux-amd64
+            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+          - os: ubuntu-24.04
+            name: linux-amd64
+            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+          - os: ubuntu-24.04-arm
+            name: linux-arm64
+            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+          - os: ubuntu-24.04-arm
+            name: linux-arm64
+            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-file-${{ matrix.name }}
+          path: files # In the workspace: runner.temp names a folder outside the container.
+      - name: Open the archive with the documented packages only
+        run: bash packaging/desktop/linux/debian.sh "../files/CashPilot-Desktop-$NAME.tar.gz"
+
   collect:
-    needs: [start-program, native]
+    needs: [start-program, native, open-debian]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -6,8 +6,8 @@ storage. No native executable, archive or installer is published.
 
 | Platform | Coverage |
 | --- | --- |
-| [Linux x64](linux/README.md) | Verify a one-file tarball, restore its permissions and invoke the malformed flag guard. |
-| [Windows x64](windows/README.md) | Inspect the portable executable, its GUI subsystem, version resource and application manifest. |
+| [Linux x64 and Arm64](linux/README.md) | Verify a one-file tarball, restore its permissions, invoke the malformed flag guard and refuse a file that Debian 12 cannot start. |
+| [Windows x64 and Arm64](windows/README.md) | Inspect the portable executable, its GUI subsystem, version resource and application manifest. |
 | [macOS](macos/README.md) | Check one native architecture, the macOS 12 minimum, bundle identity, localized names and ZIP contents. |
 
 The [desktop workflow](../../../.github/workflows/rust-desktop.yml) builds
@@ -36,10 +36,11 @@ as artifacts of the run. Their version is `0.0.<run number>`.
 | Step | What must pass |
 | --- | --- |
 | `cashpilot-env` | [start_program.sh](linux/start_program.sh): static for amd64 and arm64, and it starts in an empty root folder. |
-| Each system | Release build and Desktop tests, then the package checks above with `--out`, which keeps the checked archive. |
+| Each system and processor | Release build and Desktop tests, then the package checks above with `--out`, which keeps the checked archive. |
 | Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. |
-| Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. |
-| All files | Exactly the five Desktop files, one `SHA256SUMS`, and a dry run of the package manifests. |
+| Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. Each setup accepts only its own processor. |
+| Debian 12 and 13 | [debian.sh](linux/debian.sh): each Linux file opens with only the packages a user is told to install. |
+| All files | Exactly the eight Desktop files, one `SHA256SUMS`, and a dry run of the package manifests. |
 
 [version.sh](version.sh) sets the version. `tests/test_desktop_build.py` lists
 what the workflow may contain, so a new action or permission needs a change there.

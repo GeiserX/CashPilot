@@ -128,6 +128,15 @@ an installed Wails process has not been established.
 The release filenames to retain when packaging is validated are
 `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-darwin-arm64.zip`,
 `CashPilot-Desktop-linux-amd64.tar.gz`, `CashPilot-Desktop-windows-amd64.exe`
-and `CashPilot-Desktop-windows-amd64-setup.exe`. Bundling is disabled.
+and `CashPilot-Desktop-windows-amd64-setup.exe`. The Arm files are
+`CashPilot-Desktop-linux-arm64.tar.gz`, `CashPilot-Desktop-windows-arm64.exe`
+and `CashPilot-Desktop-windows-arm64-setup.exe`. The Linux files support Debian 12,
+the 64-bit Raspberry Pi OS built on it, and newer systems, with these packages:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1
+```
+
+Bundling is disabled.
 [CI packaging checks](../../packaging/desktop/README.md) use temporary
 unsigned candidates. They perform no installation, signing or publication.

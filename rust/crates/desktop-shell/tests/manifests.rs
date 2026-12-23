@@ -57,10 +57,29 @@ fn templates_point_at_the_cashpilot_release() {
     ));
     assert!(cask.contains("app \"cashpilot-desktop.app\""));
     let pkgbuild = &templates()[1].1;
-    assert!(pkgbuild.contains("CashPilot-Desktop-linux-amd64.tar.gz"));
+    // Each processor gets its own file and its own checksum.
+    for (arch, file, token) in [
+        ("x86_64", "amd64", "SHA_LINUX_AMD64"),
+        ("aarch64", "arm64", "SHA_LINUX_ARM64"),
+    ] {
+        let source = pkgbuild
+            .lines()
+            .find(|l| l.starts_with(&format!("source_{arch}=(")))
+            .expect(arch);
+        assert!(source.contains(&format!("/CashPilot-Desktop-linux-{file}.tar.gz\"")));
+        assert!(pkgbuild.contains(&format!("\nsha256sums_{arch}=('@{token}@')\n")));
+    }
+    assert!(pkgbuild.contains("\narch=('x86_64' 'aarch64')\n"));
     assert!(pkgbuild.contains("install -Dm755 \"CashPilot Desktop\""));
     let installer = &templates()[3].1;
-    assert!(installer.contains("CashPilot-Desktop-windows-amd64-setup.exe"));
+    for (arch, file, token) in [
+        ("x64", "amd64", "SHA_WINDOWS_AMD64_SETUP"),
+        ("arm64", "arm64", "SHA_WINDOWS_ARM64_SETUP"),
+    ] {
+        assert!(installer.contains(&format!(
+            "- Architecture: {arch}\n  InstallerUrl: https://github.com/GeiserX/CashPilot/releases/download/v@VERSION@/CashPilot-Desktop-windows-{file}-setup.exe\n  InstallerSha256: @{token}@\n"
+        )));
+    }
     assert!(installer.contains("InstallerType: nullsoft"));
     assert!(installer.contains("Scope: user"));
 }

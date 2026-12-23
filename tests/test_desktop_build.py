@@ -26,15 +26,30 @@ ACTIONS = {
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
 }
-RUNNERS = {"ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "macos-latest", "macos-26-intel"}
+RUNNERS = {
+    "ubuntu-22.04",
+    "ubuntu-22.04-arm",
+    "ubuntu-24.04",
+    "ubuntu-24.04-arm",
+    "windows-latest",
+    "windows-11-arm",
+    "macos-latest",
+    "macos-26-intel",
+}
+# The only job containers: the two current Debian versions, on which Raspberry Pi OS is built.
+IMAGES = {
+    "debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6",
+    "debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
+}
 WORKFLOW_KEYS = {"name", "on", "permissions", "defaults", "env", "jobs"}
-JOB_KEYS = {"name", "needs", "permissions", "runs-on", "timeout-minutes", "strategy", "env", "steps"}
+JOB_KEYS = {"name", "needs", "permissions", "runs-on", "container", "timeout-minutes", "strategy", "env", "steps"}
 STEP_KEYS = {"name", "if", "uses", "with", "env", "shell", "working-directory", "run"}
 DOWNLOAD_KEYS = {"name", "pattern", "path", "merge-multiple"}  # no run or repository of its own
 SHELLS = {"bash", "pwsh"}
 CONDITIONS = {f"runner.os == '{system}'" for system in ("Linux", "macOS", "Windows")}
 EXPRESSIONS = {
     "inputs.version || format('0.0.{0}', github.run_number)",
+    "matrix.image",
     "matrix.name",
     "matrix.os",
     "matrix.target",
@@ -165,6 +180,12 @@ def problems(text: str) -> list[str]:
             runners = {leg["os"] for leg in matrix["include"]}
         if not runners <= RUNNERS:
             found.append(f"{name}: runner {sorted(map(str, runners - RUNNERS))}")
+        # As a mapping, a container can also have a login, options, ports and volumes.
+        images = {str(job["container"])} if "container" in job else set()
+        if images == {"${{ matrix.image }}"}:
+            images = {str(leg.get("image")) for leg in matrix["include"]}
+        if not images <= IMAGES:
+            found.append(f"{name}: container {sorted(images - IMAGES)}")
         for number, step in enumerate(job.get("steps", []), 1):
             found += _step_problems(f"{name}, step {number}", step)
     # Counted over the whole text, so a mention in `env:` or behind a quote is seen too.
@@ -179,11 +200,21 @@ def test_the_workflow_only_builds_and_checks():
     assert problems(WORKFLOW.read_text()) == []
 
 
+def test_every_target_is_built_and_both_linux_files_open_in_both_debian_versions():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    targets = [f"{system}-{arch}" for system in ("darwin", "linux", "windows") for arch in ("amd64", "arm64")]
+    assert sorted(leg["name"] for leg in jobs["native"]["strategy"]["matrix"]["include"]) == targets
+    opened = {(leg["name"], leg["image"]) for leg in jobs["open-debian"]["strategy"]["matrix"]["include"]}
+    assert opened == {(name, image) for name in ("linux-amd64", "linux-arm64") for image in IMAGES}
+    assert set(jobs["collect"]["needs"]) == {"start-program", "native", "open-debian"}
+
+
 def test_the_desktop_build_is_visible_to_the_release_gate():
     # The gate reads workflow files, not scripts: a build moved into a script hides from it.
     assert "cargo build --locked --release -p cashpilot-desktop --features gui" in WORKFLOW.read_text()
 
 
+DEBIAN_12 = min(IMAGES)
 CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
 JOB = "  frontend:\n"
 READ = "    permissions:\n      contents: read\n"
@@ -215,7 +246,26 @@ CHANGES = {
         "images: job key uses",
     ),
     "an environment": (JOB, f"{JOB}    environment: desktop-release\n", "frontend: job key environment"),
-    "a job container": (JOB, f"{JOB}    container: alpine\n", "frontend: job key container"),
+    "a job container": (JOB, f"{JOB}    container: alpine\n", "frontend: container"),
+    "a job container by tag": (JOB, f"{JOB}    container: debian:12\n", "frontend: container"),
+    "a job container with options": (JOB, f"{JOB}    container: {{ image: {DEBIAN_12} }}\n", "frontend: container"),
+    "service containers": (
+        JOB,
+        f"{JOB}    services: {{ x: {{ image: {DEBIAN_12} }} }}\n",
+        "frontend: job key services",
+    ),
+    "another image in the matrix": (
+        f"            image: {DEBIAN_12}\n",
+        "            image: alpine\n",
+        "open-debian: container",
+    ),
+    "an image without its digest": (
+        f"            image: {DEBIAN_12}\n",
+        "            image: debian:12\n",
+        "open-debian: container",
+    ),
+    "a leg without an image": (f"            image: {DEBIAN_12}\n", "", "open-debian: container"),
+    "a larger runner": ("- os: ubuntu-22.04-arm\n", "- os: ubuntu-22.04-arm-16-cores\n", "native: runner"),
     "a self-hosted runner": ("runs-on: ubuntu-24.04\n", "runs-on: self-hosted\n", "frontend: runner"),
     "an unknown action": (CHECKOUT, f"      - uses: actions/cache@{'0' * 40}\n{CHECKOUT}", "action actions/cache"),
     "an action by tag": (CHECKOUT, "      - uses: actions/checkout@v7\n", "action actions/checkout@v7"),
