@@ -80,7 +80,7 @@
   --error-bg: #b8382e;
   --error-soft: rgba(240, 106, 95, 0.12);
 
-  --chart-bar: #59616b;
+  --chart-bar: var(--text-muted);
 
   --font-ui: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -1114,7 +1114,7 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 
 /* A wallet seed kept in a file (render/wallet.ts). `label` sets display: grid,
    which would beat the hidden attribute on the phrase box. */
-.wallet-choice { border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 10px 12px; margin: 10px 0; display: grid; gap: 8px; }
+.wallet-choice { border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px; margin: 10px 0; display: grid; gap: 8px; }
 .wallet-choice legend { font-weight: 600; padding: 0 4px; }
 .wallet-option { display: flex; gap: 8px; align-items: flex-start; }
 .wallet-option span { display: grid; gap: 2px; }
@@ -1130,7 +1130,7 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .wallet-word-inputs { display: flex; gap: 10px; flex-wrap: wrap; }
 .wallet-address code { word-break: break-all; }
 .wallet-detail { display: grid; gap: 6px; }
-.wallet-panel .error-text, .wallet-reveal .error-text { color: var(--danger, #c0392b); }
+.wallet-panel .error-text, .wallet-reveal .error-text { color: var(--error); }
 
 /* Tax-ready income CSV export (render/income_export.ts). */
 .income-export { margin-top: 24px; }

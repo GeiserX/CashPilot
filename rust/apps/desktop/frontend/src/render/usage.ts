@@ -187,20 +187,26 @@ export function renderUsagePanel(view: UsageView | null): string {
   }
   const containers = view.containers || [];
   const hasReading = [view.cpuPercent, view.memoryMb, view.rxRate, view.txRate].some((series) => series.some((v) => v !== null && v !== undefined));
-  if (!containers.length || !hasReading) {
-    return `
+  const empty = `
       <div class="chart-empty">
         <strong>${ht("usage.empty", { days: view.days })}</strong>
         <span>${ht("usage.emptyHint")}</span>
       </div>
     `;
-  }
+  if (!containers.length) return empty;
   const options = [`<option value=""${view.container === "" ? " selected" : ""}>${ht("usage.allContainers")}</option>`]
     .concat(containers.map((c) => {
       const label = c.service && c.service !== c.name ? `${c.service} (${c.name})` : c.name;
       return `<option value="${escapeHtml(c.name)}"${view.container === c.name ? " selected" : ""}>${escapeHtml(label)}</option>`;
     }))
     .join("");
+  const picker = `
+    <div class="usage-controls">
+      <label class="block-meta" for="usage-container">${ht("usage.container")}</label>
+      <select id="usage-container">${options}</select>
+    </div>`;
+  // The picker stays, so a container with no reading is not a dead end.
+  if (!hasReading) return `${picker}${empty}`;
   const moved = (index: number) => {
     const rx = view.rxBytes[index];
     const tx = view.txBytes[index];
@@ -214,11 +220,7 @@ export function renderUsagePanel(view: UsageView | null): string {
       ? ht("usage.noCounters")
       : ht("usage.leftOut", { names: unmeasured.map((c) => c.service || c.name).join(", ") })}</p>`
     : "";
-  return `
-    <div class="usage-controls">
-      <label class="block-meta" for="usage-container">${ht("usage.container")}</label>
-      <select id="usage-container">${options}</select>
-    </div>
+  return `${picker}
     <div class="usage-grid">
       ${renderLineChart(view, {
         id: "cpu",

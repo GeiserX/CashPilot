@@ -37,13 +37,18 @@ export function wireCopyText(
 /** How long a Copy button says "Copied". */
 export const COPIED_MS = 2000;
 
+/** The last copy of each button: only its own timer takes the word back. */
+const lastCopy = new WeakMap<object, object>();
+
 export function flashCopied(
   button: { textContent: string | null },
   schedule: (reset: () => void, ms: number) => unknown = (reset, ms) => setTimeout(reset, ms),
 ): void {
   const copied = t("copy.copied");
+  const copy = {};
+  lastCopy.set(button, copy);
   button.textContent = copied;
   schedule(() => {
-    if (button.textContent === copied) button.textContent = t("copy.copy");
+    if (lastCopy.get(button) === copy && button.textContent === copied) button.textContent = t("copy.copy");
   }, COPIED_MS);
 }

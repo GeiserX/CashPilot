@@ -47,6 +47,8 @@ const POLL_EVERY_MS = 3000;
 export class DockerGuide {
   model: GuideModel;
   private alive = true;
+  /** Skip has failed to end the setup once, and the user was told. */
+  private skipFailed = false;
 
   constructor(
     private holder: Element,
@@ -208,7 +210,7 @@ export class DockerGuide {
     void (async () => {
       while (!done && this.alive) {
         await sleep(1000);
-        if (done) return;
+        if (done || !this.alive) return;
         this.model.running = (this.model.running ?? 0) + 1;
         const line = this.holder.querySelector("[data-guide-run]");
         if (line) line.outerHTML = runLine(op, this.model.running);
@@ -303,6 +305,17 @@ export class DockerGuide {
     );
   }
 
+  /** End the guided setup. False when it failed: it is still active, and the user was told. */
+  private async endSetup(): Promise<boolean> {
+    try {
+      await this.deps.cancelSetup();
+      return true;
+    } catch (error) {
+      this.deps.failed?.(error);
+      return false;
+    }
+  }
+
   private async act(action: string, step: string, data: DOMStringMap = {}): Promise<void> {
     switch (action) {
       case "step":
@@ -349,13 +362,24 @@ export class DockerGuide {
       case "skip":
         this.model.view = "skip";
         break;
-      case "skip-go":
+      case "skip-go": {
         if (this.model.view !== "skip") return;
-        await this.deps.cancelSetup().catch((e) => this.deps.failed?.(e));
+        // The setup is still active when ending it fails. The first failure goes back
+        // to the list, whose banner says so and can end it. The next Skip leaves all the
+        // same, so a failure that repeats locks nobody in: Rust keeps the setup, and the
+        // runtime page reads it again and shows the banner.
+        const told = this.skipFailed;
+        if (!(await this.endSetup()) && !told) {
+          this.skipFailed = true;
+          this.model.view = "list";
+          break;
+        }
         await this.deps.skip();
         return;
+      }
       case "cancel-setup":
-        await this.deps.cancelSetup().catch((e) => this.deps.failed?.(e));
+        // A setup that could not be ended keeps its banner, to try again.
+        if (!(await this.endSetup())) return;
         this.model.resume = null;
         break;
       case "back":
