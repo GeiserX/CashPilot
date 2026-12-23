@@ -139,6 +139,7 @@ impl FakeDockerUnix {
             "Id": c.id,
             "Names": [format!("/{}", c.name)],
             "Image": c.image,
+            "Created": 1704067200i64,
             "State": c.status,
             "Labels": c.labels,
         })
@@ -1865,7 +1866,28 @@ async fn crash_sweep_redeploy() {
             running_earners.len() <= 1,
             "redeploy sweep mode={mode} fault_at={fault_at}: never two running copies"
         );
-        if running_earners.is_empty() {
+        if running_earners.len() == 1 {
+            // No leftover -replaced, -next, or -moving containers once settled.
+            let leftovers: Vec<&String> = g
+                .by_name
+                .keys()
+                .filter(|n| {
+                    n.ends_with(REPLACED_SUFFIX)
+                        || n.ends_with(STAGED_SUFFIX)
+                        || n.ends_with("-moving")
+                })
+                .collect();
+            assert!(
+                leftovers.is_empty(),
+                "redeploy mode={mode} fault_at={fault_at}: unexpected leftover containers: {leftovers:?}"
+            );
+            assert!(
+                !markers::held(&state2.proxied, dir.path())
+                    .unwrap_or_default()
+                    .contains("cashpilot-honeygain-p7"),
+                "redeploy mode={mode} fault_at={fault_at}: unexpected permanent hold"
+            );
+        } else {
             let holder_id = g.by_name.get("cashpilot-honeygain-p7").unwrap_or_else(|| {
                 panic!(
                     "redeploy mode={mode} fault_at={fault_at}: 0 running and no canonical holder"
@@ -2067,6 +2089,14 @@ async fn crash_sweep_legacy_into_shared_tunnel() {
                 "legacy sweep mode={mode} fault_at={fault_at}: stopped without 3.x trip-hold or reason: {row}"
             );
         }
+        // Leftover -moving or -replaced containers must never remain; an unrecorded -next is only
+        // allowed when the status row reports recovery_skipped.
+        for name in g.by_name.keys() {
+            assert!(
+                !name.ends_with("-moving") && !name.ends_with(REPLACED_SUFFIX),
+                "legacy sweep mode={mode} fault_at={fault_at}: leftover container {name}"
+            );
+        }
         srv2.abort();
         ops_count
     };
@@ -2254,6 +2284,14 @@ async fn crash_sweep_replace_older_shared_tunnel_two_copies() {
                 );
             }
         }
+        // Leftover -moving or -replaced containers must never remain; an unrecorded -next is only
+        // allowed when the status row reports recovery_skipped.
+        for name in g.by_name.keys() {
+            assert!(
+                !name.ends_with("-moving") && !name.ends_with(REPLACED_SUFFIX),
+                "legacy sweep mode={mode} fault_at={fault_at}: leftover container {name}"
+            );
+        }
         srv2.abort();
         ops_count
     };
@@ -2342,8 +2380,8 @@ async fn crash_sweep_settings_change_in_place() {
         )
         .await;
         if fault_at == 0 {
-            let (st, b) = baseline_res.unwrap();
-            assert_eq!(st, StatusCode::OK, "settings_in_place baseline failed: {b}");
+            let (st, b) = baseline_res.as_ref().unwrap();
+            assert_eq!(*st, StatusCode::OK, "settings_in_place baseline failed: {b}");
         }
 
         let ops_count = fake.lock().unwrap().ops;
@@ -2389,6 +2427,36 @@ async fn crash_sweep_settings_change_in_place() {
             !g.volumes_deleted.contains(&anon_vol),
             "settings_in_place mode={mode} fault_at={fault_at}: unnamed volume must never be deleted"
         );
+        for name in g.by_name.keys() {
+            assert!(
+                !name.ends_with(STAGED_SUFFIX)
+                    && !name.ends_with("-moving")
+                    && !name.ends_with(REPLACED_SUFFIX),
+                "settings_in_place mode={mode} fault_at={fault_at}: leftover container {name}"
+            );
+        }
+        assert!(
+            !markers::held(&state2.proxied, dir.path())
+                .unwrap_or_default()
+                .contains("cashpilot-honeygain-p7"),
+            "settings_in_place mode={mode} fault_at={fault_at}: unexpected permanent hold"
+        );
+        let tid = g
+            .by_name
+            .get(&shared_tunnel_name(7, None))
+            .expect("shared tunnel must exist after settings_in_place");
+        let proxy_ip = g.containers[tid].secret_files.get("proxy_ip").map(String::as_str);
+        assert!(
+            matches!(proxy_ip, Some("5.5.5.5") | Some("1.2.3.4")),
+            "settings_in_place mode={mode} fault_at={fault_at}: unexpected proxy_ip={proxy_ip:?}"
+        );
+        if baseline_res.as_ref().is_some_and(|(st, _)| *st == StatusCode::OK) {
+            assert_eq!(
+                proxy_ip,
+                Some("5.5.5.5"),
+                "settings_in_place mode={mode} fault_at={fault_at}: 200 OK must use new proxy 5.5.5.5"
+            );
+        }
         srv2.abort();
         ops_count
     };
@@ -2537,17 +2605,21 @@ async fn crash_sweep_isolated_copy() {
                     .iter()
                     .find(|r| r["slug"] == "mysterium" && r["proxy_id"] == 9)
                     .expect("leftover isolated earner must appear in status");
-                let has_reason = row
-                    .get("recovery_skipped")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.is_empty())
-                    || row.get("held").and_then(Value::as_bool) == Some(true)
-                    || row.get("tripped").and_then(Value::as_bool) == Some(true);
                 assert!(
-                    has_reason,
-                    "isolated mode={mode} fault_at={fault_at}: leftover stopped earner has no reason: {row}"
+                    row.get("recovery_skipped")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.is_empty()),
+                    "isolated mode={mode} fault_at={fault_at}: leftover stopped earner must have recovery_skipped reason (no wrong permanent hold): {row}"
                 );
             }
+        }
+        for name in g.by_name.keys() {
+            assert!(
+                !name.ends_with(STAGED_SUFFIX)
+                    && !name.ends_with("-moving")
+                    && !name.ends_with(REPLACED_SUFFIX),
+                "isolated mode={mode} fault_at={fault_at}: leftover container {name}"
+            );
         }
         // Never an orphan gate container or orphan gate network after recovery.
         let live_gate_tags: HashSet<&str> = g
@@ -2574,6 +2646,14 @@ async fn crash_sweep_isolated_copy() {
                     "isolated mode={mode} fault_at={fault_at}: orphan gate network {net_name} (tag={tag})"
                 );
             }
+        }
+        // Leftover -moving or -replaced containers must never remain; an unrecorded -next is only
+        // allowed when the status row reports recovery_skipped.
+        for name in g.by_name.keys() {
+            assert!(
+                !name.ends_with("-moving") && !name.ends_with(REPLACED_SUFFIX),
+                "legacy sweep mode={mode} fault_at={fault_at}: leftover container {name}"
+            );
         }
         srv2.abort();
         ops_count
