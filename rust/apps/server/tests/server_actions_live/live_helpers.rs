@@ -826,20 +826,30 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
         let path = format!("/api/services/honeygain?worker_id=1&delete_volumes={raw}");
         let (st, body) = call(&env, Method::DELETE, &path, Value::Null).await;
         assert_eq!(st, StatusCode::OK, "delete_volumes={raw}: {body}");
-        let req_path = st_worker.lock().unwrap().last_path.clone().unwrap();
+        let req_query = st_worker
+            .lock()
+            .unwrap()
+            .last_query
+            .clone()
+            .unwrap_or_default();
         assert!(
-            req_path.contains("delete_volumes=true"),
-            "delete_volumes={raw} must forward delete_volumes=true, got {req_path}"
+            req_query.contains("delete_volumes=true"),
+            "delete_volumes={raw} must forward delete_volumes=true, got {req_query:?}"
         );
     }
     for raw in ["false", "False", "0", "no", "n", "off", "f"] {
         let path = format!("/api/services/honeygain?worker_id=1&delete_volumes={raw}");
         let (st, body) = call(&env, Method::DELETE, &path, Value::Null).await;
         assert_eq!(st, StatusCode::OK, "delete_volumes={raw}: {body}");
-        let req_path = st_worker.lock().unwrap().last_path.clone().unwrap();
+        let req_query = st_worker
+            .lock()
+            .unwrap()
+            .last_query
+            .clone()
+            .unwrap_or_default();
         assert!(
-            !req_path.contains("delete_volumes=true"),
-            "delete_volumes={raw} must not forward delete_volumes=true, got {req_path}"
+            !req_query.contains("delete_volumes=true"),
+            "delete_volumes={raw} must not forward delete_volumes=true, got {req_query:?}"
         );
     }
     for raw in ["maybe", "", "2", "1.0", "0.0", "%20true%20"] {
