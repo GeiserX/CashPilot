@@ -55,8 +55,11 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
-      # The real pages in Chrome, with the policy of the window.
+      # The real pages in the Chrome of the runner image, with the policy of the window.
+      # Nothing is downloaded. The version is in the log, because the image changes it.
       - name: Checks in a browser
         env:
           CHROME_BIN: /usr/bin/google-chrome
-        run: npm run test:dom
+        run: |
+          "$CHROME_BIN" --version
+          npm run test:dom

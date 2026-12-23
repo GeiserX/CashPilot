@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { checkPages, openPage } from "./app_page.mjs";
 
 // steps: a selector is clicked, a [selector, value] is filled in.
-function scenario({ steps = [], trigger, answers: replies, change = {} }) {
+function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false }) {
   const service = (slug, name) => ({
     slug, name, category: "bandwidth", status: "active", website: `https://${slug}.example`, description: "", shortDescription: "",
     docker: { image: `example/${slug}:1`, env: [], volumes: [], ports: [] }, requirements: {}, manualOnly: false,
@@ -17,7 +17,8 @@ function scenario({ steps = [], trigger, answers: replies, change = {} }) {
   const state = {
     config: { firstRunComplete: true, displayCurrency: "USD", mode: "lead", sessionConsent: { honeygain: { textVersion: "1", acceptedAt: "2026-12-01T10:00:00Z" } } },
     runtime: { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" },
-    services: [service("honeygain", "Honeygain"), service("earnapp", "EarnApp")],
+    services: [service("honeygain", "Honeygain"), service("earnapp", "EarnApp"),
+      { ...service("sia-hostd", "Sia"), docker: { image: "example/sia:1", env: [{ key: "SEED", required: true, seedFile: { path: "/wallet/seed" } }], volumes: [], ports: [] } }],
     deployments: [{ slug: "honeygain", containerId: "honeygain0123", name: "cashpilot-honeygain", image: "example/honeygain:1", status: "running", runtime: "docker", cpuPercent: 0, memoryMb: 0, instances: 1 }],
     earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [], ...change.state,
   };
@@ -43,6 +44,12 @@ function scenario({ steps = [], trigger, answers: replies, change = {} }) {
     DeployAdminStep: () => ({ needed: false }),
     DeployService: (slug) => ({ slug, image: "example/honeygain:1", status: "running", instances: 1 }),
     DeployServiceLeavingRoute: (slug) => ({ slug, image: "example/honeygain:1", status: "running", instances: 1 }),
+    DeployServiceWallet: (slug) => ({ slug, image: "example/sia:1", status: "running", instances: 1, wallet: { created: true, address: "example-address", phrase: "one two three four" } }),
+    // The worker asks once, until the deploy carries the yes to its question.
+    DeployToWorker: (_, sentWith) => {
+      const answered = { step_up_required: sentWith.confirmed, identity_in_use: sentWith.allowSharedIdentity, replace_existing: sentWith.replaceExisting, worker_changed: sentWith.workerIdentity === "box-b" }[change.workerAsks];
+      return answered ? { ask: "", message: "", notes: [] } : { ask: change.workerAsks, message: "The worker asks.", expectedContainer: "", workerIdentity: "box-b" };
+    },
     ListPayouts: () => [{ id: 7, platform: "honeygain", amount: 20, currency: "USD", fxRateUsd: 1, method: "PayPal", paidOn: "2026-12-01", createdAt: "" }],
     PreviewImport: () => ({ source: "compose", sourceName: "Compose", notImported: [], notices: [],
       rows: [{ slug: "earnapp", name: "EarnApp", app: "EarnApp", selected: true, offInSource: false, state: "ready", reason: "", fields: [], existing: { configured: false, deployed: false } }] }),
@@ -86,11 +93,24 @@ function scenario({ steps = [], trigger, answers: replies, change = {} }) {
         field.dispatchEvent(new Event("change", { bubbles: true }));
       }
     }
+    // The steps before it can end in a command of their own.
+    await find(trigger);
     sent.length = 0;
+    let unshown;
+    if (broken) {
+      const real = HTMLDialogElement.prototype.showModal;
+      HTMLDialogElement.prototype.showModal = () => { throw Error("no dialog"); };
+      (await find(trigger)).click();
+      await wait(500);
+      unshown = { sent: sent.length, left: document.querySelectorAll("dialog").length };
+      HTMLDialogElement.prototype.showModal = real;
+    }
     (await find(trigger)).click();
     for (let i = 0; i < 100 && replies.length; i++) await wait(10);
+    // The browser tells of a closed dialog later, so wait for that before looking.
+    for (let i = 0; i < 100 && q("dialog"); i++) await wait(10);
     await wait(500);
-    return { asked, sent, left: document.querySelectorAll("dialog").length };
+    return { asked, sent, left: document.querySelectorAll("dialog").length, still: Boolean(q(trigger)), unshown };
   })().then(
     (result) => { q("#result").textContent = JSON.stringify(result); },
     (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); },
@@ -138,4 +158,34 @@ await checkPages("question DOM, the saved data", { no: false, yes: true }, async
 await checkPages("question DOM, without an answer", { closed: [] }, async (_, wanted) => {
   const { asked, sent, left } = await openPage(scenario, { ...removal, answers: ["close"] });
   assert.deepEqual({ asked: asked.length, sent, left }, { asked: 1, sent: wanted, left: 0 });
+});
+
+// A question that the browser cannot show is a no. It leaves nothing behind, and the
+// next question is asked.
+await checkPages("question DOM, a dialog that does not open", { "the next one works": ["yes", "no"] }, async (_, answers) => {
+  const { asked, sent, left, unshown, error } = await openPage(scenario, { ...removal, broken: true, answers });
+  assert.deepEqual({ unshown, asked: asked?.length, sent: sent?.[0]?.[0], left, error }, { unshown: { sent: 0, left: 0 }, asked: 2, sent: "RemoveServiceReport", left: 0, error: undefined });
+});
+
+// A worker asks after the first deploy: only a yes sends the deploy again, with that yes.
+const workerAsks = {
+  step_up_required: { confirmed: true }, identity_in_use: { allowSharedIdentity: true },
+  replace_existing: { replaceExisting: true }, worker_changed: { workerIdentity: "box-b", confirmed: false },
+};
+await checkPages("question DOM, deploy to a worker", workerAsks, async (ask, carries) => {
+  const page = { steps: [...wizard, ["[data-wizard-where]", "23"]], trigger: deploy,
+    change: { workerAsks: ask, state: { deployments: [], workerTargets: [{ id: 23, name: "garage", online: true, reason: "", services: [] }] } } };
+  for (const answer of ["no", "yes"]) {
+    const { asked, sent, left, error } = await openPage(scenario, { ...page, answers: [answer] });
+    const calls = sent?.filter(([name]) => name === "DeployToWorker");
+    assert.deepEqual({ asked: asked?.length, calls: calls?.length, others: sent?.length - calls?.length, left, error },
+      { asked: 1, calls: answer === "yes" ? 2 : 1, others: 0, left: 0, error: undefined }, `${answer}: ${JSON.stringify(sent)}`);
+    if (answer === "yes") assert.deepEqual({ ...calls[1][2], ...carries }, calls[1][2]);
+  }
+});
+
+// The words of a new wallet are shown once: only a yes takes them off the screen.
+await checkPages("question DOM, the words of a new wallet", { no: true, yes: false }, async (answer, still) => {
+  const result = await openPage(scenario, { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]', deploy], trigger: "[data-wallet-dismiss]", answers: [answer] });
+  assert.deepEqual({ ...result, asked: result.asked?.length }, { asked: 1, sent: [], left: 0, still });
 });

@@ -12,7 +12,8 @@ let last: Promise<unknown> = Promise.resolve();
 
 /** Asks and waits. Only a click on OK is a yes; two questions come one after the other. */
 export function ask(message: string): Promise<Answer> {
-  const answer = last.then(() => show(message));
+  // A question that cannot be shown is a no, and the next one is still asked.
+  const answer = last.then(() => show(message)).catch((): Answer => "no");
   last = answer;
   return answer;
 }
@@ -39,6 +40,10 @@ function show(message: string): Promise<Answer> {
     // Closed in another way, with Escape for example: that is a no.
     dialog.addEventListener("close", () => finish("no"));
     document.body.appendChild(dialog);
-    dialog.showModal();
+    try {
+      dialog.showModal();
+    } catch {
+      finish("no");
+    }
   });
 }

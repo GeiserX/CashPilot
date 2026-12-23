@@ -967,8 +967,8 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .wizard-summary { display: grid; justify-items: start; gap: 10px; padding: 16px 0; }
 .wizard-footer { display: flex; justify-content: space-between; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 
-/* The pre-deploy reality check above the Deploy button. Tone comes from the
-   verdict and is set inline by render/preflight.ts, so only layout lives here. */
+/* The pre-deploy reality check above the Deploy button. The colours
+   come from the tone-* class that render/preflight.ts picks for the verdict. */
 .preflight { border-inline-start: 3px solid var(--tone); background: var(--tint); padding: 8px 10px; border-radius: var(--radius); display: grid; gap: 6px; }
 .preflight-head { display: flex; align-items: center; gap: 8px; }
 .preflight-summary { margin: 0; color: var(--text-primary); }
