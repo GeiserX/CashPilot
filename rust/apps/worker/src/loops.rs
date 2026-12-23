@@ -354,6 +354,38 @@ pub async fn start_failed_starts_with_log(
             retries.insert(cid.clone(), now);
         }
         let name = guards::name_of(&inspected);
+        // Re-check right before starting: a concurrent guard pass or owner action may
+        // have held, stopped, or marked this container failed while earlier starts ran.
+        let held_now = state
+            .isolation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held_entry(&name)
+            .is_some();
+        if held_now {
+            log(&format!(
+                "INFO: Left {name} stopped, which Docker could not start (held by fence guard)"
+            ));
+            continue;
+        }
+        if crate::lan_fence::user_stopped(&state.data_dir).contains(&name) {
+            log(&format!(
+                "INFO: Left {name} stopped, which Docker could not start (stopped by owner)"
+            ));
+            continue;
+        }
+        if crate::lan_fence::deploy_failed(state).is_ok_and(|f| f.contains(&name)) {
+            log(&format!(
+                "INFO: Left {name} stopped, which Docker could not start (failed deploy)"
+            ));
+            continue;
+        }
+        if state.proxied_only && !guards::is_proxied(&inspected) {
+            log(&format!(
+                "INFO: Left {name} stopped, which Docker could not start (CASHPILOT_PROXIED_ONLY)"
+            ));
+            continue;
+        }
         let instance = guards::instance_of(&inspected);
         let mut params = HashMap::new();
         params.insert("instance".to_owned(), instance.to_string());
@@ -435,7 +467,7 @@ async fn refresh_egress_ip(state: &WorkerState) {
     }
 }
 
-async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) {
+pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) {
     if state
         .fence
         .reconcile_running
@@ -479,6 +511,20 @@ async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) {
     }
 }
 
+fn log_startup_isolation(state: &WorkerState) {
+    let iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+    let mode = iso.mode.as_deref().unwrap_or("unknown");
+    let fence_state = iso
+        .fence
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("n/a");
+    let _ = writeln!(
+        std::io::stderr(),
+        "INFO: Isolation: mode {mode}, fence {fence_state}"
+    );
+}
+
 /// Periodic LAN fence reconcile loop (`app/worker_api.py:_fence_loop`).
 pub async fn run_fence_loop(state: Arc<WorkerState>, interval: Duration) {
     let mut shutdown_rx = state.shutdown_rx();
@@ -510,10 +556,9 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
         let _flag = ClearFlag(&state_for_round.fence.guard_running);
         let state_inner = state_for_round.clone();
         let res = tokio::spawn(async move {
-            state_inner.observe_docker().await;
             crate::lan_fence::guard(&state_inner).await;
             let _ = hold_direct_earners(&state_inner).await;
-            let _ = start_failed_starts(&state_inner).await;
+            state_inner.observe_docker().await;
         })
         .await;
         if let Err(join_err) = res
@@ -534,11 +579,55 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
     }
 }
 
+async fn run_failed_starts_isolated(state: Arc<WorkerState>) {
+    if state
+        .fence
+        .failed_starts_running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Failed-start retries still running — skipping overlapping pass"
+        );
+        return;
+    }
+    let state_for_round = state.clone();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    // Detached task with its own flag so slow container starts never block the fence guard.
+    tokio::spawn(async move {
+        let _flag = ClearFlag(&state_for_round.fence.failed_starts_running);
+        let state_inner = state_for_round.clone();
+        let res = tokio::spawn(async move {
+            let _ = start_failed_starts(&state_inner).await;
+        })
+        .await;
+        if let Err(join_err) = res
+            && join_err.is_panic()
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ERROR: Failed-start retry pass panicked — continuing"
+            );
+        }
+        let _ = done_tx.send(());
+    });
+    if tokio::time::timeout(Duration::from_secs(30), done_rx)
+        .await
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Failed-start retries exceeded 30s — continuing in background"
+        );
+    }
+}
+
 /// Wait-for-Docker + guard / Docker-observer loop (`_wait_for_docker_loop` + `_guard_loop`).
 ///
 /// Always observes Docker immediately on entry so `/api/health` tracks outages even when
 /// no external request calls Docker. If Docker starts unreachable (monitor-only), polls
-/// until Docker answers, logs recovery, runs `reconcile`, `guard`, `hold_direct_earners`,
+/// until Docker answers, logs recovery, runs `hold_direct_earners`, `reconcile`, `guard`,
 /// and `start_failed_starts`, and then continues as the periodic guard/observer loop.
 pub async fn run_docker_guard_loop(
     state: Arc<WorkerState>,
@@ -549,10 +638,16 @@ pub async fn run_docker_guard_loop(
     let mut docker_ready = initial_docker_available;
 
     if docker_ready {
+        let _ = hold_direct_earners(&state).await;
         refresh_egress_ip(&state).await;
         run_fence_reconcile_isolated(state.clone()).await;
+        log_startup_isolation(&state);
         run_guard_pass_isolated(state.clone()).await;
+        run_failed_starts_isolated(state.clone()).await;
     } else {
+        if state.proxied_only {
+            let _ = hold_direct_earners(&state).await;
+        }
         // Immediate observation records an initial Docker outage for `/api/health`.
         let state_bg = state.clone();
         let mut guard = AbortOnDrop(tokio::spawn(async move {
@@ -584,12 +679,16 @@ pub async fn run_docker_guard_loop(
                     std::io::stderr(),
                     "INFO: Docker: direct ({access}, came back after start)"
                 );
+                let _ = hold_direct_earners(&state).await;
                 refresh_egress_ip(&state).await;
                 run_fence_reconcile_isolated(state.clone()).await;
+                log_startup_isolation(&state);
                 run_guard_pass_isolated(state.clone()).await;
+                run_failed_starts_isolated(state.clone()).await;
             }
         } else {
             run_guard_pass_isolated(state.clone()).await;
+            run_failed_starts_isolated(state.clone()).await;
         }
     }
 }

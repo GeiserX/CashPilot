@@ -1014,7 +1014,7 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
 
     let egress_ip = detect_egress_ip(state).await;
     if crate::lan_fence::set_egress_ip(state, egress_ip.as_deref()) && docker_ok {
-        let _ = crate::lan_fence::reconcile(state).await;
+        crate::loops::run_fence_reconcile_isolated(state.clone()).await;
     }
 
     // Plain-HTTP refusal blocks only the outbound POST, never local upkeep above.
@@ -1250,7 +1250,7 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
     };
 
     if crate::lan_fence::apply_fleet_exits_reply(state, &reply_json) && docker_ok {
-        let _ = crate::lan_fence::reconcile(state).await;
+        crate::loops::run_fence_reconcile_isolated(state.clone()).await;
     }
 
     // Enrolment: adopt `worker_key` ONLY when we hold no per-worker key yet.

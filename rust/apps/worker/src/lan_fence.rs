@@ -68,6 +68,7 @@ pub struct FenceRuntime {
     pub helper_poll: Duration,
     pub reconcile_running: AtomicBool,
     pub guard_running: AtomicBool,
+    pub failed_starts_running: AtomicBool,
 }
 
 impl Default for FenceRuntime {
@@ -86,6 +87,7 @@ impl Default for FenceRuntime {
             helper_poll: HELPER_POLL,
             reconcile_running: AtomicBool::new(false),
             guard_running: AtomicBool::new(false),
+            failed_starts_running: AtomicBool::new(false),
         }
     }
 }
