@@ -3879,11 +3879,12 @@ EOF
 pkg_plan() {
   local missing=() cmd
   PKGS=() PKG_MANAGER=""
-  for cmd in ip ss curl; do
-    has "$cmd" || die "this needs ip, ss and curl before it starts; install iproute2 and curl, then run it again"
+  # flock too: the install lock comes before the packages.
+  for cmd in ip ss curl flock; do
+    has "$cmd" || die "this needs ip, ss, curl and flock before it starts; install iproute2, curl and util-linux, then run it again"
   done
   # pgrep lists the guest's QEMU: without it no cut can be proven.
-  for cmd in iptables iptables-save ssh ssh-keygen qemu-img mkfs.vfat mcopy flock timeout pgrep; do
+  for cmd in iptables iptables-save ssh ssh-keygen qemu-img mkfs.vfat mcopy timeout pgrep; do
     has "$cmd" || missing+=("$cmd")
   done
   qemu_bin >/dev/null || missing+=(qemu)

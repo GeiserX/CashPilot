@@ -2659,6 +2659,16 @@ true
         assert {"RETRY-UNITS", "RETRY-OK"} <= set(out), out
 
 
+def test_an_install_without_flock_says_so_before_it_starts():
+    # The install lock comes before the package install, so a missing flock
+    # must not read as "another install is still running".
+    out = _run("""
+has() { [ "$1" != flock ]; }
+rc=0; (pkg_plan) 2>&1 || rc=$?; echo "RC=$rc"
+""")
+    assert "util-linux" in out and "RC=1" in out, out
+
+
 @needs_flock
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
 @pytest.mark.parametrize("lock", ["held", "finished"])
