@@ -2329,7 +2329,7 @@ async fn backfill_identities_matches_reference_rows_across_all_scenarios_and_14_
         .unwrap();
 
     let mut actual: Vec<(i64, String, String, String, String, String)> = store
-        .with_connection(|c| {
+        .with_connection(|c| -> rusqlite::Result<_> {
             let mut stmt = c.prepare(
                 "SELECT worker_id, slug, instance, name, value_encrypted, status
                  FROM device_identities",
