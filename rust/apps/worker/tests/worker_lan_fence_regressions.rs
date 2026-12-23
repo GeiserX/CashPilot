@@ -1106,33 +1106,9 @@ async fn isolation_check_inspects_containers_and_sees_host_net_admin() {
 
 #[test]
 fn link_local_ipv6_probe_connects_by_interface_name() {
-    let Ok(addrs) = if_addrs::get_if_addrs() else {
-        return;
-    };
-    let Some((iface, ip)) = addrs.into_iter().find_map(|a| {
-        if let std::net::IpAddr::V6(v6) = a.ip()
-            && (v6.segments()[0] & 0xffc0) == 0xfe80
-        {
-            Some((a.name, v6))
-        } else {
-            None
-        }
-    }) else {
-        return;
-    };
-    let scoped = format!("{ip}%{iface}");
-    let Ok(sock_addr) = std::net::ToSocketAddrs::to_socket_addrs(&(scoped.as_str(), 0u16))
-        .and_then(|mut it| {
-            it.next()
-                .ok_or_else(|| std::io::Error::other("no link-local addr"))
-        })
-    else {
-        return;
-    };
-    let Ok(listener) = StdTcpListener::bind(sock_addr) else {
-        return;
-    };
+    let listener = StdTcpListener::bind("[fe80::1%1]:0").expect("bind [fe80::1%1]:0");
     let port = listener.local_addr().unwrap().port();
+    let scoped = "fe80::1%lo0";
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"))
         .args(["isolation-probe", "test"])
         .env(
@@ -1141,6 +1117,7 @@ fn link_local_ipv6_probe_connects_by_interface_name() {
         )
         .output()
         .unwrap();
+    assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(
         text.contains("true"),

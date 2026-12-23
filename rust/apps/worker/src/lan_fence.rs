@@ -281,12 +281,12 @@ async fn read_tunnel_secret(state: &WorkerState, container_id: &str, file: &str)
         .get_archive(container_id, &path, 64 * 1024)
         .await
         .ok()?;
-    let members = cashpilot_backup::tar::members(&archive, false).ok()?;
+    let members = crate::tar::members(&archive, false).ok()?;
     let member = members.first()?;
     if !member.is_file() {
         return None;
     }
-    let data = cashpilot_backup::tar::data(&archive, member).ok()?;
+    let data = crate::tar::data(&archive, member).ok()?;
     let text = std::str::from_utf8(data).ok()?.trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
