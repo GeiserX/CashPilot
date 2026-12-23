@@ -64,39 +64,11 @@ pub fn read_secret(prompt: &str) -> io::Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
-/// The new archive's access rules could not be confirmed private (Go
-/// `errArchivePermissions`). Its text is the whole error `run` prints.
-#[derive(Debug)]
-pub struct ArchivePermissionsError(pub String);
+pub use cashpilot_backup::ArchivePermissionsError;
 
-impl std::fmt::Display for ArchivePermissionsError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ArchivePermissionsError {}
-
-/// Create a private file without overwriting an earlier restore (Go `createArchive`,
-/// `archive_other.go`): mode 0600 on Unix.
-#[cfg(not(windows))]
+/// Create a private file without overwriting an earlier restore (Go `createArchive`).
 pub fn create_archive(path: &Path) -> io::Result<File> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    opts.open(path)
-}
-
-/// Create a private file without overwriting an earlier restore (Go `createArchive`,
-/// `archive_windows.go`): a protected DACL for the current user only, set at creation and
-/// read back before any plaintext is written.
-#[cfg(windows)]
-pub fn create_archive(path: &Path) -> io::Result<File> {
-    crate::archive_windows::create_archive(path)
+    cashpilot_backup::create_private_file(path)
 }
 
 fn or_unknown(v: Option<&Value>) -> String {
@@ -405,14 +377,7 @@ pub fn run(
 }
 
 fn create_out_dir(out: &str) -> io::Result<()> {
-    let mut b = std::fs::DirBuilder::new();
-    b.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    b.create(out)
+    cashpilot_backup::create_private_dir(Path::new(out))
 }
 
 /// Archive group names come from untrusted backup bytes. They must remain one

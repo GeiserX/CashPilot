@@ -4,6 +4,9 @@
 //! used by server, worker, and Desktop.
 
 pub mod pre_upgrade;
+pub mod private_fs;
+
+pub use private_fs::{ArchivePermissionsError, create_private_dir, create_private_file};
 
 pub use pre_upgrade::{
     BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupRole, BackupScope, BackupSpec,
