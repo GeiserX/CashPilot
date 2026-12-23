@@ -28,7 +28,8 @@ pub struct FolderProblem {
 
 impl std::fmt::Display for FolderProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}. {}", self.path.display(), self.cause, self.next)
+        let text = format!("{} {}. {}", self.path.display(), self.cause, self.next);
+        f.write_str(&texts::with_plain_paths(&text))
     }
 }
 

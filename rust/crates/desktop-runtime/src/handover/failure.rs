@@ -64,7 +64,7 @@ impl Failure {
             (None, Some(older)) => lines.push(texts::older_copy(older)),
             (None, None) => {}
         }
-        lines.join("\n")
+        texts::with_plain_paths(&lines.join("\n"))
     }
 }
 

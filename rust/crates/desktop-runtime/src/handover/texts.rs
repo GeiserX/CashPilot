@@ -8,6 +8,12 @@ use crate::helper::{DEFAULT_LABEL, LINUX_UNIT_NAME};
 use crate::paths::TargetOs;
 use std::path::{Path, PathBuf};
 
+/// `text` with each Windows path the way the user knows it. A resolved path starts with
+/// `\\?\` there. Only for what is read: the path that is opened stays as it is.
+pub fn with_plain_paths(text: &str) -> String {
+    text.replace(r"\\?\UNC\", r"\\").replace(r"\\?\", "")
+}
+
 pub fn how_far(phase: Phase) -> &'static str {
     match phase {
         Phase::BeforeChange => "CashPilot has not changed anything.",
@@ -338,4 +344,44 @@ pub fn make_room(size: &str, copies: &str, backups: &Path, unknown: &[PathBuf]) 
         )
     }));
     sentences.join(". ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_shows_windows_paths_the_way_the_user_knows_them() {
+        for (path, shown) in [
+            (r"\\?\C:\Users\me\data\a.db", r"C:\Users\me\data\a.db"),
+            (r"\\?\UNC\server\share\a.db", r"\\server\share\a.db"),
+            (r"\\server\share\a.db", r"\\server\share\a.db"),
+            ("/home/me/a.db", "/home/me/a.db"),
+        ] {
+            let text = |path: &str| format!("Cannot read {path}, or write {path}.");
+            assert_eq!(with_plain_paths(&text(path)), text(shown));
+            let stop = crate::handover::Stop::new("r", text(path), text(path));
+            assert_eq!((stop.cause, stop.next), (text(shown), text(shown)));
+            let problem = crate::handover::folder::FolderProblem {
+                path: path.into(),
+                cause: "is a link".to_owned(),
+                next: text(path),
+            };
+            assert_eq!(
+                problem.to_string(),
+                format!("{shown} is a link. {}", text(shown))
+            );
+            let message = crate::handover::failure::Failure {
+                phase: Phase::Updating,
+                earning: Earning::Off,
+                daemon_retries: false,
+                cause: String::new(),
+                next: String::new(),
+                copy: Some(path.into()),
+                older_copy: None,
+            }
+            .message();
+            assert!(message.contains(&format!(" is in {shown}.")), "{message}");
+        }
+    }
 }

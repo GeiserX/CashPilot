@@ -26,8 +26,8 @@ impl Stop {
     pub fn new(reason: &'static str, cause: impl Into<String>, next: impl Into<String>) -> Self {
         Self {
             reason,
-            cause: cause.into(),
-            next: next.into(),
+            cause: texts::with_plain_paths(&cause.into()),
+            next: texts::with_plain_paths(&next.into()),
         }
     }
 }
