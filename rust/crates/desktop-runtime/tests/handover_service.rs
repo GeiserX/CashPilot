@@ -336,3 +336,16 @@ fn a_task_names_its_program_only_when_that_is_all_it_does() {
     }
     assert!(parse(false, "path:x").unwrap_err().contains("denied"));
 }
+
+/// The system's own disk is read-only on macOS, as a disk image is.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_on_a_read_only_disk_is_seen() {
+    use cashpilot_desktop_runtime::helper::is_on_a_disk_image;
+    let tmp = tempfile::tempdir().unwrap();
+    let here = tmp.path().join("program");
+    std::fs::write(&here, b"").unwrap();
+    assert!(is_on_a_disk_image("/usr/bin/true"));
+    assert!(!is_on_a_disk_image(&here.display().to_string()));
+    assert!(!is_on_a_disk_image("/nowhere/program"));
+}

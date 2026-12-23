@@ -5,6 +5,7 @@ mod support;
 
 use cashpilot_backup::verify_backup_readonly;
 use cashpilot_desktop_runtime::fault::set_hook;
+use cashpilot_desktop_runtime::handover::flow::earning_note;
 use cashpilot_desktop_runtime::handover::start::{DataState, data_state, ready_to_open};
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
@@ -60,6 +61,9 @@ struct Computer {
     odd_setting: bool,
     /// A new registration has no place.
     no_place: bool,
+    /// This program runs from here, not from [`OWN`].
+    runs_from: Option<&'static str>,
+    on_a_disk_image: bool,
     /// The job changes between the note and the unload.
     changes_at_unload: bool,
     free: Option<u64>,
@@ -120,7 +124,7 @@ impl World {
             &self.env,
             10,
             Some(11),
-            OWN,
+            self.get(|is| is.runs_from).unwrap_or(OWN),
             5_000,
             self,
             self,
@@ -281,6 +285,9 @@ impl HelperRegistrar for World {
     }
     fn unknown_setting(&self) -> Result<Option<String>, String> {
         Ok(self.get(|is| is.odd_setting).then(|| "Nice=5".to_owned()))
+    }
+    fn is_on_a_disk_image(&self, _: &str) -> bool {
+        self.get(|is| is.on_a_disk_image)
     }
     fn has_loaded_job(&self) -> Result<bool, String> {
         Ok(self.get(|is| is.loaded.is_some()))
@@ -1942,4 +1949,127 @@ fn each_note_that_cannot_be_read_has_its_own_steps() {
     );
     assert!(!registration.contains("elete"), "{registration}");
     assert_eq!(world.events(), ["start old"]);
+}
+
+/// The user moved CashPilot, or opened a second copy of it.
+#[test]
+fn another_copy_of_this_version_is_named_and_the_setup_stays() {
+    const HERE: &str = "/Applications/Here/CashPilot.app/Contents/MacOS/cashpilot-desktop";
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.done();
+    let registration = world.get(|is| is.registration.clone());
+    world.set(|is| {
+        is.runs_from = Some(HERE);
+        is.events.clear();
+    });
+    let report = world.check();
+    assert_eq!(report.exit_code, 2, "{:?}", report.findings);
+    let text = &report.findings[0].message;
+    assert!(text.contains(OWN), "{text}");
+    assert!(
+        text.contains("/Applications/Here/CashPilot.app. "),
+        "{text}"
+    );
+    assert!(text.contains("not there now"), "{text}");
+    assert!(!text.contains("Settings"), "{text}");
+    world.done();
+    assert_eq!(world.get(|is| is.registration.clone()), registration);
+    assert_eq!(world.events(), [""; 0]);
+
+    // The other copy is still there.
+    let other = tmp.path().join("other-copy");
+    fs::write(&other, b"").unwrap();
+    let other = other.display().to_string();
+    let list = tmp.path().join(".takeover.run/3x-processes.json");
+    fs::write(
+        &list,
+        format!(r#"{{"entries":[],"knownExes":[{other:?}]}}"#),
+    )
+    .unwrap();
+    world.set(|is| is.registration.as_mut().unwrap().exe = other.clone());
+    let text = world.with(CallerRole::Window, earning_note).unwrap();
+    assert!(text.contains("another copy"), "{text}");
+    assert!(text.contains(&other), "{text}");
+}
+
+/// An update puts the new file at the same place, whatever version noted that place first.
+#[test]
+fn an_update_at_the_same_place_is_no_moved_copy() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.done();
+    let list = tmp.path().join(".takeover.run/3x-processes.json");
+    fs::create_dir_all(list.parent().unwrap()).unwrap();
+    fs::write(&list, format!(r#"{{"entries":[],"knownExes":[{OWN:?}]}}"#)).unwrap();
+    assert_eq!(world.with(CallerRole::Window, earning_note), None);
+    let report = world.check();
+    assert_eq!(report.exit_code, 0, "{:?}", report.findings);
+}
+
+/// The first start of this version is an update, not a move, wherever the earlier version is
+/// and whatever its file is called.
+#[test]
+fn the_first_update_from_an_earlier_version_is_no_moved_copy() {
+    for old in [
+        OLD,
+        "/Users/u/Downloads/CashPilot-Desktop-macos-arm64",
+        "/Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop",
+        "/Applications/New/other-name",
+    ] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        world.set(|is| {
+            is.processes.clear();
+            is.registration.as_mut().unwrap().exe = old.to_owned();
+        });
+        assert_eq!(world.with(CallerRole::Window, earning_note), None, "{old}");
+        world.done();
+        let now = world.get(|is| is.registration.clone()).unwrap();
+        assert_eq!(now.exe, OWN, "{old}");
+        assert_eq!(world.with(CallerRole::Window, earning_note), None, "{old}");
+        assert_eq!(world.check().exit_code, 0, "{old}");
+    }
+}
+
+/// macOS runs a new download from a random place, and a disk image is ejected.
+#[test]
+fn a_place_that_does_not_last_is_never_registered() {
+    const RANDOM: &str = "/private/var/folders/x/T/AppTranslocation/1F2E/d/CashPilot.app/Contents/MacOS/cashpilot-desktop";
+    for (runs_from, on_a_disk_image) in [(Some(RANDOM), false), (None, true)] {
+        for loaded_only in [false, true] {
+            let tmp = old_folder();
+            let world = World::old(tmp.path());
+            world.set(|is| {
+                is.runs_from = runs_from;
+                is.on_a_disk_image = on_a_disk_image;
+                if loaded_only {
+                    is.loaded = is.registration.take();
+                }
+            });
+            let out = world.refused();
+            assert!(out.detail.contains("Applications folder"), "{}", out.detail);
+            assert_eq!(world.events(), ["start old"], "nothing was stopped");
+            assert!(world.old_runs());
+            if !loaded_only {
+                assert_eq!(world.check().exit_code, 1);
+            }
+            // The user moved it.
+            world.set(|is| {
+                is.runs_from = None;
+                is.on_a_disk_image = false;
+            });
+            world.done();
+            assert_taken_over(&world, "from a lasting place");
+        }
+        // Without background earning there is nothing to register, and CashPilot opens.
+        let tmp = old_folder();
+        let world = World::new(tmp.path(), Computer::default());
+        world.set(|is| {
+            is.runs_from = runs_from;
+            is.on_a_disk_image = on_a_disk_image;
+        });
+        world.done();
+        assert_eq!(world.get(|is| is.registration.clone()), None);
+    }
 }

@@ -70,6 +70,13 @@ pub fn run_check(ctx: &TakeoverContext<'_>) -> CheckReport {
             message,
         });
     }
+    if let Some(message) = flow::earning_note(ctx) {
+        findings.push(CheckFinding {
+            level: "warn".to_owned(),
+            code: "earning_uses_another_copy".to_owned(),
+            message,
+        });
+    }
     CheckReport {
         exit_code: exit_code(&findings),
         app_dir: ctx.app_dir.display().to_string(),

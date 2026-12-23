@@ -108,6 +108,32 @@ pub fn registration_unreadable(os: TargetOs) -> String {
     }
 }
 
+/// The program that background earning starts, as the user sees it: on macOS the app.
+fn program_shown(exe: &str) -> &str {
+    exe.find(".app/Contents/").map_or(exe, |at| &exe[..at + 4])
+}
+
+/// Background earning starts another copy of this version. This build has no switch for it,
+/// but the setup names a place, so a copy that is put there is the one it starts.
+pub fn earning_uses_another_copy(exe: &str, is_there: bool, own_exe: &str) -> String {
+    let (exe, own) = (program_shown(exe), program_shown(own_exe));
+    with_plain_paths(&if is_there {
+        format!(
+            "Background earning is set up to start another copy of CashPilot: {exe}. This copy is {own}. To use this copy for it, close CashPilot, put this copy in the place of the other one with exactly that name, and restart this computer"
+        )
+    } else {
+        format!(
+            "Background earning is set up to start CashPilot from {exe}, and it is not there now. This copy is {own}. To repair background earning, close CashPilot, move this copy to that place with exactly that name, and restart this computer"
+        )
+    })
+}
+
+/// Background earning cannot start a program from a place that will be gone.
+pub fn move_the_app() -> String {
+    "Close CashPilot. In Finder, move it to the Applications folder, and open it from there"
+        .to_owned()
+}
+
 /// The setup is whole. What the new one needs is missing, and the cause names it.
 pub fn registration_not_written(os: TargetOs) -> String {
     match os {

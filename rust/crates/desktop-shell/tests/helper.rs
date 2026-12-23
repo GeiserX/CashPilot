@@ -97,6 +97,20 @@ fn install_registers_this_exe_with_daemon_and_the_custom_folder() {
     assert_eq!(m.calls(), ["install /opt/cp --daemon --data-dir /data/cp"]);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn install_refuses_a_place_that_does_not_last() {
+    for exe in [
+        "/private/var/folders/x/T/AppTranslocation/1F/d/CashPilot.app/Contents/MacOS/cp",
+        "/usr/bin/true",
+    ] {
+        let m = FakeManager::default();
+        let why = install_background_helper(&m, exe, None).unwrap_err();
+        assert!(why.contains("Applications folder"), "{why}");
+        assert!(m.calls().is_empty(), "{exe}");
+    }
+}
+
 #[test]
 fn install_and_remove_wait_for_nobody_else_holding_the_registration() {
     let m = FakeManager {

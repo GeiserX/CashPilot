@@ -16,7 +16,10 @@
 
 use std::path::Path;
 
-use cashpilot_desktop_runtime::helper::{HelperManager, RegistrationLock, helper_args};
+use cashpilot_desktop_runtime::helper::{
+    HelperManager, RegistrationLock, helper_args, is_on_a_disk_image, is_temporary_place,
+};
+use cashpilot_desktop_runtime::paths::TargetOs;
 use serde::{Deserialize, Serialize};
 
 /// The file in the data folder where a running 4.0 helper records who it is.
@@ -48,6 +51,11 @@ pub fn install_background_helper(
 ) -> Result<(), String> {
     if exe.is_empty() {
         return Err("resolve executable path: empty".to_owned());
+    }
+    if is_temporary_place(TargetOs::current(), exe) || is_on_a_disk_image(exe) {
+        return Err(format!(
+            "CashPilot will not stay in {exe}. Move it to the Applications folder first"
+        ));
     }
     let _lock = take_lock(manager)?;
     manager.install(exe, &helper_args(custom_data_dir))

@@ -344,6 +344,11 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(None)
     }
 
+    /// [`crate::helper::is_on_a_disk_image`].
+    fn is_on_a_disk_image(&self, _exe: &str) -> bool {
+        false
+    }
+
     /// Whether the service manager has a helper job loaded, also without a registration on
     /// disk. Only launchd can.
     fn has_loaded_job(&self) -> Result<bool, String> {
@@ -3286,6 +3291,10 @@ impl HelperRegistrar for OsHelperRegistrar {
                 Err(e) => Err(format!("cannot read {}: {e}", path.display())),
             }
         }
+    }
+
+    fn is_on_a_disk_image(&self, exe: &str) -> bool {
+        crate::helper::is_on_a_disk_image(exe)
     }
 
     fn unknown_setting(&self) -> Result<Option<String>, String> {

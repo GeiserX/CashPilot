@@ -145,6 +145,8 @@ pub struct StartupOptions {
     pub vm_host: &'static dyn VmHost,
     /// What to log about CashPilot in other accounts of this computer.
     pub other_accounts: fn(&Path) -> Option<String>,
+    /// What the start found out before, for the log.
+    pub note: Option<String>,
 }
 
 impl fmt::Debug for StartupOptions {
@@ -176,6 +178,7 @@ impl StartupOptions {
             other_accounts: |app_dir| {
                 note_on_other_accounts(&OsProcessTable::new(), TargetOs::current(), app_dir)
             },
+            note: None,
         }
     }
 }
@@ -511,6 +514,7 @@ impl DesktopApp {
                 for notice in [
                     old_vm::notice(opts.vm_host),
                     (opts.other_accounts)(&opts.app_dir),
+                    opts.note.clone(),
                 ]
                 .into_iter()
                 .flatten()

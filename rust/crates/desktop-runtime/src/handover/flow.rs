@@ -151,6 +151,44 @@ impl Registration {
     }
 }
 
+/// What to tell the user when background earning starts another copy of this version. Every
+/// program of this version notes its place in the folder, so a program that is not noted is
+/// an earlier version's: that is an update, and the takeover does it. It only reads.
+pub fn earning_note(ctx: &TakeoverContext<'_>) -> Option<String> {
+    let registration = Registration::read(ctx).ok()?;
+    let exe = registration.exe?;
+    if !registration.ours
+        || same_path(&exe, ctx.own_exe, ctx.os)
+        || registration.serves == TargetFolderMatch::AnotherFolder
+    {
+        return None;
+    }
+    let is_there =
+        !matches!(fs::symlink_metadata(&exe), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    Some(texts::earning_uses_another_copy(
+        &exe,
+        is_there,
+        ctx.own_exe,
+    ))
+}
+
+/// Background earning may only be set up to start a program that stays where it is.
+fn has_a_lasting_place(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
+    if !crate::helper::is_temporary_place(ctx.os, ctx.own_exe)
+        && !ctx.registrar.is_on_a_disk_image(ctx.own_exe)
+    {
+        return Ok(());
+    }
+    Err(Stop::new(
+        "registration_failed",
+        format!(
+            "CashPilot runs from a place that it will not stay in ({}), and background earning could not start it from there later",
+            ctx.own_exe
+        ),
+        texts::move_the_app(),
+    ))
+}
+
 /// The registration may be whole, so the user keeps it.
 fn registration_unread(ctx: &TakeoverContext<'_>, cause: String) -> Stop {
     Stop::new(
@@ -199,6 +237,7 @@ pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan
     let registration = Registration::read(ctx)?;
     let mut old_registration = None;
     if !registration.ours && registration.may_be_replaced(ctx)? {
+        has_a_lasting_place(ctx)?;
         old_registration = registration.exe;
     }
     Ok(Plan {
@@ -557,7 +596,7 @@ fn keep_registration(
     };
     let unread = |e| registration_unread(ctx, e);
     let first = ctx.registrar.registered_exe().map_err(unread)?;
-    if !starts_us(&first) && !(owed && first.is_none()) {
+    if (!starts_us(&first) && !(owed && first.is_none())) || has_a_lasting_place(ctx).is_err() {
         return Ok((RegistrationStatus::Unchanged, false));
     }
     let _lock = lock_registration(ctx, deadline)?;
@@ -647,6 +686,7 @@ fn take_over(
                     .has_loaded_job()
                     .map_err(|e| early(unread(e)))?));
     if will_be_written {
+        has_a_lasting_place(ctx).map_err(early)?;
         ctx.registrar
             .prepare_rewrite(ctx.own_exe, &args)
             .map_err(|e| early(not_written(e)))?;

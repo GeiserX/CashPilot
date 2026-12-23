@@ -940,6 +940,34 @@ pub fn systemd_unit_is_enabled(stdout: &str, stderr: &str) -> Result<bool, Strin
     }
 }
 
+/// Whether the program at `exe` will not stay there: macOS runs a new download from a random
+/// place that is gone after a while.
+pub fn is_temporary_place(os: TargetOs, exe: &str) -> bool {
+    os == TargetOs::MacOs && exe.contains("/AppTranslocation/")
+}
+
+/// Whether `exe` is on a read-only disk, such as a disk image that the user will eject.
+pub fn is_on_a_disk_image(exe: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    {
+        let Ok(path) = std::ffi::CString::new(exe) else {
+            return false;
+        };
+        let mut disk = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        // SAFETY: `path` ends with a zero byte, and `disk` is read only after a success.
+        unsafe {
+            libc::statvfs(path.as_ptr(), disk.as_mut_ptr()) == 0
+                && disk.assume_init().f_flag & libc::ST_RDONLY != 0
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = exe;
+        false
+    }
+}
+
 /// What a setup of background earning has that no version of CashPilot writes: another start
 /// than the one at sign-in, or a switch in the file itself. A new setup would lose it. The
 /// folder variables are not among it, because they are kept.
