@@ -70,6 +70,9 @@ pub fn build_image_slug_map(state: &WorkerState) -> HashMap<String, String> {
             continue;
         };
         mapping.insert(image.to_owned(), slug.to_owned());
+        mapping
+            .entry(image_repository(image).to_owned())
+            .or_insert_with(|| slug.to_owned());
         if let Some((repo, _)) = image.split_once('@') {
             mapping.insert(repo.to_owned(), slug.to_owned());
         } else if !image.contains(':') {
@@ -87,7 +90,10 @@ fn image_repository(image_name: &str) -> &str {
     }
 }
 
-fn resolve_image_ref(inspected: &Value, image_info: Option<&Value>) -> String {
+/// Resolve an image reference the way 3.x `orchestrator._image_ref` does:
+/// returns an empty string when `created_from` has no `@sha256:` and the image
+/// carries neither `RepoTags` nor `RepoDigests`.
+fn image_ref(inspected: &Value, image_info: Option<&Value>) -> String {
     let created_from = inspected
         .pointer("/Config/Image")
         .and_then(Value::as_str)
@@ -116,9 +122,10 @@ fn resolve_image_ref(inspected: &Value, image_info: Option<&Value>) -> String {
             return first_digest.to_owned();
         }
     }
-    if !created_from.is_empty() {
-        return created_from.to_owned();
-    }
+    String::new()
+}
+
+fn short_image_id(inspected: &Value) -> String {
     let img_id = inspected.get("Image").and_then(Value::as_str).unwrap_or("");
     img_id
         .strip_prefix("sha256:")
@@ -126,6 +133,22 @@ fn resolve_image_ref(inspected: &Value, image_info: Option<&Value>) -> String {
         .chars()
         .take(12)
         .collect()
+}
+
+fn managed_image_ref(inspected: &Value, image_info: Option<&Value>) -> String {
+    let resolved = image_ref(inspected, image_info);
+    if !resolved.is_empty() {
+        return resolved;
+    }
+    if image_info.is_none()
+        && let Some(created_from) = inspected
+            .pointer("/Config/Image")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    {
+        return created_from.to_owned();
+    }
+    short_image_id(inspected)
 }
 
 fn parse_stats_json(stats: &Value) -> ContainerStats {
@@ -683,7 +706,7 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         } else {
             None
         };
-        let image = resolve_image_ref(&inspected, img_info);
+        let image = managed_image_ref(&inspected, img_info);
         let stats = labeled_stats.get(full_id).cloned().unwrap_or_default();
         let created = inspected
             .get("Created")
@@ -826,11 +849,15 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             } else {
                 None
             };
-            let image_name = resolve_image_ref(&inspected, img_info);
-            let slug = image_map
-                .get(&image_name)
-                .or_else(|| image_map.get(image_repository(&image_name)))
-                .cloned();
+            let image_name = image_ref(&inspected, img_info);
+            let slug = if image_name.is_empty() {
+                None
+            } else {
+                image_map
+                    .get(&image_name)
+                    .or_else(|| image_map.get(image_repository(&image_name)))
+                    .cloned()
+            };
             if let Some(slug) = slug {
                 seen_ids.insert(id);
                 matched.push((inspected, slug, image_name));
