@@ -14,6 +14,8 @@ pub mod i18n;
 pub mod language;
 pub mod logs;
 pub mod notifications;
+pub mod securevm;
+pub mod securevm_sweep;
 pub mod settings;
 pub mod state;
 pub mod traits;

@@ -653,6 +653,41 @@ fn off_account(
     Ok((off, unreadable))
 }
 
+/// Read current balances from `store` and compute eligibility. If balances
+/// cannot be read, every provider not proven in use becomes unknown (`None`),
+/// never `false` (matching 3.x `app/main.py:_eligibility`).
+pub(crate) fn compute_eligibility_from_store(
+    store: &ServerStore,
+    catalog: &Catalog,
+) -> Eligibility {
+    let today = chrono::Utc::now().date_naive().to_string();
+    let balances = store.current_balances(None, Some(&today)).ok();
+    compute_eligibility_inner(store, catalog, None, None, None, balances.as_deref())
+}
+
+/// Port of `app/main.py:17800`: `_stamp_in_use`.
+/// Sets `response["in_use"]` and blanks `response["device_link"]["url"]` when
+/// account links may not be shown for `slug`.
+pub(crate) fn stamp_in_use(
+    store: &ServerStore,
+    catalog: &Catalog,
+    slug: &str,
+    response: &mut Value,
+) {
+    let snap = compute_eligibility_from_store(store, catalog);
+    response["in_use"] = match snap.state(slug) {
+        Some(b) => Value::Bool(b),
+        None => Value::Null,
+    };
+    if !snap.link_shown(slug, catalog)
+        && let Some(link) = response
+            .get_mut("device_link")
+            .and_then(Value::as_object_mut)
+    {
+        link.insert("url".to_owned(), Value::String(String::new()));
+    }
+}
+
 /// Port of `app/main.py:11932-12107`: `_eligibility`.
 pub(crate) fn compute_eligibility(
     store: &ServerStore,
@@ -661,6 +696,24 @@ pub(crate) fn compute_eligibility(
     deployments_opt: Option<&[DeploymentRow]>,
     present_container_slugs: Option<&BTreeSet<String>>,
     balances: &[cashpilot_store_server::ops::CurrentBalance],
+) -> Eligibility {
+    compute_eligibility_inner(
+        store,
+        catalog,
+        workers_opt,
+        deployments_opt,
+        present_container_slugs,
+        Some(balances),
+    )
+}
+
+fn compute_eligibility_inner(
+    store: &ServerStore,
+    catalog: &Catalog,
+    workers_opt: Option<&[WorkerRecord]>,
+    deployments_opt: Option<&[DeploymentRow]>,
+    present_container_slugs: Option<&BTreeSet<String>>,
+    balances_opt: Option<&[cashpilot_store_server::ops::CurrentBalance]>,
 ) -> Eligibility {
     let mut all_unknown = false;
     let mut tracking = BTreeSet::new();
@@ -732,12 +785,20 @@ pub(crate) fn compute_eligibility(
     }
 
     let mut holding = BTreeSet::new();
-    for row in balances {
-        if row.balance > 0.0 {
-            holding.insert(row.platform.clone());
+    match balances_opt {
+        Some(balances) => {
+            for row in balances {
+                if row.balance > 0.0 {
+                    holding.insert(row.platform.clone());
+                }
+                if tracking.contains(&row.platform) {
+                    strict_running.insert(row.platform.clone());
+                }
+            }
         }
-        if tracking.contains(&row.platform) {
-            strict_running.insert(row.platform.clone());
+        None => {
+            eprintln!("Eligibility: could not read balances");
+            all_unknown = true;
         }
     }
 

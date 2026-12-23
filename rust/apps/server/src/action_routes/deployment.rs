@@ -86,28 +86,135 @@ fn custom_document(
     Some(svc)
 }
 
-pub(super) fn device_hostname(w: Option<&WorkerRecord>, id: i64) -> String {
-    let prefix = std::env::var("CASHPILOT_HOSTNAME_PREFIX")
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+pub(super) fn raw_hostname_prefix() -> String {
+    std::env::var("CASHPILOT_HOSTNAME_PREFIX").unwrap_or_else(|_| "cashpilot".to_owned())
+}
+
+pub(super) fn hostname_prefix() -> String {
+    let prefix = raw_hostname_prefix().to_ascii_lowercase();
     let clean = Regex::new("[^a-z0-9-]+").unwrap().replace_all(&prefix, "-");
     let clean = clean.trim_matches('-');
     let prefix = clean[..clean.len().min(32)].trim_matches('-');
+    if prefix.is_empty() {
+        "cashpilot".to_owned()
+    } else {
+        prefix.to_owned()
+    }
+}
+
+/// `device_name_suffix(client_id)`: 8 hex characters of a hash of the client id.
+pub(crate) fn device_name_suffix(client_id: &str) -> String {
+    let hash = hex::encode(Sha256::digest(format!("cashpilot-device-name:{client_id}")));
+    hash[..8].to_owned()
+}
+
+pub(super) fn device_hostname_for(client_id: Option<&str>, id: i64) -> String {
+    let prefix = hostname_prefix();
     let fallback = format!("worker-id:{id}");
-    let cid = w
-        .map(|w| w.client_id.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&fallback);
-    let hash = hex::encode(Sha256::digest(format!("cashpilot-device-name:{cid}")));
-    format!(
-        "{}-{}",
-        if prefix.is_empty() {
-            "cashpilot"
+    let cid = client_id.filter(|s| !s.is_empty()).unwrap_or(&fallback);
+    format!("{prefix}-{}", device_name_suffix(cid))
+}
+
+pub(super) fn device_hostname(w: Option<&WorkerRecord>, id: i64) -> String {
+    device_hostname_for(w.map(|w| w.client_id.as_str()), id)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeviceRename {
+    pub key: String,
+    pub label: String,
+    pub old: String,
+    pub new: String,
+}
+
+fn var_default_text(var: &Value) -> String {
+    match var.get("default") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => crate::placement::py_str(other),
+    }
+}
+
+/// Port of `app/main.py:_device_names` (`main.py:5466-5522`).
+/// Shared by both `POST /api/deploy/{slug}/device-names` preview and `deploy_locked`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn device_renames<'a>(
+    slug: &str,
+    docker_env: &[Value],
+    hostname: Option<&str>,
+    posted_env: impl Fn(&str) -> Option<&'a str>,
+    worker_client_id: Option<&str>,
+    worker_containers_raw: Option<&str>,
+    worker_id: i64,
+    recorded: Option<&Value>,
+) -> Vec<DeviceRename> {
+    if hostname.is_some_and(|h| !h.is_empty()) {
+        return Vec::new();
+    }
+    let own = device_hostname_for(worker_client_id, worker_id);
+    let templated: Vec<&Value> = docker_env
+        .iter()
+        .filter(|v| {
+            var_default_text(v).contains("{hostname}") && !crate::placement::truthy(v.get("secret"))
+        })
+        .collect();
+    if templated.is_empty() {
+        return Vec::new();
+    }
+    let running_unrecorded = recorded.is_none()
+        && worker_containers_raw.is_some_and(|raw| {
+            serde_json::from_str::<Value>(raw)
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .any(|c| c.get("slug").and_then(Value::as_str) == Some(slug))
+        });
+    let recorded_env = recorded.and_then(|r| r.get("env"));
+    let prefix = raw_hostname_prefix();
+    let mut renames = Vec::new();
+    for var in templated {
+        let key = var
+            .get("key")
+            .filter(|v| !v.is_null())
+            .map(crate::placement::py_str)
+            .unwrap_or_default();
+        let template = var_default_text(var);
+        let posted = posted_env(&key).map_or("", str::trim);
+        if !posted.is_empty() && posted != template {
+            continue;
+        }
+        let legacy = template.replace("{hostname}", &prefix);
+        let old = if let Some(Value::Object(env)) = recorded_env {
+            match env.get(&key).and_then(Value::as_str) {
+                Some(old) if old == legacy || old == template => old.to_owned(),
+                _ => continue,
+            }
+        } else if running_unrecorded {
+            legacy
         } else {
-            prefix
-        },
-        &hash[..8]
-    )
+            continue;
+        };
+        let new = template.replace("{hostname}", &own);
+        if old != new {
+            let label = match var
+                .get("label")
+                .filter(|v| !v.is_null())
+                .map(crate::placement::py_str)
+                .unwrap_or_default()
+            {
+                l if l.is_empty() => key.clone(),
+                l => l,
+            };
+            renames.push(DeviceRename {
+                key,
+                label,
+                old,
+                new,
+            });
+        }
+    }
+    renames
 }
 
 pub(super) fn validate_vars(

@@ -303,45 +303,6 @@ fn resolve_worker_id(store: &ServerStore, requested: Option<i64>, tr: Tr) -> Res
     }
 }
 
-/// `CASHPILOT_HOSTNAME_PREFIX`, as 3.x reads it at import.
-fn hostname_prefix() -> String {
-    std::env::var("CASHPILOT_HOSTNAME_PREFIX").unwrap_or_else(|_| "cashpilot".to_owned())
-}
-
-/// `device_name_suffix(client_id)`: 8 hex characters of a hash of the client id.
-pub(crate) fn device_name_suffix(client_id: &str) -> String {
-    let digest = ring::digest::digest(
-        &ring::digest::SHA256,
-        format!("cashpilot-device-name:{client_id}").as_bytes(),
-    );
-    hex::encode(digest.as_ref())[..8].to_owned()
-}
-
-/// `_device_hostname(worker, worker_id)`.
-fn device_hostname(client_id: Option<&str>, worker_id: i64) -> String {
-    let lowered = hostname_prefix().to_lowercase();
-    let mut cleaned = String::new();
-    let mut in_run = false;
-    for ch in lowered.chars() {
-        if ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' {
-            cleaned.push(ch);
-            in_run = false;
-        } else if !in_run {
-            cleaned.push('-');
-            in_run = true;
-        }
-    }
-    let cut: String = cleaned.trim_matches('-').chars().take(32).collect();
-    let prefix = match cut.trim_matches('-') {
-        "" => "cashpilot".to_owned(),
-        p => p.to_owned(),
-    };
-    let identity = client_id
-        .filter(|c| !c.is_empty())
-        .map_or_else(|| format!("worker-id:{worker_id}"), str::to_owned);
-    format!("{prefix}-{}", device_name_suffix(&identity))
-}
-
 /// `str(var.get(key, ""))`.
 fn var_text(var: &Value, key: &str) -> String {
     py_display(&get_or(var, key, json!("")))
@@ -449,49 +410,19 @@ async fn post_deploy_device_names(
         .unwrap_or_default();
 
     // `_device_names`: a typed hostname renames nothing.
-    let mut renames: Vec<Value> = Vec::new();
-    if hostname.is_none() {
-        let own = device_hostname(worker.as_ref().map(|w| w.1.as_str()), worker_id);
-        let templated: Vec<&Value> = docker_env
-            .iter()
-            .filter(|v| var_text(v, "default").contains("{hostname}") && !truthy(v.get("secret")))
-            .collect();
-        let running_unrecorded = recorded.is_none()
-            && worker.as_ref().is_some_and(|w| {
-                parse_json_list(&w.2)
-                    .iter()
-                    .any(|c| c.get("slug").and_then(Value::as_str) == Some(slug.as_str()))
-            });
-        let recorded_env = recorded.as_ref().and_then(|r| r.get("env"));
-        let prefix = hostname_prefix();
-        for var in templated {
-            let key = py_str(var.get("key"));
-            let template = var_text(var, "default");
-            let posted = posted_env.get(&key).map_or("", |v| v.trim());
-            if !posted.is_empty() && posted != template {
-                continue;
-            }
-            let legacy = template.replace("{hostname}", &prefix);
-            let old = if let Some(Value::Object(env)) = recorded_env {
-                match env.get(&key).and_then(Value::as_str) {
-                    Some(old) if old == legacy || old == template => old.to_owned(),
-                    _ => continue,
-                }
-            } else if running_unrecorded {
-                legacy
-            } else {
-                continue;
-            };
-            let new = template.replace("{hostname}", &own);
-            if old != new {
-                let label = match py_str(var.get("label")) {
-                    l if l.is_empty() => key.clone(),
-                    l => l,
-                };
-                renames.push(json!({ "key": key, "label": label, "old": old, "new": new }));
-            }
-        }
-    }
+    let renames: Vec<Value> = crate::action_routes::deployment::device_renames(
+        &slug,
+        &docker_env,
+        hostname,
+        |k| posted_env.get(k).map(String::as_str),
+        worker.as_ref().map(|w| w.1.as_str()),
+        worker.as_ref().map(|w| w.2.as_str()),
+        worker_id,
+        recorded.as_ref(),
+    )
+    .into_iter()
+    .map(|r| json!({ "key": r.key, "label": r.label, "old": r.old, "new": r.new }))
+    .collect();
 
     // `_missing_required`, only when something would be renamed.
     let mut missing = Vec::new();
@@ -574,11 +505,12 @@ pub fn routes(store: Arc<ServerStore>) -> Router {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn device_name_suffix_matches_3x() {
         // sha256("cashpilot-device-name:cid-alpha")[:8], as the 3.x harness saw it.
-        assert_eq!(device_name_suffix("cid-alpha"), "0724a819");
+        assert_eq!(
+            crate::action_routes::deployment::device_name_suffix("cid-alpha"),
+            "0724a819"
+        );
     }
 }

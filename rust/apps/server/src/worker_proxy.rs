@@ -1005,6 +1005,31 @@ fn desktop_deploy_body(
     })
 }
 
+pub(crate) fn validate_worker_path(path: &str) -> Result<(), ApiError> {
+    if !path.starts_with('/')
+        || path.starts_with("//")
+        || path.chars().any(|ch| {
+            matches!(ch, '?' | '#' | '\\' | '%')
+                || (ch as u32) < 0x20
+                || ch == '\x7f'
+                || ch.is_whitespace()
+        })
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Invalid worker path",
+        ));
+    }
+    let mut segments = path.split('/').skip(1).peekable();
+    if segments.peek().is_none() || segments.any(|seg| matches!(seg, "" | "." | "..")) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Invalid worker path",
+        ));
+    }
+    Ok(())
+}
+
 /// Port of `app/main.py:_proxy_to_worker` (lines 8964-9080).
 #[allow(clippy::too_many_arguments)]
 pub async fn proxy_to_worker(
@@ -1019,6 +1044,7 @@ pub async fn proxy_to_worker(
     locale: &str,
     timeout: Duration,
 ) -> Result<Value, ApiError> {
+    validate_worker_path(path)?;
     let worker = try_worker(store, worker_id)?;
     let desktop_projected: Option<Value> = if let Some(body) = json_body
         && worker.as_ref().is_some_and(WorkerRecord::is_desktop)
@@ -1030,22 +1056,6 @@ pub async fn proxy_to_worker(
     let effective_body = desktop_projected.as_ref().or(json_body);
     let (mut parsed_url, auth_key, pin) =
         get_verified_worker_url(store, fleet_key, worker.as_ref(), locale).await?;
-    if !path.starts_with('/')
-        || path.contains('?')
-        || path.contains('#')
-        || path.contains('\\')
-        || path.contains('%')
-        || path.bytes().any(|b| b < 0x20 || b == 0x7f)
-        || path
-            .split('/')
-            .skip(1)
-            .any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.contains(".."))
-    {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            tr(locale, "api.service_not_found", json!({"slug": path})),
-        ));
-    }
     parsed_url.set_path(&format!(
         "{}{}",
         parsed_url.path().trim_end_matches('/'),
@@ -1118,18 +1128,35 @@ pub async fn proxy_to_worker(
 
     let status_u16 = resp.status().as_u16();
     let status = StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY);
-    let parsed: Value = match resp.json().await {
+    let is_success = (200..300).contains(&status_u16);
+    let body = match resp.bytes().await {
+        Ok(body) => body,
+        Err(_) => {
+            return Err(ApiError::no_answer(
+                StatusCode::GATEWAY_TIMEOUT,
+                "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
+            ));
+        }
+    };
+    let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
-        Err(_) if status_u16 < 400 => {
-            return Err(
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
-                    .with_kind(ApiErrorKind::MalformedWorkerJson),
-            );
+        Err(_) if is_success => {
+            return Err(ApiError::no_answer(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal Server Error",
+            )
+            .with_kind(ApiErrorKind::MalformedWorkerJson));
         }
         Err(_) => Value::Null,
     };
 
-    if status_u16 >= 400 {
+    if !is_success {
+        if status_u16 < 400 {
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                worker_failure_text(status_u16),
+            ));
+        }
         if status_u16 == 401 {
             return Err(ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -1141,7 +1168,7 @@ pub async fn proxy_to_worker(
             .or_else(|| worker_refusal_text(status_u16, &parsed, json_body).map(Value::String));
         let worker_text = safe.is_some();
         let detail = safe.unwrap_or_else(|| Value::String(worker_failure_text(status_u16)));
-        let unknown = matches!(status_u16, 502 | 504);
+        let unknown = matches!(status_u16, 502 | 504 | 520 | 524);
         return Err(ApiError {
             status,
             detail,
@@ -1599,7 +1626,12 @@ mod tests {
             )
             .await
             .expect_err(&format!("must refuse path {bad_path:?}"));
-            assert_eq!(err.status, StatusCode::NOT_FOUND, "path {bad_path:?}");
+            assert_eq!(err.status, StatusCode::BAD_REQUEST, "path {bad_path:?}");
+            assert_eq!(
+                err.detail,
+                json!("Invalid worker path"),
+                "path {bad_path:?}"
+            );
         }
         assert!(
             hits.lock().unwrap().is_empty(),
