@@ -184,6 +184,10 @@ async fn read_proxied_units_on_session(
         let (tunnel_id, rx_bytes, tx_bytes) = match pair.tunnel_id {
             Some(tid) if pair.tunnel_running => {
                 let (rx, tx) = read_tunnel_net_bytes(session, &tid, &cancel).await;
+                // Cut short, so its missing counters are no reading.
+                if cancel.is_cancelled() {
+                    return Err("cancelled".to_owned());
+                }
                 (tid, rx, tx)
             }
             Some(tid) => (tid, None, None),

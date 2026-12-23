@@ -22,6 +22,8 @@ struct MockState {
     tunnel_rx: u64,
     tunnel_tx: u64,
     requests: Vec<String>,
+    /// Cancelled when the counters of the tunnel are asked for.
+    cancel_on_stats: Option<CancellationToken>,
 }
 
 async fn read_full_http_request(stream: &mut tokio::net::TcpStream) -> Option<(String, String)> {
@@ -73,6 +75,7 @@ async fn start_mock_docker() -> (
         tunnel_rx: 120_000,
         tunnel_tx: 45_000,
         requests: Vec::new(),
+        cancel_on_stats: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -155,6 +158,9 @@ async fn start_mock_docker() -> (
                         ("GET", "/containers/tunnel-id-7/stats") => {
                             let (rx, tx) = {
                                 let g = st.lock().unwrap();
+                                if let Some(cancel) = &g.cancel_on_stats {
+                                    cancel.cancel();
+                                }
                                 (g.tunnel_rx, g.tunnel_tx)
                             };
                             (
@@ -292,6 +298,19 @@ async fn docker_proxied_units_reads_tunnel_stats_and_folds_into_usage() {
     state.lock().unwrap().fail_list = true;
     assert!(read_proxied_units(&engine, cancel).await.is_err());
 
+    handle.abort();
+}
+
+/// A reading that is cancelled during its last request is not a reading.
+#[tokio::test]
+async fn a_cancelled_last_read_is_an_error() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let cancel = CancellationToken::new();
+    state.lock().unwrap().cancel_on_stats = Some(cancel.clone());
+    let answer = read_proxied_units(&engine, cancel).await;
+    assert_eq!(answer.map(|units| units.len()), Err("cancelled".to_owned()));
+    let requests = state.lock().unwrap().requests.clone();
+    assert!(requests.contains(&"GET /containers/tunnel-id-7/stats".to_owned()));
     handle.abort();
 }
 
