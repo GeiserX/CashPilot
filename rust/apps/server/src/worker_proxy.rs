@@ -1224,9 +1224,8 @@ pub async fn proxy_to_worker_with_options(
     let parsed: Value = match serde_json::from_slice(&body_bytes) {
         Ok(value) => value,
         Err(_) if status_u16 < 400 => {
-            let mut err =
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
-                    .with_kind(ApiErrorKind::MalformedWorkerJson);
+            let mut err = ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+                .with_kind(ApiErrorKind::MalformedWorkerJson);
             err.outcome_unknown = marked;
             return Err(err);
         }
