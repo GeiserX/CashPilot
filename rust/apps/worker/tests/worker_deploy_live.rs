@@ -2258,3 +2258,49 @@ async fn crash_between_rename_and_create_recovers_mounts_from_same_service_aside
         handle.abort();
     }
 }
+
+#[tokio::test]
+async fn step_up_deploy_target_escapes_non_ascii_like_python() {
+    let mut env = BTreeMap::new();
+    env.insert("OWNER_NAME".to_owned(), "Mu\u{00f1}oz".to_owned());
+    let target =
+        step_up::deploy_target("storj", "evil/custom:latest", None, &env, &BTreeMap::new());
+    assert_eq!(
+        target,
+        "storj|evil/custom:latest|0dcbcbde7da54dd6cecf175c6d289ec5c9cbd3df2d633cef16c9cf2fd25019e3"
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().images.insert(
+        "evil/custom:latest".into(),
+        json!({"Id": "sha256:img-custom-1", "Config": {"Entrypoint": ["/bin/sh"], "Cmd": []}}),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let token = step_up::sign(
+        "worker-own-key-test",
+        step_up::ACTION_CUSTOM_IMAGE,
+        &target,
+        300,
+        None,
+        "nonce-non-ascii-1",
+    )
+    .unwrap();
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": "evil/custom:latest",
+            "env": {"OWNER_NAME": "Mu\u{00f1}oz"},
+            "approval": token
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "non-ASCII step-up must be accepted: {body}"
+    );
+    handle.abort();
+}

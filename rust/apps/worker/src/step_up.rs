@@ -92,8 +92,17 @@ pub fn deploy_target(
     body.insert("command".into(), cmd_val);
     body.insert("env".into(), Value::Object(env_map));
     body.insert("volumes".into(), Value::Object(vol_map));
-    let encoded = serde_json::to_vec(&Value::Object(body)).unwrap_or_default();
-    let digest = hex::encode(Sha256::digest(&encoded));
+    // Python json.dumps(..., ensure_ascii=True) escapes non-ASCII UTF-16 units.
+    use std::fmt::Write as _;
+    let mut encoded = String::new();
+    for unit in Value::Object(body).to_string().encode_utf16() {
+        if unit <= 126 {
+            encoded.push(unit as u8 as char);
+        } else {
+            let _ = write!(&mut encoded, "\\u{unit:04x}");
+        }
+    }
+    let digest = hex::encode(Sha256::digest(encoded.as_bytes()));
     format!("{slug}|{image}|{digest}")
 }
 
