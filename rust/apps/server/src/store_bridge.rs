@@ -292,7 +292,7 @@ pub(crate) fn load_earnings_snapshot_at_locale(
                     .get("min_exclusive")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-                currency: co.get("currency").and_then(Value::as_str).unwrap_or("USD"),
+                currency: co.get("currency").and_then(Value::as_str).unwrap_or(""),
                 currency_aliases: aliases,
                 prefer_payout_currency: co
                     .get("prefer_payout_currency")

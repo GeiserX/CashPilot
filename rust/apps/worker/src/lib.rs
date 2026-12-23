@@ -162,8 +162,28 @@ mod bearer_matrix_tests {
             trailing_nbsp.push(0xa0);
             header_bytes.push(trailing_nbsp);
         }
+        // Fixed accepted header indices per key, computed from 3.x `app/bearer.py:matches`
+        // over the 97 valid HeaderValue entries generated below (10 x 97 = 970 pairs).
+        const ACCEPTED_BY_KEY: [&[usize]; 10] = [
+            &[7, 8, 9, 10, 11, 12, 13, 14, 15],
+            &[16, 17, 18, 19, 20, 21, 22, 23, 24],
+            &[25, 26, 27, 29, 30, 31, 32],
+            &[34, 35, 36, 38, 39, 40, 41],
+            &[43, 44, 45, 47, 48, 49, 50],
+            &[52, 53, 54, 55, 56, 57, 58, 59, 60],
+            &[61, 62, 63, 64, 65, 66, 67, 68, 69],
+            &[70, 71, 72, 73, 74, 75, 76, 77, 78],
+            &[79, 80, 81, 82, 83, 84, 85, 86, 87],
+            &[88, 89, 90, 91, 92, 93, 94, 95, 96],
+        ];
+        let valid_headers: Vec<(Vec<u8>, HeaderValue)> = header_bytes
+            .into_iter()
+            .filter_map(|raw| HeaderValue::from_bytes(&raw).ok().map(|hv| (raw, hv)))
+            .collect();
+        assert_eq!(valid_headers.len(), 97);
+
         let mut pairs = 0usize;
-        for key in &keys {
+        for (ki, key) in keys.iter().enumerate() {
             let auth = WorkerAuthConfig {
                 worker_key: Some(Secret::new((*key).to_owned())),
                 fleet_key: None,
@@ -171,18 +191,14 @@ mod bearer_matrix_tests {
                 worker_name: String::new(),
                 worker_url: String::new(),
             };
-            for raw in &header_bytes {
-                let Ok(hv) = HeaderValue::from_bytes(raw) else {
-                    continue;
-                };
+            for (hi, (raw, hv)) in valid_headers.iter().enumerate() {
                 let mut map = HeaderMap::new();
-                map.insert(header::AUTHORIZATION, hv);
-                let latin1: String = raw.iter().map(|&b| char::from(b)).collect();
-                let expected = cashpilot_server_auth::bearer::matches(Some(&latin1), key);
+                map.insert(header::AUTHORIZATION, hv.clone());
+                let expected = ACCEPTED_BY_KEY[ki].contains(&hi);
                 let actual = auth.authenticate(&map).is_ok();
                 assert_eq!(
                     actual, expected,
-                    "mismatch for key={key:?} header={raw:?} (expected={expected}, actual={actual})"
+                    "mismatch for key={key:?} header_idx={hi} header={raw:?} (expected={expected}, actual={actual})"
                 );
                 pairs += 1;
             }

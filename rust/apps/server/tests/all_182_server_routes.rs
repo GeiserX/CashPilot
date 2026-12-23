@@ -4034,7 +4034,8 @@ async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
         .unwrap();
         conn.execute(
             "INSERT INTO earnings (platform, balance, currency, date, source)
-             VALUES ('repocket', 2.5, 'USD', ?1, 'server')",
+             VALUES ('repocket', 2.5, 'USD', ?1, 'server'),
+                    ('unmineable', 2.5, 'USD', ?1, 'server')",
             rusqlite::params![today],
         )
         .unwrap();
@@ -4065,6 +4066,15 @@ async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
     );
     let en_notes = en_rp["cashout"]["notes"].as_str().unwrap_or("");
     assert!(!en_notes.is_empty());
+    let en_unm = en_rows
+        .iter()
+        .find(|r| r["platform"] == "unmineable")
+        .expect("unmineable row");
+    assert_eq!(
+        en_unm["cashout"]["min_amount_currency"],
+        Value::Null,
+        "unMineable has no declared minimum currency and must report null, not USD"
+    );
 
     let es_resp = env
         .app

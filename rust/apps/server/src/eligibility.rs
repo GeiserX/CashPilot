@@ -921,4 +921,25 @@ mod eligibility_unit_tests {
             "add-copy device_link.url must be blanked when link_shown is false"
         );
     }
+
+    #[test]
+    fn blank_deployment_slug_marks_in_use_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let cat = crate::live_routes::load_catalog();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('', 'c-blank', 'running')",
+                [],
+            )
+            .unwrap();
+        });
+        let mut resp = json!({});
+        stamp_in_use(&store, cat, "honeygain", &mut resp);
+        assert_eq!(
+            resp["in_use"],
+            serde_json::Value::Null,
+            "a deployment row with a blank slug must mark in_use unknown (null), not false"
+        );
+    }
 }
