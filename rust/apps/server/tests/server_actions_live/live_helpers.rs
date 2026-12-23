@@ -1,4 +1,5 @@
 use super::*;
+pub(super) use crate::common::{count, honey, local_ip};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::hmac;
 use sha2::{Digest, Sha256};
@@ -23,12 +24,6 @@ pub(super) async fn call(
     )
 }
 
-pub(super) fn local_ip() -> std::net::IpAddr {
-    // Ask the routing table which interface to bind. No datagram is sent.
-    let sock = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-    sock.connect("192.0.2.1:9").unwrap();
-    sock.local_addr().unwrap().ip()
-}
 async fn worker(env: &TestEnv) -> Arc<Mutex<FakeWorkerState>> {
     let state = Arc::new(Mutex::new(FakeWorkerState::default()));
     let url = spawn_fake_worker(state.clone()).await;
@@ -42,10 +37,6 @@ async fn worker(env: &TestEnv) -> Arc<Mutex<FakeWorkerState>> {
         "[]",
     );
     state
-}
-pub(super) fn count(env: &TestEnv, sql: &str) -> i64 {
-    env.store
-        .with_connection(|c| c.query_row(sql, [], |r| r.get(0)).unwrap())
 }
 
 #[tokio::test]
@@ -182,9 +173,6 @@ async fn image_approval() {
     assert_eq!(signed["t"], format!("proxybase-xyz|other/image|{digest}"));
 }
 
-pub(super) fn honey() -> Value {
-    json!({"env":{"HONEYGAIN_EMAIL":"owner@example.org","HONEYGAIN_PASSWORD":runtime_pw()}})
-}
 #[tokio::test]
 async fn route_guard() {
     let env = setup_server();
