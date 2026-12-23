@@ -166,6 +166,13 @@ impl Store<'_> {
         Ok(())
     }
 
+    pub fn mark_alert_push_pending(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .db
+            .execute("UPDATE alerts SET push_pending=1 WHERE id=?1", [id])?
+            == 1)
+    }
+
     pub fn delete_alert(&self, id: i64) -> Result<bool> {
         Ok(self.db.execute("DELETE FROM alerts WHERE id=?1", [id])? == 1)
     }
@@ -177,7 +184,10 @@ impl Store<'_> {
         let mut release_error = None;
         match plan.row_action(delivered) {
             RowAction::Keep => self.acknowledge_alert_push(id)?,
-            RowAction::KeepPending => {}
+            RowAction::KeepPending => match self.mark_alert_push_pending(id) {
+                Ok(marked) => row_released = marked,
+                Err(error) => release_error = Some(error),
+            },
             RowAction::Release => match self.delete_alert(id) {
                 Ok(deleted) => row_released = deleted,
                 Err(error) => release_error = Some(error),

@@ -1679,3 +1679,265 @@ async fn warm_collector_alerts_masks_deployed_proxyrack_uuid_for_viewer() {
         "expected masked suffix ...0000 in restored notice: {err}"
     );
 }
+
+async fn start_toggleable_ntfy() -> (
+    String,
+    Arc<std::sync::atomic::AtomicU16>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
+    use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+    let status = Arc::new(AtomicU16::new(500));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let st = status.clone();
+    let h = hits.clone();
+    let app = Router::new().fallback(move || {
+        let st = st.clone();
+        let h = h.clone();
+        async move {
+            h.fetch_add(1, Ordering::SeqCst);
+            let code = StatusCode::from_u16(st.load(Ordering::SeqCst))
+                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            (code, "ntfy")
+        }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://{addr}/alerts"), status, hits)
+}
+
+async fn fetch_bell_alerts(app: Router, admin_key: &str) -> Vec<Value> {
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/collector-alerts")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    body["alerts"].as_array().unwrap().clone()
+}
+
+async fn assert_failed_push_retains_health_alert_across_restart(
+    kind: &str,
+    subject: &str,
+    expected_platform: &str,
+    message: &str,
+) {
+    use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationStore};
+    use cashpilot_server_jobs::NotifyConfig;
+    use cashpilot_server_jobs::notify::{device_masks, push_alert};
+    use std::sync::atomic::Ordering;
+
+    let (ntfy_url, ntfy_status, ntfy_hits) = start_toggleable_ntfy().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+    let jobs = jobs.with_notify(NotifyConfig::default().with_ntfy(&ntfy_url));
+    let now = chrono::Utc::now();
+
+    let alert_id = store
+        .with_connection_mut(|conn| {
+            let masks = device_masks(&jobs.catalog, None);
+            let mut ns = NotificationStore::new(conn, &masks)?;
+            ns.record_alert(&StoreAlert::new(kind, subject, message), now)
+        })
+        .unwrap()
+        .expect("initial alert must be recorded");
+
+    // Push fails (500): must stay in bell immediately.
+    let settled_ok = push_alert(&jobs, kind, subject, "Alert", message, alert_id, None, now).await;
+    assert!(!settled_ok, "failed push for {kind} should request retry");
+    assert_eq!(ntfy_hits.load(Ordering::SeqCst), 1);
+
+    let before_restart = fetch_bell_alerts(app.clone(), &admin_key).await;
+    assert!(
+        before_restart
+            .iter()
+            .any(|a| a["kind"] == kind && a["platform"] == expected_platform),
+        "{kind} alert must remain in GET /api/collector-alerts after failed push: {before_restart:?}"
+    );
+
+    // Simulate full server restart: reopen store, warm bell, rebuild router.
+    drop((store, jobs, app));
+    let (store2, jobs2, app2, admin_key2) = build_live_app(dir.path(), EndpointOverrides::new());
+    let jobs2 = jobs2.with_notify(NotifyConfig::default().with_ntfy(&ntfy_url));
+    cashpilot_server_jobs::startup::warm_collector_alerts(&jobs2);
+
+    let after_restart = fetch_bell_alerts(app2.clone(), &admin_key2).await;
+    assert!(
+        after_restart
+            .iter()
+            .any(|a| a["kind"] == kind && a["platform"] == expected_platform),
+        "{kind} alert must remain in GET /api/collector-alerts after restart: {after_restart:?}"
+    );
+
+    // Next cycle retries the push, and once ntfy recovers (200) it settles without duplicate pushes.
+    let retry_id = store2
+        .with_connection_mut(|conn| {
+            let masks = device_masks(&jobs2.catalog, None);
+            let mut ns = NotificationStore::new(conn, &masks)?;
+            ns.record_alert(&StoreAlert::new(kind, subject, message), now)
+        })
+        .unwrap()
+        .expect("failed push must remain retryable on next cycle");
+    assert_eq!(retry_id, alert_id);
+
+    ntfy_status.store(200, Ordering::SeqCst);
+    let ok = push_alert(
+        &jobs2,
+        kind,
+        subject,
+        "Alert",
+        message,
+        retry_id,
+        None,
+        now,
+    )
+    .await;
+    assert!(ok, "retry push for {kind} must succeed once target recovers");
+    assert_eq!(ntfy_hits.load(Ordering::SeqCst), 2);
+
+    let deduped = store2
+        .with_connection_mut(|conn| {
+            let masks = device_masks(&jobs2.catalog, None);
+            let mut ns = NotificationStore::new(conn, &masks)?;
+            ns.record_alert(&StoreAlert::new(kind, subject, message), now)
+        })
+        .unwrap();
+    assert_eq!(
+        deduped, None,
+        "{kind} alert must be deduped after successful retry push"
+    );
+}
+
+#[tokio::test]
+async fn failed_push_keeps_worker_alert_in_bell_and_after_restart() {
+    use cashpilot_server_jobs::NotifyConfig;
+    use cashpilot_server_jobs::jobs::stale_workers::run_stale_workers_at;
+    use std::sync::atomic::Ordering;
+
+    let (ntfy_url, ntfy_status, ntfy_hits) = start_toggleable_ntfy().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+    let jobs = jobs.with_notify(NotifyConfig::default().with_ntfy(&ntfy_url));
+    let now = chrono::Utc::now();
+    let stale_hb = (now - chrono::Duration::minutes(20))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (name, url, client_id, status, last_heartbeat)
+                 VALUES ('box-alpha', 'http://127.0.0.1:9090', 'cid-alpha', 'online', ?1)",
+                [&stale_hb],
+            )
+        })
+        .unwrap();
+
+    run_stale_workers_at(&jobs, now, std::time::Instant::now()).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(5)).await;
+    assert_eq!(ntfy_hits.load(Ordering::SeqCst), 1);
+
+    let before_restart = fetch_bell_alerts(app.clone(), &admin_key).await;
+    assert!(
+        before_restart
+            .iter()
+            .any(|a| a["kind"] == "worker" && a["platform"] == "box-alpha"),
+        "worker alert must remain in bell after failed push: {before_restart:?}"
+    );
+
+    drop((store, jobs, app));
+    let (_store2, jobs2, app2, admin_key2) = build_live_app(dir.path(), EndpointOverrides::new());
+    let jobs2 = jobs2.with_notify(NotifyConfig::default().with_ntfy(&ntfy_url));
+    cashpilot_server_jobs::startup::warm_collector_alerts(&jobs2);
+
+    let after_restart = fetch_bell_alerts(app2.clone(), &admin_key2).await;
+    assert!(
+        after_restart
+            .iter()
+            .any(|a| a["kind"] == "worker" && a["platform"] == "box-alpha"),
+        "worker alert must remain in bell after restart: {after_restart:?}"
+    );
+
+    // Retry succeeds after recovery of ntfy.
+    ntfy_status.store(200, Ordering::SeqCst);
+    run_stale_workers_at(
+        &jobs2,
+        now + chrono::Duration::minutes(1),
+        std::time::Instant::now(),
+    )
+    .await;
+    jobs2.fleet.drain_pushes(Duration::from_secs(5)).await;
+    assert!(
+        ntfy_hits.load(Ordering::SeqCst) >= 2,
+        "worker alert must retry push on next sweep"
+    );
+}
+
+#[tokio::test]
+async fn failed_push_keeps_container_alert_in_bell_and_after_restart() {
+    assert_failed_push_retains_health_alert_across_restart(
+        "container",
+        "honeygain",
+        "honeygain",
+        "Honeygain has been stopped for over 30 minutes.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn failed_push_keeps_missing_alert_in_bell_and_after_restart() {
+    assert_failed_push_retains_health_alert_across_restart(
+        "missing",
+        "earnapp",
+        "earnapp",
+        "EarnApp is missing from worker box-1.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn failed_push_keeps_proxied_alert_in_bell_and_after_restart() {
+    assert_failed_push_retains_health_alert_across_restart(
+        "proxied",
+        "honeygain@box-1#7",
+        "honeygain",
+        "Proxied Honeygain copy on box-1 is down.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn failed_push_keeps_stall_alert_in_bell_and_after_restart() {
+    assert_failed_push_retains_health_alert_across_restart(
+        "stall",
+        "earnapp@box-1",
+        "earnapp",
+        "EarnApp traffic stalled on box-1.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn failed_push_keeps_docker_alert_in_bell_and_after_restart() {
+    assert_failed_push_retains_health_alert_across_restart(
+        "docker",
+        "cid-docker-box",
+        "cid-docker-box",
+        "Worker lost Docker access.",
+    )
+    .await;
+}

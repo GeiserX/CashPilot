@@ -180,7 +180,7 @@ fn inert_partial_and_total_delivery_failures_have_different_retry_rules() {
     assert_eq!(inert.row_action(0), RowAction::Keep);
     assert!(!inert.release_worker_floor(0));
     let worker = prefs.plan(alert("worker"), None, None, ALL, &masks);
-    assert_eq!(worker.row_action(0), RowAction::Release);
+    assert_eq!(worker.row_action(0), RowAction::KeepPending);
     assert!(worker.release_worker_floor(0));
     assert!(worker.should_retry(0, true));
     assert!(!worker.should_retry(0, false));
@@ -188,6 +188,10 @@ fn inert_partial_and_total_delivery_failures_have_different_retry_rules() {
         assert_eq!(worker.row_action(delivered), RowAction::Keep);
         assert!(!worker.release_worker_floor(delivered));
     }
+    let collector = prefs.plan(alert("collector"), None, None, ALL, &masks);
+    assert_eq!(collector.row_action(0), RowAction::Release);
+    assert!(collector.should_retry(0, true));
+    assert!(!collector.should_retry(0, false));
     let locked = prefs.plan(alert("account_disabled"), None, None, ALL, &masks);
     assert_eq!(locked.row_action(0), RowAction::KeepPending);
     assert_eq!(locked.row_action(1), RowAction::Keep);
