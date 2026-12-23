@@ -570,8 +570,8 @@ impl WorkerState {
 
     /// One look at Docker, as 3.x's start, wait-for-Docker, guard and fence loops take it, so
     /// `/api/health` sees an outage even when nothing else calls Docker: a ping, then, while a
-    /// listing outage is open, the listing again (`_recheck_status_listing`).
-    pub async fn observe_docker(&self) {
+    /// listing outage is open, the full status read again (`_recheck_status_listing`).
+    pub async fn observe_docker(self: &Arc<Self>) {
         let ping = self.docker.ping().await;
         self.record_docker_result(&ping);
         let listing_failed = self
@@ -580,7 +580,7 @@ impl WorkerState {
             .unwrap_or_else(|e| e.into_inner())
             .docker_listing_failed;
         if listing_failed {
-            let _ = crate::read_routes::list_managed_containers(self).await;
+            let _ = crate::status::collect_heartbeat_containers(self).await;
         }
     }
 

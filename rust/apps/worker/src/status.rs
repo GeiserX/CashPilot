@@ -624,9 +624,12 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         .docker
         .list_containers_with_filters(true, Some(&filters))
         .await;
-    state.record_listing_result(&labeled_res);
-    let Ok(raw_labeled) = labeled_res else {
-        return (Vec::new(), false);
+    let raw_labeled = match labeled_res {
+        Ok(list) => list,
+        Err(err) => {
+            state.record_listing_result::<()>(&Err(err));
+            return (Vec::new(), false);
+        }
     };
 
     let mut seen_ids: HashSet<String> = HashSet::new();
@@ -933,5 +936,6 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         }
     }
 
+    state.record_listing_result(&Ok(()));
     (results, listed)
 }
