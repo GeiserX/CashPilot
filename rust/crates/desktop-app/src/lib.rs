@@ -47,8 +47,8 @@ pub use notifications::{
     runtime_notification,
 };
 pub use secret_copy::{
-    CLEAR_AFTER, ClipboardFailed, Copied, KEY_MASK, SecretClipboard, SecretCopier, SecretName,
-    fleet_snippets,
+    CLEAR_AFTER, ClipboardFailed, Copied, KEY_MASK, LastCopy, SecretClipboard, SecretCopier,
+    SecretName, fleet_snippets,
 };
 pub use settings::{
     CollectorSetting, DesktopConfigView, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpGeoStatus,

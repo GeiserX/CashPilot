@@ -3,11 +3,11 @@
 //! The rules (which name, which address, when the clipboard is emptied) live in
 //! `cashpilot-desktop-app`, where they are tested without a desktop.
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use cashpilot_desktop_app::{
-    ClipboardFailed, Copied, DesktopApp, SecretClipboard, SecretCopier, SecretName, check_link,
-    i18n,
+    ClipboardFailed, Copied, DesktopApp, LastCopy, SecretClipboard, SecretCopier, SecretName,
+    check_link, i18n,
 };
 use cashpilot_desktop_winsetup::{DOCKER_DOWNLOAD_URL, VIRTUALIZATION_HELP_URL};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -25,8 +25,9 @@ fn main_window(window: &WebviewWindow) -> Result<(), String> {
 struct SystemClipboard {
     app: AppHandle,
     ui_thread: std::thread::ThreadId,
-    /// How to tell that the clipboard still holds our copy.
-    held: Mutex<Option<os::Held>>,
+    /// Only work on the UI thread uses it for a copy or to empty the clipboard, and it holds
+    /// it until the clipboard is done.
+    last: Arc<Mutex<LastCopy<os::Held>>>,
 }
 
 impl SystemClipboard {
@@ -51,6 +52,10 @@ impl SystemClipboard {
     }
 }
 
+fn lock<T>(last: &Mutex<LastCopy<T>>) -> MutexGuard<'_, LastCopy<T>> {
+    last.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl SecretClipboard for SystemClipboard {
     fn window_in_front(&self) -> bool {
         self.on_ui(|app| {
@@ -61,31 +66,23 @@ impl SecretClipboard for SystemClipboard {
         .unwrap_or(false)
     }
 
-    fn put(&self, text: &str) -> Result<Copied, ClipboardFailed> {
-        let text = text.to_owned();
-        let (copied, held) = self
-            .on_ui(move |app| {
-                let window = app.get_webview_window(WINDOW).ok_or(())?;
-                os::put(&os::clipboard(), &os::owner(&window)?, &text)
-            })
-            .map_err(|()| ClipboardFailed)?;
-        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Some(held);
-        Ok(copied)
+    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
+        let (text, last) = (text.to_owned(), Arc::clone(&self.last));
+        self.on_ui(move |app| {
+            let window = app.get_webview_window(WINDOW).ok_or(())?;
+            lock(&last).put(|| os::put(&os::clipboard(), &os::owner(&window)?, &text))
+        })
+        .map_err(|()| ClipboardFailed)
     }
 
-    fn empty(&self) -> Result<(), ClipboardFailed> {
-        let held = self
-            .held
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .cloned();
-        match held {
-            Some(held) => self
-                .on_ui(move |_| os::empty(&os::clipboard(), &held))
-                .map_err(|()| ClipboardFailed),
-            None => Ok(()),
-        }
+    fn empty(&self, copy: Option<u64>) -> Result<(), ClipboardFailed> {
+        let last = Arc::clone(&self.last);
+        self.on_ui(move |_| lock(&last).empty(copy, |held| os::empty(&os::clipboard(), held)))
+            .map_err(|()| ClipboardFailed)
+    }
+
+    fn last_copy(&self) -> u64 {
+        lock(&self.last).number()
     }
 }
 
@@ -94,7 +91,7 @@ pub fn copier(app: &AppHandle, desktop: Arc<DesktopApp>) -> Arc<SecretCopier> {
     let clipboard = SystemClipboard {
         app: app.clone(),
         ui_thread: std::thread::current().id(),
-        held: Mutex::new(None),
+        last: Arc::default(),
     };
     Arc::new(SecretCopier::new(desktop, Arc::new(clipboard)))
 }

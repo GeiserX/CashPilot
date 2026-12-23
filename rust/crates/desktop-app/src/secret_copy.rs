@@ -2,14 +2,13 @@
 //! copied; the text goes from here to the clipboard.
 //!
 //! The clipboard is emptied two minutes later and at a normal exit, when nothing else was
-//! copied since. After a crash the key stays there. While it is there, every program of
-//! this user can read it.
+//! copied since. That can fail, and after a crash nobody does it: then the key stays there.
+//! While it is there, every program of this user can read it.
 
 use crate::app::DesktopApp;
 use crate::i18n;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// How long a copied key stays in the clipboard. The texts of the screens name this time.
@@ -47,11 +46,61 @@ pub trait SecretClipboard: Send + Sync {
     /// Whether our window is the one the user works in.
     fn window_in_front(&self) -> bool;
     /// Put `text` in, marked as secret where the system has such a mark. `Err` when the
-    /// clipboard did not take it.
-    fn put(&self, text: &str) -> Result<Copied, ClipboardFailed>;
-    /// Empty the clipboard when it still holds what [`Self::put`] put there. It finds that
-    /// out without reading the content. `Err` when it could not be emptied.
-    fn empty(&self) -> Result<(), ClipboardFailed>;
+    /// clipboard did not take it. The number is the one of this copy ([`LastCopy`]).
+    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed>;
+    /// Empty the clipboard when it still holds what [`Self::put`] put there, and `copy` is
+    /// the last one. `None` stands for the last one, whichever it is. It finds that out
+    /// without reading the content. `Err` when it could not be emptied.
+    fn empty(&self, copy: Option<u64>) -> Result<(), ClipboardFailed>;
+    /// The number of the last copy; 0 before the first one.
+    fn last_copy(&self) -> u64;
+}
+
+/// The last copy: its number, and how its clipboard recognises it. A copy and its number
+/// come in one step, and so do the look at the number and the emptying, so an old timer
+/// never takes a newer copy for its own.
+#[derive(Debug)]
+pub struct LastCopy<H> {
+    number: u64,
+    held: Option<H>,
+}
+
+impl<H> Default for LastCopy<H> {
+    fn default() -> Self {
+        Self {
+            number: 0,
+            held: None,
+        }
+    }
+}
+
+impl<H> LastCopy<H> {
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    /// Run `write`, and give what it wrote the next number.
+    pub fn put<E>(
+        &mut self,
+        write: impl FnOnce() -> Result<(Copied, H), E>,
+    ) -> Result<(Copied, u64), E> {
+        let (copied, held) = write()?;
+        self.held = Some(held);
+        self.number += 1;
+        Ok((copied, self.number))
+    }
+
+    /// Run `empty` when `copy` is still the last one, or is `None`.
+    pub fn empty<E>(
+        &self,
+        copy: Option<u64>,
+        empty: impl FnOnce(&H) -> Result<(), E>,
+    ) -> Result<(), E> {
+        match &self.held {
+            Some(held) if copy.is_none_or(|copy| copy == self.number) => empty(held),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The lines another computer needs to report here, with `key` in them: (worker, mobile).
@@ -70,17 +119,11 @@ pub fn fleet_snippets(ui_url: &str, key: &str, hostname_prefix: &str) -> (String
 pub struct SecretCopier {
     app: Arc<DesktopApp>,
     clipboard: Arc<dyn SecretClipboard>,
-    /// The number of copies so far. A newer copy gets its own two minutes.
-    copies: AtomicU64,
 }
 
 impl SecretCopier {
     pub fn new(app: Arc<DesktopApp>, clipboard: Arc<dyn SecretClipboard>) -> Self {
-        Self {
-            app,
-            clipboard,
-            copies: AtomicU64::new(0),
-        }
+        Self { app, clipboard }
     }
 
     fn text(&self, key: &str) -> String {
@@ -99,31 +142,35 @@ impl SecretCopier {
             .app
             .secret_to_copy(name)?
             .ok_or_else(|| self.text("go.app.copy.noKey"))?;
-        let copied = self
-            .clipboard
+        self.clipboard
             .put(&secret)
-            .map_err(|ClipboardFailed| self.text("go.app.copy.failed"))?;
-        Ok((copied, self.copies.fetch_add(1, Ordering::SeqCst) + 1))
+            .map_err(|ClipboardFailed| self.text("go.app.copy.failed"))
     }
 
     /// Wait, then empty the clipboard, unless a newer copy has taken over. The user is
-    /// told when the key could not be removed.
+    /// told when the key may still be there.
     pub async fn empty_later(&self, copy: u64) {
         tokio::time::sleep(CLEAR_AFTER).await;
-        for _ in 0..EMPTY_TRIES {
-            if self.copies.load(Ordering::SeqCst) != copy || self.clipboard.empty().is_ok() {
+        for attempt in 0..EMPTY_TRIES {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            if self.clipboard.empty(Some(copy)).is_ok() {
                 return;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
         }
-        self.app
-            .emit_error("clipboard", &self.text("go.app.copy.notEmptied"));
+        if self.clipboard.last_copy() == copy {
+            self.app
+                .emit_error("clipboard", &self.text("go.app.copy.notEmptied"));
+        }
     }
 
     /// At exit: nobody is left to empty the clipboard later.
     pub fn empty_now(&self) {
-        if self.copies.load(Ordering::SeqCst) > 0 && self.clipboard.empty().is_err() {
-            eprintln!("CashPilotClub Desktop: the clipboard could not be emptied at exit");
+        if self.clipboard.empty(None).is_err() {
+            eprintln!(
+                "CashPilotClub Desktop: the clipboard could not be emptied at exit, a copied key may still be there"
+            );
         }
     }
 }

@@ -214,12 +214,15 @@ impl SecretClipboard for Clip {
     fn window_in_front(&self) -> bool {
         !self.behind.load(Ordering::SeqCst)
     }
-    fn put(&self, text: &str) -> Result<Copied, ClipboardFailed> {
+    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
         *self.content.lock().unwrap() = text.to_owned();
-        Ok(Copied::Copied)
+        Ok((Copied::Copied, 1))
     }
-    fn empty(&self) -> Result<(), ClipboardFailed> {
+    fn empty(&self, _: Option<u64>) -> Result<(), ClipboardFailed> {
         Err(ClipboardFailed)
+    }
+    fn last_copy(&self) -> u64 {
+        1
     }
 }
 

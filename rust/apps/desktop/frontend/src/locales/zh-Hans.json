@@ -256,7 +256,7 @@
   "boot.failed.retry": "重试",
   "boot.refused.body": "解决此问题之前，CashPilotClub 无法启动。请关闭它，解决下面的问题，然后重新打开。",
   "bridge.notReady": "此版本尚不支持。未做任何更改。",
-  "bridge.linkRefused": "未打开此链接：浏览器只打开 https 地址。",
+  "bridge.linkRefused": "此链接不可用，因此未打开。",
   "bridge.heldKey": "页面保持关闭：其响应中包含已保存的密钥。",
   "onboarding.checking.title": "正在检查这台电脑",
   "onboarding.checking.body": "CashPilotClub 正在读取这台电脑的配置，以便准确说明 Docker 需要什么。",
@@ -2884,15 +2884,15 @@
   "ipq.settings.offHelp": "不评分，也不下载 IP 检查的列表。活动开启时，仍会下载它的网络表。",
   "ipq.settings.status": "这台电脑上的列表：{present}/{total}。",
   "settings.secret.unreadable": "无法读取。可能已保存密钥。",
-  "copy.secret.copied": "密钥已在剪贴板中。CashPilotClub 会在 2 分钟后清空剪贴板，请在此之前粘贴。",
-  "copy.secret.notMarked": "密钥已在剪贴板中。CashPilotClub 会在 2 分钟后清空剪贴板，请在此之前粘贴。此系统无法将密钥标记为机密：剪贴板历史记录可能会将其保留更久，因此请在那里也将其删除。",
+  "copy.secret.copied": "密钥已在剪贴板中。CashPilotClub 会在 2 分钟后尝试清空剪贴板，请在此之前粘贴。",
+  "copy.secret.notMarked": "密钥已在剪贴板中。CashPilotClub 会在 2 分钟后尝试清空剪贴板，请在此之前粘贴。此系统无法将密钥标记为机密：剪贴板历史记录可能会将其保留更久，因此请在那里也将其删除。",
   "go.app.copy.noKey": "无法读取已保存的密钥，因此未复制任何内容。请重启 CashPilotClub 后重试。",
   "go.app.copy.failed": "剪贴板未接受密钥。请重试。",
   "go.app.copy.notInFront": "未复制任何内容，因为 CashPilotClub 窗口不在最前面。请点击该窗口后重试。",
-  "go.app.copy.notEmptied": "密钥仍在剪贴板中，因为 CashPilotClub 无法清空剪贴板。请复制其他内容以将其移除。",
+  "go.app.copy.notEmptied": "CashPilotClub 无法清空剪贴板。密钥可能仍在其中。请复制其他内容以将其移除。",
   "go.app.link.later": "此链接在此版本中尚不可用，因此未打开。",
   "go.app.link.failed": "浏览器未打开。请重试，或自行打开此地址：{url}",
   "go.app.link.noServer": "未保存服务器地址，因此未打开任何内容。",
   "go.app.link.server": "未打开已保存的服务器地址。该地址必须以 http 或 https 开头，并且不能包含用户名或密码。",
-  "go.app.link.refused": "未打开此链接：浏览器只打开 https 地址。"
+  "go.app.link.refused": "此链接不可用，因此未打开。"
 }

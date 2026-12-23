@@ -5,8 +5,8 @@ use cashpilot_desktop_app::{
     AppEvent, CLEAR_AFTER, ClipboardFailed, Copied, DesktopApp, Engines, FakeCatalogProvider,
     FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
     FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, KEY_MASK, Keychain,
-    KeychainError, RecordingEventSink, SecretClipboard, SecretCopier, SecretName, SettingsState,
-    StartupOptions, check_link, fleet_snippets, server_link, shown_address,
+    KeychainError, LastCopy, RecordingEventSink, SecretClipboard, SecretCopier, SecretName,
+    SettingsState, StartupOptions, check_link, fleet_snippets, server_link, shown_address,
 };
 use cashpilot_desktop_runtime::config::{
     DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, load_config, save_config,
@@ -16,7 +16,7 @@ use cashpilot_desktop_runtime::keychain::{
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use tempfile::TempDir;
 
@@ -78,6 +78,26 @@ struct Clip {
     refuses: AtomicBool,
     unmarked: AtomicBool,
     stuck: AtomicU32,
+    last: Mutex<LastCopy<()>>,
+    /// Runs once, before a call that empties looks at the clipboard: other work goes first.
+    before_empty: Hook,
+    /// Runs once, after a copy was written and before the clipboard is free again.
+    after_write: Hook,
+    /// Runs once, after the clipboard refused to be emptied for the last time.
+    after_refusal: Hook,
+}
+
+type Hook = Mutex<Option<Box<dyn FnOnce() + Send>>>;
+
+fn set(hook: &Hook, run: impl FnOnce() + Send + 'static) {
+    *hook.lock().unwrap() = Some(Box::new(run));
+}
+
+fn run(hook: &Hook) {
+    let once = hook.lock().unwrap().take();
+    if let Some(once) = once {
+        once();
+    }
 }
 
 impl Clip {
@@ -94,27 +114,41 @@ impl SecretClipboard for Clip {
     fn window_in_front(&self) -> bool {
         !self.behind.load(Ordering::SeqCst)
     }
-    fn put(&self, text: &str) -> Result<Copied, ClipboardFailed> {
+    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
         if self.refuses.load(Ordering::SeqCst) {
             return Err(ClipboardFailed);
         }
-        *self.content.lock().unwrap() = Some(text.to_owned());
-        self.ours.store(true, Ordering::SeqCst);
-        Ok(if self.unmarked.load(Ordering::SeqCst) {
-            Copied::CopiedNotMarked
-        } else {
-            Copied::Copied
+        self.last.lock().unwrap().put(|| {
+            *self.content.lock().unwrap() = Some(text.to_owned());
+            self.ours.store(true, Ordering::SeqCst);
+            run(&self.after_write);
+            let copied = if self.unmarked.load(Ordering::SeqCst) {
+                Copied::CopiedNotMarked
+            } else {
+                Copied::Copied
+            };
+            Ok((copied, ()))
         })
     }
-    fn empty(&self) -> Result<(), ClipboardFailed> {
-        if self.stuck.load(Ordering::SeqCst) > 0 {
-            self.stuck.fetch_sub(1, Ordering::SeqCst);
-            return Err(ClipboardFailed);
+    fn empty(&self, copy: Option<u64>) -> Result<(), ClipboardFailed> {
+        run(&self.before_empty);
+        let emptied = self.last.lock().unwrap().empty(copy, |()| {
+            if self.stuck.load(Ordering::SeqCst) > 0 {
+                self.stuck.fetch_sub(1, Ordering::SeqCst);
+                return Err(ClipboardFailed);
+            }
+            if self.ours.swap(false, Ordering::SeqCst) {
+                *self.content.lock().unwrap() = None;
+            }
+            Ok(())
+        });
+        if emptied.is_err() && self.stuck.load(Ordering::SeqCst) == 0 {
+            run(&self.after_refusal);
         }
-        if self.ours.swap(false, Ordering::SeqCst) {
-            *self.content.lock().unwrap() = None;
-        }
-        Ok(())
+        emptied
+    }
+    fn last_copy(&self) -> u64 {
+        self.last.lock().unwrap().number()
     }
 }
 
@@ -248,6 +282,57 @@ async fn the_clipboard_is_emptied_two_minutes_after_the_last_copy() {
     );
 }
 
+/// The timer of copy A is over and its work waits for the clipboard. Copy B is finished
+/// first. A must then leave B alone.
+#[test]
+fn an_old_timer_leaves_a_copy_that_was_finished_while_it_waited() {
+    let desk = desk_with(|_, _| {});
+    let (copier, clip) = copier(&desk);
+    let (waits, a_waits) = mpsc::channel();
+    let (finished, b_is_finished) = mpsc::channel();
+    let first = copier.copy(SecretName::FleetKey).unwrap().1;
+    set(&clip.before_empty, move || {
+        waits.send(()).unwrap();
+        b_is_finished.recv().unwrap();
+    });
+    let timer = std::thread::spawn({
+        let copier = copier.clone();
+        move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .start_paused(true)
+                .build()
+                .unwrap()
+                .block_on(copier.empty_later(first))
+        }
+    });
+    a_waits.recv().unwrap();
+    let (_, second) = copier.copy(SecretName::FleetWorkerSnippet).unwrap();
+    finished.send(()).unwrap();
+    timer.join().unwrap();
+    assert_eq!(second, first + 1);
+    let left = clip
+        .content()
+        .expect("the old timer emptied the newer copy");
+    assert!(left.contains("CASHPILOT_WORKER_NAME"));
+}
+
+/// The program ends in the moment between the write and the answer to the copy.
+#[test]
+fn an_exit_during_a_copy_empties_that_copy() {
+    let desk = desk_with(|_, _| {});
+    let (copier, clip) = copier(&desk);
+    let (started, exit) = mpsc::channel();
+    let ending = copier.clone();
+    set(&clip.after_write, move || {
+        let thread = std::thread::spawn(move || ending.empty_now());
+        started.send(thread).unwrap();
+    });
+    copier.copy(SecretName::FleetKey).unwrap();
+    exit.recv().unwrap().join().unwrap();
+    assert_eq!(clip.content(), None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_clipboard_that_cannot_be_emptied_is_reported() {
     let desk = desk_with(|_, _| {});
@@ -259,14 +344,27 @@ async fn a_clipboard_that_cannot_be_emptied_is_reported() {
         .await;
     assert_eq!(clip.content(), None);
     assert!(desk.events.events().is_empty());
-    clip.stuck.store(100, Ordering::SeqCst);
+    // A copy that comes after the last try has its own time: no warning about the old one.
+    clip.stuck.store(5, Ordering::SeqCst);
+    let newer = copier.clone();
+    set(&clip.after_refusal, move || {
+        newer.copy(SecretName::FleetKey).unwrap();
+    });
     copier
         .empty_later(copier.copy(SecretName::FleetKey).unwrap().1)
         .await;
+    assert_eq!(clip.last_copy(), 3, "the newer copy was made");
+    assert!(desk.events.events().is_empty());
+    clip.stuck.store(100, Ordering::SeqCst);
+    let number = copier.copy(SecretName::FleetKey).unwrap().1;
+    let start = tokio::time::Instant::now();
+    copier.empty_later(number).await;
+    // Five tries, one second apart, and the warning comes with the last one.
+    assert_eq!(start.elapsed().as_secs(), CLEAR_AFTER.as_secs() + 4);
     let events = desk.events.events();
     assert!(
         matches!(events.as_slice(), [AppEvent::Error { scope, error }]
-            if scope == "clipboard" && error.contains("still in the clipboard")
+            if scope == "clipboard" && error.contains("may still be there")
                 && !error.contains(&fleet_key(&desk))),
         "{events:?}"
     );
@@ -425,7 +523,10 @@ fn open_link_opens_only_what_it_knows() {
     }
     let refused = check_link("en", "", &[]).unwrap_err();
     let later = check_link("en", "https://example.com", &[]).unwrap_err();
-    assert!(refused.contains("only https") && later.contains("not available in this version yet"));
+    assert!(
+        refused.contains("not available, so it was not opened")
+            && later.contains("not available in this version yet")
+    );
     for url in &table["later"] {
         assert_eq!(check_link("en", url, &[]).as_ref(), Err(&later), "{url}");
         // A link that another part of Rust sent to the screens opens, letter by letter.

@@ -256,7 +256,7 @@
   "boot.failed.retry": "Spróbuj ponownie",
   "boot.refused.body": "CashPilotClub nie może się uruchomić, dopóki to nie zostanie rozwiązane. Zamknij go, rozwiąż poniższy problem i otwórz ponownie.",
   "bridge.notReady": "Jeszcze niedostępne w tej wersji. Nic nie zostało zmienione.",
-  "bridge.linkRefused": "Ten link nie został otwarty: w przeglądarce otwierają się tylko adresy https.",
+  "bridge.linkRefused": "Ten link nie jest dostępny, więc nie został otwarty.",
   "bridge.heldKey": "Strona pozostaje zamknięta: odpowiedź zawierała zapisany klucz.",
   "onboarding.checking.title": "Sprawdzanie tego komputera",
   "onboarding.checking.body": "CashPilotClub odczytuje, co ma ten komputer, aby dokładnie określić, czego potrzebuje Docker.",
@@ -2884,15 +2884,15 @@
   "ipq.settings.offHelp": "Bez ocen i bez pobierania list sprawdzania IP. Dopóki Aktywność jest włączona, nadal pobiera swoją tabelę sieci.",
   "ipq.settings.status": "Listy na tym komputerze: {present} z {total}.",
   "settings.secret.unreadable": "Nie udało się odczytać. Klucz może być zapisany.",
-  "copy.secret.copied": "Klucz jest w schowku. CashPilotClub opróżnia schowek po 2 minutach, więc wklej klucz wcześniej.",
-  "copy.secret.notMarked": "Klucz jest w schowku. CashPilotClub opróżnia schowek po 2 minutach, więc wklej klucz wcześniej. Ten system nie mógł oznaczyć klucza jako tajnego: historia schowka może przechowywać go dłużej, więc usuń go również stamtąd.",
+  "copy.secret.copied": "Klucz jest w schowku. CashPilotClub próbuje opróżnić schowek po 2 minutach, więc wklej klucz wcześniej.",
+  "copy.secret.notMarked": "Klucz jest w schowku. CashPilotClub próbuje opróżnić schowek po 2 minutach, więc wklej klucz wcześniej. Ten system nie mógł oznaczyć klucza jako tajnego: historia schowka może przechowywać go dłużej, więc usuń go również stamtąd.",
   "go.app.copy.noKey": "Nie udało się odczytać zapisanego klucza, więc nic nie skopiowano. Uruchom CashPilotClub ponownie i spróbuj jeszcze raz.",
   "go.app.copy.failed": "Schowek nie przyjął klucza. Spróbuj ponownie.",
   "go.app.copy.notInFront": "Nic nie skopiowano, ponieważ okno CashPilotClub nie było na pierwszym planie. Kliknij okno i spróbuj ponownie.",
-  "go.app.copy.notEmptied": "Klucz nadal jest w schowku, ponieważ CashPilotClub nie mógł go opróżnić. Skopiuj coś innego, aby usunąć klucz.",
+  "go.app.copy.notEmptied": "CashPilotClub nie mógł opróżnić schowka. Klucz może nadal tam być. Skopiuj coś innego, aby go usunąć.",
   "go.app.link.later": "Ten link nie jest jeszcze dostępny w tej wersji, więc nie został otwarty.",
   "go.app.link.failed": "Przeglądarka się nie otworzyła. Spróbuj ponownie lub samodzielnie otwórz ten adres: {url}",
   "go.app.link.noServer": "Nie zapisano adresu serwera, więc nic nie otwarto.",
   "go.app.link.server": "Zapisany adres serwera nie został otwarty. Musi zaczynać się od http lub https i nie może zawierać nazwy użytkownika ani hasła.",
-  "go.app.link.refused": "Ten link nie został otwarty: w przeglądarce otwierają się tylko adresy https."
+  "go.app.link.refused": "Ten link nie jest dostępny, więc nie został otwarty."
 }
