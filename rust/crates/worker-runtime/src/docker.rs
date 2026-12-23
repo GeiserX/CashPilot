@@ -310,8 +310,8 @@ impl DockerClient {
             .uri(uri)
             .header(HOST, HeaderValue::from_static("docker"));
         if let Some(ct) = content_type {
-            let val = HeaderValue::from_str(ct)
-                .map_err(|e| DockerError::Protocol(e.to_string()))?;
+            let val =
+                HeaderValue::from_str(ct).map_err(|e| DockerError::Protocol(e.to_string()))?;
             builder = builder.header(CONTENT_TYPE, val);
         }
         let req = builder

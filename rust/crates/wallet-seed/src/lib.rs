@@ -164,8 +164,7 @@ mod tests {
         );
         assert!(phrase_problem(&bad_checksum, 12).contains("does not check out"));
 
-        let bad_words =
-            "zzzz abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about";
+        let bad_words = "zzzz abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about";
         assert_eq!(
             check_phrase(bad_words, 12),
             Some(PhraseProblem::UnknownWords(vec![1, 11]))

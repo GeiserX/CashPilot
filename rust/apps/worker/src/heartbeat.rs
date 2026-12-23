@@ -238,11 +238,7 @@ pub fn write_secret_file_atomic(path: &Path, content: &str) -> io::Result<()> {
 /// True when `name` is a 12-char lowercase hex Docker container ID and we are inside a container
 /// (`app/worker_api.py:_name_is_ephemeral`).
 pub fn name_is_ephemeral(name: &str, in_docker: bool) -> bool {
-    in_docker
-        && name.len() == 12
-        && name
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    in_docker && name.len() == 12 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Load `<data_dir>/.worker_id` or create and persist one atomically (`0600`),
@@ -297,8 +293,7 @@ pub fn load_or_create_client_id(
 pub fn redact_userinfo(text: &str) -> String {
     static SCHEME_USERINFO: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s'"]*@"#).unwrap());
-    static LEADING_USERINFO: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[^/\s]*@").unwrap());
+    static LEADING_USERINFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^/\s]*@").unwrap());
     let first = SCHEME_USERINFO.replace_all(text, "$1");
     LEADING_USERINFO.replace(&first, "").into_owned()
 }
@@ -942,7 +937,10 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
     )
     .await;
 
-    let endpoint = format!("{}/api/workers/heartbeat", state.ui_url.trim_end_matches('/'));
+    let endpoint = format!(
+        "{}/api/workers/heartbeat",
+        state.ui_url.trim_end_matches('/')
+    );
     let sent_key = state.heartbeat_key();
     let mut req = state.http_client.post(&endpoint).json(&payload);
     if let Some(ref key) = sent_key {
@@ -1070,8 +1068,7 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
                 }
             } else if has_own_key && count >= AUTH_FAILURE_DISCARD_AFTER {
                 drop(rt);
-                let reason =
-                    format!("rejected {count} times; the UI no longer has this enrolment");
+                let reason = format!("rejected {count} times; the UI no longer has this enrolment");
                 if state.discard_worker_key(&reason) {
                     state
                         .heartbeat_state

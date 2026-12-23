@@ -313,7 +313,10 @@ pub async fn prepare(
         return Err(WalletSeedRefused {
             status: StatusCode::BAD_REQUEST,
             code: "wallet_mode",
-            message: t("err.wallet_seed.unknown_wallet_choice_nothing_deployed", json!({})),
+            message: t(
+                "err.wallet_seed.unknown_wallet_choice_nothing_deployed",
+                json!({}),
+            ),
         });
     }
     let mut seed_phrase = if matches!(mode, "import" | "migrate") {
@@ -334,7 +337,10 @@ pub async fn prepare(
             return Err(WalletSeedRefused {
                 status: StatusCode::BAD_REQUEST,
                 code: "wallet_phrase",
-                message: t("err.wallet_seed.nothing_deployed", json!({"problem": problem})),
+                message: t(
+                    "err.wallet_seed.nothing_deployed",
+                    json!({"problem": problem}),
+                ),
             });
         }
     }
@@ -372,7 +378,10 @@ pub async fn prepare(
     let yaml_key = spec.get("key").and_then(Value::as_str).unwrap_or_default();
     let result = async {
         let inside = format!("{WRITE_DIR}/{MOUNT_NAME}/{file_name}");
-        let archive = match docker.get_archive(&helper_id, &inside, MAX_RESPONSE_BYTES).await {
+        let archive = match docker
+            .get_archive(&helper_id, &inside, MAX_RESPONSE_BYTES)
+            .await
+        {
             Ok(bytes) => Some(bytes),
             Err(DockerError::NotFound(_)) => None,
             Err(_) => {

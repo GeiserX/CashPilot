@@ -41,7 +41,10 @@ use tower::ServiceExt;
 
 const TEST_FLEET_KEY: &str = "shared-fleet-key-0123456789abcdef";
 
-async fn spawn_mock_docker(containers: Vec<Value>, info_json: Value) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+async fn spawn_mock_docker(
+    containers: Vec<Value>,
+    info_json: Value,
+) -> (SocketAddr, tokio::task::JoinHandle<()>) {
     let containers = Arc::new(containers);
     let info_json = Arc::new(info_json);
     let c1 = containers.clone();
@@ -177,7 +180,10 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
     let issued_key = state
         .own_worker_key()
         .expect("worker must adopt issued per-worker key");
-    assert!(state.is_key_pending(), "newly enrolled key must start pending");
+    assert!(
+        state.is_key_pending(),
+        "newly enrolled key must start pending"
+    );
     let key_file = worker_dir.path().join(".worker_key");
     assert_eq!(
         std::fs::read_to_string(&key_file).unwrap(),
@@ -208,7 +214,10 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
     // Round 2: Confirm with new per-worker key.
     let r2 = heartbeat::send_heartbeat(&state).await;
     assert_eq!(r2, HeartbeatOutcome::Ok);
-    assert!(!state.is_key_pending(), "confirming heartbeat must clear key_pending");
+    assert!(
+        !state.is_key_pending(),
+        "confirming heartbeat must clear key_pending"
+    );
 
     // Post-cutover: shared fleet key is rejected with 401; own key is accepted.
     let shared_resp = worker_router
@@ -226,7 +235,10 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
         .clone()
         .oneshot(
             Request::get("/api/status")
-                .header(header::AUTHORIZATION, format!("Bearer {}", issued_key.expose()))
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", issued_key.expose()),
+                )
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -236,8 +248,11 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
 
     // Server removes the worker row (deleting its per-worker key).
     store.with_connection_mut(|conn| {
-        conn.execute("DELETE FROM workers WHERE client_id = ?1", [&state.client_id])
-            .unwrap();
+        conn.execute(
+            "DELETE FROM workers WHERE client_id = ?1",
+            [&state.client_id],
+        )
+        .unwrap();
     });
 
     // Round 3: Heartbeat with deleted key returns 401 -> Failed + Unauthorized.
@@ -252,13 +267,19 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
 
     // Remaining 9 consecutive 401s reach AUTH_FAILURE_DISCARD_AFTER (10) -> discards key.
     for _ in 1..AUTH_FAILURE_DISCARD_AFTER {
-        assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Failed);
+        assert_eq!(
+            heartbeat::send_heartbeat(&state).await,
+            HeartbeatOutcome::Failed
+        );
     }
     assert!(
         state.own_worker_key().is_none(),
         "sustained 401s must discard the stale per-worker key"
     );
-    assert!(!key_file.exists(), ".worker_key file must be deleted on discard");
+    assert!(
+        !key_file.exists(),
+        ".worker_key file must be deleted on discard"
+    );
 
     // Next heartbeat re-enrols with the shared key and receives a fresh key.
     let r_reenrol = heartbeat::send_heartbeat(&state).await;
@@ -319,7 +340,10 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         .layers
         .set_last_check(json!({"state": "green", "runtimes": []}));
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Ok
+    );
 
     let payload = captured
         .lock()
@@ -332,7 +356,10 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
     assert_eq!(payload["client_id"], "cid-box-1");
     assert_eq!(payload["url"], "http://127.0.0.1:8081");
     assert!(payload["containers"].is_array());
-    assert!(payload.get("activity").is_none(), "activity must not be sent");
+    assert!(
+        payload.get("activity").is_none(),
+        "activity must not be sent"
+    );
 
     let sys = payload["system_info"].as_object().unwrap();
     for required_key in [
@@ -364,7 +391,10 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
             "system_info missing 3.x field: {required_key}"
         );
     }
-    assert!(!sys.contains_key("miners"), "miners must not be sent in PR 1");
+    assert!(
+        !sys.contains_key("miners"),
+        "miners must not be sent in PR 1"
+    );
 
     // Layers report includes runtimes and cached gvisor_check.
     assert_eq!(sys["layers"]["default_runtime"], "runc");
@@ -497,7 +527,9 @@ async fn enrolled_worker_never_adopts_a_second_key_from_reply() {
 async fn persist_failure_does_not_adopt_issued_key() {
     let ui_app = Router::new().route(
         "/api/workers/heartbeat",
-        post(|| async { Json(json!({"status": "ok", "worker_id": 1, "worker_key": "issued-key"})) }),
+        post(|| async {
+            Json(json!({"status": "ok", "worker_id": 1, "worker_key": "issued-key"}))
+        }),
     );
     let ui_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ui_addr = ui_listener.local_addr().unwrap();
@@ -571,7 +603,10 @@ async fn flaky_link_non_401_resets_auth_failure_counter_and_keeps_key() {
     );
 
     for _ in 0..(AUTH_FAILURE_DISCARD_AFTER * 2) {
-        assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Failed);
+        assert_eq!(
+            heartbeat::send_heartbeat(&state).await,
+            HeartbeatOutcome::Failed
+        );
     }
     assert_eq!(state.own_worker_key().unwrap().expose(), "own-key");
     assert!(key_file.exists());
@@ -596,8 +631,14 @@ async fn plain_http_to_public_host_is_refused_and_health_degrades_without_leakin
         None,
     );
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Refused);
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Refused);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Refused
+    );
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Refused
+    );
     {
         let h = state.health.lock().unwrap();
         assert!(!h.ui_connected);
@@ -612,7 +653,9 @@ async fn plain_http_to_public_host_is_refused_and_health_degrades_without_leakin
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let body = axum::body::to_bytes(resp.into_body(), 16 * 1024).await.unwrap();
+    let body = axum::body::to_bytes(resp.into_body(), 16 * 1024)
+        .await
+        .unwrap();
     let text = String::from_utf8_lossy(&body);
     assert!(text.contains("plain http:// to a host"));
     assert!(!text.contains("203.0.113.7"));
@@ -672,7 +715,9 @@ async fn no_secret_or_full_address_in_debug_or_status_page() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let html = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let html = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let html_text = String::from_utf8_lossy(&html);
     assert!(!html_text.contains("hunter2"));
     assert!(html_text.contains("https://ui.internal:8080"));
@@ -718,7 +763,8 @@ async fn real_tls_client_connects_over_https_and_survives_hang_early_close_and_h
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert_der).unwrap();
-    let tls_client = heartbeat::build_http_client_with_roots(roots, Duration::from_secs(5)).unwrap();
+    let tls_client =
+        heartbeat::build_http_client_with_roots(roots, Duration::from_secs(5)).unwrap();
 
     let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
     let worker_dir = tempfile::tempdir().unwrap();
@@ -741,7 +787,10 @@ async fn real_tls_client_connects_over_https_and_survives_hang_early_close_and_h
     raw_state.http_client = tls_client;
     let state = Arc::new(raw_state);
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Ok
+    );
     assert!(state.health.lock().unwrap().ui_connected);
     let _ = tls_server.await;
 
@@ -768,9 +817,11 @@ async fn real_tls_client_connects_over_https_and_survives_hang_early_close_and_h
     hang_state.data_dir = worker_dir.path().to_path_buf();
     hang_state.ui_url = format!("http://{hang_addr}");
     hang_state.egress_detect_off = true;
-    hang_state.http_client =
-        heartbeat::build_http_client_with_roots(heartbeat::default_roots(), Duration::from_millis(300))
-            .unwrap();
+    hang_state.http_client = heartbeat::build_http_client_with_roots(
+        heartbeat::default_roots(),
+        Duration::from_millis(300),
+    )
+    .unwrap();
     let hang_state = Arc::new(hang_state);
     assert_eq!(
         heartbeat::send_heartbeat(&hang_state).await,
@@ -855,8 +906,10 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
                     // Round 0: server returns 500 (error) — loop must survive!
                     0 => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
                     // Round 1: enrols and hands back worker_key.
-                    1 => Json(json!({"status": "ok", "worker_id": 1, "worker_key": "loop-own-key"}))
-                        .into_response(),
+                    1 => {
+                        Json(json!({"status": "ok", "worker_id": 1, "worker_key": "loop-own-key"}))
+                            .into_response()
+                    }
                     // Round 2: immediate confirmation with loop-own-key.
                     _ => {
                         let auth = headers
@@ -1017,7 +1070,10 @@ async fn secure_vm_info_reads_guard_files_and_advertises_secure_vm_feature() {
     }
     let state = Arc::new(raw_state);
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Ok
+    );
     let payload = captured.lock().unwrap().clone().unwrap();
     let sys = &payload["system_info"];
     let features: Vec<&str> = sys["features"]
@@ -1077,13 +1133,15 @@ async fn hold_direct_earners_stops_only_non_proxied_containers_when_proxied_only
         )
         .route(
             "/containers/{id}/stop",
-            post(move |axum::extract::Path(id): axum::extract::Path<String>| {
-                let s = stopped_clone.clone();
-                async move {
-                    s.lock().unwrap().push(id);
-                    StatusCode::NO_CONTENT
-                }
-            }),
+            post(
+                move |axum::extract::Path(id): axum::extract::Path<String>| {
+                    let s = stopped_clone.clone();
+                    async move {
+                        s.lock().unwrap().push(id);
+                        StatusCode::NO_CONTENT
+                    }
+                },
+            ),
         );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let docker_addr = listener.local_addr().unwrap();

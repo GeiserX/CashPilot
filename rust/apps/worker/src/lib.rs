@@ -70,7 +70,10 @@ pub struct WorkerAuthConfig {
 impl std::fmt::Debug for WorkerAuthConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WorkerAuthConfig")
-            .field("worker_key", &self.worker_key.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "worker_key",
+                &self.worker_key.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("fleet_key", &self.fleet_key.as_ref().map(|_| "[REDACTED]"))
             .field("key_pending", &self.key_pending)
             .field("worker_name", &self.worker_name)
@@ -504,8 +507,7 @@ pub async fn bind(
     {
         state.secure_vm_of = Some(vm.chars().take(64).collect());
     }
-    state.earner_secrets_mode =
-        secret_env::mode_from(env.raw(secret_env::MODE_ENV)).to_owned();
+    state.earner_secrets_mode = secret_env::mode_from(env.raw(secret_env::MODE_ENV)).to_owned();
     if let Some(shim) = env
         .raw("CASHPILOT_SHIM_BINARY")
         .map(str::trim)
