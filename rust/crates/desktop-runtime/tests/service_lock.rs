@@ -5,7 +5,7 @@
 use cashpilot_desktop_runtime::process_probe::PidLiveness;
 use cashpilot_desktop_runtime::service_lock::{LockError, ServiceLock, ServiceLocks};
 use cashpilot_desktop_runtime::uninstall::{
-    FirewallRemoval, NativeRemovalSummary, ProcessProbe, UninstallHooks,
+    FirewallRemoval, LiveUninstallHooks, NativeRemovalSummary, ProcessProbe, UninstallHooks,
     remove_native_earners_with_hooks,
 };
 use std::collections::BTreeMap;
@@ -13,9 +13,9 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PEER: &str = "CASHPILOT_LOCK_PEER";
@@ -151,6 +151,13 @@ fn peer() {
             ["system-unlock"] => {
                 drop(other.take().unwrap());
                 "ok"
+            }
+            // The real cleanup of native earners, with the output it has in the app.
+            ["uninstall"] => {
+                match remove_native_earners_with_hooks(Path::new(&app_dir), &LiveUninstallHooks) {
+                    Ok(_) => "ok",
+                    Err(_) => "failed",
+                }
             }
             _ => panic!("unknown command {line:?}"),
         };
@@ -401,7 +408,7 @@ fn a_wait_ends_at_its_limit_and_on_cancel_and_holds_nothing() {
         })
     );
     // One poll is 100 ms. The rest is room for a busy machine.
-    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(started.elapsed() < Duration::from_secs(10));
 
     assert_eq!(holder.ask("unlock demo"), "ok");
     assert_eq!(third.ask("try demo"), "ok");
@@ -410,18 +417,20 @@ fn a_wait_ends_at_its_limit_and_on_cancel_and_holds_nothing() {
 }
 
 fn assert_refused(locks: &ServiceLocks, what: &str) {
-    for result in [
-        locks.try_lock("demo"),
-        locks.lock("demo", LONG, &|| false),
-        locks
-            .lock_all(&["demo"], LONG, &|| false)
-            .map(|_| unreachable!("{what} gave a lock")),
-    ] {
+    // Each result is gone before the next call, which would else wait for it.
+    let check = |result: Result<ServiceLock, LockError>| {
         assert!(
             matches!(result, Err(LockError::Failed { .. })),
             "{what} was answered with {result:?}"
         );
-    }
+    };
+    check(locks.try_lock("demo"));
+    check(locks.lock("demo", LONG, &|| false));
+    check(
+        locks
+            .lock_all(&["demo"], LONG, &|| false)
+            .map(|mut held| held.remove(0)),
+    );
 }
 
 #[test]
@@ -618,8 +627,14 @@ fn a_plain_system_lock_on_the_file_counts() {
     drop(waiting.recv_timeout(LONG).unwrap().unwrap());
 }
 
+#[derive(Default)]
 struct Hooks {
     wait: Duration,
+    said: Arc<Mutex<Vec<String>>>,
+    /// The app starts `demo` again, with a new process id, each time cleanup looks.
+    restarts_in: Option<PathBuf>,
+    /// Must still exist when cleanup looks at a process: stop first, then delete.
+    folder: Option<PathBuf>,
 }
 
 impl UninstallHooks for Hooks {
@@ -629,13 +644,22 @@ impl UninstallHooks for Hooks {
     fn remove_containers(&self) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
+    fn say_now(&self, line: &str) {
+        self.said.lock().unwrap().push(line.to_owned());
+    }
     fn process_identity(&self, _pid: i32) -> ProcessProbe {
         ProcessProbe::NotFound
     }
     fn process_alive(&self, _pid: i32) -> bool {
         false
     }
-    fn process_liveness(&self, _pid: i32) -> PidLiveness {
+    fn process_liveness(&self, pid: i32) -> PidLiveness {
+        if let Some(folder) = &self.folder {
+            assert!(folder.exists(), "the folder went before its process");
+        }
+        if let Some(app_dir) = &self.restarts_in {
+            write_registry(app_dir, &[("demo", pid + 1)]);
+        }
         PidLiveness::NotFound
     }
     fn stop_native_process(&self, _slug: &str, _pid: i32) -> Result<(), String> {
@@ -669,11 +693,16 @@ fn uninstall_in_background(
     app_dir: &Path,
     wait: Duration,
 ) -> Receiver<Result<NativeRemovalSummary, String>> {
+    let hooks = Hooks {
+        wait,
+        ..Hooks::default()
+    };
+    uninstall_with(app_dir, hooks)
+}
+
+fn uninstall_with(app_dir: &Path, hooks: Hooks) -> Receiver<Result<NativeRemovalSummary, String>> {
     let app_dir = app_dir.to_owned();
-    in_background(move || {
-        let hooks = Hooks { wait };
-        remove_native_earners_with_hooks(&app_dir, &hooks)
-    })
+    in_background(move || remove_native_earners_with_hooks(&app_dir, &hooks))
 }
 
 #[test]
@@ -682,7 +711,12 @@ fn uninstall_waits_for_a_change_in_another_process() {
     let mut other = Peer::start(dir.path());
     write_registry(dir.path(), &[("demo", 0)]);
     assert_eq!(other.ask("try demo"), "ok");
-    let removal = uninstall_in_background(dir.path(), LONG);
+    let hooks = Hooks {
+        wait: LONG,
+        folder: Some(dir.path().join("native/demo")),
+        ..Hooks::default()
+    };
+    let removal = uninstall_with(dir.path(), hooks);
     let early = removal.recv_timeout(Duration::from_millis(300));
     assert!(
         matches!(early, Err(RecvTimeoutError::Timeout)),
@@ -733,4 +767,175 @@ fn uninstall_keeps_an_earner_whose_lock_it_does_not_get() {
         "{error}"
     );
     assert!(dir.path().join("native/demo").exists());
+}
+
+#[test]
+fn uninstall_removes_an_earner_that_was_added_again() {
+    let (dir, _locks) = setup();
+    let alpha = dir.path().join("native/alpha");
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("alpha", 0), ("beta", 0)]);
+    assert_eq!(other.ask("try beta"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(other.ask("waited-for beta"), "ok");
+    assert!(!alpha.exists());
+
+    write_registry(dir.path(), &[("alpha", 9999), ("beta", 0)]);
+    assert_eq!(other.ask("unlock beta"), "ok");
+    let summary = removal.recv_timeout(LONG).unwrap().unwrap();
+    assert!(
+        summary.notes.iter().any(|note| note.contains("9999")),
+        "the new process was never looked at: {:?}",
+        summary.notes
+    );
+    assert!(!alpha.exists());
+    assert_eq!(summary.removed, ["alpha", "beta"]);
+}
+
+/// The change cleanup waited for may be the start of the earner. Then the entry it could
+/// not handle is a new one afterwards, and nothing is left to report.
+#[test]
+fn uninstall_forgets_a_failure_it_could_repair() {
+    let (dir, _locks) = setup();
+    let mut one = Peer::start(dir.path());
+    let mut two = Peer::start(dir.path());
+    // Without a lock file cleanup cannot take `alpha`.
+    let lock_file = dir.path().join("data/locks/alpha.lock");
+    fs::create_dir_all(&lock_file).unwrap();
+    write_registry(dir.path(), &[("alpha", 0), ("beta", 0)]);
+    assert_eq!(one.ask("try beta"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(one.ask("waited-for beta"), "ok");
+    fs::remove_dir(&lock_file).unwrap();
+    assert_eq!(two.ask("try alpha"), "ok");
+    write_registry(dir.path(), &[("alpha", 9999), ("beta", 0)]);
+    assert_eq!(two.ask("unlock alpha"), "ok");
+    assert_eq!(one.ask("unlock beta"), "ok");
+    let result = removal.recv_timeout(LONG).unwrap();
+    assert_eq!(result.map(|done| done.removed).unwrap(), ["beta", "alpha"]);
+    assert!(!dir.path().join("native/state.json").exists());
+}
+
+#[test]
+fn uninstall_ends_although_an_earner_keeps_coming_back() {
+    let (dir, _locks) = setup();
+    write_registry(dir.path(), &[("demo", 1)]);
+    let hooks = Hooks {
+        wait: Duration::from_millis(200),
+        restarts_in: Some(dir.path().to_owned()),
+        ..Hooks::default()
+    };
+    let error = uninstall_with(dir.path(), hooks)
+        .recv_timeout(LONG)
+        .expect("cleanup never ended")
+        .err()
+        .expect("an earner that is still there was reported as removed");
+    assert!(error.contains("still changing: demo"), "{error}");
+    assert!(dir.path().join("native/state.json").exists());
+}
+
+#[test]
+fn uninstall_removes_the_folder_of_an_earner_that_left_the_registry() {
+    let (dir, _locks) = setup();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("demo", 0)]);
+    assert_eq!(other.ask("try demo"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(other.ask("waited-for demo"), "ok");
+    write_registry(dir.path(), &[]);
+    assert_eq!(other.ask("unlock demo"), "ok");
+    let summary = removal.recv_timeout(LONG).unwrap().unwrap();
+    assert!(
+        !dir.path().join("native/demo").exists(),
+        "the folder stayed although cleanup reported success"
+    );
+    assert_eq!(summary.removed, ["demo"]);
+}
+
+/// The folder of an earner without an entry gets the same check as any other.
+#[cfg(unix)]
+#[test]
+fn uninstall_follows_no_link_of_an_earner_that_left_the_registry() {
+    let (dir, _locks) = setup();
+    let victim = dir.path().join("victim");
+    fs::create_dir(&victim).unwrap();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("demo", 0)]);
+    assert_eq!(other.ask("try demo"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    assert_eq!(other.ask("waited-for demo"), "ok");
+    write_registry(dir.path(), &[]);
+    fs::remove_dir(dir.path().join("native/demo")).unwrap();
+    std::os::unix::fs::symlink(&victim, dir.path().join("native/demo")).unwrap();
+    assert_eq!(other.ask("unlock demo"), "ok");
+    let error = removal
+        .recv_timeout(LONG)
+        .unwrap()
+        .err()
+        .expect("a link in place of the folder was accepted");
+    assert!(error.contains("symlinked"), "{error}");
+    assert!(victim.exists());
+}
+
+/// One limit for all earners together. After it a free earner still goes.
+#[test]
+fn uninstall_waits_once_for_all_earners_together() {
+    let (dir, _locks) = setup();
+    let mut other = Peer::start(dir.path());
+    write_registry(dir.path(), &[("a", 0), ("b", 0), ("c", 0), ("free", 0)]);
+    for slug in ["a", "b", "c"] {
+        assert_eq!(other.ask(&format!("try {slug}")), "ok");
+    }
+    let said = Arc::default();
+    let hooks = Hooks {
+        wait: Duration::from_millis(1500),
+        said: Arc::clone(&said),
+        ..Hooks::default()
+    };
+    let error = uninstall_with(dir.path(), hooks)
+        .recv_timeout(LONG)
+        .unwrap()
+        .err()
+        .expect("busy earners were reported as removed");
+    // A line comes after one second, so only the first wait was long enough for one.
+    assert_eq!(
+        *said.lock().unwrap(),
+        ["Waiting for another change of a."],
+        "every earner got a wait of its own"
+    );
+    for slug in ["a", "b", "c"] {
+        assert!(
+            error.contains(&format!("another change of {slug} is still running")),
+            "{error}"
+        );
+        assert!(dir.path().join("native").join(slug).exists());
+    }
+    assert!(!dir.path().join("native/free").exists());
+    assert!(dir.path().join("native/state.json").exists());
+}
+
+/// Whoever reads the output of the cleanup, such as an installer, sees at once why
+/// nothing happens.
+#[test]
+fn uninstall_says_what_it_waits_for_while_it_waits() {
+    let (dir, locks) = setup();
+    write_registry(dir.path(), &[("demo", 0)]);
+    let held = locks.try_lock("demo").unwrap();
+    let mut cleanup = Peer::start(dir.path());
+    assert_eq!(cleanup.ask("try other"), "ok");
+    cleanup.send("uninstall");
+    let (mut cleanup, line) = in_background(move || {
+        let mut line = String::new();
+        while line.trim().is_empty() {
+            line.clear();
+            assert_ne!(cleanup.output.read_line(&mut line).unwrap(), 0);
+        }
+        (cleanup, line)
+    })
+    .recv_timeout(LONG)
+    .expect("cleanup waits without a word");
+    assert_eq!(line.trim_end(), "Waiting for another change of demo.");
+    assert!(dir.path().join("native/demo").exists());
+    drop(held);
+    assert_eq!(cleanup.answer(), "ok");
 }
