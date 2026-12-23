@@ -566,7 +566,9 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
             }
         }),
     );
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = TcpListener::bind((non_loopback_local_ip(), 0))
+        .await
+        .unwrap();
     let worker_addr = listener.local_addr().unwrap();
     let worker_srv = tokio::spawn(async move {
         let _ = axum::serve(listener, worker_app).await;
