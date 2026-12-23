@@ -2,12 +2,17 @@
 
 A run of that workflow must never change anything outside itself: no tag, no public
 file, no image, no attestation. The checks below read the workflow and the scripts it
-runs. Each rule has one changed copy that must be refused.
+runs. Each rule has changed copies that must be refused.
+
+A command that hides its name on purpose passes here. Against that, the protection is the
+read-only token without credentials.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -42,33 +47,44 @@ GATE_WORDS = ("release:", "tags:", "gh release", "softprops/action-gh-release")
 COMMANDS = {
     "a container tool": r"\b(docker|podman|buildah|buildx|skopeo|crane|oras|regctl)\b",
     "git": r"\bgit\b",
-    "the GitHub command line": r"\bgh\b",
     "a GitHub address": r"\bgithub(usercontent)?\.com\b",
     "an attestation": r"\b(cosign|attest\w*|sigstore|rekor)\b",
     "a package upload": r"\b(cargo|npm|bun|pnpm|yarn|uv|twine|choco|gem)\s+(publish|push|upload)\b",
     "signing": r"\b(codesign|notarytool|stapler|signtool|APPLE_\w+|WINDOWS_SIGN\w*)\b",
-    "a token": r"\b(GITHUB_TOKEN|GH_TOKEN|ACTIONS_RUNTIME_TOKEN|ACTIONS_ID_TOKEN\w*)\b",
-    "an HTTP write": r"\bcurl\b[^\n]*\s(-X|--request|-d|--data\S*|-F|--form\S*|-T|--upload-file)\b|-Method\s+(Post|Put|Patch|Delete)\b",
+}
+# Refused in the whole workflow text, `env:` and comments included, and in every script.
+CREDENTIALS = r"\b(secrets|github\.token|GITHUB_TOKEN|GH_TOKEN|ACTIONS_RUNTIME_TOKEN|ACTIONS_ID_TOKEN\w*)\b"
+# A command that reaches the network is refused, whatever its options, unless its whole line is here.
+NETWORK = r"\b(curl|wget|gh|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b"
+NETWORK_LINES = {
+    "curl.exe -fsSL --retry 5 --retry-all-errors -o $setup $url",  # nsis.ps1 checks its SHA-256
 }
 SCRIPT = re.compile(r"[\w./-]+\.(?:sh|py|ps1)\b")
 # These two hold publishing code or public addresses, so their use is fixed instead.
 RELEASE_ASSETS = ".github/scripts/release-assets.sh"
+RELEASE_ASSETS_CALL = r"""\bbash (["']?)\.github/scripts/release-assets\.sh\1 (["']?)(?:render|check)\2(?=\s|$)"""
 RENDER_MANIFESTS = "rust/packaging/desktop/manifests/render.sh"
 
 
-def _code(name: str, text: str) -> str:
-    """The text of a script without its comments."""
-    if name.endswith(".ps1"):
+def _code(text: str, powershell: bool) -> str:
+    """The text of a script without its comments, each continued line joined as its shell joins it."""
+    if powershell:
         text = re.sub(r"<#.*?#>", "", text, flags=re.S)
-    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    # Comments go first: a comment that ends in a backslash does not continue.
+    text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    return text.replace("`\n" if powershell else "\\\n", "")
 
 
-def _command_problems(where: str, text: str) -> list[str]:
-    return [f"{where}: {what}" for what, pattern in COMMANDS.items() if re.search(pattern, text, re.I)]
+def _command_problems(where: str, code: str) -> list[str]:
+    found = [f"{where}: {what}" for what, pattern in COMMANDS.items() if re.search(pattern, code, re.I)]
+    for line in code.splitlines():
+        if re.search(NETWORK, line, re.I) and " ".join(line.split()) not in NETWORK_LINES:
+            found.append(f"{where}: a network command")
+    return found
 
 
-def _script_problems(where: str, step: dict) -> list[str]:
-    run, found = step["run"], []
+def _script_problems(where: str, step: dict, run: str) -> list[str]:
+    found = []
     for name in SCRIPT.findall(run):
         path = next((p for p in (ROOT / name, ROOT / "rust" / name) if p.is_file()), None)
         if path is None:
@@ -76,14 +92,19 @@ def _script_problems(where: str, step: dict) -> list[str]:
             continue
         path = path.resolve().relative_to(ROOT).as_posix()
         if path == RELEASE_ASSETS:
-            verbs = set(re.findall(r"release-assets\.sh\s+(\S+)", run))
-            if not verbs or not verbs <= {"render", "check"}:
-                found.append(f"{where}: release-assets.sh {sorted(verbs)}")
-        elif path == RENDER_MANIFESTS:
-            if "DESKTOP_RENDER_ASSETS" not in step.get("env", {}):
+            continue  # problems() reads every mention of it.
+        if path == RENDER_MANIFESTS:
+            # render.sh reads an empty value as "download the public files".
+            folder = str(step.get("env", {}).get("DESKTOP_RENDER_ASSETS") or "").strip()
+            if not folder or re.search(r"\bDESKTOP_RENDER_ASSETS=|\bunset\b", run):
                 found.append(f"{where}: render.sh without local files")
-        else:
-            found += _command_problems(f"{where}: {name}", _code(name, (ROOT / path).read_text()))
+            continue
+        code = _code((ROOT / path).read_text(), name.endswith(".ps1"))
+        found += _command_problems(f"{where}: {name}", code)
+        if re.search(CREDENTIALS, code, re.I):
+            found.append(f"{where}: {name}: credentials")
+        if "release-assets" in code:
+            found.append(f"{where}: {name}: release-assets.sh")
     return found
 
 
@@ -94,7 +115,8 @@ def _step_problems(where: str, step: dict) -> list[str]:
     if step.get("shell", "bash") not in SHELLS:
         found.append(f"{where}: shell {step['shell']}")
     if "run" in step:
-        found += _command_problems(where, _code("run.sh", step["run"])) + _script_problems(where, step)
+        code = _code(step["run"], step.get("shell") == "pwsh")
+        found += _command_problems(where, code) + _script_problems(where, step, code)
     uses, options = step.get("uses"), step.get("with", {})
     if uses is None:
         return found
@@ -112,8 +134,7 @@ def _step_problems(where: str, step: dict) -> list[str]:
 def problems(text: str) -> list[str]:
     """Everything in a workflow text that desktop-build.yml may not do."""
     found = [f"gate word {word}" for word in GATE_WORDS if word in text]
-    if re.search(r"\bsecrets\b", text, re.I):
-        found.append("secrets")
+    found += [f"credentials {name}" for name in re.findall(CREDENTIALS, text, re.I)]
     found += [
         f"expression {expression}"
         for expression in re.findall(r"\$\{\{\s*(.*?)\s*\}\}", text, re.S)
@@ -146,6 +167,11 @@ def problems(text: str) -> list[str]:
             found.append(f"{name}: runner {sorted(map(str, runners - RUNNERS))}")
         for number, step in enumerate(job.get("steps", []), 1):
             found += _step_problems(f"{name}, step {number}", step)
+    # Counted over the whole text, so a mention in `env:` or behind a quote is seen too.
+    runs = [_code(step.get("run", ""), False) for job in flow["jobs"].values() for step in job.get("steps", [])]
+    calls = sum(len(re.findall(RELEASE_ASSETS_CALL, run)) for run in runs)
+    if text.count("release-assets") != calls:
+        found.append(f"release-assets.sh: {text.count('release-assets')} mentions, {calls} allowed calls")
     return found
 
 
@@ -161,6 +187,10 @@ def test_the_desktop_build_is_visible_to_the_release_gate():
 CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
 JOB = "  frontend:\n"
 READ = "    permissions:\n      contents: read\n"
+
+
+RENDER_FOLDER = "          DESKTOP_RENDER_ASSETS: ${{ runner.temp }}/manifest-input\n"
+CHECK_CALL = '          bash .github/scripts/release-assets.sh check "$RUNNER_TEMP/assets" desktop\n'
 
 
 def _step(command: str) -> tuple[str, str]:
@@ -196,20 +226,54 @@ CHANGES = {
         "          name: desktop-frontend\n          run-id: 1\n",
         "files of another run",
     ),
-    "a Docker Hub name": (*_step("echo ${{ secrets.DOCKERHUB_TOKEN }}"), "secrets"),
-    "the job token": (*_step("echo ${{ github.token }}"), "expression github.token"),
+    "a Docker Hub name": (*_step("echo ${{ secrets.DOCKERHUB_TOKEN }}"), "credentials secrets"),
+    "the job token": (*_step("echo ${{ github.token }}"), "credentials github.token"),
+    "the job token in env": (CHECKOUT, f"{CHECKOUT}        env: {{ X: GITHUB_TOKEN }}\n", "credentials GITHUB_TOKEN"),
     "a container tool": (*_step("docker push drumsergio/cashpilot:0.0.1"), "a container tool"),
     "a pushed commit": (*_step("git push origin HEAD:main"), ": git"),
     "a new tag": (*_step("git tag v0.0.1"), ": git"),
     "a new public version": (*_step("gh release create v0.0.1"), "gate word gh release"),
-    "a write through the API": (*_step("gh api -X POST repos/o/r/git/refs"), "the GitHub command line"),
-    "a write with curl": (*_step("curl -X POST https://example.org"), "an HTTP write"),
+    "a write through the API": (*_step("gh api -X POST repos/o/r/git/refs"), "a network command"),
+    "a write with curl": (*_step("curl -X POST https://example.org"), "a network command"),
+    "curl over two lines": (
+        *_step("|\n          curl \\\n            -X POST https://example.org"),
+        "a network command",
+    ),
+    "a command name over two lines": (
+        *_step("|\n          cur\\\n          l https://example.org"),
+        "a network command",
+    ),
+    "a package upload over two lines": (*_step("|\n          cargo \\\n            publish"), "a package upload"),
+    "a comment that ends in a backslash": (*_step("|\n          # x \\\n          git push"), ": git"),
+    "curl with an attached option": (*_step("curl -XPOST https://example.org"), "a network command"),
+    "curl with a JSON body": (*_step("curl --json '{}' https://example.org"), "a network command"),
+    "a write with wget": (*_step("wget --post-data='a=1' https://example.org"), "a network command"),
+    "a write with PowerShell": (
+        *_step("Invoke-RestMethod -Uri https://example.org -Method:Post\n        shell: pwsh"),
+        "a network command",
+    ),
+    "manifests from an empty folder name": (
+        RENDER_FOLDER,
+        '          DESKTOP_RENDER_ASSETS: ""\n',
+        "render.sh without local files",
+    ),
+    "manifests without a folder name": (RENDER_FOLDER, "          OTHER: x\n", "render.sh without local files"),
     "an attestation": (*_step("cosign attest-blob file"), "an attestation"),
     "an Apple name": (*_step("echo $APPLE_ID"), "signing"),
     "a package upload": (*_step("cargo publish"), "a package upload"),
     "the publishing half of a script": (
         *_step("bash .github/scripts/release-assets.sh ship v0.0.1 1 a b"),
-        "release-assets.sh ['ship']",
+        "release-assets.sh: 3 mentions, 2 allowed calls",
+    ),
+    "the publishing half behind quotes": (
+        CHECK_CALL,
+        f'{CHECK_CALL}          bash ".github/scripts/release-assets.sh" ship v0.0.1 1 a b\n',
+        "release-assets.sh: 3 mentions, 2 allowed calls",
+    ),
+    "the publishing half named in env": (
+        RENDER_FOLDER,
+        f"{RENDER_FOLDER}          TOOL: .github/scripts/release-assets.sh\n",
+        "release-assets.sh: 3 mentions, 2 allowed calls",
     ),
     "a script that is not in the repository": (*_step("sh /tmp/other.sh"), "unknown script"),
     "a script that uses git": (*_step("bash .github/scripts/site-check.py"), "site-check.py: git"),
@@ -225,3 +289,39 @@ def test_every_rule_refuses_its_changed_copy(change):
     found = problems(text.replace(old, new, 1))
     print(f"{change}: {found}")
     assert any(expected in problem for problem in found), found
+
+
+def _set_version(tmp_path, version, cargo):
+    """Run version.sh on a small workspace, with `cargo` as the body of a stand-in for cargo."""
+    script = tmp_path / "rust/packaging/desktop/version.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text((ROOT / "rust/packaging/desktop/version.sh").read_text())
+    (tmp_path / "rust/Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
+    (tmp_path / "rust/Cargo.lock").write_text("old lock\n")
+    tool = tmp_path / "bin/cargo"
+    tool.parent.mkdir()
+    tool.write_text(f"#!/bin/sh\n{cargo}\n")
+    tool.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tool.parent}:{os.environ['PATH']}", "GITHUB_ENV": str(tmp_path / "env")}
+    result = subprocess.run(["bash", script, version], env=env, capture_output=True, text=True)
+    print(result.returncode, result.stdout, result.stderr)
+    files = {path.name: path.read_text() for path in (tmp_path / "rust").iterdir() if path.is_file()}
+    return result.returncode, files, (tmp_path / "env").exists()
+
+
+UNCHANGED = {"Cargo.toml": '[workspace.package]\nversion = "0.1.0"\n', "Cargo.lock": "old lock\n"}
+
+
+def test_a_version_is_set_in_both_files(tmp_path):
+    code, files, stamped = _set_version(tmp_path, "1.2.3", "echo new lock > Cargo.lock")
+    assert (code, stamped) == (0, True)
+    assert files == {"Cargo.toml": '[workspace.package]\nversion = "1.2.3"\n', "Cargo.lock": "new lock\n"}
+
+
+def test_a_failed_lock_step_leaves_both_files_as_they_were(tmp_path):
+    assert _set_version(tmp_path, "1.2.3", "echo half > Cargo.lock; exit 7") == (7, UNCHANGED, False)
+
+
+@pytest.mark.parametrize("version", ["v1.2.3", "1.2", "01.2.3", ""])
+def test_a_wrong_version_stops_before_any_change(tmp_path, version):
+    assert _set_version(tmp_path, version, "echo half > Cargo.lock") == (2, UNCHANGED, False)

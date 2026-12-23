@@ -13,7 +13,13 @@ scratch=$(mktemp -d "${RUNNER_TEMP:?}/cashpilot-open.XXXXXX")
 app=
 cleanup() {
 	if [ -n "$app" ]; then
-		kill "$app" 2> /dev/null || true
+		# The whole process group: the application starts helpers of its own.
+		kill -TERM -- "-$app" 2> /dev/null || true
+		for ((second = 0; second < 10; second++)); do
+			kill -0 -- "-$app" 2> /dev/null || break
+			sleep 1
+		done
+		kill -KILL -- "-$app" 2> /dev/null || true
 		wait "$app" 2> /dev/null || true
 	fi
 	rm -rf -- "$scratch"
@@ -53,14 +59,15 @@ else
 	binary="$scratch/CashPilot Desktop"
 	export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
 fi
+set -m # Gives the application a process group of its own.
 "$binary" &
 app=$!
+set +m
 for ((second = 1; second <= 20; second++)); do
 	sleep 1
 	if ! kill -0 "$app" 2> /dev/null; then
 		code=0
 		wait "$app" || code=$?
-		app=
 		echo "::error::the application ended after $second s with exit code $code" >&2
 		exit 1
 	fi
