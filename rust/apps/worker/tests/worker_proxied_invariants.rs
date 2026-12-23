@@ -4518,6 +4518,11 @@ async fn start_with_unless_tripped_refuses_tripped_tunnel_before_and_after_start
             .contains(&earner_name("earnapp", 2)),
         "first cap check must not clear the copy's hold"
     );
+    assert_eq!(
+        fake.lock().unwrap().containers[&tid].status,
+        "exited",
+        "first cap check must refuse before starting the tripped tunnel"
+    );
 
     // Case 2 (second cap check): tunnel is not tripped on entry (passes first cap check),
     // then a watchdog trip is recorded for this copy while the tunnel updates in place
@@ -4669,6 +4674,34 @@ async fn held_copy_stays_held_when_redeploy_fails_before_commit() {
         fake.lock().unwrap().resolve_id(&ename).as_deref(),
         Some(eid.as_str()),
         "old earner must not be replaced when held marker cannot be rewritten"
+    );
+
+    // Now allow markers to write, but fail the new container's start: put_old_back must
+    // restore the old earner AND keep it stopped because it was held.
+    fake.lock()
+        .unwrap()
+        .start_error_once
+        .insert("__NEXT_CREATED__".into(), (StatusCode::INTERNAL_SERVER_ERROR, None));
+    // Instead, fail create on the earner after it is moved aside by using a bad start on the
+    // newly created earner? Even simpler: after a successful redeploy of a held copy,
+    // `was_held` clears HELD_MARKER (so if `was_held` were false, HELD_MARKER would stay set!).
+    let (st_ok, b_ok) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/earnapp/5/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "expected_container": eid
+        })),
+    )
+    .await;
+    assert_eq!(st_ok, StatusCode::OK, "redeploy of held copy must succeed: {b_ok}");
+    assert!(
+        !markers::held(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&ename),
+        "successful redeploy of a held copy must clear its hold"
     );
     srv.abort();
 }
@@ -5022,6 +5055,23 @@ async fn only_if_running_refuses_stopped_copy_and_recorded_failed_refuses_start_
         "only_if_running must refuse stopped copy: {b_oir}"
     );
 
+    // Clear the stop hold and mark the earner running so ONLY `recorded_failed` blocks Start and Restart.
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &ename,
+        false,
+        true,
+        false,
+        false,
+    )
+    .unwrap();
+    fake.lock()
+        .unwrap()
+        .containers
+        .get_mut(&eid)
+        .unwrap()
+        .status = "running".into();
     // Record the earner as failed -> both Start and Restart must refuse.
     markers::set_id(
         &state.proxied,

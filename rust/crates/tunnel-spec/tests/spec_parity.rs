@@ -253,3 +253,14 @@ fn secret_files_for_all_kinds() {
     assert_eq!(files["hostname"], "cashpilot-p7");
     assert_eq!(files["login_server"], "https://hs.example");
 }
+
+#[test]
+fn wireguard_partial_allowed_ips_refused_with_valid_key() {
+    let pub_key = format!("{}A=", "B".repeat(42));
+    let partial = format!(
+        "[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAddress = 10.64.0.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = {pub_key}\nEndpoint = 8.8.8.8:51820\nAllowedIPs = 10.0.0.0/8\n"
+    );
+    let err = cashpilot_tunnel_spec::wireguard::parse_wireguard(&partial)
+        .expect_err("partial AllowedIPs must be refused");
+    assert_eq!(err.code, "not_full_tunnel");
+}
