@@ -71,6 +71,12 @@ pub trait HelperManager {
     fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(None)
     }
+
+    /// The program the registration starts. `Ok(None)` when nothing is registered, and for
+    /// test doubles that do not model a registration.
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 /// Whether the account's helper registration (one per OS account) serves a data folder.
@@ -1743,6 +1749,11 @@ impl HelperManager for OsHelperManager {
         try_lock_registration_at(&registration_lock_path()?)
     }
 
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        use crate::takeover::HelperRegistrar as _;
+        crate::takeover::OsHelperRegistrar::new(&self.app_dir).registered_exe()
+    }
+
     fn registration_binding(&self, app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         let registrar = crate::takeover::OsHelperRegistrar::new(&self.app_dir);
         let on_disk = crate::takeover::registration_binding_for(
@@ -2078,7 +2089,10 @@ fn current_uid_string() -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn query_windows_task_state(task_name: &str, timeout: Duration) -> Result<Option<bool>, String> {
+pub(crate) fn query_windows_task_state(
+    task_name: &str,
+    timeout: Duration,
+) -> Result<Option<bool>, String> {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
 

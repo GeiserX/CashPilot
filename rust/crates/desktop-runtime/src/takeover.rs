@@ -52,6 +52,7 @@
 use crate::client_id::ClientIdentity;
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
 use crate::crypto::write_private_atomic;
+use crate::handover::old_vm::{OsVmHost, VmHost};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
@@ -193,7 +194,7 @@ pub struct TakeoverOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RecordedProcess {
+pub(crate) struct RecordedProcess {
     pid: u32,
     start_time_ms: i64,
 }
@@ -524,6 +525,8 @@ pub struct TakeoverContext<'a> {
     pub poll_interval: Duration,
     /// Optional override for available disk bytes (for deterministic tests; `None` queries real OS).
     pub free_disk_bytes_override: Option<Result<u64, String>>,
+    /// Where the guard of an old Secure VM is looked for.
+    pub vm_host: &'a dyn VmHost,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: TakeoverFault,
 }
@@ -564,6 +567,7 @@ impl<'a> TakeoverContext<'a> {
             stop_timeout: DEFAULT_HELPER_STOP_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             free_disk_bytes_override: None,
+            vm_host: &OsVmHost,
             #[cfg(any(test, feature = "fault-injection"))]
             fault: TakeoverFault::None,
         }
@@ -583,6 +587,11 @@ impl<'a> TakeoverContext<'a> {
         self.lock_wait_timeout = lock_wait_timeout;
         self.stop_timeout = stop_timeout;
         self.poll_interval = poll_interval;
+        self
+    }
+
+    pub fn with_vm_host(mut self, vm_host: &'a dyn VmHost) -> Self {
+        self.vm_host = vm_host;
         self
     }
 
@@ -832,7 +841,7 @@ fn record_process_entry(
 /// Strictly read `<appDir>/.takeover.run/3x-processes.json` (Finding 4).
 /// ONLY `ErrorKind::NotFound` returns `Ok(Vec::new())`. Any IO or JSON parse error
 /// returns `Err`, which causes takeover to refuse with `old_helper_alive`.
-fn read_recorded_3x(app_dir: &Path) -> Result<Vec<RecordedProcess>, String> {
+pub(crate) fn read_recorded_3x(app_dir: &Path) -> Result<Vec<RecordedProcess>, String> {
     read_recorded_3x_list(app_dir).map(|l| l.entries)
 }
 
@@ -850,7 +859,20 @@ fn read_recorded_3x_list_unlocked(list_path: &Path) -> Result<RecordedProcessLis
     }
 }
 
-fn is_recorded_3x(recorded: &[RecordedProcess], pid: u32, start_time_ms: i64) -> bool {
+/// Whether `exe` is this program, or a program this version or a later one has run from on
+/// this folder. A registration that starts anything else belongs to an earlier version, and
+/// only a takeover may change it.
+pub fn is_program_of_ours(
+    app_dir: &Path,
+    exe: &str,
+    own_exe: &str,
+    os: TargetOs,
+) -> Result<bool, String> {
+    Ok(same_path(exe, own_exe, os)
+        || matches_any_target(exe, &read_recorded_3x_list(app_dir)?.known_exes, os))
+}
+
+pub(crate) fn is_recorded_3x(recorded: &[RecordedProcess], pid: u32, start_time_ms: i64) -> bool {
     recorded
         .iter()
         .any(|r| r.pid == pid && r.start_time_ms == start_time_ms)
@@ -878,7 +900,7 @@ pub fn same_path(a: &str, b: &str, os: TargetOs) -> bool {
     }
 }
 
-fn path_basename(raw: &str) -> &str {
+pub(crate) fn path_basename(raw: &str) -> &str {
     raw.rsplit(['/', '\\']).next().unwrap_or(raw)
 }
 
@@ -940,11 +962,11 @@ fn clean_path(raw: &str, os: TargetOs) -> String {
     }
 }
 
-fn matches_any_target(exe: &str, targets: &[String], os: TargetOs) -> bool {
+pub(crate) fn matches_any_target(exe: &str, targets: &[String], os: TargetOs) -> bool {
     targets.iter().any(|t| same_path(exe, t, os))
 }
 
-fn is_unclassifiable_deleted_exe(exe: &str, os: TargetOs) -> bool {
+pub(crate) fn is_unclassifiable_deleted_exe(exe: &str, os: TargetOs) -> bool {
     if os != TargetOs::Linux {
         return false;
     }
@@ -1502,7 +1524,7 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum FolderComparison {
+pub(crate) enum FolderComparison {
     Same,
     Different,
     Indeterminate(String),
@@ -1552,7 +1574,7 @@ fn canonicalize_best_effort(path: &Path) -> Result<PathBuf, String> {
 ///
 /// The exe-path quirks of `same_path` (Linux `" (deleted)"` stripping, lexical `..`
 /// cleaning) never apply. A resolve error is `Indeterminate`, so callers refuse.
-fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderComparison {
+pub(crate) fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderComparison {
     let has_parent = |p: &Path| p.to_string_lossy().split(['/', '\\']).any(|c| c == "..");
     if has_parent(a) || has_parent(b) {
         return FolderComparison::Indeterminate(format!(
@@ -3345,6 +3367,17 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
         }
     }
     Ok(targets)
+}
+
+/// The programs an old helper of this folder may run from: the registration, the record the
+/// old version left, and what an unfinished takeover has fenced off. They only say which
+/// processes to look at, never what those serve.
+pub(crate) fn old_program_paths(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String> {
+    let mut paths = read_fenced_from(ctx.app_dir)?;
+    paths.extend(ctx.registrar.registered_exe()?);
+    paths.extend(read_helper_record_strict(ctx.app_dir)?.map(|rec| rec.exe));
+    paths.retain(|path| !path.trim().is_empty());
+    Ok(paths)
 }
 
 fn read_fenced_from(app_dir: &Path) -> Result<Vec<String>, String> {

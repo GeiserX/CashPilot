@@ -14,7 +14,9 @@
 //! old copy. So each time the window opens it reads the record the running helper
 //! wrote when it started, and unless a live process matches that record and runs this
 //! executable at this version, it registers this copy again and replaces the running
-//! helper with it. It never registers a helper that is not there.
+//! helper with it. It never registers a helper that is not there, and it never moves the
+//! registration of an earlier version: only a takeover does, after it has stopped that
+//! version and copied the data.
 //!
 //! The record is `helper-run.json`, not Go's `helper-version`: the 4.0 takeover reads
 //! `helper-version` only to detect a 2.x install and never writes it (C1B-SPEC), so a
@@ -27,6 +29,7 @@ use cashpilot_desktop_runtime::helper::{
     HelperManager, RegistrationBinding, RegistrationLock, helper_args,
 };
 use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_runtime::takeover::is_program_of_ours;
 use serde::{Deserialize, Serialize};
 
 /// The file in the data folder where a running 4.0 helper records who it is.
@@ -239,11 +242,6 @@ pub trait ReplaceOps {
     fn unload(&self) -> Result<(), String>;
     /// macOS: `launchctl bootstrap`, falling back to `load -w`.
     fn load(&self) -> Result<(), String>;
-    /// macOS: put back the plist [`ReplaceOps::write_registration`] replaced (or remove
-    /// the new one when there was none), after the new job failed to load.
-    /// Returns `Ok(true)` when a previous registration was restored and should be loaded
-    /// again, or `Ok(false)` when there was no predecessor to load.
-    fn restore_registration(&self) -> Result<bool, String>;
     /// Linux and Windows: register `exe` (unit plus enable, or the task XML).
     fn install(&self, exe: &str, args: &[String]) -> Result<(), String>;
     /// Linux: `systemctl --user restart`.
@@ -261,8 +259,9 @@ pub trait ReplaceOps {
 /// - macOS (`agent_darwin.go` `Replace`): write the plist first, so a failed write
 ///   leaves the running helper loaded; unload, which stops the old process (launchd
 ///   keeps the program of a loaded job); load again, and RunAtLoad starts the new file.
-///   When that load fails, the old plist goes back and is loaded again, so the
-///   previous helper keeps running. Go returned the load error with no helper loaded.
+///   When that load fails, the new plist stays, and launchd starts it at the next sign-in.
+///   The program it replaced is never started again: it may no longer be allowed to write
+///   this data.
 /// - Linux (`agent_linux.go` `Replace`): install, then restart the unit.
 /// - Windows (`agent_windows.go` `Replace`): stop the task and wait up to 15 s for it
 ///   to stop; install; run it again even when the install failed, so the helper is
@@ -279,21 +278,9 @@ pub fn replace_with(
         TargetOs::MacOs => {
             ops.write_registration(exe, args)?;
             let _ = ops.unload();
-            let Err(load_err) = ops.load() else {
-                return Ok(());
-            };
-            match ops.restore_registration() {
-                Ok(true) => match ops.load() {
-                    Ok(()) => Err(format!("{load_err}; the previous helper was loaded again")),
-                    Err(back) => Err(format!(
-                        "{load_err}; could not load the previous helper again: {back}"
-                    )),
-                },
-                Ok(false) => Err(load_err),
-                Err(back) => Err(format!(
-                    "{load_err}; could not load the previous helper again: {back}"
-                )),
-            }
+            ops.load().map_err(|e| {
+                format!("{e}; background earning is off until the next sign-in, or until you turn it on in Settings")
+            })
         }
         TargetOs::Linux => {
             ops.install(exe, args)?;
@@ -383,6 +370,13 @@ pub fn replace_older_helper(
         }
         Some(RegistrationBinding::ThisFolder) | None => {}
     }
+    if let Some(registered) = manager.registered_exe()?
+        && !is_program_of_ours(app_dir, &registered, exe, os)?
+    {
+        return Err(format!(
+            "it starts {registered}, a program of an earlier version; the next start of CashPilot takes it over"
+        ));
+    }
     if helper_is_current(app_dir, exe, version, os, process_start)? {
         return Ok(false);
     }
@@ -412,17 +406,11 @@ pub fn no_console(mut cmd: std::process::Command) -> std::process::Command {
 pub struct OsReplaceOps<'a> {
     pub manager: &'a dyn HelperManager,
     pub app_dir: PathBuf,
-    /// The plist the last write replaced: `Some(None)` when there was none.
-    previous: std::cell::RefCell<Option<Option<String>>>,
 }
 
 impl<'a> OsReplaceOps<'a> {
     pub fn new(manager: &'a dyn HelperManager, app_dir: PathBuf) -> Self {
-        Self {
-            manager,
-            app_dir,
-            previous: std::cell::RefCell::new(None),
-        }
+        Self { manager, app_dir }
     }
 }
 
@@ -485,7 +473,6 @@ impl ReplaceOps for OsReplaceOps<'_> {
                 &logs.join("helper.err.log").to_string_lossy(),
                 existing.as_deref(),
             )?;
-            *self.previous.borrow_mut() = Some(existing);
             write_atomic(&plist, content.as_bytes(), LAUNCH_AGENT_MODE)
                 .map_err(|e| format!("write plist: {e}"))
         }
@@ -530,30 +517,6 @@ impl ReplaceOps for OsReplaceOps<'_> {
         #[cfg(not(target_os = "macos"))]
         {
             Err("launchctl exists only on macOS".to_owned())
-        }
-    }
-
-    fn restore_registration(&self) -> Result<bool, String> {
-        #[cfg(target_os = "macos")]
-        {
-            let plist = Self::plist_path()?;
-            match self.previous.borrow().as_ref() {
-                None => Ok(false),
-                Some(Some(old)) => write_atomic(&plist, old.as_bytes(), LAUNCH_AGENT_MODE)
-                    .map(|()| true)
-                    .map_err(|e| format!("put back the plist: {e}")),
-                Some(None) => match std::fs::remove_file(&plist) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                        Err(format!("remove the new plist: {e}"))
-                    }
-                    _ => Ok(false),
-                },
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = &self.previous;
-            Err("a LaunchAgent exists only on macOS".to_owned())
         }
     }
 
@@ -607,7 +570,7 @@ impl ReplaceOps for OsReplaceOps<'_> {
 }
 
 /// L23 for the window (Go `keepHelperOnThisCopy`): replace an older helper with this
-/// copy. Returns what to log; a failure leaves the helper running as it did before.
+/// copy. Returns what to log.
 pub fn keep_helper_on_this_copy(
     manager: &dyn HelperManager,
     app_dir: &Path,

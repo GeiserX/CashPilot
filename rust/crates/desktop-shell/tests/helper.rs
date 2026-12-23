@@ -23,6 +23,7 @@ struct FakeManager {
     calls: Mutex<Vec<String>>,
     lock_busy: bool,
     binding: Option<RegistrationBinding>,
+    registered: Option<String>,
 }
 
 impl FakeManager {
@@ -77,6 +78,9 @@ impl HelperManager for FakeManager {
     }
     fn registration_binding(&self, _: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(self.binding.clone())
+    }
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        Ok(self.registered.clone())
     }
     fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
         self.calls.lock().unwrap().push("lock".into());
@@ -289,7 +293,6 @@ struct Ops {
     log: RefCell<Vec<&'static str>>,
     fail: RefCell<Vec<&'static str>>,
     running_answers: RefCell<Vec<Result<bool, String>>>,
-    no_previous: Cell<bool>,
 }
 
 impl Ops {
@@ -312,9 +315,6 @@ impl ReplaceOps for Ops {
     }
     fn load(&self) -> Result<(), String> {
         self.step("load")
-    }
-    fn restore_registration(&self) -> Result<bool, String> {
-        self.step("restore").map(|()| !self.no_previous.get())
     }
     fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
         self.step("install")
@@ -355,38 +355,19 @@ fn macos_replace_writes_first_then_unloads_and_loads() {
     let ops = Ops::default();
     ops.fail.borrow_mut().push("unload");
     replace(TargetOs::MacOs, &ops).unwrap();
-    // A failed load puts the old plist back and loads the previous helper again.
+    // After a failed load nothing starts the replaced program again. The new registration
+    // stays, and the text says that nothing earns now.
     let ops = Ops::default();
     ops.fail.borrow_mut().push("load");
     let err = replace(TargetOs::MacOs, &ops).unwrap_err();
-    assert_eq!(
-        *ops.log.borrow(),
-        ["write", "unload", "load", "restore", "load"]
-    );
+    assert_eq!(*ops.log.borrow(), ["write", "unload", "load"]);
     assert!(err.starts_with("load failed"), "{err}");
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("restore");
-    ops.fail.borrow_mut().push("load");
-    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
-    assert!(
-        err.contains("could not load the previous helper again: restore failed"),
-        "{err}"
-    );
+    assert!(err.contains("background earning is off"), "{err}");
     // A failed write leaves the running helper loaded.
     let ops = Ops::default();
     ops.fail.borrow_mut().push("write");
     assert!(replace(TargetOs::MacOs, &ops).is_err());
     assert_eq!(*ops.log.borrow(), ["write"]);
-}
-
-#[test]
-fn macos_replace_skips_reload_when_no_previous_plist_was_restored() {
-    let ops = Ops::default();
-    ops.no_previous.set(true);
-    ops.fail.borrow_mut().push("load");
-    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
-    assert_eq!(*ops.log.borrow(), ["write", "unload", "load", "restore"]);
-    assert_eq!(err, "load failed");
 }
 
 #[test]
@@ -505,6 +486,58 @@ fn the_follow_never_moves_a_helper_that_serves_another_data_folder() {
     assert_eq!(replaced.get(), 0);
     assert!(run(&with(RegistrationBinding::ThisFolder)).unwrap());
     assert_eq!(replaced.get(), 1);
+}
+
+#[test]
+fn the_follow_never_moves_a_registration_of_an_earlier_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let replaced = Cell::new(0);
+    let replace = |_: &str, _: &[String]| {
+        replaced.set(replaced.get() + 1);
+        Ok(())
+    };
+    let run = |registered: &str| {
+        let manager = FakeManager {
+            binding: Some(RegistrationBinding::ThisFolder),
+            registered: Some(registered.to_owned()),
+            ..FakeManager::installed(true)
+        };
+        replace_older_helper(
+            &manager,
+            &replace,
+            EXE,
+            dir.path(),
+            None,
+            "4.0.0",
+            TargetOs::MacOs,
+            &|_| None,
+        )
+    };
+    let old = "/Applications/Older/CashPilot Desktop";
+    let err = run(old).unwrap_err();
+    assert!(
+        err.contains(old) && err.contains("next start of CashPilot"),
+        "{err}"
+    );
+    assert_eq!(replaced.get(), 0);
+    // This program, and one that has run on this folder as a version like this one.
+    assert!(run(EXE).unwrap());
+    std::fs::create_dir_all(dir.path().join(".takeover.run")).unwrap();
+    std::fs::write(
+        dir.path().join(".takeover.run/3x-processes.json"),
+        serde_json::json!({ "entries": [], "knownExes": [old] }).to_string(),
+    )
+    .unwrap();
+    assert!(run(old).unwrap());
+    assert_eq!(replaced.get(), 2);
+    // A list that cannot be read proves nothing.
+    std::fs::write(
+        dir.path().join(".takeover.run/3x-processes.json"),
+        "not json",
+    )
+    .unwrap();
+    assert!(run(old).is_err());
+    assert_eq!(replaced.get(), 2);
 }
 
 #[test]

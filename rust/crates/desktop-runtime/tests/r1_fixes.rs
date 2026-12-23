@@ -1168,6 +1168,7 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
         stop_timeout: Duration::from_secs(5),
         poll_interval: Duration::from_millis(10),
         free_disk_bytes_override: Some(Ok(1024 * 1024 * 1024)),
+        vm_host: &cashpilot_desktop_runtime::handover::old_vm::OsVmHost,
         #[cfg(any(test, feature = "fault-injection"))]
         fault: Default::default(),
     };

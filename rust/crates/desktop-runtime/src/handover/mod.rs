@@ -3,6 +3,8 @@
 
 pub mod failure;
 pub mod folder;
+pub mod helpers;
+pub mod old_vm;
 pub mod preflight;
 pub mod start;
 pub mod update;
