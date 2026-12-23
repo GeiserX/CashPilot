@@ -4,7 +4,7 @@ use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use ring::digest::{SHA256, digest};
 
-use crate::bearer::{ct_eq_secret, parse_bearer};
+use crate::bearer::{latin1, matches as bearer_matches, parse_bearer};
 
 /// Parse a UTC timestamp stored by either 3.x SQLite (`YYYY-MM-DD HH:MM:SS`)
 /// or RFC 3339 / ISO-8601 (`YYYY-MM-DDTHH:MM:SSZ`). Never compares raw strings.
@@ -71,8 +71,7 @@ pub fn authenticate_worker_headers(
     if iter.next().is_some() {
         return None;
     }
-    let raw = first.to_str().ok()?;
-    let token = parse_bearer(raw)?;
+    let raw = latin1(first.as_bytes());
 
     // 1. Check per-worker keys stored in `workers.api_key_enc`
     let fernet = store.fernet();
@@ -95,7 +94,7 @@ pub fn authenticate_worker_headers(
             let (id, client_id, enc) = row;
             let decrypted = fernet.decrypt_value(&enc).ok();
             if let Some(plain) = decrypted
-                && ct_eq_secret(token, &plain)
+                && bearer_matches(Some(&raw), &plain)
             {
                 return Some(WorkerPrincipal::OwnKey {
                     worker_row_id: id,
@@ -111,12 +110,13 @@ pub fn authenticate_worker_headers(
 
     // 2. Check shared fleet key
     if let Some(fk) = fleet_key
-        && ct_eq_secret(token, fk.expose())
+        && bearer_matches(Some(&raw), fk.expose())
     {
         return Some(WorkerPrincipal::SharedFleetKey);
     }
 
     // 3. Check unrevoked enrollment tokens by SHA-256 hex digest.
+    let token = parse_bearer(&raw)?;
     // Parse expires_at as UTC DateTime (supports both 3.x `YYYY-MM-DD HH:MM:SS` and RFC 3339);
     // never compare timestamp strings. Used tokens are forwarded to atomic `claim_enrollment_token`
     // so lost-reply reissue for the same client_id inside the confirm window works even after

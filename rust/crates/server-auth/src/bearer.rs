@@ -140,8 +140,15 @@ impl BearerKeys {
 }
 
 /// Starlette decodes header bytes as latin-1.
-fn latin1(bytes: &[u8]) -> String {
+pub fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
+}
+
+/// Match an `Authorization` header value decoded as latin-1 against `expected`
+/// in constant time, matching 3.x `app/bearer.py:matches`.
+pub fn matches_header_value(header: &axum::http::HeaderValue, expected: &str) -> bool {
+    let raw = latin1(header.as_bytes());
+    matches(Some(&raw), expected)
 }
 
 /// Python `str.isspace`, which also counts the separators U+001C..U+001F.

@@ -38,7 +38,7 @@ use cashpilot_config::{
     Env, WorkerSettings,
     secrets::{FileError, Secret, read_key_file},
 };
-use cashpilot_server_auth::{ct_eq_secret, parse_bearer};
+use cashpilot_server_auth::bearer::matches_header_value;
 use cashpilot_worker_runtime::{DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint};
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -88,21 +88,15 @@ impl WorkerAuthConfig {
         if iter.next().is_some() {
             return Err(WorkerAuthError::Unauthorized);
         }
-        let Ok(raw) = first.to_str() else {
-            return Err(WorkerAuthError::Unauthorized);
-        };
-        let Some(token) = parse_bearer(raw) else {
-            return Err(WorkerAuthError::Unauthorized);
-        };
         if let Some(wk) = self.worker_key.as_ref() {
-            if ct_eq_secret(token, wk.expose()) {
+            if matches_header_value(first, wk.expose()) {
                 return Ok(WorkerAuthKind::OwnKey);
             }
             if self.key_pending
                 && self
                     .fleet_key
                     .as_ref()
-                    .is_some_and(|fk| ct_eq_secret(token, fk.expose()))
+                    .is_some_and(|fk| matches_header_value(first, fk.expose()))
             {
                 return Ok(WorkerAuthKind::FleetKey);
             }
@@ -111,11 +105,89 @@ impl WorkerAuthConfig {
         if self
             .fleet_key
             .as_ref()
-            .is_some_and(|fk| ct_eq_secret(token, fk.expose()))
+            .is_some_and(|fk| matches_header_value(first, fk.expose()))
         {
             return Ok(WorkerAuthKind::FleetKey);
         }
         Err(WorkerAuthError::Unauthorized)
+    }
+}
+
+#[cfg(test)]
+mod bearer_matrix_tests {
+    use super::*;
+    use axum::http::{HeaderMap, HeaderValue, header};
+
+    #[test]
+    fn worker_auth_matches_3x_bearer_matrix_350_pairs() {
+        let keys = [
+            "plain-key",
+            "key with space",
+            " leading-space",
+            "trailing-space ",
+            " both-spaces ",
+            "caf\u{00e9}-key",
+            "two  spaces",
+            "UPPER-Case-9",
+            "a",
+            "k_1.2-3",
+        ];
+        let mut header_bytes: Vec<Vec<u8>> = vec![
+            b"".to_vec(),
+            b"Bearer".to_vec(),
+            b"Bearer ".to_vec(),
+            b"Bearer   ".to_vec(),
+            b"Basic plain-key".to_vec(),
+            b"Token plain-key".to_vec(),
+            b"Bearer wrong".to_vec(),
+        ];
+        for k in &keys {
+            let kb: Vec<u8> = k.chars().map(|c| c as u8).collect();
+            for prefix in [
+                b"Bearer ".as_slice(),
+                b"bearer ",
+                b"BEARER ",
+                b"Bearer  ",
+                b"  Bearer ",
+                b"\tBearer ",
+                b"\xa0Bearer ",
+                b"\x85Bearer ",
+            ] {
+                let mut v = prefix.to_vec();
+                v.extend_from_slice(&kb);
+                header_bytes.push(v);
+            }
+            let mut trailing_nbsp = b"Bearer ".to_vec();
+            trailing_nbsp.extend_from_slice(&kb);
+            trailing_nbsp.push(0xa0);
+            header_bytes.push(trailing_nbsp);
+        }
+        let mut pairs = 0usize;
+        for key in &keys {
+            let auth = WorkerAuthConfig {
+                worker_key: Some(Secret::new((*key).to_owned())),
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            };
+            for raw in &header_bytes {
+                let Ok(hv) = HeaderValue::from_bytes(raw) else {
+                    continue;
+                };
+                let mut map = HeaderMap::new();
+                map.insert(header::AUTHORIZATION, hv);
+                let latin1: String = raw.iter().map(|&b| char::from(b)).collect();
+                let expected = cashpilot_server_auth::bearer::matches(Some(&latin1), key);
+                let actual = auth.authenticate(&map).is_ok();
+                assert_eq!(
+                    actual, expected,
+                    "mismatch for key={key:?} header={raw:?} (expected={expected}, actual={actual})"
+                );
+                pairs += 1;
+            }
+        }
+        assert!(pairs >= 350, "expected at least 350 pairs, checked {pairs}");
     }
 }
 
