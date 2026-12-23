@@ -78,7 +78,11 @@ function unused(param, code) {
 /** The commands of the adapter that are called somewhere in `code`. */
 function called(code) {
   const found = [];
-  walk(code, (node) => { if (node.type === "CallExpression" && node.callee.type === "Identifier" && calls.includes(node.callee.name)) found.push(node.callee.name); });
+  // A command given to another function, as in reads.ask(GetLogs), is called there.
+  walk(code, (node) => {
+    if (node.type !== "CallExpression") return;
+    for (const part of [node.callee, ...node.arguments]) if (part.type === "Identifier" && calls.includes(part.name)) found.push(part.name);
+  });
   return found;
 }
 // Only the shape of the handler counts: `() => x`, `(_) => x` and `catch (err) { }` all
@@ -114,6 +118,7 @@ for (const quiet of [
   "await GetLogs(slug, 1).catch((err) => { /* don't stop */ })", "await GetLogs(slug, 1) /* a ) here */ .catch(() => null)", "GetLogs(slug, 1)?.catch(() => null)",
   'GetLogs(slug, 1).catch((err) => "err")', "GetLogs(slug, 1).catch((err) => show(other.err, { err: 1 }))", "GetLogs(slug, 1).catch(function (err) { return null; })",
   "GetLogs(slug, 1).then(show, () => null)", 'GetLogs(slug, 1)["catch"](() => null)', "GetLogs(slug, 1).catch((err) => list.map((err) => err.id))", "GetLogs(slug, 1).then(show).catch(() => null)",
+  "try { a = await reads.ask(GetLogs); } catch { }", "reads.ask(() => GetLogs(slug, 1)).catch(() => null)",
 ]) assert.deepEqual(dropped("x", quiet), ["x GetLogs"], quiet);
 for (const told of [
   "GetLogs(slug, 1).catch((error) => show(error))", 'GetLogs(slug, 1).catch(orWithout(""))', "GetLogs(slug, 1).catch(show)",

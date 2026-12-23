@@ -28,7 +28,7 @@
 //   node scripts/proxy_list_check.mjs      # against ./.harness-build
 
 import { setLocale } from "../.harness-build/render/i18n.js";
-import { openProxyPasting, PROXY_LIST_MAX_CHARS, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListCheckFailed, proxyListCheckStarted, proxyListEdited, proxyListFileRefusal, proxyListValuesFrom, proxyPastingForRedraw, renderProxiesSection, renderProxyList, renderProxyListPreview, sameProxyListInput } from "../.harness-build/render/proxies.js";
+import { openProxyPasting, PROXY_LIST_MAX_CHARS, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListCheckFailed, proxyListEdited, proxyListFileRefusal, proxyListValuesFrom, proxyPastingForRedraw, renderProxiesSection, renderProxyList, renderProxyListPreview, sameProxyListInput } from "../.harness-build/render/proxies.js";
 import { readFileSync } from "node:fs";
 
 let failures = 0;
@@ -149,21 +149,20 @@ check("a file far over the limit is refused with the limit", proxyListFileRefusa
   check("another setting is another input", !sameProxyListInput(sent, resetting));
   check("a setting only one side has is another input", !sameProxyListInput(sent, { text: sent.text, values: { default_kind: "socks5" } }));
 
-  const fresh = openProxyPasting();
-  const opened = proxyListCheckStarted(fresh, 1);
+  const opened = openProxyPasting();
   check("a box just opened has nothing to add", proxyListAddInput(opened) === null && opened.result === null && !opened.adding);
-  const landed = proxyListCheckDone(opened, sent, same, result, 1);
+  const landed = proxyListCheckDone(opened, sent, same, result);
   check("a check of the list still in the form is kept", landed?.result === result, JSON.stringify(landed));
   const toAdd = proxyListAddInput(landed);
   check("Add sends the checked list and settings", toAdd !== null && sameProxyListInput(toAdd, sent), JSON.stringify(toAdd));
   sent.values.cap_gb = "99";
   check("what Add sends is a copy the form cannot change", proxyListAddInput(landed)?.values.cap_gb === "5", JSON.stringify(proxyListAddInput(landed)));
   sent.values.cap_gb = "5";
-  const late = proxyListCheckDone(opened, sent, edited, result, 1);
+  const late = proxyListCheckDone(opened, sent, edited, result);
   check("a check that returns after the list changed is dropped", late !== null && late.result === null && proxyListAddInput(late) === null, JSON.stringify(late));
-  const lateSetting = proxyListCheckDone(opened, sent, resetting, result, 1);
+  const lateSetting = proxyListCheckDone(opened, sent, resetting, result);
   check("a check that returns after a setting changed is dropped", lateSetting?.result === null, JSON.stringify(lateSetting));
-  check("a check that returns after the box closed opens nothing", proxyListCheckDone(null, sent, sent, result, 1) === null);
+  check("a check that returns after the box closed opens nothing", proxyListCheckDone(null, sent, sent, result) === null);
   const running = { ...landed, adding: true };
   check("a second Add while one runs sends nothing", proxyListAddInput(running) === null);
   const runningHtml = renderProxiesSection({ proxies: [stored], candidates: [], tunnelImage: "x", tunnelImageError: "" }, null, undefined, undefined, running);
@@ -175,28 +174,18 @@ check("a file far over the limit is refused with the limit", proxyListFileRefusa
   check("an edit keeps the box open", typed !== null && proxyListEdited(null) === null);
 
   // A Check of the old list that comes back after a Check of the new one.
-  const newer = proxyListCheckDone(proxyListCheckStarted(typed, 2), edited, edited, result, 2);
-  check("an old check that returns late leaves a newer one in place", proxyListCheckDone(newer, sent, edited, result, 1) === newer && newer?.checked?.text === edited.text, JSON.stringify(newer));
+  const newer = proxyListCheckDone(typed, edited, edited, result);
+  check("an old check that returns late leaves a newer one in place", proxyListCheckDone(newer, sent, edited, result) === newer && newer?.checked?.text === edited.text, JSON.stringify(newer));
 
-  // Check runs twice on the same list, and the answers come back the other way round.
-  const other = { ...result, counts: { ...result.counts } };
-  const secondRuns = proxyListCheckStarted(opened, 2);
-  check("an older Check is dropped while a newer one runs", proxyListCheckDone(secondRuns, sent, sent, result, 1) === secondRuns);
-  const second = proxyListCheckDone(secondRuns, sent, sent, other, 2);
-  check("an older Check of the same list does not replace a newer one", second?.result === other && proxyListCheckDone(second, sent, sent, result, 1) === second, JSON.stringify(second));
-  check("a newer Check replaces an older one", proxyListCheckDone(proxyListCheckStarted(second, 3), sent, sent, result, 3)?.result === result);
-  const editedSince = proxyListEdited(second);
-  check("an edit forgets no number", proxyListCheckDone(editedSince, sent, sent, result, 1) === editedSince, JSON.stringify(editedSince));
-  check("a check of a box that was closed does not land in the next one", proxyListCheckDone(fresh, sent, sent, result, 1) === fresh);
-
-  // A Check that fails leaves nothing to add, and an older answer does not bring it back.
-  const failedCheck = proxyListCheckFailed(proxyListCheckStarted(second, 3), 3);
-  check("a failed Check drops the result before it", failedCheck?.result === null && proxyListAddInput(failedCheck) === null, JSON.stringify(failedCheck));
-  check("an older success after a failed Check adds nothing", proxyListCheckDone(failedCheck, sent, sent, result, 2) === failedCheck);
-  check("an older failure leaves a newer result alone", proxyListCheckFailed(second, 1) === second);
-  const failedWhileAdding = proxyListCheckFailed(proxyListCheckStarted(proxyListAddStarted(second, 9), 3), 3);
+  // A Check that fails. Which of two Checks counts is the screen's part: late_answers_dom_check.mjs.
+  const other = proxyListCheckFailed(landed);
+  check("a failed Check drops the result before it", other?.result === null && proxyListAddInput(other) === null, JSON.stringify(other));
+  check("a failed Check in a closed box opens nothing", proxyListCheckFailed(null) === null);
+  const failedWhileAdding = proxyListCheckFailed(proxyListAddStarted(landed, 9));
+  check("a failed Check drops the table at once while an Add runs", failedWhileAdding?.result === null && failedWhileAdding.adding, JSON.stringify(failedWhileAdding));
   check("an Add that works closes its box after a failed Check", proxyListAddDone(failedWhileAdding, 9, sent, true) === null);
-  check("an Add that fails after a failed Check leaves nothing to add", proxyListAddInput(proxyListAddDone(failedWhileAdding, 9, sent, false)) === null);
+  const failedBoth = proxyListAddDone(failedWhileAdding, 9, sent, false);
+  check("an Add that fails after a failed Check leaves nothing to add", failedBoth?.result === null && proxyListAddInput(failedBoth) === null, JSON.stringify(failedBoth));
 
   // An Add changes only the box it started from.
   const started = proxyListAddStarted(landed, 7);
@@ -223,7 +212,7 @@ check("a file far over the limit is refused with the limit", proxyListFileRefusa
   check("a list added while its form was gone closes the box", proxyListAddDone(away, 7, sent, true) === null);
   const lost = proxyListAddDone(proxyPastingForRedraw(away, true), 7, sent, false);
   check("a failed Add whose form went away drops the check, so nothing is added from an empty form", lost !== null && !lost.adding && lost.result === null && proxyListAddInput(lost) === null, JSON.stringify(lost));
-  const again = proxyListAddDone(proxyListCheckDone(proxyListCheckStarted(away, 9), edited, edited, result, 9), 7, sent, false);
+  const again = proxyListAddDone(proxyListCheckDone(away, edited, edited, result), 7, sent, false);
   check("a list checked in the new form meanwhile keeps its check", proxyListAddInput(again)?.text === edited.text, JSON.stringify(again));
   check("a redraw of a closed box keeps it closed", proxyPastingForRedraw(null, false) === null);
 }

@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
@@ -160,7 +160,9 @@ export async function openPage(scenario, argument, { size, frame, script, html, 
     assert.equal(read("violations"), "", "the page loads and keeps to the window's policy");
     const text = read("result");
     assert.ok(text, "the page left no result");
-    return JSON.parse(text);
+    const result = JSON.parse(text);
+    writeSync(3, "."); // run_dom_checks.mjs counts the pages that really ran
+    return result;
   } finally {
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }
@@ -169,6 +171,7 @@ export async function openPage(scenario, argument, { size, frame, script, html, 
 /** Runs every case, two pages at a time, and fails the check when one is wrong. */
 export async function checkPages(title, cases, run) {
   const left = Object.entries(cases);
+  assert.ok(left.length > 0, `${title}: there is no case`);
   const worker = async () => {
     for (let next = left.shift(); next; next = left.shift()) {
       const [name, wanted] = next;

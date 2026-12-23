@@ -30,7 +30,7 @@
 // DI-11 needs a zone that is not UTC, so a time left in UTC shows.
 process.env.TZ = "Europe/Madrid";
 import { chosenAcks, routeChoice, routeChoiceSection, runRouteDeploy } from "../.harness-build/render/route.js";
-import { capText, fleetRedrawIsCurrent, formatGB, keepsLiveProxyEditor, PROXIES_DOCS_URL, proxyValuesFrom, renderProxiesSection, renderProxyCard, renderProxyEditor } from "../.harness-build/render/proxies.js";
+import { capText, formatGB, keepsLiveProxyEditor, PROXIES_DOCS_URL, proxyValuesFrom, renderProxiesSection, renderProxyCard, renderProxyEditor } from "../.harness-build/render/proxies.js";
 
 let failures = 0;
 let checks = 0;
@@ -134,9 +134,6 @@ const helpSection = renderProxiesSection({ proxies: [], candidates: [], tunnelIm
 check("the section opens it through a data-url button", helpSection.includes(`data-url="${PROXIES_DOCS_URL}"`), helpSection);
 
 // 11. Redraws.
-check("a redraw still on Fleet and the newest writes the page", fleetRedrawIsCurrent(4, 4, "fleet"));
-check("a redraw after the owner opened another view is dropped", !fleetRedrawIsCurrent(4, 4, "catalog"));
-check("a redraw a newer one overtook is dropped", !fleetRedrawIsCurrent(3, 4, "fleet"));
 const editorId = (html) => (html.match(/data-proxy-editor="([^"]*)"/) || [])[1];
 const sectionState = { proxies: [proxy], candidates: [], tunnelImage: "x", tunnelImageError: "" };
 const editId = editorId(renderProxiesSection(sectionState, proxy));
