@@ -381,13 +381,15 @@ fn check_consented_config(
     Ok(Some(config.clone()))
 }
 
+type MayClaimReady = (BTreeMap<String, String>, Value, Vec<Entry>, Accounts);
+
 fn check_may_claim(
     jobs: &ServerJobs,
     slug: &str,
     window: Window,
     now: DateTime<Utc>,
     locale: &str,
-) -> Result<Option<(BTreeMap<String, String>, Value, Vec<Entry>, Accounts)>, String> {
+) -> Result<Option<MayClaimReady>, String> {
     let (scene, accounts, settings) = load_claim_snapshot(jobs, now, locale)?;
     let Some(state) = scene.seed.claim_state.get(slug) else {
         return Ok(None);

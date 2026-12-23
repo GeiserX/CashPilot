@@ -50,7 +50,7 @@ fn snapshot(
     let (catalog, catalog_source) = loaded_catalog();
     let overlay = catalog_overlay(catalog_source.as_deref(), locale);
     build_reward_snapshot(
-        db, settings, &catalog, &overlay, rates, now, reminders, rejected,
+        db, settings, catalog, &overlay, rates, now, reminders, rejected,
     )
 }
 fn insert_log(db: &Connection, entry: &Entry, accounts: &Accounts) -> rusqlite::Result<()> {

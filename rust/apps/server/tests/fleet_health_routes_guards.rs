@@ -588,8 +588,8 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
         })
         .unwrap();
 
-    // Hold the EXACT direct_copy_lock that WindowedSignals uses around direct auto-restart.
-    let guard = cashpilot_server_jobs::fleet_state::direct_copy_lock(1, "honeygain", 1)
+    // Hold the EXACT shared_copy_lock that WindowedSignals uses around direct auto-restart.
+    let guard = cashpilot_server_jobs::fleet_state::shared_copy_lock("honeygain", 1, 1)
         .lock_owned()
         .await;
 
@@ -639,12 +639,13 @@ async fn bind_worker_caller_attaches_live_caller_and_worker_calls_ignore_http_pr
     let store = Arc::new(store);
     let jobs = ServerJobs::new(
         (*store).clone(),
-        settings.clone(),
+        settings,
         HttpClient::default(),
         EndpointOverrides::new(),
     );
     assert!(jobs.worker_caller.get().is_none());
-    cashpilot_server::listener::bind_worker_caller(&env, &Arc::new(settings), store.clone(), &jobs)
+    let shared_settings = jobs.settings.clone();
+    cashpilot_server::listener::bind_worker_caller(&env, &shared_settings, store.clone(), &jobs)
         .expect("bind_worker_caller must succeed");
     assert!(
         jobs.worker_caller.get().is_some(),

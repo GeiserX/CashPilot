@@ -592,6 +592,5 @@ pub(crate) async fn connect_socks5(
             )));
         }
     }
-    let _ = (Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED);
     Ok(TransportStream::Tcp(tcp))
 }

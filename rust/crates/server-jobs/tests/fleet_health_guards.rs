@@ -1271,7 +1271,7 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
 #[tokio::test]
 async fn health_check_guards_account_save_failure_missing_narrowing_and_placement_error() {
     let dir = tempfile::tempdir().unwrap();
-    let (store, jobs) = open_jobs(dir.path());
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
 
     // 1. Two boxes deploy `honeygain`; both go missing -> `everywhere` alert.

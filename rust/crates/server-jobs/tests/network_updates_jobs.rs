@@ -974,7 +974,13 @@ async fn ip_checks_list_validation_min_rows_wide_cidr_https_live_http_raw_count_
     // 3. Adjacent and duplicate ranges collapse BEFORE min_rows and meta.rows are counted.
     let adjacent_list = "203.0.113.0/25\n203.0.113.128/25\n".to_owned();
     assert!(
-        build_list_db(dc_spec, &[adjacent_list.clone()], &dc_target, Some(2)).is_err(),
+        build_list_db(
+            dc_spec,
+            std::slice::from_ref(&adjacent_list),
+            &dc_target,
+            Some(2)
+        )
+        .is_err(),
         "two adjacent /25 ranges collapse to 1 merged row and must fail min_rows=2"
     );
     let count = build_list_db(dc_spec, &[adjacent_list], &dc_target, Some(1)).unwrap();
@@ -1567,26 +1573,34 @@ async fn https_target_through_proxy_sends_target_connect_and_verifies_target_cer
     use tokio::net::TcpListener;
 
     // 1. Generate a CA + server cert valid ONLY for `localhost`, and a second cert valid ONLY for `wrong-proxy.invalid`.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let good_cert = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let good_pem = good_cert.cert.pem();
     let good_der = good_cert.cert.der().clone();
     let good_key =
         rustls_pki_types::PrivateKeyDer::try_from(good_cert.key_pair.serialize_der()).unwrap();
     let good_cfg = Arc::new(
-        rustls::ServerConfig::builder()
+        rustls::ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
-            .with_single_cert(vec![good_der.clone()], good_key)
+            .with_single_cert(vec![good_der], good_key)
             .unwrap(),
     );
 
     let bad_cert =
         rcgen::generate_simple_self_signed(vec!["wrong-proxy.invalid".to_owned()]).unwrap();
+    let bad_pem = bad_cert.cert.pem();
     let bad_der = bad_cert.cert.der().clone();
     let bad_key =
         rustls_pki_types::PrivateKeyDer::try_from(bad_cert.key_pair.serialize_der()).unwrap();
     let bad_cfg = Arc::new(
-        rustls::ServerConfig::builder()
+        rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
-            .with_single_cert(vec![bad_der.clone()], bad_key)
+            .with_single_cert(vec![bad_der], bad_key)
             .unwrap(),
     );
 
@@ -1661,16 +1675,10 @@ async fn https_target_through_proxy_sends_target_connect_and_verifies_target_cer
     });
 
     // Trust BOTH self-signed certs as roots so only the SAN hostname check differentiates good vs bad.
-    let mut roots = rustls::RootCertStore::empty();
-    roots.add(good_der).unwrap();
-    roots.add(bad_der).unwrap();
-    let tls_cfg = Arc::new(
-        rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
-    );
-    let client =
-        HttpClient::with_tls_config(Duration::from_secs(5), tls_cfg).with_proxy_env(ProxyEnv {
+    let combined_pem = format!("{good_pem}\n{bad_pem}");
+    let client = HttpClient::with_extra_pem_ca(Duration::from_secs(5), combined_pem.as_bytes())
+        .unwrap()
+        .with_proxy_env(ProxyEnv {
             https_proxy: Some(format!("http://{proxy_addr}")),
             ..ProxyEnv::default()
         });
@@ -1706,7 +1714,12 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
     };
 
     let dir = tempfile::tempdir().unwrap();
-    let (store, jobs) = open_jobs(dir.path());
+    let (store, jobs) = open_jobs(
+        dir.path(),
+        &[],
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
 
     // 1. ActivityHourly: drop activity_raw so purge fails, but opted-in worker spike detection MUST still run
@@ -1732,7 +1745,12 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
 
     // 2. IpChecksHourly: drop ip_checks_cache so purge fails -> must return Outcome::Failed.
     let dir2 = tempfile::tempdir().unwrap();
-    let (store2, jobs2) = open_jobs(dir2.path());
+    let (store2, jobs2) = open_jobs(
+        dir2.path(),
+        &[],
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
     store2.set_config("ip_checks_mode", "off").unwrap();
     store2
         .with_connection(|c| c.execute("DROP TABLE ip_checks_cache", []))
