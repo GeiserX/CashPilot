@@ -4716,3 +4716,31 @@ async fn restore_refuses_missing_or_empty_approval_with_400() {
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn backup_and_verify_reject_null_and_empty_bodies_like_3x() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let h = harness(FakeDockerState::default(), |_| {}).await;
+        for path in [
+            "/api/containers/honeygain/backup",
+            "/api/containers/honeygain/backup/verify",
+        ] {
+            let (st, body) = send(&h.app, Method::POST, path, TOK, Some("null")).await;
+            assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{path} null: {body}");
+            let first = &body["detail"][0];
+            assert_eq!(
+                first["type"], "model_attributes_type",
+                "{path} null: {body}"
+            );
+            assert_eq!(first["loc"], json!(["body"]), "{path} null: {body}");
+
+            let (st, body) = send(&h.app, Method::POST, path, TOK, None).await;
+            assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{path} empty: {body}");
+            let first = &body["detail"][0];
+            assert_eq!(first["type"], "missing", "{path} empty: {body}");
+            assert_eq!(first["loc"], json!(["body"]), "{path} empty: {body}");
+        }
+    })
+    .await
+    .expect("test timed out");
+}

@@ -616,15 +616,12 @@ fn body_object(body: &[u8], shape: &lenient::JsonShape) -> Result<Map<String, Va
     let value =
         lenient::pyjson_to_value_for_shape(&parsed, shape).map_err(IntoResponse::into_response)?;
     let Value::Object(obj) = value else {
-        let (kind, msg) = if value.is_null() {
-            ("missing", "Field required")
-        } else {
-            (
-                "model_attributes_type",
-                "Input should be a valid dictionary or object to extract fields from",
-            )
-        };
-        return Err(lenient::validation_error(json!(["body"]), kind, msg).into_response());
+        return Err(lenient::validation_error(
+            json!(["body"]),
+            "model_attributes_type",
+            "Input should be a valid dictionary or object to extract fields from",
+        )
+        .into_response());
     };
     Ok(obj)
 }
