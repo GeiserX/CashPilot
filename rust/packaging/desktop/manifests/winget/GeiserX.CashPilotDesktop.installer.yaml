@@ -12,6 +12,9 @@ ProductCode: CashPilotDesktop
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/GeiserX/CashPilot/releases/download/v@VERSION@/CashPilot-Desktop-windows-amd64-setup.exe
-  InstallerSha256: @SHA_WINDOWS_SETUP@
+  InstallerSha256: @SHA_WINDOWS_AMD64_SETUP@
+- Architecture: arm64
+  InstallerUrl: https://github.com/GeiserX/CashPilot/releases/download/v@VERSION@/CashPilot-Desktop-windows-arm64-setup.exe
+  InstallerSha256: @SHA_WINDOWS_ARM64_SETUP@
 ManifestType: installer
 ManifestVersion: 1.10.0
