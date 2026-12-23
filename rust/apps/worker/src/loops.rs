@@ -354,35 +354,23 @@ pub async fn start_failed_starts_with_log(
             retries.insert(cid.clone(), now);
         }
         let name = guards::name_of(&inspected);
-        // Re-check right before starting: a concurrent guard pass or owner action may
-        // have held, stopped, or marked this container failed while earlier starts ran.
-        let held_now = state
+        // Re-check hold and owner stop right before starting: a concurrent guard pass
+        // or owner action may have held or stopped this container while earlier starts ran.
+        let held_reason = state
             .isolation
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .held_entry(&name)
-            .is_some();
-        if held_now {
+            .map(|(text, _)| text);
+        if let Some(why) = held_reason {
             log(&format!(
-                "INFO: Left {name} stopped, which Docker could not start (held by fence guard)"
+                "INFO: Left {name} stopped, which Docker could not start ({why})"
             ));
             continue;
         }
         if crate::lan_fence::user_stopped(&state.data_dir).contains(&name) {
             log(&format!(
                 "INFO: Left {name} stopped, which Docker could not start (stopped by owner)"
-            ));
-            continue;
-        }
-        if crate::lan_fence::deploy_failed(state).is_ok_and(|f| f.contains(&name)) {
-            log(&format!(
-                "INFO: Left {name} stopped, which Docker could not start (failed deploy)"
-            ));
-            continue;
-        }
-        if state.proxied_only && !guards::is_proxied(&inspected) {
-            log(&format!(
-                "INFO: Left {name} stopped, which Docker could not start (CASHPILOT_PROXIED_ONLY)"
             ));
             continue;
         }
@@ -546,7 +534,7 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
     true
 }
 
-fn log_startup_isolation(state: &WorkerState) {
+fn log_startup_isolation(state: &WorkerState, elapsed: Duration) {
     let iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
     let mode = iso.mode.as_deref().unwrap_or("unknown");
     let fence_state = iso
@@ -554,9 +542,16 @@ fn log_startup_isolation(state: &WorkerState) {
         .get("state")
         .and_then(Value::as_str)
         .unwrap_or("n/a");
+    let fence_err = iso.fence.get("error").and_then(Value::as_str).unwrap_or("");
+    let err_suffix = if fence_err.is_empty() {
+        String::new()
+    } else {
+        format!(": {fence_err}")
+    };
     let _ = writeln!(
         std::io::stderr(),
-        "INFO: Isolation: mode {mode}, fence {fence_state}"
+        "INFO: Isolation: mode {mode}, fence {fence_state}{err_suffix} ({:.1} s after start)",
+        elapsed.as_secs_f64()
     );
 }
 
@@ -592,7 +587,6 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
         let state_inner = state_for_round.clone();
         let res = tokio::spawn(async move {
             crate::lan_fence::guard(&state_inner).await;
-            let _ = hold_direct_earners(&state_inner).await;
             state_inner.observe_docker().await;
         })
         .await;
@@ -609,7 +603,46 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
     {
         let _ = writeln!(
             std::io::stderr(),
-            "WARNING: Guard pass exceeded 30s — continuing in background"
+            "WARNING: Fence guard pass did not finish: timed out after 30s"
+        );
+    }
+}
+
+async fn run_hold_direct_earners_isolated(state: Arc<WorkerState>) {
+    if state
+        .fence
+        .hold_running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let state_for_round = state.clone();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let _flag = ClearFlag(&state_for_round.fence.hold_running);
+        let state_inner = state_for_round.clone();
+        let res = tokio::spawn(async move {
+            let _ = hold_direct_earners(&state_inner).await;
+        })
+        .await;
+        if let Err(join_err) = res
+            && join_err.is_panic()
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ERROR: Direct-earner hold pass panicked — continuing"
+            );
+        }
+        let _ = done_tx.send(());
+    });
+    if tokio::time::timeout(Duration::from_secs(30), done_rx)
+        .await
+        .is_err()
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not check for earners outside a tunnel: timed out after 30s"
         );
     }
 }
@@ -673,15 +706,18 @@ pub async fn run_docker_guard_loop(
     let mut docker_ready = initial_docker_available;
 
     if docker_ready {
-        let _ = hold_direct_earners(&state).await;
+        run_hold_direct_earners_isolated(state.clone()).await;
         refresh_egress_ip(&state).await;
-        run_fence_reconcile_isolated(state.clone()).await;
-        log_startup_isolation(&state);
+        let started = Instant::now();
+        if run_fence_reconcile_isolated(state.clone()).await {
+            log_startup_isolation(&state, started.elapsed());
+        }
         run_guard_pass_isolated(state.clone()).await;
+        run_hold_direct_earners_isolated(state.clone()).await;
         run_failed_starts_isolated(state.clone()).await;
     } else {
         if state.proxied_only {
-            let _ = hold_direct_earners(&state).await;
+            run_hold_direct_earners_isolated(state.clone()).await;
         }
         // Immediate observation records an initial Docker outage for `/api/health`.
         let state_bg = state.clone();
@@ -714,15 +750,19 @@ pub async fn run_docker_guard_loop(
                     std::io::stderr(),
                     "INFO: Docker: direct ({access}, came back after start)"
                 );
-                let _ = hold_direct_earners(&state).await;
+                run_hold_direct_earners_isolated(state.clone()).await;
                 refresh_egress_ip(&state).await;
-                run_fence_reconcile_isolated(state.clone()).await;
-                log_startup_isolation(&state);
+                let started = Instant::now();
+                if run_fence_reconcile_isolated(state.clone()).await {
+                    log_startup_isolation(&state, started.elapsed());
+                }
                 run_guard_pass_isolated(state.clone()).await;
+                run_hold_direct_earners_isolated(state.clone()).await;
                 run_failed_starts_isolated(state.clone()).await;
             }
         } else {
             run_guard_pass_isolated(state.clone()).await;
+            run_hold_direct_earners_isolated(state.clone()).await;
             run_failed_starts_isolated(state.clone()).await;
         }
     }

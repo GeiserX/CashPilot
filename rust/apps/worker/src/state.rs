@@ -98,6 +98,27 @@ impl HeldReason {
             wire: None,
         }
     }
+
+    /// Render this reason in the current request/task locale, falling back to `self.text`.
+    pub fn localized(&self) -> String {
+        if let Some(obj) = self.wire.as_ref().and_then(Value::as_object)
+            && let Some(code) = obj.get("code").and_then(Value::as_str)
+            && let Some(params) = obj.get("params")
+        {
+            return crate::i18n::t(code, params.clone());
+        }
+        self.text.clone()
+    }
+
+    /// Build a `reason.held.stop_failed` reason whose inner reason is translated in the
+    /// active locale alongside the outer message (3.x `reword` has no nested reason wire form).
+    pub fn stop_failed(inner: &HeldReason, error: &str) -> Self {
+        let translated_inner = inner.localized();
+        HeldReason::coded(
+            "reason.held.stop_failed",
+            json!({"reason": translated_inner, "error": error}),
+        )
+    }
 }
 
 /// Live LAN-isolation state matching `app/lan_fence.py:status()`.
