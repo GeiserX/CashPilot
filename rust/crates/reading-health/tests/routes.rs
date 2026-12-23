@@ -193,3 +193,38 @@ async fn clock_is_sampled_once_per_read_and_new_utc_day_excludes_stale_balances(
     assert_eq!(later[2]["slug"], "future");
     assert_eq!(get(&app, FLATLINES, role, StatusCode::OK).await, json!([]));
 }
+
+#[tokio::test]
+async fn flatlines_follow_owner_account_mapping() {
+    let app = demo_router(
+        support::context(),
+        || NOW.parse().unwrap(),
+        |db| {
+            // Two distinct accounts on the same source ('server'):
+            // acc-a grew daily from 2026-10-10..2026-10-15, then stayed flat at 15.0 through 2026-10-29.
+            // acc-b appeared on 2026-10-29 with balance 20.0.
+            // Grouping raw rows by source masks acc-a's flatline as growth (15 -> 20).
+            // Following account mapping keeps acc-a and acc-b separate so acc-a is flatlined.
+            db.execute_batch(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+                 ('honeygain', 'server', 'acc-a', '2026-10-10', 10.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-11', 11.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-12', 12.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-13', 13.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-14', 14.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-15', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-20', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-25', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-29', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-b', '2026-10-29', 20.0, 'USD');",
+            )
+        },
+    )
+    .unwrap();
+    let flat = get(&app, FLATLINES, Some(Caller::Writer), StatusCode::OK).await;
+    let list = flat.as_array().expect("flatlines array");
+    assert!(
+        list.iter().any(|row| row["platform"] == "honeygain"),
+        "expected honeygain to be reported flatlined when acc-a is quiet, got: {flat}"
+    );
+}
