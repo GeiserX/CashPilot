@@ -32,13 +32,14 @@ use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
-#[cfg(test)]
-use cashpilot_desktop_runtime::config::read_pairing;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, PendingCarryOver,
-    carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
+    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    PendingCarryOver, carry_over_env_into_config, load_config, write_config_unlocked,
 };
+#[cfg(test)]
+use cashpilot_desktop_runtime::config::{read_pairing, save_config};
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
+use cashpilot_desktop_runtime::handover::folder::check_data_folder;
 use cashpilot_desktop_runtime::handover::old_vm::{self, OsVmHost, VmHost};
 use cashpilot_desktop_runtime::handover::start::{DataState, ready_to_open};
 use cashpilot_desktop_runtime::keychain::{
@@ -485,6 +486,11 @@ impl DesktopApp {
             return Err("desktop app startup already ran".to_owned());
         }
 
+        // Before the first write, the log included.
+        if let Err(problem) = check_data_folder(&opts.app_dir) {
+            return Err(self.fail_start("config", &problem.to_string()));
+        }
+
         // D15: ensure <appDir>/logs non-fatally (Go never fails startup on logs).
         let logs_path = logs_dir(&opts.app_dir);
         let log_writer = match ensure_logs_dir(&opts.app_dir) {
@@ -547,10 +553,21 @@ impl DesktopApp {
             }
         }
 
-        // Load config.json. The marker of an interrupted pairing change hid a Desktop 1.x
-        // folder from the first check. Then carry over the settings of the environment.
-        let (mut cfg, existed) = match load_config(&opts.app_dir) {
-            Ok(res) => res,
+        // Decide again under the lock of config.json, and save only what this decision saw. An
+        // earlier version may have written since the first look, and the marker of an
+        // interrupted pairing change hid a Desktop 1.x folder from it. Data that needs a
+        // takeover now is refused unchanged: the next start copies it first.
+        let loaded = with_config_lock(&opts.app_dir, || {
+            ready_to_open(&opts.app_dir, &opts.env)?;
+            let (mut cfg, existed) = load_config(&opts.app_dir)?;
+            let carried = carry_over_env_into_config(&mut cfg, &opts.env);
+            if !existed || !carried.is_empty() {
+                write_config_unlocked(&opts.app_dir, &cfg)?;
+            }
+            Ok(cfg)
+        });
+        let cfg = match loaded {
+            Ok(cfg) => cfg,
             Err(err) => {
                 if let Some(ref w) = log_writer {
                     w.log_line(&format!("startup: config error: {err}"));
@@ -558,21 +575,6 @@ impl DesktopApp {
                 return Err(self.fail_start("config", &err));
             }
         };
-        if let Some(reason) = detect_desktop_1x(&opts.app_dir, &cfg) {
-            if let Some(ref w) = log_writer {
-                w.log_line(&format!("startup: desktop 1.x refused: {reason}"));
-            }
-            return Err(self.fail_start("config", &reason));
-        }
-        let carried = carry_over_env_into_config(&mut cfg, &opts.env);
-        if (!existed || !carried.is_empty())
-            && let Err(err) = save_config(&opts.app_dir, &cfg)
-        {
-            if let Some(ref w) = log_writer {
-                w.log_line(&format!("startup: config save error: {err}"));
-            }
-            return Err(self.fail_start("config", &err));
-        }
 
         // Open the store. An old database that appears only now stays as it is.
         let data_dir = opts.app_dir.join("data");
@@ -5498,6 +5500,48 @@ mod tests {
         )
         .unwrap();
         pairing
+    }
+
+    fn start_in(opts: StartupOptions) -> Result<(), String> {
+        DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink)).startup(opts)
+    }
+
+    /// An earlier version saves its settings between the decision and our save. They were
+    /// not copied, so they stay as they are and the next start takes them over.
+    #[test]
+    fn settings_that_the_start_decision_did_not_see_are_never_saved() {
+        use cashpilot_desktop_runtime::fault::set_hook;
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut opts = StartupOptions::new(dir.path());
+        opts.env
+            .insert("CASHPILOT_PROXIED_ONLY".to_owned(), "true".to_owned());
+        let config = dir.path().join("config.json");
+        let old = r#"{"timezone":"Europe/Madrid"}"#;
+        let late = config.clone();
+        set_hook(Some(Box::new(move |point| {
+            if point == "written .client_id" {
+                std::fs::write(&late, old).unwrap();
+            }
+            Ok(())
+        })));
+        let refused = start_in(opts);
+        set_hook(None);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), old);
+        let why = refused.unwrap_err();
+        assert!(why.contains("Open CashPilot again"), "{why}");
+    }
+
+    /// Not even the log is written into a folder whose paths lead somewhere else.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_link_gets_no_log() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let elsewhere = tempfile::TempDir::new().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("data")).unwrap();
+        let why = start_in(StartupOptions::new(dir.path())).unwrap_err();
+        assert!(why.contains("link"), "{why}");
+        assert!(!dir.path().join("logs").exists());
+        assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
     }
 
     #[test]
