@@ -24,6 +24,8 @@ use std::{
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
+const BUSY: &str = "another change of the service is running";
+
 /// Run them side by side, in this task: whoever drops it drops them all.
 async fn together(all: impl Iterator<Item = impl Future<Output = ()>>) {
     let mut all = all.map(Box::pin).collect::<Vec<_>>();
@@ -48,7 +50,8 @@ impl Rows {
             self.1.notify_waiters()
         }
     }
-    /// Wait for a second if another row does something. False when none does.
+    /// Wait for a second if another row does something. False when none does, also after
+    /// each had the chance to begin.
     async fn others(&self) -> bool {
         self.ended();
         if self.0.load(SeqCst) > 0 {
@@ -56,6 +59,8 @@ impl Rows {
                 () = tokio::time::sleep(Duration::from_secs(1)) => {}
                 () = self.1.notified() => {}
             }
+        } else {
+            tokio::task::yield_now().await
         }
         self.0.fetch_add(1, SeqCst) > 0
     }
@@ -299,11 +304,7 @@ impl ProxyBindings {
         let runs = live || self.is_started(id, slug);
         let turn = if runs { TURN } else { TURN_TO_LOOK };
         let Some((h, _guard)) = self.try_to(Try::Stop, id, slug, turn) else {
-            self.stop_ended(
-                id,
-                slug,
-                Some("another change of the service is running".into()),
-            );
+            self.stop_ended(id, slug, Some(BUSY.into()));
             return false;
         };
         live |= self.is_started(id, slug);
@@ -595,8 +596,23 @@ impl ProxyBindings {
             }
             let busy = Rows::new(rows.len());
             together(rows.values().map(async |row| {
-                for x in row {
-                    while runs(x) && !stop(x.0, &x.1, x.2).await && busy.others().await {}
+                // Nobody goes ahead of one that waits for the service. When no row does
+                // anything it has a last try, and then this row stays as it is.
+                'row: for (i, x) in row.iter().enumerate() {
+                    let mut last = false;
+                    while runs(x) && !stop(x.0, &x.1, x.2).await {
+                        let others = busy.others().await;
+                        if last && !others {
+                            let mut all = self.unstopped.lock().unwrap();
+                            for (id, slug, _) in &row[i + 1..] {
+                                if let Some(why) = all.get_mut(id).and_then(|o| o.get_mut(slug)) {
+                                    *why = BUSY.into()
+                                }
+                            }
+                            break 'row;
+                        }
+                        last = !others;
+                    }
                 }
                 busy.ended()
             }))
@@ -626,6 +642,9 @@ impl ProxyBindings {
         }
         let mut starts = vec![];
         for (id, mine, reset) in others {
+            if reset {
+                hold().await
+            }
             // As they are now: the stops can have taken long.
             let records = self.read(|db| db.records(id)).unwrap_or_default();
             if reset {
@@ -646,6 +665,7 @@ impl ProxyBindings {
             let own = if clearing {
                 None
             } else {
+                hold().await;
                 Some(self.own_ip(p).await)
             };
             hold().await;

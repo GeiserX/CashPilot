@@ -2520,6 +2520,241 @@ async fn s43_a_cap_stop_gets_a_service_that_is_free_again() {
     }
 }
 
+/// Copies of one service keep their order while it is busy: the first one gets it when it is
+/// free, also when the stop of another service ends just then.
+#[tokio::test(start_paused = true)]
+async fn s43_no_copy_goes_ahead_of_one_that_waits_for_the_service() {
+    let (secs, now) = (Duration::from_secs, Duration::ZERO);
+    for (shared, quiet) in [("sample", "zeta"), ("zeta", "sample")] {
+        for (carrier, slow) in [(1, 2), (2, 1)] {
+            for refused in [true, false] {
+                let h = deployed_copies(3).await;
+                let mut other = service();
+                other.slug = "zeta".into();
+                let mut services = vec![service(), other];
+                for s in &mut services {
+                    s.docker.stop_timeout = 90;
+                }
+                h.b.catalog.set_custom(services);
+                h.sql(
+                    "INSERT INTO deployments(slug,container_id,name,image,status,runtime,custom_image,created_at,updated_at) \
+                     SELECT 'zeta',container_id,name,image,status,runtime,custom_image,created_at,updated_at \
+                     FROM deployments WHERE slug='sample'",
+                );
+                h.add(1, "zeta");
+                h.add(2, "zeta");
+                // The shared service on 1 and 2, the quiet one on 1.
+                let there =
+                    |c: &LiveCopy| c.slug == shared && c.id < 3 || c.slug == quiet && c.id == 1;
+                h.p.live.lock().unwrap().retain(there);
+                let add = |id: i64, bytes: u64| {
+                    let mut live = h.p.live.lock().unwrap();
+                    let mut mine = live.iter_mut().filter(|c| c.id == id && c.slug == shared);
+                    *mine.next().unwrap().traffic.rx.as_mut().unwrap() += bytes;
+                };
+                h.b.tick_once().await;
+                for id in [1, 2] {
+                    add(id, 870_000_000 - h.used(id));
+                }
+                h.b.tick_once().await;
+                assert_eq!((h.used(1), h.used(2)), (870_000_000, 870_000_000));
+                add(slow, 30_000_000);
+                if refused {
+                    let all = [(slow, "sample"), (slow, "zeta")];
+                    h.p.stop_fails.lock().unwrap().extend(all.map(|c| (c, now)));
+                    h.b.tick_once().await;
+                    h.p.stop_fails.lock().unwrap().clear();
+                    tokio::time::sleep(secs(10)).await;
+                }
+                add(carrier, 30_000_000);
+                let takes = [
+                    ((1, quiet), Duration::from_millis(19_750)),
+                    ((slow, shared), secs(90)),
+                ];
+                h.p.stop_slow.lock().unwrap().extend(takes);
+                *h.p.deploy_takes.lock().unwrap() = Duration::from_millis(20_500);
+                *h.p.status_takes.lock().unwrap() = Duration::from_millis(5);
+                h.p.order.lock().unwrap().clear();
+                let began = tokio::time::Instant::now();
+                let cancel = CancellationToken::new();
+                let ack = ["account_risk".into()];
+                let (_, deployed, _) = tokio::join!(
+                    biased;
+                    async {
+                        for _ in 0..400 {
+                            tokio::time::sleep(secs(1)).await;
+                            let live = h.p.live.lock().unwrap().clone();
+                            if live.iter().any(|c| c.id == carrier && c.slug == shared && c.runs()) {
+                                add(carrier, 1_000_000)
+                            }
+                        }
+                        cancel.cancel()
+                    },
+                    h.b.deploy_proxied_copy(shared, 3, &ack),
+                    async {
+                        tokio::time::sleep(secs(1)).await;
+                        h.b.run_ticker(cancel.clone()).await
+                    }
+                );
+                deployed.unwrap();
+                // One that was refused before is second. Without that the lower ID is first.
+                let first = if refused || carrier == 1 {
+                    carrier
+                } else {
+                    slow
+                };
+                let (at, used) = if first == carrier {
+                    (20, 920_000_000)
+                } else {
+                    (110, 1_010_000_000)
+                };
+                let order = since(&h, began);
+                let case = format!("{shared} {carrier} {refused}: {order:?}");
+                let stops = order
+                    .iter()
+                    .filter(|c| c.contains(shared) && c.starts_with("stop"));
+                let stops = stops.cloned().collect::<Vec<_>>();
+                let second = carrier + slow - first;
+                assert!(
+                    stops[0].starts_with(&format!("stop {first} {shared} 20")),
+                    "{case}"
+                );
+                assert!(
+                    stops[1].starts_with(&format!("stop {second} {shared} ")),
+                    "{case}"
+                );
+                assert!(
+                    stops.contains(&format!("stop {carrier} {shared} {at}")),
+                    "{case}"
+                );
+                assert_eq!((stops.len(), h.used(carrier)), (2, used), "{case}");
+            }
+        }
+    }
+}
+
+/// A service that is still busy when the last other stop ends is tried on while the next one
+/// begins in that moment.
+#[tokio::test(start_paused = true)]
+async fn s43_a_busy_service_is_tried_while_any_other_is_stopped() {
+    for names in [["other", "sample", "zeta"], ["zeta", "sample", "other"]] {
+        let [late, next, first] = names;
+        let h = capped_copies(1).await;
+        for slug in names.into_iter().filter(|s| *s != "sample") {
+            h.add(1, slug);
+        }
+        h.p.stop_slow.lock().unwrap().extend([
+            ((1, first), Duration::from_millis(10_500)),
+            ((1, next), Duration::from_secs(80)),
+        ]);
+        let began = tokio::time::Instant::now();
+        let hold = async |slug: &str, millis| {
+            let held = h.b.slugs.try_lock(slug).unwrap();
+            tokio::time::sleep(Duration::from_millis(millis)).await;
+            drop(held)
+        };
+        tokio::join!(
+            biased;
+            hold(late, 15_200),
+            hold(next, 10_200),
+            h.b.tick_once()
+        );
+        let want = [
+            format!("stop 1 {first} 0"),
+            format!("stop 1 {next} 10"),
+            format!("stop 1 {late} 15"),
+        ];
+        let order = since(&h, began);
+        assert_eq!(order[..2], want[..2]);
+        // Within a second.
+        assert!(
+            [15, 16]
+                .iter()
+                .any(|at| order[2] == format!("stop 1 {late} {at}")),
+            "{order:?}"
+        );
+        assert_eq!(h.cap_notices(), 1);
+    }
+}
+
+/// While every service is busy and nothing is stopped, a pass does not wait for any of them.
+#[tokio::test(start_paused = true)]
+async fn s43_a_pass_gives_up_on_services_that_are_all_busy() {
+    let h = capped_copies(2).await;
+    h.add(1, "other");
+    h.add(2, "zeta");
+    let all = ["other", "sample", "zeta"];
+    let held = all.map(|slug| h.b.slugs.try_lock(slug).unwrap());
+    let began = tokio::time::Instant::now();
+    tokio::select! {
+        biased;
+        () = h.b.tick_once() => {}
+        () = async {
+            for _ in 0..1000 {
+                tokio::task::yield_now().await
+            }
+        } => panic!("the pass does not end"),
+    }
+    assert!(began.elapsed() < Duration::from_secs(1));
+    assert!(since(&h, began).is_empty() && h.runs(1) && h.runs(2));
+    drop(held);
+    h.b.tick_once().await;
+    assert!(!h.runs(1) && !h.runs(2));
+    assert_eq!(since(&h, began).len(), 4);
+}
+
+/// Two copies are down, on 2 and 3, and the service of a due stop on 1 is busy until the
+/// first of them is being started. What the provider is asked for then.
+async fn stop_after_a_start(new_period: bool) -> Vec<String> {
+    let h = deployed_copies(3).await;
+    h.add(1, "zeta");
+    h.sql("DELETE FROM proxied_copies WHERE proxy_id=1 AND slug='sample'");
+    h.p.live
+        .lock()
+        .unwrap()
+        .retain(|c| c.id != 1 || c.slug == "zeta");
+    if new_period {
+        for id in [2, 3] {
+            h.change(id, |c| c.traffic.rx = Some(900_000_000));
+        }
+        h.b.tick_once().await;
+        assert!(h.runs(1) && !h.runs(2) && !h.runs(3));
+        // Past the reset day.
+        NOW.set(NOW.get() + 7 * 86_400);
+    } else {
+        h.b.tick_once().await;
+        h.set_down(2);
+        h.set_down(3);
+    }
+    h.change(1, |c| c.traffic.rx = Some(900_000_001));
+    *h.p.own_takes.lock().unwrap() = Duration::from_secs(5);
+    *h.p.start_takes.lock().unwrap() = Duration::from_secs(20);
+    h.p.order.lock().unwrap().clear();
+    let began = tokio::time::Instant::now();
+    let held = h.b.slugs.try_lock("zeta").unwrap();
+    tokio::join!(h.b.tick_once(), async {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        drop(held)
+    });
+    assert!(!h.runs(1) && h.runs(2) && h.runs(3));
+    since(&h, began)
+}
+
+/// A service that is free again after a start gets its due stop before the app asks for
+/// this machine's IP for the next one.
+#[tokio::test(start_paused = true)]
+async fn s43_a_due_stop_goes_before_the_own_ip_of_the_next_start() {
+    let want = ["auto 2 sample 5", "stop 1 zeta 25", "auto 3 sample 30"];
+    assert_eq!(stop_after_a_start(false).await, want);
+}
+
+/// The same before the copies of the next proxy that has a new period.
+#[tokio::test(start_paused = true)]
+async fn s43_a_due_stop_goes_before_the_next_new_period() {
+    let want = ["auto 2 sample 5", "stop 1 zeta 25", "auto 3 sample 30"];
+    assert_eq!(stop_after_a_start(true).await, want);
+}
+
 /// Nothing is kept of a proxy that is deleted after a pass was cut off, or during a stop
 /// whose end can not be written then.
 #[tokio::test(start_paused = true)]
