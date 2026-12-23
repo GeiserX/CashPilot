@@ -1978,18 +1978,34 @@ async fn old_cipher_purged_from_wal_after_migrate() {
         assert_eq!(st, StatusCode::OK, "{body}");
         let needle = &old.as_bytes()[40..100];
         let mut hits = Vec::new();
+        let mut scanned_db = false;
         for f in std::fs::read_dir(env._dir.path()).unwrap() {
             let f = f.unwrap();
-            if f.path().is_file()
-                && std::fs::read(f.path())
+            let name = f.file_name();
+            if name == ".migrate.lock" {
+                continue;
+            }
+            if f.path().is_file() {
+                if name == cashpilot_store_server::SERVER_DB_FILENAME {
+                    scanned_db = true;
+                }
+                if std::fs::read(f.path())
                     .unwrap()
                     .windows(needle.len())
                     .any(|w| w == needle)
-            {
-                hits.push(f.file_name().into_string().unwrap());
+                {
+                    hits.push(name.into_string().unwrap());
+                }
             }
         }
-        assert!(hits.is_empty(), "old encrypted phrase token remained in DB/WAL files: {hits:?}");
+        assert!(
+            scanned_db,
+            "expected main database file to be scanned in data dir"
+        );
+        assert!(
+            hits.is_empty(),
+            "old encrypted phrase token remained in DB/WAL files: {hits:?}"
+        );
     })
     .await
     .expect("r7 timed out");
