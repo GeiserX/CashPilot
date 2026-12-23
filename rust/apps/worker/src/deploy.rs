@@ -1978,15 +1978,40 @@ async fn stays_running(state: &WorkerState, id: &str) -> Option<String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn start_again(
     state: &WorkerState,
-    old_id: &str,
+    old: &Value,
     was_running: bool,
+    gated: bool,
+    joined: bool,
+    name: &str,
+    slug: &str,
     watch: bool,
 ) -> (String, bool) {
     if !was_running {
         return ("is stopped as it was.".to_owned(), true);
     }
+    if joined {
+        return (
+            "is stopped until its proxy tunnel is ready; the worker starts it then.".to_owned(),
+            true,
+        );
+    }
+    if gated && !guards::predates_fence(old) {
+        if let Some(fence) =
+            crate::lan_fence::fence_problem(state, &guards::service_name(state, slug)).await
+        {
+            eprintln!("WARNING: Not starting {name} again yet: {fence}");
+            return (
+                format!(
+                    "is kept stopped until the LAN fence is complete again ({fence}); the worker starts it then."
+                ),
+                true,
+            );
+        }
+    }
+    let old_id = guards::id_of(old);
     if let Err(exc) = state.docker.start_container(old_id).await {
         return (format!("could not be started again ({exc})."), false);
     }
@@ -2003,8 +2028,13 @@ async fn roll_back(
     slug: &str,
     replaced: Option<&Value>,
     was_running: bool,
+    identity_before: Option<&str>,
+    held_before: Option<crate::state::HeldReason>,
+    stopped_before: bool,
     created_id: Option<&str>,
     conflict: bool,
+    gated: bool,
+    joined: bool,
     watch: bool,
 ) -> (String, bool) {
     let mut leftover_gone = true;
@@ -2037,6 +2067,11 @@ async fn roll_back(
             leftover_gone = false;
         }
     }
+    crate::lan_fence::restore_identity(state, name, identity_before, held_before);
+    let _ = guards::mark_stopped(&state.data_dir, name, stopped_before);
+    if gated && !leftover_gone && !taken {
+        crate::lan_fence::mark_failed(state, name, true);
+    }
     let Some(old) = replaced else {
         return (
             "No container ran under that name before, so nothing was put back.".to_owned(),
@@ -2068,7 +2103,8 @@ async fn roll_back(
             false,
         );
     }
-    let (msg, restored) = start_again(state, old_id, was_running, watch).await;
+    let (msg, restored) =
+        start_again(state, old, was_running, gated, joined, name, slug, watch).await;
     (
         format!("The previous container was put back and {msg}"),
         restored,
@@ -2291,6 +2327,21 @@ async fn settle_state(
     Ok(None)
 }
 
+async fn fence_broken(
+    state: &WorkerState,
+    slug: &str,
+    container_id: &str,
+    since_wall: f64,
+) -> Option<String> {
+    if !guards::fence_gated(state, slug) {
+        return None;
+    }
+    if crate::lan_fence::guard_stopped_since(state, container_id, since_wall) {
+        return Some("its guard stopped the container".to_owned());
+    }
+    crate::lan_fence::fence_problem(state, &guards::service_name(state, slug)).await
+}
+
 async fn settle(
     state: &WorkerState,
     container_id: &str,
@@ -2370,6 +2421,16 @@ async fn settle(
         };
 
         if let Some(problem) = problem {
+            if let Some(fence) = fence_broken(state, slug, container_id, since_wall as f64).await {
+                return Err(DeployError::ImageUpdateFailed {
+                    message: format!(
+                        "The new {name} {problem} within its {} s check while the LAN fence was not complete ({fence}), so it was undone.",
+                        seconds as i64
+                    ),
+                    verified: false,
+                    restored: true,
+                });
+            }
             if already.is_none() && problem.starts_with("logged a known failure") {
                 return Err(DeployError::ImageUpdateFailed {
                     message: format!(
@@ -2615,6 +2676,12 @@ async fn deploy_raw(
     refuse_mid_restore(state, slug, "deploy")
         .await
         .map_err(DeployError::Response)?;
+    // Lock order: route_lock (held by deploy_service) -> claim_slug -> gated_lock -> helper_lock.
+    let _gated_lock = if guards::fence_gated(state, slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
 
     let name = container_name(slug, spec.instance);
     if name.starts_with(guards::TUNNEL_PREFIX) {
@@ -2755,6 +2822,9 @@ async fn deploy_raw(
     )?;
     past_deadline(deadline, &spec.image, state)?;
 
+    let (identity_before, held_before) = crate::lan_fence::identity_snapshot(state, &name);
+    let stopped_before = crate::lan_fence::user_stopped(&state.data_dir).contains(&name);
+
     // Inspect target again right before stopping/replacing.
     let old = deploy_target(state, &name).await?;
     require_deploy_target(spec.expected_container.as_deref(), old.as_ref())?;
@@ -2832,6 +2902,28 @@ async fn deploy_raw(
         .map_err(DeployError::Wallet)?;
 
         replaced_running = guards::status_of(&old_c) == "running";
+        if gated {
+            crate::lan_fence::clear_mismatch_held(state, &name);
+        }
+        if gated && crate::lan_fence::pending_identity(state, &name).is_none() {
+            let running = guards::status_of(&old_c) == "running";
+            let identity = if running {
+                crate::lan_fence::read_node_identity(state, &old_c, slug).await
+            } else {
+                None
+            };
+            if running && identity.is_none() && crate::lan_fence::reads_identity(state, slug) {
+                crate::lan_fence::restore_mismatch_held_if_absent(state, &name, held_before);
+                return Err(DeployError::Runtime {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    message: t(
+                        "err.orchestrator.not_replaced_identity_could_not",
+                        json!({"name": name}),
+                    ),
+                });
+            }
+            crate::lan_fence::remember_identity(state, &name, identity.as_deref());
+        }
         if spec.settle_seconds > 0.0 && replaced_running {
             already_signals = signals_already(state, guards::id_of(&old_c), slug).await;
         }
@@ -2851,6 +2943,12 @@ async fn deploy_raw(
             }
             Err(exc) => {
                 if still_running(state, &old_id).await {
+                    crate::lan_fence::restore_identity(
+                        state,
+                        &name,
+                        identity_before.as_deref(),
+                        held_before,
+                    );
                     return Err(DeployError::Runtime {
                         status: StatusCode::CONFLICT,
                         message: t(
@@ -2874,8 +2972,23 @@ async fn deploy_raw(
             {
                 let _ = state.docker.rename_container(&old_id, &name).await;
             }
-            let (again_msg, mut ok_restored) =
-                start_again(state, &old_id, replaced_running, spec.settle_seconds > 0.0).await;
+            crate::lan_fence::restore_identity(
+                state,
+                &name,
+                identity_before.as_deref(),
+                held_before,
+            );
+            let (again_msg, mut ok_restored) = start_again(
+                state,
+                &old_c,
+                replaced_running,
+                gated,
+                joined,
+                &name,
+                slug,
+                spec.settle_seconds > 0.0,
+            )
+            .await;
             let mut restored_text =
                 format!("The previous container was not replaced and {again_msg}");
             let current_name = state
@@ -3142,6 +3255,15 @@ async fn deploy_raw(
 
     let started_container = match create_and_start {
         Ok(c) => c,
+        Err(DeployError::Network(msg)) if !(spec.settle_seconds > 0.0 && replaced.is_some()) => {
+            if gated {
+                crate::lan_fence::mark_failed(state, &name, false);
+            }
+            if let Some(ref old_c) = replaced {
+                remove_container_for_slug(state, old_c, slug).await;
+            }
+            return Err(DeployError::Network(msg));
+        }
         Err(mut err) => {
             let create_conflict = created_id.is_none()
                 && matches!(
@@ -3155,8 +3277,13 @@ async fn deploy_raw(
                 slug,
                 replaced.as_ref(),
                 replaced_running,
+                identity_before.as_deref(),
+                held_before,
+                stopped_before,
                 created_id.as_deref(),
                 create_conflict,
+                gated,
+                joined,
                 spec.settle_seconds > 0.0,
             )
             .await;
@@ -3198,6 +3325,9 @@ async fn deploy_raw(
         }
     };
 
+    if gated {
+        crate::lan_fence::mark_failed(state, &name, false);
+    }
     let old_image = replaced
         .as_ref()
         .and_then(|r| r.get("Image"))

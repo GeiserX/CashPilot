@@ -103,6 +103,11 @@ pub async fn start(
     if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
         return resp;
     }
+    let _gated = if guards::fence_gated(&state, &slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
     let container = match find_container(&state, &slug, instance).await {
         Ok(c) => c,
         Err(err) => return lookup_failure(&state, err),
@@ -198,6 +203,11 @@ pub async fn restart(
     if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
         return resp;
     }
+    let _gated = if guards::fence_gated(&state, &slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
     let container = match find_container(&state, &slug, instance).await {
         Ok(c) => c,
         Err(err) => return lookup_failure(&state, err),

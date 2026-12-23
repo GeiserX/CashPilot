@@ -31,7 +31,7 @@ use crate::guards::{
     service_name, status_of, stop_timeout,
 };
 use crate::i18n::t;
-use crate::state::{WorkerState, classify_outside_earners};
+use crate::state::{HeldReason, WorkerState, classify_outside_earners};
 
 const GUARD_STOPS_KEPT_SECS: f64 = 3600.0;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -61,7 +61,7 @@ pub struct FenceRuntime {
     pub fence_backend: String,
     pub guard_stops: Mutex<HashMap<String, f64>>,
     pub failed_unwritten: Mutex<HashMap<String, bool>>,
-    pub mismatch_held: Mutex<HashMap<String, String>>,
+    pub mismatch_held: Mutex<HashMap<String, HeldReason>>,
     pub helper_timeout: Duration,
     pub helper_grace: Duration,
     pub helper_poll: Duration,
@@ -1052,40 +1052,59 @@ pub fn move_advice(mode: Option<&str>, service: &str, it: &str) -> String {
     t(key, json!({"service": service, "it": it}))
 }
 
-pub fn mode_problem(mode: &str, service: &str) -> Option<String> {
+pub fn mode_problem_reason(mode: &str, service: &str) -> Option<HeldReason> {
     if mode == MODE_ON || mode == MODE_OPERATOR {
         return None;
     }
     let advice = move_advice(Some(mode), service, "it");
-    Some(t(
+    Some(HeldReason::coded(
         "reason.fence.mode",
         json!({"mode": mode, "service": service, "advice": advice}),
     ))
 }
 
+pub fn mode_problem(mode: &str, service: &str) -> Option<String> {
+    mode_problem_reason(mode, service).map(|r| r.text)
+}
+
 /// Why a fence-gated container must not start now, or `None` (`app/lan_fence.py:fence_problem`).
-pub async fn fence_problem(state: &WorkerState, service: &str) -> Option<String> {
+pub async fn fence_problem_reason(state: &WorkerState, service: &str) -> Option<HeldReason> {
     let mode = match resolve_mode(state).await {
         Ok(m) => m,
-        Err(exc) => return Some(t("reason.fence.mode_unread", json!({"error": exc}))),
+        Err(exc) => {
+            return Some(HeldReason::coded(
+                "reason.fence.mode_unread",
+                json!({"error": exc}),
+            ));
+        }
     };
     if mode != MODE_ON {
-        return mode_problem(mode, service);
+        return mode_problem_reason(mode, service);
     }
     let result = match read_fence(state).await {
         Ok(r) => r,
-        Err(exc) => return Some(t("reason.fence.unread", json!({"error": exc.to_string()}))),
+        Err(exc) => {
+            return Some(HeldReason::coded(
+                "reason.fence.unread",
+                json!({"error": exc.to_string()}),
+            ));
+        }
     };
     let Some(res) = result else {
-        return Some(t(
+        return Some(HeldReason::coded(
             "reason.fence.network_missing",
             json!({"network": NETWORK_NAME}),
         ));
     };
     if !res.present || !res.matches {
-        return Some(t("reason.fence.incomplete", json!({})));
+        return Some(HeldReason::coded("reason.fence.incomplete", json!({})));
     }
     None
+}
+
+/// Why a fence-gated container must not start now, or `None` (`app/lan_fence.py:fence_problem`).
+pub async fn fence_problem(state: &WorkerState, service: &str) -> Option<String> {
+    fence_problem_reason(state, service).await.map(|r| r.text)
 }
 
 // ---------------------------------------------------------------------------
@@ -1190,36 +1209,28 @@ fn identity_file(data_dir: &Path, name: &str) -> std::path::PathBuf {
     data_dir.join(".fence_gated_identity").join(safe)
 }
 
-pub async fn identity_problem(state: &WorkerState, container: &Value) -> Option<String> {
-    let cname = name_of(container);
-    if let Some(held) = state
-        .fence
-        .mismatch_held
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&cname)
-        .cloned()
-    {
-        return Some(held);
-    }
-    let path = identity_file(&state.data_dir, &cname);
-    let expected = std::fs::read_to_string(&path).ok()?.trim().to_owned();
-    if expected.is_empty() {
-        return None;
-    }
-    if let Some(rest) = expected.strip_prefix("MISMATCH ") {
-        if let Some(caps) = MISMATCH_TEXT_RE.captures(rest) {
-            return Some(t(
-                "reason.identity.mismatch",
-                json!({"current": &caps["current"], "expected": &caps["expected"]}),
-            ));
-        }
-        return Some(rest.to_owned());
-    }
-    if !status_of(container).eq_ignore_ascii_case("running") {
-        return None;
-    }
-    let slug = label(container, LABEL_SERVICE).unwrap_or("");
+/// Whether the catalog defines how to read this service's node identity (`collector.node_read`).
+pub fn reads_identity(state: &WorkerState, slug: &str) -> bool {
+    let Some(svc) = state.catalog.get(slug) else {
+        return false;
+    };
+    let Some(spec) = svc.data().pointer("/collector/node_read") else {
+        return false;
+    };
+    let has_cmd = spec
+        .get("command")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| !arr.is_empty() && arr.iter().all(|v| v.as_str().is_some()));
+    let has_node = spec.get("node").and_then(Value::as_str).is_some();
+    has_cmd && has_node
+}
+
+/// Read the node's own identity from inside a running container (`collector.node_read`).
+pub async fn read_node_identity(
+    state: &WorkerState,
+    container: &Value,
+    slug: &str,
+) -> Option<String> {
     let svc = state.catalog.get(slug)?;
     let spec = svc.data().pointer("/collector/node_read")?;
     let cmd: Vec<String> = spec
@@ -1238,18 +1249,180 @@ pub async fn identity_problem(state: &WorkerState, container: &Value) -> Option<
         return None;
     }
     let re = Regex::new(pattern).ok()?;
-    let current = re.captures(&output)?.get(1)?.as_str().to_owned();
-    if current.eq_ignore_ascii_case(&expected) {
-        let _ = std::fs::remove_file(&path);
+    Some(re.captures(&output)?.get(1)?.as_str().to_owned())
+}
+
+fn parse_mismatch_reason(rest: &str) -> HeldReason {
+    if let Some(caps) = MISMATCH_TEXT_RE.captures(rest) {
+        HeldReason::coded(
+            "reason.identity.mismatch",
+            json!({"current": &caps["current"], "expected": &caps["expected"]}),
+        )
+    } else {
+        HeldReason::plain(rest)
+    }
+}
+
+/// Snapshot both the on-disk identity file and any in-memory mismatch hold before a redeploy.
+pub fn identity_snapshot(state: &WorkerState, name: &str) -> (Option<String>, Option<HeldReason>) {
+    let disk = std::fs::read_to_string(identity_file(&state.data_dir, name)).ok();
+    let held = state
+        .fence
+        .mismatch_held
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(name)
+        .cloned();
+    (disk, held)
+}
+
+/// The identity a replacement still has to match, or `None` (no record or held mismatch).
+pub fn pending_identity(state: &WorkerState, name: &str) -> Option<String> {
+    let recorded = std::fs::read_to_string(identity_file(&state.data_dir, name)).ok()?;
+    let trimmed = recorded.trim();
+    if trimmed.is_empty() || trimmed.starts_with("MISMATCH ") {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+pub fn clear_mismatch_held(state: &WorkerState, name: &str) {
+    state
+        .fence
+        .mismatch_held
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(name);
+}
+
+pub fn restore_mismatch_held_if_absent(state: &WorkerState, name: &str, held: Option<HeldReason>) {
+    if let Some(h) = held {
         state
             .fence
             .mismatch_held
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(&cname);
+            .entry(name.to_owned())
+            .or_insert(h);
+    }
+}
+
+/// Record or clear the expected node identity on disk (and clear in-memory hold unless `MISMATCH `).
+pub fn remember_identity(state: &WorkerState, name: &str, identity: Option<&str>) {
+    let is_mismatch = identity.is_some_and(|s| s.starts_with("MISMATCH "));
+    if !is_mismatch {
+        clear_mismatch_held(state, name);
+    }
+    let path = identity_file(&state.data_dir, name);
+    if let Some(val) = identity.filter(|s| !s.is_empty()) {
+        if let Some(parent) = path.parent()
+            && let Err(err) = std::fs::create_dir_all(parent)
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not record the identity of {name}: {err}"
+            );
+            return;
+        }
+        if let Err(err) = std::fs::write(&path, val) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not record the identity of {name}: {err}"
+            );
+        }
+    } else if path.exists()
+        && let Err(err) = std::fs::remove_file(&path)
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not clear the identity of {name}: {err}"
+        );
+    }
+}
+
+/// Restore the identity record on disk and in-memory hold to a prior snapshot.
+pub fn restore_identity(
+    state: &WorkerState,
+    name: &str,
+    snapshot: Option<&str>,
+    held: Option<HeldReason>,
+) {
+    let path = identity_file(&state.data_dir, name);
+    match snapshot {
+        None => {
+            if path.exists()
+                && let Err(err) = std::fs::remove_file(&path)
+            {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not restore the identity record of {name}: {err}"
+                );
+            }
+        }
+        Some(text) => {
+            if let Some(parent) = path.parent()
+                && let Err(err) = std::fs::create_dir_all(parent)
+            {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not restore the identity record of {name}: {err}"
+                );
+            } else if let Err(err) = std::fs::write(&path, text) {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not restore the identity record of {name}: {err}"
+                );
+            }
+        }
+    }
+    let mut mem = state
+        .fence
+        .mismatch_held
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = held {
+        mem.insert(name.to_owned(), h);
+    } else if let Some(rest) = snapshot
+        .map(str::trim)
+        .and_then(|s| s.strip_prefix("MISMATCH "))
+    {
+        mem.insert(name.to_owned(), parse_mismatch_reason(rest));
+    } else {
+        mem.remove(name);
+    }
+}
+
+pub async fn identity_problem_reason(state: &WorkerState, container: &Value) -> Option<HeldReason> {
+    let cname = name_of(container);
+    if let Some(held) = state
+        .fence
+        .mismatch_held
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&cname)
+        .cloned()
+    {
+        return Some(held);
+    }
+    let path = identity_file(&state.data_dir, &cname);
+    let expected = std::fs::read_to_string(&path).ok()?.trim().to_owned();
+    if expected.is_empty() {
         return None;
     }
-    let reason = t(
+    if let Some(rest) = expected.strip_prefix("MISMATCH ") {
+        return Some(parse_mismatch_reason(rest));
+    }
+    if !status_of(container).eq_ignore_ascii_case("running") {
+        return None;
+    }
+    let slug = label(container, LABEL_SERVICE).unwrap_or("");
+    let current = read_node_identity(state, container, slug).await?;
+    if current.eq_ignore_ascii_case(&expected) {
+        remember_identity(state, &cname, None);
+        return None;
+    }
+    let reason = HeldReason::coded(
         "reason.identity.mismatch",
         json!({"current": current, "expected": expected}),
     );
@@ -1258,9 +1431,15 @@ pub async fn identity_problem(state: &WorkerState, container: &Value) -> Option<
         .mismatch_held
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(cname, reason.clone());
-    let _ = std::fs::write(&path, format!("MISMATCH {reason}"));
+        .insert(cname.clone(), reason.clone());
+    remember_identity(state, &cname, Some(&format!("MISMATCH {}", reason.text)));
     Some(reason)
+}
+
+pub async fn identity_problem(state: &WorkerState, container: &Value) -> Option<String> {
+    identity_problem_reason(state, container)
+        .await
+        .map(|r| r.text)
 }
 
 fn env_port_range(config: &Value, key: &str) -> Option<(u16, u16)> {
@@ -1286,11 +1465,11 @@ fn env_port_range(config: &Value, key: &str) -> Option<(u16, u16)> {
 }
 
 /// `orchestrator.gated_spec_problem`: verify the live container shape matches the catalog.
-pub fn gated_spec_problem(
+pub fn gated_spec_problem_reason(
     state: &WorkerState,
     container: &Value,
     mode: Option<&str>,
-) -> Option<String> {
+) -> Option<HeldReason> {
     let slug = label(container, LABEL_SERVICE).unwrap_or("");
     let docker_conf = state
         .catalog
@@ -1303,14 +1482,14 @@ pub fn gated_spec_problem(
     let net_mode = network_mode(container);
 
     if net_mode == "host" {
-        return Some(t("reason.spec.host_network", json!({})));
+        return Some(HeldReason::coded("reason.spec.host_network", json!({})));
     }
     if host
         .get("Privileged")
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        return Some(t("reason.spec.privileged", json!({})));
+        return Some(HeldReason::coded("reason.spec.privileged", json!({})));
     }
     let norm_cap = |c: &str| {
         let up = c.to_ascii_uppercase();
@@ -1334,7 +1513,7 @@ pub fn gated_spec_problem(
         .collect();
     let extra_caps: Vec<String> = have_caps.difference(&want_caps).cloned().collect();
     if !extra_caps.is_empty() {
-        return Some(t(
+        return Some(HeldReason::coded(
             "reason.spec.extra_caps",
             json!({"caps": extra_caps.join(", ")}),
         ));
@@ -1345,7 +1524,10 @@ pub fn gated_spec_problem(
         .filter(|s| !s.is_empty())
         .unwrap_or("no");
     if policy != "no" {
-        return Some(t("reason.spec.restart_policy", json!({"policy": policy})));
+        return Some(HeldReason::coded(
+            "reason.spec.restart_policy",
+            json!({"policy": policy}),
+        ));
     }
     let mut pinned = BTreeSet::new();
     if let Some(img) = docker_conf
@@ -1365,13 +1547,16 @@ pub fn gated_spec_problem(
     let actual_img = config.get("Image").and_then(Value::as_str).unwrap_or("");
     if !pinned.is_empty() && !pinned.contains(actual_img) {
         if actual_img.is_empty() {
-            return Some(t("reason.spec.unknown_image", json!({})));
+            return Some(HeldReason::coded("reason.spec.unknown_image", json!({})));
         }
-        return Some(t("reason.spec.image", json!({"image": actual_img})));
+        return Some(HeldReason::coded(
+            "reason.spec.image",
+            json!({"image": actual_img}),
+        ));
     }
 
     if mode == Some(MODE_ON) && net_mode != NETWORK_NAME {
-        return Some(t(
+        return Some(HeldReason::coded(
             "reason.spec.not_on_fence",
             json!({"network": NETWORK_NAME}),
         ));
@@ -1379,7 +1564,10 @@ pub fn gated_spec_problem(
     if mode == Some(MODE_OPERATOR) {
         let op_net = state.container_network.as_deref().unwrap_or("");
         if net_mode != op_net {
-            return Some(t("reason.spec.not_on_operator", json!({"network": op_net})));
+            return Some(HeldReason::coded(
+                "reason.spec.not_on_operator",
+                json!({"network": op_net}),
+            ));
         }
     }
     if matches!(mode, Some(MODE_ON | MODE_OPERATOR)) {
@@ -1389,7 +1577,10 @@ pub fn gated_spec_problem(
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default();
         if !attached.contains(net_mode) {
-            return Some(t("reason.spec.not_attached", json!({"network": net_mode})));
+            return Some(HeldReason::coded(
+                "reason.spec.not_attached",
+                json!({"network": net_mode}),
+            ));
         }
         let extra_nets: Vec<String> = attached
             .iter()
@@ -1397,7 +1588,7 @@ pub fn gated_spec_problem(
             .cloned()
             .collect();
         if !extra_nets.is_empty() {
-            return Some(t(
+            return Some(HeldReason::coded(
                 "reason.spec.also_attached",
                 json!({"networks": extra_nets.join(", ")}),
             ));
@@ -1406,7 +1597,10 @@ pub fn gated_spec_problem(
         if let Some(ui_port) = docker_conf.pointer("/ui_port/port").and_then(Value::as_u64) {
             let key = format!("{ui_port}/tcp");
             if !bindings.is_some_and(|b| b.contains_key(&key)) {
-                return Some(t("reason.spec.no_ui_port", json!({"port": ui_port})));
+                return Some(HeldReason::coded(
+                    "reason.spec.no_ui_port",
+                    json!({"port": ui_port}),
+                ));
             }
         }
         if let Some(rng) = docker_conf.get("udp_port_range").and_then(Value::as_object) {
@@ -1415,7 +1609,7 @@ pub fn gated_spec_problem(
                 None => {
                     let has_udp = bindings.is_some_and(|b| b.keys().any(|k| k.ends_with("/udp")));
                     if !has_udp {
-                        return Some(t("reason.spec.no_udp", json!({})));
+                        return Some(HeldReason::coded("reason.spec.no_udp", json!({})));
                     }
                 }
                 Some((start, end)) => {
@@ -1423,7 +1617,7 @@ pub fn gated_spec_problem(
                         .filter(|p| !bindings.is_some_and(|b| b.contains_key(&format!("{p}/udp"))))
                         .collect();
                     if let Some(&first) = missing.first() {
-                        return Some(t(
+                        return Some(HeldReason::coded(
                             "reason.spec.udp_missing",
                             json!({
                                 "port": first,
@@ -1438,6 +1632,15 @@ pub fn gated_spec_problem(
         }
     }
     None
+}
+
+/// `orchestrator.gated_spec_problem`: verify the live container shape matches the catalog.
+pub fn gated_spec_problem(
+    state: &WorkerState,
+    container: &Value,
+    mode: Option<&str>,
+) -> Option<String> {
+    gated_spec_problem_reason(state, container, mode).map(|r| r.text)
 }
 
 /// `orchestrator._require_fence`.
@@ -1483,12 +1686,25 @@ pub async fn require_startable(
     Ok(())
 }
 
+/// Whether a container may be started now by a background retry loop (such as
+/// `start_failed_starts`): returns `None` when allowed or the reason it is blocked.
+pub async fn gated_start_block_reason(
+    state: &WorkerState,
+    container: &Value,
+    slug: &str,
+) -> Option<String> {
+    if !gated_container(state, slug, container) {
+        return None;
+    }
+    require_startable(state, container, slug).await.err()
+}
+
 /// Verify a just-started fence-gated container is running and attached to its fenced network.
-pub async fn started_unattached(
+pub async fn started_unattached_reason(
     state: &WorkerState,
     container_id: &str,
     mode: Option<&str>,
-) -> Option<String> {
+) -> Option<HeldReason> {
     let expected = match mode {
         Some(MODE_ON) => NETWORK_NAME.to_owned(),
         Some(MODE_OPERATOR) => state.container_network.clone().unwrap_or_default(),
@@ -1497,7 +1713,7 @@ pub async fn started_unattached(
     let inspected = match state.docker.inspect_container(container_id).await {
         Ok(c) => c,
         Err(exc) => {
-            return Some(t(
+            return Some(HeldReason::coded(
                 "reason.held.unread_after_start",
                 json!({"error": exc.to_string()}),
             ));
@@ -1506,16 +1722,33 @@ pub async fn started_unattached(
     if let Some(running) = inspected.pointer("/State/Running").and_then(Value::as_bool)
         && !running
     {
-        return Some(t("reason.held.exited_after_start", json!({})));
+        return Some(HeldReason::coded(
+            "reason.held.exited_after_start",
+            json!({}),
+        ));
     }
     let ip = inspected
         .pointer(&format!("/NetworkSettings/Networks/{expected}/IPAddress"))
         .and_then(Value::as_str)
         .unwrap_or("");
     if ip.is_empty() {
-        return Some(t("reason.held.no_address", json!({"network": expected})));
+        return Some(HeldReason::coded(
+            "reason.held.no_address",
+            json!({"network": expected}),
+        ));
     }
     None
+}
+
+/// Verify a just-started fence-gated container is running and attached to its fenced network.
+pub async fn started_unattached(
+    state: &WorkerState,
+    container_id: &str,
+    mode: Option<&str>,
+) -> Option<String> {
+    started_unattached_reason(state, container_id, mode)
+        .await
+        .map(|r| r.text)
 }
 
 async fn guard_stop(state: &WorkerState, container: &Value, reason: &str) {
@@ -1617,7 +1850,7 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             .isolation
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .guard = json!({});
+            .clear_guard();
         return held;
     }
 
@@ -1626,12 +1859,15 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
 
     let (mode, fence) = match resolve_mode(state).await {
         Ok(m) => {
-            let f = fence_problem(state, "this service").await;
+            let f = fence_problem_reason(state, "this service").await;
             (Some(m), f)
         }
         Err(exc) => (
             None,
-            Some(t("reason.fence.mode_unread", json!({"error": exc}))),
+            Some(HeldReason::coded(
+                "reason.fence.mode_unread",
+                json!({"error": exc}),
+            )),
         ),
     };
 
@@ -1641,7 +1877,7 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     {
         for c in &gated {
             if status_of(c).eq_ignore_ascii_case("running") {
-                guard_stop(state, c, f_reason).await;
+                guard_stop(state, c, &f_reason.text).await;
                 stopped_now.insert(name_of(c));
             }
         }
@@ -1651,31 +1887,32 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     }
 
     let stopped = user_stopped(&state.data_dir);
-    let mut unread: Option<String> = None;
+    let mut unread: Option<HeldReason> = None;
     let failed = match deploy_failed(state) {
         Ok(f) => f,
         Err(_) => {
-            unread = Some(t("reason.held.records_unread", json!({})));
+            unread = Some(HeldReason::coded("reason.held.records_unread", json!({})));
             BTreeSet::new()
         }
     };
     let restoring: BTreeSet<String> = match restore_marks(&state.data_dir) {
         Ok(m) => m.into_keys().collect(),
         Err(_) => {
-            unread = Some(t("reason.held.records_unread", json!({})));
+            unread = Some(HeldReason::coded("reason.held.records_unread", json!({})));
             BTreeSet::new()
         }
     };
 
+    let mut held_reasons: BTreeMap<String, HeldReason> = BTreeMap::new();
     for c in &gated {
         let cname = name_of(c);
         let slug = label(c, LABEL_SERVICE).unwrap_or("");
         let running = status_of(c).eq_ignore_ascii_case("running") && !stopped_now.contains(&cname);
         let direct_prob = if state.proxied_only && !is_proxied(c) {
-            Some(t(
+            Some(HeldReason::plain(t(
                 "err.route_gate.proxied_only",
                 json!({"env": "CASHPILOT_PROXIED_ONLY", "slug": slug}),
-            ))
+            )))
         } else {
             None
         };
@@ -1686,29 +1923,31 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             .or_else(|| {
                 failed
                     .contains(&cname)
-                    .then(|| t("reason.held.failed_deploy", json!({})))
+                    .then(|| HeldReason::coded("reason.held.failed_deploy", json!({})))
             })
             .or_else(|| {
                 restoring
                     .contains(slug)
-                    .then(|| t("reason.held.restore_unfinished", json!({})))
+                    .then(|| HeldReason::coded("reason.held.restore_unfinished", json!({})))
             })
-            .or_else(|| gated_spec_problem(state, c, mode))
+            .or_else(|| gated_spec_problem_reason(state, c, mode))
             .or(if deploying {
                 None
             } else {
-                identity_problem(state, c).await
+                identity_problem_reason(state, c).await
             });
 
         if let Some(prob) = problem {
-            held.insert(cname, prob.clone());
+            held.insert(cname.clone(), prob.text.clone());
+            held_reasons.insert(cname, prob.clone());
             if running {
-                guard_stop(state, c, &prob).await;
+                guard_stop(state, c, &prob.text).await;
             }
         } else if let Some(ref u) = unread
             && !running
         {
-            held.insert(cname, u.clone());
+            held.insert(cname.clone(), u.text.clone());
+            held_reasons.insert(cname, u.clone());
         } else if !deploying
             && matches!(status_of(c), "exited" | "created")
             && !stopped.contains(&cname)
@@ -1716,10 +1955,11 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
         {
             let cid = id_of(c);
             if state.docker.start_container(cid).await.is_ok() {
-                if let Some(prob) = started_unattached(state, cid, mode).await {
-                    held.insert(cname.clone(), prob.clone());
-                    guard_stop(state, c, &prob).await;
-                    if !prob.starts_with(UNREAD_PREFIX) {
+                if let Some(prob) = started_unattached_reason(state, cid, mode).await {
+                    held.insert(cname.clone(), prob.text.clone());
+                    held_reasons.insert(cname.clone(), prob.clone());
+                    guard_stop(state, c, &prob.text).await;
+                    if !prob.text.starts_with(UNREAD_PREFIX) {
                         mark_failed(state, &cname, true);
                     }
                 } else {
@@ -1733,15 +1973,19 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     }
     drop(lock_guard);
 
-    let guard_map: Map<String, Value> = held
+    let guard_map: Map<String, Value> = held_reasons
         .iter()
-        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+        .map(|(k, v)| (k.clone(), Value::String(v.text.clone())))
         .collect();
-    state
-        .isolation
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .guard = Value::Object(guard_map);
+    let wire_map: BTreeMap<String, Value> = held_reasons
+        .into_iter()
+        .filter_map(|(k, v)| v.wire.map(|w| (k, w)))
+        .collect();
+    {
+        let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+        iso.guard = Value::Object(guard_map);
+        iso.guard_reasons = wire_map;
+    }
     held
 }
 

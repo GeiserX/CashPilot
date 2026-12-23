@@ -258,6 +258,17 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
         {
             row["identity_digest"] = json!(digest);
         }
+        let held_entry = state
+            .isolation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held_entry(name);
+        if let Some((held_text, held_reason)) = held_entry {
+            row["held"] = json!(held_text);
+            if let Some(wired) = held_reason {
+                row["held_reason"] = wired;
+            }
+        }
         rows.push(row);
     }
     Ok(rows)

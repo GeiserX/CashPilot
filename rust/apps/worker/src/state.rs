@@ -66,6 +66,31 @@ impl Default for HealthTracker {
     }
 }
 
+/// A guard hold reason carrying both English text and its structured i18n wire form
+/// (`{"code": "reason....", "params": {...}}`), matching `app/i18n/__init__.py:Reason`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldReason {
+    pub text: String,
+    pub wire: Option<Value>,
+}
+
+impl HeldReason {
+    pub fn coded(code: &str, params: Value) -> Self {
+        let text = crate::i18n::t(code, params.clone());
+        let wire = code
+            .starts_with("reason.")
+            .then(|| json!({"code": code, "params": params}));
+        Self { text, wire }
+    }
+
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            wire: None,
+        }
+    }
+}
+
 /// Live LAN-isolation state matching `app/lan_fence.py:status()`.
 #[derive(Debug, Clone)]
 pub struct IsolationState {
@@ -76,6 +101,8 @@ pub struct IsolationState {
     pub earners_outside_stopped: Vec<String>,
     pub fence: Value,
     pub guard: Value,
+    /// Structured wire reasons (`{"code", "params"}`) paired with `guard` by container name.
+    pub guard_reasons: std::collections::BTreeMap<String, Value>,
     pub unfenced: Vec<Value>,
 }
 
@@ -89,6 +116,7 @@ impl Default for IsolationState {
             earners_outside_stopped: Vec::new(),
             fence: json!({"state": "n/a", "backend": null, "error": "", "applied_at": null}),
             guard: json!({}),
+            guard_reasons: std::collections::BTreeMap::new(),
             unfenced: Vec::new(),
         }
     }
@@ -106,6 +134,21 @@ impl IsolationState {
             "guard": self.guard,
             "unfenced": self.unfenced,
         })
+    }
+
+    /// Read both English text and structured wire reason for `name` atomically under one lock.
+    pub fn held_entry(&self, name: &str) -> Option<(String, Option<Value>)> {
+        let text = self.guard.get(name)?.as_str()?.to_owned();
+        if text.is_empty() {
+            return None;
+        }
+        let wire = self.guard_reasons.get(name).cloned();
+        Some((text, wire))
+    }
+
+    pub fn clear_guard(&mut self) {
+        self.guard = json!({});
+        self.guard_reasons.clear();
     }
 }
 
@@ -163,6 +206,7 @@ pub struct WorkerState {
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
+    /// Lock order across worker operations: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
     pub gated_lock: tokio::sync::Mutex<()>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,
