@@ -108,17 +108,31 @@ pub(crate) fn missing(loc: Value, input: Option<Value>) -> Value {
     issue(loc, "missing", "Field required", input)
 }
 
-/// Pydantic's lax `int` parse of a query string value.
+/// Result of parsing a FastAPI lax `int` path or query parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QueryInt {
+    InRange(i64),
+    Overflow,
+    Invalid(&'static str, &'static str),
+}
+
+/// Pydantic's lax `int` parse of a path or query string value, reusing `pycompat::lax_int_str`.
+pub(crate) fn parse_query_int_checked(raw: &str) -> QueryInt {
+    match crate::pycompat::lax_int_str(raw) {
+        Ok(v) => match v.small {
+            Some(n) => QueryInt::InRange(n),
+            None => QueryInt::Overflow,
+        },
+        Err((kind, msg)) => QueryInt::Invalid(kind, msg),
+    }
+}
+
+/// Pydantic's lax `int` parse of a query string value when only an in-range `i64` is needed.
 pub(crate) fn parse_query_int(raw: &str) -> Option<i64> {
-    let t = raw.trim();
-    let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit() || b == b'_') {
-        return None;
+    match parse_query_int_checked(raw) {
+        QueryInt::InRange(v) => Some(v),
+        QueryInt::Overflow | QueryInt::Invalid(_, _) => None,
     }
-    if digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
-        return None;
-    }
-    t.replace('_', "").parse::<i64>().ok()
 }
 
 /// The last value of `name` in a raw query string (Starlette's `QueryParams`).
@@ -132,7 +146,7 @@ pub(crate) fn query_last(query: Option<&str>, name: &str) -> Option<String> {
     out
 }
 
-/// An optional `int` query field: `Ok(None)` when absent, a 422 when not an int.
+/// An optional `int` query field: `Ok(None)` when absent, a 422 when not an int or out of range.
 pub(crate) fn query_int(
     query: Option<&str>,
     name: &str,
@@ -141,12 +155,18 @@ pub(crate) fn query_int(
     let Some(raw) = query_last(query, name) else {
         return Ok(None);
     };
-    match parse_query_int(&raw) {
-        Some(v) => Ok(Some(v)),
-        None => Err(validation(vec![issue(
+    match parse_query_int_checked(&raw) {
+        QueryInt::InRange(v) => Ok(Some(v)),
+        QueryInt::Overflow => Err(validation(vec![issue(
             json!(["query", name]),
-            "int_parsing",
-            "Input should be a valid integer, unable to parse string as an integer",
+            "int_parsing_size",
+            "Unable to parse input string as an integer, exceeded maximum size",
+            with_input.then(|| json!(raw)),
+        )])),
+        QueryInt::Invalid(kind, msg) => Err(validation(vec![issue(
+            json!(["query", name]),
+            kind,
+            msg,
             with_input.then(|| json!(raw)),
         )])),
     }
@@ -841,20 +861,36 @@ pub(crate) fn py_float(v: &Value) -> Option<f64> {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => {
             let t = py_strip(s).to_ascii_lowercase();
-            let t = t.as_str();
-            match t.trim_start_matches(['+', '-']) {
-                "inf" | "infinity" => Some(if t.starts_with('-') {
+            let (neg, body) = match t.as_bytes().first() {
+                Some(b'-') => (true, &t[1..]),
+                Some(b'+') => (false, &t[1..]),
+                _ => (false, t.as_str()),
+            };
+            match body {
+                "inf" | "infinity" => Some(if neg {
                     f64::NEG_INFINITY
                 } else {
                     f64::INFINITY
                 }),
                 "nan" => Some(f64::NAN),
                 body if !body.is_empty()
-                    && body
-                        .chars()
-                        .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | '+' | '-')) =>
+                    && body.bytes().all(|b| {
+                        b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'+' | b'-' | b'_')
+                    }) =>
                 {
-                    t.parse().ok()
+                    let bytes = body.as_bytes();
+                    for (i, &b) in bytes.iter().enumerate() {
+                        if b == b'_'
+                            && (i == 0
+                                || i + 1 >= bytes.len()
+                                || !bytes[i - 1].is_ascii_digit()
+                                || !bytes[i + 1].is_ascii_digit())
+                        {
+                            return None;
+                        }
+                    }
+                    let cleaned: String = t.chars().filter(|&c| c != '_').collect();
+                    cleaned.parse().ok()
                 }
                 _ => None,
             }
@@ -994,5 +1030,41 @@ mod tests {
     fn take_chars_cuts_on_characters() {
         assert_eq!(take_chars("a€€€", 2), "a€");
         assert_eq!(take_chars("ab", 5), "ab");
+    }
+
+    #[test]
+    fn query_int_accepts_integral_decimals_and_handles_overflow() {
+        assert_eq!(parse_query_int_checked("1.0"), QueryInt::InRange(1));
+        assert_eq!(parse_query_int_checked("-42.00"), QueryInt::InRange(-42));
+        assert!(matches!(
+            parse_query_int_checked("1.5"),
+            QueryInt::Invalid("int_parsing", _)
+        ));
+        assert_eq!(
+            parse_query_int_checked("99999999999999999999"),
+            QueryInt::Overflow
+        );
+        assert_eq!(
+            query_int(Some("worker_id=7.0"), "worker_id", true).unwrap(),
+            Some(7)
+        );
+        let err = query_int(Some("worker_id=1.5"), "worker_id", true).unwrap_err();
+        assert_eq!(err.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let overflow =
+            query_int(Some("worker_id=99999999999999999999"), "worker_id", true).unwrap_err();
+        assert_eq!(overflow.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn py_float_accepts_python_underscores_with_placement_checks() {
+        assert_eq!(py_float(&json!("1_000")), Some(1000.0));
+        assert_eq!(py_float(&json!("1_000.5_0")), Some(1000.5));
+        assert_eq!(py_float(&json!("+1_0e1_0")), Some(1e11));
+        assert_eq!(py_float(&json!("-2_5.5")), Some(-25.5));
+        for bad in [
+            "_100", "100_", "1__000", "1_.0", "1._0", "1_e2", "1e_2", "1e+_2",
+        ] {
+            assert_eq!(py_float(&json!(bad)), None, "expected None for {bad:?}");
+        }
     }
 }

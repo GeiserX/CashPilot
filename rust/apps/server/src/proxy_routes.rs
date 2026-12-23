@@ -1250,14 +1250,21 @@ async fn import_proxies(State(state): State<ProxyState>, tr: Tr, bytes: Bytes) -
 
 /// FastAPI's `proxy_id: int` path parameter (the 422 drops `input` here).
 fn path_id(raw: &str) -> Result<i64, Response> {
-    parse_query_int(raw).ok_or_else(|| {
-        validation(vec![issue(
+    match crate::s6a_support::parse_query_int_checked(raw) {
+        crate::s6a_support::QueryInt::InRange(id) => Ok(id),
+        crate::s6a_support::QueryInt::Overflow => Err(validation(vec![issue(
             json!(["path", "proxy_id"]),
-            "int_parsing",
-            "Input should be a valid integer, unable to parse string as an integer",
+            "int_parsing_size",
+            "Unable to parse input string as an integer, exceeded maximum size",
             None,
-        )])
-    })
+        )])),
+        crate::s6a_support::QueryInt::Invalid(kind, msg) => Err(validation(vec![issue(
+            json!(["path", "proxy_id"]),
+            kind,
+            msg,
+            None,
+        )])),
+    }
 }
 
 /// `proxies.derive_device_id(device_id, seed)`, `None` where 3.x refuses it.
