@@ -23,10 +23,10 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::{
-    activity_layers_routes, auth_routes, base_path, collector_routes, custom_services_routes,
-    deployed, fleet_admin_routes, fleet_bridge, fleet_insights_routes, identities_routes,
-    live_routes, metadata_routes, net_earnings_routes, proxy_routes, status_routes, store_bridge,
-    ui_routes, users_routes,
+    action_routes, activity_layers_routes, auth_routes, base_path, collector_routes, compose,
+    custom_services_routes, deployed, fleet_admin_routes, fleet_bridge, fleet_insights_routes,
+    identities_routes, live_routes, metadata_routes, net_earnings_routes, proxy_routes,
+    status_routes, store_bridge, ui_routes, users_routes,
 };
 
 /// Configuration for building the authenticated production server routers.
@@ -54,6 +54,8 @@ pub struct ServerRouterConfig {
 
 /// The two real HTTP/TLS routers served by `cashpilot-server`.
 pub struct ServerRouters {
+    pub image_updates: Arc<crate::action_routes::ImageUpdateJob>,
+    pub image_tick: cashpilot_server_jobs::ImageTick,
     /// Mounted on the 8080 UI listener (real routes + explicit 501 fallback).
     pub ui: Router,
     /// Mounted on the 8443 `FleetListener` TLS 1.3 listener (`routes_v4 -> receive_v4`
@@ -351,10 +353,18 @@ pub fn build_routers_with_clients(
     )
     .map_err(|e| format!("reading-health router: {e}"))?;
 
+    let activity = crate::activity::Rounds::new(fixed_now);
+    let actions = crate::action_routes::ActionState::new(auth.clone(), fixed_now);
+    let proxies = actions.proxies.clone();
+    let image_updates = actions.images.clone();
+    let image_tick = crate::action_routes::images::scheduler(actions.clone());
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
         .merge(ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy))
-        .merge(fleet_bridge::ui_worker_ingest_routes(auth.clone()))
+        .merge(
+            fleet_bridge::ui_worker_ingest_routes(auth.clone())
+                .layer(axum::Extension(activity.clone())),
+        )
         .merge(store_bridge::config_routes(cfg.store.clone()))
         .merge(store_bridge::worker_directory_routes(
             cfg.store.clone(),
@@ -366,7 +376,15 @@ pub fn build_routers_with_clients(
             scheduler: cfg.scheduler.clone(),
             collect_interval_minutes: interval,
             fixed_now,
+            image_updates: image_updates.clone(),
         }))
+        .merge(action_routes::routes(actions.clone()))
+        .merge(crate::worker_routes::routes(
+            auth.clone(),
+            proxies,
+            fixed_now,
+        ))
+        .merge(compose::routes(cfg.store.clone()))
         .merge(cashpilot_earning_accounts_api::routes(
             cfg.store.clone(),
             &cfg.secret_key,
@@ -383,7 +401,8 @@ pub fn build_routers_with_clients(
             auth.clone(),
             fixed_now,
         ))
-        .merge(metadata_routes::routes(cfg.store.clone()))
+        .merge(metadata_routes::routes(actions.clone(), activity.clone()))
+        .merge(crate::action_routes::images::routes(actions))
         .merge(cashpilot_supporter_api::routes_with_store(
             cfg.store.as_ref().clone(),
         ))
@@ -432,8 +451,7 @@ pub fn build_routers_with_clients(
                 move || api_exchange_rates(fx_rates.clone(), fixed_now)
             }),
         )
-        // Unimplemented routes, including /api/compose and Docker runtime actions,
-        // return explicit 501 after auth/CSRF/role enforcement.
+        // Unimplemented routes return explicit 501 after auth/CSRF/role enforcement.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
         // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.
@@ -459,6 +477,7 @@ pub fn build_routers_with_clients(
     // 3. inject_verified_callers (bridges verified Principal -> crate Caller types)
     let mut authenticated_ui = primary
         .layer(middleware::from_fn(store_bridge::inject_verified_callers))
+        .layer(middleware::from_fn(crate::worker_routes::validate))
         .layer(middleware::from_fn_with_state(
             auth.clone(),
             enforce_server_auth,
@@ -483,7 +502,13 @@ pub fn build_routers_with_clients(
         ui
     };
 
-    let fleet = fleet_bridge::fleet_tls_router(auth.clone());
+    let fleet = fleet_bridge::fleet_tls_router(auth.clone()).layer(axum::Extension(activity));
 
-    Ok(ServerRouters { ui, fleet, auth })
+    Ok(ServerRouters {
+        ui,
+        fleet,
+        auth,
+        image_updates,
+        image_tick,
+    })
 }

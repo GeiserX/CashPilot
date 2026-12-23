@@ -1043,16 +1043,16 @@ async fn f15_store_errors_are_500() {
     assert_eq!(st, 500);
 }
 
-/// Finding 16: the carried GET and PATCH on the proxy paths answer 501, not 405.
+/// GET and PATCH on the proxy paths are mounted (200, never 405).
 #[tokio::test]
-async fn f16_carried_proxy_methods_are_501() {
+async fn proxy_get_and_patch_routes_are_mounted() {
     let env = setup();
     let (st, _) = env.owner(Method::GET, "/api/proxies", None).await;
     assert_eq!(st, 200);
     let (st, _) = env
         .owner(Method::PATCH, "/api/proxies/2", Some(json!({"name": "x"})))
         .await;
-    assert_eq!(st, 501);
+    assert_eq!(st, 200);
 }
 
 /// Mutant m4_where: forgetting one id deletes that row only.

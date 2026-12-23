@@ -1,0 +1,77 @@
+[
+  {
+    "name": "honeygain_copy_2",
+    "slug": "honeygain",
+    "instance": 2,
+    "spec": {
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "env": {
+        "HONEYGAIN_EMAIL": "a@b.invalid",
+        "HONEYGAIN_PASSWORD": "pw",
+        "DEVICE_NAME": "my-old"
+      },
+      "hostname": "my-old",
+      "command": "-tou-accept -email a@b.invalid -pass pw -device my-old"
+    },
+    "expected": {
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "env": {
+        "HONEYGAIN_EMAIL": "a@b.invalid",
+        "HONEYGAIN_PASSWORD": "pw",
+        "DEVICE_NAME": "my-old"
+      },
+      "hostname": "my-old-2",
+      "command": "-tou-accept -email a@b.invalid -pass pw -device '${HONEYGAIN_DEVICE_NAME}'",
+      "instance": 2,
+      "moved_mounts": []
+    }
+  },
+  {
+    "name": "honeygain_copy_3",
+    "slug": "honeygain",
+    "instance": 3,
+    "spec": {
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "env": {
+        "HONEYGAIN_EMAIL": "a@b.invalid",
+        "HONEYGAIN_PASSWORD": "pw",
+        "DEVICE_NAME": "my-old"
+      },
+      "hostname": "my-old",
+      "command": "-tou-accept -email a@b.invalid -pass pw -device my-old"
+    },
+    "expected": {
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "env": {
+        "HONEYGAIN_EMAIL": "a@b.invalid",
+        "HONEYGAIN_PASSWORD": "pw",
+        "DEVICE_NAME": "my-old"
+      },
+      "hostname": "my-old-3",
+      "command": "-tou-accept -email a@b.invalid -pass pw -device '${HONEYGAIN_DEVICE_NAME}'",
+      "instance": 3,
+      "moved_mounts": []
+    }
+  },
+  {
+    "name": "proxyrack_per_device_copy_2",
+    "slug": "proxyrack",
+    "instance": 2,
+    "spec": {
+      "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
+      "env": {
+        "UUID": "aabbccddeeff00112233445566778899"
+      },
+      "hostname": "node-a"
+    },
+    "expected": {
+      "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
+      "env": {
+        "UUID": "75ea6addd24900f5670d9bfaed5c648f"
+      },
+      "hostname": "node-a-2",
+      "instance": 2,
+      "moved_mounts": []
+    }
+  }
+]

@@ -93,6 +93,12 @@ impl Default for EnvLabels {
     }
 }
 
+/// Trim Unicode whitespace plus ASCII file/group/record/unit separators
+/// (`U+001C..=U+001F`), matching Python `str.strip()`.
+pub fn trim_py_whitespace(s: &str) -> &str {
+    s.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+}
+
 /// Production `GET /api/env-info` payload matching 3.x `app/main.py:14991-15067`.
 pub fn live_info(lookup: impl Fn(&str) -> Option<String>, labels: &EnvLabels) -> Value {
     let env_defs: [(&str, &str, bool, bool, &str, &str); 8] = [
@@ -168,10 +174,7 @@ pub fn live_info(lookup: impl Fn(&str) -> Option<String>, labels: &EnvLabels) ->
         // so whitespace-only values read as unset.
         let raw = lookup(key).unwrap_or_default();
         let raw = if key == "CASHPILOT_API_KEY" {
-            if raw
-                .chars()
-                .all(|c| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
-            {
+            if trim_py_whitespace(&raw).is_empty() {
                 String::new()
             } else {
                 raw

@@ -1,0 +1,613 @@
+use super::*;
+use cashpilot_collectors_live as collectors;
+use chrono::Utc;
+use rusqlite::params;
+
+fn running(c: &Value) -> bool {
+    text(&c["status"]).is_some_and(|s| s.eq_ignore_ascii_case("running"))
+}
+
+pub(super) async fn producer(
+    State(api): State<Shared>,
+    Path(slug): Path<String>,
+    Extension(WorkerId(wid)): Extension<WorkerId>,
+    headers: HeaderMap,
+) -> Reply {
+    let lang = resolve_locale(&headers);
+    crate::worker_proxy::validate_slug(&slug, lang)?;
+    let svc = service(&slug, lang)?;
+    let mut workers = list_workers(api.store());
+    workers.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut egress = json!({});
+    let mut containers = Vec::new();
+    for w in workers.iter().filter(|w| w.status == "online") {
+        egress[w.id.to_string()] = w.system_info["egress_ip"].clone();
+        containers.extend(inventory(w).into_iter().filter(|c| c["slug"] == slug));
+    }
+    let has_collector = collectors::collector_args(&slug).is_some();
+    let mut data =
+        json!({"services":{slug.clone():svc},"now":Utc::now().timestamp(),"egress":egress});
+    data["services"][&slug]["has_collector"] = json!(has_collector);
+    if has_collector {
+        let earnings=api.store().with_connection(|c|->rusqlite::Result<Vec<_>>{
+            let mut stmt=c.prepare("SELECT platform,source,date,balance,currency,fx_rate_usd,earned FROM earnings WHERE platform=? AND date>=date('now','-7 days') ORDER BY date")?;
+            stmt.query_map([&slug],|r|Ok(json!({"platform":r.get::<_,String>(0)?,"source":r.get::<_,String>(1)?,"date":r.get::<_,String>(2)?,"balance":r.get::<_,f64>(3)?,"currency":r.get::<_,String>(4)?,"fx_rate_usd":r.get::<_,Option<f64>>(5)?,"earned":r.get::<_,Option<f64>>(6)?})))?.collect()
+        }).map_err(internal)?;
+        data["earnings"] = json!(earnings);
+    }
+    let docker = &svc["docker"];
+    if containers.iter().any(running)
+        && (!rows(&docker["health_signals"]).is_empty()
+            || !rows(&svc["health_signals"]).is_empty()
+            || docker["health_probe"].is_object())
+        && let Some(id) = wid.or_else(|| containers.first()?["_worker_id"].as_i64())
+        && let Ok(logs) = proxy_to_worker(
+            api.store(),
+            api.auth.bearer.fleet.as_ref(),
+            id,
+            Method::GET,
+            &format!("/api/containers/{slug}/logs"),
+            Some(&[("lines".into(), "200".into())]),
+            None,
+            None,
+            lang,
+            Duration::from_secs(30),
+        )
+        .await
+    {
+        data["logs"][id.to_string()][&slug] = logs["logs"].clone();
+    }
+    data["containers"] = Value::Array(containers);
+    let mut verdict = cashpilot_readings_api::producer_state(
+        &data,
+        &slug,
+        wid,
+        &mut api.baselines.lock().unwrap(),
+    )
+    .ok_or_else(|| internal("no producer state"))?;
+    if let Some(reasons) = verdict["reasons"].as_array_mut() {
+        for reason in reasons {
+            if let Some(s) = reason
+                .as_str()
+                .filter(|s| s.starts_with("This service has no collector,"))
+            {
+                *reason = json!(s.replace("CashPilot cannot", "CashPilotClub cannot"));
+            }
+        }
+    }
+    Ok(Json(verdict))
+}
+
+fn service(slug: &str, lang: &str) -> Result<&'static Value, ApiError> {
+    load_catalog().get(slug).map(|s| s.data()).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            tr(lang, "api.unknown_service", json!({"slug":slug})),
+        )
+    })
+}
+
+fn address(spec: &Value, payout: &Value) -> Value {
+    let Some(key) = text(&payout["address_env"]) else {
+        return spec["wallet_address"].clone();
+    };
+    let env = spec
+        .get("environment")
+        .filter(|v| !v.is_null())
+        .unwrap_or(&spec["env"]);
+    let prefix = format!("{key}=");
+    json!(
+        env[key]
+            .as_str()
+            .or_else(|| rows(env)
+                .iter()
+                .find_map(|v| v.as_str()?.strip_prefix(&prefix)))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    )
+}
+
+pub(super) async fn registry(State(api): State<Shared>, headers: HeaderMap) -> Reply {
+    let lang = resolve_locale(&headers);
+    let store = api.store();
+    let mut services = Vec::new();
+    let mut readable = std::collections::HashSet::new();
+    for s in load_catalog().services() {
+        let mut svc = s.data().clone();
+        let p = &svc["payout"];
+        if (p["model"] == "external" && p["address_read"].is_object())
+            || (p["model"] == "minted" && p["address_file"].is_object())
+        {
+            readable.insert(s.slug());
+        }
+        if rows(&svc["docker"]["env"])
+            .iter()
+            .any(|v| v["seed_file"].is_object())
+        {
+            svc["payout"]["recorded_address"] = json!(true);
+        }
+        services.push(svc);
+    }
+    let mut settings = json!({});
+    if let Ok(config) = store.get_all_config() {
+        for s in &services {
+            if s["payout"]["address_source"] == "collector" {
+                let key = format!("{}_address", s["slug"].as_str().unwrap_or_default());
+                if let Some(address) = config.get(&key) {
+                    settings[key] = json!(address)
+                }
+            }
+        }
+    } else {
+        settings = Value::Null
+    }
+    let confirmations=store.with_connection(|c|->rusqlite::Result<Vec<_>>{
+        let mut stmt=c.prepare("SELECT slug,worker_id,state_id,method,confirmed_at FROM state_backups")?;
+        stmt.query_map([],|r|Ok(json!({"slug":r.get::<_,String>(0)?,"worker_id":r.get::<_,i64>(1)?,"state_id":r.get::<_,Option<String>>(2)?,"method":r.get::<_,String>(3)?,"confirmed_at":r.get::<_,String>(4)?})))?.collect()
+    }).unwrap_or_default();
+    let mut deployments = Vec::new();
+    let mut legacy = HashMap::new();
+    if store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            let mut stmt =
+                c.prepare("SELECT slug,status,spec_encrypted,container_id FROM deployments")?;
+            let mut q = stmt.query([])?;
+            while let Some(r) = q.next()? {
+                let slug = r.get::<_, String>(0)?;
+                let Some(svc) = load_catalog().get(&slug) else {
+                    continue;
+                };
+                let spec = r
+                    .get::<_, Option<String>>(2)?
+                    .and_then(|s| store.fernet().decrypt_value(&s).ok())
+                    .map(|s| decoded(&s))
+                    .unwrap_or_default();
+                let value = address(&spec, &svc.data()["payout"]);
+                deployments.push(
+                    json!({"slug":slug,"status":r.get::<_,Option<String>>(1)?,"address":value}),
+                );
+                if let Some(id) = r.get::<_, Option<String>>(3)?
+                    && spec.is_object()
+                {
+                    legacy.insert(slug, (id, value));
+                }
+            }
+            Ok(())
+        })
+        .is_err()
+    {
+        eprintln!("Could not read deployments for the payout registry");
+        deployments.clear();
+        legacy.clear();
+    }
+    let mut workers = Vec::new();
+    let mut tasks = tokio::task::JoinSet::new();
+    let fleet = crate::worker_proxy::try_workers(store);
+    let unknown = fleet.is_err();
+    for w in fleet.unwrap_or_else(|_| {
+        eprintln!("Could not read workers for the payout registry");
+        Vec::new()
+    }) {
+        let mut records = json!({});
+        let mut target = false;
+        let containers = decoded(&w.containers_raw);
+        if !w.is_android() {
+            for row in inventory(&w) {
+                let Some(slug) = text(&row["slug"]) else {
+                    continue;
+                };
+                let Some(svc) = load_catalog().get(slug) else {
+                    continue;
+                };
+                if w.status == "online" && row["status"] == "running" && readable.contains(slug) {
+                    target = true
+                }
+                if svc.data()["payout"]["model"] != "external" {
+                    continue;
+                }
+                if let Some(spec) = crate::action_routes::get_recorded_spec(store, slug, w.id) {
+                    records[slug] = address(&spec, &svc.data()["payout"]);
+                } else if let Some((cid, value)) = legacy.get(slug)
+                    && text(&row["container_id"])
+                        .is_some_and(|short| short.len() >= 12 && cid.starts_with(short))
+                {
+                    records[slug] = value.clone();
+                }
+            }
+        }
+        if target {
+            let api = api.clone();
+            let index = workers.len();
+            let id = w.id;
+            tasks.spawn(async move {
+                (
+                    index,
+                    api.call(id, Method::GET, "/api/payout-addresses", None, lang, 15)
+                        .await,
+                )
+            });
+        }
+        workers.push(json!({"id":w.id,"name":w.name,"status":w.status,"containers":containers,"apps":decoded(&w.apps_raw),"system_info":w.system_info,"records":records}));
+    }
+    while let Some(out) = tasks.join_next().await {
+        if let Ok((idx, Ok(reply))) = out {
+            workers[idx]["reads"] = reply["addresses"].clone()
+        }
+    }
+    let workers = if unknown { Value::Null } else { json!(workers) };
+    Ok(Json(cashpilot_payout_registry_api::registry(
+        &json!({"now":api.chains.now.unwrap_or_else(Utc::now).to_rfc3339(),"services":services,"workers":workers,"deployments":deployments,"config":settings,"confirmations":confirmations}),
+    )))
+}
+
+pub(super) async fn credentials(
+    State(api): State<Shared>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Reply {
+    collect_credentials(
+        api,
+        slug,
+        resolve_locale(&headers),
+        &collectors::EndpointOverrides::new(),
+    )
+    .await
+}
+async fn collect_credentials(
+    api: Shared,
+    slug: String,
+    lang: &str,
+    endpoints: &collectors::EndpointOverrides,
+) -> Reply {
+    let svc = service(&slug, lang)?;
+    let name = text(&svc["name"]).unwrap_or(&slug);
+    let answer = |outcome: &str, message: String| json!({"outcome":outcome,"message":message,"ok":outcome=="ok"});
+    let Some(args) = collectors::collector_args(&slug) else {
+        return Ok(Json(answer(
+            "unsupported",
+            format!(
+                "CashPilotClub has no earnings collector for {name}, so there is nothing to test."
+            ),
+        )));
+    };
+    let config = api.store().get_all_config().map_err(internal)?;
+    {
+        let mut attempts = api.attempts.lock().unwrap();
+        if let Some(last) = attempts.get(&slug)
+            && let Some(wait) = Duration::from_secs(20).checked_sub(last.elapsed())
+        {
+            let mut reply=answer("rate_limited","Give it a few seconds before testing again — repeatedly retrying a bad login can get an account flagged.".into());
+            reply["retry_after"] = json!(wait.as_secs_f64().ceil() as u64);
+            return Ok(Json(reply));
+        }
+        if !collectors::collector_kwargs(&slug, &config).1.is_empty() {
+            return Ok(Json(answer(
+                "not_configured",
+                format!("{name} has no credentials saved yet."),
+            )));
+        }
+        attempts.insert(slug.clone(), Instant::now());
+    }
+    let mut context = collectors::Context::default();
+    if svc["collector"]["node_read"].is_object() {
+        context.node_readings = Some(node_readings(&api, &slug, lang).await);
+    }
+    let client = collectors::HttpClient::new(Duration::from_secs(30));
+    let out = collectors::collect_one(&slug, &config, context, None, &client, endpoints).await;
+    let outcome = classify(&out);
+    let message = match outcome {
+        "ok" => {
+            let balance = out.balance.filter(|_| out.error.is_empty());
+            let currency = out.currency.as_deref().unwrap_or_default();
+            let msg = match balance {
+                Some(n) => format!(
+                    "{}.",
+                    format!(
+                        "{name} accepted these credentials and reported a balance of {} {currency}",
+                        general(n)
+                    )
+                    .trim_end()
+                ),
+                None => format!("{name} accepted these credentials."),
+            };
+            return Ok(Json(
+                json!({"ok":true,"outcome":"ok","message":msg,"balance":balance,"currency":currency}),
+            ));
+        }
+        "bad_credentials" if args.contains(&"address") => format!(
+            "CashPilotClub could not verify this payout address with {name}. Check it, and the coin if the pool asks for one, against what your miner uses. If your miner is new, try again after it sends shares."
+        ),
+        "bad_credentials" => format!(
+            "{name} rejected these credentials. If they are a browser cookie or token, they have most likely expired — copy a fresh one and try again."
+        ),
+        "account_disabled" => format!(
+            "{name} has disabled this account. The credentials are fine; only {name} support can re-enable it."
+        ),
+        "not_configured" => format!("{name} has no credentials saved yet."),
+        "unreachable" => format!(
+            "Could not reach {name}. That is a network problem here, not a problem with your credentials."
+        ),
+        "provider_rate_limited" => format!(
+            "{name} is rate-limiting requests right now, so it could not check these credentials. Try again later."
+        ),
+        "provider_down" => format!(
+            "{name} is having trouble right now (it answered with a server error), so it could not check these credentials. Try again later."
+        ),
+        _ => format!(
+            "{name} answered in a way CashPilotClub did not understand. The credentials may still be fine — this usually means the provider changed its API."
+        ),
+    };
+    Ok(Json(answer(outcome, message)))
+}
+
+pub(super) fn general(value: f64) -> String {
+    let scientific = format!("{value:.5e}");
+    let Some((mantissa, exponent)) = scientific.split_once('e') else {
+        return scientific;
+    };
+    let e = exponent.parse::<i32>().unwrap_or(0);
+    if !(-4..6).contains(&e) {
+        return format!(
+            "{}e{e:+03}",
+            mantissa.trim_end_matches('0').trim_end_matches('.')
+        );
+    }
+    let s = format!("{value:.prec$}", prec = (5 - e) as usize);
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').into()
+    } else {
+        s
+    }
+}
+
+fn classify(out: &collectors::Output) -> &'static str {
+    use collectors::ErrorKind::*;
+    let s = out.error.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| s.contains(w));
+    match out.error_kind {
+        _ if s.is_empty() => "ok",
+        _ if s.contains("account disabled") => "account_disabled",
+        _ if has(&["rate-limit", "rate limit", "too many requests", "throttl"]) => {
+            "provider_rate_limited"
+        }
+        Some(Auth) => "bad_credentials",
+        Some(Unread) => "ok",
+        Some(Shape) => "unexpected_shape",
+        _ if has(&[
+            "server error",
+            "service unavailable",
+            "bad gateway",
+            "gateway time",
+        ]) =>
+        {
+            "provider_down"
+        }
+        Some(Transient) => "unreachable",
+        _ if has(&["[ssl:", "certificate verify failed", "ssl handshake"]) => "unreachable",
+        _ if has(&[
+            "401",
+            "403",
+            "unauthorized",
+            "forbidden",
+            "invalid credentials",
+            "login failed",
+            "bad credentials",
+            "authentication failed",
+            "rejected",
+            "session expired",
+            "token expired",
+            "cookie expired",
+            "no record of",
+        ]) =>
+        {
+            "bad_credentials"
+        }
+        _ if has(&[
+            "timeout",
+            "timed out",
+            "connect",
+            "dns",
+            "network",
+            "unreachable",
+            "not reachable",
+            "ssl",
+            "certificate",
+        ]) =>
+        {
+            "unreachable"
+        }
+        _ if has(&[
+            "keyerror",
+            "no access_token",
+            "not in",
+            "expecting value",
+            "jsondecode",
+            "nonetype",
+            "unexpected",
+            "shape",
+            "structure",
+            "field missing",
+        ]) =>
+        {
+            "unexpected_shape"
+        }
+        _ if regex::Regex::new(r"not configured|\bno\b.*\bconfigured\b|missing")
+            .unwrap()
+            .is_match(&s) =>
+        {
+            "not_configured"
+        }
+        _ => "unexpected_shape",
+    }
+}
+
+async fn node_readings(api: &Shared, slug: &str, lang: &str) -> Vec<Value> {
+    let mut result = Vec::new();
+    let mut workers = list_workers(api.store());
+    workers.sort_by_key(|w| w.id.to_string());
+    let uuid =
+        regex::Regex::new("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+            .unwrap();
+    for w in workers.into_iter().filter(|w| {
+        w.status == "online"
+            && !w.is_android()
+            && inventory(w)
+                .iter()
+                .any(|c| c["slug"] == slug && c["status"] == "running")
+    }) {
+        let Ok(data) = api
+            .call(w.id, Method::GET, "/api/node-earnings", None, lang, 20)
+            .await
+        else {
+            continue;
+        };
+        for node in rows(&data["nodes"])
+            .iter()
+            .filter(|r| r["slug"] == slug && text(&r["error"]).is_none() && r["error"] != true)
+        {
+            let Some(name) = text(&node["node"]) else {
+                continue;
+            };
+            let _ = remember_node(api.store(), slug, w.id, name.trim(), &node["instance"]);
+            let number = |key: &str| {
+                node[key]
+                    .as_f64()
+                    .or_else(|| node[key].as_str()?.parse().ok())
+                    .filter(|n| n.is_finite() && *n >= 0.)
+            };
+            let (Some(balance), Some(lifetime)) = (number("balance"), number("lifetime")) else {
+                continue;
+            };
+            if balance > lifetime {
+                continue;
+            }
+            let mut row = json!({"node":name,"balance":balance,"lifetime":lifetime});
+            if let Some(account) = node.get("account_id") {
+                if !text(account).is_some_and(|s| uuid.is_match(s)) {
+                    continue;
+                }
+                row["account_id"] = account.clone();
+                row["worker_id"] = json!(w.id);
+            }
+            if let (Some(net), Some(fees)) = (number("settled_net"), number("settled_fees")) {
+                row["settled_net"] = json!(net);
+                row["settled_fees"] = json!(fees);
+            }
+            result.push(row)
+        }
+    }
+    result
+}
+
+fn remember_node(
+    store: &ServerStore,
+    slug: &str,
+    id: i64,
+    name: &str,
+    instance: &Value,
+) -> Result<(), ApiError> {
+    if !regex::Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+        .unwrap()
+        .is_match(name)
+    {
+        return Ok(());
+    }
+    let copy = if instance.is_null() || instance == 0 || instance == "" {
+        1
+    } else {
+        instance
+            .as_i64()
+            .or_else(|| instance.as_str()?.parse().ok())
+            .unwrap_or_default()
+    };
+    if !(1..=32).contains(&copy) {
+        return Ok(());
+    }
+    let encrypted = store.fernet().encrypt_value(name).map_err(internal)?;
+    let copy = copy.to_string();
+    store.with_connection_mut(|c|->rusqlite::Result<()>{
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut existing=None;
+        {
+            let mut stmt=tx.prepare("SELECT id,value_encrypted FROM device_identities WHERE slug=? AND worker_id=? AND instance=? AND kind='node' ORDER BY id DESC")?;
+            let mut query=stmt.query(params![slug,id,copy])?;
+            while let Some(r)=query.next()?{
+                if store.fernet().decrypt_value(&r.get::<_,String>(1)?).is_ok_and(|v|v.eq_ignore_ascii_case(name)){existing=Some(r.get::<_,i64>(0)?);break}
+            }
+        }
+        tx.execute("UPDATE device_identities SET status='retired',retired_at=datetime('now') WHERE slug=? AND worker_id=? AND instance=? AND kind='node' AND status='active' AND id!=?",params![slug,id,copy,existing.unwrap_or(-1)])?;
+        if let Some(row)=existing{tx.execute("UPDATE device_identities SET status='active',retired_at=NULL,last_seen=datetime('now') WHERE id=?",[row])?;}
+        else{tx.execute("INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source) VALUES(?,?,?,'node','node identity',?,'node')",params![slug,id,copy,encrypted])?;}
+        tx.execute("DELETE FROM device_identities WHERE id IN (SELECT id FROM device_identities WHERE slug=? AND worker_id=? AND kind='node' AND status='retired' ORDER BY retired_at DESC,id DESC LIMIT -1 OFFSET 4)",params![slug,id])?;
+        tx.commit()
+    }).map_err(internal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_config::secrets::Secret;
+    use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
+    use cashpilot_store_server::OpenOptions;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn credential_check_records_worker_identity_even_if_provider_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let store = Arc::new(store);
+        let fixture = format!("{}-{}", "test", "w".repeat(34));
+        let key = store.fernet().encrypt_value(&fixture).unwrap();
+        store
+            .set_config("mysterium_email", "owner@example.org")
+            .unwrap();
+        store.set_config("mysterium_password", &fixture).unwrap();
+        let sock = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        sock.connect("192.0.2.1:9").unwrap();
+        let listener = TcpListener::bind((sock.local_addr().unwrap().ip(), 0))
+            .await
+            .unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let inventory = json!([{"slug":"mysterium","status":"running"}]);
+        store.with_connection(|c|c.execute("INSERT INTO workers(client_id,name,url,status,containers,api_key_enc,key_confirmed) VALUES('box','Box',?,'online',?,?,1)",params![base,inventory.to_string(),key]).unwrap());
+        let auth = Arc::new(
+            AuthState::new(
+                store.clone(),
+                Secret::new(format!("{fixture}1")),
+                BearerKeys::default(),
+                0.,
+                SecureCookiePolicy::Never,
+                false,
+            )
+            .unwrap(),
+        );
+        let api = Arc::new(WorkerApi {
+            auth,
+            reveals: Mutex::default(),
+            attempts: Mutex::default(),
+            baselines: Mutex::default(),
+            proxies: Default::default(),
+            chains: Default::default(),
+        });
+        let expected = format!("Bearer {fixture}");
+        let worker=Router::new().route("/api/node-earnings",get(move|headers:HeaderMap,bytes:Bytes|async move{
+            assert_eq!(headers["authorization"],expected);
+            assert!(headers.get("x-cashpilot-step-up").is_none());
+            assert!(bytes.is_empty());
+            Json(json!({"nodes":[{"slug":"mysterium","node":"first-node","instance":1,"balance":1,"lifetime":3}]}))
+        })).route("/auth/login",post(||async{StatusCode::UNAUTHORIZED}));
+        tokio::spawn(async move { axum::serve(listener, worker).await.unwrap() });
+        let endpoints = collectors::EndpointOverrides::new().with_base("mysterium", base);
+        let Json(reply) = collect_credentials(api.clone(), "mysterium".into(), "en", &endpoints)
+            .await
+            .unwrap();
+        assert_eq!(reply["outcome"], "bad_credentials", "{reply}");
+        assert!(!reply.to_string().contains(&fixture));
+        let value:String=store.with_connection(|c|c.query_row("SELECT value_encrypted FROM device_identities WHERE kind='node' AND worker_id=1 AND slug='mysterium' AND instance='1' AND status='active'",[],|r|r.get(0)).unwrap());
+        assert_eq!(store.fernet().decrypt_value(&value).unwrap(), "first-node");
+        let Json(reply) = collect_credentials(api, "mysterium".into(), "en", &endpoints)
+            .await
+            .unwrap();
+        assert_eq!(reply["outcome"], "rate_limited");
+    }
+}

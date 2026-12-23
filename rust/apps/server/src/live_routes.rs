@@ -76,14 +76,6 @@ pub(crate) fn catalog_overlay(source: Option<&Path>, locale: &str) -> Overlay {
 
 pub(crate) use cashpilot_server_auth::resolve_locale;
 
-async fn not_implemented() -> Response {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({ "detail": "not_implemented_in_rust_yet" })),
-    )
-        .into_response()
-}
-
 #[derive(Clone)]
 pub(crate) struct LiveState {
     pub(crate) store: Arc<ServerStore>,
@@ -93,7 +85,6 @@ pub(crate) struct LiveState {
 pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
     Router::new()
         .route("/api/services", get(list_services))
-        .route("/api/services/available", get(not_implemented))
         .route(
             "/api/services/deployed",
             get(crate::deployed::get_services_deployed),
@@ -102,12 +93,6 @@ pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) 
             "/api/services/{slug}/drift/ignore",
             post(crate::deployed::post_drift_ignore),
         )
-        .route(
-            "/api/services/{slug}",
-            get(not_implemented).delete(not_implemented),
-        )
-        .route("/api/compose", get(not_implemented).post(not_implemented))
-        .route("/api/compose/{slug}", get(not_implemented))
         .route("/api/fleet/summary", get(get_fleet_summary))
         .route("/api/earnings", get(list_earnings))
         .with_state(LiveState { store, fixed_now })

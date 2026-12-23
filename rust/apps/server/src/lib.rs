@@ -2,11 +2,14 @@
 //! and Fleet TLS 1.3 (8443) routers and listeners.
 #![forbid(unsafe_code)]
 
+pub mod action_routes;
+pub mod activity;
 pub mod activity_layers_routes;
 pub mod auth_routes;
 pub mod base_path;
 pub mod captcha;
 pub mod collector_routes;
+pub mod compose;
 mod credential_routes;
 pub mod custom_services_routes;
 #[cfg(feature = "demo")]
@@ -39,6 +42,9 @@ pub mod store_bridge;
 mod stored_json;
 pub mod ui_routes;
 pub mod users_routes;
+pub mod worker_proxy;
+mod worker_routes;
+mod worker_url;
 
 /// Configure the disposable health/version/(optional demo) router used by `--disposable`.
 pub async fn configure(

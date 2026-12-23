@@ -31,6 +31,7 @@ pub enum Refusal {
 #[derive(Debug)]
 pub struct DeployLockGuard {
     key: DeployLockKey,
+    exclusive: bool,
 }
 
 #[derive(Debug)]
@@ -40,7 +41,14 @@ pub enum DeployLockError {
 }
 
 type DeployLockKey = (Option<i64>, String);
-type DeployLockSet = Arc<Mutex<BTreeSet<DeployLockKey>>>;
+
+#[derive(Default)]
+struct LockTable {
+    deploys: BTreeSet<DeployLockKey>,
+    forgets: std::collections::BTreeMap<DeployLockKey, usize>,
+}
+
+type DeployLockSet = Arc<Mutex<LockTable>>;
 
 static DEPLOY_LOCKS: OnceLock<DeployLockSet> = OnceLock::new();
 static DEPLOY_LOCK_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
@@ -50,10 +58,16 @@ fn deploy_lock_notify() -> &'static Arc<Notify> {
 }
 
 fn deploy_locks() -> &'static DeployLockSet {
-    DEPLOY_LOCKS.get_or_init(|| Arc::new(Mutex::new(BTreeSet::new())))
+    DEPLOY_LOCKS.get_or_init(|| Arc::new(Mutex::new(LockTable::default())))
+}
+
+fn overlaps(held: &DeployLockKey, slug: &str, worker_id: Option<i64>) -> bool {
+    held.1 == slug && (held.0.is_none() || worker_id.is_none() || held.0 == worker_id)
 }
 
 /// Acquire the shared per-service deploy/restore lock. None is a fleet/legacy lock.
+///
+/// Lock order: see `action_routes::ActionState::claim`.
 pub fn acquire_deploy_lock(
     slug: &str,
     worker_id: Option<i64>,
@@ -61,21 +75,58 @@ pub fn acquire_deploy_lock(
     let mut locks = deploy_locks()
         .lock()
         .map_err(|_| DeployLockError::Poisoned)?;
-    if locks.iter().any(|(held_worker, held_slug)| {
-        held_slug == slug
-            && (held_worker.is_none() || worker_id.is_none() || held_worker == &worker_id)
-    }) {
+    if locks
+        .deploys
+        .iter()
+        .chain(locks.forgets.keys())
+        .any(|held| overlaps(held, slug, worker_id))
+    {
         return Err(DeployLockError::Busy);
     }
     let key = (worker_id, slug.to_owned());
-    locks.insert(key.clone());
-    Ok(DeployLockGuard { key })
+    locks.deploys.insert(key.clone());
+    Ok(DeployLockGuard {
+        key,
+        exclusive: true,
+    })
+}
+
+/// Shared forget lock: blocked by an active deploy/restore on the same scope,
+/// never blocking a concurrent forget (matches 3.x 200/200 on simultaneous forgets).
+fn acquire_forget_lock(
+    slug: &str,
+    worker_id: Option<i64>,
+) -> Result<DeployLockGuard, DeployLockError> {
+    let mut locks = deploy_locks()
+        .lock()
+        .map_err(|_| DeployLockError::Poisoned)?;
+    if locks
+        .deploys
+        .iter()
+        .any(|held| overlaps(held, slug, worker_id))
+    {
+        return Err(DeployLockError::Busy);
+    }
+    let key = (worker_id, slug.to_owned());
+    *locks.forgets.entry(key.clone()).or_insert(0) += 1;
+    Ok(DeployLockGuard {
+        key,
+        exclusive: false,
+    })
 }
 
 impl Drop for DeployLockGuard {
     fn drop(&mut self) {
         if let Ok(mut locks) = deploy_locks().lock() {
-            locks.remove(&self.key);
+            if self.exclusive {
+                locks.deploys.remove(&self.key);
+            } else if let Some(count) = locks.forgets.get_mut(&self.key) {
+                if *count <= 1 {
+                    locks.forgets.remove(&self.key);
+                } else {
+                    *count -= 1;
+                }
+            }
         }
         deploy_lock_notify().notify_waiters();
     }
@@ -202,7 +253,7 @@ pub fn forget(
     // 3.x checks all running placements before its deploy lock. Legacy records
     // use the fleet key, while a recorded worker uses its own per-worker key.
     let lock_worker = if managed && unplaced { None } else { worker_id };
-    let _deploy_lock = acquire_deploy_lock(slug, lock_worker)
+    let _deploy_lock = acquire_forget_lock(slug, lock_worker)
         .map_err(|_| Refusal::Conflict("app.attn.no_missing_check", json!({})))?;
     let deployed_at = if managed && (worker_id.is_none() || unplaced) {
         placement::sqlite_time(fleet.as_ref().and_then(|d| d.1.as_deref()))
@@ -277,51 +328,69 @@ pub fn forget(
     // second box clears one missing placement, but a third missing box keeps the
     // service alert. Blind or partial inventories are indeterminate and never
     // clear an existing alert.
-    let missing = store
-        .with_connection(|conn| -> rusqlite::Result<Option<bool>> {
-            let remaining = placements(conn, slug)?;
-            let fleet = deployment(conn, slug)?;
-            if fleet.is_none() && remaining.is_empty() {
-                return Ok(Some(false));
-            }
-            // The scoped forget has committed. Refresh the bell from the same
-            // fleet-wide read as 3.x, even if an unrelated row is malformed.
-            let workers = placement::list_workers_read(conn)?;
-            if !placement::fleet_inventory(&workers).0 {
-                return Ok(None);
-            }
-            let reported = placement::runs_on(&workers, slug);
-            // assess_missing counts any reported container, including stopped
-            // ones. A spec whose worker no longer exists is not a candidate.
-            let mut has_missing = reported.is_empty()
-                && fleet
-                    .as_ref()
-                    .is_some_and(|row| row.2.as_deref() != Some("external"));
-            for (worker_id, _) in &remaining {
-                let Some(worker) = workers.iter().find(|worker| worker.id == *worker_id) else {
-                    continue;
-                };
-                if !worker.online() || !placement::can_see_docker(&worker.info) {
-                    return Ok(None);
-                }
-                if !reported.iter().any(|row| row.worker_id == *worker_id) {
-                    has_missing = true;
-                }
-            }
-            Ok(Some(has_missing))
-        })
-        .map_err(|_| Refusal::Internal)?;
-    if missing == Some(false) {
-        store
-            .with_connection(|conn| {
-                conn.execute(
-                    "DELETE FROM alerts WHERE kind = 'missing' AND subject = ?1",
-                    [slug],
-                )
-            })
-            .map_err(|_| Refusal::Internal)?;
+    if reconcile_missing_alert(store, slug, || {}).is_err() {
+        eprintln!("Could not reconcile missing deployment alert for {slug} after forget commit");
     }
     Ok(())
+}
+
+fn reconcile_missing_alert(
+    store: &ServerStore,
+    slug: &str,
+    on_assessed: impl FnOnce(),
+) -> Result<(), Refusal> {
+    store
+        .with_connection_mut(|conn| -> rusqlite::Result<()> {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let remaining = placements(&tx, slug)?;
+            let fleet = deployment(&tx, slug)?;
+            let missing = if fleet.is_none() && remaining.is_empty() {
+                Some(false)
+            } else {
+                // The scoped forget has committed. Refresh the bell from the same
+                // fleet-wide read as 3.x, even if an unrelated row is malformed.
+                let workers = placement::list_workers_read(&tx)?;
+                if !placement::fleet_inventory(&workers).0 {
+                    None
+                } else {
+                    let reported = placement::runs_on(&workers, slug);
+                    // assess_missing counts any reported container, including stopped
+                    // ones. A spec whose worker no longer exists is not a candidate.
+                    let mut has_missing = reported.is_empty()
+                        && fleet
+                            .as_ref()
+                            .is_some_and(|row| row.2.as_deref() != Some("external"));
+                    let mut indeterminate = false;
+                    for (worker_id, _) in &remaining {
+                        let Some(worker) = workers.iter().find(|worker| worker.id == *worker_id)
+                        else {
+                            continue;
+                        };
+                        if !worker.online() || !placement::can_see_docker(&worker.info) {
+                            indeterminate = true;
+                            break;
+                        }
+                        if !reported.iter().any(|row| row.worker_id == *worker_id) {
+                            has_missing = true;
+                        }
+                    }
+                    if indeterminate {
+                        None
+                    } else {
+                        Some(has_missing)
+                    }
+                }
+            };
+            on_assessed();
+            if missing == Some(false) {
+                tx.execute(
+                    "DELETE FROM alerts WHERE kind = 'missing' AND subject = ?1",
+                    [slug],
+                )?;
+            }
+            tx.commit()
+        })
+        .map_err(|_| Refusal::Internal)
 }
 
 enum Txn {
@@ -683,7 +752,7 @@ fn identity_value(v: Option<&Value>) -> String {
 }
 
 /// 3.x `database._retire_identities`.
-fn retire_identities(
+pub(crate) fn retire_identities(
     store: &ServerStore,
     conn: &Connection,
     slug: &str,
@@ -810,7 +879,72 @@ fn deploy_records(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cashpilot_store_server::{OpenOptions, ServerStore as Store};
+    use cashpilot_store_server::OpenOptions;
+
+    #[test]
+    fn bare_reconcile_missing_alert_blocks_concurrent_writer_between_assess_and_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("cashpilot.db");
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        store
+            .with_connection_mut(|conn| -> rusqlite::Result<()> {
+                conn.execute(
+                    r#"INSERT INTO workers(id, client_id, name, url, status, containers, system_info, last_heartbeat)
+                       VALUES(1, 'w1', 'Box', 'http://10.0.0.5:8080', 'online',
+                       '[{"service":"honeygain","status":"running"}]',
+                       '{"docker_available":true,"containers_reported":true}', '2026-12-22 00:00:00')"#,
+                    [],
+                )?;
+                conn.execute(
+                    "INSERT INTO deployments(slug, container_id, status, deployed_at) VALUES('honeygain', 'cid1', 'deployed', '2026-12-20 00:00:00')",
+                    [],
+                )?;
+                conn.execute(
+                    "INSERT INTO deployment_specs(slug, worker_id, spec_encrypted, deployed_at) VALUES('honeygain', 1, 'enc', '2026-12-20 00:00:00')",
+                    [],
+                )?;
+                conn.execute(
+                    "INSERT INTO alerts(kind, subject, message) VALUES('missing', 'honeygain', 'missing')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let other = Connection::open(&db_path).unwrap();
+        other.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let mut concurrent_write_succeeded = false;
+        reconcile_missing_alert(&store, "honeygain", || {
+            if other
+                .execute("UPDATE workers SET containers = '[]' WHERE id = 1", [])
+                .is_ok()
+            {
+                concurrent_write_succeeded = true;
+            }
+        })
+        .unwrap();
+        assert!(
+            !concurrent_write_succeeded,
+            "a concurrent heartbeat write interleaved between missing-alert assessment and deletion"
+        );
+    }
+
+    #[test]
+    fn simultaneous_forgets_of_unrecorded_slug_both_succeed() {
+        let _first =
+            acquire_forget_lock("unrecorded-simultaneous", None).expect("first forget lock");
+        let _second = acquire_forget_lock("unrecorded-simultaneous", None)
+            .expect("second simultaneous forget must not 409 on another forget");
+    }
+
+    use cashpilot_store_server::ServerStore as Store;
 
     #[test]
     fn transaction_rereads_inventory_before_forget() {
@@ -891,5 +1025,64 @@ mod tests {
             .await
             .expect("release before first poll must wake the waiter")
             .unwrap();
+    }
+
+    #[test]
+    fn forget_returns_ok_when_post_commit_alert_reconcile_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(
+            dir.path().join("reconcile_fail.db"),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let now = Utc::now();
+        let enc = store
+            .fernet()
+            .encrypt_value(r#"{"image":"x","env":{}}"#)
+            .unwrap();
+        store.with_connection(|c| {
+            c.execute(
+                r#"INSERT INTO workers(id,name,url,client_id,status,last_heartbeat,containers,system_info) VALUES(1,'Box','http://10.0.0.2:1','c1','online',?,'[]','{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}')"#,
+                [now.to_rfc3339()],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployments(slug,container_id,spec_encrypted,deployed_at,status) VALUES('honeygain','aaaaaaaaaaaa',?,datetime('now','-1 hour'),'running')",
+                [&enc],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(slug,worker_id,spec_encrypted,deployed_at) VALUES('honeygain',1,?,datetime('now','-1 hour'))",
+                [&enc],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO alerts(kind,subject,message) VALUES('missing','honeygain','missing')",
+                [],
+            )
+            .unwrap();
+            c.execute(
+                "CREATE TRIGGER fail_alert_delete BEFORE DELETE ON alerts                  BEGIN SELECT RAISE(ABORT, 'simulated alert refresh failure'); END",
+                [],
+            )
+            .unwrap();
+        });
+        let res = forget(&store, "honeygain", &WorkerArg::One(1), now);
+        assert!(
+            res.is_ok(),
+            "forget must still succeed (200) when post-commit alert reconcile fails: {res:?}"
+        );
+        let remaining: i64 = store.with_connection(|c| {
+            c.query_row(
+                "SELECT count(*) FROM deployments WHERE slug='honeygain'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(remaining, 0, "deployment delete must stay committed");
     }
 }

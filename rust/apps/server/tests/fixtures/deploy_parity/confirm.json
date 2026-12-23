@@ -1,0 +1,237 @@
+[
+  {
+    "name": "single_running_checked",
+    "lang": "en",
+    "worker_id": 1,
+    "worker_name": "Box",
+    "is_desktop": false,
+    "slug": "honeygain",
+    "keys": [
+      "1"
+    ],
+    "probes": {
+      "1": {
+        "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "checked": true
+      }
+    },
+    "expected": {
+      "confirmed": false,
+      "status": 409,
+      "detail": {
+        "error": "confirm_deploy_targets",
+        "message": "Replace these containers for honeygain on Box?\n\nInstance 1 (aaaaaaaaaaaa)",
+        "expected_containers": {
+          "1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  },
+  {
+    "name": "single_none_checked",
+    "lang": "en",
+    "worker_id": 1,
+    "worker_name": "Box",
+    "is_desktop": false,
+    "slug": "honeygain",
+    "keys": [
+      "1"
+    ],
+    "probes": {
+      "1": {
+        "target": "none",
+        "checked": true
+      }
+    },
+    "expected": {
+      "confirmed": true
+    }
+  },
+  {
+    "name": "multi_partial_checked",
+    "lang": "en",
+    "worker_id": 2,
+    "worker_name": "Rig",
+    "is_desktop": false,
+    "slug": "honeygain",
+    "keys": [
+      "1",
+      "2",
+      "3"
+    ],
+    "probes": {
+      "1": {
+        "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "checked": true
+      },
+      "2": {
+        "target": "none",
+        "checked": true
+      },
+      "3": {
+        "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "checked": true
+      }
+    },
+    "expected": {
+      "confirmed": false,
+      "status": 409,
+      "detail": {
+        "error": "confirm_deploy_targets",
+        "message": "Replace these containers for honeygain on Rig?\n\nInstance 1 (aaaaaaaaaaaa)\nInstance 3 (bbbbbbbbbbbb)",
+        "expected_containers": {
+          "1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "2": "none",
+          "3": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    }
+  },
+  {
+    "name": "old_worker",
+    "lang": "en",
+    "worker_id": 3,
+    "worker_name": "OldBox",
+    "is_desktop": false,
+    "slug": "honeygain",
+    "keys": [
+      "1"
+    ],
+    "probes": {
+      "1": {
+        "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "checked": false
+      }
+    },
+    "expected": {
+      "confirmed": false,
+      "status": 409,
+      "detail": {
+        "error": "confirm_deploy_targets",
+        "message": "Replace these containers for honeygain on OldBox?\n\nInstance 1 (aaaaaaaaaaaa)\n\nThese are the container IDs this worker last reported. The deploy could replace a different container.\n\nUpdate this worker so it can verify the container ID itself.",
+        "expected_containers": {
+          "1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  },
+  {
+    "name": "old_desktop",
+    "lang": "en",
+    "worker_id": 4,
+    "worker_name": "Desk",
+    "is_desktop": true,
+    "slug": "honeygain",
+    "keys": [
+      "1"
+    ],
+    "probes": {
+      "1": {
+        "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "checked": false
+      }
+    },
+    "expected": {
+      "confirmed": false,
+      "status": 409,
+      "detail": {
+        "error": "confirm_deploy_targets",
+        "message": "Replace these containers for honeygain on Desk?\n\nInstance 1 (aaaaaaaaaaaa)\n\nThese are the container IDs this worker last reported. The deploy could replace a different container.\n\nUpdate CashPilotClub Desktop so it can verify the container ID itself.",
+        "expected_containers": {
+          "1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  },
+  {
+    "name": "unnamed_worker",
+    "lang": "en",
+    "worker_id": 5,
+    "worker_name": "",
+    "is_desktop": false,
+    "slug": "honeygain",
+    "keys": [
+      "1"
+    ],
+    "probes": {
+      "1": {
+        "target": "1234567890abcdef",
+        "checked": true
+      }
+    },
+    "expected": {
+      "confirmed": false,
+      "status": 409,
+      "detail": {
+        "error": "confirm_deploy_targets",
+        "message": "Replace these containers for honeygain on worker 5?\n\nInstance 1 (1234567890ab)",
+        "expected_containers": {
+          "1": "1234567890abcdef"
+        }
+      }
+    }
+  },
+  {
+    "name": "proxied_and_dedup",
+    "lang": "en",
+    "worker_id": 6,
+    "worker_name": "ProxyBox",
+    "is_desktop": false,
+    "slug": "honeygain",
+    "keys": [
+      "p7",
+      "p7"
+    ],
+    "probes": {
+      "p7": {
+        "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "checked": true
+      }
+    },
+    "expected": {
+      "confirmed": false,
+      "status": 409,
+      "detail": {
+        "error": "confirm_deploy_targets",
+        "message": "Replace these containers for honeygain on ProxyBox?\n\nProxied copy p7 (aaaaaaaaaaaa)",
+        "expected_containers": {
+          "p7": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  },
+  {
+    "name": "spanish_old_worker",
+    "lang": "es",
+    "worker_id": 7,
+    "worker_name": "Caja",
+    "is_desktop": false,
+    "slug": "honeygain",
+    "keys": [
+      "1",
+      "p2"
+    ],
+    "probes": {
+      "1": {
+        "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "checked": false
+      },
+      "p2": {
+        "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "checked": true
+      }
+    },
+    "expected": {
+      "confirmed": false,
+      "status": 409,
+      "detail": {
+        "error": "confirm_deploy_targets",
+        "message": "¿Sustituir estos contenedores de honeygain en Caja?\n\nInstancia 1 (aaaaaaaaaaaa)\nCopia por proxy p2 (bbbbbbbbbbbb)\n\nEstos son los IDs de contenedor que este worker informó por última vez. El despliegue podría sustituir un contenedor distinto.\n\nActualiza este worker para que pueda verificar por sí mismo el ID del contenedor.",
+        "expected_containers": {
+          "1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p2": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    }
+  }
+]

@@ -33,6 +33,7 @@ const FRESH: &str = "2026-12-15 11:59:30";
 const OLD: &str = "2026-01-01 00:00:00";
 
 struct Env {
+    image_tick: cashpilot_server_jobs::ImageTick,
     _dir: tempfile::TempDir,
     store: Arc<ServerStore>,
     app: Router,
@@ -101,6 +102,7 @@ fn setup(fixed_now: Option<DateTime<Utc>>, rates: Option<LiveRates>, fleet_key: 
         store,
         app: routers.ui,
         fleet: routers.fleet,
+        image_tick: routers.image_tick,
     }
 }
 
@@ -3704,3 +3706,6 @@ async fn cr2_collect_redacts_provider_error_before_storing_and_serving() {
         .expect("earnapp collector alert in /api/collector-alerts");
     assert_eq!(alert["error"], json!(expected));
 }
+
+#[path = "s4_review_fixes/s7b.rs"]
+mod s7b;

@@ -3028,6 +3028,10 @@ async fn c8a_s6a1_deferred_guard_early_stop_all_nine_routes() {
             env.store.clone(),
             Some(fixed_now),
         ))
+        .merge(cashpilot_server::activity::routes(
+            env.store.clone(),
+            cashpilot_server::activity::Rounds::new(Some(fixed_now)),
+        ))
         .merge(fleet_insights_routes::routes(
             env.store.clone(),
             cashpilot_server_jobs::LiveRates::default(),

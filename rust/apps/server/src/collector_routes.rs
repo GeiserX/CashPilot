@@ -41,6 +41,7 @@ pub(crate) struct CollectorState {
     pub(crate) scheduler: Option<cashpilot_scheduler_runtime::Handle>,
     pub(crate) collect_interval_minutes: u32,
     pub(crate) fixed_now: Option<DateTime<Utc>>,
+    pub(crate) image_updates: Arc<crate::action_routes::ImageUpdateJob>,
 }
 
 pub(crate) fn routes(state: CollectorState) -> Router {
@@ -512,6 +513,44 @@ async fn get_collector_alerts(
         })
         .unwrap_or(alerts.len());
     alerts.splice(at..at, caps);
+    if owner {
+        for alert in state.image_updates.alerts() {
+            let kind = alert
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("image_update");
+            let platform = alert.get("platform").and_then(Value::as_str).unwrap_or("");
+            let raw_err = alert.get("error").and_then(Value::as_str).unwrap_or("");
+            let error = if raw_err.chars().count() > 200 {
+                let mut t: String = raw_err.chars().take(200).collect();
+                t.push_str("...");
+                t
+            } else {
+                raw_err.to_owned()
+            };
+            let mut row = json!({
+                "kind": kind,
+                "platform": platform,
+                "error": error,
+            });
+            if let Some(target) = alert
+                .get("focus_target")
+                .or_else(|| alert.get("client_id"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                row["focus_id"] = json!(focus_id(kind, target));
+            }
+            if let Some(category) = alert
+                .get("category")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                row["category"] = json!(category);
+            }
+            alerts.push(row);
+        }
+    }
     let (_, today) = obligations_local(&state.store, now);
     match reminder_bell(&state.store, owner, &in_use, locale, today, now) {
         Ok(reminders) => alerts.extend(reminders),

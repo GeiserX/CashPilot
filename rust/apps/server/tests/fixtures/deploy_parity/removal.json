@@ -1,0 +1,176 @@
+[
+  {
+    "name": "single_box_removed",
+    "workers": [
+      {
+        "id": 1,
+        "name": "B1",
+        "containers": [
+          {
+            "slug": "honeygain"
+          }
+        ],
+        "system_info": {
+          "docker_available": true
+        }
+      }
+    ],
+    "specs": [
+      1
+    ],
+    "remove_worker_id": 1,
+    "expected": {
+      "fleet_row_kept": false,
+      "remaining_spec_workers": [],
+      "tombstone_written": true
+    }
+  },
+  {
+    "name": "two_boxes_other_has_spec",
+    "workers": [
+      {
+        "id": 1,
+        "name": "B1",
+        "containers": [],
+        "system_info": {
+          "docker_available": true
+        }
+      },
+      {
+        "id": 2,
+        "name": "B2",
+        "containers": [],
+        "system_info": {
+          "docker_available": true
+        }
+      }
+    ],
+    "specs": [
+      1,
+      2
+    ],
+    "remove_worker_id": 1,
+    "expected": {
+      "fleet_row_kept": true,
+      "remaining_spec_workers": [
+        2
+      ],
+      "tombstone_written": false
+    }
+  },
+  {
+    "name": "two_boxes_other_runs_without_spec",
+    "workers": [
+      {
+        "id": 1,
+        "name": "B1",
+        "containers": [],
+        "system_info": {
+          "docker_available": true
+        }
+      },
+      {
+        "id": 2,
+        "name": "B2",
+        "containers": [
+          {
+            "slug": "honeygain"
+          }
+        ],
+        "system_info": {
+          "docker_available": true
+        }
+      }
+    ],
+    "specs": [
+      1
+    ],
+    "remove_worker_id": 1,
+    "expected": {
+      "fleet_row_kept": true,
+      "remaining_spec_workers": [],
+      "tombstone_written": false
+    }
+  },
+  {
+    "name": "two_boxes_other_is_blind_docker",
+    "workers": [
+      {
+        "id": 1,
+        "name": "B1",
+        "containers": [],
+        "system_info": {
+          "docker_available": true
+        }
+      },
+      {
+        "id": 2,
+        "name": "B2",
+        "containers": [],
+        "system_info": {
+          "docker_available": false
+        }
+      }
+    ],
+    "specs": [
+      1
+    ],
+    "remove_worker_id": 1,
+    "expected": {
+      "fleet_row_kept": true,
+      "remaining_spec_workers": [],
+      "tombstone_written": false
+    }
+  },
+  {
+    "name": "two_boxes_other_is_desktop_no_docker",
+    "workers": [
+      {
+        "id": 1,
+        "name": "B1",
+        "containers": [],
+        "system_info": {
+          "docker_available": true
+        }
+      },
+      {
+        "id": 2,
+        "name": "D2",
+        "containers": [],
+        "system_info": {
+          "docker_available": false,
+          "device_type": "desktop"
+        }
+      }
+    ],
+    "specs": [
+      1
+    ],
+    "remove_worker_id": 1,
+    "expected": {
+      "fleet_row_kept": false,
+      "remaining_spec_workers": [],
+      "tombstone_written": true
+    }
+  },
+  {
+    "name": "no_record_still_writes_tombstone",
+    "workers": [
+      {
+        "id": 1,
+        "name": "B1",
+        "containers": [],
+        "system_info": {
+          "docker_available": true
+        }
+      }
+    ],
+    "specs": [],
+    "remove_worker_id": 1,
+    "expected": {
+      "fleet_row_kept": false,
+      "remaining_spec_workers": [],
+      "tombstone_written": true
+    }
+  }
+]

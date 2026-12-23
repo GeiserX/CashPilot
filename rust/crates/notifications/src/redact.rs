@@ -82,7 +82,9 @@ impl DeviceMasks {
     pub fn mask_device_ids(&self, text: &str, known: &[&str]) -> String {
         let mut text = text.to_owned();
         for link in &self.links {
-            text = link.replace_all(&text, "<link in CashPilot>").into_owned();
+            text = link
+                .replace_all(&text, "<link in CashPilotClub>")
+                .into_owned();
         }
         let mut known: Vec<_> = known
             .iter()

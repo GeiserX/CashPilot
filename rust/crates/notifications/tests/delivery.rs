@@ -148,7 +148,7 @@ fn all_payloads_redact_before_formatting_and_escape_once() {
     };
     let plan = Preferences::default().plan(raw, None, None, ALL, &catalog(None));
     let title = "Device ...9abc\r\nstatus";
-    let body = "Open <link in CashPilot> (token=<redacted> \"☁\"\n\\)";
+    let body = "Open <link in CashPilotClub> (token=<redacted> \"☁\"\n\\)";
     assert_eq!(
         plan.payloads(),
         &[

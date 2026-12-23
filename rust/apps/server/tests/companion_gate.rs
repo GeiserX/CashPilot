@@ -122,7 +122,7 @@ async fn real_companion_operations_satisfy_3x_parity() {
     let sampled = golden["routes"].as_array().unwrap();
     assert!(!sampled.is_empty());
 
-    let carried_in_golden: &[&str] = &["/api/services/available", "/api/services/honeygain"];
+    let carried_in_golden: &[&str] = &[];
 
     for entry in sampled {
         let path = entry["path"].as_str().unwrap();
@@ -386,18 +386,7 @@ async fn companion_gate_clock_is_date_independent_on_2027_01_15() {
 async fn carried_runtime_companion_ops_return_explicit_501() {
     let (_dir, _store, app) = setup_companion_server();
 
-    let carried: &[(Method, &str)] = &[
-        (Method::GET, "/api/services/honeygain/logs"),
-        (Method::POST, "/api/services/honeygain/start"),
-        (Method::POST, "/api/services/honeygain/stop"),
-        (Method::POST, "/api/services/honeygain/restart"),
-        (Method::POST, "/api/deploy/honeygain"),
-        (Method::DELETE, "/api/services/honeygain"),
-        (Method::GET, "/api/services/available"),
-        (Method::GET, "/api/services/honeygain"),
-        (Method::GET, "/api/compose"),
-        (Method::GET, "/api/compose/honeygain"),
-    ];
+    let carried: &[(Method, &str)] = &[(Method::GET, "/api/unimplemented-route-check")];
 
     for (method, path) in carried {
         // Unauthorized -> 401
