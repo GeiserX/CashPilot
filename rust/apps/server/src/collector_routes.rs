@@ -580,7 +580,9 @@ async fn get_collector_alerts(
         {
             continue;
         }
-        if entry.platform == "collection" && live_collection_entry.is_some() {
+        if entry.platform == "collection"
+            && (state.scheduler.is_some() || use_live || live_collection_entry.is_some())
+        {
             continue;
         }
         if entry.kind == "payout" {

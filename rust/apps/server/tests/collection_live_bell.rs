@@ -511,3 +511,266 @@ async fn delete_config_takes_login_clear_lock_and_bell_filters_worker_and_activi
         "activity alerts must be hidden from reader: {reader_alerts:?}"
     );
 }
+
+#[tokio::test]
+async fn scheduler_bell_omits_false_collection_failure_and_restores_real_ones() {
+    use cashpilot_scheduler::{Config as SchedulerConfig, Job};
+    use cashpilot_scheduler_runtime::{driver_with_steps, system_clock};
+    use cashpilot_server_jobs::ServerStoreStamps;
+    use std::num::NonZeroU32;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let entered = Arc::new(Notify::new());
+    let gate = Arc::new(Notify::new());
+    let hold_request = Arc::new(AtomicBool::new(true));
+    let fail_provider = Arc::new(AtomicBool::new(false));
+    let entered_c = entered.clone();
+    let gate_c = gate.clone();
+    let hold_c = hold_request.clone();
+    let fail_c = fail_provider.clone();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let fake_provider = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let e = entered_c.clone();
+            let g = gate_c.clone();
+            let h = hold_c.clone();
+            let f = fail_c.clone();
+            async move {
+                if h.load(Ordering::SeqCst) {
+                    e.notify_one();
+                    g.notified().await;
+                }
+                if f.load(Ordering::SeqCst) {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"error": "boom"})),
+                    )
+                } else {
+                    (StatusCode::OK, Json(json!({"data": {"balance": 12.5}})))
+                }
+            }
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, fake_provider).await;
+    });
+
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "live-token-123")
+        .unwrap();
+
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", format!("http://{addr}"));
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings,
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        overrides.clone(),
+    );
+    let sched_cfg = SchedulerConfig {
+        collection_interval_minutes: NonZeroU32::new(60).unwrap(),
+        collection_timeout: Some(Duration::from_secs(30)),
+        updates_enabled: false,
+        enabled_jobs: Some(&[Job::Collect]),
+    };
+    let (handle, owner) = driver_with_steps(
+        sched_cfg,
+        &[],
+        jobs.clone(),
+        ServerStoreStamps::new((*store).clone()),
+        system_clock(),
+    );
+    let owner_task = tokio::spawn(owner);
+    assert!(handle.snapshot().await.is_ok());
+
+    let admin_key = "test-owner-admin-key-1234567890";
+    let build_app = |sched: cashpilot_scheduler_runtime::Handle,
+                     fleet: cashpilot_server_jobs::FleetHealthState| {
+        build_routers_with_live_state(
+            ServerRouterConfig {
+                store: store.clone(),
+                secret_key: Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+                bearer: BearerKeys {
+                    admin: Some(Secret::new(admin_key)),
+                    readonly: None,
+                    fleet: None,
+                    metrics: None,
+                },
+                secure_cookie: SecureCookiePolicy::Never,
+                base_path_proxies: Vec::new(),
+                session_epoch: 0.0,
+                metrics_enabled: false,
+                fleet_tls_enabled: false,
+                collect_interval_minutes: 60,
+                trusted_proxy: false,
+                scheduler: Some(sched),
+                rates: Some(jobs.rates.clone()),
+                fixed_now: None,
+            },
+            false,
+            Some(fleet),
+            Some(jobs.network_stats.clone()),
+        )
+        .unwrap()
+        .ui
+    };
+    let get_alerts = |app: Router| async move {
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/collector-alerts")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: Value = serde_json::from_slice(
+            &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        body["alerts"].as_array().unwrap().clone()
+    };
+
+    let app = build_app(handle.clone(), jobs.fleet.clone());
+
+    let wait_for_runs = |j: &ServerJobs, target: u64| {
+        let j = j.clone();
+        async move {
+            for _ in 0..200 {
+                if j.health_snapshot()
+                    .job_runs
+                    .get("collect")
+                    .copied()
+                    .unwrap_or(0)
+                    >= target
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("timed out waiting for collect run count {target}");
+        }
+    };
+
+    // 1. During an in-flight normal run, last_collection_attempt is false in SQLite,
+    //    but the bell must NOT show a false "Collection run failed".
+    handle.collect_now().await.unwrap();
+    entered.notified().await;
+    let during_alerts = get_alerts(app.clone()).await;
+    assert!(
+        !during_alerts.iter().any(|a| a["platform"] == "collection"),
+        "in-flight run must not show false collection failure: {during_alerts:?}"
+    );
+    gate.notify_one();
+    wait_for_runs(&jobs, 1).await;
+
+    // 2. A run where every collector fails shows ONLY the service error, not "collection".
+    hold_request.store(false, Ordering::SeqCst);
+    fail_provider.store(true, Ordering::SeqCst);
+    handle.collect_now().await.unwrap();
+    wait_for_runs(&jobs, 2).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let all_failed_alerts = get_alerts(app.clone()).await;
+    assert!(
+        all_failed_alerts
+            .iter()
+            .any(|a| a["kind"] == "collector" && a["platform"] == "traffmonetizer"),
+        "service error must appear when all collectors fail: {all_failed_alerts:?}"
+    );
+    assert!(
+        !all_failed_alerts
+            .iter()
+            .any(|a| a["platform"] == "collection"),
+        "all-collectors-failed run must not show 'Collection run failed': {all_failed_alerts:?}"
+    );
+
+    handle.shutdown();
+    owner_task.abort();
+
+    // 3. After a restart following a failed/interrupted run (last_collection_attempt = false),
+    //    the scheduler restores CollectionAlert::Failed and the route MUST show it until a run ends.
+    let settings2 = ServerSettings::read(&env).into_result().unwrap();
+    let jobs2 = ServerJobs::new(
+        (*store).clone(),
+        settings2,
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        overrides.clone(),
+    );
+    let (handle2, owner2) = driver_with_steps(
+        sched_cfg,
+        &[],
+        jobs2.clone(),
+        ServerStoreStamps::new((*store).clone()),
+        system_clock(),
+    );
+    let owner2_task = tokio::spawn(owner2);
+    assert!(handle2.snapshot().await.is_ok());
+    let app2 = build_app(handle2.clone(), jobs2.fleet.clone());
+    let restart_alerts = get_alerts(app2.clone()).await;
+    assert!(
+        restart_alerts.iter().any(|a| {
+            a["platform"] == "collection" && a["error"] == "Collection run failed — see server logs"
+        }),
+        "restart after failed/interrupted run must restore collection failure alert: {restart_alerts:?}"
+    );
+
+    // Once a normal run finishes, the restored failure alert clears.
+    fail_provider.store(false, Ordering::SeqCst);
+    handle2.collect_now().await.unwrap();
+    wait_for_runs(&jobs2, 1).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let recovered_alerts = get_alerts(app2.clone()).await;
+    assert!(
+        !recovered_alerts
+            .iter()
+            .any(|a| a["platform"] == "collection"),
+        "restored failure must clear once a run ends: {recovered_alerts:?}"
+    );
+
+    // 4. When the collection start cannot be saved, the bell shows "Collection could not start".
+    store
+        .with_connection_mut(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER fail_col_start_ins BEFORE INSERT ON collection_status \
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END; \
+                 CREATE TRIGGER fail_col_start_upd BEFORE UPDATE ON collection_status \
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )
+        })
+        .unwrap();
+    let _ = handle2.collect_now().await;
+    for _ in 0..100 {
+        if handle2.snapshot().await.unwrap().health.alert
+            == Some(cashpilot_scheduler::CollectionAlert::CouldNotStart)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let start_fail_alerts = get_alerts(app2.clone()).await;
+    assert!(
+        start_fail_alerts.iter().any(|a| {
+            a["platform"] == "collection"
+                && a["error"] == "Collection could not start — see server logs"
+        }),
+        "unwritable collection start must show 'Collection could not start': {start_fail_alerts:?}"
+    );
+
+    handle2.shutdown();
+    owner2_task.abort();
+}
