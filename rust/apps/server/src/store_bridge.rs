@@ -295,6 +295,11 @@ pub(crate) async fn inject_verified_callers(mut request: Request, next: Next) ->
 }
 
 /// Real `ServerStore`-backed `/api/config` and `/api/config/{slug}` routes (matching `app/main.py`).
+#[cfg(test)]
+pub(crate) fn config_routes(store: Arc<ServerStore>) -> Router {
+    config_routes_with_fleet(store, None)
+}
+
 pub(crate) fn config_routes_with_fleet(
     store: Arc<ServerStore>,
     fleet: Option<cashpilot_server_jobs::FleetHealthState>,
