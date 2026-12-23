@@ -456,14 +456,15 @@ async fn restore_execute(
         Ok(()) => match backup_records(store, &entry.sha256, None, &BTreeSet::new()) {
             Ok(rows) => {
                 for row in rows {
-                    if row.source == "pending" && row.worker_id == worker_id && row.id != pending_id
+                    if row.source == "pending"
+                        && row.worker_id == worker_id
+                        && row.id != pending_id
+                        && let Err(err) = settle_backup_row(store, row.id, false, None)
                     {
-                        if let Err(err) = settle_backup_row(store, row.id, false, None) {
-                            eprintln!(
-                                "Could not record the restore of {} on worker {}: status {}",
-                                entry.slug, worker_id, err.status
-                            );
-                        }
+                        eprintln!(
+                            "Could not record the restore of {} on worker {}: status {}",
+                            entry.slug, worker_id, err.status
+                        );
                     }
                 }
             }
