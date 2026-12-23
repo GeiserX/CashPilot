@@ -455,10 +455,13 @@ pub async fn managed_network(state: &WorkerState) -> Result<Option<Value>, Docke
     let filters = json!({ "label": [format!("{NETWORK_LABEL}={NETWORK_LABEL_VALUE}")] });
     let nets = state.docker.list_networks_with_filters(&filters).await?;
     for net in nets {
-        if net.get("Name").and_then(Value::as_str) == Some(NETWORK_NAME)
-            && let Some(id) = net.get("Id").and_then(Value::as_str)
-        {
-            match state.docker.inspect_network(id).await {
+        if net.get("Name").and_then(Value::as_str) == Some(NETWORK_NAME) {
+            let lookup = net
+                .get("Id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(NETWORK_NAME);
+            match state.docker.inspect_network(lookup).await {
                 Ok(full) => return Ok(Some(full)),
                 Err(DockerError::NotFound(_)) => continue,
                 Err(err) => return Err(err),
