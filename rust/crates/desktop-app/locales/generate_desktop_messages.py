@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Generate rust/crates/desktop-app/locales/desktop_messages.json from Go Desktop locales.
+"""Generate desktop_messages.json, the translations the Rust Desktop embeds.
 
-Applies Go internal/i18n/i18n.go:97-133 stale-translation filtering (first 12 hex digits
-of SHA-256 of the current English source string) and merges the 13 Desktop 4.0 Settings
-keys across all 20 shipped locales.
+The locale files of the Desktop screens (rust/apps/desktop/frontend/src/locales) are the
+one source. A translation whose English changed since is left out, so the app shows the
+English for it: the first 12 hex digits of the SHA-256 of the English text must equal the
+stored source hash (rust/apps/desktop/i18n/source-hashes), the same rule
+the screens use. Two sets of texts that only Rust uses are added: the 13
+Desktop 4.0 settings keys and the older texts in RUST_ONLY.
+
+Run it after every change to a locale file. tests/test_desktop_screens.py runs --check.
 """
 
 from __future__ import annotations
@@ -37,7 +42,7 @@ LOCALES: list[str] = [
     "ko",
 ]
 
-# 13 Desktop 4.0 Settings keys added on top of Go Desktop 9aeb83bc.
+# 13 Desktop 4.0 settings keys the screens' locale files do not have.
 OVERLAY_4_0: dict[str, dict[str, str]] = {
     "en": {
         "go.app.settings.earnerSecrets.help": "How earner credentials are delivered to containers (file or env).",
@@ -342,14 +347,45 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
 }
 
 
+# Texts the screens no longer have and Rust code still shows. A key without a translation
+# shows its English. Remove a key here together with its last use in Rust.
+RUST_ONLY: dict[str, dict[str, str]] = {
+    "go.collectors.notPorted": {
+        "ar": "لم يُنقل المُجمِّع الخاص بـ {slug} بعد",
+        "de": "Der Collector für {slug} ist noch nicht portiert",
+        "en": "Collector for {slug} is not ported yet",
+        "es": "El recolector de {slug} aún no está adaptado",
+        "fil": "Hindi pa nai-port ang collector para sa {slug}",
+        "fr": "Le collecteur de {slug} n'est pas encore porté",
+        "hi": "{slug} का कलेक्टर अभी पोर्ट नहीं हुआ है",
+        "id": "Kolektor untuk {slug} belum di-port",
+        "it": "Il collettore di {slug} non è ancora stato portato",
+        "ja": "{slug} のコレクターはまだ移植されていません",
+        "ko": "{slug}용 수집기가 아직 포팅되지 않았습니다",
+        "nl": "De collector voor {slug} is nog niet overgezet",
+        "pl": "Kolektor dla {slug} nie został jeszcze przeniesiony",
+        "pt-BR": "O coletor de {slug} ainda não foi portado",
+        "ru": "Сборщик для {slug} ещё не перенесён",
+        "th": "ยังไม่ได้พอร์ตตัวเก็บข้อมูลสำหรับ {slug}",
+        "tr": "{slug} için toplayıcı henüz taşınmadı",
+        "uk": "Збирач для {slug} ще не перенесено",
+        "vi": "Bộ thu thập cho {slug} chưa được chuyển sang",
+        "zh-Hans": "{slug} 的采集器尚未移植",
+    },
+    "go.runtime.engine.wslNoEnginePreflight": {
+        "en": "Docker Desktop must run in a signed-in Windows session, or start Docker Engine inside a WSL2 distribution.",
+    },
+}
+
+
 def source_hash(english: str) -> str:
     return hashlib.sha256(english.encode("utf-8")).hexdigest()[:12]
 
 
-def build_messages(go_desktop: Path) -> bytes:
-    locales_dir = go_desktop / "frontend" / "src" / "locales"
-    hashes_dir = go_desktop / "i18n" / "source-hashes"
-    en_go: dict[str, str] = json.loads((locales_dir / "en.json").read_text(encoding="utf-8"))
+def build_messages(desktop: Path) -> bytes:
+    locales_dir = desktop / "frontend" / "src" / "locales"
+    hashes_dir = desktop / "i18n" / "source-hashes"
+    english: dict[str, str] = json.loads((locales_dir / "en.json").read_text(encoding="utf-8"))
 
     out: dict[str, dict[str, str]] = {}
     for code in LOCALES:
@@ -359,9 +395,12 @@ def build_messages(go_desktop: Path) -> bytes:
             if hash_file.exists():
                 hashes: dict[str, str] = json.loads(hash_file.read_text(encoding="utf-8"))
                 for key, stored in hashes.items():
-                    if key in messages and stored != source_hash(en_go.get(key, "")):
+                    if key in messages and stored != source_hash(english.get(key, "")):
                         del messages[key]
-        messages.update(OVERLAY_4_0[code])
+        added = OVERLAY_4_0[code] | {key: texts[code] for key, texts in RUST_ONLY.items() if code in texts}
+        if both := added.keys() & messages.keys():
+            raise SystemExit(f"{code}: in the locale file and in this script: {sorted(both)}")
+        messages.update(added)
         out[code] = dict(sorted(messages.items()))
 
     return json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -370,10 +409,10 @@ def build_messages(go_desktop: Path) -> bytes:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--go-desktop",
+        "--desktop",
         type=Path,
-        required=True,
-        help="Path to the CashPilot-Desktop Go checkout (9aeb83bc).",
+        default=Path(__file__).resolve().parents[3] / "apps" / "desktop",
+        help="Folder with frontend/src/locales and i18n/source-hashes.",
     )
     parser.add_argument(
         "--out",
@@ -388,7 +427,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    generated = build_messages(args.go_desktop)
+    generated = build_messages(args.desktop)
     if args.check:
         existing = args.out.read_bytes()
         if generated != existing:
