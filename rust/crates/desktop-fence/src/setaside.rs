@@ -7,7 +7,8 @@ use crate::docker::{
     desktop_owned, first_name, instance_of, is_desktop_container, is_proxied, only_on_fence,
     refuse_other_cashpilot,
 };
-use crate::lanfence::is_gated;
+use crate::gated::earner;
+use crate::lanfence::{behind_filter, is_gated, not_behind_filter};
 use cashpilot_desktop_app::{ContainerError, HeldSlug, SlugLocker, SlugReleaseGuard};
 use cashpilot_desktop_native::i18n::ts;
 use serde::{Deserialize, Serialize};
@@ -438,12 +439,13 @@ impl<D: Docker> SetAside<D> {
         })
     }
 
-    /// Go `putBack` (setaside.go:260-292): the sentence for the deploy's error.
+    /// Go `putBack` (setaside.go:260-292): the sentence for the deploy's error. `gated` is
+    /// the ID of the filtered network for a fence-gated service, which starts only on it.
     pub async fn put_back(
         &self,
         old: &Inspect,
         was_running: bool,
-        gated: bool,
+        gated: Option<&str>,
         name: &str,
     ) -> String {
         let deadline = Instant::now() + Duration::from_secs(120) + CLEANUP_SLACK;
@@ -468,17 +470,25 @@ impl<D: Docker> SetAside<D> {
         if !was_running {
             return ts("go.runtime.aside.previousStopped", &[]);
         }
-        if gated {
-            let problem = only_on_fence(old);
+        if let Some(net) = gated {
+            let mut problem = only_on_fence(old);
+            if problem.is_empty() {
+                let on_it = within(deadline, self.docker.list_desktop(false))
+                    .await
+                    .is_ok_and(|all| {
+                        all.iter()
+                            .any(|c| c.id == old.id && behind_filter(&earner(c), net))
+                    });
+                if !on_it {
+                    problem = not_behind_filter();
+                }
+            }
             if !problem.is_empty() {
                 return ts("go.runtime.aside.previousFenced", &[("problem", &problem)]);
             }
         }
-        if let Err(e) = within(deadline, self.docker.start(&old.id)).await {
-            return ts(
-                "go.runtime.aside.previousNotStarted",
-                &[("error", &e.to_string())],
-            );
+        if let Err(e) = start_direct(&self.docker, deadline, &now).await {
+            return ts("go.runtime.aside.previousNotStarted", &[("error", &e)]);
         }
         ts("go.runtime.aside.previousRunning", &[])
     }
@@ -535,10 +545,24 @@ async fn rename_back<D: Docker + ?Sized>(
         .map_err(|e| wrap("go.runtime.aside.checkFailed", &[("name", name)], &e))
 }
 
+/// Starts the container of a service that may run from this computer's own IP.
+async fn start_direct<D: Docker + ?Sized>(
+    docker: &D,
+    deadline: Instant,
+    c: &Inspect,
+) -> Result<(), String> {
+    let slug = c.labels.as_ref().and_then(|l| l.get(LABEL_SERVICE));
+    docker.direct_start_allowed(slug.map_or("", String::as_str))?;
+    within(deadline, docker.start(&c.id))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Starts `old`, which has its name back, if the update is what stopped it: it ran
 /// before, has not run since `restart` was recorded, and is not fence-gated by its label
 /// or by the catalog (the fence guard starts those). `false` when it is not for this to
-/// start. What Docker does not say is an error, so that the mark stays.
+/// start. What Docker does not say is an error, and so is a service that may not run from
+/// this computer's own IP, so that the mark stays.
 async fn start_again<D: Docker + ?Sized>(
     docker: &D,
     deadline: Instant,
@@ -563,12 +587,9 @@ async fn start_again<D: Docker + ?Sized>(
     if old.started_at != restart.started_at || is_gated(labels, gated_slug) {
         return Ok(false);
     }
-    within(deadline, docker.start(&old.id)).await.map_err(|e| {
-        ts(
-            "go.runtime.aside.previousNotStarted",
-            &[("error", &e.to_string())],
-        )
-    })?;
+    start_direct(docker, deadline, old)
+        .await
+        .map_err(|e| ts("go.runtime.aside.previousNotStarted", &[("error", &e)]))?;
     Ok(true)
 }
 
@@ -1549,6 +1570,70 @@ mod tests {
         assert!(!s.settling.pending(PAWNS));
     }
 
+    /// An update that is undone, at once or by a later pass, starts nothing from this IP when
+    /// that is not allowed. The mark stays, so it is started once that is allowed again.
+    #[tokio::test]
+    async fn an_undone_update_does_not_start_from_this_ip_when_not_allowed() {
+        for later in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = if later {
+                let d = undone_up_to(dir.path(), START).await;
+                d.calls.lock().unwrap().clear();
+                d
+            } else {
+                let d = FakeDocker::default();
+                d.add(aside("pawns"));
+                app(&d, dir.path()).settling.mark(PAWNS).unwrap();
+                d
+            };
+            *d.no_direct.lock().unwrap() = Some("only proxies".into());
+            app(&d, dir.path()).recover_all().await;
+            assert_eq!((d.starts(), state(&d).as_str()), (0, "exited"), "{later}");
+            let err = app(&d, dir.path()).recover(far(), PAWNS).await.unwrap_err();
+            assert!(err.contains("only proxies"), "{err}");
+            *d.no_direct.lock().unwrap() = None;
+            app(&d, dir.path()).recover_all().await;
+            assert_eq!((d.starts(), state(&d).as_str()), (1, "running"), "{later}");
+        }
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        *d.no_direct.lock().unwrap() = Some("only proxies".into());
+        let old = Inspect {
+            id: "id-old-pawns".into(),
+            ..Default::default()
+        };
+        let said = put_back_direct(&d, &old).await;
+        assert!(said.contains("only proxies"), "{said}");
+        assert_eq!((d.starts(), state(&d).as_str()), (0, "exited"));
+    }
+
+    /// A gated one comes back running only on the network that the filter holds, by its ID.
+    #[tokio::test]
+    async fn a_gated_container_is_put_back_running_only_behind_the_filter() {
+        for (net, runs) in [
+            ("cashpilot-isolated-id", true),
+            ("another", false),
+            ("", false),
+        ] {
+            let d = FakeDocker::default();
+            let mut c = aside("pawns");
+            c.network_mode = crate::docker::FENCE_NETWORK.into();
+            c.networks = vec![crate::docker::FENCE_NETWORK.into()];
+            d.add(c);
+            let old = d.inspect("id-old-pawns").await.unwrap();
+            let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| true);
+            let said = s.put_back(&old, true, Some(net), PAWNS).await;
+            assert_eq!(d.starts(), usize::from(runs), "{net:?}: {said}");
+            assert_eq!(said.contains("is kept stopped"), !runs, "{net:?}: {said}");
+        }
+    }
+
+    async fn put_back_direct(d: &FakeDocker, old: &Inspect) -> String {
+        SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false)
+            .put_back(old, true, None, PAWNS)
+            .await
+    }
+
     #[tokio::test]
     async fn put_back_says_what_became_of_the_old_container() {
         let d = FakeDocker::default();
@@ -1560,11 +1645,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            s.put_back(&old, true, true, "cashpilot-pawns").await,
+            s.put_back(&old, true, Some("cashpilot-isolated-id"), PAWNS)
+                .await,
             "The previous container was put back and is kept stopped: it runs only behind the LAN fence, but its network mode is \"host\""
         );
         assert_eq!(
-            s.put_back(&old, true, false, "cashpilot-pawns").await,
+            s.put_back(&old, true, None, PAWNS).await,
             "The previous container was put back and is running again"
         );
         assert_eq!(
