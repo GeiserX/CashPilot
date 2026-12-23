@@ -2,7 +2,8 @@
 //! `POST /api/containers/{slug}/restore` and unfinished-restore `DELETE /api/containers/{slug}`.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -45,14 +46,31 @@ struct FakeDockerInner {
     containers: HashMap<String, Value>,
     volumes: HashMap<String, Value>,
     volume_archives: HashMap<String, Vec<u8>>,
+    networks: HashSet<String>,
     calls: Vec<String>,
     fail_list: bool,
     fail_create_volume: bool,
+    fail_create_volume_names: HashSet<String>,
+    fail_delete_volume_names: HashSet<String>,
+    fail_delete_container_names: HashSet<String>,
+    fail_create_container_504: bool,
     fail_put_archive: bool,
     fail_start: bool,
     mutate_readback_bytes: bool,
     mutate_readback_mode: bool,
     hold_put_archive: bool,
+    created_container_status: Option<String>,
+    mark_container_running_on_get_archive: bool,
+    check_mark_on_first_volume_create: Option<PathBuf>,
+    mark_existed_before_first_volume_create: Option<bool>,
+    check_failed_mark_on_container_create: Option<PathBuf>,
+    failed_mark_existed_before_container_create: Option<bool>,
+    swap_nonce_on_container_create: Option<(String, String)>,
+    swap_nonce_on_helper_create: Option<(String, String)>,
+    swap_volume_nonce_after_get: Option<(String, usize, String)>,
+    swap_volume_created_at_after_get: Option<(String, usize, String)>,
+    volume_get_counts: HashMap<String, usize>,
+    make_data_dir_readonly_on_get_archive: Option<PathBuf>,
     next_id: usize,
 }
 
@@ -171,9 +189,19 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
         )
         .route(
             "/networks/{name}",
-            get(|| async {
-                JsonResp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
-            }),
+            get(
+                |AxumState(d): AxumState<FakeDocker>, AxumPath(name): AxumPath<String>| async move {
+                    let st = d.inner.lock().unwrap();
+                    if st.networks.contains(&name) {
+                        JsonResp(
+                            StatusCode::OK,
+                            json!({"Name": name, "Id": format!("net-{name}"), "Driver": "bridge"}),
+                        )
+                    } else {
+                        JsonResp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+                    }
+                },
+            ),
         )
         .route(
             "/containers/json",
@@ -239,6 +267,18 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     let mut st = d.inner.lock().unwrap();
                     let name = q.get("name").cloned().unwrap_or_else(|| "anon".into());
                     st.calls.push(format!("POST /containers/create?name={name}"));
+                    if !name.ends_with(".restore") {
+                        if let Some(ref p) = st.check_failed_mark_on_container_create {
+                            st.failed_mark_existed_before_container_create =
+                                Some(p.join(".fence_gated_failed").is_file());
+                        }
+                        if st.fail_create_container_504 {
+                            return JsonResp(
+                                StatusCode::GATEWAY_TIMEOUT,
+                                json!({"message": "gateway timeout"}),
+                            );
+                        }
+                    }
                     if st.containers.values().any(|c| {
                         c["Name"].as_str().unwrap_or("").trim_start_matches('/') == name
                     }) {
@@ -276,11 +316,19 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                             }
                         }
                     }
+                    let status = if !name.ends_with(".restore") {
+                        st.created_container_status
+                            .clone()
+                            .unwrap_or_else(|| "created".into())
+                    } else {
+                        "created".into()
+                    };
+                    let running = status == "running";
                     let container = json!({
                         "Id": id,
                         "Name": format!("/{name}"),
                         "Image": body.get("Image").cloned().unwrap_or_else(|| json!("sha256:img123")),
-                        "State": {"Status": "created", "Running": false},
+                        "State": {"Status": status, "Running": running},
                         "Config": {
                             "Image": body.get("Image").cloned().unwrap_or_else(|| json!("sha256:img123")),
                             "Labels": body.get("Labels").cloned().unwrap_or_else(|| json!({})),
@@ -291,6 +339,19 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                         "Mounts": mounts,
                     });
                     st.containers.insert(id.clone(), container);
+                    if !name.ends_with(".restore") {
+                        if let Some((vol_name, new_nonce)) =
+                            st.swap_nonce_on_container_create.clone()
+                            && let Some(v) = st.volumes.get_mut(&vol_name)
+                        {
+                            v["Labels"]["cashpilot.restore"] = json!(new_nonce);
+                        }
+                    } else if let Some((vol_name, new_nonce)) =
+                        st.swap_nonce_on_helper_create.clone()
+                        && let Some(v) = st.volumes.get_mut(&vol_name)
+                    {
+                        v["Labels"]["cashpilot.restore"] = json!(new_nonce);
+                    }
                     JsonResp(StatusCode::CREATED, json!({"Id": id}))
                 },
             ),
@@ -367,6 +428,19 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     };
                     match key {
                         Some(k) => {
+                            let cname = st
+                                .containers
+                                .get(&k)
+                                .and_then(|c| c["Name"].as_str())
+                                .unwrap_or("")
+                                .trim_start_matches('/')
+                                .to_owned();
+                            if st.fail_delete_container_names.contains(&cname) {
+                                return JsonResp(
+                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    json!({"message": format!("failed to remove {cname}")}),
+                                );
+                            }
                             st.containers.remove(&k);
                             JsonResp(StatusCode::NO_CONTENT, Value::Null)
                         }
@@ -418,7 +492,7 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                 |AxumState(d): AxumState<FakeDocker>,
                  AxumPath(id): AxumPath<String>,
                  Query(q): Query<HashMap<String, String>>| async move {
-                    let st = d.inner.lock().unwrap();
+                    let mut st = d.inner.lock().unwrap();
                     let target = q.get("path").cloned().unwrap_or_default();
                     let vol = st
                         .containers
@@ -431,15 +505,16 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                             })
                         })
                         .and_then(|m| m.get("Name"))
-                        .and_then(Value::as_str);
+                        .and_then(Value::as_str)
+                        .map(ToOwned::to_owned);
                     let Some(v) = vol else {
                         return (StatusCode::NOT_FOUND, "no mount").into_response();
                     };
-                    let Some(raw) = st.volume_archives.get(v) else {
+                    let Some(raw) = st.volume_archives.get(&v).cloned() else {
                         return (StatusCode::NOT_FOUND, "empty").into_response();
                     };
                     let folder = target.trim_end_matches('/').rsplit('/').next().unwrap_or("data");
-                    let mut entries = cashpilot_backup::read_entries(raw).unwrap();
+                    let mut entries = cashpilot_backup::read_entries(&raw).unwrap();
                     for e in &mut entries {
                         let rest = e.name.split_once('/').map(|(_, r)| r).unwrap_or("");
                         e.name = if rest.is_empty() {
@@ -454,6 +529,21 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                             e.mode = 0o644;
                         }
                     }
+                    if st.mark_container_running_on_get_archive
+                        && let Some(c) = st.containers.get_mut(&id)
+                    {
+                        c["State"] = json!({"Status": "running", "Running": true});
+                    }
+                    if let Some(dir) = st.make_data_dir_readonly_on_get_archive.take() {
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = std::fs::set_permissions(
+                                &dir,
+                                std::fs::Permissions::from_mode(0o500),
+                            );
+                        }
+                    }
                     let rebuilt = encode_tar(&entries);
                     (StatusCode::OK, rebuilt).into_response()
                 },
@@ -466,7 +556,13 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     let mut st = d.inner.lock().unwrap();
                     let name = body["Name"].as_str().unwrap_or("").to_owned();
                     st.calls.push(format!("POST /volumes/create?name={name}"));
-                    if st.fail_create_volume {
+                    if st.mark_existed_before_first_volume_create.is_none()
+                        && let Some(ref p) = st.check_mark_on_first_volume_create
+                    {
+                        st.mark_existed_before_first_volume_create =
+                            Some(p.join(".restore_unfinished").is_file());
+                    }
+                    if st.fail_create_volume || st.fail_create_volume_names.contains(&name) {
                         return JsonResp(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             json!({"message": "volume create failed"}),
@@ -489,7 +585,26 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
             "/volumes/{name}",
             get(
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(name): AxumPath<String>| async move {
-                    let st = d.inner.lock().unwrap();
+                    let mut st = d.inner.lock().unwrap();
+                    let count = st.volume_get_counts.entry(name.clone()).or_insert(0);
+                    *count += 1;
+                    let c = *count;
+                    if let Some((ref target_vol, after_n, ref new_nonce)) =
+                        st.swap_volume_nonce_after_get.clone()
+                        && target_vol == &name
+                        && c >= after_n
+                        && let Some(v) = st.volumes.get_mut(&name)
+                    {
+                        v["Labels"]["cashpilot.restore"] = json!(new_nonce);
+                    }
+                    if let Some((ref target_vol, after_n, ref new_created)) =
+                        st.swap_volume_created_at_after_get.clone()
+                        && target_vol == &name
+                        && c >= after_n
+                        && let Some(v) = st.volumes.get_mut(&name)
+                    {
+                        v["CreatedAt"] = json!(new_created);
+                    }
                     match st.volumes.get(&name) {
                         Some(v) => JsonResp(StatusCode::OK, v.clone()),
                         None => JsonResp(StatusCode::NOT_FOUND, json!({"message": "no such volume"})),
@@ -500,6 +615,12 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(name): AxumPath<String>| async move {
                     let mut st = d.inner.lock().unwrap();
                     st.calls.push(format!("DELETE /volumes/{name}"));
+                    if st.fail_delete_volume_names.contains(&name) {
+                        return JsonResp(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({"message": format!("volume {name} in use")}),
+                        );
+                    }
                     match st.volumes.remove(&name) {
                         Some(_) => JsonResp(StatusCode::NO_CONTENT, Value::Null),
                         None => JsonResp(StatusCode::NOT_FOUND, json!({"message": "no such volume"})),
@@ -695,11 +816,9 @@ async fn wrong_passphrase_wrong_service_existing_container_existing_volume_and_b
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "{got}");
     assert!(!got.to_string().contains("super-secret-wrong-passphrase"));
-    assert!(
-        got["detail"]
-            .as_str()
-            .unwrap()
-            .contains("Nothing was restored.")
+    assert_eq!(
+        got["detail"],
+        "Could not decrypt this bundle. Either the passphrase or key is wrong, or the file has been altered. There is no recovery path — that is the point of the design. Nothing was restored."
     );
 
     // 3. Bundle for another service -> 400.
@@ -1396,6 +1515,13 @@ async fn panic_before_write_answers_restored_false_and_panic_after_write_answers
     );
     assert!(got.get("restored").is_none(), "{got}");
     assert!(
+        got["detail"]
+            .as_str()
+            .unwrap()
+            .contains("stays on this box, so proxybase-xyz stays held"),
+        "post-write panic detail must mention kept volumes: {got}"
+    );
+    assert!(
         guards::restore_marks_set(&state2)
             .unwrap()
             .contains("proxybase-xyz"),
@@ -1411,6 +1537,35 @@ async fn panic_before_write_answers_restored_false_and_panic_after_write_answers
     )
     .await;
     assert_eq!(st_start, StatusCode::CONFLICT, "{got_start}");
+
+    // 3. Panic AFTER start -> 500 with left, and does NOT leave an unfinished mark on disk.
+    let docker3 = FakeDocker::default();
+    let host3 = start_fake_docker(docker3.clone()).await;
+    let dir3 = tempfile::tempdir().unwrap();
+    let (state3, app3) = make_worker(&host3, dir3.path()).await;
+    *state3.restore_fault.lock().unwrap() = Some(restore::RestoreFault::PanicAfterStart);
+
+    let approval3 = sign_restore(&state3, "proxybase-xyz", &bundle, "n-panic-after-start");
+    let mut body3 = proxybase_catalog_spec(&state3);
+    body3["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body3["passphrase"] = json!(PASS);
+    body3["approval"] = json!(approval3);
+
+    let (st, got) = req(
+        &app3,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body3),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{got}");
+    assert_eq!(got["left"], json!([PB_VOL]), "{got}");
+    assert!(got.get("restored").is_none(), "{got}");
+    assert!(
+        guards::restore_marks_set(&state3).unwrap().is_empty(),
+        "panic after start must not mark a running node as unfinished"
+    );
 }
 
 #[tokio::test]
@@ -1650,4 +1805,1289 @@ async fn live_docker_helper_write_readback_and_cleanup_leaves_zero_leftovers() {
     assert_eq!(before_containers.len(), after_containers.len());
     assert_eq!(before_volumes.len(), after_volumes.len());
     let _ = AtomicUsize::new(0).load(Ordering::Relaxed);
+}
+
+fn mysterium_catalog_spec(state: &WorkerState) -> Value {
+    let dc = guards::docker_conf(state, "mysterium").unwrap();
+    let image = dc["image"].as_str().unwrap().to_owned();
+    let command = dc["command"]
+        .as_str()
+        .unwrap()
+        .replace("${UDP_PORTS}", "23000:23029");
+    json!({
+        "image": image,
+        "command": command,
+        "env": {
+            "UI_ADDRESS": "127.0.0.1",
+            "UDP_PORTS": "23000:23029"
+        },
+        "volumes": {
+            "mysterium-data": { "bind": "/var/lib/mysterium-node", "mode": "rw" }
+        },
+        "ports": {}
+    })
+}
+
+fn anyone_catalog_spec(state: &WorkerState) -> Value {
+    let dc = guards::docker_conf(state, "anyone-protocol").unwrap();
+    let image = dc["image"].as_str().unwrap().to_owned();
+    json!({
+        "image": image,
+        "command": "",
+        "env": {},
+        "volumes": {
+            "anon-data": { "bind": "/var/lib/anon", "mode": "rw" },
+            "anon-config": { "bind": "/etc/anon", "mode": "rw" },
+            "anon-run": { "bind": "/run/anon", "mode": "rw" }
+        },
+        "ports": { "9001/tcp": 9001 }
+    })
+}
+
+fn encode_raw_tar_header(
+    name: &str,
+    typeflag: u8,
+    size: u64,
+    linkname: &str,
+    data: &[u8],
+) -> Vec<u8> {
+    let mut block = [0u8; 512];
+    let nb = name.as_bytes();
+    block[..nb.len().min(100)].copy_from_slice(&nb[..nb.len().min(100)]);
+    block[100..108].copy_from_slice(b"0000600\0");
+    block[108..116].copy_from_slice(b"0000000\0");
+    block[116..124].copy_from_slice(b"0000000\0");
+    block[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+    block[136..148].copy_from_slice(format!("{:011o}\0", 1_700_000_000u64).as_bytes());
+    block[156] = typeflag;
+    let lb = linkname.as_bytes();
+    block[157..157 + lb.len().min(100)].copy_from_slice(&lb[..lb.len().min(100)]);
+    block[257..263].copy_from_slice(b"ustar\0");
+    block[263..265].copy_from_slice(b"00");
+    block[148..156].copy_from_slice(b"        ");
+    let sum: u32 = block.iter().map(|&b| u32::from(b)).sum();
+    block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut out = Vec::from(block);
+    out.extend_from_slice(data);
+    let rem = data.len() % 512;
+    if rem != 0 {
+        out.resize(out.len() + (512 - rem), 0);
+    }
+    out
+}
+
+#[tokio::test]
+async fn fence_gated_restore_refuses_without_operator_network_and_keeps_approval_valid() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("mysterium", "mysterium-node", b"myst-key", 0, 0o600);
+    let approval = sign_restore(&state, "mysterium", &bundle, "n-myst-refuse");
+    let mut body = mysterium_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/mysterium/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        got["detail"].as_str().unwrap().contains("LAN fence"),
+        "expected fence refusal text: {got}"
+    );
+    assert!(
+        docker.calls().is_empty(),
+        "Docker must not be touched: {:?}",
+        docker.calls()
+    );
+    assert!(docker.inner.lock().unwrap().volumes.is_empty());
+    assert!(docker.inner.lock().unwrap().containers.is_empty());
+    assert!(guards::restore_marks_set(&state).unwrap().is_empty());
+
+    // Approval must still be valid (unspent).
+    let digest = hex::encode(Sha256::digest(&bundle));
+    assert!(
+        step_up::check(
+            &state.step_up_nonces,
+            Some(WORKER_KEY),
+            Some(approval.as_str()),
+            step_up::ACTION_RESTORE,
+            &step_up::restore_target("mysterium", &state.client_id, &digest),
+            None,
+        )
+        .is_ok(),
+        "approval must remain unspent after fence refusal"
+    );
+}
+
+#[tokio::test]
+async fn fence_gated_restore_with_operator_network_sets_failed_mark_and_restart_no() {
+    let docker = FakeDocker::default();
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .networks
+        .insert("op-net".into());
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .check_failed_mark_on_container_create = Some(dir.path().to_path_buf());
+
+    let auth = WorkerAuthConfig {
+        worker_key: Some(Secret::new(WORKER_KEY)),
+        fleet_key: None,
+        key_pending: false,
+        worker_name: "test-worker".into(),
+        worker_url: "http://127.0.0.1:8081".into(),
+    };
+    let client = DockerClient::new(DockerEndpoint::parse(&host).unwrap());
+    let mut state = WorkerState::new(auth, client);
+    state.docker_host = host.clone();
+    state.data_dir = dir.path().to_path_buf();
+    state.client_id = "worker-test-id".into();
+    state.isolation_env = "off".into();
+    state.container_network = Some("op-net".into());
+    let state = Arc::new(state);
+    let app = build_worker_router_with_state(state.clone());
+
+    let bundle = make_bundle("mysterium", "mysterium-node", b"myst-key-op", 0, 0o600);
+    let approval = sign_restore(&state, "mysterium", &bundle, "n-myst-opnet");
+    let mut body = mysterium_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/mysterium/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{got}");
+    assert_eq!(got["status"], "restored");
+
+    let inner = docker.inner.lock().unwrap();
+    assert_eq!(
+        inner.failed_mark_existed_before_container_create,
+        Some(true),
+        "fence-gated restore must write .fence_gated_failed before creating the container"
+    );
+    let container = inner
+        .containers
+        .values()
+        .find(|c| c["Name"].as_str() == Some("/cashpilot-mysterium"))
+        .expect("mysterium container must exist");
+    assert_eq!(
+        container
+            .pointer("/HostConfig/RestartPolicy/Name")
+            .and_then(Value::as_str),
+        Some("no"),
+        "fence-gated container must use restart policy 'no': {container}"
+    );
+}
+
+#[tokio::test]
+async fn helper_removal_error_undoes_restore_and_records_left_volume() {
+    let docker = FakeDocker::default();
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .fail_delete_container_names
+        .insert("cashpilot-proxybase-xyz.restore".into());
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"wallet-key", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-helper-rm");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(
+        got["left"],
+        json!(["cashpilot-proxybase-xyz.restore", PB_VOL]),
+        "{got}"
+    );
+    assert!(got.get("restored").is_none(), "{got}");
+    assert!(
+        guards::restore_marks_set(&state)
+            .unwrap()
+            .contains("proxybase-xyz"),
+        "unfinished mark must stay on disk when helper removal fails"
+    );
+    let (st_start, _) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/start",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(st_start, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn empty_unfinished_record_keeps_hold_on_delete_with_volumes() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().volumes.insert(
+        PB_VOL.into(),
+        json!({"Name": PB_VOL, "Labels": {}, "CreatedAt": "2026-04-01T12:00:00Z"}),
+    );
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".restore_unfinished"), "proxybase-xyz\n").unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let (st, got) = req(
+        &app,
+        Method::DELETE,
+        "/api/containers/proxybase-xyz?delete_volumes=true&only_if_restore_unfinished=true",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{got}");
+    assert_eq!(got["deleted_volumes"], json!([]));
+    assert!(
+        guards::restore_marks_set(&state)
+            .unwrap()
+            .contains("proxybase-xyz"),
+        "empty unfinished record must keep the hold when no volume was confirmed"
+    );
+    let (st_deploy, got_deploy) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/deploy",
+        Some(proxybase_catalog_spec(&state)),
+        &[],
+    )
+    .await;
+    assert_eq!(st_deploy, StatusCode::CONFLICT, "{got_deploy}");
+}
+
+#[tokio::test]
+async fn extra_non_critical_volume_create_error_undoes_restore() {
+    let docker = FakeDocker::default();
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .fail_create_volume_names
+        .insert("anon-config".into());
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("anyone-protocol", "anon", b"relay-key", 0, 0o600);
+    let approval = sign_restore(&state, "anyone-protocol", &bundle, "n-anon-vol");
+    let mut body = anyone_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/anyone-protocol/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        guards::restore_marks_set(&state)
+            .unwrap()
+            .contains("anyone-protocol"),
+        "unfinished mark must stay when created critical volume stays on disk"
+    );
+    assert!(
+        docker
+            .inner
+            .lock()
+            .unwrap()
+            .volumes
+            .contains_key("anon-data"),
+        "created critical volume stays on disk for explicit user removal"
+    );
+}
+
+#[tokio::test]
+async fn unreadable_restore_mark_answers_conflict_with_nothing_restored() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".restore_unfinished")).unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"key", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-unreadable-mark");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        got["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Nothing was restored."),
+        "{got}"
+    );
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("POST") || c.starts_with("PUT") || c.starts_with("DELETE")),
+        "unreadable mark must not mutate Docker: {:?}",
+        docker.calls()
+    );
+}
+
+#[tokio::test]
+async fn create_unknown_outcome_fails_immediately_without_waiting_for_start() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().fail_create_container_504 = true;
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"key", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-504-create");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let started = std::time::Instant::now();
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "create-only unknown outcome must not wait for start: took {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn approval_checks_refuse_missing_invalid_wrong_bundle_wrong_service_and_reused() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"approval-key", 0, 0o600);
+    let other_bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"other-bytes", 0, 0o600);
+
+    // Missing approval -> 400.
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!("");
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{got}");
+
+    // Junk approval, wrong bundle digest, wrong service -> 403 step_up_rejected.
+    let wrong_bundle_tok = sign_restore(&state, "proxybase-xyz", &other_bundle, "n-wrong-b");
+    let wrong_svc_tok = sign_restore(&state, "mysterium", &bundle, "n-wrong-s");
+    for (label, tok) in [
+        ("junk", "not-a-valid-token".to_owned()),
+        ("wrong-bundle", wrong_bundle_tok),
+        ("wrong-service", wrong_svc_tok),
+    ] {
+        let mut body = proxybase_catalog_spec(&state);
+        body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+        body["passphrase"] = json!(PASS);
+        body["approval"] = json!(tok);
+        let (st, got) = req(
+            &app,
+            Method::POST,
+            "/api/containers/proxybase-xyz/restore",
+            Some(body),
+            &[],
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{label}: {got}");
+        assert_eq!(got["detail"]["error"], "step_up_rejected", "{label}: {got}");
+    }
+    assert!(
+        docker.calls().is_empty(),
+        "refused approvals must not touch Docker"
+    );
+
+    // Valid approval used once succeeds; reusing it gives 403 step_up_rejected.
+    let reuse_tok = sign_restore(&state, "proxybase-xyz", &bundle, "n-reuse-once");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(reuse_tok);
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body.clone()),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{got}");
+
+    let calls_before_reuse = docker.calls().len();
+    let (st2, got2) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st2, StatusCode::FORBIDDEN, "{got2}");
+    assert_eq!(got2["detail"]["error"], "step_up_rejected", "{got2}");
+    assert_eq!(docker.calls().len(), calls_before_reuse);
+}
+
+#[tokio::test]
+async fn unfinished_mark_is_written_before_first_docker_volume_create() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .check_mark_on_first_volume_create = Some(dir.path().to_path_buf());
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"mark-order", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-mark-first");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{got}");
+    assert_eq!(
+        docker
+            .inner
+            .lock()
+            .unwrap()
+            .mark_existed_before_first_volume_create,
+        Some(true),
+        ".restore_unfinished must exist on disk before the first Docker volume creation"
+    );
+}
+
+#[tokio::test]
+async fn volume_nonce_swap_after_container_create_stops_before_helper() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().swap_nonce_on_container_create =
+        Some((PB_VOL.into(), "foreign-nonce-1".into()));
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"nonce-1", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-swap-after-create");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c == "POST /containers/create?name=cashpilot-proxybase-xyz.restore"),
+        "helper must not be created when volume nonce changed after container create: {:?}",
+        docker.calls()
+    );
+}
+
+#[tokio::test]
+async fn volume_nonce_swap_before_archive_write_stops_before_put_archive() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().swap_nonce_on_helper_create =
+        Some((PB_VOL.into(), "foreign-nonce-2".into()));
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"nonce-2", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-swap-before-write");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["left"], json!([PB_VOL]), "{got}");
+    assert!(got.get("restored").is_none(), "{got}");
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("PUT /containers/")),
+        "put_archive must not run when volume nonce changed right before write: {:?}",
+        docker.calls()
+    );
+}
+
+#[tokio::test]
+async fn container_not_in_created_state_after_create_undoes_restore() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().created_container_status = Some("running".into());
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"not-created", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-not-created");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("PUT /containers/")),
+        "must undo before writing when container is not in created state"
+    );
+}
+
+#[tokio::test]
+async fn container_already_running_before_start_undoes_restore() {
+    let docker = FakeDocker::default();
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .mark_container_running_on_get_archive = true;
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"already-started", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-already-started");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["left"], json!([PB_VOL]), "{got}");
+    assert!(
+        !docker.calls().iter().any(|c| c.ends_with("/start")),
+        "start must not be called when container already ran before finish"
+    );
+}
+
+#[tokio::test]
+async fn running_restore_blocks_other_claims_and_is_excluded_from_heartbeat() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().hold_put_archive = true;
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"running-claims", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-running-claims");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let app_first = app.clone();
+    let first = tokio::spawn(async move {
+        req(
+            &app_first,
+            Method::POST,
+            "/api/containers/proxybase-xyz/restore",
+            Some(body),
+            &[],
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(60), docker.put_entered.notified())
+        .await
+        .expect("restore should reach put_archive");
+
+    // Running restore is seen by start, backup, and DELETE claims.
+    let (st_start, got_start) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/start",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(st_start, StatusCode::CONFLICT, "start: {got_start}");
+    let (st_bak, got_bak) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/backup",
+        Some(json!({"passphrase": PASS})),
+        &[],
+    )
+    .await;
+    assert_eq!(st_bak, StatusCode::CONFLICT, "backup: {got_bak}");
+    let (st_del, got_del) = req(
+        &app,
+        Method::DELETE,
+        "/api/containers/proxybase-xyz?delete_volumes=true",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(st_del, StatusCode::CONFLICT, "delete: {got_del}");
+
+    // Heartbeat must exclude a slug that is currently restoring.
+    let hb = cashpilot_worker::heartbeat::build_heartbeat_payload(
+        &state,
+        vec![],
+        true,
+        true,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        hb["system_info"]["restore_unfinished"],
+        json!([]),
+        "running restore must not appear in heartbeat restore_unfinished: {hb}"
+    );
+
+    docker.put_barrier.notify_one();
+    let (st_ok, got_ok) = first.await.unwrap();
+    assert_eq!(st_ok, StatusCode::OK, "{got_ok}");
+}
+
+#[tokio::test]
+async fn restore_refuses_when_deploy_removal_or_operation_claim_is_active() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"claim-busy", 0, 0o600);
+    for (idx, which) in ["deploying", "removing", "operating"].iter().enumerate() {
+        {
+            let mut work = state.slug_work.lock().unwrap();
+            match *which {
+                "deploying" => {
+                    work.deploying.insert("proxybase-xyz".into(), 1);
+                }
+                "removing" => {
+                    work.removing.insert("proxybase-xyz".into(), 1);
+                }
+                "operating" => {
+                    work.operating.insert("proxybase-xyz".into(), 1);
+                }
+                _ => unreachable!(),
+            }
+        }
+        let approval = sign_restore(&state, "proxybase-xyz", &bundle, &format!("n-busy-{idx}"));
+        let mut body = proxybase_catalog_spec(&state);
+        body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+        body["passphrase"] = json!(PASS);
+        body["approval"] = json!(approval);
+
+        let (st, got) = req(
+            &app,
+            Method::POST,
+            "/api/containers/proxybase-xyz/restore",
+            Some(body),
+            &[],
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "{which}: {got}");
+        assert_eq!(got["restored"], false, "{which}: {got}");
+
+        let mut work = state.slug_work.lock().unwrap();
+        work.deploying.clear();
+        work.removing.clear();
+        work.operating.clear();
+    }
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("POST") || c.starts_with("PUT") || c.starts_with("DELETE")),
+        "unreadable mark must not mutate Docker: {:?}",
+        docker.calls()
+    );
+}
+
+#[tokio::test]
+async fn delete_checks_nonce_and_created_at_immediately_before_removing_volume() {
+    // 1. Nonce swapped between review and DELETE removal.
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().volumes.insert(
+        PB_VOL.into(),
+        json!({
+            "Name": PB_VOL,
+            "Labels": {"cashpilot.restore": "nonce-ok"},
+            "CreatedAt": "2026-04-01T12:00:00Z",
+        }),
+    );
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+    guards::mark_restore_unfinished(
+        &state,
+        "proxybase-xyz",
+        true,
+        &[format!("{PB_VOL}:nonce-ok")],
+    );
+
+    let (st, got) = req(
+        &app,
+        Method::DELETE,
+        "/api/containers/proxybase-xyz?delete_volumes=true&only_if_restore_unfinished=true",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    let cset = got["detail"]["critical_set"].as_str().unwrap().to_owned();
+    // Reset counter so next DELETE passes restore_owned + critical_set check (GETs 1 & 2)
+    // and only sees the swapped nonce right before remove_volume (GET 3).
+    {
+        let mut inner = docker.inner.lock().unwrap();
+        inner.volume_get_counts.clear();
+        inner.swap_volume_nonce_after_get = Some((PB_VOL.into(), 3, "nonce-swapped".into()));
+    }
+    let del_target = step_up::delete_target("proxybase-xyz", &state.client_id, Some(&cset));
+    let del_tok = step_up::sign(
+        WORKER_KEY,
+        step_up::ACTION_DELETE_CRITICAL,
+        &del_target,
+        300,
+        None,
+        "del-swap-nonce",
+    )
+    .unwrap();
+    let qs: String = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("delete_volumes", "true")
+        .append_pair("allow_delete_critical", "true")
+        .append_pair("only_if_restore_unfinished", "true")
+        .append_pair("critical_set", &cset)
+        .finish();
+    let (st, got) = req(
+        &app,
+        Method::DELETE,
+        &format!("/api/containers/proxybase-xyz?{qs}"),
+        None,
+        &[(step_up::APPROVAL_HEADER, &del_tok)],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{got}");
+    assert_eq!(got["deleted_volumes"], json!([]));
+    assert_eq!(got["replaced_volumes"], json!([PB_VOL]));
+    assert!(docker.inner.lock().unwrap().volumes.contains_key(PB_VOL));
+
+    // 2. CreatedAt changed (same nonce) between review and DELETE removal.
+    let docker2 = FakeDocker::default();
+    docker2.inner.lock().unwrap().volumes.insert(
+        PB_VOL.into(),
+        json!({
+            "Name": PB_VOL,
+            "Labels": {"cashpilot.restore": "nonce-ok"},
+            "CreatedAt": "2026-04-01T12:00:00Z",
+        }),
+    );
+    docker2
+        .inner
+        .lock()
+        .unwrap()
+        .swap_volume_created_at_after_get = Some((PB_VOL.into(), 3, "2026-04-01T13:00:00Z".into()));
+    let host2 = start_fake_docker(docker2.clone()).await;
+    let dir2 = tempfile::tempdir().unwrap();
+    let (state2, app2) = make_worker(&host2, dir2.path()).await;
+    guards::mark_restore_unfinished(
+        &state2,
+        "proxybase-xyz",
+        true,
+        &[format!("{PB_VOL}:nonce-ok")],
+    );
+    let del_target2 = step_up::delete_target("proxybase-xyz", &state2.client_id, Some(&cset));
+    let del_tok2 = step_up::sign(
+        WORKER_KEY,
+        step_up::ACTION_DELETE_CRITICAL,
+        &del_target2,
+        300,
+        None,
+        "del-swap-created",
+    )
+    .unwrap();
+    let (st2, got2) = req(
+        &app2,
+        Method::DELETE,
+        &format!("/api/containers/proxybase-xyz?{qs}"),
+        None,
+        &[(step_up::APPROVAL_HEADER, &del_tok2)],
+    )
+    .await;
+    assert_eq!(st2, StatusCode::OK, "{got2}");
+    assert_eq!(got2["deleted_volumes"], json!([]));
+    assert_eq!(got2["replaced_volumes"], json!([PB_VOL]));
+    assert!(docker2.inner.lock().unwrap().volumes.contains_key(PB_VOL));
+}
+
+#[tokio::test]
+async fn delete_volume_failure_puts_helper_back_and_keeps_unfinished_mark() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().mutate_readback_bytes = true;
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"key-del-fail", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-del-fail-setup");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+    let (st, _) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    let (st, got) = req(
+        &app,
+        Method::DELETE,
+        "/api/containers/proxybase-xyz?delete_volumes=true&only_if_restore_unfinished=true",
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    let cset = got["detail"]["critical_set"].as_str().unwrap().to_owned();
+
+    // Now make DELETE /volumes/proxybase-data fail with 500.
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .fail_delete_volume_names
+        .insert(PB_VOL.into());
+    let del_target = step_up::delete_target("proxybase-xyz", &state.client_id, Some(&cset));
+    let del_tok = step_up::sign(
+        WORKER_KEY,
+        step_up::ACTION_DELETE_CRITICAL,
+        &del_target,
+        300,
+        None,
+        "del-fail-vol",
+    )
+    .unwrap();
+    let qs: String = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("delete_volumes", "true")
+        .append_pair("allow_delete_critical", "true")
+        .append_pair("only_if_restore_unfinished", "true")
+        .append_pair("critical_set", &cset)
+        .finish();
+    let (st, got) = req(
+        &app,
+        Method::DELETE,
+        &format!("/api/containers/proxybase-xyz?{qs}"),
+        None,
+        &[(step_up::APPROVAL_HEADER, &del_tok)],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{got}");
+    assert_eq!(got["deleted_volumes"], json!([]));
+    assert_eq!(got["failed_volumes"], json!([PB_VOL]));
+    assert!(
+        docker
+            .inner
+            .lock()
+            .unwrap()
+            .containers
+            .values()
+            .any(|c| c["Name"].as_str() == Some("/cashpilot-proxybase-xyz.restore")),
+        "helper must be put back when volume deletion fails"
+    );
+    assert!(
+        guards::restore_marks_set(&state)
+            .unwrap()
+            .contains("proxybase-xyz"),
+        "unfinished mark must stay on disk when a volume remains"
+    );
+}
+
+#[tokio::test]
+async fn wrong_volume_name_at_critical_target_refuses_before_approval_and_docker() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"wrong-vol", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-wrong-vol");
+    let mut body = proxybase_catalog_spec(&state);
+    body["volumes"] = json!({
+        "not-the-catalog-volume": { "bind": PB_TARGET, "mode": "rw" }
+    });
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{got}");
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("POST") || c.starts_with("PUT") || c.starts_with("DELETE")),
+        "unreadable mark must not mutate Docker: {:?}",
+        docker.calls()
+    );
+    let digest = hex::encode(Sha256::digest(&bundle));
+    assert!(
+        step_up::check(
+            &state.step_up_nonces,
+            Some(WORKER_KEY),
+            Some(approval.as_str()),
+            step_up::ACTION_RESTORE,
+            &step_up::restore_target("proxybase-xyz", &state.client_id, &digest),
+            None,
+        )
+        .is_ok(),
+        "approval must not be spent when critical volume name is wrong"
+    );
+}
+
+#[tokio::test]
+async fn recipient_key_sealed_bundle_is_refused_with_exact_message() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let (_priv_key, pub_key) = cashpilot_backup::generate_recipient_keypair().unwrap();
+    let tar = encode_tar(&[ArchiveEntry {
+        name: format!("{PB_FOLDER}/identity.key"),
+        kind: '0',
+        mode: 0o600,
+        uid: 0,
+        gid: 0,
+        mtime: 1_700_000_000,
+        linkname: String::new(),
+        data: b"key-sealed".to_vec(),
+    }]);
+    let mut meta = Map::new();
+    meta.insert("slug".into(), json!("proxybase-xyz"));
+    let bundle = seal(&tar, SealTarget::RecipientPublicKeyHex(&pub_key), meta).unwrap();
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-recipient");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{got}");
+    assert_eq!(
+        got["detail"],
+        "This file is sealed to a key, not a passphrase. Its private key never goes through the dashboard: restore it with the command line steps in the backup guide. Nothing was restored."
+    );
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("POST") || c.starts_with("PUT") || c.starts_with("DELETE")),
+        "unreadable mark must not mutate Docker: {:?}",
+        docker.calls()
+    );
+}
+
+#[tokio::test]
+async fn failed_container_removal_during_undo_reports_container_in_left() {
+    let docker = FakeDocker::default();
+    {
+        let mut inner = docker.inner.lock().unwrap();
+        inner.fail_put_archive = true;
+        inner
+            .fail_delete_container_names
+            .insert("cashpilot-proxybase-xyz".into());
+    }
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"left-container", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-left-c");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    let left: Vec<String> = got["left"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+        .collect();
+    assert!(
+        left.contains(&"cashpilot-proxybase-xyz".to_owned()),
+        "left must include the container that could not be removed: {got}"
+    );
+    assert!(left.contains(&PB_VOL.to_owned()), "{got}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unwritable_restore_mark_before_start_undoes_restore() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .make_data_dir_readonly_on_get_archive = Some(dir.path().to_path_buf());
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"ro-mark", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-ro-mark");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700));
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["left"], json!([PB_VOL]), "{got}");
+    assert!(
+        !docker.calls().iter().any(|c| c.ends_with("/start")),
+        "container must not be started when unfinished mark cannot be cleared"
+    );
+}
+
+#[tokio::test]
+async fn unsafe_archives_refused_with_exact_messages_and_zero_docker_calls() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    let end = [0u8; 1024];
+    let mut dup = encode_raw_tar_header(".proxybase/a", b'0', 1, "", b"x");
+    dup.extend_from_slice(&encode_raw_tar_header(".proxybase/a", b'0', 1, "", b"y"));
+    dup.extend_from_slice(&end);
+
+    let mut abs = encode_raw_tar_header("/etc/passwd", b'0', 3, "", b"abc");
+    abs.extend_from_slice(&end);
+
+    let mut dotdot = encode_raw_tar_header(".proxybase/../escape", b'0', 3, "", b"abc");
+    dotdot.extend_from_slice(&end);
+
+    let mut hl = encode_raw_tar_header(".proxybase/hl", b'1', 0, "../outside", &[]);
+    hl.extend_from_slice(&end);
+
+    let mut sl = encode_raw_tar_header(".proxybase/sl", b'2', 0, "../outside", &[]);
+    sl.extend_from_slice(&end);
+
+    let mut sparse = encode_raw_tar_header(".proxybase/sp", b'S', 0, "", &[]);
+    sparse.extend_from_slice(&end);
+
+    let mut huge = encode_raw_tar_header(".proxybase/huge", b'0', 257 * 1024 * 1024, "", b"tiny");
+    huge.extend_from_slice(&end);
+
+    let cases: [(&str, Vec<u8>, &str); 7] = [
+        (
+            "absolute",
+            abs,
+            "The backup holds an unsafe entry and was not restored: '/etc/passwd' is an absolute path. Nothing was restored.",
+        ),
+        (
+            "dotdot",
+            dotdot,
+            "The backup holds an unsafe entry and was not restored: '.proxybase/../escape' leaves its folder. Nothing was restored.",
+        ),
+        (
+            "hardlink",
+            hl,
+            "The backup holds an unsafe entry and was not restored: '.proxybase/hl' links to '../outside', outside its folder. Nothing was restored.",
+        ),
+        (
+            "symlink",
+            sl,
+            "The backup holds an unsafe entry and was not restored: '.proxybase/sl' links to '../outside', outside its folder. Nothing was restored.",
+        ),
+        (
+            "duplicate",
+            dup,
+            "The backup holds an unsafe entry and was not restored: '.proxybase/a' appears twice (each path may appear once). Nothing was restored.",
+        ),
+        (
+            "sparse",
+            sparse,
+            "The backup holds an unsafe entry and was not restored: '.proxybase/sp' is a sparse file (refused: a few bytes in the file unpack to gigabytes). Nothing was restored.",
+        ),
+        (
+            "claimed-huge",
+            huge,
+            "The backup unpacks to more than 256 MB and was not restored (size cap). No export is that large. Nothing was restored.",
+        ),
+    ];
+
+    for (label, raw_tar, expected_detail) in cases {
+        let mut meta = Map::new();
+        meta.insert("slug".into(), json!("proxybase-xyz"));
+        let bundle = seal(&raw_tar, SealTarget::Passphrase(PASS), meta).unwrap();
+        let approval = sign_restore(&state, "proxybase-xyz", &bundle, &format!("n-arc-{label}"));
+        let mut body = proxybase_catalog_spec(&state);
+        body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+        body["passphrase"] = json!(PASS);
+        body["approval"] = json!(approval);
+
+        let (st, got) = req(
+            &app,
+            Method::POST,
+            "/api/containers/proxybase-xyz/restore",
+            Some(body),
+            &[],
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{label}: {got}");
+        assert_eq!(got["detail"], expected_detail, "{label}: {got}");
+    }
+    assert!(
+        docker.calls().is_empty(),
+        "unsafe archives must never reach Docker: {:?}",
+        docker.calls()
+    );
 }
