@@ -1,6 +1,6 @@
 // The Settings page: language, how this computer runs, the runtime, variables,
 // collectors, image updates, restore and the background helper.
-import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
+import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, NotReady, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app/hooks";
@@ -17,7 +17,7 @@ import { ht, t } from "../render/i18n";
 import { draftOf, drawsOver, ImageUpdateEdits, renderImageUpdatesCard } from "../render/imageupdates";
 import { ipChecksSaves, renderIPChecksCard } from "../render/ipquality";
 import { renderLanguageCard } from "../render/language";
-import { type ModeCardView, renderModeCard } from "../render/mode";
+import { type ModeCardView, renderModeCard, renderModeCardMissing } from "../render/mode";
 import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../render/restore";
 import { renderRuntimeSettings, runtimeProviderNote } from "../render/runtime_state";
 import { runSave, saveNoteSlot } from "../render/savenote";
@@ -73,18 +73,23 @@ export async function renderSettings(current: AppState) {
     backgroundError = String(error);
   }
   // A restore that did not finish holds its service; the card lists it. An error
-  // reading the list is shown, never read as "none".
+  // reading the list is shown, never read as "none". A command that this version does
+  // not have is no error: its card says so.
   let unfinished: UnfinishedRestore[] = [];
+  let restoreMissing = "";
+  let modeMissing = "";
   try {
     unfinished = (await UnfinishedRestores()) || [];
   } catch (error) {
-    showErrorToast({scope: "restore", error: String(error)});
+    if (error instanceof NotReady) restoreMissing = error.message;
+    else showErrorToast({scope: "restore", error: String(error)});
   }
   try {
     modeState = await GetModeState();
   } catch (error) {
     modeState = null;
-    showErrorToast({scope: "mode", error: String(error)});
+    if (error instanceof NotReady) modeMissing = error.message;
+    else showErrorToast({scope: "mode", error: String(error)});
   }
   if (request !== settingsRequest || activeView !== "settings") return;
   await refreshRuntimeSnapshot();
@@ -106,7 +111,7 @@ export async function renderSettings(current: AppState) {
         <main class="page-content">
           ${pageHead(t("main.settings.title"))}
           ${languageState ? renderLanguageCard(languageState) : ""}
-          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft) : ""}</div>
+          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
           <div id="runtime-settings-slot">${renderRuntimeSettings(runtime)}</div>
           <section class="card">
             <div class="card-header">
@@ -149,7 +154,7 @@ export async function renderSettings(current: AppState) {
 
           ${renderSessionConsentCard((state ?? current).config?.sessionConsent, current.services)}
 
-          ${renderRestoreCard(unfinished)}
+          ${renderRestoreCard(unfinished, restoreMissing)}
 
           ${renderBackgroundCard(background, backgroundError)}
 

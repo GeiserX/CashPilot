@@ -8,7 +8,8 @@ import { ht, raw } from "./i18n.js";
 
 /**
  * Rust keeps these two keys when their box comes empty, so Remove sends another name.
- * The pairing key has none: an empty one ends the pairing.
+ * The pairing key has none: an empty one removes the key. A computer that has joined the
+ * same server already goes on reporting to it.
  */
 const CLEAR_NAMES: Record<string, string> = {
   earnfmSupabaseAnonKey: "clearEarnfmSupabaseAnonKey",
@@ -83,8 +84,8 @@ export function settingField(input: SettingInput): SettingField {
 
 /**
  * What Save sends to SaveSettings. A secret box left blank is left out, so the
- * backend keeps the saved value; only Remove sends it empty, which unpairs, or sends
- * the name that clears it (CLEAR_NAMES).
+ * backend keeps the saved value; only Remove sends it empty, or sends the name
+ * that clears it (CLEAR_NAMES).
  * A plain field still holding the value it was drawn with is left out too: the
  * backend keeps every key Save does not send. So a form drawn before a join or
  * a leave in the "How this computer runs" card cannot put the old server address
