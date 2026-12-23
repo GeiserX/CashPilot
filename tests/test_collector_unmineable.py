@@ -314,7 +314,7 @@ def test_credential_check_gives_payout_address_advice(monkeypatch, address):
 def test_xmr_is_priced_and_the_listed_coins_are_too():
     from app import exchange_rates
 
-    for coin, coin_id in {"XMR": "monero", "SHIB": "shiba-inu", "DOGE": "dogecoin", "BNB": "binancecoin"}.items():
+    for coin, coin_id in {"XMR": "monero", "SHIB": "shiba-inu", "DOGE": "dogecoin", "BNB": "binancecoin", "NANO": "nano"}.items():
         assert exchange_rates.CRYPTO_IDS[coin] == coin_id
 
 
