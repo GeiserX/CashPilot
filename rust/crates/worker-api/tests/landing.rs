@@ -62,7 +62,7 @@ async fn only_authorized_get_serves_the_page() {
 async fn unavailable_worker_still_has_a_self_refreshing_page() {
     let html = page(json!({})).await;
     assert!(html.starts_with("<!DOCTYPE html>\n<html lang=\"en\">"));
-    assert!(html.contains("<title>CashPilot Worker — worker</title>"));
+    assert!(html.contains("<title>CashPilotClub Worker — worker</title>"));
     assert!(html.contains(r#"<meta http-equiv="refresh" content="30">"#));
     assert!(html.contains("<label>Docker</label><span>Not available</span>"));
     assert!(
@@ -84,7 +84,7 @@ async fn connected_worker_escapes_identity_and_url_and_hides_previous_error() {
         "last_error": "previous failure", "last_heartbeat": "04:00:01 UTC"
     }))
     .await;
-    assert!(html.contains("<title>CashPilot Worker — A&lt;&amp;&gt;&quot;&#x27; ñ</title>"));
+    assert!(html.contains("<title>CashPilotClub Worker — A&lt;&amp;&gt;&quot;&#x27; ñ</title>"));
     assert!(html.contains("<label>Name</label><span>A&lt;&amp;&gt;&quot;&#x27; ñ</span>"));
     assert!(html.contains("<label>ID</label><span>id&amp;</span>"));
     assert!(html.contains("<label>Host</label><span>host&lt;</span>"));
@@ -102,7 +102,7 @@ async fn disconnected_worker_uses_hostname_and_only_displays_the_escaped_error()
         "last_error": "plain http:// to 203.0.113.7 <offline> & 'paused'"
     }))
     .await;
-    assert!(html.contains("<title>CashPilot Worker — lab&amp;1</title>"));
+    assert!(html.contains("<title>CashPilotClub Worker — lab&amp;1</title>"));
     assert!(html.contains("Disconnected</span> — plain http:// to 203.0.113.7 &lt;offline&gt; &amp; &#x27;paused&#x27;</span>"));
     assert!(!html.contains("hidden.invalid"));
 }
@@ -195,7 +195,7 @@ async fn compose_policy_instructions_use_the_release_and_follow_the_mixed_access
     })).await;
     assert!(html.contains("remove that path from the worker. And its policy is not the one this worker image (v1.2.3) expects"));
     assert!(html.contains("drumsergio/cashpilot-socket-proxy:1.2.3"));
-    assert!(html.contains("/blob/v1.2.3/docker-compose.worker.yml"));
+    assert!(html.contains("/blob/v1.2.3/docker-compose.yml"));
     assert!(!html.contains("CASHPILOT_PROXY_POLICY"));
 }
 
