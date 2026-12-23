@@ -52,7 +52,7 @@ struct Provider {
     stop_takes: Mutex<Duration>,
     /// The copies whose stop only fails, by proxy and slug, and after how long.
     stop_fails: Mutex<BTreeMap<(i64, &'static str), Duration>>,
-    /// Each deploy and stop with its proxy, its service and when it came.
+    /// Each deploy, stop and start by the app with its proxy, its service and when it came.
     order: Mutex<Vec<(&'static str, i64, String, tokio::time::Instant)>>,
     sweeps: AtomicUsize,
     sweep: Mutex<Sweep>,
@@ -168,17 +168,23 @@ impl ProxyProvider for Provider {
         req.copy.held.verify("sample").unwrap();
         assert_eq!(req.own_ip, "203.0.113.9");
         self.note(if req.unless_tripped { "auto" } else { "start" });
+        if req.unless_tripped {
+            self.came("auto", &req.copy);
+        }
         if self.fail.load(SeqCst) {
             return answer(Err(ProxyError::Tripped("trip".into())));
         }
         if self.start_hangs.load(SeqCst) {
             return Box::pin(std::future::pending());
         }
-        for c in self.live.lock().unwrap().iter_mut() {
+        let pair = (req.copy.id, req.copy.held.slug());
+        let mut live = self.live.lock().unwrap();
+        for c in live.iter_mut().filter(|c| (c.id, &*c.slug) == pair) {
             c.status = "running".into();
             c.tunnel_status = "running".into();
             c.tripped = false
         }
+        drop(live);
         let (takes, tunnel) = (*self.start_takes.lock().unwrap(), self.tunnel());
         Box::pin(async move {
             tokio::time::sleep(takes).await;
@@ -1903,6 +1909,206 @@ async fn s43_a_row_of_changes_does_not_keep_the_cap_out() {
 
 const HANGS: Duration = Duration::from_secs(3600);
 
+/// Proxies 1 to `n` with 1 GB each and a deployed copy that runs.
+async fn deployed_copies(n: i64) -> Harness {
+    let h = fixture();
+    let mut v = values();
+    v.insert("cap_gb".into(), "1".into());
+    for id in 1..=n {
+        v.insert("host".into(), format!("other-{id}.net"));
+        assert_eq!(h.b.save_proxy(0, &v).await.unwrap().id, id);
+        let ack = ["account_risk".into()];
+        h.b.deploy_proxied_copy("sample", id, &ack).await.unwrap();
+    }
+    for id in 1..=n {
+        let mut live = h.p.live.lock().unwrap();
+        live.push(LiveCopy {
+            id,
+            slug: "sample".into(),
+            status: "running".into(),
+            tunnel_status: "running".into(),
+            app_starts: true,
+            traffic: Traffic {
+                tunnel_id: "t1".into(),
+                rx: Some(1),
+                tx: Some(0),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    }
+    h
+}
+impl Harness {
+    fn change(&self, id: i64, f: impl Fn(&mut LiveCopy)) {
+        let mut live = self.p.live.lock().unwrap();
+        live.iter_mut().filter(|c| c.id == id).for_each(f)
+    }
+    fn set_down(&self, id: i64) {
+        self.change(id, |c| {
+            (c.status, c.tunnel_status) = ("exited".into(), "exited".into())
+        });
+    }
+    fn runs(&self, id: i64) -> bool {
+        let live = self.p.live.lock().unwrap();
+        live.iter().any(|c| c.id == id && c.runs())
+    }
+    fn used(&self, id: i64) -> u64 {
+        self.b.read(|db| db.load(id)).unwrap().1.used_bytes
+    }
+    fn cap_notices(&self) -> usize {
+        let said =
+            |e: &AppEvent| matches!(e, AppEvent::Notice { scope, .. } if scope == "proxy-cap");
+        self.sink.events().iter().filter(|e| said(e)).count()
+    }
+}
+
+/// A cap that a listing shows as reached is held before the app starts anything, however
+/// many copies are down in it and whoever had the last turn.
+#[tokio::test(start_paused = true)]
+async fn s43_a_cap_goes_before_the_starts_of_the_same_pass() {
+    // With an earlier start of its copy, and with the highest ID and none.
+    for (full, earlier) in [(1, true), (4, false)] {
+        let h = deployed_copies(4).await;
+        if earlier {
+            h.set_down(full);
+            h.b.tick_once().await;
+            assert!(h.runs(full));
+        }
+        h.change(full, |c| c.traffic.rx = Some(870_000_000));
+        for _ in 0..5 {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            h.b.tick_once().await;
+        }
+        assert_eq!(h.used(full), 870_000_000);
+        h.change(full, |c| c.traffic.rx = Some(900_000_000));
+        let down = (1..=4).filter(|id| *id != full).collect::<Vec<_>>();
+        down.iter().for_each(|id| h.set_down(*id));
+        *h.p.start_takes.lock().unwrap() = Duration::from_secs(80);
+        h.p.order.lock().unwrap().clear();
+        let began = tokio::time::Instant::now();
+        let traffic = async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if h.runs(full) {
+                    h.change(full, |c| *c.traffic.rx.as_mut().unwrap() += 500_000);
+                }
+            }
+        };
+        tokio::select! {
+            () = traffic => {}
+            () = async {
+                h.b.tick_once().await;
+                h.b.tick_once().await;
+            } => {}
+        }
+        let mut want = vec![format!("stop {full} sample 0")];
+        want.extend(
+            (0..)
+                .zip(&down)
+                .map(|(n, id)| format!("auto {id} sample {}", n * 80)),
+        );
+        assert_eq!(since(&h, began), want);
+        assert_eq!(h.used(full), 900_000_000);
+        assert!(!h.runs(full) && down.iter().all(|id| h.runs(*id)));
+    }
+}
+
+/// The same when a new period starts copies again that an earlier cap stopped.
+#[tokio::test(start_paused = true)]
+async fn s43_a_cap_goes_before_the_copies_of_a_new_period() {
+    let h = deployed_copies(2).await;
+    h.change(1, |c| c.traffic.rx = Some(900_000_000));
+    h.b.tick_once().await;
+    assert!(!h.runs(1));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    h.set_down(2);
+    h.b.tick_once().await;
+    assert!(h.runs(2));
+    // Past the reset day.
+    NOW.set(1_704_067_200 + 7 * 86_400);
+    h.change(2, |c| c.traffic.rx = Some(900_000_001));
+    *h.p.start_takes.lock().unwrap() = Duration::from_secs(80);
+    h.p.order.lock().unwrap().clear();
+    let began = tokio::time::Instant::now();
+    h.b.tick_once().await;
+    assert_eq!(since(&h, began), ["stop 2 sample 0", "auto 1 sample 0"]);
+    assert!(h.runs(1) && !h.runs(2));
+    assert_eq!((h.used(1), h.used(2)), (0, 900_000_000));
+}
+
+/// A cap that is lifted while the pass stops copies is no reason for a stop any more, nor
+/// for a notice when it was not that proxy's turn yet. The same for a proxy that is gone.
+#[tokio::test(start_paused = true)]
+async fn s43_a_cap_lifted_during_the_stops_holds_nothing() {
+    for (lifted, gone, notices) in [(1, false, 2), (2, false, 1), (2, true, 1)] {
+        let h = capped_copies(2).await;
+        *h.p.stop_takes.lock().unwrap() = Duration::from_secs(60);
+        let began = tokio::time::Instant::now();
+        tokio::join!(h.b.tick_once(), async {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            if gone {
+                h.b.delete_proxy(lifted).unwrap();
+            } else {
+                h.b.reset_proxy_usage(lifted).await.unwrap();
+            }
+        });
+        for _ in 0..3 {
+            h.b.tick_once().await;
+        }
+        let mut order = since(&h, began);
+        order.retain(|c| c.contains(&format!(" {lifted} ")));
+        let want: &[_] = if lifted == 1 {
+            &["stop 1 sample 0", "auto 1 sample 60"]
+        } else {
+            &[]
+        };
+        assert_eq!(order, want, "{gone}");
+        assert!(h.runs(lifted) && !h.runs(3 - lifted));
+        assert_eq!(h.cap_notices(), notices, "{lifted} {gone}");
+        assert!(h.b.owed.lock().unwrap().is_empty());
+    }
+}
+
+/// A pass that is cut off has counted every proxy, so the next one tells of the caps.
+#[tokio::test(start_paused = true)]
+async fn s43_a_cap_is_told_after_a_pass_that_was_cut_off() {
+    let h = capped_copies(2).await;
+    h.p.stop_hangs.store(true, SeqCst);
+    let pass = tokio::time::timeout(Duration::from_secs(60), h.b.tick_once());
+    assert!(pass.await.is_err());
+    assert_eq!(h.cap_notices(), 0);
+    h.p.stop_hangs.store(false, SeqCst);
+    for _ in 0..2 {
+        h.b.tick_once().await;
+        assert_eq!(h.cap_notices(), 2);
+    }
+    assert!(!h.runs(1) && !h.runs(2));
+}
+
+/// The app looks again before it records what a tunnel's watchdog stopped. No cap waits for
+/// that, and a copy that its cap stops too stays down after the cap.
+#[tokio::test(start_paused = true)]
+async fn s43_a_cap_goes_before_a_look_at_what_the_watchdog_stopped() {
+    for tripped in [1, 2] {
+        let h = deployed_copies(2).await;
+        h.change(1, |c| c.traffic.rx = Some(900_000_000));
+        h.change(tripped, |c| {
+            c.tripped = true;
+            c.tunnel_status = "exited".into();
+        });
+        *h.p.status_takes.lock().unwrap() = Duration::from_secs(50);
+        h.p.order.lock().unwrap().clear();
+        let began = tokio::time::Instant::now();
+        h.b.tick_once().await;
+        assert_eq!(since(&h, began), ["stop 1 sample 50"], "{tripped}");
+        let records = h.b.read(|db| db.records(tripped)).unwrap();
+        assert!(records[0].tripped && !records[0].capped, "{tripped}");
+        h.b.reset_proxy_usage(1).await.unwrap();
+        assert_eq!((h.runs(1), h.runs(2)), (tripped == 2, tripped == 1));
+    }
+}
+
 /// Proxies 1 to `n`, with a running copy each that reaches its cap in the next listing.
 async fn capped_copies(n: i64) -> Harness {
     let h = deployed().await;
@@ -1952,6 +2158,10 @@ async fn passes_and_deploys(h: &Harness, n: i64, at: [u64; 5], end: u64) -> Vec<
         deploy(3),
         deploy(4),
     );
+    since(h, began)
+}
+/// What the provider was asked for, with the seconds since `began`.
+fn since(h: &Harness, began: tokio::time::Instant) -> Vec<String> {
     let order = h.p.order.lock().unwrap();
     order
         .iter()

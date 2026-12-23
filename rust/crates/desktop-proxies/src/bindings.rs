@@ -175,6 +175,9 @@ pub struct ProxyBindings {
     /// try failed, or nothing while none has ended. A proxy that is not here was not
     /// compared with a listing since its cap was reached or this app started.
     pub(crate) unstopped: Mutex<BTreeMap<i64, BTreeMap<String, String>>>,
+    /// The proxies whose cap was reached and that nobody was told of yet. A pass can be cut
+    /// off before it gets there.
+    pub(crate) untold: Mutex<BTreeSet<i64>>,
     /// The pairs that ran when their cap stopped them and whose mark could not be written,
     /// by proxy and slug, with until when a stop without an answer can take effect. Each
     /// pass, each reset and the next change of the copy writes them first. Lost only when the app ends before
@@ -311,6 +314,7 @@ impl ProxyBindings {
             provider,
             last: Mutex::default(),
             unstopped: Mutex::default(),
+            untold: Mutex::default(),
             owed: Mutex::default(),
             ticking: tokio::sync::Mutex::new(()),
             exit_scorer: None,
