@@ -32,9 +32,15 @@ fn cfg(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 #[tokio::test]
 async fn live_missing_credentials_texts_match_3x() {
+    type MissingCase<'a> = (
+        &'a str,
+        &'a [(&'a str, &'a str)],
+        Option<ErrorKind>,
+        &'a str,
+    );
     let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
     let overrides = EndpointOverrides::new();
-    let cases: &[(&str, &[(&str, &str)], Option<ErrorKind>, &str)] = &[
+    let cases: &[MissingCase<'_>] = &[
         (
             "anyone-protocol",
             &[("anyone-protocol_fingerprints", "   ")],
