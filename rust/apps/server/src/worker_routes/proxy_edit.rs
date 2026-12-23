@@ -24,10 +24,7 @@ fn truth(v: &Value) -> bool {
     }
 }
 fn number(v: &Value) -> Option<i64> {
-    v.as_i64()
-        .or_else(|| v.as_f64().map(|f| f as i64))
-        .or_else(|| v.as_bool().map(i64::from))
-        .or_else(|| v.as_str()?.trim().parse().ok())
+    crate::s6a_support::py_int(v)
 }
 fn define(old: &Value, body: &Value, lang: &str) -> Result<Value, ApiError> {
     let bad = |name: &str| {
@@ -157,9 +154,8 @@ fn define(old: &Value, body: &Value, lang: &str) -> Result<Value, ApiError> {
     out["rotating"] = json!(truth(field("rotating")));
     let cap = field("cap_gb");
     out["cap_gb"] = if truth(cap) && cap != "0" {
-        let gb = clean("cap_gb")
-            .parse::<f64>()
-            .map_err(|_| bad("traffic_cap_number_gb_empty"))?;
+        let gb = crate::s6a_support::py_float(cap)
+            .ok_or_else(|| bad("traffic_cap_number_gb_empty"))?;
         if !(0.001..=1_000_000.).contains(&gb) {
             return Err(bad("traffic_cap_must_between_0"));
         }
