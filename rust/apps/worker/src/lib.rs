@@ -28,6 +28,7 @@ pub mod read_routes;
 pub mod secret_env;
 pub mod state;
 pub mod state_backup;
+pub mod status;
 pub mod step_up;
 pub mod tar;
 pub mod wallet_seed;
@@ -337,10 +338,7 @@ pub fn resolve_worker_auth(
         fleet_key,
         key_pending: false,
         worker_name: settings.name.clone(),
-        worker_url: settings
-            .worker_url
-            .clone()
-            .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_WORKER_PORT}")),
+        worker_url: settings.worker_url.clone().unwrap_or_default(),
     })
 }
 
@@ -433,7 +431,7 @@ pub async fn bind(
     state.http_client = http_client;
     state.enroll_token = enroll_token;
     state.docker_host = docker_host.to_owned();
-    state.worker_port = port;
+    state.worker_port = u16::try_from(settings.advertised_port()).unwrap_or(port);
     state.data_dir = data_dir.clone();
     state.helper_image = settings.helper_image(None, false);
     state.container_dns = settings
@@ -507,12 +505,49 @@ pub async fn bind(
         let lower = raw.trim().to_ascii_lowercase();
         state.proxied_only = matches!(lower.as_str(), "1" | "true" | "yes" | "on");
     }
+    if let Some(raw) = env.raw("CASHPILOT_DRIFT_WARNINGS") {
+        let lower = raw.trim().to_ascii_lowercase();
+        state.drift_warnings_enabled = !matches!(lower.as_str(), "0" | "off" | "false" | "no");
+    }
     if let Some(rt) = env
         .raw("CASHPILOT_CONTAINER_RUNTIME")
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
         state.container_runtime = Some(rt.to_owned());
+    }
+    if let Some(raw) = env
+        .raw("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.container_runtime_overrides_raw = raw.to_owned();
+        let mut parsed = std::collections::BTreeMap::new();
+        let mut bad_entry: Option<String> = None;
+        for item in raw.split(',') {
+            let trimmed = item.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match trimmed.split_once('=') {
+                Some((slug, runtime)) if !slug.trim().is_empty() && !runtime.trim().is_empty() => {
+                    parsed.insert(slug.trim().to_owned(), runtime.trim().to_owned());
+                }
+                _ => {
+                    bad_entry = Some(trimmed.to_owned());
+                    break;
+                }
+            }
+        }
+        if let Some(bad) = bad_entry {
+            let quoted = format!("'{}'", bad.replace('\\', "\\\\").replace('\'', "\\'"));
+            state.container_runtime_overrides_error = Some(crate::i18n::t(
+                "err.orchestrator.cashpilot_container_runtime_overrides_has",
+                serde_json::json!({ "entry": quoted }),
+            ));
+        } else {
+            state.container_runtime_overrides = parsed;
+        }
     }
     if let Some(net) = env
         .raw("CASHPILOT_CONTAINER_NETWORK")
@@ -548,24 +583,6 @@ pub async fn bind(
         && v > 0
     {
         state.pids_limit = v;
-    }
-    if let Some(raw_ov) = env
-        .raw("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        state.container_runtime_overrides_raw = raw_ov.to_owned();
-        for pair in raw_ov.split(',') {
-            if let Some((k, v)) = pair.split_once('=') {
-                let k = k.trim();
-                let v = v.trim();
-                if !k.is_empty() && !v.is_empty() {
-                    state
-                        .container_runtime_overrides
-                        .insert(k.to_owned(), v.to_owned());
-                }
-            }
-        }
     }
     if let Some(raw) = env.raw("CASHPILOT_ALLOWED_VOLUME_ROOTS") {
         state.allowed_volume_roots_env = raw.to_owned();

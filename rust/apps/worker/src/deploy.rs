@@ -789,13 +789,23 @@ async fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
     } else {
         ver.to_owned()
     };
-    let compose_managed = if state.hostname.trim().is_empty() {
-        true
-    } else {
-        match state.docker.inspect_container(state.hostname.trim()).await {
-            Ok(c) => guards::label(&c, "com.docker.compose.project").is_some(),
-            Err(_) => true,
+    let compose_managed = {
+        let mut candidates: Vec<&str> = Vec::new();
+        let host = state.hostname.trim();
+        if !host.is_empty() {
+            candidates.push(host);
         }
+        if host != "cashpilot-worker" {
+            candidates.push("cashpilot-worker");
+        }
+        let mut found = None;
+        for cand in candidates {
+            if let Ok(c) = state.docker.inspect_container(cand).await {
+                found = Some(c);
+                break;
+            }
+        }
+        found.is_none_or(|c| guards::label(&c, "com.docker.compose.project").is_some())
     };
     if !compose_managed {
         let url = format!(
@@ -1834,33 +1844,94 @@ async fn aside_taken(
 
 const RECOVERED_ASIDES_FILE: &str = ".recovered_asides";
 
+static RECOVERED_ASIDES_LOCK: LazyLock<std::sync::Mutex<()>> =
+    LazyLock::new(|| std::sync::Mutex::new(()));
+static RECOVERED_ASIDES_TMP_SEQ: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
 fn aside_already_recovered(data_dir: &Path, id: &str) -> bool {
     if id.is_empty() {
         return false;
     }
+    let _guard = RECOVERED_ASIDES_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let Ok(raw) = std::fs::read_to_string(data_dir.join(RECOVERED_ASIDES_FILE)) else {
         return false;
     };
     raw.lines().any(|line| line.trim() == id)
 }
 
-fn mark_aside_recovered(data_dir: &Path, id: &str) {
-    if id.is_empty() || aside_already_recovered(data_dir, id) {
+fn write_recovered_asides_atomic(data_dir: &Path, ids: &BTreeSet<String>) -> std::io::Result<()> {
+    let path = data_dir.join(RECOVERED_ASIDES_FILE);
+    let seq = RECOVERED_ASIDES_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = data_dir.join(format!("{RECOVERED_ASIDES_FILE}.tmp.{seq}"));
+    let content = if ids.is_empty() {
+        String::new()
+    } else {
+        let mut body = ids.iter().cloned().collect::<Vec<_>>().join("\n");
+        body.push('\n');
+        body
+    };
+    let res = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(content.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+fn update_recovered_asides(data_dir: &Path, id: &str, add: bool) {
+    if id.is_empty() {
         return;
     }
+    let _guard = RECOVERED_ASIDES_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let path = data_dir.join(RECOVERED_ASIDES_FILE);
-    let mut lines: Vec<String> = std::fs::read_to_string(&path)
-        .ok()
-        .map(|s| {
-            s.lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(ToOwned::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    lines.push(id.to_owned());
-    let _ = std::fs::write(&path, format!("{}\n", lines.join("\n")));
+    let mut ids: BTreeSet<String> = match std::fs::read_to_string(&path) {
+        Ok(s) => s
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(ToOwned::to_owned)
+            .collect(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not read {RECOVERED_ASIDES_FILE} for {id}: {err}"
+            );
+            BTreeSet::new()
+        }
+    };
+    let changed = if add {
+        ids.insert(id.to_owned())
+    } else {
+        ids.remove(id)
+    };
+    if !changed {
+        return;
+    }
+    if let Err(err) = write_recovered_asides_atomic(data_dir, &ids) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not update {RECOVERED_ASIDES_FILE} for {id}: {err}"
+        );
+    }
+}
+
+pub fn mark_aside_recovered(data_dir: &Path, id: &str) {
+    update_recovered_asides(data_dir, id, true);
+}
+
+pub fn unmark_aside_recovered(data_dir: &Path, id: &str) {
+    update_recovered_asides(data_dir, id, false);
 }
 
 async fn remove_container_for_slug(
@@ -2778,6 +2849,25 @@ async fn deploy_raw(
         .is_some_and(|m| m.starts_with("container:"));
     let gated = guards::fence_gated(state, slug) && !joined;
 
+    // Validate command splitting before touching Docker so direct callers of deploy_raw
+    // never stop a running earner or start without a command on an unclosed quote.
+    let parsed_command: Option<Vec<String>> =
+        match spec.command.as_deref().filter(|c| !c.is_empty()) {
+            Some(cmd) => match secret_env::shlex_split(cmd) {
+                Some(tokens) => Some(tokens),
+                None => {
+                    return Err(DeployError::Runtime {
+                        status: StatusCode::BAD_REQUEST,
+                        message: t(
+                            "worker.docker_refused_container",
+                            json!({"reason": "Command has an unclosed quote or trailing escape."}),
+                        ),
+                    });
+                }
+            },
+            None => None,
+        };
+
     let initial_target = deploy_target(state, &name).await?;
     require_deploy_target(spec.expected_container.as_deref(), initial_target.as_ref())?;
 
@@ -3010,9 +3100,10 @@ async fn deploy_raw(
         if state.is_shutting_down() {
             return Err(DeployError::Runtime {
                 status: StatusCode::SERVICE_UNAVAILABLE,
-                message:
-                    "Worker is shutting down; deploy aborted before stopping the running container."
-                        .to_owned(),
+                message: t(
+                    "err.orchestrator.not_deployed_running_container_not",
+                    json!({"slug": slug, "problem": "worker is shutting down."}),
+                ),
             });
         }
         let old_id = guards::id_of(&old_c).to_owned();
@@ -3116,7 +3207,7 @@ async fn deploy_raw(
                     && guards::instance_of(&aside_c) == spec.instance
                     && guards::label(&aside_c, LABEL_PROXY).is_none()
                     && guards::label(&aside_c, LABEL_ROLE) != Some(guards::ROLE_TUNNEL);
-                if own_aside && !aside_already_recovered(&state.data_dir, guards::id_of(&aside_c)) {
+                if own_aside {
                     let aside_status = guards::status_of(&aside_c);
                     let aside_restarting = aside_c
                         .pointer("/State/Restarting")
@@ -3136,28 +3227,36 @@ async fn deploy_raw(
                         };
                         return Err(DeployError::Runtime {
                             status: StatusCode::CONFLICT,
-                            message: format!(
-                                "{aside_name} is still active ({shown}) and may still be using this service's data volume. Stop or remove {aside_name}, then deploy again."
+                            message: t(
+                                "err.orchestrator.not_deployed_running_container_not",
+                                json!({
+                                    "slug": slug,
+                                    "problem": format!(
+                                        "{aside_name} is still active ({shown}) and may still be using this service's data volume. Stop or remove {aside_name}, then deploy again."
+                                    ),
+                                }),
                             ),
                         });
                     }
-                    let keep_targets: BTreeSet<String> = guards::catalog_volumes(state, slug)
-                        .into_iter()
-                        .map(|(_, tgt)| norm_mount(&tgt))
-                        .collect();
-                    let (merged_vols, kept) = keep_live_mounts(
-                        &aside_c,
-                        &volumes,
-                        &spec.moved_mounts,
-                        Some(&keep_targets),
-                    );
-                    volumes = merged_vols;
-                    if !kept.is_empty() {
-                        refuse_critical_mounts(state, slug, &volumes).await?;
-                        kept_mounts = kept;
+                    if !aside_already_recovered(&state.data_dir, guards::id_of(&aside_c)) {
+                        let keep_targets: BTreeSet<String> = guards::catalog_volumes(state, slug)
+                            .into_iter()
+                            .map(|(_, tgt)| norm_mount(&tgt))
+                            .collect();
+                        let (merged_vols, kept) = keep_live_mounts(
+                            &aside_c,
+                            &volumes,
+                            &spec.moved_mounts,
+                            Some(&keep_targets),
+                        );
+                        volumes = merged_vols;
+                        if !kept.is_empty() {
+                            refuse_critical_mounts(state, slug, &volumes).await?;
+                            kept_mounts = kept;
+                        }
+                        refuse_outside_proxy_roots(state, &name, &volumes)?;
+                        recovered_aside = Some(aside_c);
                     }
-                    refuse_outside_proxy_roots(state, &name, &volumes)?;
-                    recovered_aside = Some(aside_c);
                 }
             }
             Err(DockerError::NotFound(_)) => {}
@@ -3215,11 +3314,7 @@ async fn deploy_raw(
     // spec.command was already validated by shlex_split before touching Docker.
     let eff_command: Option<Vec<String>> = match &secrets_plan {
         Some(sp) => Some(sp.command.clone()),
-        None => spec
-            .command
-            .as_deref()
-            .filter(|c| !c.is_empty())
-            .and_then(secret_env::shlex_split),
+        None => parsed_command,
     };
     let use_init = catalog_init(state, slug)
         && !brings_own_init(
@@ -3442,21 +3537,20 @@ async fn deploy_raw(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    if let Some(ref old_c) = replaced {
-        if let Err(exc) = remove_container_for_slug(state, old_c, slug).await {
-            let _ = writeln!(
-                std::io::stderr(),
-                "WARNING: Could not remove {name}{REPLACED_SUFFIX} after its replacement was created: {exc}"
-            );
+    if let Some(aside_c) = replaced.as_ref().or(recovered_aside.as_ref()) {
+        let aside_id = guards::id_of(aside_c);
+        // Mark before removal on both normal-replace and recovery paths so a kill
+        // or failed removal never lets a later fresh deploy reuse this container's mounts.
+        mark_aside_recovered(&state.data_dir, aside_id);
+        match remove_container_for_slug(state, aside_c, slug).await {
+            Ok(()) => unmark_aside_recovered(&state.data_dir, aside_id),
+            Err(exc) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not remove {name}{REPLACED_SUFFIX} after its replacement started: {exc}"
+                );
+            }
         }
-    } else if let Some(ref aside_c) = recovered_aside
-        && let Err(exc) = remove_container_for_slug(state, aside_c, slug).await
-    {
-        let _ = writeln!(
-            std::io::stderr(),
-            "WARNING: Could not remove {name}{REPLACED_SUFFIX} after recovery: {exc}"
-        );
-        mark_aside_recovered(&state.data_dir, guards::id_of(aside_c));
     }
 
     let image_update = if spec.settle_seconds > 0.0 && replaced.is_some() {

@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use axum::http::Method;
 use cashpilot_worker_runtime::DockerClient;
 use serde_json::{Value, json};
 
@@ -18,9 +19,11 @@ use crate::state::WorkerState;
 
 /// Seconds `report()` caches Docker's `/info` (`layers.INFO_TTL`).
 pub const INFO_TTL: Duration = Duration::from_secs(120);
+const INFO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Runtimes allowed by the shipped socket proxy policy (`socket_policy.ALLOWED_RUNTIMES`).
-pub const PROXY_ALLOWED_RUNTIMES: &[&str] = &["runc", "runsc", "runsc-hostnet", "runsc-hostnet-raw"];
+pub const PROXY_ALLOWED_RUNTIMES: &[&str] =
+    &["runc", "runsc", "runsc-hostnet", "runsc-hostnet-raw"];
 
 /// Cached Docker `/info` and last gVisor self-test result.
 #[derive(Default)]
@@ -55,7 +58,14 @@ impl LayersCache {
                 return Some(val.clone());
             }
         }
-        let fetched = docker.info().await.ok()?;
+        let reply = docker
+            .request_with_timeout(Method::GET, "/info", None, INFO_TIMEOUT)
+            .await
+            .ok()?;
+        if reply.status != 200 {
+            return None;
+        }
+        let fetched = reply.json().ok()?;
         if !fetched.is_object() {
             return None;
         }
@@ -79,10 +89,19 @@ impl LayersCache {
         let proxy_runtimes: Option<Vec<&str>> = state
             .docker_proxied
             .then(|| PROXY_ALLOWED_RUNTIMES.to_vec());
-        let pins = json!({
-            "default": state.container_runtime.as_deref().filter(|s| !s.is_empty()),
-            "overrides": {},
-        });
+        let default_pin = state.container_runtime.as_deref().filter(|s| !s.is_empty());
+        let pins = if let Some(err) = state.container_runtime_overrides_error.as_deref() {
+            json!({
+                "default": default_pin,
+                "overrides": {},
+                "error": err,
+            })
+        } else {
+            json!({
+                "default": default_pin,
+                "overrides": state.container_runtime_overrides,
+            })
+        };
         json!({
             "runtimes": runtimes,
             "default_runtime": default_runtime,
