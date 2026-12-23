@@ -157,7 +157,10 @@ async fn run_heartbeat_round_isolated(state: Arc<WorkerState>) -> Option<Heartbe
                 h.consecutive_heartbeat_failures += 1;
                 h.last_error = Some(HeartbeatError::Preparation);
                 h.last_error_text = "internal error preparing the heartbeat".to_owned();
-                let _ = writeln!(std::io::stderr(), "ERROR: Heartbeat cycle panicked — continuing");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ERROR: Heartbeat cycle panicked — continuing"
+                );
             }
             None
         }

@@ -476,9 +476,10 @@ async fn write_through_helper(
             mark.clone()
         } else {
             let wname = format!("{helper_name}-{n}");
-            let wval = create_restore_helper(state, &service.image, &wname, &[volume.clone()])
-                .await
-                .map_err(InternalError::Docker)?;
+            let wval =
+                create_restore_helper(state, &service.image, &wname, std::slice::from_ref(volume))
+                    .await
+                    .map_err(InternalError::Docker)?;
             let w = MadeContainer {
                 id: guards::id_of(&wval).to_owned(),
                 name: wname,
@@ -568,13 +569,14 @@ async fn restore_cleanup(
             .cloned()
             .collect();
         let helper = format!("{}{RESTORE_HELPER_SUFFIX}", service.name);
-        if !stayed.is_empty() && !left.contains(&helper) {
-            if let Err(exc) = create_restore_helper(state, &service.image, &helper, &stayed).await {
-                eprintln!(
-                    "ERROR: The half-written volume(s) {} stay, and their restore mark could not be put back: {exc}",
-                    stayed.join(", ")
-                );
-            }
+        if !stayed.is_empty()
+            && !left.contains(&helper)
+            && let Err(exc) = create_restore_helper(state, &service.image, &helper, &stayed).await
+        {
+            eprintln!(
+                "ERROR: The half-written volume(s) {} stay, and their restore mark could not be put back: {exc}",
+                stayed.join(", ")
+            );
         }
     }
     (left, kept, replaced)

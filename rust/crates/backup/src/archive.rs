@@ -1012,7 +1012,7 @@ mod tests {
             linkname: String::new(),
             data: Vec::new(),
         };
-        let archive = make_archive(&[entry.clone()]);
+        let archive = make_archive(std::slice::from_ref(&entry));
         let entries = read_entries(&archive).unwrap();
         assert_eq!(entries[0].name, entry.name);
     }
