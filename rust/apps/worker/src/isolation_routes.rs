@@ -141,7 +141,8 @@ async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
         );
     }
     // A disconnected caller must not cancel cleanup or admit a second probe.
-    let task = tokio::spawn(async move {
+    let locale = crate::i18n::current_locale();
+    let task = tokio::spawn(crate::i18n::with_locale(locale, async move {
         struct Check(Arc<WorkerState>);
         impl Drop for Check {
             fn drop(&mut self) {
@@ -154,7 +155,7 @@ async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
             guard.0.layers.set_last_check(result.clone());
         }
         res
-    });
+    }));
     match task.await {
         Ok(Ok(result)) => Json(result).into_response(),
         _ => detail(

@@ -547,11 +547,18 @@ impl WorkerState {
                     stuck.sort();
                     for name in &stuck {
                         use std::io::Write;
-                        let _ = writeln!(
-                            std::io::stderr(),
-                            "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
-                            bound.as_secs_f64()
-                        );
+                        let msg = if name.starts_with("deploy:") {
+                            format!(
+                                "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
+                                bound.as_secs_f64()
+                            )
+                        } else {
+                            format!(
+                                "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
+                                bound.as_secs_f64()
+                            )
+                        };
+                        let _ = writeln!(std::io::stderr(), "{msg}");
                     }
                     return stuck;
                 }

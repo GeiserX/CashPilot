@@ -483,7 +483,8 @@ async fn read_critical_state(
     let state = state.clone();
     let slug = slug.to_owned();
 
-    let handle = tokio::spawn(async move {
+    let locale = crate::i18n::current_locale();
+    let handle = tokio::spawn(crate::i18n::with_locale(locale, async move {
         let _cleanup = cleanup_guard;
         let _held = held;
         let _route = route_guard;
@@ -607,7 +608,7 @@ async fn read_critical_state(
             Some(refusal) => Err(refusal),
             None => Ok((payload, read, fingerprint)),
         }
-    });
+    }));
 
     let outcome = handle
         .await
