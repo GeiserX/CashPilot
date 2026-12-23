@@ -5,13 +5,14 @@ use std::{
 };
 
 use axum::{
-    Form, Json, Router,
+    Json, Router,
     body::{Body, to_bytes},
     extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
+use cashpilot_pages_api::layout::RegisterHeading;
 use cashpilot_server_auth::{
     AuthState, DUMMY_HASH, Principal, RequestBasePath, Role, client_ip, ct_eq_secret,
     hash_password, is_private_or_loopback, is_same_origin, verify_password,
@@ -71,6 +72,8 @@ enum RawField {
 struct RawLoginFields {
     username: Option<RawField>,
     password: Option<RawField>,
+    password_confirm: Option<RawField>,
+    setup_token: Option<RawField>,
     next: Option<RawField>,
     turnstile_response: Option<RawField>,
     hcaptcha_response: Option<RawField>,
@@ -82,6 +85,8 @@ impl RawLoginFields {
         let slot = match name {
             "username" => &mut self.username,
             "password" => &mut self.password,
+            "password_confirm" => &mut self.password_confirm,
+            "setup_token" => &mut self.setup_token,
             "next" => &mut self.next,
             "cf-turnstile-response" => &mut self.turnstile_response,
             "h-captcha-response" => &mut self.hcaptcha_response,
@@ -95,6 +100,8 @@ impl RawLoginFields {
         let slot = match name {
             "username" => &mut self.username,
             "password" => &mut self.password,
+            "password_confirm" => &mut self.password_confirm,
+            "setup_token" => &mut self.setup_token,
             "next" => &mut self.next,
             "cf-turnstile-response" => &mut self.turnstile_response,
             "h-captcha-response" => &mut self.hcaptcha_response,
@@ -156,6 +163,61 @@ impl RawLoginFields {
             turnstile_response: optional_text(self.turnstile_response),
             hcaptcha_response: optional_text(self.hcaptcha_response),
             recaptcha_response: optional_text(self.recaptcha_response),
+        })
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn into_register_form(self) -> Result<RegisterForm, Response> {
+        let mut errors = Vec::new();
+        let required = |field: Option<RawField>, name: &str, errors: &mut Vec<Value>| match field {
+            Some(RawField::Text(value)) if !value.is_empty() => Some(value),
+            Some(RawField::File) => {
+                errors.push(json!({
+                    "type": "string_type",
+                    "loc": ["body", name],
+                    "msg": "Input should be a valid string",
+                    "input": null,
+                }));
+                None
+            }
+            _ => {
+                errors.push(json!({
+                    "type": "missing",
+                    "loc": ["body", name],
+                    "msg": "Field required",
+                    "input": null,
+                }));
+                None
+            }
+        };
+        let username = required(self.username, "username", &mut errors).unwrap_or_default();
+        let password = required(self.password, "password", &mut errors).unwrap_or_default();
+        let password_confirm =
+            required(self.password_confirm, "password_confirm", &mut errors).unwrap_or_default();
+        if matches!(self.setup_token, Some(RawField::File)) {
+            errors.push(json!({
+                "type": "string_type",
+                "loc": ["body", "setup_token"],
+                "msg": "Input should be a valid string",
+                "input": null,
+            }));
+        }
+        if !errors.is_empty() {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "detail": errors })),
+            )
+                .into_response());
+        }
+        let setup_token = match self.setup_token {
+            Some(RawField::Text(value)) => value,
+            _ => String::new(),
+        };
+        Ok(RegisterForm {
+            username,
+            password,
+            password_confirm,
+            setup_token,
         })
     }
 }
@@ -376,7 +438,7 @@ fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, 
 
 /// Parse `POST /login` matching FastAPI `Form(...)` (`app/routers/auth.py:126-132`).
 #[allow(clippy::result_large_err)]
-fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Response> {
+fn parse_raw_auth_fields(headers: &HeaderMap, body: &[u8]) -> Result<RawLoginFields, Response> {
     let ct_raw = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -412,7 +474,7 @@ fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Respo
     } else if media_type == "multipart/form-data" {
         let boundary = match extract_header_param(ct_raw, "boundary") {
             Some(boundary) if !boundary.is_empty() => boundary,
-            Some(_) if body.is_empty() => return fields.into_login_form(),
+            Some(_) if body.is_empty() => return Ok(fields),
             Some(_) => return Err(bad_multipart_body()),
             None => {
                 return Err((
@@ -424,15 +486,23 @@ fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Respo
         };
         fields = parse_multipart_login(body, &boundary)?;
     }
-    fields.into_login_form()
+    Ok(fields)
 }
 
-#[derive(Deserialize)]
+#[allow(clippy::result_large_err)]
+fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Response> {
+    parse_raw_auth_fields(headers, body)?.into_login_form()
+}
+
+#[allow(clippy::result_large_err)]
+fn parse_register_form(headers: &HeaderMap, body: &[u8]) -> Result<RegisterForm, Response> {
+    parse_raw_auth_fields(headers, body)?.into_register_form()
+}
+
 struct RegisterForm {
     username: String,
     password: String,
     password_confirm: String,
-    #[serde(default)]
     setup_token: String,
 }
 
@@ -495,21 +565,6 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn escape_html(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#x27;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
 fn render_login_page(
     headers: &HeaderMap,
     prefix: &str,
@@ -542,39 +597,21 @@ fn render_login_page(
 }
 
 fn render_register_page(
+    headers: &HeaderMap,
     prefix: &str,
     status: StatusCode,
     is_first: bool,
+    heading: RegisterHeading,
     error: &str,
     setup_token_val: &str,
 ) -> Response {
-    let title = if is_first {
-        "Create owner account"
-    } else {
-        "Add user"
-    };
-    let action = format!("{prefix}/register");
-    let safe_action = escape_html(&action);
-    let error_block = if error.is_empty() {
-        String::new()
-    } else {
-        format!(
-            r#"<div class="auth-error" role="alert">{}</div>"#,
-            escape_html(error)
-        )
-    };
-    let token_input = if is_first {
-        format!(
-            r#"<label>Setup token <input name="setup_token" value="{}" required></label>"#,
-            escape_html(setup_token_val)
-        )
-    } else {
-        String::new()
-    };
-    let html = format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{title} — CashPilot</title></head><body><main><h1>{title}</h1>{error_block}<form method="post" action="{safe_action}">{token_input}<label>Username <input name="username" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="new-password" minlength="10" required></label><label>Confirm password <input name="password_confirm" type="password" autocomplete="new-password" minlength="10" required></label><button type="submit">Create account</button></form></main></body></html>"#
-    );
-    (status, Html(html)).into_response()
+    let fixture = json!({"base_path": prefix, "version": crate::store_bridge::release().display});
+    let layout = cashpilot_pages_api::layout::Layout::new(headers, &fixture, "");
+    let mut response = layout.register(is_first, heading, error, setup_token_val);
+    if response.status().is_success() {
+        *response.status_mut() = status;
+    }
+    response
 }
 
 fn has_any_users(auth: &AuthState) -> bool {
@@ -847,7 +884,12 @@ async fn get_register(
             return resp;
         }
     }
-    render_register_page(&prefix, StatusCode::OK, is_first, "", "")
+    let heading = if is_first {
+        RegisterHeading::First
+    } else {
+        RegisterHeading::Add
+    };
+    render_register_page(&headers, &prefix, StatusCode::OK, is_first, heading, "", "")
 }
 
 async fn post_register(
@@ -856,8 +898,15 @@ async fn post_register(
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     base: Option<Extension<RequestBasePath>>,
-    Form(form): Form<RegisterForm>,
+    body: Body,
 ) -> Response {
+    let Ok(bytes) = to_bytes(body, LOGIN_BODY_LIMIT).await else {
+        return bad_multipart_body();
+    };
+    let form = match parse_register_form(&headers, &bytes) {
+        Ok(form) => form,
+        Err(resp) => return resp,
+    };
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     let is_first = !has_any_users(&auth);
 
@@ -907,13 +956,12 @@ async fn post_register(
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         };
 
-        let provided = if !form.setup_token.trim().is_empty() {
-            Some(form.setup_token.trim())
+        let provided = if !form.setup_token.is_empty() {
+            Some(form.setup_token.as_str())
         } else {
             headers
                 .get("x-setup-token")
                 .and_then(|v| v.to_str().ok())
-                .map(str::trim)
                 .filter(|s| !s.is_empty())
         };
 
@@ -932,30 +980,41 @@ async fn post_register(
     } else {
         ""
     };
+    let error_heading = if is_first {
+        RegisterHeading::First
+    } else {
+        RegisterHeading::AddShort
+    };
 
     if !valid_username(&form.username) {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
+            error_heading,
             &tr(&headers, "auth.error.username", &json!({})),
             token_echo,
         );
     }
     if form.password != form.password_confirm {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
+            error_heading,
             &tr(&headers, "auth.error.mismatch", &json!({})),
             token_echo,
         );
     }
     if form.password.chars().count() < 10 {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
+            error_heading,
             &tr(&headers, "auth.error.short", &json!({})),
             token_echo,
         );
@@ -1008,7 +1067,7 @@ async fn post_register(
 
         return match outcome {
             FirstOwnerOutcome::Created(token) => {
-                let mut resp = redirect(&format!("{prefix}/"));
+                let mut resp = redirect(&format!("{prefix}/setup"));
                 let cookie_val = auth
                     .sessions
                     .build_set_cookie_header(&token, &prefix, &headers);
@@ -1019,9 +1078,11 @@ async fn post_register(
                 resp
             }
             FirstOwnerOutcome::AlreadyExists => render_register_page(
+                &headers,
                 &prefix,
                 StatusCode::CONFLICT,
                 false,
+                RegisterHeading::First,
                 &tr(&headers, "auth.error.exists", &json!({})),
                 "",
             ),
@@ -1039,9 +1100,11 @@ async fn post_register(
 
     if insert.is_err() {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             false,
+            RegisterHeading::AddShort,
             &tr(&headers, "auth.error.taken", &json!({})),
             "",
         );
@@ -1052,19 +1115,15 @@ async fn post_register(
 
 async fn get_onboarding(
     State(auth): State<Arc<AuthState>>,
+    headers: HeaderMap,
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     if has_any_users(&auth) {
         return redirect(&format!("{prefix}/login"));
     }
-    (
-        StatusCode::OK,
-        Html(format!(
-            "<!doctype html><html><body><h1>Welcome to CashPilot</h1><p><a href=\"{prefix}/register\">Create the owner account</a></p></body></html>"
-        )),
-    )
-        .into_response()
+    let fixture = json!({"base_path": prefix, "version": crate::store_bridge::release().display});
+    cashpilot_pages_api::layout::Layout::new(&headers, &fixture, "").onboarding()
 }
 
 fn valid_username(name: &str) -> bool {

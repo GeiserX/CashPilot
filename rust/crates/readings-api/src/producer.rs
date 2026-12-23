@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use regex::RegexBuilder;
 use serde_json::{Value, json};
 
-use crate::{address, movement, now, rows, today};
+use crate::{address, movement_with_history, now, rows, today};
 
 #[derive(Default)]
 pub struct Baselines(BTreeMap<(Option<i64>, String, String), (u64, f64)>);
@@ -180,7 +180,7 @@ fn assess(
         None if collector => ("unknown", "Not enough earnings history yet to judge."),
         None => (
             "unknown",
-            "This service has no collector, so CashPilot cannot see its earnings. Only declared log signals can say anything about it.",
+            "This service has no collector, so CashPilotClub cannot see its earnings. Only declared log signals can say anything about it.",
         ),
     };
     severity = severity.max(rank(state));
@@ -234,7 +234,11 @@ pub fn producer_state(
     }
     let collector = service["has_collector"] == true;
     let earned = if collector {
-        movement(rows(&data["earnings"]), slug, today(data))
+        let history = data
+            .get("balance_history")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice);
+        movement_with_history(rows(&data["earnings"]), history, slug, today(data))
     } else {
         None
     };

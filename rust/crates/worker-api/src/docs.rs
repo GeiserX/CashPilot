@@ -50,7 +50,7 @@ async fn document(uri: Uri, Extension(Fixture(fixture)): Extension<Fixture>) -> 
                 .unwrap_or("dev");
             let mut schema = json!({
                 "openapi": "3.1.0",
-                "info": {"title":"CashPilot Worker","version":version},
+                "info": {"title":"CashPilotClub Worker","version":version},
                 "paths": paths(),
                 "components": {"schemas":schemas()}
             });
@@ -861,7 +861,7 @@ fn swagger(root: &str, with_redirect: bool) -> String {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link type="text/css" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
     <link rel="shortcut icon" href="https://fastapi.tiangolo.com/img/favicon.png">
-    <title>CashPilot Worker - Swagger UI</title>
+    <title>CashPilotClub Worker - Swagger UI</title>
     </head>
     <body>
     <div id="swagger-ui">
@@ -896,7 +896,7 @@ fn redoc(root: &str) -> String {
     <!DOCTYPE html>
     <html>
     <head>
-    <title>CashPilot Worker - ReDoc</title>
+    <title>CashPilotClub Worker - ReDoc</title>
     <!-- needed for adaptive design -->
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1">

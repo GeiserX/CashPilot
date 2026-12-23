@@ -488,6 +488,14 @@ fn sanitize_heartbeat_payload(payload: &mut Value) {
             }
         }
     }
+
+    if let Some(si_map) = obj.get_mut("system_info").and_then(Value::as_object_mut)
+        && let Some(raw_miners) = si_map.get("miners")
+    {
+        let sanitized = cashpilot_fleet_summary_api::miners::sanitize_snapshot(raw_miners)
+            .unwrap_or(Value::Null);
+        si_map.insert("miners".to_owned(), sanitized);
+    }
 }
 
 fn apply_fleet_exits_to_reply(

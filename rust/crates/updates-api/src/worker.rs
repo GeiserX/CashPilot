@@ -109,7 +109,7 @@ pub(super) async fn handle(
         return Err(Failure(
             StatusCode::CONFLICT,
             json!(
-                "This server only announces new releases. In Settings, About and updates, set Updates from CashPilot to Allowed for it, then try again."
+                "This server only announces new releases. In Settings, About and updates, set Updates from CashPilotClub to Allowed for it, then try again."
             ),
         ));
     }
@@ -118,7 +118,7 @@ pub(super) async fn handle(
         return Err(Failure(
             StatusCode::SERVICE_UNAVAILABLE,
             json!(
-                "This device only reports to CashPilot, so the server cannot deploy to it or control it. Add services in the CashPilot app on that device, or pick a Docker worker."
+                "This device only reports to CashPilotClub, so the server cannot deploy to it or control it. Add services in the CashPilotClub app on that device, or pick a Docker worker."
             ),
         ));
     }

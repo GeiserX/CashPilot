@@ -949,11 +949,13 @@ async fn onboarding_links_to_prefix_aware_registration() {
         ));
     let body = to_bytes(
         env.app.oneshot(request).await.unwrap().into_body(),
-        16 * 1024,
+        1024 * 1024,
     )
     .await
     .unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("href=\"/cashpilot/register\""));
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("href=\"/cashpilot/setup\""));
+    assert!(html.contains("href=\"/cashpilot/static/css/style.css\""));
 }
 
 #[tokio::test]
@@ -1427,7 +1429,7 @@ async fn blockers_6_7_8_9_config_and_workers_parity() {
         conn.execute(
             "INSERT INTO workers (id, name, url, client_id, key_confirmed, key_issued_at, system_info) \
              VALUES (42, 'rig-1', 'http://10.0.0.42:8081', 'rig-1', 1, '2026-04-01T00:00:00Z', \
-             '{\"version\":\"0.0.1\",\"miners\":{\"devices\":[{\"name\":\"bitaxe\",\"pool_user\":\"wallet.rig1\"}]}}')",
+             '{\"version\":\"0.0.1\",\"miners\":{\"devices\":[{\"target\":\"axeos://192.168.1.42\",\"protocol\":\"axeos\",\"ok\":true,\"watts\":15.0,\"read_at\":\"2026-04-01T00:00:00Z\",\"pool_user\":\"wallet.rig1\"}]}}')",
             [],
         )
         .unwrap();
@@ -2783,6 +2785,79 @@ async fn r4_enrollment_token_check_order_and_exact_3x_refusal_message() {
 }
 
 #[tokio::test]
+async fn imported_old_earnings_history_survives_data_retention_purge() {
+    let env = setup_server(false, true);
+    let own_key = "worker-key-desktop-retention-123";
+    let enc = env.store.fernet().encrypt_value(own_key).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, system_info) \
+             VALUES ('desktop-1', 'http://10.0.0.21:8081', 'desktop-1', ?1, 1, '{\"os\":\"macos\"}')",
+            rusqlite::params![enc],
+        )
+        .unwrap();
+        // A stale provider with nothing written inside the 400-day window.
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, created_at) \
+             VALUES ('pawns', 4.0, 'USD', '2020-01-01', 'server', '2020-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    // Desktop imports old earnings history (every reading date older than 400 days)
+    // through the real POST /api/workers/earnings-import route.
+    let import_body = json!({
+        "client_id": "desktop-1",
+        "readings": [
+            {"slug": "honeygain", "balance": 10.0, "currency": "USD", "date": "2020-01-01"},
+            {"slug": "honeygain", "balance": 12.5, "currency": "USD", "date": "2020-01-02"}
+        ]
+    })
+    .to_string();
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(import_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let cfg_env = cashpilot_config::Env::from_pairs([(
+        "CASHPILOT_DATA_DIR",
+        env._dir.path().to_str().unwrap(),
+    )]);
+    let settings = cashpilot_config::ServerSettings::read(&cfg_env)
+        .into_result()
+        .unwrap();
+    let jobs = cashpilot_server_jobs::ServerJobs::new(
+        (*env.store).clone(),
+        settings,
+        cashpilot_collectors_live::HttpClient::default(),
+        cashpilot_collectors_live::EndpointOverrides::new(),
+    );
+    let outcome = cashpilot_server_jobs::jobs::maintenance::run_data_retention(&jobs).await;
+    assert_eq!(outcome, cashpilot_scheduler::Outcome::Success);
+
+    let platforms: Vec<(String, i64)> = env.store.with_connection(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT platform, count(*) FROM earnings GROUP BY platform ORDER BY platform")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    });
+    assert_eq!(platforms, vec![("honeygain".to_owned(), 2)]);
+}
+
+#[tokio::test]
 async fn available_in_use_ignores_a_past_balance() {
     let env = setup_server(false, true);
     let today = chrono::Utc::now().date_naive().to_string();
@@ -2863,6 +2938,365 @@ async fn available_in_use_ignores_a_past_balance() {
 }
 
 #[tokio::test]
+async fn reminders_blank_link_for_removed_referral_service() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive();
+    let old = (today - chrono::Duration::days(120)).to_string();
+    let today_str = today.to_string();
+    env.store.with_connection(|conn| {
+        // Honeygain (a referral provider with obligations) has a flat balance for 120 days
+        // and has been removed: its keep-active reminder still fires, but its link must be blank.
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('honeygain', 5.0, 'USD', ?1, 'server'),
+             ('honeygain', 5.0, 'USD', ?2, 'server')",
+            rusqlite::params![old, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('_removed_deployment:honeygain', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/obligations")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let items = body["items"].as_array().expect("items array");
+    let hg = items
+        .iter()
+        .find(|i| i["slug"] == "honeygain")
+        .expect("honeygain reminder should fire for leftover balance");
+    assert_eq!(
+        hg["url"],
+        json!(""),
+        "removed referral service reminder must have blank url"
+    );
+}
+
+#[tokio::test]
+async fn delete_config_clears_stored_alerts_and_lapses_auto_claim_consent() {
+    let env = setup_server(false, true);
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES
+             ('honeygain_email', 'user@example.com'),
+             ('honeygain_password', 'secret')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO alerts (kind, subject, message) VALUES
+             ('collector', 'honeygain', 'Fix credential'),
+             ('notice', 'honeygain', 'Account warning'),
+             ('retention', 'honeygain', 'Unrelated retention alert'),
+             ('collector', 'earnapp', 'Other service alert')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp, next_attempt_at)
+             VALUES ('honeygain', 1, '2026-01-01T00:00:00Z', 'fp1', '2026-01-02T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let (remaining_alerts, auto_enabled, claim_log_count, audit_count) =
+        env.store.with_connection(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT kind, subject FROM alerts ORDER BY kind, subject")
+                .unwrap();
+            let alerts: Vec<(String, String)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            let auto: i64 = conn
+                .query_row(
+                    "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let logs: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM claim_log WHERE slug = 'honeygain' AND result = 'turned_off' AND detail = 'no_credentials'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let audits: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM audit_events WHERE action = 'reward_auto_off' AND target = 'honeygain' AND outcome = 'not_offered' AND detail = 'no_credentials'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            (alerts, auto, logs, audits)
+        });
+    assert_eq!(
+        remaining_alerts,
+        vec![
+            ("collector".to_owned(), "earnapp".to_owned()),
+            ("retention".to_owned(), "honeygain".to_owned()),
+        ],
+        "collector and notice alerts for honeygain must be deleted"
+    );
+    assert_eq!(auto_enabled, 0, "auto-claim consent must lapse on clear");
+    assert_eq!(claim_log_count, 1);
+    assert_eq!(audit_count, 1);
+}
+
+#[tokio::test]
+async fn producer_state_separates_retired_and_active_accounts() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive();
+    let yesterday = (today - chrono::Duration::days(1)).to_string();
+    let today_str = today.to_string();
+
+    // Seed an online worker running honeygain so producer_state evaluates earnings movement.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, containers, system_info)
+             VALUES ('w1', 'http://10.0.0.50:8081', 'w1-cid', 'online',
+                     '[{\"slug\":\"honeygain\",\"status\":\"running\",\"name\":\"cashpilot-honeygain\"}]',
+                     '{\"egress_ip\":\"1.2.3.4\",\"docker_available\":true,\"containers_listed\":true}')",
+            [],
+        )
+        .unwrap();
+        // Case 1: retired account had 100 USD yesterday, new active account has 110 USD today.
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-old', ?1, 100.0, 'USD'),
+             ('honeygain', 'server', 'acc-new', ?2, 110.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE source_accounts SET retired = 1 WHERE platform = 'honeygain' AND account_id = 'acc-old'",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain/producer-state")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_ne!(
+        body["state"],
+        json!("producing"),
+        "retired account (100) + new account (110) must not read as producing: {body}"
+    );
+
+    // Case 2: two active accounts (acc-a 100 yesterday, acc-b 110 today) must not read as producing.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-a', ?1, 100.0, 'USD'),
+             ('honeygain', 'server', 'acc-b', ?2, 110.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+    });
+    let resp2 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain/producer-state")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), StatusCode::OK);
+    let body2: Value =
+        serde_json::from_slice(&to_bytes(resp2.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_ne!(
+        body2["state"],
+        json!("producing"),
+        "two separate active accounts with 1 reading each must not read as producing: {body2}"
+    );
+
+    // Case 3: when acc-b itself grows from 105 yesterday to 110 today, it IS producing.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-b', ?1, 105.0, 'USD')",
+            rusqlite::params![yesterday],
+        )
+        .unwrap();
+    });
+    let resp3 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain/producer-state")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp3.status(), StatusCode::OK);
+    let body3: Value =
+        serde_json::from_slice(&to_bytes(resp3.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        body3["state"],
+        json!("producing"),
+        "active account growing 105 -> 110 must read as producing: {body3}"
+    );
+}
+
+#[tokio::test]
+async fn power_currency_uses_loaded_rates_and_localized_error() {
+    let env = setup_server(false, true);
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "ZZZ"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        !detail.starts_with("Unsupported power currency"),
+        "expected localized api.power_currency_invalid in Spanish, got: {detail}"
+    );
+    assert!(
+        detail.contains("ZZZ"),
+        "localized error must include invalid currency code: {detail}"
+    );
+}
+
+#[tokio::test]
+async fn earnings_breakdown_includes_catalog_data_and_respects_link_shown() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive().to_string();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status) VALUES ('honeygain', 'c1', 'running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('honeygain', 12.5, 'USD', ?1, 'server'),
+             ('earnapp', 4.0, 'USD', ?1, 'server')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('_removed_deployment:earnapp', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/breakdown")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let rows: Vec<Value> =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let hg = rows
+        .iter()
+        .find(|r| r["platform"] == "honeygain")
+        .expect("honeygain row");
+    assert_eq!(
+        hg["name"],
+        json!("Honeygain"),
+        "catalog name expected: {hg}"
+    );
+    assert_eq!(
+        hg["cashout"]["min_amount"],
+        json!(20.0),
+        "catalog min_amount expected: {hg}"
+    );
+    assert!(
+        hg["cashout"]["dashboard_url"]
+            .as_str()
+            .is_some_and(|u| u.contains("honeygain")),
+        "active service must include dashboard_url: {hg}"
+    );
+    assert!(
+        hg["cashout"]["notes"]
+            .as_str()
+            .is_some_and(|n| !n.is_empty()),
+        "catalog cashout notes expected: {hg}"
+    );
+
+    let ea = rows
+        .iter()
+        .find(|r| r["platform"] == "earnapp")
+        .expect("earnapp row");
+    assert_eq!(ea["name"], json!("EarnApp"), "catalog name expected: {ea}");
+    assert_eq!(
+        ea["cashout"]["dashboard_url"],
+        json!(""),
+        "removed referral service must have blank dashboard_url: {ea}"
+    );
+}
+
+#[tokio::test]
 async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_with_400() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let hits = Arc::new(AtomicUsize::new(0));
@@ -2902,8 +3336,8 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
         conn.last_insert_rowid()
     });
 
-    // Valid non-catalog names per PR #1501 rule: my.app and MyApp reach the worker.
-    for slug in ["my.app", "MyApp"] {
+    // Valid non-catalog names: my.app, MyApp, and a..b reach the worker.
+    for slug in ["my.app", "MyApp", "a..b"] {
         let resp = env
             .app
             .clone()
@@ -2924,9 +3358,9 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
             "valid worker service name {slug:?} must reach worker"
         );
     }
-    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(hits.load(Ordering::SeqCst), 3);
 
-    // Invalid names: leading dot, .., /, ?, #, %, \, space, newline -> 400 and send nothing.
+    // Invalid names: leading dot, .., /, ?, #, %, \, space, newline -> 400 "Invalid service slug" and send nothing.
     for bad in [
         ".hidden", "..", "a/b", "a?b", "a#b", "a%20b", "a\\b", "a b", "a\nb",
     ] {
@@ -2949,9 +3383,13 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
             StatusCode::BAD_REQUEST,
             "bad worker service name {bad:?} must return 400"
         );
-        let detail: Value =
+        let body: Value =
             serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
-        assert_eq!(detail["detail"], json!("Invalid service slug"));
+        assert_eq!(
+            body["detail"],
+            json!("Invalid service slug"),
+            "bad worker service name {bad:?} must return 3.x detail"
+        );
     }
     // Order of checks: unknown command is reported before invalid slug.
     let unknown_cmd_resp = env
@@ -2984,7 +3422,816 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
     );
     assert_eq!(
         hits.load(Ordering::SeqCst),
-        2,
+        3,
         "invalid names must send nothing to the worker"
+    );
+}
+
+#[tokio::test]
+async fn producer_state_movement_matches_3x_four_states_and_merged_days() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive();
+    let d_minus_10 = (today - chrono::Duration::days(10)).to_string();
+    let d_minus_2 = (today - chrono::Duration::days(2)).to_string();
+    let yesterday = (today - chrono::Duration::days(1)).to_string();
+    let today_str = today.to_string();
+
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, containers, system_info)
+             VALUES ('w1', 'http://10.0.0.51:8081', 'w1-cid-m', 'online',
+                     '[{\"slug\":\"honeygain\",\"status\":\"running\",\"name\":\"cashpilot-honeygain\"}]',
+                     '{\"egress_ip\":\"1.2.3.4\",\"docker_available\":true,\"containers_listed\":true}')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let query_state = |app: axum::Router| async move {
+        let resp = app
+            .oneshot(
+                Request::get("/api/services/honeygain/producer-state")
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+        body["state"].as_str().unwrap_or("").to_owned()
+    };
+
+    // State 1: A retired account grew this week -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-r1', ?1, 10.0, 'USD'),
+             ('honeygain', 'server', 'acc-r1', ?2, 15.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE source_accounts SET retired = 1 WHERE platform = 'honeygain' AND account_id = 'acc-r1'",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "State 1: retired account grew this week must be producing"
+    );
+
+    // State 2: Login changed today, old (retired) account grew this week, new account has 1 reading -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-new2', ?1, 2.0, 'USD')",
+            rusqlite::params![today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "State 2: login changed today after old account grew must be producing"
+    );
+
+    // State 3: A retired account has a reading without a price -> unknown.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency, fx_rate_usd) VALUES
+             ('honeygain', 'server', 'acc-r3', ?1, 10.0, 'MYST', NULL),
+             ('honeygain', 'server', 'acc-a3', ?1, 5.0, 'USD', 1.0),
+             ('honeygain', 'server', 'acc-a3', ?2, 10.0, 'USD', 1.0)",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE source_accounts SET retired = 1 WHERE platform = 'honeygain' AND account_id = 'acc-r3'",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "unknown",
+        "State 3: retired account with unpriced reading must be unknown"
+    );
+
+    // State 4: A mapping rule starts today, balance 5 yesterday -> 9 today -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-m4', ?1, 5.0, 'USD'),
+             ('honeygain', 'server', 'acc-m4', ?2, 9.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        let stream_id: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform = 'honeygain' AND account_id = 'acc-m4'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) VALUES (?1, ?2, 'mapped-group')",
+            rusqlite::params![stream_id, today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "State 4: mapping rule starting today with balance 5 -> 9 must be producing"
+    );
+
+    // Merged-days gate: two accounts with one reading each on the same day -> unknown (not idle).
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-s1', ?1, 10.0, 'USD'),
+             ('honeygain', 'server', 'acc-s2', ?1, 20.0, 'USD')",
+            rusqlite::params![today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "unknown",
+        "two accounts with one reading each on the same day must be unknown"
+    );
+
+    // Pre-window reading dropped: balance 5 on day -10, then 9 on day -2 and 9 today -> idle.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-pw', ?1, 5.0, 'USD'),
+             ('honeygain', 'server', 'acc-pw', ?2, 9.0, 'USD'),
+             ('honeygain', 'server', 'acc-pw', ?3, 9.0, 'USD')",
+            rusqlite::params![d_minus_10, d_minus_2, today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "idle",
+        "readings before the 7-day window must be dropped so flat in-window balances are idle"
+    );
+
+    // Balance-history price check: first series on a day has a price, second series on the same
+    // day lacks a price, and the first series grows -> producing (not unknown).
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute("DELETE FROM source_accounts WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) VALUES
+             ('s0', 'honeygain', 'server', 'acc-p1', 0),
+             ('s1', 'honeygain', 'server', 'acc-p2', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency, fx_rate_usd) VALUES
+             ('honeygain', 'server', 'acc-p1', ?1, 10.0, 'MYST', 0.3),
+             ('honeygain', 'server', 'acc-p2', ?1, 5.0, 'MYST', NULL),
+             ('honeygain', 'server', 'acc-p1', ?2, 15.0, 'MYST', 0.3)",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "unpriced second series on a day whose first series is priced must not force unknown"
+    );
+
+    // Group split frozen opening balance: s0 maps to g1 at day -5 (bal 10), splits to g2 at day -2
+    // while s1 (still in g1) drops to bal 5 on day -2, and s0 in g2 posts bal 8 on day -1.
+    // g2 must open from g1's frozen balance before the split (10 -> 8, delta 0 -> idle), not
+    // g1's post-split 5 (which would falsely produce 5 -> 8 -> producing).
+    let d_minus_5 = (today - chrono::Duration::days(5)).to_string();
+    let d_minus_3 = (today - chrono::Duration::days(3)).to_string();
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "DELETE FROM source_accounts WHERE platform = 'honeygain'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) VALUES
+             ('sp0', 'honeygain', 'server', 'acc-sp0', 0),
+             ('sp1', 'honeygain', 'server', 'acc-sp1', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) VALUES
+             ('sp0', ?1, 'g1'),
+             ('sp1', ?1, 'g1'),
+             ('sp0', ?2, 'g2')",
+            rusqlite::params![d_minus_5, d_minus_2],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-sp0', ?1, 10.0, 'USD'),
+             ('honeygain', 'server', 'acc-sp1', ?2, 5.0, 'USD'),
+             ('honeygain', 'server', 'acc-sp0', ?3, 8.0, 'USD')",
+            rusqlite::params![d_minus_5, d_minus_2, yesterday],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "idle",
+        "split group must open from the frozen pre-split balance (10 -> 8), not post-split 5"
+    );
+
+    // Running cumulative counter across a mapping: day -3 has earned=100, bal=10; day -2 maps to g1
+    // with balance-only (bal=10, earned=NULL); day -1 has earned=105, bal=5 (payout dropped balance).
+    // Propagating the counter across the mapped balance-only row sees 100 -> 105 -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute("DELETE FROM source_accounts WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) VALUES
+             ('sc0', 'honeygain', 'server', 'acc-sc0', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) VALUES
+             ('sc0', ?1, 'gm')",
+            rusqlite::params![d_minus_2],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency, earned) VALUES
+             ('honeygain', 'server', 'acc-sc0', ?1, 10.0, 'USD', 100.0),
+             ('honeygain', 'server', 'acc-sc0', ?2, 10.0, 'USD', NULL),
+             ('honeygain', 'server', 'acc-sc0', ?3, 5.0, 'USD', 105.0)",
+            rusqlite::params![d_minus_3, d_minus_2, yesterday],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "mapped balance-only day must carry the running cumulative counter so 100 -> 105 is producing"
+    );
+}
+
+#[tokio::test]
+async fn post_config_rechecks_auto_claim_consent_and_empty_fp_lapses() {
+    let env = setup_server(false, true);
+    let initial_cfg = std::collections::BTreeMap::from([
+        ("honeygain_email".to_owned(), "a@example.com".to_owned()),
+        ("honeygain_password".to_owned(), "pw1".to_owned()),
+    ]);
+    let fp_a = cashpilot_collectors_live::login_fingerprint("honeygain", &initial_cfg).unwrap();
+
+    // Seed credentials + matching auto-claim consent.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES
+             ('honeygain_email', 'a@example.com'),
+             ('honeygain_password', 'pw1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp)
+             VALUES ('honeygain', 1, '2026-01-01T00:00:00Z', ?1)",
+            rusqlite::params![fp_a],
+        )
+        .unwrap();
+    });
+
+    // 1. Unrelated setting must keep consent on.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "EUR"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 1, "unrelated setting must keep consent on");
+
+    // 2. Saving another email must lapse consent (login_changed).
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"honeygain_email": "b@example.com"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 0, "saving another email must lapse consent");
+
+    // 3. Re-enable with empty stored fingerprint -> unrelated save must lapse it (login_changed).
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE claim_state SET auto_enabled = 1, enabled_at = '2026-01-02T00:00:00Z', login_fp = '' WHERE slug = 'honeygain'",
+            [],
+        )
+        .unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "USD"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 0, "consent with empty login_fp must lapse");
+
+    // 4. Re-enable with matching fingerprint, then save blank password -> lapses (no_credentials).
+    let cfg_b = std::collections::BTreeMap::from([
+        ("honeygain_email".to_owned(), "b@example.com".to_owned()),
+        ("honeygain_password".to_owned(), "pw1".to_owned()),
+    ]);
+    let fp_b = cashpilot_collectors_live::login_fingerprint("honeygain", &cfg_b).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE claim_state SET auto_enabled = 1, enabled_at = '2026-01-03T00:00:00Z', login_fp = ?1 WHERE slug = 'honeygain'",
+            rusqlite::params![fp_b],
+        )
+        .unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"honeygain_password": ""}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let auto: i64 = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(auto, 0, "saving blank password must lapse consent");
+}
+
+#[tokio::test]
+async fn delete_config_external_marks_removed_and_rolls_back_on_error() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive().to_string();
+    let enc_val = env.store.fernet().encrypt_value("dev-ext").unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES
+             ('honeygain_email', 'a@example.com'),
+             ('honeygain_password', 'pw1'),
+             ('earnapp_auth_cookie', 'tok1')",
+            [],
+        )
+        .unwrap();
+        // External tracked service with leftover balance, spec, and identity.
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status) VALUES
+             ('honeygain', '', 'external'),
+             ('earnapp', 'cid-real', 'running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted) VALUES
+             ('honeygain', 1, 'spec-blob')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO device_identities (slug, worker_id, instance, kind, name, value_encrypted, source, status)
+             VALUES ('honeygain', 1, '1', 'env', 'DEVICE_NAME', ?1, 'deploy', 'active')",
+            rusqlite::params![enc_val],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('honeygain', 5.0, 'USD', ?1, 'server')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    });
+
+    // Clear login of external service -> marked removed, specs gone, identity retired, not in_use.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let (tombstone, specs_left, active_ids) = env.store.with_connection(|c| {
+        let tomb: i64 = c
+            .query_row(
+                "SELECT count(*) FROM config WHERE key = '_removed_deployment:honeygain'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let specs: i64 = c
+            .query_row(
+                "SELECT count(*) FROM deployment_specs WHERE slug = 'honeygain'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let ids: i64 = c
+            .query_row(
+                "SELECT count(*) FROM device_identities WHERE slug = 'honeygain' AND status = 'active'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        (tomb, specs, ids)
+    });
+    assert_eq!(
+        tombstone, 1,
+        "external clear must write _removed_deployment tombstone"
+    );
+    assert_eq!(specs_left, 0, "external clear must delete deployment_specs");
+    assert_eq!(
+        active_ids, 0,
+        "external clear must retire device_identities"
+    );
+
+    // Service is no longer in_use (so sign-up link is back).
+    let svc_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let svc_body: Value =
+        serde_json::from_slice(&to_bytes(svc_resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    assert_eq!(svc_body["in_use"], json!(false));
+
+    // Real deployed service ('running') must stay untouched when its collector login is cleared.
+    let resp2 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/earnapp")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), StatusCode::OK);
+    let (earnapp_dep, earnapp_tomb) = env.store.with_connection(|c| {
+        let dep: i64 = c
+            .query_row(
+                "SELECT count(*) FROM deployments WHERE slug = 'earnapp' AND status = 'running'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let tomb: i64 = c
+            .query_row(
+                "SELECT count(*) FROM config WHERE key = '_removed_deployment:earnapp'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        (dep, tomb)
+    });
+    assert_eq!(earnapp_dep, 1, "real deployed service must stay untouched");
+    assert_eq!(
+        earnapp_tomb, 0,
+        "real deployed service must not get removed tombstone"
+    );
+
+    // A failure during alert deletion rolls back the whole clear (login + deployment stay).
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO config (key, value) VALUES ('repocket_email', 'r@example.com'), ('repocket_password', 'pw')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO alerts (kind, subject, message) VALUES ('collector', 'repocket', 'err')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "CREATE TRIGGER fail_alert_del BEFORE DELETE ON alerts WHEN OLD.subject = 'repocket'
+             BEGIN SELECT RAISE(ABORT, 'alert delete failed'); END;",
+            [],
+        )
+        .unwrap();
+    });
+    let resp3 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/repocket")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp3.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let repocket_email: Option<String> = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT value FROM config WHERE key = 'repocket_email'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+    });
+    assert_eq!(
+        repocket_email.as_deref(),
+        Some("r@example.com"),
+        "failed alert delete must roll back login deletion"
+    );
+}
+
+#[tokio::test]
+async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive().to_string();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status) VALUES ('repocket', 'c-rp', 'running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES ('repocket_email', 'r@example.com', '2026-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at)
+             VALUES ('repocket', 4.0, 'USD', 1, '2026-06-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source)
+             VALUES ('repocket', 2.5, 'USD', ?1, 'server'),
+                    ('unmineable', 2.5, 'USD', ?1, 'server')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    });
+
+    let en_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/breakdown")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(en_resp.status(), StatusCode::OK);
+    let en_rows: Vec<Value> =
+        serde_json::from_slice(&to_bytes(en_resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let en_rp = en_rows
+        .iter()
+        .find(|r| r["platform"] == "repocket")
+        .expect("repocket row");
+    assert_eq!(
+        en_rp["cashout"]["min_amount"],
+        json!(2.0),
+        "Repocket after confirmed payout must show min_after_first 2.0, got: {en_rp}"
+    );
+    let en_notes = en_rp["cashout"]["notes"].as_str().unwrap_or("");
+    assert!(!en_notes.is_empty());
+    let en_unm = en_rows
+        .iter()
+        .find(|r| r["platform"] == "unmineable")
+        .expect("unmineable row");
+    assert_eq!(
+        en_unm["cashout"]["min_amount_currency"],
+        Value::Null,
+        "unMineable has no declared minimum currency and must report null, not USD"
+    );
+
+    let es_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/breakdown")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(es_resp.status(), StatusCode::OK);
+    let es_rows: Vec<Value> =
+        serde_json::from_slice(&to_bytes(es_resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let es_rp = es_rows
+        .iter()
+        .find(|r| r["platform"] == "repocket")
+        .expect("repocket row");
+    let es_notes = es_rp["cashout"]["notes"].as_str().unwrap_or("");
+    assert!(
+        !es_notes.is_empty() && es_notes != en_notes,
+        "Spanish breakdown notes must be translated, got: {es_notes:?} (en: {en_notes:?})"
+    );
+}
+
+#[tokio::test]
+async fn unreadable_balances_mark_service_in_use_null() {
+    let env = setup_server(false, true);
+    // Drop earnings table so current_balances fails.
+    env.store.with_connection(|conn| {
+        conn.execute("DROP TABLE earnings", []).unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        body["in_use"],
+        Value::Null,
+        "unreadable balances must make in_use null, not false: {body}"
+    );
+}
+
+#[tokio::test]
+async fn power_currency_loaded_rates_override_fixed_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let mut fiat = std::collections::BTreeMap::new();
+    fiat.insert("USD".to_owned(), 1.0);
+    fiat.insert("TWD".to_owned(), 31.5);
+    let live_rates = cashpilot_server_jobs::LiveRates::from_rates(cashpilot_pricing::Rates {
+        fiat,
+        crypto_usd: std::collections::BTreeMap::new(),
+    });
+    let app = build_routers(ServerRouterConfig {
+        store,
+        secret_key: Secret::new("rates-test-secret-key-0123456789abcdef"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new(READONLY_KEY)),
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: Some(live_rates),
+        fixed_now: None,
+    })
+    .unwrap()
+    .ui;
+
+    // TWD is in loaded rates (not in Frankfurter fixed list) -> 200.
+    let ok_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "TWD"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ok_resp.status(),
+        StatusCode::OK,
+        "currency present in loaded rates must be accepted"
+    );
+
+    // EUR is in Frankfurter fixed list but absent from loaded rates -> 400.
+    let bad_resp = app
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "EUR"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        bad_resp.status(),
+        StatusCode::BAD_REQUEST,
+        "currency absent from loaded rates must be rejected"
     );
 }

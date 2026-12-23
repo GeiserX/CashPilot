@@ -212,8 +212,9 @@ that left those readings out.
   without them.
 - Under a base path, the session cookie path is now the exact prefix, such as
   `/ingress`. This is the same as 3.x.
+- `FORWARDED_ALLOW_IPS` is not read in 4.0 (proxies on `127.0.0.1` and `::1` remain trusted by default); if you previously set `FORWARDED_ALLOW_IPS` for a reverse proxy on another host or container, set `CASHPILOT_TRUSTED_PROXY=1` instead.
 
-**What to do.** Nothing.
+**What to do.** Nothing unless you set `FORWARDED_ALLOW_IPS` (switch to `CASHPILOT_TRUSTED_PROXY=1`).
 
 ### Unraid saved `cashpilot-socket-proxy` template
 

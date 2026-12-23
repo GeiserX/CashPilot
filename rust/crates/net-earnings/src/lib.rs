@@ -263,7 +263,7 @@ impl Snapshot {
                 "Your tariff is in {currency} and earnings are recorded in USD. No {currency}-to-USD rate is available right now, so a net figure would be two different currencies subtracted from each other."
             ))
         } else if watts_unavailable {
-            Some("CashPilot could not reach its workers. Costs that need worker readings are unknown, not zero.".into())
+            Some("CashPilotClub could not reach its workers. Costs that need worker readings are unknown, not zero.".into())
         } else if missing_cpu {
             Some("A running miner has no CPU reading, so its electricity cost is unknown.".into())
         } else {
