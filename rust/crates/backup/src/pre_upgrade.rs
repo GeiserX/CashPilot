@@ -179,7 +179,8 @@ pub enum EntryKind {
     /// A SQLite database at `rel_path` (copied via SQLite backup API; `-wal`/`-shm`
     /// sidecars are accounted for in preflight and removed only after tmp+fsync on restore).
     SqliteFile(String),
-    /// A directory under `root` (`""` means `root` itself).
+    /// A directory under `root` (`""` means `root` itself). `exclude_names` are paths from
+    /// `root`: `name` for what lies in `root` itself, `folder/name` below it.
     Folder {
         rel_path: String,
         recursive: bool,
@@ -3463,9 +3464,14 @@ fn collect_folder(
                 continue;
             }
             let name_lower = name.to_ascii_lowercase();
-            if dir == root
-                && (exclude_names.iter().any(|e| e.eq_ignore_ascii_case(name))
-                    || exclude_prefixes
+            let excluded = abs
+                .strip_prefix(root)
+                .ok()
+                .and_then(|rel| rel_path_to_manifest_key(rel).ok())
+                .is_some_and(|rel| exclude_names.iter().any(|e| e.eq_ignore_ascii_case(&rel)));
+            if excluded
+                || (dir == root
+                    && exclude_prefixes
                         .iter()
                         .any(|p| name_lower.starts_with(&p.to_ascii_lowercase())))
             {

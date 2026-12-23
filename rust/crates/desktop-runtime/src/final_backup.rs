@@ -10,39 +10,52 @@ use cashpilot_backup::{
 use cashpilot_store_desktop::DATABASE_NAME;
 use sha2::{Digest, Sha256};
 
+use crate::config::{CONFIG_LOCK_FILE, PAIRING_LOCK_FILE};
 use crate::paths::ERASE_MARKER_FILE;
 use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR};
 
-/// Top-level names of the app folder a copy leaves out. Everything else in the
-/// folder, at any depth, is copied.
+/// Every lock file of the data folder. A lock file holds no data, and Windows lets nobody
+/// read a file while it is locked, not even the process that holds the lock: whatever reads
+/// the whole folder leaves these out.
+pub const LOCK_FILES: [&str; 5] = [
+    MIGRATE_LOCK_FILENAME,
+    TAKEOVER_LOCK_FILE,
+    CONFIG_LOCK_FILE,
+    PAIRING_LOCK_FILE,
+    "data/.client_id.lock",
+];
+
+/// What a copy of the app folder leaves out, as paths from that folder. Everything else in
+/// it, at any depth, is copied.
 /// - `backups`: the copies themselves.
-/// - `.migrate.lock`, `.restore-in-progress`: the shared module's own lock and marker.
-/// - `.takeover.lock`, `.takeover.run`: this takeover's lock and run state.
+/// - [`LOCK_FILES`].
+/// - `.restore-in-progress`: the shared module's own marker.
+/// - `.takeover.run`: this takeover's run state.
 /// - the erase marker: `--uninstall-cleanup --delete-data` owns it.
 /// - `logs`: the running 3.0 process writes its own log there while the copy runs;
 ///   nothing in it is state a rollback needs.
-pub fn excluded_top_level_names() -> Vec<String> {
-    vec![
-        "backups".to_owned(),
-        MIGRATE_LOCK_FILENAME.to_owned(),
-        RESTORE_IN_PROGRESS_FILENAME.to_owned(),
-        TAKEOVER_LOCK_FILE.to_owned(),
-        TAKEOVER_RUN_DIR.to_owned(),
-        ERASE_MARKER_FILE.to_owned(),
-        "logs".to_owned(),
+pub fn excluded_names() -> Vec<String> {
+    [
+        "backups",
+        RESTORE_IN_PROGRESS_FILENAME,
+        TAKEOVER_RUN_DIR,
+        ERASE_MARKER_FILE,
+        "logs",
     ]
+    .into_iter()
+    .chain(LOCK_FILES)
+    .map(str::to_owned)
+    .collect()
 }
 
 /// Files of a copy that belong to the computer as it was then, and must not go into a folder
-/// that is restored by hand: they name running programs, hold locks, or are the copy's own.
-pub const NOT_TO_RESTORE: [&str; 7] = [
+/// that is restored by hand: they name running programs, or are the copy's own.
+pub const NOT_TO_RESTORE: [&str; 5] = [
     "manifest.json",
     "helper-version",
     "helper-run.json",
     "data/takeover.json",
     "data/takeover.log",
-    "config.json.lock",
-    "data/.client_id.lock",
 ];
 
 /// The copy with the name `label`: the Accounts database through the SQLite backup API, so
@@ -61,7 +74,7 @@ pub fn final_snapshot_spec_for(
             EntryKind::Folder {
                 rel_path: String::new(),
                 recursive: true,
-                exclude_names: excluded_top_level_names(),
+                exclude_names: excluded_names(),
                 exclude_prefixes: Vec::new(),
             },
         ],

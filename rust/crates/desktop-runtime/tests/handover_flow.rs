@@ -1257,6 +1257,69 @@ fn a_helper_started_again_before_the_fence_is_not_ended() {
     }
 }
 
+/// Windows lets nobody read a locked file, not even the process that locked it. What is
+/// locked while the copy is made can therefore not be in it. The locks are looked up on the
+/// files themselves, so a new lock file that nobody thought of is found here on any system.
+#[test]
+fn a_file_that_is_locked_during_the_copy_is_not_in_it() {
+    fn locked(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.to_string_lossy();
+            if path.is_dir() {
+                locked(root, &path, found);
+            } else if !name.contains("cashpilot-desktop.db") {
+                // Opening and closing a database would drop the locks of SQLite.
+                let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+                if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+                    let rel = path.strip_prefix(root).unwrap().to_string_lossy();
+                    found.insert(rel.replace('\\', "/"));
+                }
+            }
+        }
+    }
+    let tmp = old_folder();
+    let app = tmp.path();
+    // Another CashPilot program may hold these at that moment.
+    let others = ["pairing.json.lock", "data/.client_id.lock"];
+    let world = World::old(app);
+    let found: Rc<RefCell<BTreeSet<String>>> = Rc::default();
+    let (seen, at) = (found.clone(), app.to_owned());
+    let mut held = Vec::new();
+    hooked(
+        move |point| {
+            if point.starts_with("listed ") {
+                locked(&at, &at, &mut seen.borrow_mut());
+                held.clear();
+            } else if point.starts_with("stopped") {
+                for name in others {
+                    let file = fs::File::create(at.join(name)).unwrap();
+                    file.lock().unwrap();
+                    held.push(file);
+                }
+            }
+            Ok(())
+        },
+        || world.done(),
+    );
+    let found = found.take();
+    for name in [".takeover.lock", ".migrate.lock", "config.json.lock"]
+        .iter()
+        .chain(&others)
+    {
+        assert!(found.contains(*name), "{name} was not locked: {found:?}");
+    }
+    let [copy] = &copy_folders(app)[..] else {
+        panic!("not one copy");
+    };
+    let in_copy = picture(copy, &|_| false);
+    let both: Vec<_> = found
+        .iter()
+        .filter(|rel| in_copy.contains_key(*rel))
+        .collect();
+    assert!(both.is_empty(), "locked, and in the copy: {both:?}");
+}
+
 /// The user, or the system, starts the old version again while the copy is made.
 #[test]
 fn an_old_version_that_comes_back_is_seen_before_the_update_and_before_done() {

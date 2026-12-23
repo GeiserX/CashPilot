@@ -445,8 +445,7 @@ fn is_volatile(rel: &str) -> bool {
     matches!(
         rel,
         "data/takeover.json" | "data/takeover.log" | "helper-run.json"
-    ) || name.ends_with(".lock")
-        || (name.starts_with('.') && name.ends_with(".tmp"))
+    ) || (name.starts_with('.') && name.ends_with(".tmp"))
 }
 
 impl StagedCopy {

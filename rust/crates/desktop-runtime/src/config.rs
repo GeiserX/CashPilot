@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 pub const CONFIG_FILE: &str = "config.json";
 pub const CONFIG_LOCK_FILE: &str = "config.json.lock";
 pub const PAIRING_FILE: &str = "pairing.json";
+pub const PAIRING_LOCK_FILE: &str = "pairing.json.lock";
 
 /// Legacy 1.x pairing carrier files that Desktop 3.0 refuses instead of carrying over (D5).
 /// Note: `server-commands-firewall.json` is NOT in this list because Desktop 2.3 keeps it

@@ -33,7 +33,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, PAIRING_LOCK_FILE, Pairing, PairingCredential,
     PendingCarryOver, carry_over_env_into_config, load_config, write_config_unlocked,
 };
 #[cfg(test)]
@@ -1989,8 +1989,6 @@ fn require_ready_mut(lifecycle: &mut Lifecycle) -> Result<&mut RunningCore, Stri
         Lifecycle::Stopped => Err("app has stopped".to_owned()),
     }
 }
-
-const PAIRING_LOCK_FILE: &str = "pairing.json.lock";
 
 fn lock_file_cancellable(
     file: &std::fs::File,
