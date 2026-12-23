@@ -151,7 +151,7 @@ async fn invalid_storage_returns_a_generic_error() {
         |db| {
             db.execute_batch(
                 "DROP TABLE health_events;
-            INSERT INTO earnings (platform, balance, date) VALUES ('bad', 12, 'malformed')",
+            INSERT INTO earnings (platform, balance, date) VALUES ('bad', 'not-a-float', '2026-10-29')",
             )
         },
     )

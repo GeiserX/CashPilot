@@ -28,7 +28,23 @@ impl fmt::Display for Error {
             Self::UnsupportedSchema => f.write_str("unsupported notification schema"),
             Self::InvalidSettings(reason) => f.write_str(reason),
             Self::Json(_) => f.write_str("notification encoding failed"),
-            Self::Sqlite(_) => f.write_str("notification database operation failed"),
+            Self::Sqlite(err) => match err {
+                rusqlite::Error::SqliteFailure(code, Some(msg)) => {
+                    write!(
+                        f,
+                        "notification database operation failed ({:?}: {msg})",
+                        code.code
+                    )
+                }
+                rusqlite::Error::SqliteFailure(code, None) => {
+                    write!(
+                        f,
+                        "notification database operation failed ({:?})",
+                        code.code
+                    )
+                }
+                other => write!(f, "notification database operation failed ({other})"),
+            },
         }
     }
 }

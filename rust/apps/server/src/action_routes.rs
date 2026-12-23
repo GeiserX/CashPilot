@@ -954,6 +954,7 @@ fn parse_legacy_lifecycle_query(raw_query: Option<&str>) -> Result<Option<i64>, 
 
 async fn run_lifecycle_command(
     state: &ActionState,
+    fleet: Option<&cashpilot_server_jobs::FleetHealthState>,
     slug: &str,
     command: &str,
     worker_id: Option<i64>,
@@ -963,11 +964,12 @@ async fn run_lifecycle_command(
     if let Err(e) = crate::worker_proxy::validate_slug(slug, locale) {
         return e.into_response();
     }
-    run_lifecycle_command_validated(state, slug, command, worker_id, instance, locale).await
+    run_lifecycle_command_validated(state, fleet, slug, command, worker_id, instance, locale).await
 }
 
 async fn run_lifecycle_command_validated(
     state: &ActionState,
+    fleet: Option<&cashpilot_server_jobs::FleetHealthState>,
     slug: &str,
     command: &str,
     worker_id: Option<i64>,
@@ -982,6 +984,15 @@ async fn run_lifecycle_command_validated(
         Ok(c) => c,
         Err(e) => return e.into_response(),
     };
+    let _copy_lock = cashpilot_server_jobs::fleet_state::shared_copy_lock(slug, worker_id, copy)
+        .lock_owned()
+        .await;
+    if command == "stop"
+        && let Some(f) = fleet
+    {
+        let now_unix = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+        f.record_owner_stop(slug, worker_id, copy, now_unix);
+    }
     let params = if copy > 1 {
         Some(vec![("instance".to_owned(), copy.to_string())])
     } else {
@@ -1202,6 +1213,7 @@ async fn run_lifecycle_command_validated(
 
 async fn run_lifecycle_detached(
     state: ActionState,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
     slug: String,
     command: &'static str,
     worker_id: Option<i64>,
@@ -1210,7 +1222,16 @@ async fn run_lifecycle_detached(
 ) -> Response {
     crate::detached::spawn(async move {
         let locale = resolve_locale(&headers);
-        run_lifecycle_command(&state, &slug, command, worker_id, instance, locale).await
+        run_lifecycle_command(
+            &state,
+            fleet.as_ref(),
+            &slug,
+            command,
+            worker_id,
+            instance,
+            locale,
+        )
+        .await
     })
     .await
     .unwrap_or_else(|e| internal(e).into_response())
@@ -1222,6 +1243,7 @@ async fn api_service_start(
     Path(slug): Path<String>,
     RawQuery(raw_query): RawQuery,
     deferred: Option<Extension<GuardDeferred>>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
 ) -> Response {
     let q = match parse_lifecycle_query(raw_query.as_deref()) {
@@ -1231,7 +1253,16 @@ async fn api_service_start(
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }
-    run_lifecycle_detached(state, slug, "start", q.worker_id, q.instance, headers).await
+    run_lifecycle_detached(
+        state,
+        fleet.map(|Extension(f)| f),
+        slug,
+        "start",
+        q.worker_id,
+        q.instance,
+        headers,
+    )
+    .await
 }
 
 /// Port of `app/main.py:api_service_stop` (`POST /api/services/{slug}/stop`, lines 11260-11264).
@@ -1240,6 +1271,7 @@ async fn api_service_stop(
     Path(slug): Path<String>,
     RawQuery(raw_query): RawQuery,
     deferred: Option<Extension<GuardDeferred>>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
 ) -> Response {
     let q = match parse_lifecycle_query(raw_query.as_deref()) {
@@ -1249,7 +1281,16 @@ async fn api_service_stop(
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }
-    run_lifecycle_detached(state, slug, "stop", q.worker_id, q.instance, headers).await
+    run_lifecycle_detached(
+        state,
+        fleet.map(|Extension(f)| f),
+        slug,
+        "stop",
+        q.worker_id,
+        q.instance,
+        headers,
+    )
+    .await
 }
 
 /// Port of `app/main.py:api_service_restart` (`POST /api/services/{slug}/restart`, lines 11253-11257).
@@ -1258,6 +1299,7 @@ async fn api_service_restart(
     Path(slug): Path<String>,
     RawQuery(raw_query): RawQuery,
     deferred: Option<Extension<GuardDeferred>>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
 ) -> Response {
     let q = match parse_lifecycle_query(raw_query.as_deref()) {
@@ -1267,7 +1309,16 @@ async fn api_service_restart(
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }
-    run_lifecycle_detached(state, slug, "restart", q.worker_id, q.instance, headers).await
+    run_lifecycle_detached(
+        state,
+        fleet.map(|Extension(f)| f),
+        slug,
+        "restart",
+        q.worker_id,
+        q.instance,
+        headers,
+    )
+    .await
 }
 
 /// Port of `app/main.py:api_stop` (`POST /api/stop/{slug}`, lines 8400-8402).
@@ -1276,6 +1327,7 @@ async fn api_stop(
     Path(slug): Path<String>,
     RawQuery(raw_query): RawQuery,
     deferred: Option<Extension<GuardDeferred>>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
 ) -> Response {
     let worker_id = match parse_legacy_lifecycle_query(raw_query.as_deref()) {
@@ -1285,7 +1337,16 @@ async fn api_stop(
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }
-    run_lifecycle_detached(state, slug, "stop", worker_id, 1, headers).await
+    run_lifecycle_detached(
+        state,
+        fleet.map(|Extension(f)| f),
+        slug,
+        "stop",
+        worker_id,
+        1,
+        headers,
+    )
+    .await
 }
 
 /// Port of `app/main.py:api_restart` (`POST /api/restart/{slug}`, lines 8405-8407).
@@ -1294,6 +1355,7 @@ async fn api_restart(
     Path(slug): Path<String>,
     RawQuery(raw_query): RawQuery,
     deferred: Option<Extension<GuardDeferred>>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
 ) -> Response {
     let worker_id = match parse_legacy_lifecycle_query(raw_query.as_deref()) {
@@ -1303,7 +1365,16 @@ async fn api_restart(
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }
-    run_lifecycle_detached(state, slug, "restart", worker_id, 1, headers).await
+    run_lifecycle_detached(
+        state,
+        fleet.map(|Extension(f)| f),
+        slug,
+        "restart",
+        worker_id,
+        1,
+        headers,
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -3157,11 +3228,13 @@ struct WorkerCommandBody {
     allow_shared_identity: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn api_worker_command(
     ip: Extension<ClientIp>,
     state: State<ActionState>,
     Path(raw_worker_id): Path<String>,
     deferred: Option<Extension<GuardDeferred>>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     bytes: Bytes,
@@ -3234,6 +3307,7 @@ async fn api_worker_command(
     crate::detached::spawn(api_worker_command_inner(
         ip,
         state,
+        fleet,
         worker_id,
         headers,
         principal,
@@ -3255,6 +3329,7 @@ fn is_valid_worker_service_name(name: &str) -> bool {
 async fn api_worker_command_inner(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     worker_id: i64,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
@@ -3466,6 +3541,7 @@ async fn api_worker_command_inner(
     if matches!(cmd, "start" | "stop" | "restart") {
         return run_lifecycle_command_validated(
             &state,
+            fleet.as_ref().map(|Extension(f)| f),
             &body.slug,
             cmd,
             Some(worker_id),

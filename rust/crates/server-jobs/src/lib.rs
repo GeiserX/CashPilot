@@ -3,50 +3,84 @@
 //! wired to `ServerStore`, `cashpilot-collectors-live`, and `cashpilot-account-history`.
 //!
 //! Unported jobs and startup steps are intentionally excluded from
-//! [`IMPLEMENTED_JOBS`] and [`IMPLEMENTED_STARTUP_STEPS`] (tracked as CARRIED in
-//! `rust/docs/b17b-p3-t1-PLAN.md`) so they are neither registered nor stamped, and never
-//! return a fake `Success`.
+//! [`IMPLEMENTED_JOBS`] and [`IMPLEMENTED_STARTUP_STEPS`] so they are neither
+//! registered nor stamped, and never return a fake `Success`.
 #![forbid(unsafe_code)]
 
+pub mod fleet_state;
 pub mod jobs;
+pub mod network_state;
+pub mod network_stats;
+pub mod notify;
+pub mod reward_snapshot;
 pub mod stamps;
 pub mod startup;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use cashpilot_catalog::Catalog;
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::ServerSettings;
-use cashpilot_scheduler::{Job, Outcome, Run, StartupStep};
+use cashpilot_metrics_api::live as metrics;
+use cashpilot_scheduler::{Action, Job, Outcome, Run, StartupStep};
 use cashpilot_scheduler_runtime::{Failed, Gather, Jobs, Step};
 use cashpilot_store_server::ServerStore;
+use chrono::Utc;
 
+pub use fleet_state::{CopyKey, FleetHealthState, LiveBellEntry, UnlinkedDeviceInfo};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
+pub use jobs::windowed_signals::{
+    ProxiedStartError, WorkerCaller, WorkerJsonFuture, WorkerProxiedStartFuture,
+    WorkerRestartFuture,
+};
+pub use network_state::{
+    ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState, is_newer_release,
+};
+pub use network_stats::{NetworkStatsState, PoolHashrateReading};
+pub use notify::NotifyConfig;
 pub use stamps::ServerStoreStamps;
 
 /// Jobs faithfully ported from 3.x and registered with the scheduler.
-/// Every other `Job` variant is CARRIED in `rust/docs/b17b-p3-t1-PLAN.md` and excluded from registration.
 pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::Collect,
+    Job::RetryDeviceLinks,
+    Job::HealthCheck,
+    Job::StaleWorkers,
+    Job::WindowedSignals,
     Job::DataRetention,
     Job::RateBackfill,
+    Job::ActivityHourly,
+    Job::IpChecksHourly,
+    Job::DbVacuum,
+    Job::UpdateCheck,
+    Job::UpdateCheckAndroid,
+    Job::UpdateCheckSecurity,
+    Job::ProxyCapResets,
+    Job::Obligations,
+    Job::ClaimsTick,
     Job::ExchangeRates,
     Job::ActivityPurge,
     Job::PrivacyPurge,
-    Job::DbVacuum,
     Job::ImageUpdates,
 ];
 
-/// Startup steps faithfully ported from 3.x and executed before the scheduler starts.
-/// Every other `StartupStep` variant is CARRIED in `PLAN.md` and excluded.
+/// Startup steps faithfully ported from 3.x and executed before the scheduler starts,
+/// in `BEFORE_START` order.
 pub const IMPLEMENTED_STARTUP_STEPS: &[StartupStep] = &[
     StartupStep::VerifyKeyPersistence,
     StartupStep::VerifyKeyMatches,
+    StartupStep::ReadIpConfig,
     StartupStep::RestoreLocale,
+    StartupStep::LoadNotificationPreferences,
+    StartupStep::WarmSessionEpochs,
+    StartupStep::WarmCollectorAlerts,
+    StartupStep::RefreshActivityBell,
     StartupStep::TrackConfiguredServices,
     StartupStep::SetupIfNoUsers,
+    StartupStep::CheckNotificationChannels,
+    StartupStep::BackfillIdentities,
 ];
 
 /// Shared live runtime health & state updated by startup steps and implemented jobs.
@@ -79,8 +113,18 @@ pub struct ServerJobs {
     pub overrides: EndpointOverrides,
     pub catalog: Arc<Catalog>,
     pub health: Arc<Mutex<RuntimeHealth>>,
+    pub fleet: FleetHealthState,
+    pub updates: UpdateCheckState,
+    pub ip_checks: IpChecksState,
+    pub activity_bell: ActivityBellState,
+    pub session_epochs: Arc<Mutex<BTreeMap<i64, f64>>>,
+    pub notify: NotifyConfig,
     pub rates: LiveRates,
-    pub image_tick: Arc<std::sync::OnceLock<ImageTick>>,
+    pub network_stats: NetworkStatsState,
+    pub image_tick: Arc<OnceLock<ImageTick>>,
+    pub worker_caller: Arc<OnceLock<Arc<dyn WorkerCaller>>>,
+    /// Resolved fleet API key (`CASHPILOT_API_KEY` or `.fleet_key`), never logged.
+    pub fleet_key: Arc<OnceLock<String>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -104,6 +148,7 @@ impl ServerJobs {
             background_locale: "en".to_owned(),
             ..RuntimeHealth::default()
         };
+        let updates_enabled = settings.update_check;
         Self {
             store,
             settings: Arc::new(settings),
@@ -111,9 +156,31 @@ impl ServerJobs {
             overrides: overrides.clone(),
             catalog: Arc::new(load_default_catalog()),
             health: Arc::new(Mutex::new(health)),
+            fleet: FleetHealthState::new(),
+            updates: UpdateCheckState::new(updates_enabled),
+            ip_checks: IpChecksState::new(),
+            activity_bell: ActivityBellState::new(),
+            session_epochs: Arc::new(Mutex::new(BTreeMap::new())),
+            notify: NotifyConfig::default(),
             rates: LiveRates::with_provider(client, overrides),
+            network_stats: NetworkStatsState::new(),
             image_tick: Default::default(),
+            worker_caller: Default::default(),
+            fleet_key: Default::default(),
         }
+    }
+
+    pub fn with_fleet_key(self, key: impl Into<String>) -> Self {
+        let k = key.into();
+        if !k.is_empty() {
+            let _ = self.fleet_key.set(k);
+        }
+        self
+    }
+
+    pub fn with_notify(mut self, notify: NotifyConfig) -> Self {
+        self.notify = notify;
+        self
     }
 
     pub fn with_catalog(mut self, catalog: Catalog) -> Self {
@@ -174,5 +241,45 @@ impl Jobs for ServerJobs {
         let outcome = jobs::collect::run_collect(self, Some(gather)).await;
         self.record_run(run.job);
         outcome
+    }
+
+    fn observe(&self, action: Action) {
+        match action {
+            Action::CollectionSkipped { consecutive } => {
+                let now_f = Utc::now().timestamp() as f64;
+                metrics::inc("collection_lock_skips_total", &[], 1.0, now_f);
+                if consecutive >= u64::from(jobs::collect::COLLECTION_LOCK_SKIP_ERROR_THRESHOLD) {
+                    metrics::inc("collection_errors_total", &["collection"], 1.0, now_f);
+                    eprintln!(
+                        "Collection already in progress ({consecutive} consecutive skips); previous run may be stuck"
+                    );
+                }
+            }
+            Action::StopFleetListener | Action::StopScheduler => {
+                self.fleet.mark_shutting_down();
+            }
+            Action::Cancel(run) if run.job == Job::Collect => {
+                // Read the elapsed time first: raising the run number restarts the clock.
+                let duration = self.fleet.current_collection_elapsed_secs();
+                // Raise the run number immediately so any in-flight saving step stops before
+                // persisting or pushing further services.
+                self.fleet.begin_collection_run();
+                if !self.fleet.is_shutting_down() {
+                    let now_f = Utc::now().timestamp() as f64;
+                    metrics::observe("collection_duration_seconds", &[], duration, now_f);
+                    metrics::inc("collection_timeouts_total", &[], 1.0, now_f);
+                    metrics::inc("collection_errors_total", &["collection"], 1.0, now_f);
+                    metrics::inc("collection_runs_total", &["error"], 1.0, now_f);
+                    metrics::set("collection_platforms_scraped", 0.0);
+                    metrics::set(
+                        "collection_collectors_configured",
+                        self.fleet.last_collection_configured() as f64,
+                    );
+                    self.fleet.mark_collection_finished();
+                    eprintln!("Collection run timed out — a provider may be hanging");
+                }
+            }
+            _ => {}
+        }
     }
 }

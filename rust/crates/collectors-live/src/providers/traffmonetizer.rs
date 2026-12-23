@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use cashpilot_collectors::{Context, Input, Output, parse};
 use serde_json::json;
 
 use crate::transport::{EndpointOverrides, HttpClient};
@@ -18,7 +18,9 @@ pub async fn collect(
 ) -> Output {
     let token = kwargs.get("token").map(|s| s.trim()).unwrap_or_default();
     if token.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified(
+            "No token configured — copy authToken from browser Local Storage",
+        );
     }
     let base = overrides.resolve("traffmonetizer", DEFAULT_BASE);
     let url = format!("{base}/api/app_user/get_balance");

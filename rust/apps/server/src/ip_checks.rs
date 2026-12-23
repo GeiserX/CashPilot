@@ -2,12 +2,10 @@
 use crate::outside::{Client, Failure};
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
-use flate2::read::MultiGzDecoder;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{BufRead, BufReader, Read},
     net::IpAddr,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -65,85 +63,11 @@ fn meta(path: &Path, now: i64) -> Value {
     }
     value
 }
+#[cfg(test)]
 pub fn build_asn(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-    let tmp = path.with_extension("sqlite.tmp");
-    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-        if tmp.try_exists()? {
-            std::fs::remove_file(&tmp)?
-        }
-        let mut db = Connection::open(&tmp)?;
-        let tx = db.transaction()?;
-        tx.execute_batch("CREATE TABLE ranges(start TEXT PRIMARY KEY,end TEXT NOT NULL,asn INTEGER,cc TEXT,name TEXT) WITHOUT ROWID;CREATE TABLE meta(k TEXT PRIMARY KEY,v TEXT)")?;
-        let mut inserted = 0;
-        let mut bad = 0;
-        let mut size = 0;
-        let mut input = BufReader::new(MultiGzDecoder::new(bytes));
-        let mut buf = Vec::new();
-        loop {
-            buf.clear();
-            let n = input.by_ref().take(4097).read_until(b'\n', &mut buf)?;
-            if n == 0 {
-                break;
-            }
-            size += n;
-            if n > 4096 || size > 512 * 1024 * 1024 {
-                return Err("table too large".into());
-            }
-            let line = String::from_utf8_lossy(&buf);
-            let mut cols = line.split('\t');
-            let (Some(start), Some(end), Some(asn), Some(cc), Some(name)) = (
-                cols.next().and_then(key),
-                cols.next().and_then(key),
-                cols.next().and_then(|s| s.parse::<u32>().ok()),
-                cols.next(),
-                cols.next(),
-            ) else {
-                bad += 1;
-                if bad > 1000 {
-                    return Err("invalid table".into());
-                }
-                continue;
-            };
-            if asn == 0 {
-                continue;
-            }
-            let cc = cc.trim().to_uppercase();
-            let cc = if cc.len() == 2 && cc.chars().all(char::is_alphabetic) {
-                cc.as_str()
-            } else {
-                ""
-            };
-            inserted += 1;
-            if inserted > 3_000_000 {
-                return Err("too many ranges".into());
-            }
-            tx.execute(
-                "INSERT OR REPLACE INTO ranges VALUES(?,?,?,?,?)",
-                params![
-                    start,
-                    end,
-                    asn,
-                    cc,
-                    name.trim().chars().take(64).collect::<String>()
-                ],
-            )?;
-        }
-        if inserted < 1000 {
-            return Err("truncated table".into());
-        }
-        tx.execute(
-            "INSERT INTO meta VALUES ('rows',?),('built_at',?)",
-            params![inserted.to_string(), Utc::now().to_rfc3339()],
-        )?;
-        tx.commit()?;
-        drop(db);
-        std::fs::rename(&tmp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(tmp);
-    }
-    result.map_err(|_| Failure::Unavailable)
+    cashpilot_server_jobs::jobs::ip_checks::build_ipgeo_from_gzip(bytes, path, None)
+        .map(|_| ())
+        .map_err(|_| Failure::Unavailable)
 }
 
 #[derive(Clone)]
@@ -179,7 +103,6 @@ pub struct Checks {
     pub store: Arc<ServerStore>,
     pub client: Arc<dyn Client>,
     pub fixed: Option<DateTime<Utc>>,
-    pub download: Arc<tokio::sync::Mutex<()>>,
     queue: Mutex<Pending>,
     serial: tokio::sync::Mutex<BTreeMap<String, tokio::time::Instant>>,
 }
@@ -216,7 +139,6 @@ impl Checks {
             client,
             settings,
             fixed,
-            download: Default::default(),
             queue: Default::default(),
             serial: Default::default(),
         }

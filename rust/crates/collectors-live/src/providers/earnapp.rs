@@ -23,7 +23,10 @@ pub async fn collect(
         .map(|s| s.trim())
         .unwrap_or_default();
     if oauth_token.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Authentication failed — check OAuth token and session cookie",
+        );
     }
     let base = overrides.resolve("earnapp", DEFAULT_BASE);
     let jar = CookieJar::new();

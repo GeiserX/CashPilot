@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::{Cell, OnceCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod bandwidth;
 mod devices;
@@ -37,6 +37,7 @@ pub struct Output {
     pub error_kind: Option<ErrorKind>,
     pub error: String,
     pub warning: bool,
+    pub warning_message: Option<String>,
     pub nodes: Option<Vec<Value>>,
     pub unlinked_devices: Option<Vec<String>>,
     pub payout_address: Option<String>,
@@ -50,6 +51,10 @@ pub struct Context {
     pub device_ids: BTreeSet<String>,
     pub node_readings: Option<Vec<Value>>,
     pub previous_balance: Option<f64>,
+    pub unreached_workers: Vec<String>,
+    pub node_readers: BTreeMap<String, String>,
+    pub known_nodes: BTreeSet<String>,
+    pub workers_settling: bool,
 }
 
 #[derive(Debug)]
@@ -81,6 +86,7 @@ impl Output {
             error_kind: None,
             error,
             warning: false,
+            warning_message: None,
             nodes: None,
             unlinked_devices: None,
             payout_address: None,
@@ -103,13 +109,10 @@ impl Output {
             ErrorKind::Shape => "invalid provider response",
             ErrorKind::Unread => "no usable readings",
         };
-        Self {
-            error_kind: Some(kind),
-            ..Self::unclassified(message)
-        }
+        Self::with_error(kind, message)
     }
 
-    pub fn error_with_message(kind: ErrorKind, message: impl Into<String>) -> Self {
+    pub fn with_error(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             error_kind: Some(kind),
             ..Self::unclassified(message)
@@ -121,11 +124,11 @@ impl Output {
     }
 
     pub fn unknown() -> Self {
-        Self::new(
-            State::Unknown,
-            None,
-            "pool has no record of this address".into(),
-        )
+        Self::unknown_with("pool has no record of this address")
+    }
+
+    pub fn unknown_with(message: impl Into<String>) -> Self {
+        Self::new(State::Unknown, None, message.into())
     }
 }
 

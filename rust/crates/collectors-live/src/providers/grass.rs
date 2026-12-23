@@ -65,7 +65,10 @@ pub async fn collect(
         .map(|s| s.trim())
         .unwrap_or_default();
     if token.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Token expired — get a new accessToken from app.grass.io Local Storage",
+        );
     }
     let base = overrides.resolve("grass", DEFAULT_BASE);
     let headers = [
@@ -94,6 +97,18 @@ pub async fn collect(
 
     // Match GrassCollector._get_settled_points: classify HTTP status before
     // touching the response body, since denials may be plain text or empty.
+    if matches!(user_status, 401 | 403) {
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Token expired — get a new accessToken from app.grass.io Local Storage",
+        );
+    }
+    if user_status == 429 {
+        return Output::with_error(
+            ErrorKind::Transient,
+            "Cloudflare rate limit — will retry next collection cycle",
+        );
+    }
     if let Some(error) = cashpilot_collectors::status_error(user_status) {
         return error;
     }

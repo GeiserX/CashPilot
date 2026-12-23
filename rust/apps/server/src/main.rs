@@ -5,7 +5,7 @@ use cashpilot_scheduler::Config as SchedulerConfig;
 use cashpilot_scheduler_runtime::{Report as SchedulerReport, driver_with_steps, system_clock};
 use cashpilot_server::{captcha, configure, listener};
 use cashpilot_server_jobs::{
-    IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, ServerJobs, ServerStoreStamps,
+    IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, NotifyConfig, ServerJobs, ServerStoreStamps,
 };
 use cashpilot_store_server::{
     FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, OpenOptions, RecordedKeyPolicy,
@@ -341,8 +341,14 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         settings,
         HttpClient::default(),
         quote_endpoints(),
-    );
+    )
+    .with_notify(NotifyConfig::from_env(&env));
     let shared_settings = jobs.settings.clone();
+    if let Err(err) =
+        listener::bind_worker_caller(&env, &shared_settings, Arc::new(store.clone()), &jobs)
+    {
+        eprintln!("Warning: could not pre-bind worker caller: {err}");
+    }
 
     let code = runtime.block_on(async move {
         // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.
