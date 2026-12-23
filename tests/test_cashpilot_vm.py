@@ -1126,9 +1126,9 @@ def test_an_install_that_stops_before_the_first_boot_is_over_deletes_the_seed():
         """
 CALLS=$(mktemp); is_unraid() { return 1; }; systemctl() { echo "systemctl $*" >>"$CALLS"; }
 guest_stop() { echo guest_stop >>"$CALLS"; }
-echo key >"$STATE/seed.img"
+mkdir -p "$RUN_DIR.seed/build.x"; echo key >"$RUN_DIR.seed/seed.img"; echo key >"$RUN_DIR.seed/build.x/user-data"
 install_failed >/dev/null
-[ -e "$STATE/seed.img" ] && echo SEED=left || echo SEED=gone
+[ -e "$RUN_DIR.seed" ] && echo SEED=left || echo SEED=gone
 cat "$CALLS"
 """
     )
@@ -1137,7 +1137,78 @@ cat "$CALLS"
     text = SCRIPT.read_text()
     body = text[text.index("\ncmd_install() {") :]
     assert body.index("trap install_failed EXIT") < body.index('write_seed "$api_key"')
-    assert body.index('rm -f "$STATE/seed.img"\n  trap - EXIT') > body.index('write_seed "$api_key"')
+    assert body.index('rm -rf "$RUN_DIR.seed"\n  trap - EXIT') > body.index('write_seed "$api_key"')
+
+
+def test_the_run_folder_is_on_memory_and_holds_the_seed():
+    # A power cut runs no trap. /run is empty after a boot, so the seed goes
+    # with it only while it, and the files it is built from, stay there.
+    assert re.search(r"^RUN_DIR=/run/", SCRIPT.read_text(), re.M)
+    out = _run(
+        """
+mkdir -p "$STATE/ssh"; echo 'ssh-ed25519 AAAAhost h' >"$STATE/ssh/id_ed25519.pub"
+echo KEY >"$STATE/ssh/guest_host_ed25519"; echo 'ssh-ed25519 AAAAguest g' >"$STATE/ssh/guest_host_ed25519.pub"
+UI_HOST=ui.example; UI_URL=http://ui.example:8080; WORKER_URL=http://192.168.1.10:18081; VM_CPUS=2; VM_RAM_MB=2048; VM_DISK_GB=20; WORKER_NAME=secure-vm; HOST_WORKER=host; REF=0123456789abcdef0123456789abcdef01234567
+chown() { :; }; mkfs.vfat() { :; }
+mcopy() { cat "$3" >"$2"; echo "BUILT_IN=$(dirname "$(dirname "$3")")"; }
+KEY=Abc_def-0123456789Abc_def
+write_seed "$KEY"
+echo "SEED_DIR=$RUN_DIR.seed"
+grep -rl -- "$KEY" "$STATE" "$RUN_DIR.seed" "$TMPDIR" | sort -u
+qemu_args_seed() { is_unraid() { return 1; }; qemu_args "$1" | tr '\\0' '\\n' | grep seed; }
+printf '#!/bin/sh\\necho -run-with user=\\n' >"$STATE/q"; chmod +x "$STATE/q"; qemu_args_seed "$STATE/q"
+"""
+    )
+    lines = dict(line.split("=", 1) for line in out.splitlines() if line.startswith(("BUILT_IN=", "SEED_DIR=")))
+    seed_dir = lines["SEED_DIR"]
+    assert lines["BUILT_IN"] == seed_dir, out
+    # The key is in the seed and nowhere else once write_seed is over.
+    assert [line for line in out.splitlines() if line.startswith("/")] == [f"{seed_dir}/seed.img"], out
+    assert f"file={seed_dir}/seed.img,if=virtio,format=raw,readonly=on" in out.splitlines(), out
+
+
+def test_remove_lists_a_seed_folder_that_is_still_there():
+    out = _run(
+        """
+is_unraid() { return 1; }; is_desktop() { return 1; }; id() { return 1; }; ip() { return 1; }; ns_exists() { return 1; }
+has() { return 1; }; guest_qemu_pids() { :; }; pidfile_guest_left() { return 1; }; firewalld_saved_trusted() { :; }
+fw_lists_veth() { return 1; }; HOST_FW_NEVER_STARTED=1; L_FIREWALLD_BEFORE=false; L_USER_CREATED=false
+mkdir -p "$RUN_DIR.seed"; echo "WANT=folder $RUN_DIR.seed"
+echo "--"; leftovers || true; rm -rf "$RUN_DIR.seed"; echo "--"; leftovers || true
+"""
+    )
+    want, with_seed, without = out.split("--\n")
+    assert want.strip().removeprefix("WANT=") in with_seed.splitlines(), out
+    assert ".seed" not in without, out
+
+
+@pytest.mark.parametrize("curl_rc", [0, 28])
+def test_a_stalled_image_download_ends_instead_of_holding_the_install(curl_rc):
+    out = _run(
+        """
+curl() { printf 'ARG %s\\n' "$@"; local o; while [ $# -gt 0 ]; do [ "$1" != -o ] || o=$2; shift; done; echo x >"$o"; return "$CURL_RC"; }
+sha512sum() { cat >/dev/null; }
+CURL_RC=$1; rc=0; (download_image) 2>&1 || rc=$?
+echo "RC=$rc"; find "$STATE/image" -type f | sed 's|.*[.]|FILE |'
+""",
+        str(curl_rc),
+    )
+    args = [line[4:] for line in out.splitlines() if line.startswith("ARG ")]
+    for flag, value in (
+        ("--connect-timeout", "30"),
+        ("--speed-limit", "1024"),
+        ("--speed-time", "60"),
+        ("--retry", "3"),
+        ("--proto", "=https"),
+        ("--proto-redir", "=https"),
+    ):
+        assert args[args.index(flag) + 1] == value, args
+    # No total limit: a slow line that still moves must finish.
+    assert "--max-time" not in args and "-m" not in args, args
+    if curl_rc:
+        assert "RC=1" in out and "could not be downloaded" in out and "FILE" not in out, out
+    else:
+        assert "RC=0" in out and "FILE qcow2" in out, out
 
 
 def test_the_ui_is_not_a_forbidden_target_on_the_lan_either():
@@ -1272,39 +1343,52 @@ def test_a_selftest_with_no_live_control_is_not_green():
     assert rc == 1 and "FAIL  no forbidden target answered from outside the fence" in lines
 
 
-@pytest.mark.parametrize("disk_deletes", [False, True])
-def test_remove_keeps_the_disk_path_until_the_disk_is_gone(disk_deletes):
+@pytest.mark.parametrize("stuck", ["none", "disk", "seed"])
+def test_remove_keeps_the_disk_path_until_the_disk_is_gone(stuck):
     # A remove that cannot delete the disk must leave a record of where it is,
-    # or the next run looks in the default place and calls the host clean.
+    # or the next run looks in the default place and calls the host clean. The
+    # same for the first-boot disk, which holds the key: remove goes on to its
+    # list of what is left and names it, and a second run can finish.
     out = _run(
         """
-DELETES=$1
+STUCK=$1
 need_root() { :; }; flock() { :; }; guest_pid() { return 1; }; svc_remove() { :; }; guest_stop() { :; }
 host_rules_remove() { :; }; ns_exists() { return 1; }; ip() { :; }; pkill() { :; }; has() { return 1; }
-is_unraid() { return 1; }; id() { return 1; }; leftovers() { [ -e "$STATE" ] && echo "folder $STATE"; true; }
+is_unraid() { return 1; }; id() { return 1; }; leftovers() { local d; for d in "$STATE" "$RUN_DIR.seed"; do [ -e "$d" ] && echo "folder $d"; done; true; }
 BIN=$(mktemp); RUN_DIR=$(mktemp -d)/run
 CONF_DIR=$(mktemp -d)/cashpilot-vm; mkdir -p "$CONF_DIR"; CONF=$CONF_DIR/config
 DISK=$(mktemp -d)/custom/cashpilot-vm; mkdir -p "$DISK"
 printf 'CPVM_HOME=%q\nWORKER_NAME=w\n' "$DISK" >"$CONF"
 set_state() { STATE=$CPVM_HOME; }
 eval "real_$(declare -f cmd_remove)"
-rm() { if [ "$DELETES" = no ] && [ "$*" = "-rf $DISK" ]; then return 1; fi; command rm "$@"; }
-(real_cmd_remove --yes) >/dev/null 2>&1 && echo RC=0 || echo RC=1
+mkdir -p "$RUN_DIR.seed"; echo key >"$RUN_DIR.seed/seed.img"
+case "$STUCK" in disk) KEEP=$DISK ;; seed) KEEP=$RUN_DIR.seed ;; *) KEEP= ;; esac
+rm() {
+  local a args=() rc=0
+  for a in "$@"; do if [ -n "$KEEP" ] && [ "$a" = "$KEEP" ]; then rc=1; else args+=("$a"); fi; done
+  command rm "${args[@]}" || rc=1
+  return "$rc"
+}
+# Only GNU mv has -T.
+mv() { [ "$1" != -fT ] || { shift; set -- -f "$@"; }; command mv "$@"; }
+# Not in an && list, which would turn errexit off inside it.
+set +e; (set -e; real_cmd_remove --yes) >"$BIN.out" 2>&1; echo "RC=$?"; set -e
+[ -n "$KEEP" ] && grep -qxF "  folder $KEEP" "$BIN.out" && echo LISTED || echo NOT-LISTED
 [ -f "$CONF.removing" ] && grep -q "$DISK" "$CONF.removing" && echo MARKER || echo NO-MARKER
 [ -e "$CONF_DIR" ] && echo CONF_DIR-KEPT || echo CONF_DIR-GONE
 # The message says to run the command again, so it must still be there.
 [ -e "$BIN" ] && echo BIN-KEPT || echo BIN-GONE
 # The retry finds the disk through the marker.
-unset -f rm; DELETES=yes
+unset -f rm
 (real_cmd_remove --yes) >/dev/null 2>&1 && echo RETRY=0 || echo RETRY=1
-[ -e "$DISK" ] && echo DISK-LEFT || echo DISK-GONE
+{ [ -e "$DISK" ] || [ -e "$RUN_DIR.seed" ]; } && echo LEFT || echo GONE
 """,
-        "yes" if disk_deletes else "no",
+        stuck,
     )
-    if disk_deletes:
-        assert out.split()[:4] == ["RC=0", "NO-MARKER", "CONF_DIR-GONE", "BIN-GONE"]
+    if stuck == "none":
+        assert out.split()[:5] == ["RC=0", "NOT-LISTED", "NO-MARKER", "CONF_DIR-GONE", "BIN-GONE"]
     else:
-        assert out.split() == ["RC=1", "MARKER", "CONF_DIR-KEPT", "BIN-KEPT", "RETRY=0", "DISK-GONE"]
+        assert out.split() == ["RC=1", "LISTED", "MARKER", "CONF_DIR-KEPT", "BIN-KEPT", "RETRY=0", "GONE"]
 
 
 @needs_flock
@@ -2573,6 +2657,50 @@ true
         assert out[0] != "rc=0" and "SAID-SO" in out, out
         assert "UNITS-WRITTEN" not in out and "BIN-RUNS" not in out and "CONF-WRITTEN" not in out, out
         assert {"RETRY-UNITS", "RETRY-OK"} <= set(out), out
+
+
+def test_an_install_without_flock_says_so_before_it_starts():
+    # The install lock comes before the package install, so a missing flock
+    # must not read as "another install is still running".
+    out = _run("""
+has() { [ "$1" != flock ]; }
+rc=0; (pkg_plan) 2>&1 || rc=$?; echo "RC=$rc"
+""")
+    assert "util-linux" in out and "RC=1" in out, out
+
+
+@needs_flock
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+@pytest.mark.parametrize("lock", ["held", "finished"])
+def test_a_second_server_install_changes_nothing(tmp_path, lock):
+    # The first-boot disk has one place on the computer, so two installs with
+    # different CPVM_HOME folders must not run at once: the second stops at
+    # the lock, or finds the first one's config once it has the lock.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+resolve_ui() { UI_IP=192.168.1.5; UI_PORT=8080; }; check_net_free() { :; }; pick_host_port() { HOST_PORT=18081; }
+ip() {
+  case "$*" in
+    "-4 -o addr show") echo "2: eth0    inet 192.168.1.10/24 brd 192.168.1.255 scope global eth0" ;;
+    "-4 route get 192.168.1.5") echo "192.168.1.5 dev eth0 src 192.168.1.10 uid 0" ;;
+    "-4 route show table all") echo "default via 192.168.1.1 dev eth0" ;;
+  esac
+  true
+}
+curl() { :; }
+if [ "$4" = held ]; then
+  exec 5>"$RUN_DIR.install.lock"; flock -n 5
+else
+  eval "real_$(declare -f install_lock)"; install_lock() { load_conf() { :; }; real_install_lock; }
+fi
+rc=0; ( CASHPILOT_API_KEY=0123456789abcdef0123 cmd_install --ui http://192.168.1.5:8080 --yes >/dev/null 2>"$T/err" ) || rc=$?
+echo "rc=$rc"; cat "$LOG" 2>/dev/null; grep -oE "still running|already installed" "$T/err"
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), lock, detached=True)).splitlines()
+    assert out == ["rc=1", "still running" if lock == "held" else "already installed"], out
 
 
 @pytest.mark.parametrize("bin_", ["absent", "folder"])
@@ -10289,7 +10417,8 @@ def test_install_failed_deletes_seed_img_when_guest_stop_returns_nonzero(mode, s
 set -e
 MODE=$1; S_RC=$2
 mkdir -p "$STATE"
-echo "plaintext-fleet-key" >"$STATE/seed.img"
+mkdir -p "$RUN_DIR.seed"
+echo "plaintext-fleet-key" >"$RUN_DIR.seed/seed.img"
 desired_set_locked() { return 0; }
 if [ "$MODE" = unraid ]; then
   is_unraid() { return 0; }
@@ -10298,7 +10427,7 @@ else
   systemctl() { return 1; }
 fi
 guest_stop() {
-  [ -e "$STATE/seed.img" ] && echo "SEED_AT_STOP=present" >>"$T/order" || echo "SEED_AT_STOP=deleted" >>"$T/order"
+  [ -e "$RUN_DIR.seed/seed.img" ] && echo "SEED_AT_STOP=present" >>"$T/order" || echo "SEED_AT_STOP=deleted" >>"$T/order"
   return "$S_RC"
 }
 set +e
@@ -10306,7 +10435,7 @@ set +e
 rc=$?
 set -e
 echo "rc=$rc"
-[ -e "$STATE/seed.img" ] && echo "SEED=kept" || echo "SEED=deleted"
+[ -e "$RUN_DIR.seed/seed.img" ] && echo "SEED=kept" || echo "SEED=deleted"
 cat "$T/order"
 cat "$T/out"
 cat "$T/err"
