@@ -269,23 +269,7 @@ async fn wallet_seed_goes_to_the_file_not_the_env() {
         .await
         .1;
     let mut vars = json!({});
-    let sample_phrase = format!(
-        "{} {} {}",
-        "alpha beta gamma delta", "epsilon zeta eta theta", "iota kappa lambda mu"
-    );
-    for v in svc["docker"]["env"].as_array().unwrap() {
-        if v["required"] == true {
-            vars[v["key"].as_str().unwrap()] = json!(sample_phrase);
-        }
-    }
-    let (code, body) = call(
-        &env,
-        Method::POST,
-        &format!("/api/deploy/sia-hostd?worker_id={id}"),
-        json!({"env":vars}),
-    )
-    .await;
-    let sent = posted(&log);
+    let sample_phrase = format!("{} about", vec!["abandon"; 11].join(" "));
     let key = svc["docker"]["env"]
         .as_array()
         .unwrap()
@@ -295,6 +279,29 @@ async fn wallet_seed_goes_to_the_file_not_the_env() {
         .as_str()
         .unwrap()
         .to_owned();
+    for v in svc["docker"]["env"].as_array().unwrap() {
+        if v["required"] == true {
+            let k = v["key"].as_str().unwrap();
+            vars[k] = if v["seed_file"].is_object() {
+                json!(sample_phrase)
+            } else if k.contains("DIR") || k.contains("PATH") {
+                json!("/mnt/sia-test")
+            } else {
+                json!("pass-val")
+            };
+        }
+    }
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        &format!("/api/deploy/sia-hostd?worker_id={id}"),
+        json!({"env":vars}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "deploy failed: {body}");
+    let sent = posted(&log);
+    assert!(sent.is_object(), "expected captured worker deploy POST");
+    assert_eq!(sent["wallet_seed"]["phrase"], json!(sample_phrase));
     assert!(
         sent["env"].get(&key).is_none(),
         "status {code} {body}: phrase sent as container variable {key}"
