@@ -941,25 +941,6 @@ pub(crate) fn worker_directory_routes(
         .with_state(WorkerDirectoryState { store, fixed_now })
 }
 
-fn strip_miner_pool_user(system_info: &mut Value, show_pool_user: bool) {
-    if show_pool_user {
-        return;
-    }
-    if let Some(devices) = system_info
-        .as_object_mut()
-        .and_then(|si| si.get_mut("miners"))
-        .and_then(Value::as_object_mut)
-        .and_then(|m| m.get_mut("devices"))
-        .and_then(Value::as_array_mut)
-    {
-        for dev in devices {
-            if let Some(obj) = dev.as_object_mut() {
-                obj.insert("pool_user".to_owned(), Value::Null);
-            }
-        }
-    }
-}
-
 fn is_android_info(si: &Value) -> bool {
     crate::fleet_bridge::is_phone_system_info(Some(si))
 }
@@ -1179,7 +1160,7 @@ fn build_worker_json(
     let containers: Value = serde_json::from_str(&row.containers_raw).unwrap_or(json!([]));
     let apps: Value = serde_json::from_str(&row.apps_raw).unwrap_or(json!([]));
     let mut system_info: Value = serde_json::from_str(&row.system_info_raw).unwrap_or(json!({}));
-    strip_miner_pool_user(&mut system_info, show_pool_user);
+    cashpilot_fleet_summary_api::miners::public_worker_miners(&mut system_info, show_pool_user);
 
     let android = is_android_info(&system_info);
     let (container_count, running_count) = if android {

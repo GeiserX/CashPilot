@@ -1045,3 +1045,293 @@ async fn security_headers_match_3x_across_pages_api_static_errors_redirects_and_
         Some("max-age=63072000; includeSubDomains")
     );
 }
+
+#[tokio::test]
+async fn worker_miners_sanitized_on_heartbeat_and_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let (owner_id, viewer_id): (i64, i64) = store.with_connection_mut(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('owner', 'hash-owner', 'owner')",
+            [],
+        )
+        .unwrap();
+        let owner_id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('viewer', 'hash-viewer', 'viewer')",
+            [],
+        )
+        .unwrap();
+        let viewer_id = conn.last_insert_rowid();
+        (owner_id, viewer_id)
+    });
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-miners-test-0001"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new("ro-key-111111")),
+            admin: Some(Secret::new("adm-key-222222")),
+            fleet: Some(Secret::new("flt-key-333333")),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: None,
+    })
+    .unwrap();
+    let owner_cookie = format!(
+        "cashpilot_session={}",
+        routers
+            .auth
+            .sessions
+            .create_token(owner_id, "owner", Role::Owner)
+    );
+    let viewer_cookie = format!(
+        "cashpilot_session={}",
+        routers
+            .auth
+            .sessions
+            .create_token(viewer_id, "viewer", Role::Viewer)
+    );
+    let app = routers.ui;
+
+    // 1. Heartbeat with a password in a miner address, unknown extra fields, and a no-figures row.
+    let hb_body = serde_json::json!({
+        "name": "miner-box",
+        "client_id": "aabbccddeeff00112233445566778899",
+        "url": "http://192.168.1.50:8081",
+        "containers": [],
+        "system_info": {
+            "os": "linux",
+            "miners": {
+                "read_at": "2026-01-30T23:59:00Z",
+                "errors": ["good error", "bad\x07ctrl", "   "],
+                "unexpected_top": "drop-me",
+                "devices": [
+                    {
+                        "target": "axeos://user:hunter2@192.168.1.8",
+                        "protocol": "axeos",
+                        "ok": true,
+                        "watts": 15.0,
+                        "read_at": "2026-01-30T23:59:00Z"
+                    },
+                    {
+                        "target": "axeos://192.168.1.5",
+                        "protocol": "axeos",
+                        "ok": true,
+                        "watts": 15.5,
+                        "hashrate_ghs": 500.0,
+                        "uptime_s": 120,
+                        "model": "BM1368",
+                        "firmware": "v2.4",
+                        "pool_url": "stratum+tcp://mine.ocean.xyz:3334",
+                        "pool_user": "bc1qwallet.rig1",
+                        "read_at": "2026-01-30T23:59:00Z",
+                        "secret_extra": "should-not-persist"
+                    },
+                    {
+                        "target": "cgminer://10.0.0.12:4028",
+                        "protocol": "cgminer",
+                        "ok": true,
+                        "read_at": "2026-01-30T23:59:00Z"
+                    }
+                ]
+            }
+        }
+    });
+    let hb_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, "Bearer flt-key-333333")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(hb_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hb_resp.status(), StatusCode::OK);
+
+    // Check the stored DB row directly.
+    let (worker_id, stored_si_raw): (i64, String) = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT id, system_info FROM workers WHERE client_id = 'aabbccddeeff00112233445566778899'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    });
+    assert!(
+        !stored_si_raw.contains("hunter2"),
+        "password leaked into stored system_info: {stored_si_raw}"
+    );
+    assert!(
+        !stored_si_raw.contains("should-not-persist"),
+        "unknown device field persisted: {stored_si_raw}"
+    );
+    assert!(
+        !stored_si_raw.contains("unexpected_top"),
+        "unknown top-level miners field persisted: {stored_si_raw}"
+    );
+    let stored_si: Value = serde_json::from_str(&stored_si_raw).unwrap();
+    assert_eq!(
+        stored_si["miners"]["errors"],
+        serde_json::json!(["good error"])
+    );
+    let stored_devices = stored_si["miners"]["devices"].as_array().unwrap();
+    assert_eq!(stored_devices.len(), 2);
+    assert_eq!(stored_devices[0]["target"], "axeos://192.168.1.5");
+    assert_eq!(stored_devices[0]["pool_user"], "bc1qwallet.rig1");
+    assert_eq!(stored_devices[1]["target"], "cgminer://10.0.0.12:4028");
+    assert_eq!(stored_devices[1]["ok"], false);
+    assert_eq!(stored_devices[1]["error"], "no figures");
+
+    // 2. Insert pre-existing dirty row, a miners block missing devices/errors, and a refused miners value.
+    let (legacy_id, empty_id, refused_id): (i64, i64, i64) =
+        store.with_connection_mut(|conn| {
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, status, containers, apps, system_info)
+                 VALUES ('legacy-box', 'http://192.168.1.51:8081', 'legacy-cid', 'online', '[]', '[]', ?1)",
+                [serde_json::json!({
+                    "miners": {
+                        "devices": [
+                            {
+                                "target": "axeos://user:oldsecret@192.168.1.9",
+                                "protocol": "axeos",
+                                "ok": true,
+                                "watts": 20.0,
+                                "read_at": "2026-01-30T23:59:00Z"
+                            },
+                            {
+                                "target": "axeos://192.168.1.10",
+                                "protocol": "axeos",
+                                "ok": true,
+                                "watts": 25.0,
+                                "pool_user": "owner-wallet",
+                                "legacy_extra": "leak",
+                                "read_at": "2026-01-30T23:59:00Z"
+                            }
+                        ]
+                    }
+                })
+                .to_string()],
+            )
+            .unwrap();
+            let legacy_id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, status, containers, apps, system_info)
+                 VALUES ('empty-miners', 'http://192.168.1.52:8081', 'empty-cid', 'online', '[]', '[]', ?1)",
+                [serde_json::json!({ "miners": {} }).to_string()],
+            )
+            .unwrap();
+            let empty_id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, status, containers, apps, system_info)
+                 VALUES ('refused-miners', 'http://192.168.1.53:8081', 'refused-cid', 'online', '[]', '[]', ?1)",
+                [serde_json::json!({ "miners": "not-an-object" }).to_string()],
+            )
+            .unwrap();
+            let refused_id = conn.last_insert_rowid();
+            (legacy_id, empty_id, refused_id)
+        });
+
+    // 3. GET /api/workers as viewer: all rows cleaned, pool_user hidden.
+    let list_viewer = app
+        .clone()
+        .oneshot(
+            Request::get("/api/workers")
+                .header(header::COOKIE, &viewer_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_viewer.status(), StatusCode::OK);
+    let list_viewer_bytes = to_bytes(list_viewer.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let list_viewer_text = String::from_utf8(list_viewer_bytes.to_vec()).unwrap();
+    assert!(!list_viewer_text.contains("hunter2"));
+    assert!(!list_viewer_text.contains("oldsecret"));
+    assert!(!list_viewer_text.contains("legacy_extra"));
+    assert!(!list_viewer_text.contains("should-not-persist"));
+    let list_viewer_json: Vec<Value> = serde_json::from_str(&list_viewer_text).unwrap();
+    let find_worker = |list: &[Value], id: i64| {
+        list.iter()
+            .find(|w| w["id"].as_i64() == Some(id))
+            .unwrap()
+            .clone()
+    };
+    let w_hb_v = find_worker(&list_viewer_json, worker_id);
+    assert!(w_hb_v["system_info"]["miners"]["devices"][0]["pool_user"].is_null());
+    let w_leg_v = find_worker(&list_viewer_json, legacy_id);
+    assert_eq!(
+        w_leg_v["system_info"]["miners"]["devices"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        w_leg_v["system_info"]["miners"]["devices"][0]["target"],
+        "axeos://192.168.1.10"
+    );
+    assert!(w_leg_v["system_info"]["miners"]["devices"][0]["pool_user"].is_null());
+    let w_empty_v = find_worker(&list_viewer_json, empty_id);
+    assert_eq!(
+        w_empty_v["system_info"]["miners"],
+        serde_json::json!({ "read_at": null, "errors": [], "devices": [] })
+    );
+    let w_refused_v = find_worker(&list_viewer_json, refused_id);
+    assert!(w_refused_v["system_info"]["miners"].is_null());
+
+    // 4. GET /api/workers/{id} as owner: cleaned, pool_user visible for owner.
+    for (id, expected_pool_user) in [(worker_id, "bc1qwallet.rig1"), (legacy_id, "owner-wallet")] {
+        let detail = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/workers/{id}"))
+                    .header(header::COOKIE, &owner_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(detail.status(), StatusCode::OK);
+        let detail_bytes = to_bytes(detail.into_body(), 1024 * 1024).await.unwrap();
+        let detail_text = String::from_utf8(detail_bytes.to_vec()).unwrap();
+        assert!(!detail_text.contains("hunter2"));
+        assert!(!detail_text.contains("oldsecret"));
+        assert!(!detail_text.contains("legacy_extra"));
+        let detail_json: Value = serde_json::from_str(&detail_text).unwrap();
+        assert_eq!(
+            detail_json["system_info"]["miners"]["devices"][0]["pool_user"],
+            expected_pool_user
+        );
+    }
+
+    // 5. GET /api/workers/{id} as viewer: pool_user hidden.
+    let detail_v = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/workers/{legacy_id}"))
+                .header(header::COOKIE, &viewer_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail_v.status(), StatusCode::OK);
+    let detail_v_json: Value =
+        serde_json::from_slice(&to_bytes(detail_v.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
+    assert!(detail_v_json["system_info"]["miners"]["devices"][0]["pool_user"].is_null());
+}
