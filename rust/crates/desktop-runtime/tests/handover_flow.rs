@@ -43,6 +43,7 @@ struct Job {
 #[derive(Clone, Default)]
 struct Computer {
     registration: Option<Job>,
+    registration_unreadable: bool,
     /// A job the service manager still runs although nothing on disk names it.
     loaded: Option<Job>,
     processes: BTreeMap<u32, ProcIdentity>,
@@ -260,6 +261,9 @@ impl ProcessTable for World {
 
 impl HelperRegistrar for World {
     fn registered_exe(&self) -> Result<Option<String>, String> {
+        if self.get(|is| is.registration_unreadable) {
+            return Err("access denied".to_owned());
+        }
         Ok(self.get(|is| is.registration.as_ref().map(|job| job.exe.clone())))
     }
     fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
@@ -1606,4 +1610,16 @@ fn each_note_that_cannot_be_read_has_its_own_steps() {
     let unfinished = next(&|run| fs::write(run.join("fenced-from.json"), "not json").unwrap());
     assert!(unfinished.contains("fenced-from.json"), "{unfinished}");
     assert!(!unfinished.contains("elete"), "{unfinished}");
+
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.set(|is| is.registration_unreadable = true);
+    let registration = world.refused().detail;
+    let keep = ["Keep this file", "Keep this task"];
+    assert!(
+        keep.iter().any(|words| registration.contains(words)),
+        "{registration}"
+    );
+    assert!(!registration.contains("elete"), "{registration}");
+    assert_eq!(world.events(), ["start old"]);
 }
