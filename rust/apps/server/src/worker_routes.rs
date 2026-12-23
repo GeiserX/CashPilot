@@ -271,18 +271,23 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                 let v = &body[k];
                 if let Some(n) = v
                     .as_i64()
-                    .or_else(|| v.as_str()?.trim().parse().ok())
                     .or_else(|| v.as_bool().map(i64::from))
                     .or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
                 {
                     body[k] = json!(n)
-                } else if v.is_string() {
-                    push(
-                        "int_parsing",
-                        json!(["body", k]),
-                        "Input should be a valid integer, unable to parse string as an integer",
-                        v,
-                    )
+                } else if let Some(s) = v.as_str() {
+                    match crate::s6a_support::parse_query_int_checked(s) {
+                        crate::s6a_support::QueryInt::InRange(n) => body[k] = json!(n),
+                        crate::s6a_support::QueryInt::Overflow => push(
+                            "int_parsing_size",
+                            json!(["body", k]),
+                            "Unable to parse input string as an integer, exceeded maximum size",
+                            v,
+                        ),
+                        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
+                            push(kind, json!(["body", k]), msg, v)
+                        }
+                    }
                 } else if v.is_number() {
                     push(
                         "int_from_float",
