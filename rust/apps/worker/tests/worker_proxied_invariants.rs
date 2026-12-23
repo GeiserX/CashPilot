@@ -5,10 +5,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -846,8 +843,6 @@ async fn deploy_undoes_container_when_commit_record_cannot_be_written() {
     let data_dir2 = dir2.path().join("data");
     std::fs::create_dir_all(&data_dir2).unwrap();
     let freeze_dir = data_dir2.clone();
-    let frozen = Arc::new(AtomicBool::new(false));
-    let frozen_c = frozen.clone();
 
     let (docker2, srv2) = spawn_fake_docker(fake2.clone(), sock2.clone()).await;
     let state2 = make_state(docker2, data_dir2.clone());
@@ -894,8 +889,6 @@ async fn deploy_undoes_container_when_commit_record_cannot_be_written() {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&data_dir2, std::fs::Permissions::from_mode(0o755));
     }
-    let _ = frozen;
-    let _ = frozen_c;
     assert_ne!(
         st_fail,
         StatusCode::OK,
@@ -2530,8 +2523,8 @@ async fn routed_deploy_releases_route_mark_when_deadline_expires_while_waiting_f
         &proxy,
         Some("1.1.1.1"),
         false,
-        Some("none"),
         deadline,
+        Some("none"),
     )
     .await;
     let _ = holder.await;
