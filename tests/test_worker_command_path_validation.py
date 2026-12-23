@@ -39,8 +39,9 @@ def client():
         ("start", "honeygain\r\n"),
         ("stop", "."),
         ("stop", ".."),
+        ("stop", ".hidden"),
+        ("stop", "my app"),
         ("stop", ""),
-        ("stop", "Honeygain"),
         ("stop", "a/b"),
         ("remove", "honeygain#frag"),
     ],
@@ -69,7 +70,8 @@ def test_worker_command_rejects_traversal_and_query_injection(client, command, s
     assert sent == [], f"no outgoing worker request may be made, captured: {[str(r.url) for r in sent]}"
 
 
-def test_worker_command_allows_valid_slug_and_hits_canonical_path(client):
+@pytest.mark.parametrize("slug", ["custom-my_app-1", "my.app", "MyApp"])
+def test_worker_command_allows_valid_slug_and_hits_canonical_path(client, slug):
     sent: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -87,11 +89,11 @@ def test_worker_command_allows_valid_slug_and_hits_canonical_path(client):
         patch.object(main, "_get_verified_worker_url", new_callable=AsyncMock, return_value=(worker["url"], {})),
         patch("app.http_client.async_client", side_effect=lambda cls, **kw: httpx.AsyncClient(transport=transport)),
     ):
-        resp = client.post("/api/workers/1/command", json={"command": "stop", "slug": "custom-my_app-1"})
+        resp = client.post("/api/workers/1/command", json={"command": "stop", "slug": slug})
 
     assert resp.status_code == 200, resp.text
     assert len(sent) == 1
-    assert sent[0].url.path == "/api/containers/custom-my_app-1/stop"
+    assert sent[0].url.path == f"/api/containers/{slug}/stop"
     assert sent[0].url.query == b""
 
 
@@ -125,7 +127,7 @@ def test_proxy_to_worker_rejects_non_canonical_paths(bad_path):
     assert exc_info.value.status_code == 400
 
 
-@pytest.mark.parametrize("bad_slug", ["../update/self#", "honeygain?delete_volumes=true", "BadSlug", ""])
+@pytest.mark.parametrize("bad_slug", ["../update/self#", "honeygain?delete_volumes=true", ".hidden", ""])
 def test_proxy_helpers_reject_invalid_slugs(bad_slug):
     with pytest.raises(HTTPException) as exc1:
         asyncio.run(main._proxy_worker_command(1, "stop", bad_slug))
