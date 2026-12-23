@@ -785,32 +785,6 @@ async fn remove_extra_instances(
     Ok(removed)
 }
 
-/// `proxy_tunnel._is_earner` over the service's managed containers: a proxied copy exists.
-async fn proxied_copies(state: &WorkerState, slug: &str) -> Result<Vec<String>, DockerError> {
-    let filters = json!({
-        "label": [
-            format!("{LABEL_SERVICE}={slug}"),
-            format!("{MANAGED_LABEL}=true"),
-            LABEL_PROXY,
-        ]
-    });
-    let res = state
-        .docker
-        .list_containers_with_filters(true, Some(&filters))
-        .await;
-    state.record_docker_result(&res);
-    Ok(res?
-        .iter()
-        .filter(|c| {
-            guards::is_managed(c)
-                && label(c, LABEL_PROXY).is_some()
-                && label(c, LABEL_ROLE) != Some(ROLE_TUNNEL)
-                && label(c, LABEL_SERVICE) == Some(slug)
-        })
-        .map(name_of)
-        .collect())
-}
-
 pub struct RemoveFlags {
     pub delete_volumes: bool,
     pub allow_delete_critical: bool,
@@ -825,19 +799,22 @@ pub async fn remove_service(
     flags: RemoveFlags,
     headers: HeaderMap,
 ) -> Response {
-    // `proxy_tunnel.remove_all` is not ported: with a proxied copy of the service here, the
-    // whole removal refuses before anything is removed or any approval is spent.
-    match proxied_copies(&state, &slug).await {
-        Ok(copies) if !copies.is_empty() => {
-            return not_ported(format!(
-                "This worker cannot remove the proxied copies of {slug} ({}) yet, so nothing was \
-                 removed.",
-                copies.join(", ")
-            ));
-        }
-        Ok(_) => {}
-        Err(err) => return docker_failure(&state, err),
-    }
+    let mut deploying: std::collections::BTreeSet<i64> = state
+        .copy_deploys
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|((s, _), n)| s == &slug && **n > 0)
+        .map(|((_, pid), _)| *pid)
+        .collect();
+    let started: std::collections::HashMap<i64, usize> = state
+        .copy_starts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|((s, _), _)| s == &slug)
+        .map(|((_, pid), n)| (*pid, *n))
+        .collect();
     let mut approved: Option<String> = None;
     if flags.delete_volumes && flags.allow_delete_critical {
         let token = headers
@@ -947,10 +924,59 @@ pub async fn remove_service(
         result.insert("extra_instances".to_owned(), json!(extras));
     }
     drop(claim);
-    if let Some(text) = missing_primary
-        && extras.is_empty()
+    let proxied = match crate::proxy_tunnel::ops::remove_all(&state, &slug).await {
+        Ok(removed) => removed,
+        Err(err) => {
+            let reason: String = cashpilot_tunnel_spec::redact::redact(&err.message(), &[])
+                .chars()
+                .take(300)
+                .collect();
+            let _ = std::io::Write::write_fmt(
+                &mut std::io::stderr(),
+                format_args!(
+                    "WARNING: Removed {slug}, but could not remove its proxied copies: {reason}\n"
+                ),
+            );
+            result.insert("proxied_error".to_owned(), json!(reason));
+            Vec::new()
+        }
+    };
     {
-        return detail(StatusCode::NOT_FOUND, text);
+        let deploys = state.copy_deploys.lock().unwrap_or_else(|e| e.into_inner());
+        for ((s, pid), n) in deploys.iter() {
+            if s == &slug && *n > 0 {
+                deploying.insert(*pid);
+            }
+        }
+    }
+    {
+        let starts = state.copy_starts.lock().unwrap_or_else(|e| e.into_inner());
+        for ((s, pid), n) in starts.iter() {
+            if s == &slug && Some(*n) != started.get(pid).copied() {
+                deploying.insert(*pid);
+            }
+        }
+    }
+    if !deploying.is_empty() && !result.contains_key("proxied_error") {
+        let held_list: Vec<String> = deploying.iter().map(ToString::to_string).collect();
+        result.insert(
+            "proxied_error".to_owned(),
+            json!(format!(
+                "A deploy of {slug} through proxy {} ran during this removal on this worker",
+                held_list.join(", ")
+            )),
+        );
+    }
+    if !proxied.is_empty() {
+        result.insert("proxied".to_owned(), json!(proxied));
+    }
+    if let Some(text) = missing_primary {
+        if let Some(err_text) = result.get("proxied_error").and_then(Value::as_str) {
+            return detail(StatusCode::SERVICE_UNAVAILABLE, err_text);
+        }
+        if extras.is_empty() && proxied.is_empty() {
+            return detail(StatusCode::NOT_FOUND, text);
+        }
     }
     if !identity_digests.is_empty() {
         result.insert("identity_digests".to_owned(), json!(identity_digests));
