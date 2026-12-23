@@ -11,7 +11,7 @@
 
 mod confirm;
 mod copies;
-mod deployment;
+pub(crate) mod deployment;
 pub(crate) mod images;
 mod merge;
 pub use images::Job as ImageUpdateJob;
@@ -2693,6 +2693,23 @@ async fn deploy_locked(
         let (merged, div) = merge::apply_recorded(&spec, rec, data, &docker_conf, &body.env, &env);
         spec = merged;
         divergence = div;
+    }
+    let device_renames = deployment::device_renames(
+        &slug,
+        rows(&docker_conf["env"]),
+        body.hostname.as_deref().filter(|s| !s.trim().is_empty()),
+        &body.env,
+        worker.as_ref().map(|w| w.client_id.as_str()),
+        worker.as_ref().map(|w| w.containers_raw.as_str()),
+        worker_id,
+        recorded.as_ref(),
+    );
+    if !device_renames.is_empty()
+        && let Some(env_obj) = spec.get_mut("env").and_then(Value::as_object_mut)
+    {
+        for r in &device_renames {
+            env_obj.insert(r.key.clone(), Value::String(r.old.clone()));
+        }
     }
     let merged_env: BTreeMap<String, String> = spec
         .get("env")

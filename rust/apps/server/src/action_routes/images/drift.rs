@@ -306,7 +306,7 @@ pub(super) fn blocker(
     let custom = svc["custom"] == true;
     if custom {
         let hn = deployment::device_hostname(worker.as_ref(), wid);
-        let legacy_hn = deployment::hostname_prefix();
+        let legacy_hn = deployment::raw_hostname_prefix();
         if rows(&d["env"]).len() != r["env"].as_object().map_or(0, Map::len)
             || rows(&d["env"]).iter().any(|v| {
                 let recorded_val = &r["env"][text(&v["key"])];
