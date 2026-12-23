@@ -56,13 +56,11 @@ pub struct ReplacementFailure {
 
 /// Runtime state owned by the proxied-copy subsystem on `WorkerState`.
 ///
-/// Canonical lock order across worker operations (never invert, never take twice on one path):
-/// `route_lock(slug)` -> `proxied.proxy_lock(proxy_id)` -> `claim_slug(slug)` -> `gated_lock`
-/// -> `proxied.swap_lock` -> `fence.helper_lock` -> `proxied.held_lock` / `deploy_locks`.
+/// Canonical lock order is documented once beside `WorkerState::gated_lock` in `state.rs`.
 /// - `status_with_inventory` holds `swap_lock` across the scan and calls `finish_stale_staged`
 ///   without re-acquiring `swap_lock` (taking `proxy_lock` only via non-blocking `try_lock`).
 /// - `held_lock`, `deploy_locks`, and gate state maps (`failed_gates`, `pending_gate_stops`)
-///   are synchronous mutexes and are never held across `.await`.
+///   are leaf synchronous mutexes never held across `.await`.
 pub struct ProxyTunnelState {
     pub deploy_locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
     pub swap_lock: tokio::sync::Mutex<()>,
