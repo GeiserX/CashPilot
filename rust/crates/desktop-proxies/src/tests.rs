@@ -2131,7 +2131,7 @@ async fn s43_a_look_at_a_trip_does_not_change_whose_turn_is_next() {
         h.p.stop_fails.lock().unwrap().extend([fails]);
         h.p.order.lock().unwrap().clear();
         let world = async {
-            for second in 1.. {
+            for second in 1..=100_000 {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 if h.runs(2) {
                     h.change(2, |c| *c.traffic.rx.as_mut().unwrap() += 500_000);
