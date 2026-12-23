@@ -911,7 +911,7 @@ async fn ip_checks_mode_off_skips_downloads_but_purges_cache_and_respects_max_ag
     );
     let hits_initial = mock.hits.load(Ordering::SeqCst);
     assert!(hits_initial > 0);
-    // Check neutral User-Agent (M6) on IP list & ipgeo requests.
+    // Check neutral User-Agent on IP list & ipgeo requests.
     for ua in mock.user_agents.lock().unwrap().iter() {
         assert!(
             !ua.contains("CashPilot"),
@@ -971,15 +971,22 @@ async fn ip_checks_list_validation_min_rows_wide_cidr_https_live_http_raw_count_
         "CIDR wider than /8 must be rejected, got {wide_err}"
     );
 
-    // 3. Minor 5: raw row count is used for min_rows and meta.rows even when adjacent ranges collapse.
+    // 3. Adjacent and duplicate ranges collapse BEFORE min_rows and meta.rows are counted.
     let adjacent_list = "203.0.113.0/25\n203.0.113.128/25\n".to_owned();
-    let count = build_list_db(dc_spec, &[adjacent_list], &dc_target, Some(2)).unwrap();
-    assert_eq!(count, 2, "raw row count must be 2 before range collapsing");
+    assert!(
+        build_list_db(dc_spec, &[adjacent_list.clone()], &dc_target, Some(2)).is_err(),
+        "two adjacent /25 ranges collapse to 1 merged row and must fail min_rows=2"
+    );
+    let count = build_list_db(dc_spec, &[adjacent_list], &dc_target, Some(1)).unwrap();
+    assert_eq!(
+        count, 1,
+        "merged row count must be 1 after range collapsing"
+    );
     let conn = Connection::open(&dc_target).unwrap();
     let meta_rows: String = conn
         .query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(meta_rows, "2");
+    assert_eq!(meta_rows, "1");
     let stored_nets: i64 = conn
         .query_row("SELECT COUNT(*) FROM nets", [], |r| r.get(0))
         .unwrap();
@@ -1062,7 +1069,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("ipgeo.sqlite");
 
-    // 1. M2: Single line > 4096 bytes with no newline is rejected cleanly via bounded take(4097).
+    // 1. Single line > 4096 bytes with no newline is rejected cleanly via bounded take(4097).
     let mut overlong_enc = GzEncoder::new(Vec::new(), Compression::default());
     overlong_enc.write_all(&vec![b'A'; 16_384]).unwrap();
     let overlong_gz = overlong_enc.finish().unwrap();
@@ -1073,7 +1080,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
     );
     assert!(!target.exists());
 
-    // 2. Minor 6: Multi-member gzip reads ALL members, not only the first.
+    // 2. Multi-member gzip reads ALL members, not only the first.
     let mut member1 = GzEncoder::new(Vec::new(), Compression::default());
     writeln!(member1, "1.1.1.0\t1.1.1.255\t13335\tUS\tCloudflare").unwrap();
     let mut combined = member1.finish().unwrap();
@@ -1083,7 +1090,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
     let rows = build_ipgeo_from_gzip(&combined, &target, Some(2)).unwrap();
     assert_eq!(rows, 2, "MultiGzDecoder must read every gzip member");
 
-    // 3. M7: Unpacked size limit (512 MiB) enforced even on highly compressible gzip bomb.
+    // 3. Unpacked size limit (512 MiB) enforced even on highly compressible gzip bomb.
     let bomb_target = dir.path().join("ipgeo-bomb.sqlite");
     let mut bomb_enc = GzEncoder::new(Vec::new(), Compression::fast());
     // 3200-byte valid-ish comment/bad lines? No, valid rows so we hit 512 MiB unpacked before bad-line cap!
@@ -1108,7 +1115,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
     );
     assert!(!bomb_target.exists());
 
-    // 4. M3: Holding shared_ipgeo_lock causes hourly refresh to skip without touching the file.
+    // 4. Holding shared_ipgeo_lock causes hourly refresh to skip without touching the file.
     let mock = spawn_tls_mock(
         move |_m, _p| TlsRouteReply {
             status: StatusCode::OK,
@@ -1140,7 +1147,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
 #[tokio::test]
 async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_foreign_next_page_page2_failure_and_prereleases()
  {
-    // 1. M1: Redirect to a second host (plain HTTP or HTTPS) must be refused on ALL THREE update jobs.
+    // 1. Redirect to a second host (plain HTTP or HTTPS) must be refused on ALL THREE update jobs.
     let (evil_http_url, evil_hits) =
         spawn_plain_http_mock(br#"{"tag_name":"v9.9.9"}"#.to_vec()).await;
     let evil_for_handler = evil_http_url.clone();
@@ -1182,7 +1189,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
     assert_eq!(jobs1.updates.latest_tag(), None);
     assert_eq!(jobs1.updates.android_tag(), None);
     assert_eq!(jobs1.updates.security_tags(), None);
-    // M6: Verify neutral User-Agent on all three update checks.
+    // Verify neutral User-Agent on all three update checks.
     for ua in redir_mock.user_agents.lock().unwrap().iter() {
         assert!(
             !ua.contains("CashPilot"),
@@ -1324,7 +1331,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
         "failure on page 2 must preserve prior cached security tags"
     );
 
-    // 4. Minor 3: Pre-release running version (4.0.0-rc1) with v4.1.0 published -> known: true, behind: true.
+    // 4. Pre-release running version (4.0.0-rc1) with v4.1.0 published -> known: true, behind: true.
     let status = {
         let u = cashpilot_server_jobs::UpdateCheckState::new(true);
         u.set_latest_tag("v4.1.0".into());

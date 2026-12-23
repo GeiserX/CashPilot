@@ -246,7 +246,7 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             Ok(())
         }
         Step::Startup(StartupStep::RestoreLocale) => {
-            // R1-03: read `_background_locale` at start and apply to runtime state.
+            // Read `_background_locale` at start and apply to runtime state.
             let resolved = jobs
                 .store
                 .get_background_locale()
@@ -313,7 +313,6 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             Ok(())
         }
         Step::Startup(StartupStep::SetupIfNoUsers) => {
-            // R1-06 / app/main.py:3876-3882 + app/setup_token.py:
             // While zero users exist: seed from Umbrel token if set, reuse persisted `_setup_token`,
             // or generate `secrets.token_urlsafe(24)` equivalent, persist it, and log with `LOG_MARKER`
             // (matching 3.x, which announces whatever `_setup_token` is active whenever no users exist).

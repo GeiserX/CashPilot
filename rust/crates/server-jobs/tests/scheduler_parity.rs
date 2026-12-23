@@ -1617,7 +1617,7 @@ async fn privacy_purge_honours_saved_stamp_at_startup() {
     assert_eq!(restored.last_privacy_purge_at, Some(now.wall));
 }
 
-/// Review #1467: like 3.x `_purge_once` (`asyncio.timeout(PURGE_BUDGET_S)`), data retention must
+/// Like 3.x `_purge_once` (`asyncio.timeout(PURGE_BUDGET_S)`), data retention must
 /// stop its SQLite work when the budget expires, not only check the clock between steps. A slow
 /// delete (here a trigger that scans a large cross join) is interrupted and rolled back.
 #[tokio::test]

@@ -1335,6 +1335,16 @@ impl ServerStore {
         self.delete_worker_inner(worker_id, None, &BTreeMap::new())
     }
 
+    /// Manual worker deletion that also preserves pre-ledger device identifiers from
+    /// `deployment_specs` and legacy `deployments` rows before removing the worker.
+    pub fn delete_worker_with_identities_tx(
+        &self,
+        worker_id: i64,
+        identity_keys: &BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, None, identity_keys)
+    }
+
     /// Conditional stale-worker purge: deletes only when the worker is STILL `offline`,
     /// still has no `api_key_enc`, and still has the exact `last_heartbeat` read by the sweep.
     /// Prevents deleting a worker that enrolled or heartbeated while the sweep was running.
@@ -1370,25 +1380,31 @@ impl ServerStore {
         db.execute_batch("PRAGMA secure_delete = ON;")?;
         let outcome = (|| -> Result<bool, StoreError> {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let client_id: Option<String> = if let Some(expected_hb) = stale_heartbeat {
+            let worker_row: Option<(String, String)> = if let Some(expected_hb) = stale_heartbeat {
                 tx.query_row(
-                    "SELECT client_id FROM workers
+                    "SELECT client_id, COALESCE(containers, '[]') FROM workers
                      WHERE id = ?1
                        AND status = 'offline'
                        AND (api_key_enc IS NULL OR api_key_enc = '')
                        AND last_heartbeat = ?2",
                     params![worker_id, expected_hb],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?
             } else {
                 tx.query_row(
-                    "SELECT client_id FROM workers WHERE id = ?1",
+                    "SELECT client_id, COALESCE(containers, '[]') FROM workers WHERE id = ?1",
                     [worker_id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?
             };
+            let client_id = worker_row.as_ref().map(|(cid, _)| cid.clone());
+            let worker_containers = worker_row
+                .as_ref()
+                .map(|(_, c)| c.as_str())
+                .unwrap_or("[]")
+                .to_owned();
             let deleted = if let Some(expected_hb) = stale_heartbeat {
                 tx.execute(
                     "DELETE FROM workers
@@ -1409,11 +1425,49 @@ impl ServerStore {
                 let mut spec_stmt = tx.prepare(
                     "SELECT slug, spec_encrypted FROM deployment_specs WHERE worker_id = ?1",
                 )?;
-                let spec_rows: Vec<(String, String)> = spec_stmt
+                let mut spec_rows: Vec<(String, String)> = spec_stmt
                     .query_map([worker_id], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .filter_map(Result::ok)
                     .collect();
                 drop(spec_stmt);
+                // Also include legacy fleet-wide `deployments` rows whose recorded container_id
+                // ran on this worker and is not already covered by `deployment_specs`.
+                let covered_slugs: std::collections::BTreeSet<String> =
+                    spec_rows.iter().map(|(s, _)| s.clone()).collect();
+                if let Ok(serde_json::Value::Array(c_entries)) =
+                    serde_json::from_str::<serde_json::Value>(&worker_containers)
+                    && let Ok(mut dep_stmt) =
+                        tx.prepare("SELECT slug, container_id, spec_encrypted FROM deployments")
+                {
+                    let legacy_rows: Vec<(String, String, String)> = dep_stmt
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                        .ok()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Result::ok)
+                        .collect();
+                    drop(dep_stmt);
+                    for (slug, cid, enc) in legacy_rows {
+                        if covered_slugs.contains(&slug) || cid.is_empty() || enc.is_empty() {
+                            continue;
+                        }
+                        let on_worker = c_entries.iter().any(|e| {
+                            e["slug"].as_str() == Some(slug.as_str())
+                                && e["id"]
+                                    .as_str()
+                                    .or_else(|| e["container_id"].as_str())
+                                    .is_some_and(|wcid| {
+                                        !wcid.is_empty()
+                                            && (wcid == cid
+                                                || wcid.starts_with(&cid)
+                                                || cid.starts_with(wcid))
+                                    })
+                        });
+                        if on_worker {
+                            spec_rows.push((slug, enc));
+                        }
+                    }
+                }
                 for (slug, enc) in spec_rows {
                     let Some(keys) = identity_keys.get(&slug) else {
                         continue;
@@ -1432,7 +1486,10 @@ impl ServerStore {
                     };
                     let instance = spec
                         .get("instance")
-                        .and_then(serde_json::Value::as_i64)
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                        })
                         .filter(|&n| n >= 1)
                         .unwrap_or(1)
                         .to_string();
@@ -1457,13 +1514,17 @@ impl ServerStore {
                             .filter_map(Result::ok)
                             .any(|ct| self.fernet().decrypt_value(&ct).is_ok_and(|p| p == val));
                         drop(existing_stmt);
-                        if !already && let Ok(ct) = self.fernet().encrypt_value(val) {
-                            let _ = tx.execute(
+                        if !already {
+                            let ct = self
+                                .fernet()
+                                .encrypt_value(val)
+                                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+                            tx.execute(
                                 "INSERT INTO device_identities
                                  (slug, worker_id, instance, kind, name, value_encrypted, source, status, retired_at)
                                  VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'deploy', 'retired', datetime('now'))",
                                 params![slug, worker_id, instance, key, ct],
-                            );
+                            )?;
                         }
                     }
                 }

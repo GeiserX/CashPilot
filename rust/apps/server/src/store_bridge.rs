@@ -1448,7 +1448,56 @@ async fn delete_worker(
     State(state): State<WorkerDirectoryState>,
     Path(worker_id): Path<i64>,
 ) -> Response {
-    match delete_worker_tx(&state.store, worker_id) {
+    let catalog = crate::live_routes::load_catalog();
+    let mut secret_keys = std::collections::BTreeSet::new();
+    for svc in catalog.services() {
+        if let Some(env) = svc
+            .data()
+            .get("docker")
+            .and_then(|d| d.get("env"))
+            .and_then(Value::as_array)
+        {
+            for var in env.iter().filter_map(Value::as_object) {
+                if var.get("secret") == Some(&Value::Bool(true))
+                    && let Some(k) = var.get("key").and_then(Value::as_str)
+                {
+                    secret_keys.insert(k.to_owned());
+                }
+            }
+        }
+    }
+    let mut id_keys: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for svc in catalog.services() {
+        let Some(env) = svc
+            .data()
+            .get("docker")
+            .and_then(|d| d.get("env"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        let mut keys = Vec::new();
+        for var in env.iter().filter_map(Value::as_object) {
+            if (var.get("per_device") == Some(&Value::Bool(true))
+                || var.get("identifier") == Some(&Value::Bool(true)))
+                && let Some(k) = var
+                    .get("key")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty() && !secret_keys.contains(*s))
+                && !keys.iter().any(|existing: &String| existing == k)
+            {
+                keys.push(k.to_owned());
+            }
+        }
+        if !keys.is_empty() {
+            id_keys.insert(svc.slug().to_owned(), keys);
+        }
+    }
+    match state
+        .store
+        .delete_worker_with_identities_tx(worker_id, &id_keys)
+    {
         Ok(true) => (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response(),
         Ok(false) => (
             StatusCode::NOT_FOUND,

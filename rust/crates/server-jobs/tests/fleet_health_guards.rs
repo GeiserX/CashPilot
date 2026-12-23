@@ -638,7 +638,7 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
         "recovering box-a must clear box-a's missing alert even while box-b is newly missing"
     );
 
-    // M2: FleetHealthState setters work cleanly.
+    // FleetHealthState setters work cleanly.
     jobs.fleet.record_collected_ok(vec!["earnapp".to_owned()]);
     jobs.fleet.record_balance_read("earnapp", now);
     jobs.fleet
@@ -1041,7 +1041,7 @@ async fn health_check_rewords_spanish_reasons_handles_read_errors_on_failure_and
     .unwrap();
 
     // 1. Container with restart_policy = "on-failure" exited 40 min ago + Spanish held_reason wire.
-    //    Also a non-text container_id in deployments (Minor 2) must NOT break Docker/container checks.
+    //    Also a non-text container_id in deployments must NOT break Docker/container checks.
     store
         .with_connection(|c| -> rusqlite::Result<()> {
             c.execute(
@@ -1116,14 +1116,14 @@ async fn health_check_rewords_spanish_reasons_handles_read_errors_on_failure_and
         1,
         "Docker alert must still fire despite non-text deployments.container_id"
     );
-    // Proxied copy matched via `service` field (`Minor 7`) so zero proxied fault alerts.
+    // Proxied copy matched via `service` field so zero proxied fault alerts.
     let proxied_alerts = store.list_alerts_by_kind("proxied", 10).unwrap();
     assert!(
         proxied_alerts.is_empty(),
         "proxied copy reported with `service` field must not raise missing alert"
     );
 
-    // 2. Dropping `deployments` makes health_check return Outcome::Failed (n10) while STILL running Docker check.
+    // 2. Dropping `deployments` makes health_check return Outcome::Failed while STILL running Docker check.
     store
         .with_connection(|c| c.execute_batch("DROP TABLE deployments;"))
         .unwrap();
@@ -1140,7 +1140,7 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
     use cashpilot_scheduler_runtime::Jobs;
     use cashpilot_server_jobs::notify::{push_account_disabled_alert, spawn_push_alert};
 
-    // 1. n14 & n22: StopIpChecks drains in-flight background push, and ntfy sends RFC 2047 Title over HTTP.
+    // 1. StopIpChecks drains in-flight background push, and ntfy sends RFC 2047 Title over HTTP.
     let dir = tempfile::tempdir().unwrap();
     let seen_titles: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let seen_titles_srv = seen_titles.clone();
@@ -1213,7 +1213,7 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
         titles[0]
     );
 
-    // 2. n28: rename_worker_client_id renames docker_first_seen along with streak and offline push floor.
+    // 2. rename_worker_client_id renames docker_first_seen along with streak and offline push floor.
     {
         let mut g = jobs.fleet.inner.lock().unwrap();
         g.docker_first_seen.insert("old-phone".into(), now);
@@ -1225,7 +1225,7 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
         assert_eq!(g.docker_first_seen.get("new-phone"), Some(&now));
     }
 
-    // 3. Minor 1: failed pending read keeps account_disabled_push_sent mark (never clears on DB error).
+    // 3. Failed pending read keeps account_disabled_push_sent mark (never clears on DB error).
     jobs.fleet.mark_account_disabled_push_sent(999, "honeygain");
     store
         .with_connection(|c| c.execute_batch("DROP TABLE alerts;"))
@@ -1236,7 +1236,7 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
         "failed alert_push_pending read must preserve account_disabled_push_sent mark"
     );
 
-    // 4. n11: RetryDeviceLinks keeps pending link row when deployment_specs read fails.
+    // 4. RetryDeviceLinks keeps pending link row when deployment_specs read fails.
     store
         .with_connection(|c| -> rusqlite::Result<()> {
             c.execute(

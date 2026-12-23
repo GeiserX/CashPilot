@@ -433,8 +433,14 @@ pub async fn prepare_with_store(
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
-    let mut fleet_listener =
-        FleetListener::start(&data_dir, bind_ip, fleet_port, Some(ui_port), routers.fleet).await;
+    let mut fleet_listener = FleetListener::start(
+        &data_dir,
+        bind_ip,
+        fleet_port,
+        Some(ui_port),
+        routers.fleet.layer(axum::Extension(jobs.fleet.clone())),
+    )
+    .await;
 
     let addr = SocketAddr::new(bind_ip, ui_port);
     let tcp = match TcpListener::bind(addr).await {
