@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 > /dev/null
+apt-get install -y -qq --no-install-recommends ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1 > /dev/null
 folder=$(mktemp -d)
 trap 'rm -rf -- "$folder"' EXIT
 tar -xzf "$archive" -C "$folder"
@@ -29,4 +29,7 @@ apt-get install -y -qq --no-install-recommends xvfb xauth dbus-x11 xdotool > /de
 . /etc/os-release
 versions=$(dpkg-query -W -f '${Package} ${Version}  ' libc6 libwebkit2gtk-4.1-0 libayatana-appindicator3-1)
 echo "$PRETTY_NAME $(dpkg --print-architecture), page size $(getconf PAGESIZE): $versions"
-dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash "$here/../open.sh" "$archive"
+log="$folder/log"
+dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash "$here/../open.sh" "$archive" 2>&1 | tee "$log"
+# Without ca-certificates the application opens, but it cannot make a secure connection.
+if grep -F "builder error" "$log"; then echo "::error::the application cannot use TLS" >&2; exit 1; fi

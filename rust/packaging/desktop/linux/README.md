@@ -9,12 +9,13 @@ support is Debian 12 (Raspberry Pi OS "Bookworm"). On Debian, Raspberry Pi OS
 and Ubuntu, install these packages first:
 
 ```sh
-sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1
+sudo apt install ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1
 ```
 
 [debian.sh](debian.sh) proves it. In an empty Debian 12 and an empty Debian 13
 container it installs these packages only, starts the application, then adds a
-virtual display and requires its window. The desktop build runs it for both files.
+virtual display. The window must open, and the update check must be able to make
+a secure connection. The desktop build runs it for both files.
 
 ## Disposable archive check
 

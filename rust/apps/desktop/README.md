@@ -134,7 +134,7 @@ and `CashPilot-Desktop-windows-arm64-setup.exe`. The Linux files support Debian 
 the 64-bit Raspberry Pi OS built on it, and newer systems, with these packages:
 
 ```sh
-sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1
+sudo apt install ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1
 ```
 
 Bundling is disabled.
