@@ -573,10 +573,9 @@ fn is_global_unicast(addr: IpAddr) -> bool {
                 || (seg[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
                 || (seg[0] == 0x2001 && seg[1] == 0x0db8) // documentation 2001:db8::/32
                 || (seg[0] == 0x3fff && (seg[1] & 0xf000) == 0) // documentation 3fff::/20 (RFC 9637)
-                || (seg[0] == 0x2001 && seg[1] == 0x0040) // 2001:40::/32 (non-global in Python ipaddress)
                 || (seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0) // discard 100::/64
                 || (seg[0] == 0x2001
-                    && seg[1] < 0x0020
+                    && seg[1] < 0x0200
                     && !(seg[1] == 0x0001
                         && seg[2] == 0
                         && seg[3] == 0
@@ -584,18 +583,10 @@ fn is_global_unicast(addr: IpAddr) -> bool {
                         && seg[5] == 0
                         && seg[6] == 0
                         && (seg[7] == 1 || seg[7] == 2))
-                    && !(seg[1] == 0x0002 && seg[2] == 0)
                     && seg[1] != 0x0003
-                    && !(seg[1] == 0x0004 && seg[2] == 0x0112))
+                    && !(seg[1] == 0x0004 && seg[2] == 0x0112)
+                    && !(0x0020..=0x003f).contains(&seg[1]))
             {
-                return false;
-            }
-            // 2001:2::/48 benchmarking
-            if seg[0] == 0x2001 && seg[1] == 0x0002 && seg[2] == 0 {
-                return false;
-            }
-            // 2001::/32 Teredo (not global in Python's ipaddress)
-            if seg[0] == 0x2001 && seg[1] == 0 {
                 return false;
             }
             let _ = Ipv6Addr::LOCALHOST;

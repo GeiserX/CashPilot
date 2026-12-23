@@ -1317,11 +1317,14 @@ pub async fn finish_staged(
         } else {
             "could not start"
         };
-        if staged_trip
-            || watchdog::tripped(state, Some(staged))
+        let tripped_staged = if staged_trip {
+            true
+        } else {
+            watchdog::tripped(state, Some(staged))
                 .await
-                .unwrap_or(false)
-        {
+                .map_err(|err| FinishStagedError::Proxy(ProxyError::Docker(err)))?
+        };
+        if tripped_staged {
             let _ = watchdog::hold_others(state, staged, None).await;
         }
         if current.is_none() || current.is_some_and(replaced_before_use) {

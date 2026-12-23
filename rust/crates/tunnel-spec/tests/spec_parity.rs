@@ -225,6 +225,12 @@ fn public_ip_filters_private_cgnat_and_translation() {
     assert_eq!(public_ip(Some("64:ff9b::8.8.8.8")), None);
     assert_eq!(public_ip(Some("2002:0808:0808::1")), None);
     assert_eq!(public_ip(Some("fec0::1")), None);
+    assert_eq!(public_ip(Some("2001:40::1")), None);
+    assert_eq!(public_ip(Some("2001:41::1")), None);
+    assert_eq!(public_ip(Some("2001:1ff::1")), None);
+    assert_eq!(public_ip(Some("2001:20::1")), Some("2001:20::1".into()));
+    assert_eq!(public_ip(Some("2001:3f::1")), Some("2001:3f::1".into()));
+    assert_eq!(public_ip(Some("2001:200::1")), Some("2001:200::1".into()));
     assert_eq!(
         public_ip(Some("2606:4700:4700::1111")),
         Some("2606:4700:4700::1111".into())
