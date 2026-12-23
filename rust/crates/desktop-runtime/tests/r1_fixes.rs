@@ -2864,6 +2864,22 @@ fn r1_m22_legacy_live_pid_without_identity_is_unknown_never_ours() {
     );
 }
 
+/// Start a shell that writes a line once its trap for SIGTERM is set.
+#[cfg(unix)]
+fn spawn_with_its_trap(command: &mut std::process::Command) -> std::process::Child {
+    use std::io::BufRead as _;
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(line, "ready\n");
+    child
+}
+
 #[cfg(unix)]
 #[test]
 fn r1_m23_m59_unix_stop_verified_pid_waits_for_exit_and_ignores_mismatched_pid() {
@@ -2874,13 +2890,10 @@ fn r1_m23_m59_unix_stop_verified_pid_waits_for_exit_and_ignores_mismatched_pid()
     use std::time::Duration;
 
     // Spawn a child that traps SIGTERM so it stays alive past the short timeout.
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", "trap '' TERM; sleep 30"])
-        .spawn()
-        .unwrap();
+    let mut child = spawn_with_its_trap(
+        Command::new("/bin/sh").args(["-c", "trap '' TERM; echo ready; sleep 30"]),
+    );
     let pid = child.id() as i32;
-    // Brief pause so `/bin/sh` installs the trap before SIGTERM arrives.
-    std::thread::sleep(Duration::from_millis(80));
     let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
         let _ = child.kill();
         let _ = child.wait();
@@ -5879,15 +5892,11 @@ fn r9_exec_after_sigterm_is_not_an_exit() {
     use cashpilot_desktop_runtime::process_probe::{
         LiveProcessProbe, probe_pid, stop_verified_pid,
     };
-    let mut child = std::process::Command::new("/bin/sh")
-        .args([
-            "-c",
-            "trap 'exec /bin/sleep 30' TERM; while :; do /bin/sleep 0.05; done",
-        ])
-        .spawn()
-        .unwrap();
+    let mut child = spawn_with_its_trap(std::process::Command::new("/bin/sh").args([
+        "-c",
+        "trap 'exec /bin/sleep 30' TERM; echo ready; while :; do /bin/sleep 0.05; done",
+    ]));
     let pid = child.id() as i32;
-    std::thread::sleep(std::time::Duration::from_millis(200));
     let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
         let _ = child.kill();
         panic!("probe failed");
