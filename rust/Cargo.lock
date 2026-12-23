@@ -2720,6 +2720,7 @@ name = "cashpilot-store-desktop"
 version = "0.1.0"
 dependencies = [
  "cashpilot-desktop-accounts",
+ "cashpilot-store-desktop",
  "fastrand",
  "rusqlite",
  "tempfile",

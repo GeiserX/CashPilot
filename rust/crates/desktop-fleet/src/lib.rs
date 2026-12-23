@@ -101,13 +101,14 @@ pub use protocol::{
 };
 pub use reach::{FleetReach, fleet_reach, fleet_url_for, is_loopback_host, is_wildcard_host};
 pub use store_fleet::{
-    FleetContainer, FleetDevice, FleetReport, MOBILE_OFFLINE_AFTER_SECS, PendingDeviceLinkRow,
-    WORKER_OFFLINE_AFTER_SECS, clear_removed, confirm_fleet_device_key, copies_left,
-    delete_fleet_device, drop_fleet_service, effective_fleet_status, fleet_command_key,
-    fleet_device_key_state, fleet_offline_after_secs, fleet_reports, hash_fleet_key,
-    list_fleet_devices, list_pending_device_links, mark_fleet_copy, mark_removed,
-    record_runtime_event, set_fleet_device_issued_key, set_fleet_report, upsert_fleet_device,
-    upsert_fleet_heartbeat, upsert_pending_device_link,
+    FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
+    FleetContainer, FleetDevice, FleetReport, PendingDeviceLinkRow, clear_removed,
+    confirm_fleet_device_key, copies_left, delete_fleet_device, drop_fleet_service,
+    effective_fleet_status, fleet_command_key, fleet_device_key_state, fleet_offline_after_secs,
+    fleet_reports, hash_fleet_key, list_fleet_devices, list_pending_device_links, mark_fleet_copy,
+    mark_removed, record_runtime_event, set_fleet_device_issued_key, set_fleet_report,
+    sweep_stale_fleet_devices, upsert_fleet_device, upsert_fleet_heartbeat,
+    upsert_pending_device_link,
 };
 pub use traffic::{
     HeartbeatSendTurn, LiveReading, ProxiedCopyInfo, acquire_heartbeat_turn,
