@@ -1168,7 +1168,7 @@ pub async fn proxy_to_worker(
             .or_else(|| worker_refusal_text(status_u16, &parsed, json_body).map(Value::String));
         let worker_text = safe.is_some();
         let detail = safe.unwrap_or_else(|| Value::String(worker_failure_text(status_u16)));
-        let unknown = matches!(status_u16, 502 | 504);
+        let unknown = matches!(status_u16, 502 | 504 | 520 | 524);
         return Err(ApiError {
             status,
             detail,
