@@ -1704,6 +1704,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "cashpilot-desktop-app",
+ "cashpilot-wallet-seed",
  "hex",
  "http",
  "http-body-util",
@@ -1995,6 +1996,15 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-lan-fence"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2815,6 +2825,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-wallet-seed"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "cashpilot-web"
 version = "0.1.0"
 dependencies = [
@@ -2840,6 +2858,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bytes",
  "cashpilot-backup",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
@@ -2847,25 +2866,38 @@ dependencies = [
  "cashpilot-enrollment-api",
  "cashpilot-health",
  "cashpilot-i18n",
+ "cashpilot-lan-fence",
+ "cashpilot-server",
  "cashpilot-server-auth",
  "cashpilot-socket-policy",
+ "cashpilot-store-server",
  "cashpilot-store-worker",
+ "cashpilot-wallet-seed",
  "cashpilot-worker-api",
  "cashpilot-worker-runtime",
  "chrono",
+ "fs2",
+ "gethostname",
  "hex",
+ "if-addrs",
+ "rcgen",
  "regex",
+ "reqwest",
  "ring",
  "rusqlite",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "serde_norway",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tower",
  "url",
  "uuid",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]
