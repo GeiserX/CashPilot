@@ -116,7 +116,7 @@ pub fn refresh_activity_bell(jobs: &ServerJobs, now: DateTime<Utc>) {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut bell = Vec::new();
     for a in stored {
-        if !a.kind.starts_with("activity_") || a.created_at < cutoff {
+        if !a.kind.starts_with("activity_") || a.created_at.replace('T', " ") < cutoff {
             continue;
         }
         if !seen.insert(a.subject.clone()) {

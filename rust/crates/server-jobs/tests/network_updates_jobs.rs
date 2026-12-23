@@ -1491,21 +1491,27 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
     let bell_client = HttpClient::new(Duration::from_secs(5));
     let (bell_store, bell_jobs) =
         open_jobs(bell_dir.path(), &[], bell_client, EndpointOverrides::new());
-    let old_30h = (now - chrono::Duration::hours(30)).to_rfc3339();
-    let recent_2h = (now - chrono::Duration::hours(2)).to_rfc3339();
-    let recent_1h = (now - chrono::Duration::hours(1)).to_rfc3339();
+    let old_30h = (now - chrono::Duration::hours(30))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    let recent_2h = (now - chrono::Duration::hours(2))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    let recent_1h = (now - chrono::Duration::hours(1))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
     bell_store
         .with_connection(|conn| -> rusqlite::Result<()> {
             conn.execute(
-                "INSERT INTO alerts (kind, subject, message, status, created_at) VALUES ('activity_spike', '1:old', 'too old 30h', 'open', ?1)",
+                "INSERT INTO alerts (kind, subject, message, created_at) VALUES ('activity_spike', '1:old', 'too old 30h', ?1)",
                 params![old_30h],
             )?;
             conn.execute(
-                "INSERT INTO alerts (kind, subject, message, status, created_at) VALUES ('activity_spike', '1:dup', 'older message', 'open', ?1)",
+                "INSERT INTO alerts (kind, subject, message, created_at) VALUES ('activity_spike', '1:dup', 'older message', ?1)",
                 params![recent_2h],
             )?;
             conn.execute(
-                "INSERT INTO alerts (kind, subject, message, status, created_at) VALUES ('activity_spike', '1:dup', 'newest message', 'open', ?1)",
+                "INSERT INTO alerts (kind, subject, message, created_at) VALUES ('activity_spike', '1:dup', 'newest message', ?1)",
                 params![recent_1h],
             )?;
             Ok(())
@@ -1528,7 +1534,7 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
     bell_store
         .with_connection(|conn| -> rusqlite::Result<()> {
             conn.execute(
-                "INSERT INTO alerts (kind, subject, message, status, created_at) VALUES ('activity_spike', '2:live', 'live startup alert', 'open', ?1)",
+                "INSERT INTO alerts (kind, subject, message, created_at) VALUES ('activity_spike', '2:live', 'live startup alert', ?1)",
                 params![live_now],
             )?;
             Ok(())
