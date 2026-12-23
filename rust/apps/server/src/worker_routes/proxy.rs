@@ -284,6 +284,7 @@ async fn command(
     .await
     .map_err(internal)?
 }
+#[allow(clippy::too_many_arguments)]
 async fn command_inner(
     api: Shared,
     fleet: Option<cashpilot_server_jobs::FleetHealthState>,

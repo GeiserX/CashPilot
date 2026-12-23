@@ -3252,6 +3252,7 @@ struct WorkerCommandBody {
     allow_shared_identity: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn api_worker_command(
     ip: Extension<ClientIp>,
     state: State<ActionState>,
@@ -3330,6 +3331,7 @@ async fn api_worker_command(
     crate::detached::spawn(api_worker_command_inner(
         ip,
         state,
+        fleet,
         worker_id,
         headers,
         principal,
@@ -3342,6 +3344,7 @@ async fn api_worker_command(
 async fn api_worker_command_inner(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     worker_id: i64,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,

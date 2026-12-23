@@ -1,0 +1,402 @@
+//! HTTP route integration tests for fleet & health job coordination:
+//! - `/api/health` uses a dedicated read-only SQLite connection and answers in < 1s even when
+//!   the shared `ServerStore` mutex is held for 3s, while turning unhealthy on a broken DB.
+//! - `PUT /api/notifications` updates live `FleetHealthState` preferences immediately.
+//! - Real HTTP `Stop` (both direct and proxied) pressed while `WindowedSignals` waits for a
+//!   log response leaves both copies stopped with zero auto-restarts.
+
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::{Duration, Instant};
+
+use axum::{
+    Extension, Router,
+    body::Body,
+    http::{Method, Request, StatusCode, header},
+    routing::post,
+};
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+use cashpilot_config::{Env, ServerSettings, secrets::Secret};
+use cashpilot_scheduler::{Config as SchedulerConfig, Outcome};
+use cashpilot_scheduler_runtime::{driver_with_steps, system_clock};
+use cashpilot_server::router::{ServerRouterConfig, build_routers};
+use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
+use cashpilot_server_jobs::{
+    ServerJobs, ServerStoreStamps, WorkerCaller, WorkerJsonFuture, WorkerRestartFuture,
+    jobs::windowed_signals::run_windowed_signals_at,
+};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use chrono::Utc;
+use rusqlite::params;
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tower::ServiceExt;
+
+fn build_test_app(
+    dir: &std::path::Path,
+    scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+) -> (Arc<ServerStore>, ServerJobs, Router, String) {
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir, OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    let admin_key = "test-owner-admin-key-1234567890";
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+        bearer: BearerKeys {
+            admin: Some(Secret::new(admin_key)),
+            readonly: None,
+            fleet: Some(Secret::new("test-fleet-key-123456")),
+            metrics: None,
+        },
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        session_epoch: 0.0,
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler,
+        rates: Some(jobs.rates.clone()),
+        fixed_now: None,
+    })
+    .unwrap();
+    let ui = routers
+        .ui
+        .layer(Extension(jobs.fleet.clone()))
+        .layer(Extension(jobs.updates.clone()));
+    (store, jobs, ui, admin_key.to_owned())
+}
+
+#[tokio::test]
+async fn health_does_not_wait_for_shared_store_lock_and_detects_broken_db() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    let stamps = ServerStoreStamps::new((*store).clone());
+    let cfg = SchedulerConfig {
+        enabled_jobs: Some(&[]),
+        updates_enabled: false,
+        ..SchedulerConfig::default()
+    };
+    let (handle, owner) = driver_with_steps(cfg, &[], jobs.clone(), stamps, system_clock());
+    let owner_task = tokio::spawn(owner);
+    assert!(handle.snapshot().await.is_ok());
+
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+        bearer: BearerKeys {
+            admin: None,
+            readonly: None,
+            fleet: None,
+            metrics: None,
+        },
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        session_epoch: 0.0,
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: Some(handle.clone()),
+        rates: Some(jobs.rates.clone()),
+        fixed_now: None,
+    })
+    .unwrap();
+    let ui = routers.ui;
+
+    // Hold the shared ServerStore mutex for 3 seconds on a blocking thread.
+    let started_lock = Arc::new(Notify::new());
+    let started_bg = started_lock.clone();
+    let store_bg = store.clone();
+    let holder = tokio::task::spawn_blocking(move || {
+        store_bg.with_connection(|_conn| {
+            started_bg.notify_one();
+            std::thread::sleep(Duration::from_secs(3));
+        });
+    });
+    started_lock.notified().await;
+
+    let t0 = Instant::now();
+    let resp = ui
+        .clone()
+        .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let elapsed = t0.elapsed();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "/api/health must answer in < 1s while shared store lock is held for 3s, took {elapsed:?}"
+    );
+    holder.await.unwrap();
+
+    // Corrupt/break DB by dropping `config`: `/api/health` must report unhealthy (503).
+    store
+        .with_connection(|conn| conn.execute_batch("DROP TABLE config;"))
+        .unwrap();
+    let resp_broken = ui
+        .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        resp_broken.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "/api/health must turn unhealthy when database is broken"
+    );
+    handle.shutdown();
+    let _ = owner_task.await;
+}
+
+#[tokio::test]
+async fn put_notifications_updates_live_fleet_prefs_without_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
+
+    // Default quiet hours are off; turn quiet hours on (21:00..09:00) via PUT /api/notifications.
+    let body = json!({
+        "quiet": { "on": true, "from": "21:00", "to": "09:00", "let_through": "none" }
+    })
+    .to_string();
+    let resp = ui
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/api/notifications")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Live FleetHealthState must reflect the saved preferences immediately without restart.
+    let prefs = jobs.fleet.notification_prefs();
+    let late_night = cashpilot_notifications::LocalTime::new(0, 23, 0).unwrap();
+    assert!(
+        prefs.in_quiet_hours(late_night),
+        "saving quiet.on=true must update live FleetHealthState immediately"
+    );
+}
+
+type RestartRecord = (i64, String, i64, Option<i64>);
+
+struct BarrierWorkerCaller {
+    entered_logs: Arc<Notify>,
+    release_logs: Arc<Notify>,
+    logs_calls: Arc<AtomicUsize>,
+    logs_resp: Value,
+    restarts: Arc<Mutex<Vec<RestartRecord>>>,
+}
+
+impl WorkerCaller for BarrierWorkerCaller {
+    fn get_json(
+        &self,
+        _worker_id: i64,
+        _path: String,
+        _query: Vec<(String, String)>,
+        _timeout: Duration,
+    ) -> WorkerJsonFuture {
+        let entered = self.entered_logs.clone();
+        let release = self.release_logs.clone();
+        let calls = self.logs_calls.clone();
+        let resp = self.logs_resp.clone();
+        Box::pin(async move {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                entered.notify_one();
+                release.notified().await;
+            }
+            Ok(resp)
+        })
+    }
+
+    fn restart_copy(
+        &self,
+        worker_id: i64,
+        slug: String,
+        instance: i64,
+        proxy_id: Option<i64>,
+    ) -> WorkerRestartFuture {
+        self.restarts
+            .lock()
+            .unwrap()
+            .push((worker_id, slug, instance, proxy_id));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn non_loopback_local_ip() -> std::net::IpAddr {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let _ = sock.connect("192.0.2.1:80");
+    sock.local_addr().unwrap().ip()
+}
+
+#[tokio::test]
+async fn http_stop_direct_and_proxied_blocks_inflight_windowed_auto_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
+
+    // Spawn mock worker HTTP server on the box's private LAN IP (so SSRF policy accepts it).
+    let mock_worker = Router::new()
+        .route(
+            "/api/containers/proxybase/stop",
+            post(|| async { (StatusCode::OK, axum::Json(json!({"status": "stopped"}))) }),
+        )
+        .route(
+            "/api/proxied/proxybase/7/stop",
+            post(|| async { (StatusCode::OK, axum::Json(json!({"status": "stopped"}))) }),
+        );
+    let listener = TcpListener::bind((non_loopback_local_ip(), 0))
+        .await
+        .unwrap();
+    let worker_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, mock_worker).await.unwrap();
+    });
+    let worker_url = format!("http://{worker_addr}");
+
+    let now = Utc::now();
+    let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let containers = json!([
+        {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "worker", "instance": 1}
+    ])
+    .to_string();
+    let sys_info = json!({
+        "docker_available": true,
+        "routes_read": true,
+        "features": ["proxy_tunnel"],
+        "proxied": [
+            {"slug": "proxybase", "proxy_id": 7, "status": "running", "held": false}
+        ]
+    })
+    .to_string();
+    let enc_key = store.fernet().encrypt_value("worker-secret-key").unwrap();
+    let def_enc = store
+        .fernet()
+        .encrypt_value(r#"{"name":"p7","kind":"socks5","host":"1.2.3.4","port":1080}"#)
+        .unwrap();
+    let wid: i64 = store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, containers, apps, system_info, api_key_enc, key_confirmed)
+                 VALUES ('box-stop', ?1, 'cid-stop', 'online', ?2, ?3, '[]', ?4, ?5, 1)",
+                params![worker_url, hb, containers, sys_info, enc_key],
+            )?;
+            let wid = c.last_insert_rowid();
+            c.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state) VALUES (7, ?1, '{}')",
+                [&def_enc],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap) VALUES (7, ?1, 'proxybase', 0)",
+                [wid],
+            )?;
+            Ok::<i64, rusqlite::Error>(wid)
+        })
+        .unwrap();
+
+    // Build matching restart logs for proxybase.
+    let pb = jobs.catalog.get("proxybase").expect("proxybase in catalog");
+    let sig = pb.data()["docker"]["health_signals"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|s| s["restart"] == json!(true)))
+        .expect("proxybase restart signal");
+    let pat = sig["pattern"].as_str().unwrap();
+    let min_m = sig["min_matches"].as_i64().unwrap_or(1).max(1) as usize;
+    let fake_logs = vec![pat.replace(".*", " ").replace("\\s+", " "); min_m + 1].join("\n");
+
+    let entered_logs = Arc::new(Notify::new());
+    let release_logs = Arc::new(Notify::new());
+    let restarts = Arc::new(Mutex::new(Vec::new()));
+    let caller = Arc::new(BarrierWorkerCaller {
+        entered_logs: entered_logs.clone(),
+        release_logs: release_logs.clone(),
+        logs_calls: Arc::new(AtomicUsize::new(0)),
+        logs_resp: json!({"filtered": true, "logs": fake_logs}),
+        restarts: restarts.clone(),
+    });
+    let _ = jobs.worker_caller.set(caller);
+
+    // Start WindowedSignals sweep; it will pause inside the first log read.
+    let jobs_bg = jobs.clone();
+    let listed_at = Utc::now().timestamp_millis() as f64 / 1000.0;
+    let sweep = tokio::spawn(async move { run_windowed_signals_at(&jobs_bg, listed_at).await });
+    entered_logs.notified().await;
+
+    // While the sweep waits for logs, owner presses Stop on BOTH direct and proxied copies via HTTP!
+    let resp_direct = ui
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/services/proxybase/stop?worker_id={wid}"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let d_status = resp_direct.status();
+    let d_body = axum::body::to_bytes(resp_direct.into_body(), 65536)
+        .await
+        .unwrap();
+    assert_eq!(
+        d_status,
+        StatusCode::OK,
+        "direct stop failed: {}",
+        String::from_utf8_lossy(&d_body)
+    );
+
+    let resp_proxied = ui
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/proxies/7/copies/{wid}/proxybase/stop"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let p_status = resp_proxied.status();
+    let p_body = axum::body::to_bytes(resp_proxied.into_body(), 65536)
+        .await
+        .unwrap();
+    assert_eq!(
+        p_status,
+        StatusCode::OK,
+        "proxied stop failed: {}",
+        String::from_utf8_lossy(&p_body)
+    );
+
+    // Release the log read: WindowedSignals must NOT auto-restart either copy!
+    release_logs.notify_one();
+    assert_eq!(sweep.await.unwrap(), Outcome::Success);
+    assert!(
+        restarts.lock().unwrap().is_empty(),
+        "HTTP Stop during log read must prevent auto-restart for both direct and proxied copies, got: {:?}",
+        restarts.lock().unwrap()
+    );
+}

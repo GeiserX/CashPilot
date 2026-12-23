@@ -173,14 +173,11 @@ fn run_stale_workers_sync(jobs: &ServerJobs, now_utc: DateTime<Utc>, now_mono: I
                 g.worker_online_streak.remove(&cid);
             }
             if last < purge_cutoff && !w.has_api_key {
-                match jobs.store.delete_stale_unenrolled_worker_tx(w.id, last_hb) {
-                    Ok(true) => {
-                        eprintln!(
-                            "Purged stale unenrolled worker '{}' (id={}) after 1h offline",
-                            w.name, w.id
-                        );
-                    }
-                    Ok(false) | Err(_) => {}
+                if let Ok(true) = jobs.store.delete_stale_unenrolled_worker_tx(w.id, last_hb) {
+                    eprintln!(
+                        "Purged stale unenrolled worker '{}' (id={}) after 1h offline",
+                        w.name, w.id
+                    );
                 }
             } else {
                 raise_worker_offline_alert(jobs, w, now_utc, now_mono);

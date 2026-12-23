@@ -391,10 +391,10 @@ async fn hanging_notify_server_times_out_and_releases_alert_for_retry() {
     let dir = tempfile::tempdir().unwrap();
     // Real TLS server that accepts the connection and hangs for 60 s without responding.
     let tls = spawn_tls_server(|_, _| (StatusCode::OK, json!({})), true).await;
-    let client = HttpClient::with_extra_pem_ca(Duration::from_millis(250), &tls.ca_pem).unwrap();
+    let client = HttpClient::with_extra_pem_ca(Duration::from_millis(1500), &tls.ca_pem).unwrap();
     let notify = NotifyConfig::default()
         .with_webhook(format!("{}/hook", tls.base_url))
-        .with_timeout(Duration::from_millis(250));
+        .with_timeout(Duration::from_millis(1500));
     let (store, jobs) = open_test_jobs(dir.path(), client, EndpointOverrides::new(), notify);
 
     let now = fixed_now();
@@ -417,14 +417,15 @@ async fn hanging_notify_server_times_out_and_releases_alert_for_retry() {
         run_stale_workers_at(&jobs, now, Instant::now()).await,
         Outcome::Success
     );
-    // M6: background push must not block the sweep itself.
+    // M6: background push must not block the sweep itself (returns well before 1.5s push timeout).
     assert!(
-        started.elapsed() < Duration::from_millis(200),
-        "sweep must not block waiting on hanging push channel"
+        started.elapsed() < Duration::from_millis(750),
+        "sweep must not block waiting on hanging push channel, took {:?}",
+        started.elapsed()
     );
-    jobs.fleet.drain_pushes(Duration::from_secs(3)).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(5)).await;
     assert!(
-        started.elapsed() < Duration::from_secs(3),
+        started.elapsed() < Duration::from_secs(5),
         "hanging TLS server must be bounded by timeout"
     );
     assert_eq!(

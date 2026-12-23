@@ -1439,6 +1439,7 @@ fn proxied_copy_check(
     };
     let by_id: BTreeMap<i64, &ParsedWorker> = workers.iter().map(|w| (w.row.id, w)).collect();
     let proxy_map: BTreeMap<i64, _> = proxy_infos.into_iter().map(|p| (p.id, p)).collect();
+    let locale = background_locale(jobs);
     let masks = device_masks(&jobs.catalog, None);
     let stored = jobs
         .store
