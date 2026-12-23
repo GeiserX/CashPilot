@@ -6,7 +6,7 @@
 //! - `DELETE /api/proxies/{proxy_id}` (`app/main.py:10009`)
 //! - `GET /api/proxies/{proxy_id}/copies/needs` (`app/main.py:10343`)
 //!
-//! `PATCH /api/proxies/{proxy_id}` is not ported yet and answers 501;
+//! `PATCH /api/proxies/{proxy_id}` is served by `worker_routes`;
 //! `GET /api/proxies` is served by `network_routes`.
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
