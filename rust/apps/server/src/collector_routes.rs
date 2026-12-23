@@ -39,6 +39,7 @@ const TAX_EXPORT_DOC: &str = "https://geiserx.github.io/CashPilot/income-export/
 pub(crate) struct CollectorState {
     pub(crate) store: Arc<ServerStore>,
     pub(crate) scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+    pub(crate) fleet: Option<cashpilot_server_jobs::FleetHealthState>,
     pub(crate) collect_interval_minutes: u32,
     pub(crate) fixed_now: Option<DateTime<Utc>>,
     pub(crate) image_updates: Arc<crate::action_routes::ImageUpdateJob>,
@@ -461,41 +462,143 @@ async fn get_collector_alerts(
     };
     let in_use = compute_eligibility(&state.store, cat, None, None, None, &balances);
 
-    let mut alerts: Vec<Value> = bell
-        .alerts
-        .iter()
-        .map(|entry| {
-            let mut row = json!({
-                "kind": entry.kind,
-                "platform": entry.platform,
-                "error": entry.error,
-            });
-            if let Some(target) = &entry.focus_target {
-                row["focus_id"] = json!(focus_id(&entry.kind, target));
-            }
-            if let Some(category) = &entry.category {
-                row["category"] = json!(category);
-            }
-            if entry.kind == "account_disabled" {
-                let svc = cat.get(&entry.platform);
-                let name = svc
-                    .and_then(|s| s.data().get("name"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&entry.platform);
-                let support_url = if in_use.link_shown(&entry.platform, cat) {
-                    svc.and_then(|s| s.data().get("support_url"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
+    let live_entries = state
+        .fleet
+        .as_ref()
+        .map(|f| f.collector_alerts_snapshot())
+        .unwrap_or_default();
+    let fleet_collected = state.fleet.as_ref().is_some_and(|f| f.collection_has_run());
+    let use_live = state.fleet.is_some() && (fleet_collected || !live_entries.is_empty());
+
+    let signed_in_owner = owner && principal.method == AuthMethod::Session;
+    let clip_error = |raw: &str| -> String {
+        if raw.chars().count() > 200 {
+            let mut t: String = raw.chars().take(200).collect();
+            t.push_str("...");
+            t
+        } else {
+            raw.to_owned()
+        }
+    };
+
+    let mut alerts: Vec<Value> = if use_live {
+        live_entries
+            .iter()
+            .filter(|entry| {
+                owner || (!entry.kind.starts_with("activity_") && entry.kind != "image_update")
+            })
+            .map(|entry| {
+                let kind = if entry.kind.is_empty() {
+                    "collector"
                 } else {
-                    ""
+                    entry.kind.as_str()
                 };
-                row["name"] = json!(name);
-                row["support_url"] = json!(support_url);
-            }
-            row
-        })
-        .collect();
+                let mut row = json!({
+                    "kind": kind,
+                    "platform": entry.platform,
+                    "error": clip_error(&entry.error),
+                });
+                if let Some(target) = &entry.focus_target {
+                    row["focus_id"] = json!(focus_id(kind, target));
+                }
+                if let Some(category) = &entry.category {
+                    row["category"] = json!(category);
+                }
+                if signed_in_owner && !entry.devices.is_empty() {
+                    let shown = in_use.link_shown(&entry.platform, cat);
+                    let devs: Vec<Value> = entry
+                        .devices
+                        .iter()
+                        .map(|d| {
+                            json!({
+                                "id": d.id,
+                                "masked": d.masked,
+                                "url": if shown { d.url.as_str() } else { "" },
+                            })
+                        })
+                        .collect();
+                    row["devices"] = json!(devs);
+                    row["device_steps"] = json!(entry.device_steps.as_deref().unwrap_or(""));
+                }
+                if kind == "missing"
+                    && let Some(everywhere) = entry.everywhere
+                {
+                    row["everywhere"] = json!(everywhere);
+                    row["name"] = json!(entry.name.as_deref().unwrap_or(&entry.platform));
+                    let boxes: Vec<Value> = entry
+                        .boxes
+                        .iter()
+                        .map(|(wid, name)| json!({"worker_id": wid, "name": name}))
+                        .collect();
+                    row["boxes"] = json!(boxes);
+                }
+                if kind == "account_disabled" {
+                    let svc = cat.get(&entry.platform);
+                    let name = entry
+                        .name
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| {
+                            svc.and_then(|s| s.data().get("name"))
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty())
+                        })
+                        .unwrap_or(&entry.platform);
+                    let support_url = if in_use.link_shown(&entry.platform, cat) {
+                        entry
+                            .support_url
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| {
+                                svc.and_then(|s| s.data().get("support_url"))
+                                    .and_then(Value::as_str)
+                            })
+                            .unwrap_or("")
+                    } else {
+                        ""
+                    };
+                    row["name"] = json!(name);
+                    row["support_url"] = json!(support_url);
+                }
+                row
+            })
+            .collect()
+    } else {
+        bell.alerts
+            .iter()
+            .map(|entry| {
+                let mut row = json!({
+                    "kind": entry.kind,
+                    "platform": entry.platform,
+                    "error": entry.error,
+                });
+                if let Some(target) = &entry.focus_target {
+                    row["focus_id"] = json!(focus_id(&entry.kind, target));
+                }
+                if let Some(category) = &entry.category {
+                    row["category"] = json!(category);
+                }
+                if entry.kind == "account_disabled" {
+                    let svc = cat.get(&entry.platform);
+                    let name = svc
+                        .and_then(|s| s.data().get("name"))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&entry.platform);
+                    let support_url = if in_use.link_shown(&entry.platform, cat) {
+                        svc.and_then(|s| s.data().get("support_url"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                    } else {
+                        ""
+                    };
+                    row["name"] = json!(name);
+                    row["support_url"] = json!(support_url);
+                }
+                row
+            })
+            .collect()
+    };
 
     // Startup adds caps before disabled accounts, collection failures and activity.
     let caps = proxy_caps(&state.store, locale).unwrap_or_else(|_| {
@@ -557,14 +660,30 @@ async fn get_collector_alerts(
         Err(err) => eprintln!("Bell: could not check the reminders: {err}"),
     }
 
+    let last_run_age_seconds = if use_live {
+        state
+            .fleet
+            .as_ref()
+            .map(|f| f.last_collection_age_secs())
+            .unwrap_or(bell.last_run_age_seconds)
+    } else {
+        bell.last_run_age_seconds
+    };
+    let stale_limit = (2.5 * f64::from(state.collect_interval_minutes) * 60.0) as u64;
+    let collection_stale = if use_live {
+        last_run_age_seconds > stale_limit
+    } else {
+        bell.collection_stale
+    };
+
     (
         StatusCode::OK,
         Json(json!({
             "alerts": alerts,
             "badge_off": bell.badge_off,
-            "collected": bell.collected || sched_collected || capped,
-            "last_run_age_seconds": bell.last_run_age_seconds,
-            "collection_stale": bell.collection_stale,
+            "collected": bell.collected || sched_collected || fleet_collected || capped,
+            "last_run_age_seconds": last_run_age_seconds,
+            "collection_stale": collection_stale,
         })),
     )
         .into_response()

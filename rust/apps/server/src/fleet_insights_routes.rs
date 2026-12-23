@@ -70,6 +70,8 @@ const BRIDGE_INTERFACE: &str = "cp-isolated";
 struct InsightsState {
     store: Arc<ServerStore>,
     rates: LiveRates,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+    client: cashpilot_collectors_live::HttpClient,
     fixed_now: Option<DateTime<Utc>>,
 }
 
@@ -532,6 +534,16 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
                  No {tariff_currency}-to-USD rate is available right now, so a running cost would be two different currencies subtracted from each other."
             )),
         );
+    }
+    if let Some(ns) = &state.network_stats {
+        let pool_hashrate = ns.pool_hashrate_json();
+        if let Some(obj) = summary.as_object_mut() {
+            obj.insert("pool_hashrate".to_owned(), pool_hashrate.clone());
+            if pool_hashrate.as_object().is_some_and(|m| !m.is_empty()) {
+                let stats = ns.bitcoin(&state.client, "en").await;
+                obj.insert("network_stats".to_owned(), stats);
+            }
+        }
     }
     (StatusCode::OK, Json(summary)).into_response()
 }
@@ -1075,6 +1087,15 @@ pub fn routes(
     rates: LiveRates,
     fixed_now: Option<DateTime<Utc>>,
 ) -> Router {
+    routes_with_network_stats(store, rates, None, fixed_now)
+}
+
+pub fn routes_with_network_stats(
+    store: Arc<ServerStore>,
+    rates: LiveRates,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+    fixed_now: Option<DateTime<Utc>>,
+) -> Router {
     Router::new()
         .route("/api/credentials/health", get(get_credentials_health))
         .route("/api/services/{slug}/preflight", get(get_service_preflight))
@@ -1085,6 +1106,8 @@ pub fn routes(
         .with_state(InsightsState {
             store,
             rates,
+            network_stats,
+            client: cashpilot_collectors_live::HttpClient::default(),
             fixed_now,
         })
 }

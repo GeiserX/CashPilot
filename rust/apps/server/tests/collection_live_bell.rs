@@ -1,0 +1,267 @@
+//! HTTP route tests for live collection bell (`/api/collector-alerts`),
+//! login-clear coordination (`DELETE /api/config/{slug}`), and fleet economics
+//! pool hashrate + Bitcoin network stats (`GET /api/fleet/economics`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::{
+    Json, Router,
+    body::Body,
+    http::{Method, Request, StatusCode, header},
+    routing::get,
+};
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+use cashpilot_config::{Env, ServerSettings, secrets::Secret};
+use cashpilot_server::router::{ServerRouterConfig, build_routers_with_live_state};
+use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
+use cashpilot_server_jobs::{
+    LiveBellEntry, ServerJobs, UnlinkedDeviceInfo, jobs::collect::run_collect,
+};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tower::ServiceExt;
+
+fn build_live_app(
+    dir: &std::path::Path,
+    overrides: EndpointOverrides,
+) -> (Arc<ServerStore>, ServerJobs, Router, String) {
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir, OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings,
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        overrides,
+    );
+    let admin_key = "test-owner-admin-key-1234567890";
+    let routers = build_routers_with_live_state(
+        ServerRouterConfig {
+            store: store.clone(),
+            secret_key: Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+            bearer: BearerKeys {
+                admin: Some(Secret::new(admin_key)),
+                readonly: None,
+                fleet: Some(Secret::new("test-fleet-key-123456")),
+                metrics: None,
+            },
+            secure_cookie: SecureCookiePolicy::Never,
+            base_path_proxies: Vec::new(),
+            session_epoch: 0.0,
+            metrics_enabled: false,
+            fleet_tls_enabled: false,
+            collect_interval_minutes: 60,
+            trusted_proxy: false,
+            scheduler: None,
+            rates: Some(jobs.rates.clone()),
+            fixed_now: None,
+        },
+        false,
+        Some(jobs.fleet.clone()),
+        Some(jobs.network_stats.clone()),
+    )
+    .unwrap();
+    (store, jobs, routers.ui, admin_key.to_owned())
+}
+
+#[tokio::test]
+async fn collector_alerts_serves_live_bell_and_masks_devices_for_api_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_store, jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+
+    let mut notice = LiveBellEntry::simple(
+        "notice",
+        "earnapp",
+        "A deployed device is not on your EarnApp account: ...9999.",
+    );
+    notice.devices.push(UnlinkedDeviceInfo {
+        id: "sdk-node-abcdef1234569999".to_owned(),
+        masked: "...9999".to_owned(),
+        url: "https://earnapp.com/r/sdk-node-abcdef1234569999".to_owned(),
+    });
+    notice.device_steps = Some("Open EarnApp and add the device.".to_owned());
+
+    jobs.fleet.mark_collection_finished();
+    jobs.fleet
+        .set_collector_alerts_with_disabled(vec![notice], &jobs.catalog);
+
+    // Bearer admin key is NOT a signed-in session owner, so full device IDs must stay hidden.
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/collector-alerts")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["collected"], json!(true));
+    let alerts = body["alerts"].as_array().unwrap();
+    let earnapp = alerts
+        .iter()
+        .find(|a| a["kind"] == "notice" && a["platform"] == "earnapp")
+        .expect("live notice must appear in /api/collector-alerts");
+    assert!(
+        earnapp.get("devices").is_none(),
+        "API key caller must not receive unlinked device claim IDs"
+    );
+}
+
+#[tokio::test]
+async fn delete_config_slug_drops_in_flight_collection_and_prunes_live_bell() {
+    let dir = tempfile::tempdir().unwrap();
+    let entered = Arc::new(Notify::new());
+    let gate = Arc::new(Notify::new());
+    let entered_c = entered.clone();
+    let gate_c = gate.clone();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let fake_provider = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let e = entered_c.clone();
+            let g = gate_c.clone();
+            async move {
+                e.notify_one();
+                g.notified().await;
+                Json(json!({"data": {"balance": 55.5}}))
+            }
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, fake_provider).await;
+    });
+
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", format!("http://{addr}"));
+    let (store, jobs, app, admin_key) = build_live_app(dir.path(), overrides);
+
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "live-token-123")
+        .unwrap();
+    jobs.fleet.set_collector_alerts_with_disabled(
+        vec![LiveBellEntry::simple(
+            "collector",
+            "traffmonetizer",
+            "old error",
+        )],
+        &jobs.catalog,
+    );
+
+    // Start collection; wait until provider request is in flight.
+    let jobs_bg = jobs.clone();
+    let handle = tokio::spawn(async move { run_collect(&jobs_bg, None).await });
+    entered.notified().await;
+
+    // Clear the login via the real HTTP route while collection is in flight.
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/config/traffmonetizer")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    // Live bell entry must already be pruned.
+    assert!(
+        !jobs
+            .fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.platform == "traffmonetizer")
+    );
+
+    gate.notify_one();
+    handle.await.unwrap();
+
+    // Nothing stored after the clear.
+    let count: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM earnings WHERE platform = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn fleet_economics_includes_live_pool_hashrate_and_network_stats() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let fake_esplora = Router::new()
+        .route(
+            "/v1/mining/hashrate/3d",
+            get(|| async { Json(json!({"currentDifficulty": 80_000_000_000.0})) }),
+        )
+        .route(
+            "/v1/mining/reward-stats/144",
+            get(|| async {
+                Json(json!({
+                    "totalReward": 45_000_000_000_i64,
+                    "startBlock": 900_000,
+                    "endBlock": 900_143
+                }))
+            }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, fake_esplora).await;
+    });
+
+    let (_store, jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+    jobs.network_stats
+        .set_endpoint_override(Some(format!("http://{addr}")));
+    jobs.network_stats.record_pool_hashrate(
+        "ocean",
+        2_000_000_000_000.0,
+        "2026-12-23T17:00:00+00:00".to_owned(),
+    );
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/fleet/economics")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        body["pool_hashrate"]["ocean"]["hashrate_hs"],
+        json!(2_000_000_000_000.0)
+    );
+    assert_eq!(body["network_stats"]["state"], json!("known"));
+    assert_eq!(body["network_stats"]["reward_blocks"], json!(144));
+}

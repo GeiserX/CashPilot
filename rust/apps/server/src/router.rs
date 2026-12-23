@@ -270,11 +270,23 @@ pub fn build_routers_with_setup_token(
     cfg: ServerRouterConfig,
     arm_setup_token: bool,
 ) -> Result<ServerRouters, String> {
-    build_routers_with_clients(
+    build_routers_with_live_state(cfg, arm_setup_token, None, None)
+}
+
+/// Build routers wired to the live `FleetHealthState` and `NetworkStatsState` from `ServerJobs`.
+pub fn build_routers_with_live_state(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+) -> Result<ServerRouters, String> {
+    build_routers_inner(
         cfg,
         arm_setup_token,
         Arc::new(crate::outside::Live::default()),
         crate::ip_checks::Settings::from_env(),
+        fleet,
+        network_stats,
     )
 }
 
@@ -284,6 +296,17 @@ pub fn build_routers_with_clients(
     arm_setup_token: bool,
     client: Arc<dyn crate::outside::Client>,
     settings: crate::outside::Settings,
+) -> Result<ServerRouters, String> {
+    build_routers_inner(cfg, arm_setup_token, client, settings, None, None)
+}
+
+fn build_routers_inner(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+    client: Arc<dyn crate::outside::Client>,
+    settings: crate::outside::Settings,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
 ) -> Result<ServerRouters, String> {
     let auth = Arc::new(
         AuthState::new(
@@ -412,7 +435,10 @@ pub fn build_routers_with_clients(
             fleet_bridge::ui_worker_ingest_routes(auth.clone())
                 .layer(axum::Extension(activity.clone())),
         )
-        .merge(store_bridge::config_routes(cfg.store.clone()))
+        .merge(store_bridge::config_routes_with_fleet(
+            cfg.store.clone(),
+            fleet.clone(),
+        ))
         .merge(store_bridge::worker_directory_routes(
             cfg.store.clone(),
             fixed_now,
@@ -421,6 +447,7 @@ pub fn build_routers_with_clients(
         .merge(collector_routes::routes(collector_routes::CollectorState {
             store: cfg.store.clone(),
             scheduler: cfg.scheduler.clone(),
+            fleet: fleet.clone(),
             collect_interval_minutes: interval,
             fixed_now,
             image_updates: image_updates.clone(),
@@ -460,9 +487,10 @@ pub fn build_routers_with_clients(
         .merge(custom_services_routes::routes(cfg.store.clone()))
         .merge(status_routes::routes(cfg.store.clone()))
         .merge(proxy_routes::routes(cfg.store.clone(), fixed_now))
-        .merge(fleet_insights_routes::routes(
+        .merge(fleet_insights_routes::routes_with_network_stats(
             cfg.store.clone(),
             shared_rates.clone(),
+            network_stats,
             fixed_now,
         ))
         .merge(identities_routes::routes(
