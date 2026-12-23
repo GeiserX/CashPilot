@@ -315,12 +315,14 @@ pub fn build_routers_with_clients(
     // Live ServerStore-backed earnings views (summary, breakdown, daily, history).
     let earnings_store = cfg.store.clone();
     let earnings_rates = shared_rates.clone();
-    let earnings_router = cashpilot_earnings_api::demo_router(
-        move || {
-            store_bridge::load_earnings_snapshot_at(
+    let earnings_router = cashpilot_earnings_api::demo_router_with_headers(
+        move |headers| {
+            let locale = crate::live_routes::resolve_locale(headers);
+            store_bridge::load_earnings_snapshot_at_locale(
                 &earnings_store,
                 &earnings_rates,
                 fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
+                locale,
             )
         },
         move || fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),

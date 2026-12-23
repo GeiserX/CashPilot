@@ -3892,3 +3892,84 @@ async fn delete_config_external_marks_removed_and_rolls_back_on_error() {
         "failed alert delete must roll back login deletion"
     );
 }
+
+#[tokio::test]
+async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive().to_string();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status) VALUES ('repocket', 'c-rp', 'running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES ('repocket_email', 'r@example.com', '2026-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at)
+             VALUES ('repocket', 4.0, 'USD', 1, '2026-06-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source)
+             VALUES ('repocket', 2.5, 'USD', ?1, 'server')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+    });
+
+    let en_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/breakdown")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(en_resp.status(), StatusCode::OK);
+    let en_rows: Vec<Value> =
+        serde_json::from_slice(&to_bytes(en_resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let en_rp = en_rows
+        .iter()
+        .find(|r| r["platform"] == "repocket")
+        .expect("repocket row");
+    assert_eq!(
+        en_rp["cashout"]["min_amount"],
+        json!(2.0),
+        "Repocket after confirmed payout must show min_after_first 2.0, got: {en_rp}"
+    );
+    let en_notes = en_rp["cashout"]["notes"].as_str().unwrap_or("");
+    assert!(!en_notes.is_empty());
+
+    let es_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/breakdown")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(es_resp.status(), StatusCode::OK);
+    let es_rows: Vec<Value> =
+        serde_json::from_slice(&to_bytes(es_resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let es_rp = es_rows
+        .iter()
+        .find(|r| r["platform"] == "repocket")
+        .expect("repocket row");
+    let es_notes = es_rp["cashout"]["notes"].as_str().unwrap_or("");
+    assert!(
+        !es_notes.is_empty() && es_notes != en_notes,
+        "Spanish breakdown notes must be translated, got: {es_notes:?} (en: {en_notes:?})"
+    );
+}

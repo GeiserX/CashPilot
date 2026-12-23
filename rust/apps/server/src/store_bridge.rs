@@ -80,13 +80,22 @@ pub(crate) fn now_unix_secs() -> i64 {
 /// fails the whole read. `None` becomes a 503, so the summary never shows a total that silently
 /// dropped history. Persisted `account_rules` and `source_accounts.retired` are applied by the
 /// loader.
-pub(crate) fn load_earnings_snapshot_at(
+pub(crate) fn load_earnings_snapshot_at_locale(
     store: &ServerStore,
     live_rates: &LiveRates,
     now: i64,
+    locale: &str,
 ) -> Option<Arc<EarningsSnapshot>> {
     let through: Day = now.div_euclid(86_400);
-    let (ledger, platforms, active_services, payout_rows, bonuses) = store.with_connection(|conn| {
+    let (
+        ledger,
+        platforms,
+        active_services,
+        payout_rows,
+        bonuses,
+        confirmed_by_platform,
+        email_since,
+    ) = store.with_connection(|conn| {
         // One read snapshot for the history and its platform list. `load` reuses this
         // transaction because the connection is no longer in autocommit mode.
         let snapshot =
@@ -169,8 +178,46 @@ pub(crate) fn load_earnings_snapshot_at(
                 .ok()?
         };
 
+        // Confirmed payouts and email timestamps for after-first payout tier
+        // (`crates/payout-api/src/progress.rs:179-202`).
+        let mut confirmed_by_platform: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        if let Ok(mut stmt) = snapshot.prepare(
+            "SELECT platform, detected_at FROM payouts \
+             WHERE confirmed = 1 AND detected_at IS NOT NULL",
+        ) && let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        }) {
+            for (platform, detected_at) in rows.flatten() {
+                confirmed_by_platform
+                    .entry(platform)
+                    .or_default()
+                    .push(detected_at);
+            }
+        }
+        let mut email_since: BTreeMap<String, String> = BTreeMap::new();
+        if let Ok(mut stmt) = snapshot.prepare(
+            "SELECT key, updated_at FROM config \
+             WHERE key LIKE '%\\_email' ESCAPE '\\' AND updated_at IS NOT NULL",
+        ) && let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        }) {
+            for (k, updated_at) in rows.flatten() {
+                if let Some(slug) = k.strip_suffix("_email") {
+                    email_since.insert(slug.to_owned(), updated_at);
+                }
+            }
+        }
+
         snapshot.commit().ok()?;
-        Some((ledger, platforms, active, payout_rows, bonuses))
+        Some((
+            ledger,
+            platforms,
+            active,
+            payout_rows,
+            bonuses,
+            confirmed_by_platform,
+            email_since,
+        ))
     })?;
 
     let rates = live_rates.snapshot();
@@ -187,40 +234,60 @@ pub(crate) fn load_earnings_snapshot_at(
         )
         .collect();
 
-    let catalog = crate::live_routes::load_catalog();
+    let (catalog, catalog_source) = crate::live_routes::loaded_catalog();
+    let overlay = crate::live_routes::catalog_overlay(catalog_source.as_deref(), locale);
     let eligibility = crate::eligibility::compute_eligibility_from_store(store, catalog);
 
     let mut slugs: BTreeSet<String> = platforms.iter().cloned().collect();
     slugs.extend(bonuses.keys().cloned());
 
-    let alias_lists: BTreeMap<String, Vec<&'static str>> = slugs
+    let localized_svcs: BTreeMap<String, Value> = slugs
         .iter()
         .filter_map(|slug| {
             let svc = catalog.get(slug)?;
-            let aliases = svc
-                .data()
+            Some((slug.clone(), overlay.localized(svc)))
+        })
+        .collect();
+
+    let alias_lists: BTreeMap<String, Vec<&str>> = localized_svcs
+        .iter()
+        .map(|(slug, data)| {
+            let aliases = data
                 .get("cashout")
                 .and_then(|c| c.get("currency_aliases"))
                 .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<&'static str>>()
-                })
+                .map(|arr| arr.iter().filter_map(Value::as_str).collect::<Vec<&str>>())
                 .unwrap_or_default();
-            Some((slug.clone(), aliases))
+            (slug.clone(), aliases)
         })
         .collect();
 
     let services = slugs
         .iter()
         .map(|slug| {
-            let svc = catalog.get(slug);
-            let cashout_val = svc.and_then(|s| s.data().get("cashout"));
+            let data = localized_svcs.get(slug);
+            let cashout_val = data.and_then(|d| d.get("cashout"));
             let aliases = alias_lists.get(slug).map(Vec::as_slice).unwrap_or(&[]);
+            let min_after_first = cashout_val
+                .and_then(|co| co.get("min_after_first"))
+                .and_then(Value::as_f64);
+            let after_first = min_after_first.is_some()
+                && email_since
+                    .get(slug)
+                    .filter(|s| !s.is_empty())
+                    .is_some_and(|stamp| {
+                        confirmed_by_platform
+                            .get(slug)
+                            .is_some_and(|dates| dates.iter().any(|d| d > stamp))
+                    });
+            let tier = if after_first {
+                cashpilot_payouts::Tier::AfterFirst
+            } else {
+                cashpilot_payouts::Tier::FirstOrUnknown
+            };
             let cashout = cashout_val.map(|co| cashpilot_payouts::Cashout {
                 min_amount: co.get("min_amount").and_then(Value::as_f64),
-                min_after_first: co.get("min_after_first").and_then(Value::as_f64),
+                min_after_first,
                 min_exclusive: co
                     .get("min_exclusive")
                     .and_then(Value::as_bool)
@@ -250,10 +317,10 @@ pub(crate) fn load_earnings_snapshot_at(
             (
                 slug.clone(),
                 cashpilot_earnings_api::Service {
-                    name: svc.and_then(|s| s.data().get("name").and_then(Value::as_str)),
+                    name: data.and_then(|d| d.get("name").and_then(Value::as_str)),
                     signup_bonus: bonuses.get(slug).map(String::as_str),
                     cashout,
-                    tier: cashpilot_payouts::Tier::FirstOrUnknown,
+                    tier,
                     method,
                     dashboard_url,
                     notes,
