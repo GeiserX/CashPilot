@@ -1101,3 +1101,103 @@ async fn flatline_live_bell_survives_push_refusal_100_rows_check_failure_and_cle
         "first run after restart must replace stored flatline row: {alerts_after_run:?}"
     );
 }
+
+#[tokio::test]
+async fn pending_payout_bell_uses_format_amount_rebuilds_from_table_and_handles_missing_amount() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+
+    store
+        .with_connection(|c| {
+            // Small crypto payout (0.0006139 BTC) with no alerts row.
+            c.execute(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at)
+                 VALUES ('ocean', 0.0006139, 'BTC', 0, datetime('now'))",
+                [],
+            )?;
+            // USD payout WITH a long stored alert row: must rebuild from payouts table.
+            c.execute(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at)
+                 VALUES ('honeygain', 45.0, 'USD', 0, datetime('now'))",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('payout', 'honeygain', 'Old long stored payout alert message that should not be reused', datetime('now'))",
+                [],
+            )?;
+            // Unconfirmed payout with non-numeric / missing amount -> alert.payout.pending_unknown.
+            c.execute(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at)
+                 VALUES ('earnapp', '', 'USD', 0, datetime('now'))",
+                [],
+            )?;
+            // Answered (confirmed = 1) payout with stale alert row -> must NOT appear in bell.
+            c.execute(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at)
+                 VALUES ('grass', 10.0, 'USD', 1, datetime('now'))",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('payout', 'grass', 'Stale answered payout alert', datetime('now'))",
+                [],
+            )?;
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/collector-alerts")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let alerts = body["alerts"].as_array().unwrap();
+
+    let ocean = alerts
+        .iter()
+        .find(|a| a["kind"] == "payout" && a["platform"] == "ocean")
+        .unwrap_or_else(|| panic!("ocean payout missing: {alerts:?}"));
+    assert_eq!(
+        ocean["error"].as_str().unwrap(),
+        "Balance dropped by 0.0006139 BTC — was this a payout? Confirm or reject it."
+    );
+
+    let honeygain = alerts
+        .iter()
+        .find(|a| a["kind"] == "payout" && a["platform"] == "honeygain")
+        .unwrap_or_else(|| panic!("honeygain payout missing: {alerts:?}"));
+    assert_eq!(
+        honeygain["error"].as_str().unwrap(),
+        "Balance dropped by 45.00 USD — was this a payout? Confirm or reject it."
+    );
+
+    let earnapp = alerts
+        .iter()
+        .find(|a| a["kind"] == "payout" && a["platform"] == "earnapp")
+        .unwrap_or_else(|| panic!("earnapp payout missing: {alerts:?}"));
+    assert_eq!(
+        earnapp["error"].as_str().unwrap(),
+        "A balance drop looks like a payout — confirm or reject it."
+    );
+
+    assert!(
+        !alerts
+            .iter()
+            .any(|a| a["kind"] == "payout" && a["platform"] == "grass"),
+        "confirmed payout must not appear in bell: {alerts:?}"
+    );
+}

@@ -43,6 +43,7 @@ pub(crate) struct CollectorState {
     pub(crate) collect_interval_minutes: u32,
     pub(crate) fixed_now: Option<DateTime<Utc>>,
     pub(crate) image_updates: Arc<crate::action_routes::ImageUpdateJob>,
+    pub(crate) rates: Option<cashpilot_server_jobs::LiveRates>,
 }
 
 pub(crate) fn routes(state: CollectorState) -> Router {
@@ -552,24 +553,34 @@ async fn get_collector_alerts(
         }
     }
 
-    let pending_payouts: Vec<(String, f64, String)> = state
-        .store
-        .with_connection(|conn| -> rusqlite::Result<Vec<(String, f64, String)>> {
+    let pending_payouts: Vec<(String, Option<f64>, String)> = match state.store.with_connection(
+        |conn| -> rusqlite::Result<Vec<(String, Option<f64>, String)>> {
             let mut stmt = conn.prepare(
                 "SELECT platform, amount, COALESCE(currency, '') FROM payouts WHERE confirmed = 0 ORDER BY detected_at DESC",
             )?;
             let rows = stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, f64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
+                let platform = r.get::<_, String>(0)?;
+                let amount = match r.get::<_, rusqlite::types::Value>(1)? {
+                    rusqlite::types::Value::Real(v) => Some(v),
+                    rusqlite::types::Value::Integer(v) => Some(v as f64),
+                    _ => None,
+                };
+                let currency = r.get::<_, String>(2)?;
+                Ok((platform, amount, currency))
             })?;
-            Ok(rows.flatten().collect())
-        })
-        .unwrap_or_default();
-    let pending_payout_platforms: std::collections::BTreeSet<&str> =
-        pending_payouts.iter().map(|(p, _, _)| p.as_str()).collect();
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        },
+    ) {
+        Ok(rows) => rows,
+        Err(err) => {
+            eprintln!("Could not load pending payouts for the alert bell: {err}");
+            Vec::new()
+        }
+    };
     let mut seen_payout_platforms: std::collections::BTreeSet<String> =
         std::collections::BTreeSet::new();
 
@@ -586,10 +597,8 @@ async fn get_collector_alerts(
             continue;
         }
         if entry.kind == "payout" {
-            if !pending_payout_platforms.contains(entry.platform.as_str()) {
-                continue;
-            }
-            seen_payout_platforms.insert(entry.platform.clone());
+            // Pending payout prompts are always rebuilt from the `payouts` table.
+            continue;
         }
         let mut row = json!({
             "kind": entry.kind,
@@ -642,22 +651,40 @@ async fn get_collector_alerts(
     }
 
     let m = messages_for(locale);
+    let fiat_snapshot: Vec<(String, f64)> = state
+        .rates
+        .as_ref()
+        .map(|r| r.snapshot().fiat.into_iter().collect())
+        .unwrap_or_default();
+    let fiat_refs: Vec<(&str, f64)> = fiat_snapshot
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    let payout_rates = cashpilot_payouts::Rates {
+        fiat_per_usd: &fiat_refs,
+        usd_per_token: &[],
+    };
     for (platform, amount, currency) in &pending_payouts {
         if !seen_payout_platforms.insert(platform.clone()) {
             continue;
         }
-        let amount_text = format!("{amount:.2}");
         let cur = currency.trim();
-        let error = if !cur.is_empty() {
-            m.t(
-                "alert.payout.pending",
-                &json!({"amount": amount_text, "currency": cur}),
-            )
-        } else {
-            m.t(
-                "alert.payout.pending_no_unit",
-                &json!({"amount": amount_text}),
-            )
+        let error = match amount {
+            Some(val) => {
+                let amount_text = payout_rates.format_amount(*val, cur);
+                if !cur.is_empty() {
+                    m.t(
+                        "alert.payout.pending",
+                        &json!({"amount": amount_text, "currency": cur}),
+                    )
+                } else {
+                    m.t(
+                        "alert.payout.pending_no_unit",
+                        &json!({"amount": amount_text}),
+                    )
+                }
+            }
+            None => m.t("alert.payout.pending_unknown", &json!({})),
         };
         alerts.push(json!({
             "kind": "payout",

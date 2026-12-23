@@ -451,6 +451,7 @@ fn build_routers_inner(
             collect_interval_minutes: interval,
             fixed_now,
             image_updates: image_updates.clone(),
+            rates: Some(shared_rates.clone()),
         }))
         .merge(action_routes::routes(actions.clone()))
         .merge(crate::worker_routes::routes(
