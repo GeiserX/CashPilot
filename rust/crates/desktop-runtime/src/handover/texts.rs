@@ -164,6 +164,13 @@ pub fn temp_folder_full(folder: &Path) -> String {
     )
 }
 
+pub fn other_account_runs_it(programs: &str, folder: &Path) -> String {
+    format!(
+        "Another account of this computer runs CashPilot: {programs}. CashPilot cannot see which data folder it uses, and it has not touched that program. If it uses {folder} too, quit it in that account, because only one CashPilot may work on a folder.",
+        folder = folder.display()
+    )
+}
+
 pub fn old_vm_with_guard() -> String {
     "The Secure VM of an earlier version is on this computer. This version cannot manage it, and nothing was changed. CashPilot has looked, and the old guard is still in place.".to_owned()
 }

@@ -245,6 +245,10 @@ pub trait ProcessTable: Send + Sync {
     fn is_of_another_account(&self, _pid: u32) -> bool {
         false
     }
+    /// The programs other accounts run and whose name is `wanted`, for a note to the user.
+    fn of_other_accounts(&self, _wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+        Vec::new()
+    }
     /// Instance-bound signal verifying `expected` identity before delivering `sig`.
     /// Defaults to `signal(pid, sig)` for simple test doubles; `OsProcessTable`
     /// overrides this with the OS instance-bound verified stop path.
@@ -3890,6 +3894,10 @@ impl ProcessTable for OsProcessTable {
 
     fn is_of_another_account(&self, pid: u32) -> bool {
         process_probe::is_of_another_account(pid)
+    }
+
+    fn of_other_accounts(&self, wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+        process_probe::programs_of_other_accounts(wanted)
     }
 
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {

@@ -40,6 +40,7 @@ use cashpilot_desktop_runtime::config::{
 use cashpilot_desktop_runtime::config::{read_pairing, save_config};
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::handover::folder::check_data_folder;
+use cashpilot_desktop_runtime::handover::helpers::note_on_other_accounts;
 use cashpilot_desktop_runtime::handover::old_vm::{self, OsVmHost, VmHost};
 use cashpilot_desktop_runtime::handover::start::{DataState, ready_to_open};
 use cashpilot_desktop_runtime::keychain::{
@@ -47,6 +48,8 @@ use cashpilot_desktop_runtime::keychain::{
     FALLBACK_PAIRING_ALT, KEYRING_SERVICE, KeychainError, MasterKeyError, Secret, VerifyKeyError,
     read_secret, resolve_master_key_verified_with_stats, write_secret,
 };
+use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_runtime::takeover::OsProcessTable;
 use cashpilot_store_desktop::Store;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -140,6 +143,8 @@ pub struct StartupOptions {
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
     /// Where to look for the Secure VM of an earlier version.
     pub vm_host: &'static dyn VmHost,
+    /// What to log about CashPilot in other accounts of this computer.
+    pub other_accounts: fn(&Path) -> Option<String>,
 }
 
 impl fmt::Debug for StartupOptions {
@@ -168,6 +173,9 @@ impl StartupOptions {
             catalog_meta: Vec::new(),
             translations: BTreeMap::new(),
             vm_host: &OsVmHost,
+            other_accounts: |app_dir| {
+                note_on_other_accounts(&OsProcessTable::new(), TargetOs::current(), app_dir)
+            },
         }
     }
 }
@@ -500,7 +508,13 @@ impl DesktopApp {
                     DEFAULT_LOG_CAP_BYTES,
                 ));
                 w.log_line("startup: initializing CashPilotClub Desktop");
-                if let Some(notice) = old_vm::notice(opts.vm_host) {
+                for notice in [
+                    old_vm::notice(opts.vm_host),
+                    (opts.other_accounts)(&opts.app_dir),
+                ]
+                .into_iter()
+                .flatten()
+                {
                     w.log_line(&format!("startup: {notice}"));
                 }
                 Some(w)

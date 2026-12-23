@@ -9,16 +9,22 @@
 use super::Stop;
 use super::old_vm::{self, GuardState};
 use super::texts;
+use crate::helper::read_helper_record_strict;
 use crate::paths::TargetOs;
-use crate::process_probe::strip_linux_deleted_suffix;
+use crate::process_probe::{LINUX_NAME_BYTES, strip_linux_deleted_suffix};
 use crate::takeover::{
-    FolderComparison, ObservedProcessRole, ProcIdentity, ProcProbe, StopSignal, TakeoverContext,
-    compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe, known_programs_of_ours,
-    matches_any_target, old_program_paths, path_basename, read_recorded_3x, same_path,
+    FolderComparison, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable, StopSignal,
+    TakeoverContext, compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe,
+    known_programs_of_ours, matches_any_target, old_program_paths, path_basename, read_recorded_3x,
+    same_path,
 };
 use std::path::{Path, PathBuf};
 
 const REASON: &str = "old_helper_alive";
+
+/// How far two readings of one start time can lie apart: both add the clock ticks since the
+/// boot to a boot time that is rounded to a second.
+const SAME_START_MS: u64 = 2_000;
 
 /// What one live process means for this folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +58,9 @@ struct Known {
     /// The programs of the registration, the old record and an unfinished takeover, or for
     /// [`Whose::Ours`] the programs this version has run from on this folder.
     paths: Vec<String>,
+    /// Process ID and start time of the old helper that noted itself last. They name it also
+    /// when its program was renamed or hides its path. They never prove its folder.
+    noted: Option<(u32, i64)>,
     ours: Vec<crate::takeover::RecordedProcess>,
 }
 
@@ -70,6 +79,10 @@ pub fn old_helpers(ctx: &TakeoverContext<'_>) -> Result<Vec<OldHelper>, Stop> {
     let known = Known {
         whose: Whose::Old,
         paths: old_program_paths(ctx)?,
+        noted: read_helper_record_strict(ctx.app_dir)
+            .ok()
+            .flatten()
+            .map(|rec| (rec.pid, rec.started)),
         ours: read_recorded_3x(ctx.app_dir).map_err(|e| list_stop(ctx, e))?,
     };
     look(ctx, &known)
@@ -83,6 +96,7 @@ pub fn own_helpers(ctx: &TakeoverContext<'_>) -> Result<Vec<OldHelper>, Stop> {
     let known = Known {
         whose: Whose::Ours,
         paths,
+        noted: None,
         ours: Vec::new(),
     };
     look(ctx, &known)
@@ -156,10 +170,14 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
     {
         return answer;
     }
+    let noted = known
+        .noted
+        .zip(start)
+        .is_some_and(|((noted, at), start)| noted == pid && at.abs_diff(start) <= SAME_START_MS);
     let looked_for = match known.whose {
-        Whose::Old => may_be_old_desktop(ctx, known, &exe),
+        Whose::Old => noted || may_be_old_desktop(ctx, known, &exe),
         Whose::Ours => {
-            matches_any_target(&exe, &known.paths, ctx.os) || is_name_of(&known.paths, &exe)
+            matches_any_target(&exe, &known.paths, ctx.os) || is_name_of(ctx.os, &known.paths, &exe)
         }
     };
     if !looked_for {
@@ -248,21 +266,57 @@ fn may_be_old_desktop(ctx: &TakeoverContext<'_>, known: &Known, exe: &str) -> bo
     {
         return true;
     }
+    is_name_of(ctx.os, &known.paths, exe) || is_desktop_name(ctx.os, exe)
+}
+
+/// A name a release gave its program.
+fn is_desktop_name(os: TargetOs, exe: &str) -> bool {
+    const NAME: &str = "cashpilot-desktop";
     let name = path_basename(strip_linux_deleted_suffix(exe).0).to_ascii_lowercase();
-    if is_name_of(&known.paths, exe) {
-        return true;
-    }
     let name = name.strip_suffix(".exe").unwrap_or(&name).replace(' ', "-");
     // The installer has the name too. It is no Desktop, and it can be what started us.
-    name.starts_with("cashpilot-desktop") && !name.contains("-setup")
+    (name.starts_with(NAME) && !name.contains("-setup"))
+        || (os == TargetOs::Linux && name == NAME[..LINUX_NAME_BYTES])
 }
 
 /// A process that is not ours to read has only a file name. Is it the name of one of `paths`?
-fn is_name_of(paths: &[String], exe: &str) -> bool {
-    !exe.contains(['\\', '/'])
-        && paths
-            .iter()
-            .any(|path| path_basename(path).eq_ignore_ascii_case(exe))
+/// On Linux it may be cut.
+fn is_name_of(os: TargetOs, paths: &[String], exe: &str) -> bool {
+    let is_name = |path: &String| {
+        let name = path_basename(path);
+        name.eq_ignore_ascii_case(exe)
+            || (os == TargetOs::Linux
+                && name.len() > LINUX_NAME_BYTES
+                && String::from_utf8_lossy(&name.as_bytes()[..LINUX_NAME_BYTES]) == exe)
+    };
+    !exe.contains(['\\', '/']) && paths.iter().any(is_name)
+}
+
+/// What the user reads when another account of this computer runs CashPilot. It does not
+/// block: that account has its own folder unless somebody has set up something else, and
+/// which one it uses cannot be read. What such a program writes during an update is still
+/// seen, because the update compares the data with the copy.
+pub fn note_on_other_accounts(
+    processes: &dyn ProcessTable,
+    os: TargetOs,
+    app_dir: &Path,
+) -> Option<String> {
+    let recorded: Vec<String> = read_helper_record_strict(app_dir)
+        .ok()
+        .flatten()
+        .map(|rec| rec.exe)
+        .into_iter()
+        .collect();
+    let programs: Vec<String> = processes
+        .of_other_accounts(&|exe| {
+            is_desktop_name(os, exe)
+                || matches_any_target(exe, &recorded, os)
+                || is_name_of(os, &recorded, exe)
+        })
+        .into_iter()
+        .map(|(pid, exe)| format!("{exe} (process {pid})"))
+        .collect();
+    (!programs.is_empty()).then(|| texts::other_account_runs_it(&programs.join(", "), app_dir))
 }
 
 /// The data folder a process uses: its own arguments, or its own environment. Nothing else.
@@ -401,6 +455,7 @@ fn still_the_same_of(
     let known = Known {
         whose,
         paths: vec![helper.process.exe_path.clone()],
+        noted: None,
         ours: read_recorded_3x(ctx.app_dir).map_err(|e| list_stop(ctx, e))?,
     };
     match judge(ctx, &known, helper.pid, probe) {

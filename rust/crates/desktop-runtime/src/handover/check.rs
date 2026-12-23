@@ -2,7 +2,7 @@
 
 use super::failure::{Earning, Failure, Phase};
 use super::flow::{self, Plan};
-use super::helpers::old_helpers;
+use super::helpers::{note_on_other_accounts, old_helpers};
 use super::preflight::{self, Preflight};
 use super::start::DataState;
 use super::{Stop, old_vm, texts, work};
@@ -60,6 +60,13 @@ pub fn run_check(ctx: &TakeoverContext<'_>) -> CheckReport {
         findings.push(CheckFinding {
             level: "warn".to_owned(),
             code: "old_secure_vm".to_owned(),
+            message,
+        });
+    }
+    if let Some(message) = note_on_other_accounts(ctx.processes, ctx.os, ctx.app_dir) {
+        findings.push(CheckFinding {
+            level: "warn".to_owned(),
+            code: "other_account".to_owned(),
             message,
         });
     }

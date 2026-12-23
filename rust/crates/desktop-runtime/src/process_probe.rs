@@ -1221,21 +1221,96 @@ fn linux_zombie_leader_has_exited(stat_threads: Option<u64>, status: Option<&str
     Some(threads <= 1)
 }
 
-/// The file name of a program whose path is hidden from this account, such as `ssh-agent`.
-/// The kernel's own name of the process holds its first 15 bytes. A name of that length may
-/// be cut, and then only the first argument completes it; without that there is no answer.
+/// The kernel keeps only this much of a program's file name.
+pub(crate) const LINUX_NAME_BYTES: usize = 15;
+
+/// The file name of a program whose path is hidden from this account, such as `ssh-agent`:
+/// the kernel's name of the process, completed by the first argument where the kernel has cut
+/// it. A program can change either one, so a CashPilot in the first argument counts too.
+/// `None`: the kernel gives no name.
 #[cfg(any(target_os = "linux", all(test, unix)))]
-fn linux_program_name(comm: Option<&str>, cmdline: Option<&[u8]>) -> Option<String> {
-    let name = comm?.trim_end_matches('\n');
-    if name.is_empty() {
-        return None;
-    }
-    if name.len() < 15 {
-        return Some(name.to_owned());
-    }
-    let first = String::from_utf8_lossy(cmdline?.split(|&b| b == 0).next()?).into_owned();
-    let file = first.rsplit('/').next()?;
-    file.starts_with(name).then(|| file.to_owned())
+fn linux_program_name(comm: Option<&[u8]>, cmdline: Option<&[u8]>) -> Option<String> {
+    let name = String::from_utf8_lossy(comm?);
+    let name = name.trim_end_matches('\n');
+    let first = cmdline
+        .and_then(|line| line.split(|&b| b == 0).next())
+        .map(String::from_utf8_lossy)
+        .unwrap_or_default();
+    let file = first.rsplit('/').next().unwrap_or_default();
+    let completes = name.len() >= LINUX_NAME_BYTES && file.starts_with(name);
+    let program = if completes || file.to_ascii_lowercase().starts_with("cashpilot") {
+        file
+    } else {
+        name
+    };
+    (!program.is_empty()).then(|| program.to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_name_of(proc_dir: &std::path::Path) -> Option<String> {
+    linux_program_name(
+        std::fs::read(proc_dir.join("comm")).ok().as_deref(),
+        std::fs::read(proc_dir.join("cmdline")).ok().as_deref(),
+    )
+}
+
+/// The programs that other accounts of this computer run and whose name is `wanted`: process
+/// ID, and path or name. Their data folder cannot be read. Only for a note to the user, so
+/// what cannot be listed is left out.
+pub fn programs_of_other_accounts(wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    let mut found = {
+        // SAFETY: the call has no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        std::process::Command::new("ps")
+            .args(["-axo", "pid=,uid=,comm="])
+            .output()
+            .map(|out| of_other_accounts(&String::from_utf8_lossy(&out.stdout), uid))
+            .unwrap_or_default()
+    };
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    let mut found: Vec<(u32, String)> = {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: the call has no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.metadata().is_ok_and(|meta| meta.uid() != uid))
+            .filter_map(|entry| {
+                let pid = entry.file_name().to_str()?.parse().ok()?;
+                Some((pid, linux_name_of(&entry.path())?))
+            })
+            .collect()
+    };
+    #[cfg(target_os = "windows")]
+    let mut found: Vec<(u32, String)> = windows_list_pids_with_names()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(pid, name)| Some((pid, name?)))
+        .filter(|(pid, name)| wanted(name) && is_of_another_account(*pid))
+        .collect();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    let mut found: Vec<(u32, String)> = Vec::new();
+    found.retain(|(_, name)| wanted(name));
+    found
+}
+
+/// The lines of `ps -axo pid=,uid=,comm=` of other accounts than `uid`. A path has spaces.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn of_other_accounts(listed: &str, uid: u32) -> Vec<(u32, String)> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim().split_once(' ')?;
+            let (owner, program) = rest.trim_start().split_once(' ')?;
+            (owner.parse::<u32>().ok()? != uid)
+                .then(|| Some((pid.parse().ok()?, program.trim_start().to_owned())))?
+        })
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
@@ -1349,12 +1424,7 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
                 return LiveProcessProbe::NotFound;
             }
             return LiveProcessProbe::Unreadable {
-                exe_hint: linux_program_name(
-                    std::fs::read_to_string(proc_dir.join("comm"))
-                        .ok()
-                        .as_deref(),
-                    std::fs::read(proc_dir.join("cmdline")).ok().as_deref(),
-                ),
+                exe_hint: linux_name_of(&proc_dir),
                 create_time_ms: Some(create_time_ms),
                 reason: format!("readlink /proc/{pid}/exe failed: {e}"),
             };
@@ -1951,24 +2021,56 @@ mod r4_probe_unit_tests {
     /// `ssh-agent`, `(sd-pam)` and others hide their path, but not their name.
     #[cfg(unix)]
     #[test]
-    fn a_hidden_program_is_known_by_its_whole_name() {
-        use super::linux_program_name;
-        let name =
-            |comm, cmdline: Option<&str>| linux_program_name(comm, cmdline.map(str::as_bytes));
-        assert_eq!(name(Some("(sd-pam)\n"), None).as_deref(), Some("(sd-pam)"));
+    fn a_hidden_program_has_the_name_the_kernel_gives() {
+        for (comm, cmdline, name) in [
+            (&b"(sd-pam)\n"[..], &b"(sd-pam)\0"[..], "(sd-pam)"),
+            (b"ssh-agent\n", b"", "ssh-agent"),
+            (b"sshd\n", b"sshd: me@pts/0\0", "sshd"),
+            // Cut by the kernel: the first argument completes it, or it stays cut.
+            (
+                b"CashPilot Deskt\n",
+                b"/opt/x/CashPilot Desktop\0--daemon\0",
+                "CashPilot Desktop",
+            ),
+            (b"CashPilot Deskt\n", b"", "CashPilot Deskt"),
+            (
+                b"mattermost-desk\n",
+                b"/opt/m/m --path=/x/y\0",
+                "mattermost-desk",
+            ),
+            // A name that the program has changed itself.
+            (
+                b"worker\n",
+                b"/opt/x/CashPilot Desktop\0--daemon\0",
+                "CashPilot Desktop",
+            ),
+            // Cut in the middle of a letter.
+            (b"caf\xc3\n", b"", "caf\u{fffd}"),
+        ] {
+            assert_eq!(
+                super::linux_program_name(Some(comm), Some(cmdline)).as_deref(),
+                Some(name)
+            );
+        }
+        assert_eq!(super::linux_program_name(None, Some(b"/usr/bin/x\0")), None);
+        assert_eq!(super::linux_program_name(Some(b"\n"), None), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_programs_of_other_accounts_are_read_with_their_whole_path() {
+        let listed = "    1     0 /sbin/launchd\n  812   501 /Applications/CashPilot Desktop.app/x\n 4711   502 /Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop\nbroken\n";
         assert_eq!(
-            name(
-                Some("cashpilot-deskt\n"),
-                Some("/opt/x/cashpilot-desktop\0--daemon\0")
-            )
-            .as_deref(),
-            Some("cashpilot-desktop")
+            super::of_other_accounts(listed, 501),
+            [
+                (1, "/sbin/launchd".to_owned()),
+                (
+                    4711,
+                    "/Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop"
+                        .to_owned()
+                )
+            ]
         );
-        // Cut, and nothing completes it: no guess.
-        assert_eq!(name(Some("cashpilot-deskt\n"), None), None);
-        assert_eq!(name(Some("cashpilot-deskt\n"), Some("other\0")), None);
-        assert_eq!(name(None, Some("/usr/bin/ssh-agent\0")), None);
-        assert_eq!(name(Some("\n"), Some("")), None);
     }
 
     #[test]

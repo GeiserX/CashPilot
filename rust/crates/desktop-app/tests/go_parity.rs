@@ -267,8 +267,10 @@ fn startup_logs_the_secure_vm_of_an_earlier_version() {
             Arc::new(RecordingEventSink::new()) as Arc<_>,
         );
         let mut opts = StartupOptions::new(dir.path());
+        opts.other_accounts = |_| None;
         if with_vm {
             opts.vm_host = &WithVm;
+            opts.other_accounts = |folder| Some(format!("another account, {}", folder.display()));
         }
         app.startup(opts).unwrap();
         let log = std::fs::read_to_string(dir.path().join("logs/desktop.log")).unwrap();
@@ -278,6 +280,8 @@ fn startup_logs_the_secure_vm_of_an_earlier_version() {
             "{log}"
         );
         assert_eq!(log.matches("Secure VM").count(), usize::from(with_vm));
+        let other = format!("startup: another account, {}", dir.path().display());
+        assert_eq!(log.matches(&other).count(), usize::from(with_vm), "{log}");
     }
 }
 

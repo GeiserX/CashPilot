@@ -36,6 +36,8 @@ struct Table {
     signalled: Box<AtSignal>,
     /// The system names another account as the owner of these.
     of_others: Vec<u32>,
+    /// What other accounts run.
+    elsewhere: Vec<(u32, String)>,
 }
 
 impl Table {
@@ -49,6 +51,7 @@ impl Table {
                 live.remove(&pid);
             }),
             of_others: Vec::new(),
+            elsewhere: Vec::new(),
         }
     }
     fn signals(&self) -> Vec<(u32, StopSignal)> {
@@ -69,6 +72,11 @@ impl ProcessTable for Table {
     }
     fn is_of_another_account(&self, pid: u32) -> bool {
         self.of_others.contains(&pid)
+    }
+    fn of_other_accounts(&self, wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+        let mut found = self.elsewhere.clone();
+        found.retain(|(_, name)| wanted(name));
+        found
     }
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
         self.signals.lock().unwrap().push((pid, sig));
@@ -691,6 +699,95 @@ fn a_process_of_another_account_does_not_block_and_an_unknown_one_is_not_ours_to
             assert_eq!(table.signals(), []);
         }
     }
+}
+
+/// The kernel of Linux gives a process that hides its path a name of 15 bytes, and a program
+/// can change it. An old helper is still never overlooked: its registration, its own record
+/// and its first argument name it too.
+#[test]
+fn an_old_helper_with_a_hidden_path_is_recognized_on_linux() {
+    const LONG: &str = "/opt/tools/my-own-earning-program";
+    let (cut, start) = ("my-own-earning-", Some(1_000));
+    for (name, start, registered, recorded, looks_old) in [
+        ("CashPilot Desktop", None, None, None, true),
+        ("CashPilot Deskt", None, None, None, true),
+        ("cashpilot-deskt", None, None, None, true),
+        // Renamed, and known by the registration or the record.
+        (cut, None, Some(LONG), None, true),
+        (cut, None, None, Some(LONG), true),
+        // Renamed, and the process has another name than its program.
+        ("worker", start, None, Some(LONG), true),
+        ("worker", Some(2_900), None, Some(LONG), true),
+        ("worker", Some(4_000), None, Some(LONG), false),
+        ("worker", start, Some(LONG), None, false),
+        (cut, None, None, None, false),
+        ("(sd-pam)", start, Some(OLD), None, false),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        if let Some(exe) = recorded {
+            record(tmp.path(), exe);
+        }
+        let table = Table::new([(
+            PID,
+            ProcProbe::Unreadable {
+                exe_path: Some(name.to_owned()),
+                start_time_ms: start,
+                reason: "access denied".to_owned(),
+            },
+        )]);
+        let mut case = Case::new(tmp.path(), &table);
+        case.os = TargetOs::Linux;
+        case.registration = Registration(registered.map(str::to_owned));
+        let context = format!("{name} {start:?} {registered:?} {recorded:?}");
+        match case.stop() {
+            Err((stop, _)) => {
+                assert!(looks_old, "{context}: {}", stop.cause);
+                assert!(stop.cause.contains(name), "{context}: {}", stop.cause);
+            }
+            Ok(stopped) => assert!(!looks_old && stopped.is_empty(), "{context}"),
+        }
+        assert_eq!(table.signals(), [], "{context}");
+    }
+}
+
+/// The file was renamed while the helper runs: the record still names the process, and its
+/// folder is proven as always.
+#[test]
+fn a_helper_whose_program_was_renamed_is_found_by_its_record() {
+    let (tmp, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    record(tmp.path(), OLD);
+    for (folder, stopped) in [(tmp.path(), vec![PID]), (other.path(), vec![])] {
+        let mut id = daemon(folder);
+        id.exe_path = "/opt/tools/renamed".to_owned();
+        let table = Table::new([(PID, alive(id))]);
+        assert_eq!(Case::new(tmp.path(), &table).stop(), Ok(stopped));
+    }
+}
+
+/// Its folder cannot be read, so it does not block, but the user reads about it.
+#[test]
+fn cashpilot_in_another_account_is_told_and_does_not_block() {
+    let program = "/Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop";
+    let tmp = tempfile::tempdir().unwrap();
+    let mut table = Table::new([]);
+    assert_eq!(Case::new(tmp.path(), &table).with(run_check).exit_code, 0);
+    table.elsewhere = vec![(812, program.to_owned()), (1, "/sbin/launchd".to_owned())];
+    let case = Case::new(tmp.path(), &table);
+    assert_eq!(case.find(), Ok(vec![]));
+    let report = case.with(run_check);
+    assert_eq!(report.exit_code, 2, "{:?}", report.findings);
+    let [found] = &report.findings[..] else {
+        panic!("{:?}", report.findings);
+    };
+    assert_eq!(
+        (found.level.as_str(), found.code.as_str()),
+        ("warn", "other_account")
+    );
+    let named =
+        format!("Another account of this computer runs CashPilot: {program} (process 812).");
+    assert!(found.message.contains(&named), "{}", found.message);
+    assert!(!found.message.contains("launchd"), "{}", found.message);
+    assert_eq!(table.signals(), []);
 }
 
 /// The steps name what is on the screen of that system. Only macOS had an icon beside it.
