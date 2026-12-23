@@ -859,13 +859,14 @@ async fn a_log_the_daemon_cannot_read_is_an_error() {
     let now = UNIX_EPOCH + Duration::from_secs(1_797_789_660);
     let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
         .with_clock(Arc::new(move || now));
+    let dead = Regex::new("relay dead").unwrap();
     for payload in [broken, later] {
         state.lock().unwrap().log_payload = payload;
         let window = adapter
             .logs_matching(
                 "proxybase",
                 Duration::from_secs(3600),
-                &Regex::new("relay dead").unwrap(),
+                &dead,
                 5,
                 CancellationToken::new(),
             )
