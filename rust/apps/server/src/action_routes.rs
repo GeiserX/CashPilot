@@ -2261,14 +2261,18 @@ async fn api_deploy(
                 &bytes,
                 true,
                 &[
-                    crate::worker_routes::Field::StringMap("env"),
-                    crate::worker_routes::Field::Bool("replace_existing"),
+                    crate::worker_routes::Field::NonNullStringMap("env"),
+                    crate::worker_routes::Field::StrictBool("replace_existing"),
                     crate::worker_routes::Field::StringMap("expected_containers"),
                     crate::worker_routes::Field::String("hostname"),
+                    crate::worker_routes::Field::OptionalInteger("instances"),
                     crate::worker_routes::Field::String("image"),
+                    crate::worker_routes::Field::Bool("rename_devices"),
                     crate::worker_routes::Field::String("step_up_password"),
-                    crate::worker_routes::Field::Strings("route_acknowledged"),
+                    crate::worker_routes::Field::OptionalInteger("route"),
+                    crate::worker_routes::Field::OptionalStrings("route_acknowledged"),
                     crate::worker_routes::Field::Bool("allow_shared_identity"),
+                    crate::worker_routes::Field::WalletSeed("wallet_seed"),
                 ],
             ),
             &mut errs,
@@ -2277,26 +2281,15 @@ async fn api_deploy(
             Err(err) => return err.into_response(),
         }
     };
-    let body = match parsed {
-        Some(v) => match serde_json::from_value::<DeployRequest>(v) {
-            Ok(req) => Some(req),
-            Err(_) => {
-                errs.push(crate::s6a_support::issue(
-                    json!(["body"]),
-                    "value_error",
-                    "Invalid deploy request body",
-                    None,
-                ));
-                None
-            }
-        },
-        None => None,
-    };
     if !errs.is_empty() {
         return crate::s6a_support::validation(errs);
     }
+    let body = match serde_json::from_value::<DeployRequest>(parsed.expect("validated deploy body"))
+    {
+        Ok(req) => req,
+        Err(_) => return crate::pycompat::internal_server_error(),
+    };
     let q = DeployQuery { worker_id };
-    let body = body.expect("validated deploy body");
     crate::detached::spawn(async move {
         let _claim = state.claim(&slug).await;
         deploy_locked(

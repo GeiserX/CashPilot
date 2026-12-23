@@ -430,7 +430,7 @@ async fn rename_inner(
         &bytes,
         false,
         &[
-            Field::Bool("replace_existing"),
+            Field::StrictBool("replace_existing"),
             Field::StringMap("expected_containers"),
             Field::String("step_up_password"),
             Field::StringMap("env"),

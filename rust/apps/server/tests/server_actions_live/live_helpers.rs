@@ -1172,3 +1172,151 @@ async fn worker_command_and_whitespace_body_validation_matches_3x() {
         assert_eq!(body, expected_body);
     }
 }
+
+#[tokio::test]
+async fn deploy_request_body_validation_matches_3x() {
+    // Expected answers recorded from real 3.x FastAPI TestClient against POST /api/deploy/honeygain.
+    let env = setup_server();
+    let st_worker = worker(&env).await;
+    let phrase_marker = "wallet phrase secret marker never echo";
+
+    // StrictBool replace_existing refuses lax spellings and null without calling the worker.
+    for val in [
+        json!("yes"),
+        json!("true"),
+        json!(1),
+        json!(1.0),
+        Value::Null,
+    ] {
+        st_worker.lock().unwrap().last_path = None;
+        let (st, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            json!({"replace_existing": val}),
+        )
+        .await;
+        assert_eq!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "replace_existing={val}: {body}"
+        );
+        assert_eq!(
+            body,
+            json!({"detail":[{"type":"bool_type","loc":["body","replace_existing"],"msg":"Input should be a valid boolean"}]}),
+            "replace_existing={val}"
+        );
+        assert!(
+            st_worker.lock().unwrap().last_path.is_none(),
+            "invalid replace_existing={val} must never call the worker"
+        );
+    }
+
+    // Invalid DeployRequest fields and two-bad-fields ordering.
+    let invalid_cases: &[(&str, Value, Value)] = &[
+        (
+            "env_null",
+            json!({"env": null}),
+            json!({"detail":[{"type":"dict_type","loc":["body","env"],"msg":"Input should be a valid dictionary"}]}),
+        ),
+        (
+            "allow_shared_null",
+            json!({"allow_shared_identity": null}),
+            json!({"detail":[{"type":"bool_type","loc":["body","allow_shared_identity"],"msg":"Input should be a valid boolean"}]}),
+        ),
+        (
+            "instances_bad",
+            json!({"instances": "abc"}),
+            json!({"detail":[{"type":"int_parsing","loc":["body","instances"],"msg":"Input should be a valid integer, unable to parse string as an integer"}]}),
+        ),
+        (
+            "route_bad",
+            json!({"route": "abc"}),
+            json!({"detail":[{"type":"int_parsing","loc":["body","route"],"msg":"Input should be a valid integer, unable to parse string as an integer"}]}),
+        ),
+        (
+            "route_big",
+            json!({"route": 1e30}),
+            json!({"detail":[{"type":"int_parsing_size","loc":["body","route"],"msg":"Unable to parse input string as an integer, exceeded maximum size"}]}),
+        ),
+        (
+            "wallet_seed_int",
+            json!({"wallet_seed": 123}),
+            json!({"detail":[{"type":"model_attributes_type","loc":["body","wallet_seed"],"msg":"Input should be a valid dictionary or object to extract fields from"}]}),
+        ),
+        (
+            "wallet_seed_empty",
+            json!({"wallet_seed": {}}),
+            json!({"detail":[{"type":"missing","loc":["body","wallet_seed","mode"],"msg":"Field required"}]}),
+        ),
+        (
+            "wallet_seed_bad_mode",
+            json!({"wallet_seed": {"mode": "bogus", "phrase": phrase_marker}}),
+            json!({"detail":[{"type":"literal_error","loc":["body","wallet_seed","mode"],"msg":"Input should be 'generate' or 'import'"}]}),
+        ),
+        (
+            "wallet_seed_bad_phrase",
+            json!({"wallet_seed": {"mode": "import", "phrase": 123}}),
+            json!({"detail":[{"type":"string_type","loc":["body","wallet_seed","phrase"],"msg":"Input should be a valid string"}]}),
+        ),
+        (
+            "two_bad",
+            json!({"replace_existing": "yes", "instances": "abc"}),
+            json!({"detail":[
+                {"type":"bool_type","loc":["body","replace_existing"],"msg":"Input should be a valid boolean"},
+                {"type":"int_parsing","loc":["body","instances"],"msg":"Input should be a valid integer, unable to parse string as an integer"}
+            ]}),
+        ),
+    ];
+    for (label, payload, expected) in invalid_cases {
+        st_worker.lock().unwrap().last_path = None;
+        let (st, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            payload.clone(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{label}: {body}");
+        assert_eq!(&body, expected, "{label}");
+        assert!(
+            !body.to_string().contains(phrase_marker),
+            "{label} must never echo wallet phrase"
+        );
+        assert!(
+            st_worker.lock().unwrap().last_path.is_none(),
+            "{label} must never call the worker"
+        );
+    }
+
+    // Valid lax spellings and nulls accepted in 3.x must pass validation (never 422).
+    for (label, payload) in [
+        ("allow_shared_yes", json!({"allow_shared_identity": "yes"})),
+        ("instances_str", json!({"instances": "2"})),
+        ("instances_float", json!({"instances": 2.0})),
+        ("instances_null", json!({"instances": null})),
+        ("route_str", json!({"route": "1_0"})),
+        ("route_float", json!({"route": 1.0})),
+        ("route_null", json!({"route": null})),
+        ("expected_null", json!({"expected_containers": null})),
+        ("route_ack_null", json!({"route_acknowledged": null})),
+        ("wallet_seed_null", json!({"wallet_seed": null})),
+        (
+            "wallet_seed_ok",
+            json!({"wallet_seed": {"mode": "generate"}}),
+        ),
+    ] {
+        let (st, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=999",
+            payload,
+        )
+        .await;
+        assert_ne!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{label} must pass validation: {body}"
+        );
+    }
+}
