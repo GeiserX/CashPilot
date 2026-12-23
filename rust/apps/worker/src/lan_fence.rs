@@ -332,13 +332,14 @@ fn remember_on(data_dir: &Path, on: bool) {
     }
 }
 
-pub async fn is_podman(state: &WorkerState) -> Result<bool, String> {
+pub async fn is_podman(state: &WorkerState) -> Result<bool, FenceError> {
     let res = state.docker.version().await;
     state.record_docker_result(&res);
-    let version = res.map_err(|exc| {
-        format!(
+    let version = res.map_err(|exc| match exc {
+        DockerError::Api { .. } | DockerError::NotFound(_) => FenceError::Runtime(format!(
             "Could not read the container engine's /version ({exc}), so it cannot tell Docker from Podman and the LAN fence was not applied."
-        )
+        )),
+        other => FenceError::Docker(other),
     })?;
     let mut names = Vec::new();
     if let Some(p) = version.pointer("/Platform/Name").and_then(Value::as_str) {
@@ -395,31 +396,33 @@ fn to_fence_earners(containers: &[Value]) -> Vec<FenceEarner> {
         .collect()
 }
 
-pub async fn managed_network(state: &WorkerState) -> Option<Value> {
+pub async fn managed_network(state: &WorkerState) -> Result<Option<Value>, DockerError> {
     let filters = json!({ "label": [format!("{NETWORK_LABEL}={NETWORK_LABEL_VALUE}")] });
-    let nets = state
-        .docker
-        .list_networks_with_filters(&filters)
-        .await
-        .ok()?;
+    let nets = state.docker.list_networks_with_filters(&filters).await?;
     for net in nets {
         if net.get("Name").and_then(Value::as_str) == Some(NETWORK_NAME)
             && let Some(id) = net.get("Id").and_then(Value::as_str)
-            && let Ok(full) = state.docker.inspect_network(id).await
         {
-            return Some(full);
+            match state.docker.inspect_network(id).await {
+                Ok(full) => return Ok(Some(full)),
+                Err(DockerError::NotFound(_)) => continue,
+                Err(err) => return Err(err),
+            }
         }
     }
-    None
+    Ok(None)
 }
 
-async fn bound_to_removed_network(state: &WorkerState, earners: &[FenceEarner]) -> bool {
+async fn bound_to_removed_network(
+    state: &WorkerState,
+    earners: &[FenceEarner],
+) -> Result<bool, DockerError> {
     match state.docker.inspect_network(NETWORK_NAME).await {
-        Ok(_) => false,
-        Err(DockerError::NotFound(_)) => earners
+        Ok(_) => Ok(false),
+        Err(DockerError::NotFound(_)) => Ok(earners
             .iter()
-            .any(|e| e.networks.contains_key(NETWORK_NAME)),
-        Err(_) => false,
+            .any(|e| e.networks.contains_key(NETWORK_NAME))),
+        Err(err) => Err(err),
     }
 }
 
@@ -436,17 +439,24 @@ pub async fn resolve_mode(state: &WorkerState) -> Result<&'static str, String> {
         remember_on(&state.data_dir, false);
         return Ok(MODE_OFF);
     }
-    if is_podman(state).await? {
+    if is_podman(state).await.map_err(|e| e.to_string())? {
         return Ok(MODE_UNSUPPORTED);
     }
-    let has_managed = managed_network(state).await.is_some();
+    let has_managed = managed_network(state)
+        .await
+        .map_err(|e| format!("could not read managed network: {e}"))?
+        .is_some();
     let rem = remembered_on(&state.data_dir);
-    let containers = managed_containers(state).await.unwrap_or_default();
+    let containers = managed_containers(state)
+        .await
+        .map_err(|e| format!("could not list managed containers: {e}"))?;
     let earners = to_fence_earners(&containers);
     let bound = if has_managed {
         false
     } else {
-        bound_to_removed_network(state, &earners).await
+        bound_to_removed_network(state, &earners)
+            .await
+            .map_err(|e| format!("could not inspect {NETWORK_NAME}: {e}"))?
     };
     let mode = resolve_worker_mode(
         state.container_network.as_deref(),
@@ -490,7 +500,7 @@ fn check_managed_value(net: &Value) -> Result<(), FenceError> {
 }
 
 pub async fn ensure_network(state: &WorkerState) -> Result<Value, FenceError> {
-    if let Some(net) = managed_network(state).await {
+    if let Some(net) = managed_network(state).await.map_err(FenceError::Docker)? {
         check_managed_value(&net)?;
         return Ok(net);
     }
@@ -570,7 +580,7 @@ fn network_gateway(net: &Value) -> Option<String> {
 }
 
 pub async fn gateway(state: &WorkerState) -> Option<String> {
-    let net = managed_network(state).await?;
+    let net = managed_network(state).await.ok().flatten()?;
     network_gateway(&net)
 }
 
@@ -928,7 +938,7 @@ pub async fn apply_fence(state: &WorkerState) -> Result<FenceResult, FenceError>
 }
 
 pub async fn read_fence(state: &WorkerState) -> Result<Option<FenceResult>, FenceError> {
-    let Some(net) = managed_network(state).await else {
+    let Some(net) = managed_network(state).await.map_err(FenceError::Docker)? else {
         return Ok(None);
     };
     check_managed_value(&net)?;
@@ -937,7 +947,7 @@ pub async fn read_fence(state: &WorkerState) -> Result<Option<FenceResult>, Fenc
 }
 
 pub async fn reduce_fence(state: &WorkerState) -> Result<Option<FenceResult>, FenceError> {
-    let Some(net) = managed_network(state).await else {
+    let Some(net) = managed_network(state).await.map_err(FenceError::Docker)? else {
         return Ok(None);
     };
     let subnet = network_subnet(&net)?;
@@ -956,8 +966,15 @@ async fn reattach(state: &WorkerState, net: &Value) -> Vec<String> {
     if net_id.is_empty() {
         return Vec::new();
     }
-    let Ok(earners) = managed_containers(state).await else {
-        return Vec::new();
+    let earners = match managed_containers(state).await {
+        Ok(list) => list,
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not list containers to reattach to {NETWORK_NAME}: {err}"
+            );
+            return Vec::new();
+        }
     };
     let mut moved = Vec::new();
     for c in earners {
@@ -977,31 +994,50 @@ async fn reattach(state: &WorkerState, net: &Value) -> Vec<String> {
         let cname = name_of(&c);
         let slug = label(&c, LABEL_SERVICE).unwrap_or("");
         // List responses carry State as a string; inspect to read State.Error reliably.
-        let full = state
-            .docker
-            .inspect_container(cid)
-            .await
-            .unwrap_or_else(|_| c.clone());
+        let full = match state.docker.inspect_container(cid).await {
+            Ok(ins) => ins,
+            Err(err) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not inspect {cname} before reattaching to {NETWORK_NAME}: {err}"
+                );
+                continue;
+            }
+        };
         let err_str = full
             .pointer("/State/Error")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let disc = state.docker.disconnect_network(net_id, cid, true).await;
-        let conn = state.docker.connect_network(net_id, cid, &json!({})).await;
-        if disc.is_ok() && conn.is_ok() {
-            let route_ok = is_tunnel_sidecar(&c)
-                || route_check(state, slug, network_mode(&c), false)
-                    .await
-                    .is_ok();
-            if err_str.contains("network")
-                && err_str.contains("not found")
-                && !gated_container(state, slug, &c)
-                && route_ok
-            {
-                let _ = state.docker.start_container(cid).await;
-            }
-            moved.push(cname);
+        if let Err(err) = state.docker.disconnect_network(net_id, cid, true).await {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not disconnect {cname} from stale {NETWORK_NAME}: {err}"
+            );
+            continue;
         }
+        if let Err(err) = state.docker.connect_network(net_id, cid, &json!({})).await {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not connect {cname} to {NETWORK_NAME}: {err}"
+            );
+            continue;
+        }
+        let route_ok = is_tunnel_sidecar(&c)
+            || route_check(state, slug, network_mode(&c), false)
+                .await
+                .is_ok();
+        if err_str.contains("network")
+            && err_str.contains("not found")
+            && !gated_container(state, slug, &c)
+            && route_ok
+            && let Err(err) = state.docker.start_container(cid).await
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Reattached {cname} to {NETWORK_NAME} but could not start it: {err}"
+            );
+        }
+        moved.push(cname);
     }
     moved
 }
@@ -1792,26 +1828,22 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     let ping = state.docker.ping().await;
     state.record_docker_result(&ping);
     if ping.is_err() {
-        state
-            .isolation
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unfenced
-            .clear();
+        let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+        iso.unfenced.clear();
+        iso.clear_guard();
         return held;
     }
 
     let Ok(managed) = managed_containers(state).await else {
-        state
-            .isolation
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unfenced
-            .clear();
+        let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+        iso.unfenced.clear();
+        iso.clear_guard();
         return held;
     };
 
     // Inspect managed containers that are fence-gated so HostConfig/Config are complete.
+    // If Docker cannot describe a gated container, abort the pass rather than judging a
+    // short list summary and stopping healthy nodes.
     let mut unfenced = Vec::new();
     let mut gated = Vec::new();
     for item in &managed {
@@ -1823,11 +1855,17 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
         let full = if cid.is_empty() {
             item.clone()
         } else {
-            state
-                .docker
-                .inspect_container(cid)
-                .await
-                .unwrap_or_else(|_| item.clone())
+            match state.docker.inspect_container(cid).await {
+                Ok(c) => c,
+                Err(DockerError::NotFound(_)) => continue,
+                Err(err) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: Fence guard could not inspect {cid}: {err}"
+                    );
+                    return held;
+                }
+            }
         };
         if predates_fence(&full) {
             unfenced.push(json!({
@@ -1989,22 +2027,22 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     held
 }
 
-async fn needs_reduced(state: &WorkerState, mode: &str) -> bool {
+async fn needs_reduced(state: &WorkerState, mode: &str) -> Result<bool, DockerError> {
     if mode != MODE_OFF && mode != MODE_OPERATOR {
-        return false;
+        return Ok(false);
     }
-    let Some(net) = managed_network(state).await else {
-        return false;
+    let Some(net) = managed_network(state).await? else {
+        return Ok(false);
     };
     if mode == MODE_OFF {
-        return true;
+        return Ok(true);
     }
     let op = state.container_network.as_deref().unwrap_or("");
     let has_containers = net
         .get("Containers")
         .and_then(Value::as_object)
         .is_some_and(|m| !m.is_empty());
-    op != NETWORK_NAME && has_containers
+    Ok(op != NETWORK_NAME && has_containers)
 }
 
 /// Startup and every `RECHECK_SECONDS`: put the fence back if it went, refresh status.
@@ -2045,37 +2083,54 @@ pub async fn reconcile(state: &WorkerState) -> Value {
                     None,
                     &format!("{PODMAN_UNSUPPORTED}."),
                 );
-            } else if needs_reduced(state, mode).await {
-                if let Err(err) = reduce_fence(state).await {
-                    set_fence_state(state, "failed", None, &err.to_string());
-                }
             } else {
-                set_fence_state(state, "n/a", None, "");
+                match needs_reduced(state, mode).await {
+                    Ok(true) => {
+                        if let Err(err) = reduce_fence(state).await {
+                            set_fence_state(state, "failed", None, &err.to_string());
+                        }
+                    }
+                    Ok(false) => {
+                        set_fence_state(state, "n/a", None, "");
+                    }
+                    Err(err) => {
+                        set_fence_state(state, "failed", None, &err.to_string());
+                    }
+                }
             }
 
-            if let Ok(containers) = managed_containers(state).await {
-                let (running, restarting, stopped) = if mode == MODE_LEGACY {
-                    let bridge_only: Vec<Value> = containers
-                        .into_iter()
-                        .filter(|c| {
-                            let nm = network_mode(c);
-                            let has_bridge =
-                                c.pointer("/NetworkSettings/Networks/bridge").is_some();
-                            matches!(nm, "bridge" | "default") || has_bridge
-                        })
-                        .collect();
-                    classify_outside_earners(&bridge_only, NETWORK_NAME)
-                } else if let Some(ref target) = net_name
-                    && matches!(mode, MODE_ON | MODE_OPERATOR)
-                {
-                    classify_outside_earners(&containers, target)
-                } else {
-                    (Vec::new(), Vec::new(), Vec::new())
-                };
-                let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
-                iso.earners_outside = running;
-                iso.earners_outside_restarting = restarting;
-                iso.earners_outside_stopped = stopped;
+            match managed_containers(state).await {
+                Ok(containers) => {
+                    let (running, restarting, stopped) = if mode == MODE_LEGACY {
+                        let bridge_only: Vec<Value> = containers
+                            .into_iter()
+                            .filter(|c| {
+                                let nm = network_mode(c);
+                                let has_bridge =
+                                    c.pointer("/NetworkSettings/Networks/bridge").is_some();
+                                matches!(nm, "bridge" | "default") || has_bridge
+                            })
+                            .collect();
+                        classify_outside_earners(&bridge_only, NETWORK_NAME)
+                    } else if let Some(ref target) = net_name
+                        && matches!(mode, MODE_ON | MODE_OPERATOR)
+                    {
+                        classify_outside_earners(&containers, target)
+                    } else {
+                        (Vec::new(), Vec::new(), Vec::new())
+                    };
+                    let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+                    iso.earners_outside = running;
+                    iso.earners_outside_restarting = restarting;
+                    iso.earners_outside_stopped = stopped;
+                }
+                Err(err) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: LAN fence could not list managed containers: {err}"
+                    );
+                    set_fence_state(state, "failed", None, &err.to_string());
+                }
             }
         }
         Err(exc) => {
@@ -2101,10 +2156,7 @@ pub async fn enable(state: &WorkerState) -> Result<Value, FenceError> {
                 .to_owned(),
         ));
     }
-    let podman = is_podman(state).await.map_err(|_| {
-        FenceError::Docker(DockerError::Connect("docker daemon did not answer".into()))
-    })?;
-    if podman {
+    if is_podman(state).await? {
         return Err(FenceError::Conflict(format!("{PODMAN_UNSUPPORTED}.")));
     }
     apply_fence(state).await?;

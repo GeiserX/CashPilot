@@ -67,6 +67,14 @@ async fn api_isolation(State(state): State<Arc<WorkerState>>, body: Bytes) -> Re
         | Ok(Err(crate::lan_fence::FenceError::Runtime(msg))) => {
             (StatusCode::CONFLICT, Json(json!({ "detail": msg }))).into_response()
         }
+        Ok(Err(crate::lan_fence::FenceError::Docker(
+            err @ (cashpilot_worker_runtime::DockerError::Api { .. }
+            | cashpilot_worker_runtime::DockerError::NotFound(_)),
+        ))) => (
+            StatusCode::CONFLICT,
+            Json(json!({ "detail": err.to_string() })),
+        )
+            .into_response(),
         Ok(Err(crate::lan_fence::FenceError::Docker(_))) | Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "detail": t("worker.worker_s_docker_daemon_did_2", json!({})) })),
