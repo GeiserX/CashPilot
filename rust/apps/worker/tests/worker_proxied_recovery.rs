@@ -60,6 +60,7 @@ struct FakeDockerC {
     containers: HashMap<String, FakeContainer>,
     by_name: HashMap<String, String>,
     execs: HashMap<String, (String, String)>,
+    stats: HashMap<String, Value>,
 }
 
 impl FakeDockerC {
@@ -217,6 +218,22 @@ async fn spawn_fake_docker_c(fake: SharedFake) -> DockerClient {
                             },
                         );
                         (StatusCode::CREATED, axum::Json(json!({"Id": id}))).into_response()
+                    },
+                ),
+            )
+            .route(
+                "/containers/{id}/stats",
+                get(
+                    |State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                        let g = f.lock().unwrap();
+                        match g.resolve_id(&id).and_then(|cid| g.stats.get(&cid).cloned()) {
+                            Some(v) => (StatusCode::OK, axum::Json(v)).into_response(),
+                            None => (
+                                StatusCode::NOT_FOUND,
+                                axum::Json(json!({"message": "no stats"})),
+                            )
+                                .into_response(),
+                        }
                     },
                 ),
             )
@@ -1127,4 +1144,87 @@ async fn heartbeat_payload_reports_proxied_inventory_and_feature_flags_and_resta
         .await
         .unwrap();
     assert_eq!(h.fake.lock().unwrap().containers[&tid].status, "exited");
+}
+
+#[tokio::test]
+async fn proxied_status_reports_sidecar_byte_counts_and_identity_digest() {
+    let h = make_harness().await;
+    let uuid = "sdk-node-0123456789abcdef0123456789abcdef";
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxied/earnapp/81/deploy",
+        Some(json!({
+            "earner": {
+                "image": "drumsergio/cashpilot-earnapp:1.665.73-r3@sha256:8b18f6814a9a49c0e1d883b008b22214b594c413f1456187eaa15cbf775476b7",
+                "env": {"EARNAPP_UUID": uuid}
+            },
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let tid = body["tunnel_id"].as_str().unwrap().to_owned();
+    let eid = body["container_id"].as_str().unwrap().to_owned();
+
+    // Attach multi-interface network stats to the sidecar container.
+    {
+        let mut g = h.fake.lock().unwrap();
+        g.stats.insert(
+            tid.clone(),
+            json!({
+                "networks": {
+                    "eth0": {"rx_bytes": 1200, "tx_bytes": 3400},
+                    "tun0": {"rx_bytes": 56, "tx_bytes": 78}
+                }
+            }),
+        );
+    }
+
+    // Without collect_stats: byte counts stay null, identity_digest is still present.
+    let (rows_no_stats, listed) = status::status_with_inventory(&h.state, false)
+        .await
+        .unwrap();
+    assert!(listed);
+    assert_eq!(rows_no_stats.len(), 1);
+    assert!(rows_no_stats[0]["net_rx_bytes"].is_null());
+    assert!(rows_no_stats[0]["net_tx_bytes"].is_null());
+
+    // Expected keyed HMAC-SHA256 digest matching 3.x orchestrator._identity_entry.
+    let svc = h.state.catalog.get("earnapp").unwrap().data();
+    let mut env_map = HashMap::new();
+    env_map.insert("EARNAPP_UUID".to_owned(), uuid.to_owned());
+    let expected_digest =
+        cashpilot_worker::identity::identity_digest(svc, &env_map, TOK).unwrap();
+    assert_eq!(
+        rows_no_stats[0]["identity_digest"].as_str(),
+        Some(expected_digest.as_str())
+    );
+
+    // With collect_stats=true: sidecar byte counts are summed across interfaces.
+    let (rows_stats, _) = status::status_with_inventory(&h.state, true)
+        .await
+        .unwrap();
+    assert_eq!(rows_stats[0]["net_rx_bytes"], 1256);
+    assert_eq!(rows_stats[0]["net_tx_bytes"], 3478);
+    assert_eq!(
+        rows_stats[0]["identity_digest"].as_str(),
+        Some(expected_digest.as_str())
+    );
+
+    // When the earner is recorded as failed, identity_digest is omitted (proxy_tunnel.py:6954).
+    std::fs::write(
+        h.state.data_dir.join(markers::FAILED_MARKER),
+        format!("{eid}\n"),
+    )
+    .unwrap();
+    let (rows_failed, _) = status::status_with_inventory(&h.state, true)
+        .await
+        .unwrap();
+    assert!(
+        rows_failed[0].get("identity_digest").is_none(),
+        "failed copy must not report identity_digest: {}",
+        rows_failed[0]
+    );
 }

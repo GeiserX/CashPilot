@@ -91,7 +91,7 @@ async fn status_with_inventory_inner(
                 json!({}),
             ))
         })?;
-    let res = status_inner(state, collect_stats).await;
+    let res = status_inner(state, bg_state.as_ref(), collect_stats).await;
     drop(swap_guard);
     match res {
         Ok((rows, listed, down_tunnels)) => {
@@ -113,7 +113,8 @@ async fn status_with_inventory_inner(
 
 async fn status_inner(
     state: &WorkerState,
-    _collect_stats: bool,
+    bg_state: Option<&Arc<WorkerState>>,
+    collect_stats: bool,
 ) -> Result<(Vec<Value>, bool, Vec<(Value, i64, String)>), ProxyError> {
     let mut found = list_inspected_proxied(state).await.map_err(|err| {
         ProxyError::tunnel(t(
@@ -401,16 +402,36 @@ async fn status_inner(
         }
     }
 
+    let mut live_tunnels: HashMap<String, String> = HashMap::new();
     let mut exits: HashMap<String, Option<Value>> = HashMap::new();
     for (_, sidecar_c) in pairs.values() {
         if let Some(t_c) = sidecar_c {
             let tid = id_of(t_c).to_owned();
+            live_tunnels
+                .entry(tid.clone())
+                .or_insert_with(|| status_of(t_c).to_owned());
             if let std::collections::hash_map::Entry::Vacant(e) = exits.entry(tid) {
                 let info = sidecar::read_exit(state, t_c, true).await;
                 e.insert(info);
             }
         }
     }
+    // Byte counts of live sidecars (`proxy_tunnel.py:6859-6860`, `orchestrator.py:6710-6741`).
+    let stats = if collect_stats && !live_tunnels.is_empty() {
+        let targets: Vec<(String, String)> = live_tunnels.into_iter().collect();
+        if let Some(arc) = bg_state {
+            crate::status::collect_stats_bulk(arc, &targets).await
+        } else {
+            let mut out = HashMap::with_capacity(targets.len());
+            for (id, st) in targets {
+                let s = crate::status::collect_stats_one(state, &id, &st).await;
+                out.insert(id, s);
+            }
+            out
+        }
+    } else {
+        HashMap::new()
+    };
 
     let recorded_map = markers::recorded_containers(&state.data_dir);
     let mut out: Vec<Value> = Vec::new();
@@ -489,8 +510,13 @@ async fn status_inner(
             .is_some_and(|t_c| trips.contains(id_of(t_c)))
             || watchdog_held.contains(&cname);
         entry.insert("tripped".into(), json!(is_tripped));
-        entry.insert("net_rx_bytes".into(), Value::Null);
-        entry.insert("net_tx_bytes".into(), Value::Null);
+        let (net_rx, net_tx) = sidecar_c
+            .as_ref()
+            .and_then(|t_c| stats.get(id_of(t_c)))
+            .map(|s| (s.net_rx_bytes, s.net_tx_bytes))
+            .unwrap_or((None, None));
+        entry.insert("net_rx_bytes".into(), json!(net_rx));
+        entry.insert("net_tx_bytes".into(), json!(net_tx));
         entry.insert(
             "exit_ip".into(),
             exit_info
@@ -573,6 +599,17 @@ async fn status_inner(
             && earner.is_some()
         {
             entry.insert("held".into(), json!(stopped_set.contains(&cname)));
+        }
+        // Keyed hash of the device IDs this copy runs with (`proxy_tunnel.py:6954-6957`,
+        // `orchestrator.py:6792-6823`).
+        if let Some(e) = earner
+            && identity_proven
+            && !failed
+            && conflict.is_none()
+            && let Some(digest) =
+                crate::identity::container_identity_digest(state, id_of(e), slug).await
+        {
+            entry.insert("identity_digest".into(), json!(digest));
         }
         if sidecar_c.is_none()
             && let Some(e) = earner
