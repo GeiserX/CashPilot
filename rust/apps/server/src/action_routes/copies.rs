@@ -2,7 +2,7 @@
 //! never the routed original even though both use the worker's proxied API.
 use super::*;
 use crate::worker_proxy::{try_worker, try_workers};
-use crate::worker_routes::{Field, integer, model, query_id};
+use crate::worker_routes::{Field, collect_422, integer, model, query_id};
 use routed::{Proxy, proxy};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 mod identity;
