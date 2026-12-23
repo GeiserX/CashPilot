@@ -234,15 +234,20 @@ fn json_error(bytes: &[u8], err: serde_json::Error) -> ApiError {
 // Pydantic collects all field errors in declaration order. Unknown properties
 // (notably env supplied to the draft route) never become deploy inputs.
 pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<Value, ApiError> {
-    let mut body: Value = if bytes.is_empty() {
-        Value::Null
+    let mut body: Value = if bytes.trim_ascii().is_empty() {
+        if required {
+            return Err(invalid(
+                "missing",
+                json!(["body"]),
+                "Field required",
+                &Value::Null,
+            ));
+        }
+        json!({})
     } else {
         serde_json::from_slice(bytes).map_err(|e| json_error(bytes, e))?
     };
-    if body.is_null() {
-        if required {
-            return Err(invalid("missing", json!(["body"]), "Field required", &body));
-        }
+    if body.is_null() && !required {
         body = json!({});
     }
     if !body.is_object() {
