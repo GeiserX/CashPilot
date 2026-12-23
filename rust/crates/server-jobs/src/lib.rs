@@ -11,6 +11,7 @@ pub mod fleet_state;
 pub mod jobs;
 pub mod network_state;
 pub mod notify;
+pub mod reward_snapshot;
 pub mod stamps;
 pub mod startup;
 
