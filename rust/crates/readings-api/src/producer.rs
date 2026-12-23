@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::{address, movement, now, rows, today};
 
 #[derive(Default)]
-pub struct Baselines(BTreeMap<(Option<i64>, String), (u64, f64)>);
+pub struct Baselines(BTreeMap<(Option<i64>, String, String), (u64, f64)>);
 
 fn total(c: &Value) -> Option<u64> {
     let rx = &c["net_rx_bytes"];
@@ -29,7 +29,19 @@ impl Baselines {
         let mut traffic = "unknown";
         for c in containers {
             let Some(bytes) = total(c) else { continue };
-            let key = (c["_worker_id"].as_i64(), slug.to_owned());
+            let copy_id = c["container_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| c["name"].as_str().filter(|s| !s.is_empty()))
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}:{}",
+                        c["proxy_id"].as_i64().unwrap_or(0),
+                        c["instance"].as_i64().unwrap_or(1)
+                    )
+                });
+            let key = (c["_worker_id"].as_i64(), slug.to_owned(), copy_id);
             let Some((before, time)) = self.0.insert(key, (bytes, seconds)) else {
                 continue;
             };
