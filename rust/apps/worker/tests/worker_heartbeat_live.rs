@@ -422,6 +422,7 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         "image_updates",
         "gpu_grant",
         "runtime_choice",
+        "state_restore",
     ] {
         assert!(
             features.contains(&deploy_feature),
@@ -440,7 +441,6 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         "fence_gated",
         "route_at_deploy",
         "proxied_if_running",
-        "state_restore",
         "proxied_isolation",
     ] {
         assert!(

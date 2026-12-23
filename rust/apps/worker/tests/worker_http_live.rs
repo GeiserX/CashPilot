@@ -613,11 +613,14 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         )),
     )
     .await;
-    // Not ported: refused before the approval is spent, so nothing reads as restored.
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(
-        body["detail"],
-        "This worker cannot restore a backup of honeygain yet. Nothing was restored."
+    // honeygain keeps no critical volumes: refused before the approval is spent.
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("cannot be restored from the dashboard"),
+        "{body}"
     );
 
     // DELETE primary with delete_volumes & allow_delete_critical without step-up -> 403
@@ -2962,7 +2965,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
     assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
     assert_eq!(body["detail"][0]["loc"], json!(["body", "bundle_b64"]));
 
-    // Restore: ignored nonfinite field passes body validation (reaches 503 not ported).
+    // Restore: ignored nonfinite field passes body validation and reaches the critical-volume refusal for honeygain.
     let (st, body) = send(
         &h.app,
         Method::POST,
@@ -2971,7 +2974,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"ignored":-Infinity,"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":"honeygain/honeygain:latest"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
 
     // ProxyTestSpec: ignored top-level and nested proxy fields allow nonfinite numbers.
     let (st, body) = send(
