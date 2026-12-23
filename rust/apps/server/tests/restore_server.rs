@@ -712,7 +712,7 @@ async fn unsupported_worker_refusal_clears_pending_and_deletes_file() {
         (StatusCode::NOT_FOUND, json!({"detail": "Not Found"})),
         (
             StatusCode::NOT_IMPLEMENTED,
-            json!({"detail": "Restore is not implemented on this worker yet."}),
+            json!({"detail": "Restore is not implemented on this worker yet.", "restored": false}),
         ),
         (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1571,7 +1571,7 @@ async fn sweep_spares_arriving_upload_and_arriving_counts_toward_limit_and_strea
         RestoreUploads::new(Some(data_dir.clone()), None).with_limits(
             Duration::from_secs(900),
             Duration::from_secs(1),
-            1024, // 1 KiB stream cap for testing B11
+            1024, // 1 KiB stream cap for testing the streaming size limit
             Duration::from_secs(60),
         ),
     );
@@ -1602,7 +1602,7 @@ async fn sweep_spares_arriving_upload_and_arriving_counts_toward_limit_and_strea
         Arc::clone(&uploads),
     );
 
-    // B11: streaming body > max_bytes without Content-Length is refused with 413 and unlinked.
+    // Streaming body > max_bytes without Content-Length is refused with 413 and unlinked.
     let (tx_big, rx_big) = tokio::sync::mpsc::channel(4);
     let big_task = tokio::spawn({
         let app = app.clone();
@@ -1633,7 +1633,7 @@ async fn sweep_spares_arriving_upload_and_arriving_counts_toward_limit_and_strea
     );
     assert!(uploads_on_disk(&data_dir).is_empty());
 
-    // B6 + B10: 4 arriving uploads are spared by sweep and fill all 4 slots so a 5th gets 429.
+    // 4 arriving uploads are spared by sweep and fill all 4 slots so a 5th gets 429.
     let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
     assert!(bundle.len() < 1024);
     let mut senders = Vec::new();
@@ -1929,4 +1929,380 @@ async fn offline_old_or_running_worker_is_refused() {
     assert_eq!(st, StatusCode::CONFLICT, "{resp}");
     assert!(resp["detail"].as_str().unwrap().contains("already runs"));
     assert!(wa.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn unmarked_5xx_and_numeric_left_keep_pending_while_restored_false_frees() {
+    for (status, body, should_hold) in [
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"detail": "worker panicked"}),
+            true,
+        ),
+        (
+            StatusCode::NOT_IMPLEMENTED,
+            json!({"detail": "not implemented"}),
+            true,
+        ),
+        (
+            StatusCode::INSUFFICIENT_STORAGE,
+            json!({"detail": "no space left"}),
+            true,
+        ),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"detail": "cleaned up", "restored": false}),
+            false,
+        ),
+        (
+            StatusCode::CONFLICT,
+            json!({"detail": "volume left behind", "left": 1}),
+            true,
+        ),
+        (
+            StatusCode::CONFLICT,
+            json!({"detail": "nothing left", "left": 0}),
+            false,
+        ),
+    ] {
+        let (wa_url, wa) = start_fake_http_worker(FakeWorkerBehavior::Error { status, body }).await;
+        let (wb_url, wb) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+            state_id: Some("state-box-b".to_owned()),
+            files: 1,
+            started: true,
+        })
+        .await;
+        let env = setup_env(&wa_url, &wb_url).await;
+
+        let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+        let digest = sha256_hex(&bundle);
+        let (_, up1) = post_upload(&env.app, &env.owner_cookie, bundle.clone(), None).await;
+        let (st1, resp1) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": up1["upload_id"],
+                "worker_id": 1,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(st1, status, "{resp1}");
+        assert_eq!(wa.calls.lock().unwrap().len(), 1);
+
+        let sources: Vec<(i64, String)> = backup_sources(&env.store, &digest)
+            .into_iter()
+            .map(|(w, s, _)| (w, s))
+            .collect();
+        if should_hold {
+            assert_eq!(
+                sources,
+                vec![(1, "pending".to_owned())],
+                "status {status} must keep pending row"
+            );
+        } else {
+            assert!(
+                sources.is_empty(),
+                "status {status} must free pending row, got {sources:?}"
+            );
+        }
+
+        let (_, up2) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+        let (st2, resp2) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": up2["upload_id"],
+                "worker_id": 2,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        if should_hold {
+            assert_eq!(st2, StatusCode::CONFLICT, "status {status}: {resp2}");
+            assert!(wb.calls.lock().unwrap().is_empty());
+        } else {
+            assert_eq!(st2, StatusCode::OK, "status {status}: {resp2}");
+            assert_eq!(wb.calls.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn non_object_success_body_keeps_pending_and_audits_failed() {
+    for raw_body in ["[]", "\"restored\"", "null", "5"] {
+        let (wa_url, wa) = start_fake_http_worker(FakeWorkerBehavior::RawError {
+            status: StatusCode::OK,
+            raw: raw_body.to_owned(),
+        })
+        .await;
+        let (wb_url, wb) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+            state_id: Some("state-box-b".to_owned()),
+            files: 1,
+            started: true,
+        })
+        .await;
+        let env = setup_env(&wa_url, &wb_url).await;
+
+        let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+        let digest = sha256_hex(&bundle);
+        let (_, up1) = post_upload(&env.app, &env.owner_cookie, bundle.clone(), None).await;
+        let (st1, resp1) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": up1["upload_id"],
+                "worker_id": 1,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(
+            st1,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "body {raw_body}: {resp1}"
+        );
+        assert_eq!(wa.calls.lock().unwrap().len(), 1);
+        let sources: Vec<(i64, String)> = backup_sources(&env.store, &digest)
+            .into_iter()
+            .map(|(w, s, _)| (w, s))
+            .collect();
+        assert_eq!(
+            sources,
+            vec![(1, "pending".to_owned())],
+            "body {raw_body} must keep pending row"
+        );
+        let audits = audit_pairs(&env.store);
+        assert!(
+            audits
+                .iter()
+                .any(|(a, o, _)| a == "restore" && o == "failed"),
+            "body {raw_body} must audit failed, got {audits:?}"
+        );
+        assert!(
+            !audits
+                .iter()
+                .any(|(a, o, _)| a == "restore" && o == "restored"),
+            "body {raw_body} must not audit restored, got {audits:?}"
+        );
+
+        let (_, up2) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+        let (st2, resp2) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": up2["upload_id"],
+                "worker_id": 2,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(st2, StatusCode::CONFLICT, "body {raw_body}: {resp2}");
+        assert!(wb.calls.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn passphrase_masking_leaves_fallback_and_error_key_and_masks_escaped() {
+    // 1. Short passphrase matching letters in CashPilot's own fallback text must not mask fallback.
+    let (wa_url, _) = start_fake_http_worker(FakeWorkerBehavior::Error {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        body: json!({"x": 1}),
+    })
+    .await;
+    let env = setup_env(&wa_url, &wa_url).await;
+    let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+    let (_, up) = post_upload(&env.app, &env.owner_cookie, bundle.clone(), None).await;
+    let (st, resp) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": up["upload_id"],
+            "worker_id": 1,
+            "allow_plain_http": true,
+            "confirm_name": "Mysterium",
+            "passphrase": "e",
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{resp}");
+    assert_eq!(
+        resp["detail"],
+        "Worker request failed (HTTP 500); the worker's log has the reason"
+    );
+
+    // 2. Structured error code in `error` key is never masked, while worker message is masked.
+    let (wa_url, _) = start_fake_http_worker(FakeWorkerBehavior::Error {
+        status: StatusCode::FORBIDDEN,
+        body: json!({"detail": {"error": "step_up_rejected", "message": "Refused"}}),
+    })
+    .await;
+    let env = setup_env(&wa_url, &wa_url).await;
+    let (_, up) = post_upload(&env.app, &env.owner_cookie, bundle.clone(), None).await;
+    let (st, resp) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": up["upload_id"],
+            "worker_id": 1,
+            "allow_plain_http": true,
+            "confirm_name": "Mysterium",
+            "passphrase": "e",
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{resp}");
+    assert_eq!(resp["detail"]["error"], "step_up_rejected");
+    assert_eq!(resp["detail"]["message"], "R***fus***d");
+
+    // 3. Passphrase with quotes and backslash is masked in both raw and JSON-escaped form.
+    let quoted_pass = "pa\"ss\\word-long";
+    let escaped_quoted = serde_json::to_string(quoted_pass).unwrap();
+    let escaped_inner = &escaped_quoted[1..escaped_quoted.len() - 1];
+    for body in [
+        json!({"detail": format!("bad {escaped_quoted} end")}),
+        json!({"detail": {"error": "step_up_rejected", "message": format!("bad {escaped_quoted} end")}}),
+    ] {
+        let (wa_url, _) = start_fake_http_worker(FakeWorkerBehavior::Error {
+            status: StatusCode::CONFLICT,
+            body,
+        })
+        .await;
+        let env = setup_env(&wa_url, &wa_url).await;
+        let (_, up) = post_upload(&env.app, &env.owner_cookie, bundle.clone(), None).await;
+        let (st, resp) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": up["upload_id"],
+                "worker_id": 1,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": quoted_pass,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "{resp}");
+        let resp_str = resp.to_string();
+        assert!(
+            !resp_str.contains(quoted_pass) && !resp_str.contains(escaped_inner),
+            "escaped passphrase leaked in response: {resp_str}"
+        );
+        assert!(resp_str.contains("***"), "expected *** in {resp_str}");
+        for (_, _, detail) in audit_pairs(&env.store) {
+            assert!(
+                !detail.contains(quoted_pass) && !detail.contains(escaped_inner),
+                "escaped passphrase leaked in audit detail: {detail}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn ledger_update_failure_after_good_restore_keeps_pending_and_blocks_other_box() {
+    for (label, sql) in [
+        (
+            "settle update",
+            "CREATE TRIGGER fail_settle BEFORE UPDATE ON device_identities WHEN OLD.source='pending' BEGIN SELECT RAISE(ABORT,'x'); END;",
+        ),
+        (
+            "old row delete",
+            "CREATE TRIGGER fail_old_delete BEFORE DELETE ON device_identities BEGIN SELECT RAISE(ABORT,'x'); END;",
+        ),
+    ] {
+        let (wa_url, _) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+            state_id: Some("state-box-a".to_owned()),
+            files: 1,
+            started: true,
+        })
+        .await;
+        let (wb_url, wb) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+            state_id: Some("state-box-b".to_owned()),
+            files: 1,
+            started: true,
+        })
+        .await;
+        let env = setup_env(&wa_url, &wb_url).await;
+
+        let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+        let digest = sha256_hex(&bundle);
+        let enc = env.store.fernet().encrypt_value(&digest).unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source) VALUES('mysterium',1,'1','backup','state:1:file:aa',?1,'pending')",
+                [enc],
+            )
+            .unwrap();
+            c.execute_batch(sql).unwrap();
+        });
+
+        let (_, up1) = post_upload(&env.app, &env.owner_cookie, bundle.clone(), None).await;
+        let (st1, resp1) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": up1["upload_id"],
+                "worker_id": 1,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(st1, StatusCode::OK, "{label}: {resp1}");
+        let rows = backup_sources(&env.store, &digest);
+        assert!(
+            rows.iter().any(|(w, s, _)| *w == 1 && s == "pending"),
+            "{label}: expected pending row to stay, got {rows:?}"
+        );
+
+        // Remove deployment records so only the ledger can block box-b.
+        env.store.with_connection(|c| {
+            for table in ["deployments", "worker_deployments", "deployment_specs"] {
+                let _ = c.execute(&format!("DELETE FROM {table}"), []);
+            }
+        });
+
+        let (_, up2) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+        let (st2, resp2) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": up2["upload_id"],
+                "worker_id": 2,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(st2, StatusCode::CONFLICT, "{label}: {resp2}");
+        assert!(wb.calls.lock().unwrap().is_empty());
+    }
 }
