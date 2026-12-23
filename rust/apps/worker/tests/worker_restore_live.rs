@@ -2969,10 +2969,17 @@ async fn failed_container_removal_during_undo_reports_container_in_left() {
     );
     assert!(left.contains(&PB_VOL.to_owned()), "{got}");
 
-    // 2. Container created in Docker before create call returned 504 (unknown outcome):
-    //    undo does not know its ID, so container_present must detect it under its name and report it in left.
+    // 2. Container created in Docker before create call returned 504 (unknown outcome) and
+    //    could not be removed by deploy rollback: undo does not know its ID, so container_present
+    //    must detect it under its name and report it in left.
     let docker2 = FakeDocker::default();
-    docker2.inner.lock().unwrap().create_container_then_504 = true;
+    {
+        let mut inner = docker2.inner.lock().unwrap();
+        inner.create_container_then_504 = true;
+        inner
+            .fail_delete_container_names
+            .insert("cashpilot-proxybase-xyz".into());
+    }
     let host2 = start_fake_docker(docker2.clone()).await;
     let dir2 = tempfile::tempdir().unwrap();
     let (state2, app2) = make_worker(&host2, dir2.path()).await;
