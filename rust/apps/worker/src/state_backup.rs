@@ -288,50 +288,54 @@ fn unsafe_member(
 
 /// `state_backup.split_archives`'s checks: every entry the restore would refuse, refused now.
 pub fn check_archives(payload: &[u8]) -> Result<(), String> {
-    let members = tar::members(payload, true)
-        .map_err(|e| format!("The backup's archive is damaged: {}", e.0))?;
     let (mut links, mut files, mut seen) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let mut total: u64 = 0;
-    for (count, member) in members.iter().enumerate() {
-        if count + 1 > MAX_ARCHIVE_ENTRIES {
-            return Err(format!(
-                "The backup holds more than {MAX_ARCHIVE_ENTRIES} entries and was not restored (entry cap). That is a data folder, not an identity: back it up at the disk level."
-            ));
-        }
-        if member.after_global {
-            return Err("The backup holds an unsafe entry and was not restored: the archive carries a PAX global header (refused: it would apply its records to every entry after it).".into());
-        }
-        let mut member = member.clone();
-        if let Some(rest) = member.name.strip_prefix("./") {
-            member.name = rest.to_owned();
-        }
-        if let Some(why) = unsafe_member(&member, &links, &files, &seen) {
-            return Err(format!(
-                "The backup holds an unsafe entry and was not restored: {why}."
-            ));
-        }
-        let name = clean(&member.name);
-        seen.insert(name.clone());
-        match member.kind {
-            Kind::File => {
-                total += member.size;
-                if total > MAX_ARCHIVE_BYTES {
-                    return Err(format!(
-                        "The backup unpacks to more than {} MB and was not restored (size cap). No export is that large.",
-                        MAX_ARCHIVE_BYTES / (1024 * 1024)
-                    ));
+    let mut count: usize = 0;
+    tar::each_member(
+        payload,
+        true,
+        |mut member| {
+            count += 1;
+            if count > MAX_ARCHIVE_ENTRIES {
+                return Err(format!(
+                    "The backup holds more than {MAX_ARCHIVE_ENTRIES} entries and was not restored (entry cap). That is a data folder, not an identity: back it up at the disk level."
+                ));
+            }
+            if member.after_global {
+                return Err("The backup holds an unsafe entry and was not restored: the archive carries a PAX global header (refused: it would apply its records to every entry after it).".into());
+            }
+            if let Some(rest) = member.name.strip_prefix("./") {
+                member.name = rest.to_owned();
+            }
+            if let Some(why) = unsafe_member(&member, &links, &files, &seen) {
+                return Err(format!(
+                    "The backup holds an unsafe entry and was not restored: {why}."
+                ));
+            }
+            let name = clean(&member.name);
+            seen.insert(name.clone());
+            match member.kind {
+                Kind::File => {
+                    total += member.size;
+                    if total > MAX_ARCHIVE_BYTES {
+                        return Err(format!(
+                            "The backup unpacks to more than {} MB and was not restored (size cap). No export is that large.",
+                            MAX_ARCHIVE_BYTES / (1024 * 1024)
+                        ));
+                    }
+                    tar::data(payload, &member)
+                        .map_err(|e| format!("The backup's archive is damaged: {}", e.0))?;
+                    files.insert(name);
                 }
-                tar::data(payload, &member)
-                    .map_err(|e| format!("The backup's archive is damaged: {}", e.0))?;
-                files.insert(name);
+                Kind::Symlink | Kind::Hardlink => {
+                    links.insert(name);
+                }
+                _ => {}
             }
-            Kind::Symlink | Kind::Hardlink => {
-                links.insert(name);
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+            Ok(())
+        },
+        |e| format!("The backup's archive is damaged: {}", e.0),
+    )
 }
 
 /// Why `read_critical_state` refused, with the status 3.x answers.
