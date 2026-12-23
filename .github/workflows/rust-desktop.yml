@@ -50,8 +50,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux and its Arm version on the system the release files are built on.
-        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
+        # The release files for Linux are built on 22.04. Its text recognition is too old
+        # for the window test, which runs on ubuntu-latest.
+        os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -73,10 +74,14 @@ jobs:
           cargo build --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
-      - name: Verify the Linux archive, launch guard, setup, account review and daily chart navigation
-        if: runner.os == 'Linux'
+      - name: Verify the Linux archive and launch guard, and open the packed application
+        if: startsWith(matrix.os, 'ubuntu-22.04')
         run: |
-          python3 -IB packaging/desktop/linux/check.py --smoke target/debug/cashpilot-desktop
+          python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-linux-*.tar.gz
+      - name: Verify setup, account review and daily chart navigation in the window
+        if: matrix.os == 'ubuntu-latest'
+        run: |
           timeout -k 5s 240s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
       - name: Verify the macOS bundle and ZIP archive
         if: runner.os == 'macOS'
