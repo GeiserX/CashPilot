@@ -33,4 +33,4 @@ cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
 hyper = { version = "1", features = ["client", "http1", "server"] }
 rcgen = "0.13"
 tempfile = "3"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["full", "test-util"] }

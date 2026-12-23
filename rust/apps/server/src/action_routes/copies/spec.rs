@@ -11,7 +11,7 @@ pub(in crate::action_routes) fn command(template: &str, env: &Value) -> Option<S
     if !template.contains("${") {
         return Some(template.into());
     }
-    let words = shlex::split(template)?;
+    let words = cashpilot_deployment_api::drift::shlex_split(template).ok()?;
     let quoted = words
         .iter()
         .map(|word| {

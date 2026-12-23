@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::{address, movement_with_history, now, rows, today};
 
 #[derive(Default)]
-pub struct Baselines(BTreeMap<(Option<i64>, String), (u64, f64)>);
+pub struct Baselines(BTreeMap<(Option<i64>, String, String), (u64, f64)>);
 
 fn total(c: &Value) -> Option<u64> {
     let rx = &c["net_rx_bytes"];
@@ -27,9 +27,28 @@ fn total(c: &Value) -> Option<u64> {
 impl Baselines {
     fn sample(&mut self, slug: &str, containers: &[&Value], seconds: f64) -> &'static str {
         let mut traffic = "unknown";
+        let mut seen_by_worker: BTreeMap<Option<i64>, std::collections::BTreeSet<String>> =
+            BTreeMap::new();
         for c in containers {
+            let wid = c["_worker_id"].as_i64();
+            let copy_id = c["container_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| c["name"].as_str().filter(|s| !s.is_empty()))
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}:{}",
+                        c["proxy_id"].as_i64().unwrap_or(0),
+                        c["instance"].as_i64().unwrap_or(1)
+                    )
+                });
+            seen_by_worker
+                .entry(wid)
+                .or_default()
+                .insert(copy_id.clone());
             let Some(bytes) = total(c) else { continue };
-            let key = (c["_worker_id"].as_i64(), slug.to_owned());
+            let key = (wid, slug.to_owned(), copy_id);
             let Some((before, time)) = self.0.insert(key, (bytes, seconds)) else {
                 continue;
             };
@@ -42,6 +61,19 @@ impl Baselines {
                 }
             }
         }
+        // Prune stale copies for any (worker, slug) present in this listing,
+        // and expire entries older than 1 hour (well above the 900 s window).
+        self.0.retain(|(wid, s, copy_id), (_, time)| {
+            if seconds - *time > 3600.0 {
+                return false;
+            }
+            if s == slug
+                && let Some(active) = seen_by_worker.get(wid)
+            {
+                return active.contains(copy_id);
+            }
+            true
+        });
         traffic
     }
 }
@@ -217,4 +249,55 @@ pub fn producer_state(
         .map(|wid| log_hits(data, service, slug, &matches, wid))
         .unwrap_or_default();
     Some(assess(slug, collector, earned, hits, mismatch, traffic))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn baselines_prune_stale_copies_after_redeploys_and_keep_second_copy() {
+        let mut baselines = Baselines::default();
+        let c1 =
+            json!({"_worker_id": 1, "container_id": "c1", "net_rx_bytes": 100, "net_tx_bytes": 0});
+        let c2 =
+            json!({"_worker_id": 1, "container_id": "c2", "net_rx_bytes": 200, "net_tx_bytes": 0});
+        let c3 =
+            json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 300, "net_tx_bytes": 0});
+        baselines.sample("storj", &[&c1], 100.0);
+        baselines.sample("storj", &[&c2], 110.0);
+        baselines.sample("storj", &[&c3], 120.0);
+        assert_eq!(
+            baselines.0.len(),
+            1,
+            "two redeploys must leave only the active copy entry"
+        );
+
+        let c3_t1 =
+            json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 400, "net_tx_bytes": 0});
+        let c4_t1 =
+            json!({"_worker_id": 1, "container_id": "c4", "net_rx_bytes": 1000, "net_tx_bytes": 0});
+        baselines.sample("storj", &[&c3_t1, &c4_t1], 130.0);
+        assert_eq!(baselines.0.len(), 2, "second copy must keep its baseline");
+
+        let c3_t2 =
+            json!({"_worker_id": 1, "container_id": "c3", "net_rx_bytes": 500, "net_tx_bytes": 0});
+        let c4_t2 =
+            json!({"_worker_id": 1, "container_id": "c4", "net_rx_bytes": 1100, "net_tx_bytes": 0});
+        let traffic = baselines.sample("storj", &[&c3_t2, &c4_t2], 140.0);
+        assert_eq!(baselines.0.len(), 2);
+        assert_eq!(traffic, "moving");
+
+        // Entries older than one hour expire even when their worker is absent from the listing.
+        let w2 =
+            json!({"_worker_id": 2, "container_id": "w2c1", "net_rx_bytes": 50, "net_tx_bytes": 0});
+        baselines.sample("storj", &[&w2], 140.0);
+        assert_eq!(baselines.0.len(), 3);
+        baselines.sample("storj", &[&c3_t2, &c4_t2], 140.0 + 3601.0);
+        assert_eq!(
+            baselines.0.len(),
+            2,
+            "stale entry older than 1 hour must be pruned"
+        );
+    }
 }

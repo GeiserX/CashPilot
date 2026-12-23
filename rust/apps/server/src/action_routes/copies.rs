@@ -662,7 +662,7 @@ async fn add_inner(
     let result = match t.send(&p, &earner, expected, &acks, false, approve).await {
         Ok(v) => v,
         Err(e) => {
-            if e.status != StatusCode::GATEWAY_TIMEOUT {
+            if !e.outcome_unknown {
                 undo()?
             }
             if body["expected_containers"].is_null()

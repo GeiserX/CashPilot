@@ -248,7 +248,7 @@ fn differences(d: &Value, r: &Value, shape: &Value, wanted: &str) -> Vec<String>
             env.as_object_mut().unwrap().extend(values.clone());
         }
         if let Some(expected) = copies::spec::command(template, &env)
-            && shlex::split(text(cmd)) != shlex::split(&expected)
+            && !merge::same_docker_command(Some(text(cmd)), Some(&expected))
         {
             out.push("runs an older command; the catalog has changed it since".into())
         }
@@ -298,24 +298,39 @@ pub(super) fn blocker(
             "it is deployed as {n} copies here, and only a single copy is updated by itself"
         ));
     }
+    let worker = try_workers(store)
+        .map_err(internal)?
+        .into_iter()
+        .find(|w| w.id == wid);
     let d = &svc["docker"];
     let custom = svc["custom"] == true;
     if custom {
+        let hn = deployment::device_hostname(worker.as_ref(), wid);
+        let legacy_hn = deployment::raw_hostname_prefix();
         if rows(&d["env"]).len() != r["env"].as_object().map_or(0, Map::len)
-            || rows(&d["env"])
-                .iter()
-                .any(|v| v["default"] != r["env"][text(&v["key"])])
+            || rows(&d["env"]).iter().any(|v| {
+                let recorded_val = &r["env"][text(&v["key"])];
+                match v["default"].as_str() {
+                    Some(s) if s.contains("{hostname}") => {
+                        let own = json!(s.replace("{hostname}", &hn));
+                        let old = json!(s.replace("{hostname}", &legacy_hn));
+                        let keep_legacy = v["secret"] != true
+                            && (recorded_val == &old || recorded_val == &v["default"]);
+                        recorded_val != &own && !keep_legacy
+                    }
+                    _ => v["default"] != *recorded_val,
+                }
+            })
         {
             return why("a saved setting of it was not deployed yet; redeploy it to apply it");
         }
         if !text(&r["hostname"]).is_empty() {
             return why("it was deployed with its own hostname, and a redeploy would not keep it");
         }
+        if text(&r["command"]).trim().is_empty() && !text(&d["command"]).trim().is_empty() {
+            return why("a saved command of it was not deployed yet; redeploy it to apply it");
+        }
     }
-    let worker = try_workers(store)
-        .map_err(internal)?
-        .into_iter()
-        .find(|w| w.id == wid);
     let arch = worker
         .as_ref()
         .and_then(WorkerRecord::arch)
@@ -396,6 +411,22 @@ mod tests {
                 ""
             ),
             ["missing GPU, which the catalog now passes in"]
+        );
+    }
+
+    #[test]
+    fn drift_unparsable_changed_command_and_hash_are_reported() {
+        let d_bad = json!({"command": "run \"unclosed_new"});
+        let r_bad = json!({"command": "run \"unclosed_old", "env": {}});
+        assert_eq!(
+            differences(&d_bad, &r_bad, &json!({}), ""),
+            ["runs an older command; the catalog has changed it since"]
+        );
+        let d_hash = json!({"command": "run --tag #1 --token ${T}", "env": [{"key": "T", "default": "abc"}]});
+        let r_hash = json!({"command": "run --tag '#1' --token xyz", "env": {"T": "abc"}});
+        assert_eq!(
+            differences(&d_hash, &r_hash, &json!({}), ""),
+            ["runs an older command; the catalog has changed it since"]
         );
     }
 }

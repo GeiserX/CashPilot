@@ -325,6 +325,20 @@ async fn command_inner(
     }
     let _lock = api.proxies.lock(pid).await;
     let _copy_lock = crate::action_routes::routed::copy_lock(pid, wid, &slug).await;
+    if cmd == "start"
+        && api
+            .store()
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=?1 AND worker_id=?2 AND slug=?3 AND COALESCE(removing_since, '') != '')",
+                    params![pid, wid, slug],
+                    |r| r.get::<_, bool>(0),
+                )
+            })
+            .map_err(internal)?
+    {
+        return Err(error(StatusCode::CONFLICT, lang, "api.removed_meanwhile"));
+    }
     let p = proxy(api.store(), pid, lang)?;
     let mut result = if cmd == "start" {
         p.check_cap(lang)?;

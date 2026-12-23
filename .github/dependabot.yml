@@ -63,6 +63,29 @@ updates:
         applies-to: security-updates
         patterns:
           - '*'
+  # The two development packages (typescript, vite) that check and build the
+  # Desktop screens. None of them ships in the app.
+  - package-ecosystem: npm
+    directory: /rust/apps/desktop/frontend
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: deps
+    labels:
+      - dependencies
+      - automated
+    groups:
+      desktop_screens:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      desktop_screens_security:
+        applies-to: security-updates
+        patterns:
+          - '*'
   - package-ecosystem: github-actions
     directory: /
     schedule:

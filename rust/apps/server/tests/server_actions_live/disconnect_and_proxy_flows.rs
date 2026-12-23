@@ -262,6 +262,7 @@ async fn slug_validation_matrix() {
         "honeygain/instances/2",
         "honeygain\n",
         ".custom-my_app.v2",
+        ".hidden",
         "x?y",
         "x#y",
         "..",
@@ -509,13 +510,16 @@ async fn shutdown_waits_for_detached_deploy() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let app = env.app.clone();
+    let scope = cashpilot_server::detached::Scope::new();
+    let server_scope = scope.clone();
     tokio::spawn(async move {
         let (stream, peer) = listener.accept().await.unwrap();
         let svc = hyper::service::service_fn(move |mut r: Request<hyper::body::Incoming>| {
             let app = app.clone();
+            let scope = server_scope.clone();
             async move {
                 r.extensions_mut().insert(ConnectInfo(peer));
-                app.oneshot(r.map(Body::new)).await
+                scope.run(app.oneshot(r.map(Body::new))).await
             }
         });
         let _ = hyper::server::conn::http1::Builder::new()
@@ -549,7 +553,7 @@ Content-Length: {}
     // Browser disconnects mid-deploy, then shutdown drain runs immediately:
     drop(s);
     assert!(
-        cashpilot_server::detached::drain(Duration::from_secs(5)).await,
+        scope.drain(Duration::from_secs(5)).await,
         "shutdown drain timed out before detached deploy finished"
     );
     assert_eq!(
