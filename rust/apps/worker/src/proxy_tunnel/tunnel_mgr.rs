@@ -581,7 +581,10 @@ pub async fn in_place(
         }
     }
 
-    if watchdog::tripped(state, Some(&current)).await {
+    if watchdog::tripped(state, Some(&current))
+        .await
+        .map_err(|e| InPlaceError::Proxy(ProxyError::Docker(e)))?
+    {
         watchdog::hold_others(state, &current, chosen)
             .await
             .map_err(InPlaceError::Proxy)?;
@@ -783,7 +786,10 @@ pub async fn in_place(
                 if let Ok(reloaded) = state.docker.inspect_container(&cid).await {
                     current = reloaded;
                 }
-                if watchdog::tripped(state, Some(&current)).await {
+                if watchdog::tripped(state, Some(&current))
+        .await
+        .map_err(|e| InPlaceError::Proxy(ProxyError::Docker(e)))?
+    {
                     watchdog::hold_copies_and_stop_gate(state, &current, Some(cap)).await;
                     return Err(InPlaceError::Proxy(ProxyError::TunnelTripped {
                         message: format!("{cap}: {}", t("fleet.copy.tripped", json!({}))),
@@ -1229,7 +1235,10 @@ pub async fn finish_staged(
         .await
         .map_err(FinishStagedError::Proxy)?;
 
-    if watchdog::tripped(state, Some(staged)).await {
+    if watchdog::tripped(state, Some(staged))
+        .await
+        .map_err(|e| FinishStagedError::Proxy(ProxyError::Docker(e)))?
+    {
         if let Some(cur) = current
             && !replaced_before_use(cur)
         {
@@ -1308,7 +1317,7 @@ pub async fn finish_staged(
         } else {
             "could not start"
         };
-        if staged_trip || watchdog::tripped(state, Some(staged)).await {
+        if staged_trip || watchdog::tripped(state, Some(staged)).await.unwrap_or(false) {
             let _ = watchdog::hold_others(state, staged, None).await;
         }
         if current.is_none() || current.is_some_and(replaced_before_use) {
@@ -1517,7 +1526,7 @@ pub async fn ensure_tunnel(
         }
     }
 
-    let tripped_before = watchdog::tripped(state, current.as_ref()).await;
+    let tripped_before = watchdog::tripped(state, current.as_ref()).await?;
     if let Some(cap) = opts.cap_copy
         && tripped_before
     {
@@ -1646,7 +1655,7 @@ pub async fn ensure_tunnel(
                     .inspect_container(id_of(cur))
                     .await
                     .unwrap_or_else(|_| cur.clone());
-                if !tripped_before && watchdog::tripped(state, Some(&cur_now)).await {
+                if !tripped_before && watchdog::tripped(state, Some(&cur_now)).await? {
                     watchdog::hold_others(state, &cur_now, opts.starting).await?;
                 }
                 let members = sidecar::members(state, &cur_now).await?;

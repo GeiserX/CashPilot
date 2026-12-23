@@ -340,15 +340,28 @@ async fn status_inner(
         let Ok(pid) = key.1.parse::<i64>() else {
             continue;
         };
-        if watchdog::tripped(state, Some(t_c)).await {
-            if let Ok(true) = watchdog::hold_tripped(state, t_c, earner.as_ref(), pid).await {
-                trips.insert(id_of(t_c).to_owned());
+        match watchdog::tripped(state, Some(t_c)).await {
+            Ok(true) => {
+                if let Ok(true) = watchdog::hold_tripped(state, t_c, earner.as_ref(), pid).await {
+                    trips.insert(id_of(t_c).to_owned());
+                }
             }
-        } else if gate::is_isolated(Some(t_c))
-            && status_of(t_c) == "running"
-            && !gate::gate_running(state, t_c).await.unwrap_or(true)
-        {
-            watchdog::stop_gateless(state, t_c, pid).await;
+            Ok(false) => {
+                if gate::is_isolated(Some(t_c))
+                    && status_of(t_c) == "running"
+                    && !gate::gate_running(state, t_c).await.unwrap_or(true)
+                {
+                    watchdog::stop_gateless(state, t_c, pid).await;
+                }
+            }
+            Err(err) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not check the watchdog of {}: {}",
+                    name_of(t_c),
+                    redact::redact(&err.to_string(), &[])
+                );
+            }
         }
     }
 
@@ -823,7 +836,7 @@ pub async fn start_down_tunnel(
         && gate::is_isolated(Some(&reloaded))
         && !gate::gate_running(state, &reloaded).await.unwrap_or(true);
     if (status_of(&reloaded) != "exited" && !restart_inner)
-        || watchdog::tripped(state, Some(&reloaded)).await
+        || watchdog::tripped(state, Some(&reloaded)).await.unwrap_or(true)
     {
         return;
     }
@@ -845,7 +858,7 @@ pub async fn start_down_tunnel(
         let Ok(re_t) = state.docker.inspect_container(&tid).await else {
             return;
         };
-        if status_of(&re_t) != "exited" || watchdog::tripped(state, Some(&re_t)).await {
+        if status_of(&re_t) != "exited" || watchdog::tripped(state, Some(&re_t)).await.unwrap_or(true) {
             return;
         }
     }

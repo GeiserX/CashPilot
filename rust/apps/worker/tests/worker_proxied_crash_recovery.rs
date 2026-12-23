@@ -1540,41 +1540,86 @@ async fn sweep_gates_removes_orphan_gate_and_network_while_keeping_live_gate() {
 }
 
 #[tokio::test]
-async fn watchdog_treats_unreadable_gate_as_tripped() {
+async fn unreadable_gate_logs_in_heartbeat_without_holding_copy_and_retries_in_move() {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
     let dead = Arc::new(AtomicBool::new(false));
     let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
     let state = make_worker_state(docker, dir.path().to_path_buf());
 
-    {
+    let ename = earner_name("mysterium", 40);
+    let (tid, eid) = {
         let mut g = fake.lock().unwrap();
         let tid = g.next_id();
+        let eid = g.next_id();
         let mut ltl = BTreeMap::new();
         ltl.insert(LABEL_MANAGED.into(), "true".into());
         ltl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        ltl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        ltl.insert(LABEL_PROXY.into(), "40".into());
         ltl.insert(LABEL_GATE.into(), "p40-live".into());
         g.by_name.insert("cashpilot-tunnel-p40".into(), tid.clone());
         g.containers.insert(
             tid.clone(),
             FakeContainer {
-                id: tid,
+                id: tid.clone(),
                 name: "cashpilot-tunnel-p40".into(),
                 status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
                 created: "2026-01-01T00:00:00Z".into(),
                 labels: ltl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "mysterium".into());
+        el.insert(LABEL_PROXY.into(), "40".into());
+        g.by_name.insert(ename.clone(), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid.clone(),
+                name: ename.clone(),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:01Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
                 ..Default::default()
             },
         );
         g.fail_inspect_names.insert(gate_name("p40-live"));
-    }
-    let live_tun = sidecar::get_container(&state, "cashpilot-tunnel-p40")
+        (tid, eid)
+    };
+    let live_tun = sidecar::get_container(&state, &tid)
         .await
         .unwrap()
         .unwrap();
     assert!(
-        watchdog::tripped(&state, Some(&live_tun)).await,
-        "unreadable gate must fail closed as tripped"
+        watchdog::tripped(&state, Some(&live_tun)).await.is_err(),
+        "unreadable gate must return Err from watchdog::tripped"
+    );
+    // Heartbeat must log the gate read error and look again on the next beat — never hold/stop a healthy copy.
+    let (rows, _) = status::status_with_inventory(&state, false).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0]["tripped"],
+        json!(false),
+        "unreadable gate in heartbeat must not mark copy tripped"
+    );
+    assert_eq!(
+        fake.lock().unwrap().containers[&eid].status,
+        "running",
+        "unreadable gate in heartbeat must not stop a healthy copy"
+    );
+    assert!(
+        !markers::tripped_copies(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&ename),
+        "unreadable gate in heartbeat must not record copy as tripped"
     );
     srv.abort();
 }

@@ -364,7 +364,22 @@ pub async fn settle_move(
     let clone_started = aside.is_some() && clone_ref.is_some_and(move_engine::ever_started);
     let mut destination_tripped = clone_started && destination.is_none();
     if clone_started && let Some(ref dest) = destination {
-        destination_tripped = watchdog::tripped(state, Some(dest)).await;
+        for attempt in 0..2 {
+            match watchdog::tripped(state, Some(dest)).await {
+                Ok(t) => {
+                    destination_tripped = t;
+                    break;
+                }
+                Err(err) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: Could not read {destination_id} for a trip: {}",
+                        redact::redact(&err.to_string(), &[])
+                    );
+                    destination_tripped = attempt == 1;
+                }
+            }
+        }
     }
 
     if let Some(src_err) = source_error
@@ -382,7 +397,8 @@ pub async fn settle_move(
     if let Some(ref a) = aside
         && phase != "tripped"
         && (destination_tripped
-            || (!recovery_source_id.is_empty() && watchdog::tripped(state, source.as_ref()).await))
+            || (!recovery_source_id.is_empty()
+                && watchdog::tripped(state, source.as_ref()).await?))
     {
         watchdog::hold_owed(state, name, a, clone_ref, ids, &phase).await?;
     }

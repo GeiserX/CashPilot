@@ -685,7 +685,7 @@ pub async fn check_move_tunnel_trip(
         return Ok(());
     }
     let tunnel = sidecar::get_container(state, tunnel_id).await?;
-    let mut trip = watchdog::tripped(state, tunnel.as_ref()).await;
+    let mut trip = watchdog::tripped(state, tunnel.as_ref()).await?;
     if !trip && gate::is_isolated(tunnel.as_ref()) {
         let re = sidecar::get_container(state, tunnel_id).await?;
         trip = watchdog::exited_tripped(re.as_ref());

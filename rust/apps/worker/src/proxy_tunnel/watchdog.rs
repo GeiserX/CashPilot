@@ -38,9 +38,11 @@ pub fn exited_killed(container: Option<&Value>) -> bool {
     }
 }
 
-/// Whether `cp-watch` stopped this tunnel or its isolated gate (exit 86).
-pub async fn tripped(state: &WorkerState, tunnel: Option<&Value>) -> bool {
-    sidecar::tripped(state, tunnel).await.unwrap_or(true)
+/// Whether `cp-watch` stopped this tunnel or its isolated gate (exit 86) (`pt.py:1399`).
+/// Returns `Err` when Docker cannot inspect an isolated gate, so callers decide whether
+/// to retry (heartbeat sweep), try twice (move recovery), or fail closed (tunnel start).
+pub async fn tripped(state: &WorkerState, tunnel: Option<&Value>) -> Result<bool, DockerError> {
+    sidecar::tripped(state, tunnel).await
 }
 
 /// Whether `cp-watch` wrote `/run/tripped` in a running container.
@@ -171,6 +173,13 @@ pub async fn trip_seen(
     }
     if exited_tripped(Some(&reloaded2)) || exited_tripped(gate_c.as_ref()) {
         return Some(true);
+    }
+    // A read that failed as its container stopped: exit 0/1 come without /run/tripped,
+    // but a kill (e.g. exit 137) can come after that file was written (`pt.py:5637`).
+    if (f_tunnel.is_none() && exited_killed(Some(&reloaded2)))
+        || (f_gate.is_none() && exited_killed(gate_c.as_ref()))
+    {
+        return None;
     }
     let f2_tunnel = trip_file(state, Some(&reloaded2)).await;
     let f2_gate = trip_file(state, gate_c.as_ref()).await;
@@ -316,7 +325,7 @@ pub async fn hold_others_if_tripped(
     let Some(t_c) = tunnel else {
         return Ok(());
     };
-    if !tripped(state, Some(t_c)).await {
+    if !tripped(state, Some(t_c)).await? {
         return Ok(());
     }
     hold_others(state, t_c, chosen).await
@@ -896,10 +905,11 @@ pub async fn stop_and_read_trip(
     } else {
         None
     };
-    if tripped_before
-        || tripped(state, Some(&reloaded)).await
-        || exited_tripped(gate_after.as_ref())
-    {
+    let t_tripped = match tripped(state, Some(&reloaded)).await {
+        Ok(v) => v,
+        Err(_) => return if tripped_before { Some(true) } else { None },
+    };
+    if tripped_before || t_tripped || exited_tripped(gate_after.as_ref()) {
         return Some(true);
     }
     let settled = ["exited", "created", "dead"];
@@ -985,7 +995,7 @@ pub async fn hold_tripped(
     };
     let tid = id_of(tunnel);
     let reloaded = state.docker.inspect_container(tid).await?;
-    if !tripped(state, Some(&reloaded)).await {
+    if !tripped(state, Some(&reloaded)).await? {
         return Ok(false);
     }
     let live_earner = if let Some(e) = earner {

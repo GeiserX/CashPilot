@@ -68,6 +68,7 @@ struct FakeDocker {
     fail_list: bool,
     fail_inspect_names: HashSet<String>,
     fail_delete_ids: HashSet<String>,
+    kill_on_trip_exec_ids: HashSet<String>,
     unanswered_start_ids: HashSet<String>,
     unanswered_put_archive_ids: HashSet<String>,
     freeze_dir_on_start_name: Option<(String, PathBuf)>,
@@ -575,6 +576,17 @@ async fn spawn_fake_docker(
                                 .join(" ")
                         })
                         .unwrap_or_default();
+                    if cmd == "test -e /run/tripped" && g.kill_on_trip_exec_ids.remove(&cid) {
+                        if let Some(c) = g.containers.get_mut(&cid) {
+                            c.status = "exited".into();
+                            c.exit_code = 137;
+                        }
+                        return (
+                            StatusCode::CONFLICT,
+                            axum::Json(json!({"message": "container is not running"})),
+                        )
+                            .into_response();
+                    }
                     g.seq += 1;
                     let eid = format!("exec-{}", g.seq);
                     g.execs.insert(eid.clone(), (cid, cmd));
@@ -2091,7 +2103,7 @@ async fn watchdog_detects_tripped_gate_killed_tunnel_and_run_tripped_file() {
         .unwrap()
         .unwrap();
     assert!(
-        watchdog::tripped(&state, Some(&c_gate)).await,
+        watchdog::tripped(&state, Some(&c_gate)).await.unwrap(),
         "gate exit 86 must count as tripped"
     );
 
@@ -2605,6 +2617,49 @@ async fn heartbeat_marks_routed_proxied_entries_and_reports_routes_read_false_on
         hb_empty["system_info"]["routes_read"],
         json!(true),
         "empty proxied list must report routes_read=true without reading .routed"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn trip_seen_returns_none_when_file_read_failed_and_tunnel_was_killed() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let tid = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(shared_tunnel_name(7, None), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: shared_tunnel_name(7, None),
+                status: "running".into(),
+                started_at: "2026-12-23T19:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ..Default::default()
+            },
+        );
+        // On first `test -e /run/tripped`, the tunnel is killed (exit 137) and exec fails.
+        g.kill_on_trip_exec_ids.insert(tid.clone());
+        tid
+    };
+
+    let tun = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
+    let verdict = watchdog::trip_seen(&state, Some(&tun), false, false, None).await;
+    assert_eq!(
+        verdict, None,
+        "when /run/tripped read fails and the container is then killed (exit 137), trip_seen must return None, not Some(false)"
     );
     srv.abort();
 }
