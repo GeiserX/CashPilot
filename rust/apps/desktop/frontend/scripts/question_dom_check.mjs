@@ -79,6 +79,18 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   };
   const q = (selector) => document.querySelector(selector);
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // The page's clock runs ahead of the browser: a second of waiting can pass before the
+  // browser has drawn once, and only then it tells of a closed dialog. A request to the
+  // page's server takes real time, and the clock stands still for it. So this waits for
+  // the state itself. It gives up after many requests, and the state is still wrong then.
+  const moment = (i) => new Promise((done) => {
+    const image = new Image();
+    image.onload = image.onerror = done;
+    image.src = `/moment-${i}`;
+  });
+  async function until(state) {
+    for (let i = 0; i < 3000 && !state(); i++) await moment(i);
+  }
   async function find(selector) {
     for (let i = 0; i < 100 && (!q(selector) || q(selector).disabled); i++) await wait(10);
     if (!q(selector)) throw Error(`no ${selector}: ${q("#toast-stack")?.textContent ?? ""} ${q("#app").textContent.replace(/\s+/g, " ").slice(-500)}`);
@@ -106,9 +118,8 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
       HTMLDialogElement.prototype.showModal = real;
     }
     (await find(trigger)).click();
-    for (let i = 0; i < 100 && replies.length; i++) await wait(10);
-    // The browser tells of a closed dialog later, so wait for that before looking.
-    for (let i = 0; i < 100 && q("dialog"); i++) await wait(10);
+    await until(() => replies.length === 0);
+    await until(() => !q("dialog"));
     await wait(500);
     return { asked, sent, left: document.querySelectorAll("dialog").length, still: Boolean(q(trigger)), unshown };
   })().then(
