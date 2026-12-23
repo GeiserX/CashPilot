@@ -1205,8 +1205,10 @@ mod tests {
 
     #[test]
     fn threshold_contract_matches_3x() {
-        assert!(HEARTBEAT_FAILURES_UNHEALTHY_AFTER > AUTH_FAILURE_DISCARD_AFTER);
-        assert!(AUTH_FAILURE_DISCARD_AFTER > AUTH_FAILURE_ALARM_AFTER);
+        const {
+            assert!(HEARTBEAT_FAILURES_UNHEALTHY_AFTER > AUTH_FAILURE_DISCARD_AFTER);
+            assert!(AUTH_FAILURE_DISCARD_AFTER > AUTH_FAILURE_ALARM_AFTER);
+        }
         assert!(HEARTBEAT_FAILURES_UNHEALTHY_AFTER * HEARTBEAT_INTERVAL.as_secs() <= 900);
         assert!(HEARTBEAT_STALE_AFTER.as_secs() <= 1200);
         let ladder_wall = AUTH_FAILURE_DISCARD_AFTER * (HEARTBEAT_INTERVAL.as_secs() + 30);

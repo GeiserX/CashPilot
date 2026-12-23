@@ -576,7 +576,7 @@ async fn flaky_link_non_401_resets_auth_failure_counter_and_keeps_key() {
         post(move || {
             let n = seq_clone.fetch_add(1, Ordering::SeqCst);
             async move {
-                if n % 2 == 0 {
+                if n.is_multiple_of(2) {
                     StatusCode::UNAUTHORIZED.into_response()
                 } else {
                     StatusCode::INTERNAL_SERVER_ERROR.into_response()

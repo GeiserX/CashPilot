@@ -2705,7 +2705,7 @@ async fn backup_verify_and_restore_take_a_bundle_of_the_largest_export() {
         assert!(text.starts_with("{\"detail\""), "{path}: {text}");
     }
     let (st, text) = post("/api/containers/honeygain/restore", body.into_bytes()).await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{text}");
+    assert_eq!(st, StatusCode::CONFLICT, "{text}");
     let cap = cashpilot_worker::state_backup::MAX_RESTORE_BODY;
     assert_eq!(cap, (64 * 1024 * 1024 + 1024 * 1024) * 4 / 3 + 256 * 1024);
     let (st, text) = post("/api/containers/honeygain/restore", vec![b' '; cap + 1]).await;
