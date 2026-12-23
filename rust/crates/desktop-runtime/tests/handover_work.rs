@@ -89,7 +89,10 @@ fn a_published_copy_has_only_access_rights_of_its_own() {
     let own = rights(&copy);
     assert!(own.contains("(F)") && !own.contains("(I)"), "{own}");
     let parent = rights(&tmp.path().join("data"));
-    assert!(parent.contains("(I)"), "this folder only inherits: {parent}");
+    assert!(
+        parent.contains("(I)"),
+        "this folder only inherits: {parent}"
+    );
 }
 
 #[test]
