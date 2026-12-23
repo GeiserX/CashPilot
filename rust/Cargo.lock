@@ -1677,6 +1677,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "cashpilot-desktop-app",
+ "cashpilot-wallet-seed",
  "hex",
  "http",
  "http-body-util",
@@ -2766,6 +2767,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-wallet-seed"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "cashpilot-web"
 version = "0.1.0"
 dependencies = [
@@ -2791,6 +2800,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bytes",
  "cashpilot-backup",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
@@ -2803,6 +2813,7 @@ dependencies = [
  "cashpilot-socket-policy",
  "cashpilot-store-server",
  "cashpilot-store-worker",
+ "cashpilot-wallet-seed",
  "cashpilot-worker-api",
  "cashpilot-worker-runtime",
  "chrono",

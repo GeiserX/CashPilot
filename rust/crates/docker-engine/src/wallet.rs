@@ -27,9 +27,9 @@ use cashpilot_desktop_app::{ContainerError, MountSpec};
 use http::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+
+pub use cashpilot_wallet_seed::{SIA_WORDS, normalize_phrase, phrase_problem};
 
 /// Internal label hint naming the env item whose seed lives in a file, and that file.
 pub const LABEL_SEED_FILE_HINT: &str = "cashpilot.internal.seed_file";
@@ -47,9 +47,6 @@ pub const LABEL_WALLET_HELPER: &str = "cashpilot.wallet-helper";
 pub const WALLET_GENERATE: &str = "generate";
 pub const WALLET_IMPORT: &str = "import";
 pub const WALLET_KEEP: &str = "keep";
-
-/// Words in a Sia phrase (Go `siaseed.Words`).
-pub const SIA_WORDS: usize = 12;
 
 /// Cap on what is read back from the file (Go `maxSeedFileBytes`, 64 KiB).
 const MAX_SEED_FILE_BYTES: usize = 64 << 10;
@@ -104,80 +101,6 @@ pub struct WalletOutcome {
     image: String,
     name: String,
     hint: SeedFileHint,
-}
-
-// --- siaseed ---
-
-fn wordlist() -> &'static BTreeMap<&'static str, u16> {
-    static WORDS: OnceLock<BTreeMap<&'static str, u16>> = OnceLock::new();
-    WORDS.get_or_init(|| {
-        include_str!("english.txt")
-            .split_whitespace()
-            .enumerate()
-            .map(|(i, w)| (w, i as u16))
-            .collect()
-    })
-}
-
-/// The phrase as hostd reads it: lowercase words, one space apart (Go `siaseed.Normalize`).
-pub fn normalize_phrase(phrase: &str) -> String {
-    phrase
-        .to_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// Why `phrase` is not a valid phrase of `words` words, or `""` (Go `siaseed.Problem`).
-/// It never repeats a word of the phrase.
-pub fn phrase_problem(phrase: &str, words: usize) -> String {
-    if words != SIA_WORDS {
-        return format!("only {SIA_WORDS}-word phrases are supported");
-    }
-    let normalized = normalize_phrase(phrase);
-    let found: Vec<&str> = normalized.split(' ').filter(|w| !w.is_empty()).collect();
-    if found.len() != words {
-        return format!(
-            "a seed phrase has {words} words; this one has {}",
-            found.len()
-        );
-    }
-    let list = wordlist();
-    let unknown: Vec<String> = found
-        .iter()
-        .enumerate()
-        .filter(|(_, w)| !list.contains_key(*w))
-        .map(|(n, _)| (n + 1).to_string())
-        .collect();
-    if unknown.len() == 1 {
-        return format!(
-            "word {} is not a BIP-39 word. Check its spelling",
-            unknown[0]
-        );
-    }
-    if unknown.len() > 1 {
-        return format!(
-            "words {} are not BIP-39 words. Check their spelling",
-            unknown.join(", ")
-        );
-    }
-    // 12 words x 11 bits = 132 bits: 128 of entropy, then 4 of checksum.
-    let mut bits = [0u8; 17];
-    let mut pos = 0usize;
-    for word in &found {
-        let index = list[word];
-        for b in (0..=10).rev() {
-            if (index >> b) & 1 == 1 {
-                bits[pos / 8] |= 0x80 >> (pos % 8);
-            }
-            pos += 1;
-        }
-    }
-    let sum = Sha256::digest(&bits[..16]);
-    if sum[0] >> 4 != bits[16] >> 4 {
-        return "the words are all valid, but the phrase does not check out. One of them is probably wrong".to_owned();
-    }
-    String::new()
 }
 
 fn wallet_err(message: impl Into<String>) -> ContainerError {
@@ -767,13 +690,7 @@ mod tests {
             }
         }
         assert_ne!(phrase_problem(&zero(), 24), "");
-        // The embedded list is the BIP-39 English list, byte for byte.
-        let sum = Sha256::digest(include_str!("english.txt").as_bytes());
-        assert_eq!(
-            hex::encode(sum),
-            "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
-        );
-        assert_eq!(wordlist().len(), 2048);
+        assert_eq!(cashpilot_wallet_seed::wordlist().len(), 2048);
     }
 
     #[test]
