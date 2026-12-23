@@ -9,7 +9,7 @@
 //! - `EnvSetting` and `SettingsState` use a redacting `Debug` impl (never log secrets).
 
 use crate::i18n;
-use cashpilot_desktop_runtime::config::{DesktopConfig, ImageUpdates};
+use cashpilot_desktop_runtime::config::{DesktopConfig, ENV_PROXIED_ONLY, ImageUpdates};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -713,12 +713,30 @@ fn parse_off_flag(raw: &str) -> bool {
     )
 }
 
+/// Whether this computer runs services only through a proxy: on if the environment or the
+/// saved setting says so. The start check, the hold, the Settings screen and the fleet report
+/// all take this answer.
+pub fn proxied_only(env_on: bool, saved: Option<bool>) -> bool {
+    env_on || saved.unwrap_or(false)
+}
+
+/// Whether the environment the app was started with turns proxy-only on.
+pub(crate) fn env_proxied_only(env: &BTreeMap<String, String>) -> bool {
+    env.get(ENV_PROXIED_ONLY).is_some_and(|raw| {
+        matches!(
+            raw.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
 /// Build the `environment` rows for `GetSettingsState` using Go's localized
 /// `go.app.settings.*` labels/sources/help, with dead settings (`timezone`,
 /// `autoUpdate`, `CASHPILOT_DATA_DIR`) dropped and the 6 §3.7 advanced rows included.
 pub fn build_env_settings(
     locale: &str,
     cfg: &DesktopConfig,
+    env_proxied_only: bool,
     app_dir: &Path,
     fleet_key: &str,
     fleet_ui_url: &str,
@@ -894,11 +912,15 @@ pub fn build_env_settings(
         EnvSetting {
             key: "proxiedOnly".to_owned(),
             label: i18n::t(locale, "go.app.settings.proxiedOnly.label", &[]),
-            value: cfg.proxied_only.unwrap_or(false).to_string(),
+            value: proxied_only(env_proxied_only, cfg.proxied_only).to_string(),
             source: src_cfg.clone(),
             secret: false,
-            read_only: false,
-            help: i18n::t(locale, "go.app.settings.proxiedOnly.help", &[]),
+            read_only: env_proxied_only,
+            help: if env_proxied_only {
+                proxied_only_locked(locale)
+            } else {
+                i18n::t(locale, "go.app.settings.proxiedOnly.help", &[])
+            },
         },
         EnvSetting {
             key: "earnerSecrets".to_owned(),
@@ -967,10 +989,21 @@ pub struct SaveSettingsOutcome {
     pub pairing_left: bool,
 }
 
+fn proxied_only_locked(locale: &str) -> String {
+    i18n::t(
+        locale,
+        "go.app.settings.proxiedOnly.locked",
+        &[("var", ENV_PROXIED_ONLY)],
+    )
+}
+
 /// Validate and apply a `SaveSettings` payload onto `cfg` (matches Go `app.go:1455-1595`).
+/// While the environment turns proxy-only on, "off" is refused, and "on" is not stored: the
+/// Settings screen sends the row back as it shows it.
 pub fn apply_settings(
     locale: &str,
     cfg: &mut DesktopConfig,
+    env_proxied_only: bool,
     values: &BTreeMap<String, String>,
 ) -> Result<SaveSettingsOutcome, String> {
     let prev_interval = cfg.collect_interval_minutes;
@@ -1100,7 +1133,12 @@ pub fn apply_settings(
 
     // Six §3.7 advanced settings.
     if let Some(raw) = values.get("proxiedOnly") {
-        next.proxied_only = Some(!parse_off_flag(raw));
+        let on = !parse_off_flag(raw);
+        if !env_proxied_only {
+            next.proxied_only = Some(on);
+        } else if !on {
+            return Err(proxied_only_locked(locale));
+        }
     }
     if let Some(raw) = values.get("earnerSecrets") {
         let norm = raw.trim().to_ascii_lowercase();

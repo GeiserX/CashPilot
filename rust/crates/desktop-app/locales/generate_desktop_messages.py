@@ -2,7 +2,7 @@
 """Generate rust/crates/desktop-app/locales/desktop_messages.json from Go Desktop locales.
 
 Applies Go internal/i18n/i18n.go:97-133 stale-translation filtering (first 12 hex digits
-of SHA-256 of the current English source string) and merges the 13 Desktop 4.0 Settings
+of SHA-256 of the current English source string) and merges the 14 Desktop 4.0 Settings
 keys across all 20 shipped locales.
 """
 
@@ -37,7 +37,7 @@ LOCALES: list[str] = [
     "ko",
 ]
 
-# 13 Desktop 4.0 Settings keys added on top of Go Desktop 9aeb83bc.
+# 14 Desktop 4.0 Settings keys added on top of Go Desktop 9aeb83bc.
 OVERLAY_4_0: dict[str, dict[str, str]] = {
     "en": {
         "go.app.settings.earnerSecrets.help": "How earner credentials are delivered to containers (file or env).",
@@ -49,6 +49,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Container process limit",
         "go.app.settings.proxiedOnly.help": "Refuse to start earners on this computer's direct IP.",
         "go.app.settings.proxiedOnly.label": "Only proxied earners",
+        "go.app.settings.proxiedOnly.locked": "{var} is set for this app, so this stays on. Remove it and start the app again to change it here.",
         "go.app.settings.repocketFirebaseKey.help": "Optional override key for the Repocket balance collector.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket collector key",
         "go.app.settings.tunnelImage.help": "Override container image for proxy tunnel sidecars.",
@@ -64,6 +65,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Límite de procesos del contenedor",
         "go.app.settings.proxiedOnly.help": "Impide iniciar servicios usando la IP directa de este equipo.",
         "go.app.settings.proxiedOnly.label": "Solo servicios con proxy",
+        "go.app.settings.proxiedOnly.locked": "{var} está definida para esta aplicación, así que esto sigue activado. Quítala y vuelve a iniciar la aplicación para cambiarlo aquí.",
         "go.app.settings.repocketFirebaseKey.help": "Clave opcional para el recolector de saldo de Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Clave del recolector de Repocket",
         "go.app.settings.tunnelImage.help": "Imagen de contenedor alternativa para los túneles proxy.",
@@ -79,6 +81,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Limite de processos do contêiner",
         "go.app.settings.proxiedOnly.help": "Impede iniciar serviços no IP direto deste computador.",
         "go.app.settings.proxiedOnly.label": "Somente serviços via proxy",
+        "go.app.settings.proxiedOnly.locked": "{var} está definida para este aplicativo, então isto continua ativado. Remova-a e reinicie o aplicativo para mudar aqui.",
         "go.app.settings.repocketFirebaseKey.help": "Chave opcional para o coletor de saldo do Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Chave do coletor Repocket",
         "go.app.settings.tunnelImage.help": "Substitui a imagem de contêiner dos túneis proxy.",
@@ -94,6 +97,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Limite de processus par conteneur",
         "go.app.settings.proxiedOnly.help": "Refuse de démarrer des services sur l'IP directe de cet ordinateur.",
         "go.app.settings.proxiedOnly.label": "Services via proxy uniquement",
+        "go.app.settings.proxiedOnly.locked": "{var} est définie pour cette application, donc ce réglage reste activé. Retirez-la et relancez l'application pour le modifier ici.",
         "go.app.settings.repocketFirebaseKey.help": "Clé facultative pour le collecteur de solde Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Clé du collecteur Repocket",
         "go.app.settings.tunnelImage.help": "Image de conteneur personnalisée pour les tunnels proxy.",
@@ -109,6 +113,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Prozesslimit pro Container",
         "go.app.settings.proxiedOnly.help": "Verweigert den Start von Diensten über die direkte IP dieses Computers.",
         "go.app.settings.proxiedOnly.label": "Nur Dienste über Proxy",
+        "go.app.settings.proxiedOnly.locked": "{var} ist für diese App gesetzt, deshalb bleibt dies eingeschaltet. Entfernen Sie die Variable und starten Sie die App neu, um es hier zu ändern.",
         "go.app.settings.repocketFirebaseKey.help": "Optionaler Schlüssel für den Repocket-Guthaben-Collector.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket-Collector-Schlüssel",
         "go.app.settings.tunnelImage.help": "Container-Image für Proxy-Tunnel-Sidecars überschreiben.",
@@ -124,6 +129,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Limite processi del container",
         "go.app.settings.proxiedOnly.help": "Rifiuta di avviare servizi sull'IP diretto di questo computer.",
         "go.app.settings.proxiedOnly.label": "Solo servizi tramite proxy",
+        "go.app.settings.proxiedOnly.locked": "{var} è impostata per questa app, quindi questa opzione resta attiva. Rimuovila e riavvia l'app per cambiarla qui.",
         "go.app.settings.repocketFirebaseKey.help": "Chiave facoltativa per il collector del saldo Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Chiave collector Repocket",
         "go.app.settings.tunnelImage.help": "Immagine container personalizzata per i sidecar del tunnel proxy.",
@@ -139,6 +145,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Proceslimiet per container",
         "go.app.settings.proxiedOnly.help": "Weigert services te starten op het directe IP-adres van deze computer.",
         "go.app.settings.proxiedOnly.label": "Alleen services via proxy",
+        "go.app.settings.proxiedOnly.locked": "{var} is ingesteld voor deze app, dus dit blijft aan. Verwijder de variabele en start de app opnieuw om dit hier te wijzigen.",
         "go.app.settings.repocketFirebaseKey.help": "Optionele sleutel voor de Repocket-saldocollector.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket-collectorsleutel",
         "go.app.settings.tunnelImage.help": "Aangepaste containerimage voor proxy-tunnel-sidecars.",
@@ -154,6 +161,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Limit procesów w kontenerze",
         "go.app.settings.proxiedOnly.help": "Odrzuca uruchamianie usług na bezpośrednim adresie IP tego komputera.",
         "go.app.settings.proxiedOnly.label": "Tylko usługi przez proxy",
+        "go.app.settings.proxiedOnly.locked": "Zmienna {var} jest ustawiona dla tej aplikacji, więc ta opcja pozostaje włączona. Usuń ją i uruchom aplikację ponownie, aby zmienić to tutaj.",
         "go.app.settings.repocketFirebaseKey.help": "Opcjonalny klucz dla kolektora salda Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Klucz kolektora Repocket",
         "go.app.settings.tunnelImage.help": "Niestandardowy obraz kontenera dla kontenerów pomocniczych tunelu proxy.",
@@ -169,6 +177,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Лимит процессов в контейнере",
         "go.app.settings.proxiedOnly.help": "Запрещает запуск сервисов через прямой IP этого компьютера.",
         "go.app.settings.proxiedOnly.label": "Только сервисы через прокси",
+        "go.app.settings.proxiedOnly.locked": "Для этого приложения задана переменная {var}, поэтому параметр остаётся включённым. Удалите её и перезапустите приложение, чтобы изменить его здесь.",
         "go.app.settings.repocketFirebaseKey.help": "Необязательный ключ для сборщика баланса Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Ключ сборщика Repocket",
         "go.app.settings.tunnelImage.help": "Переопределение образа контейнера для прокси-туннелей.",
@@ -184,6 +193,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Ліміт процесів у контейнері",
         "go.app.settings.proxiedOnly.help": "Забороняє запуск сервісів через пряму IP-адресу цього комп'ютера.",
         "go.app.settings.proxiedOnly.label": "Лише сервіси через проксі",
+        "go.app.settings.proxiedOnly.locked": "Для цього застосунку задано змінну {var}, тому параметр залишається увімкненим. Видаліть її та перезапустіть застосунок, щоб змінити його тут.",
         "go.app.settings.repocketFirebaseKey.help": "Необов'язковий ключ для збирача балансу Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Ключ збирача Repocket",
         "go.app.settings.tunnelImage.help": "Перевизначення образу контейнера для проксі-тунелів.",
@@ -199,6 +209,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Konteyner işlem sınırı",
         "go.app.settings.proxiedOnly.help": "Hizmetlerin bu bilgisayarın doğrudan IP adresiyle başlamasını engeller.",
         "go.app.settings.proxiedOnly.label": "Yalnızca proxy kullanan hizmetler",
+        "go.app.settings.proxiedOnly.locked": "{var} bu uygulama için ayarlı, bu yüzden bu seçenek açık kalır. Burada değiştirmek için değişkeni kaldırıp uygulamayı yeniden başlatın.",
         "go.app.settings.repocketFirebaseKey.help": "Repocket bakiye toplayıcısı için isteğe bağlı anahtar.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket toplayıcı anahtarı",
         "go.app.settings.tunnelImage.help": "Proxy tünel yardımcı konteynerleri için özel görüntü.",
@@ -214,6 +225,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "حد العمليات في الحاوية",
         "go.app.settings.proxiedOnly.help": "رفض تشغيل الخدمات على عنوان IP المباشر لهذا الجهاز.",
         "go.app.settings.proxiedOnly.label": "الخدمات عبر الوكيل فقط",
+        "go.app.settings.proxiedOnly.locked": "تم تعيين {var} لهذا التطبيق، لذلك يبقى هذا الخيار مفعّلًا. أزل المتغير وأعد تشغيل التطبيق لتغييره هنا.",
         "go.app.settings.repocketFirebaseKey.help": "مفتاح اختياري لجامع رصيد Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "مفتاح جامع Repocket",
         "go.app.settings.tunnelImage.help": "تخصيص صورة الحاوية لحاويات نفق الوكيل.",
@@ -229,6 +241,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "कंटेनर प्रोसेस सीमा",
         "go.app.settings.proxiedOnly.help": "इस कंप्यूटर के सीधे IP पर सेवाएँ शुरू करने से रोकें।",
         "go.app.settings.proxiedOnly.label": "केवल प्रॉक्सी वाली सेवाएँ",
+        "go.app.settings.proxiedOnly.locked": "इस ऐप के लिए {var} सेट है, इसलिए यह चालू रहता है। इसे यहाँ बदलने के लिए वेरिएबल हटाएँ और ऐप फिर से शुरू करें।",
         "go.app.settings.repocketFirebaseKey.help": "Repocket बैलेंस कलेक्टर के लिए वैकल्पिक कुंजी।",
         "go.app.settings.repocketFirebaseKey.label": "Repocket कलेक्टर कुंजी",
         "go.app.settings.tunnelImage.help": "प्रॉक्सी टनल साइडकार के लिए कस्टम कंटेनर इमेज।",
@@ -244,6 +257,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Batas proses kontainer",
         "go.app.settings.proxiedOnly.help": "Tolak menjalankan layanan pada IP langsung komputer ini.",
         "go.app.settings.proxiedOnly.label": "Hanya layanan melalui proxy",
+        "go.app.settings.proxiedOnly.locked": "{var} diatur untuk aplikasi ini, jadi opsi ini tetap aktif. Hapus variabel itu dan mulai ulang aplikasi untuk mengubahnya di sini.",
         "go.app.settings.repocketFirebaseKey.help": "Kunci opsional untuk kolektor saldo Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Kunci kolektor Repocket",
         "go.app.settings.tunnelImage.help": "Ganti citra kontainer untuk sidecar tunnel proxy.",
@@ -259,6 +273,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Giới hạn tiến trình container",
         "go.app.settings.proxiedOnly.help": "Từ chối khởi chạy dịch vụ trên IP trực tiếp của máy tính này.",
         "go.app.settings.proxiedOnly.label": "Chỉ chạy dịch vụ qua proxy",
+        "go.app.settings.proxiedOnly.locked": "{var} đã được đặt cho ứng dụng này nên tùy chọn này luôn bật. Hãy gỡ biến đó và khởi động lại ứng dụng để thay đổi tại đây.",
         "go.app.settings.repocketFirebaseKey.help": "Khóa tùy chọn cho bộ thu thập số dư Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Khóa bộ thu thập Repocket",
         "go.app.settings.tunnelImage.help": "Image container tùy chỉnh cho sidecar đường hầm proxy.",
@@ -274,6 +289,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "จำกัดจำนวนโปรเซสของคอนเทนเนอร์",
         "go.app.settings.proxiedOnly.help": "ปฏิเสธการเริ่มบริการด้วย IP โดยตรงของเครื่องนี้",
         "go.app.settings.proxiedOnly.label": "เฉพาะบริการผ่านพร็อกซี",
+        "go.app.settings.proxiedOnly.locked": "มีการตั้งค่า {var} สำหรับแอปนี้ ตัวเลือกนี้จึงเปิดอยู่เสมอ ลบตัวแปรนี้แล้วเริ่มแอปใหม่เพื่อเปลี่ยนที่นี่",
         "go.app.settings.repocketFirebaseKey.help": "คีย์เพิ่มเติมสำหรับตัวเก็บยอดเงิน Repocket",
         "go.app.settings.repocketFirebaseKey.label": "คีย์ตัวเก็บข้อมูล Repocket",
         "go.app.settings.tunnelImage.help": "กำหนดอิมเมจคอนเทนเนอร์เองสำหรับพร็อกซีทันเนล",
@@ -289,6 +305,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "Limitasyon ng proseso ng container",
         "go.app.settings.proxiedOnly.help": "Tanggihan ang pagpapatakbo ng serbisyo sa direktang IP ng computer na ito.",
         "go.app.settings.proxiedOnly.label": "Mga serbisyong may proxy lang",
+        "go.app.settings.proxiedOnly.locked": "Nakatakda ang {var} para sa app na ito, kaya nananatiling naka-on ito. Alisin ito at simulan muli ang app para mabago ito rito.",
         "go.app.settings.repocketFirebaseKey.help": "Opsyonal na susi para sa Repocket balance collector.",
         "go.app.settings.repocketFirebaseKey.label": "Susi ng Repocket collector",
         "go.app.settings.tunnelImage.help": "Pamalit na container image para sa mga sidecar ng proxy tunnel.",
@@ -304,6 +321,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "容器进程数上限",
         "go.app.settings.proxiedOnly.help": "拒绝在本机直连 IP 上启动收益服务。",
         "go.app.settings.proxiedOnly.label": "仅允许代理服务",
+        "go.app.settings.proxiedOnly.locked": "此应用设置了 {var}，因此该选项保持开启。请移除该变量并重新启动应用，然后再在此处更改。",
         "go.app.settings.repocketFirebaseKey.help": "用于 Repocket 余额采集器的可选覆盖密钥。",
         "go.app.settings.repocketFirebaseKey.label": "Repocket 采集器密钥",
         "go.app.settings.tunnelImage.help": "覆盖代理隧道边车使用的容器镜像。",
@@ -319,6 +337,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "コンテナのプロセス数上限",
         "go.app.settings.proxiedOnly.help": "この PC の直接 IP でのサービス起動を拒否します。",
         "go.app.settings.proxiedOnly.label": "プロキシ経由のサービスのみ",
+        "go.app.settings.proxiedOnly.locked": "このアプリに {var} が設定されているため、この設定はオンのままです。ここで変更するには、変数を削除してアプリを再起動してください。",
         "go.app.settings.repocketFirebaseKey.help": "Repocket 残高コレクター用の任意の上書きキー。",
         "go.app.settings.repocketFirebaseKey.label": "Repocket コレクターキー",
         "go.app.settings.tunnelImage.help": "プロキシトンネル用サイドカーのコンテナイメージを上書きします。",
@@ -334,6 +353,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.pidsLimit.label": "컨테이너 프로세스 제한",
         "go.app.settings.proxiedOnly.help": "이 컴퓨터의 직접 IP에서 서비스가 시작되지 않도록 차단합니다.",
         "go.app.settings.proxiedOnly.label": "프록시 전용 서비스",
+        "go.app.settings.proxiedOnly.locked": "이 앱에 {var} 변수가 설정되어 있어 이 옵션은 계속 켜져 있습니다. 여기서 변경하려면 변수를 제거하고 앱을 다시 시작하세요.",
         "go.app.settings.repocketFirebaseKey.help": "Repocket 잔액 수집기용 선택적 재정의 키입니다.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket 수집기 키",
         "go.app.settings.tunnelImage.help": "프록시 터널 사이드카용 컨테이너 이미지를 재정의합니다.",

@@ -4,7 +4,7 @@ use crate::docker::{
     *,
 };
 use crate::failed_starts::{FailedStart, FailedStartRetrier, RetryHost, failed_starts};
-use cashpilot_desktop_app::{HeldSlug, SlugLocker, traits::FakeLanFence};
+use cashpilot_desktop_app::{HeldSlug, RouteError, SlugLocker, traits::FakeLanFence};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 #[derive(Default)]
@@ -560,8 +560,8 @@ impl Jobs {
     }
 }
 impl DirectStart for Jobs {
-    fn direct_start_allowed(&self, slug: &str) -> Result<(), String> {
-        self.docker.direct_start_allowed(slug)
+    fn direct_start_allowed(&self, slug: &str, l: Option<i64>) -> Result<(), RouteError> {
+        self.docker.direct_start_allowed(slug, l)
     }
 }
 impl RetryHost for Jobs {

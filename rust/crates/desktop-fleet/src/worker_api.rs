@@ -122,6 +122,8 @@ pub trait WorkerApiBackend: Send + Sync {
     fn client_id(&self) -> String;
     fn docker_available(&self) -> bool;
     fn ui_connected(&self) -> bool;
+    /// `DesktopApp::proxied_only`, the answer the start check takes; one that cannot be read
+    /// counts as on.
     fn proxied_only(&self) -> bool;
     fn worker_api_wanted(&self) -> bool;
     fn current_worker_key(&self) -> String;

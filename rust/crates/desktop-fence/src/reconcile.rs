@@ -285,7 +285,7 @@ impl<D: Docker> Reconciler<D> {
                 if !self.gated(&summary)
                     && err.contains("network")
                     && err.contains("not found")
-                    && (fresh.tunnel || docker.direct_start_allowed(&fresh.slug).is_ok())
+                    && (fresh.tunnel || docker.direct_start_allowed(&fresh.slug, None).is_ok())
                 {
                     let _ = docker.start(&e.id).await;
                 }

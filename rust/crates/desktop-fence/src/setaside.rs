@@ -552,7 +552,9 @@ async fn start_direct<D: Docker + ?Sized>(
     c: &Inspect,
 ) -> Result<(), String> {
     let slug = c.labels.as_ref().and_then(|l| l.get(LABEL_SERVICE));
-    docker.direct_start_allowed(slug.map_or("", String::as_str))?;
+    docker
+        .direct_start_allowed(slug.map_or("", String::as_str), None)
+        .map_err(|e| e.to_string())?;
     within(deadline, docker.start(&c.id))
         .await
         .map_err(|e| e.to_string())

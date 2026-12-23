@@ -477,6 +477,33 @@ pub struct ContainerShape {
     pub gpu: Vec<String>,
 }
 
+/// Why a service was not started from this computer's own IP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteError {
+    /// Refused: `proxied_only` or `route_locked`. Not readable, so refused too:
+    /// `setting_unknown` or `route_unknown`.
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl fmt::Display for RouteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for RouteError {}
+
+/// Whether a service may run from this computer's own IP. Every direct start asks this under
+/// the service's lock, right before the start.
+pub trait DirectStart: Send + Sync {
+    /// Reads the setting and the route of `slug` anew at each call. An error when only proxies
+    /// are allowed, when `slug` has a route, or when either cannot be read. `leaving` is the
+    /// proxy whose route the user agreed to leave: it allows that route only, and never a start
+    /// that the setting refuses.
+    fn direct_start_allowed(&self, slug: &str, leaving: Option<i64>) -> Result<(), RouteError>;
+}
+
 /// Async, cancellable engine trait for Docker / Podman / native earner providers.
 pub trait ContainerRuntime: Send + Sync {
     /// Go `shapeReader.ContainerShapes` (`internal/services/container_drift.go:20-60`):

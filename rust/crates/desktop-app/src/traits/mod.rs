@@ -29,9 +29,9 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub use container::FakeContainerRuntime;
 pub use container::{
     BoundContainerSession, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
-    ContainerRuntime, ContainerShape, ContainerStats, DataMount, DeploySpec, HeldSlug, MountSpec,
-    PortMapping, RemovalPlan, RemoveOptions, RuntimeStatus, SlugLocker, SlugReleaseGuard,
-    UnavailableContainerRuntime,
+    ContainerRuntime, ContainerShape, ContainerStats, DataMount, DeploySpec, DirectStart, HeldSlug,
+    MountSpec, PortMapping, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus, SlugLocker,
+    SlugReleaseGuard, UnavailableContainerRuntime,
 };
 
 #[cfg(any(test, feature = "fakes"))]

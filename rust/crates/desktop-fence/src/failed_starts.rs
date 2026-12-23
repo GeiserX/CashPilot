@@ -191,7 +191,8 @@ impl FailedStartRetrier {
         if !now.iter().any(|g| g.id == f.id) {
             return Err(ERR_NO_LONGER_FAILED.into());
         }
-        host.direct_start_allowed(&f.slug)?;
+        host.direct_start_allowed(&f.slug, None)
+            .map_err(|e| e.to_string())?;
         self.tried_at
             .lock()
             .unwrap()
@@ -208,6 +209,7 @@ mod tests {
     use super::*;
     use crate::docker::fake::{Container, FakeDocker};
     use crate::docker::{DESKTOP_RUNTIME, LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUNTIME};
+    use cashpilot_desktop_app::RouteError;
 
     fn earner(slug: &str, name: &str, state: &str, error: &str, policy: &str) -> Container {
         Container {
@@ -314,11 +316,14 @@ mod tests {
     }
 
     impl DirectStart for Host {
-        fn direct_start_allowed(&self, slug: &str) -> Result<(), String> {
+        fn direct_start_allowed(&self, slug: &str, l: Option<i64>) -> Result<(), RouteError> {
             if self.routed {
-                return Err("it runs through a proxy".into());
+                return Err(RouteError {
+                    code: "route_locked",
+                    message: "it runs through a proxy".into(),
+                });
             }
-            self.docker.direct_start_allowed(slug)
+            self.docker.direct_start_allowed(slug, l)
         }
     }
 

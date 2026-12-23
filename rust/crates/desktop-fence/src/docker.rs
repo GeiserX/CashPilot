@@ -5,6 +5,7 @@
 //! are Go's (runtime.go, copies.go, desktop_containers.go, proxied.go).
 
 use cashpilot_desktop_app::BoxFuture;
+pub use cashpilot_desktop_app::DirectStart;
 use cashpilot_desktop_native::i18n::ts;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -79,15 +80,6 @@ pub struct Summary {
     pub network_mode: String,
     /// `NetworkSettings.Networks`: endpoint network name to its `NetworkID`.
     pub networks: BTreeMap<String, String>,
-}
-
-/// Whether a service may run from this computer's own IP. Every start the app makes on its
-/// own asks this under the service's lock, right before the start.
-pub trait DirectStart: Send + Sync {
-    /// The decision that a start by the user takes, without leaving a route: an error, with
-    /// its reason, when only proxies are allowed, when `slug` has a route, or when its
-    /// route cannot be read.
-    fn direct_start_allowed(&self, slug: &str) -> Result<(), String>;
 }
 
 /// The Docker calls of the fence rows.
@@ -260,6 +252,7 @@ pub mod fake {
     //! harness names it (`GET /containers/{name}/json`, ...).
 
     use super::*;
+    use cashpilot_desktop_app::RouteError;
     use std::sync::{Arc, Mutex};
 
     #[derive(Debug, Clone, Default)]
@@ -366,8 +359,14 @@ pub mod fake {
     }
 
     impl DirectStart for FakeDocker {
-        fn direct_start_allowed(&self, _slug: &str) -> Result<(), String> {
-            self.no_direct.lock().unwrap().clone().map_or(Ok(()), Err)
+        fn direct_start_allowed(&self, _: &str, _: Option<i64>) -> Result<(), RouteError> {
+            let refused = self.no_direct.lock().unwrap().clone();
+            refused.map_or(Ok(()), |message| {
+                Err(RouteError {
+                    code: "proxied_only",
+                    message,
+                })
+            })
         }
     }
 

@@ -29,9 +29,7 @@ pub use image_updates::{
     RESULT_UNKNOWN, RESULT_UPDATED, UPDATE_GAP, anything_on, effective_mode, image_update_seen,
     is_due, normalize, today_str, validate_and_merge,
 };
-pub use lifecycle::{
-    DeployOptions, IsolationResult, PROXIED_ONLY_ENV, RouteError, is_proxied_only,
-};
+pub use lifecycle::{DeployOptions, IsolationResult};
 pub use preflight::{
     FleetPeer, LineScore, PreflightFinding, PreflightInput, PreflightReport,
     VERDICT_CHECK_YOURSELF, VERDICT_EARNS_NOTHING, VERDICT_LOOKS_FINE, VERDICT_REDUCED, assess,
@@ -286,18 +284,8 @@ impl ServiceManager {
             .into());
         }
 
-        let app_dir = image_updates::app_dir_of(&self.app)?;
-        // M14: fail closed when config.json exists but cannot be read/parsed.
-        let (cfg, _) = load_config(&app_dir)?;
-
-        let left_proxy = lifecycle::check_direct_allowed(
-            &self.app,
-            slug,
-            &svc.name,
-            opts.leave_route,
-            cfg.proxied_only,
-        )
-        .map_err(|e| e.message)?;
+        let left_proxy = lifecycle::check_direct_allowed(&self.app, slug, opts.leave_route)
+            .map_err(|e| e.message)?;
 
         // Go `startDeploy` (`app.go:1832-1840`): the explicit saves so far, read under the
         // credentials lock, so a save made while this deploy runs wins over its form.
@@ -658,15 +646,7 @@ impl ServiceManager {
     pub async fn start_service(&self, slug: &str) -> Result<(), String> {
         self.app.ready()?;
         let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        let svc = self.catalog.get(slug);
-        let name = svc
-            .as_ref()
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| slug.to_owned());
-        let app_dir = image_updates::app_dir_of(&self.app)?;
-        let (cfg, _) = load_config(&app_dir)?;
-        lifecycle::check_direct_allowed(&self.app, slug, &name, false, cfg.proxied_only)
-            .map_err(|e| e.message)?;
+        lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
 
         self.start_guarded(&held, slug, 1, None).await?;
         let _ = lifecycle::update_deployment_status(&self.app, slug, "running");
@@ -678,15 +658,7 @@ impl ServiceManager {
     pub async fn restart_service(&self, slug: &str) -> Result<(), String> {
         self.app.ready()?;
         let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        let svc = self.catalog.get(slug);
-        let name = svc
-            .as_ref()
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| slug.to_owned());
-        let app_dir = image_updates::app_dir_of(&self.app)?;
-        let (cfg, _) = load_config(&app_dir)?;
-        lifecycle::check_direct_allowed(&self.app, slug, &name, false, cfg.proxied_only)
-            .map_err(|e| e.message)?;
+        lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
 
         let timeout_secs = self.stop_timeout_for(slug);
         self.start_guarded(&held, slug, 1, Some(timeout_secs))
@@ -802,15 +774,7 @@ impl ServiceManager {
         }
         self.app.ready()?;
         let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        let name = self
-            .catalog
-            .get(slug)
-            .map(|s| s.name)
-            .unwrap_or_else(|| slug.to_owned());
-        let app_dir = image_updates::app_dir_of(&self.app)?;
-        let (cfg, _) = load_config(&app_dir)?;
-        lifecycle::check_direct_allowed(&self.app, slug, &name, false, cfg.proxied_only)
-            .map_err(|e| e.message)?;
+        lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
 
         self.start_guarded(&held, slug, n, None).await?;
         lifecycle::record_runtime_event(&self.app, slug, "copy_started", &format!("copy {n}"));

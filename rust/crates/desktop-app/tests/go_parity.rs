@@ -4,8 +4,8 @@
 
 use cashpilot_desktop_app::{
     AppEvent, CatalogEntryMeta, CatalogProvider, ContainerError, ContainerRuntime,
-    DEFAULT_LOG_CAP_BYTES, DeploySpec, DesktopApp, DeviceLinkMeta, ERR_STILL_STARTING, Engines,
-    FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
+    DEFAULT_LOG_CAP_BYTES, DeploySpec, DesktopApp, DeviceLinkMeta, DirectStart, ERR_STILL_STARTING,
+    Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
     FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
     FenceStatus, Firewall, FirewallError, FirewallRuleSpec, HeldSlug, IP_QUALITY_LISTS,
     JoinRequest, JoinResult, Keychain, KeychainError, LanFence, MountSpec, PairingEnroller,
@@ -2146,7 +2146,7 @@ async fn p1_11_full_fr_locale_map_and_saved_language_overrides_os_on_restart() {
     let fr = cashpilot_desktop_app::i18n::messages_for("fr").expect("fr map");
     let es = cashpilot_desktop_app::i18n::messages_for("es").expect("es map");
     let de = cashpilot_desktop_app::i18n::messages_for("de").expect("de map");
-    // 2,835 Go filtered keys + 13 4.0-only Settings keys = 2,848.
+    // 2,835 Go filtered keys + 14 4.0-only Settings keys = 2,849.
     assert!(
         fr.len() >= 2835,
         "expected full Go fr map (>= 2835 keys), got {}",
@@ -2633,4 +2633,149 @@ async fn p3_fixes_first_slot_registrar_and_per_app_store_guard() {
     let (app2, _) = started_app(&dir2);
     let cross_app = app1.with_store(|_| app2.with_store(|_| 42usize)).unwrap();
     assert_eq!(cross_app, Ok(42));
+}
+
+fn started_with_env(dir: &TempDir, raw: &str) -> DesktopApp {
+    let app = DesktopApp::new(make_engines().engines, Arc::new(RecordingEventSink::new()));
+    let mut opts = StartupOptions::new(dir.path());
+    opts.os_locales = vec!["en-US".to_owned()];
+    opts.env
+        .insert("CASHPILOT_PROXIED_ONLY".to_owned(), raw.to_owned());
+    app.startup(opts).expect("startup succeeds");
+    app
+}
+
+fn set_route(app: &DesktopApp, slug: &str, proxy: i64) {
+    app.with_store(|store| {
+        store
+            .connection()
+            .execute(
+                "INSERT OR REPLACE INTO routes (slug, proxy_id, created_at) VALUES (?1, ?2, '')",
+                rusqlite::params![slug, proxy],
+            )
+            .unwrap();
+    })
+    .unwrap();
+}
+
+fn refusal(app: &DesktopApp, slug: &str, leaving: Option<i64>) -> Option<&'static str> {
+    app.direct_start_allowed(slug, leaving)
+        .err()
+        .map(|e| e.code)
+}
+
+/// Proxy-only is on when the environment or the saved setting says so, and the start check,
+/// the settings row and the app state all give that one answer.
+#[tokio::test]
+async fn proxied_only_is_on_when_the_environment_or_the_setting_says_so() {
+    for (env, saved, want) in [
+        ("", "false", false),
+        ("", "true", true),
+        ("on", "false", true),
+        ("on", "true", true),
+        ("off", "true", true),
+        ("off", "false", false),
+    ] {
+        let dir = TempDir::new().unwrap();
+        // Saved first, without the variable: while it is on, "off" is not taken.
+        let (app, _) = started_app(&dir);
+        app.save_settings(&BTreeMap::from([("proxiedOnly".into(), saved.into())]))
+            .await
+            .unwrap();
+        app.shutdown().unwrap();
+        let app = started_with_env(&dir, env);
+
+        let case = format!("env {env:?}, saved {saved}");
+        assert_eq!(app.proxied_only(), Ok(want), "{case}");
+        let refused = want.then_some("proxied_only");
+        assert_eq!(refusal(&app, "pawns", None), refused, "{case}");
+        let state = app.get_app_state().await.unwrap();
+        assert_eq!(state.route.proxied_only, want, "{case}");
+        let settings = app.get_settings_state().unwrap();
+        let row = settings
+            .environment
+            .iter()
+            .find(|r| r.key == "proxiedOnly")
+            .unwrap();
+        assert_eq!(row.value, want.to_string(), "{case}");
+        assert_eq!(row.read_only, env == "on", "{case}");
+        assert_eq!(
+            row.help.contains("CASHPILOT_PROXIED_ONLY"),
+            env == "on",
+            "{case}"
+        );
+    }
+}
+
+/// While the environment holds proxy-only on, the Settings screen cannot turn it off, and a
+/// save of another setting does not store the held value.
+#[tokio::test]
+async fn a_held_proxied_only_is_neither_turned_off_nor_stored() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    app.save_settings(&BTreeMap::from([("proxiedOnly".into(), "false".into())]))
+        .await
+        .unwrap();
+    app.shutdown().unwrap();
+    let app = started_with_env(&dir, "1");
+
+    let err = app
+        .save_settings(&BTreeMap::from([("proxiedOnly".into(), "false".into())]))
+        .await
+        .unwrap_err();
+    assert!(err.contains("CASHPILOT_PROXIED_ONLY"), "{err}");
+
+    app.save_settings(&BTreeMap::from([
+        ("proxiedOnly".into(), "true".into()),
+        ("collectIntervalMinutes".into(), "45".into()),
+    ]))
+    .await
+    .unwrap();
+    let saved = app.live_config().unwrap();
+    assert_eq!(saved.collect_interval_minutes, 45);
+    assert_eq!(saved.proxied_only, Some(false));
+    app.shutdown().unwrap();
+}
+
+/// A setting or a route that cannot be read allows no direct start, and both are read anew
+/// at each call.
+#[test]
+fn a_direct_start_needs_a_setting_and_a_route_that_can_be_read() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    let config = dir.path().join("config.json");
+    let good = std::fs::read(&config).unwrap();
+    assert_eq!(refusal(&app, "pawns", None), None);
+
+    std::fs::write(&config, "{ not json").unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("setting_unknown"));
+    std::fs::remove_file(&config).unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("setting_unknown"));
+    std::fs::write(&config, good).unwrap();
+    assert_eq!(refusal(&app, "pawns", None), None);
+
+    app.with_store(|s| s.connection().execute("DROP TABLE routes", []).unwrap())
+        .unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("route_unknown"));
+    app.shutdown().unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("setting_unknown"));
+}
+
+/// Leaving a route covers the proxy the user agreed to leave, not one recorded since, and it
+/// never allows what the setting refuses.
+#[tokio::test]
+async fn leaving_a_route_covers_that_route_only() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    set_route(&app, "pawns", 3);
+    assert_eq!(refusal(&app, "pawns", None), Some("route_locked"));
+    assert_eq!(refusal(&app, "pawns", Some(3)), None);
+    assert_eq!(refusal(&app, "honeygain", None), None);
+    set_route(&app, "pawns", 4);
+    assert_eq!(refusal(&app, "pawns", Some(3)), Some("route_locked"));
+
+    app.save_settings(&BTreeMap::from([("proxiedOnly".into(), "true".into())]))
+        .await
+        .unwrap();
+    assert_eq!(refusal(&app, "pawns", Some(4)), Some("proxied_only"));
 }

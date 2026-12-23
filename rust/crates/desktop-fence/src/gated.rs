@@ -362,8 +362,8 @@ impl<D: Docker> GatedStarts<D> {
             return Err(StartWaiting::Failed(not_behind_filter()));
         }
         self.docker
-            .direct_start_allowed(slug)
-            .map_err(StartWaiting::Failed)?;
+            .direct_start_allowed(slug, None)
+            .map_err(|e| StartWaiting::Failed(e.to_string()))?;
         bounded(self.docker.start(id))
             .await
             .map_err(|e| StartWaiting::Failed(e.to_string()))

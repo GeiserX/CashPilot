@@ -49,7 +49,7 @@ pub use settings::{
     CollectorSetting, DesktopConfigView, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpGeoStatus,
     IpQualityListStatus, MAX_MINER_DEVICES, SUPPORTED_CURRENCIES, SaveSettingsOutcome,
     SettingsState, clean_ip_checks_mode, first_lan_address, fleet_url_for, is_supported_currency,
-    join_host_port, supported_currencies, validate_miners_list, validate_server_url,
+    join_host_port, proxied_only, supported_currencies, validate_miners_list, validate_server_url,
 };
 pub use state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
@@ -58,11 +58,11 @@ pub use state::{
 pub use traits::{
     BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,
     ContainerEvent, ContainerInfo, ContainerRuntime, ContainerShape, ContainerStats, DataMount,
-    DeploySpec, EmptyCatalogProvider, FenceStatus, Firewall, FirewallError, FirewallRuleGuard,
-    FirewallRuleSpec, FirewallRuleState, HeldSlug, JoinRequest, JoinResult, Keychain,
-    KeychainBackendAdapter, KeychainError, LanFence, MountSpec, NoopSchedulerProvider,
+    DeploySpec, DirectStart, EmptyCatalogProvider, FenceStatus, Firewall, FirewallError,
+    FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState, HeldSlug, JoinRequest, JoinResult,
+    Keychain, KeychainBackendAdapter, KeychainError, LanFence, MountSpec, NoopSchedulerProvider,
     NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError, PortMapping,
-    RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, SchedulerProvider,
+    RegistrarError, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus, SchedulerProvider,
     ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, SlugLocker,
     SlugReleaseGuard, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
     UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,

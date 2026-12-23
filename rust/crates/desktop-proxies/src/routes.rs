@@ -9,36 +9,7 @@ use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Go routes.go:24.
-pub const PROXIED_ONLY_ENV: &str = "CASHPILOT_PROXIED_ONLY";
-
-/// Go `ProxiedOnly` (routes.go:27-33) over the variable's value.
-pub fn proxied_only_value(raw: &str) -> bool {
-    matches!(
-        raw.trim().to_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
-}
-
-/// Go `ProxiedOnly`: only whoever starts the app can set it.
-pub fn proxied_only() -> bool {
-    proxied_only_value(&std::env::var(PROXIED_ONLY_ENV).unwrap_or_default())
-}
-
-/// Go `RouteError` (routes.go:37-42): code is route_locked, route_unknown or proxied_only.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RouteError {
-    pub code: &'static str,
-    pub message: String,
-}
-
-impl fmt::Display for RouteError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for RouteError {}
+const PROXIED_ONLY_ENV: &str = "CASHPILOT_PROXIED_ONLY";
 
 /// The route rows of the store (Go store/routes.go), and the rows the route rules
 /// read beside them.
@@ -158,41 +129,6 @@ pub fn or_text(s: &str, fallback: &str) -> String {
     } else {
         s.to_owned()
     }
-}
-
-/// Go `directAllowed` (routes.go:52-71): the proxy the service leaves, when
-/// `leave_route` lets it.
-pub fn direct_allowed(
-    store: &dyn RouteStore,
-    svc_name: &str,
-    slug: &str,
-    leave_route: bool,
-    proxied_only: bool,
-) -> Result<Option<i64>, RouteError> {
-    let name = or_text(svc_name, slug);
-    if proxied_only {
-        return Err(RouteError {
-            code: "proxied_only",
-            message: format!(
-                "This computer runs services only through a proxy ({PROXIED_ONLY_ENV} is set), so {name} was not started from its own IP. \
-                 Deploy it with a route through one of your proxies."
-            ),
-        });
-    }
-    let route = store.get_route(slug).map_err(|err| RouteError {
-        code: "route_unknown",
-        message: format!("Could not read whether {name} runs through a proxy ({err}), so it was not started from this computer's own IP."),
-    })?;
-    if route.is_some() && !leave_route {
-        return Err(RouteError {
-            code: "route_locked",
-            message: format!(
-                "{name} runs through a proxy on this computer. Running it from this computer's own IP shows that IP to {name}. \
-                 Confirm to switch it, or deploy it again with its route. Nothing was deployed."
-            ),
-        });
-    }
-    Ok(route)
 }
 
 /// Go `routeLeftError` (routes.go:87-100).
@@ -425,39 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn proxied_only_and_the_route_lock_are_gos() {
-        for (raw, want) in [
-            ("1", true),
-            (" TRUE ", true),
-            ("on", true),
-            ("yes", true),
-            ("0", false),
-            ("", false),
-        ] {
-            assert_eq!(proxied_only_value(raw), want, "{raw:?}");
-        }
-        let (_d, mut store) = open();
-        let mut s = SqlRoutes(&mut store);
-        let err = direct_allowed(&s, "Pawns", "pawns", false, true).unwrap_err();
-        assert_eq!(err.code, "proxied_only");
-        assert_eq!(
-            err.message,
-            "This computer runs services only through a proxy (CASHPILOT_PROXIED_ONLY is set), so Pawns was not started from its own IP. Deploy it with a route through one of your proxies."
-        );
-        assert_eq!(direct_allowed(&s, "", "pawns", false, false).unwrap(), None);
-        assert_eq!(s.set_route("pawns", 3).unwrap(), None);
-        let err = direct_allowed(&s, "", "pawns", false, false).unwrap_err();
-        assert_eq!(
-            (err.code, err.message.as_str()),
-            (
-                "route_locked",
-                "pawns runs through a proxy on this computer. Running it from this computer's own IP shows that IP to pawns. Confirm to switch it, or deploy it again with its route. Nothing was deployed."
-            )
-        );
-        assert_eq!(
-            direct_allowed(&s, "", "pawns", true, false).unwrap(),
-            Some(3)
-        );
+    fn a_route_left_error_names_the_proxy() {
         assert_eq!(
             route_left_error("Pawns", "pawns", 3, None, "port taken "),
             "Pawns did not start from this computer's own IP: port taken Its copy through proxy 3 had already been removed, so Pawns does not run through that proxy now. To run it through the proxy again, deploy Pawns with proxy 3 chosen in the Route box."
@@ -577,7 +481,7 @@ mod tests {
         }
     }
 
-    // The route left behind keeps refusing a direct start, so the error names it.
+    // The route left behind (read above) keeps refusing a direct start, so the error names it.
     #[test]
     fn a_route_that_cannot_be_taken_back_is_reported() {
         for before in [None, Some(2), Some(1)] {
@@ -598,12 +502,6 @@ mod tests {
                 err.contains("The route of Svc pawns through proxy 1 is still recorded")
                     && err.contains("disk trouble"),
                 "{err}"
-            );
-            assert_eq!(
-                direct_allowed(&s, "", "pawns", false, false)
-                    .unwrap_err()
-                    .code,
-                "route_locked"
             );
         }
     }
