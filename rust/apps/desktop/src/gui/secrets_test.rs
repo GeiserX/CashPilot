@@ -3,7 +3,8 @@
 //! Every secret of the app gets a value with [`MARK`] in it. Then the code behind every
 //! command of `permissions/local.toml` runs, also with wrong input, and the mark must be
 //! in no answer, error, event or log line, also not in capitals, percent-encoded or cut
-//! short.
+//! short. Only the whole value and its first and last four characters are searched, so a
+//! piece from the middle of a secret is not found. For the master key it is eight.
 //! The commands themselves need a real window, so this runs what they call. A secret that a
 //! command's own few lines in `gui.rs` or `system.rs` add is not found here. A command without a line here fails the test, and so does a
 //! new secret: `every_secret` names each field of the config and each keychain entry.
@@ -86,8 +87,8 @@ fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 /// Put a marked value in every place that can hold a secret. The master key has a fixed
-/// form, so its text comes back to be searched for as it is.
-fn every_secret(dir: &Path, keychain: &FakeKeychain) -> String {
+/// form, so the caller makes it and searches for its text.
+fn every_secret(dir: &Path, keychain: &FakeKeychain, master: &str) {
     let address = format!(
         "https://attic:{}@hub.example.test:8443/base",
         marked("address")
@@ -165,7 +166,6 @@ fn every_secret(dir: &Path, keychain: &FakeKeychain) -> String {
     )
     .unwrap();
 
-    let master = MasterKey::generate().unwrap().to_base64();
     let credential = |name: &str| {
         serde_json::to_string(&PairingCredential {
             revision: REVISION.to_owned(),
@@ -175,7 +175,7 @@ fn every_secret(dir: &Path, keychain: &FakeKeychain) -> String {
         .unwrap()
     };
     let entries = [
-        (kc::ACCOUNT_MASTER_KEY, master.clone()),
+        (kc::ACCOUNT_MASTER_KEY, master.to_owned()),
         (kc::ACCOUNT_FLEET_KEY, marked("fleet")),
         (kc::ACCOUNT_PAIRING, credential("pairing")),
         (kc::ACCOUNT_PAIRING_ALT, credential("other-pairing")),
@@ -195,7 +195,6 @@ fn every_secret(dir: &Path, keychain: &FakeKeychain) -> String {
             .set(kc::KEYRING_SERVICE, account, &kc::Secret::new(text))
             .unwrap();
     }
-    master
 }
 
 /// One service that is collected and has a device to link, so that the code that reads
@@ -440,10 +439,10 @@ fn read_logs(dir: &Path, seen: &mut Seen) {
     assert!(lines > 0, "no log line was read");
 }
 
-fn every_command_without_a_secret() {
+fn every_command_without_a_secret(master: &str) {
     let dir = tempfile::TempDir::new().unwrap();
     let keychain = Arc::new(FakeKeychain::default());
-    let master = every_secret(dir.path(), &keychain);
+    every_secret(dir.path(), &keychain, master);
     let events = Arc::new(RecordingEventSink::new());
     let app = Arc::new(DesktopApp::new(engines(keychain.clone()), events.clone()));
     let mut opts = StartupOptions::new(dir.path());
@@ -548,11 +547,11 @@ fn every_command_without_a_secret() {
     assert!(events.iter().any(told), "no event about the clipboard");
     seen.add("an event", format!("{events:?}"));
     read_logs(&desk.dir, &mut seen);
-    seen.check(&master);
+    seen.check(master);
 }
 
 /// A start that fails shows its error on the first page.
-fn a_broken_or_old_file() {
+fn a_broken_or_old_file(master: &str) {
     let text = marked("file");
     let old = serde_json::json!({ "fleetApiKey": text, "legacyFleetApiKey": text, "mode": "lead" });
     let wrong = serde_json::json!({ "collectorKeys": text, "upstreamUrl": [text] });
@@ -572,7 +571,7 @@ fn a_broken_or_old_file() {
         let dir = tempfile::TempDir::new().unwrap();
         let keychain = Arc::new(FakeKeychain::default());
         if file == PAIRING_FILE {
-            every_secret(dir.path(), &keychain);
+            every_secret(dir.path(), &keychain, master);
         }
         std::fs::write(dir.path().join(file), content).unwrap();
         let events = Arc::new(RecordingEventSink::new());
@@ -602,7 +601,7 @@ fn a_broken_or_old_file() {
         failed >= 3,
         "only {failed} of the broken files stopped the start"
     );
-    seen.check("");
+    seen.check(master);
 }
 
 /// The search finds a value that was changed on its way, and nothing in other text.
@@ -642,26 +641,28 @@ fn the_search_finds_a_changed_secret() {
     }
 }
 
-/// Both run in a process of their own, because its printed lines are searched too.
+/// Both run in a process of their own, because its printed lines are searched too. This
+/// process makes the master key, so it can search for it in them.
 #[test]
 fn no_secret_reaches_the_window_or_a_log() {
-    const CHILD: &str = "CASHPILOT_TEST_MARKED_SECRETS";
-    if std::env::var_os(CHILD).is_some() {
-        every_command_without_a_secret();
-        a_broken_or_old_file();
+    const CHILD: &str = "CASHPILOT_TEST_MASTER_KEY";
+    if let Ok(master) = std::env::var(CHILD) {
+        every_command_without_a_secret(&master);
+        a_broken_or_old_file(&master);
         eprintln!("both parts ran");
         return;
     }
+    let master = MasterKey::generate().unwrap().to_base64();
     let name = std::thread::current().name().unwrap().to_owned();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([&name, "--exact", "--nocapture"])
-        .env(CHILD, "1")
+        .env(CHILD, &master)
         .output()
         .unwrap();
     let printed = [output.stdout, output.stderr].concat();
     let printed = String::from_utf8_lossy(&printed);
     assert!(
-        !holds_a_secret(&printed, ""),
+        !holds_a_secret(&printed, &master),
         "a printed line holds a marked secret"
     );
     assert!(

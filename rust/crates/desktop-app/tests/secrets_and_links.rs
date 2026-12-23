@@ -338,6 +338,24 @@ fn an_exit_during_a_copy_empties_that_copy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_exit_leaves_the_clipboard_alone_after_it_was_emptied() {
+    let desk = desk_with(|_, _| {});
+    let (copier, clip) = copier(&desk);
+    let copy = copier.copy(SecretName::FleetKey).unwrap().1;
+    copier.empty_later(copy).await;
+    assert_eq!(clip.content(), None);
+    // Another program holds the clipboard now. A try would fail, and use this one up.
+    clip.stuck.store(1, Ordering::SeqCst);
+    copier.empty_now();
+    assert_eq!(clip.stuck.load(Ordering::SeqCst), 1);
+    // A new copy is emptied at the exit again.
+    clip.stuck.store(0, Ordering::SeqCst);
+    copier.copy(SecretName::FleetKey).unwrap();
+    copier.empty_now();
+    assert_eq!(clip.content(), None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_clipboard_that_cannot_be_emptied_is_reported() {
     let desk = desk_with(|_, _| {});
     let (copier, clip) = copier(&desk);

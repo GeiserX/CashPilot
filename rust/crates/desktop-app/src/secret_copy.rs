@@ -90,16 +90,19 @@ impl<H> LastCopy<H> {
         Ok((copied, self.number))
     }
 
-    /// Run `empty` when `copy` is still the last one, or is `None`.
+    /// Run `empty` when `copy` is still the last one, or is `None`. After it worked there is
+    /// nothing left to empty, so the next call does not open the clipboard again.
     pub fn empty<E>(
-        &self,
+        &mut self,
         copy: Option<u64>,
         empty: impl FnOnce(&H) -> Result<(), E>,
     ) -> Result<(), E> {
         match &self.held {
-            Some(held) if copy.is_none_or(|copy| copy == self.number) => empty(held),
-            _ => Ok(()),
+            Some(held) if copy.is_none_or(|copy| copy == self.number) => empty(held)?,
+            _ => return Ok(()),
         }
+        self.held = None;
+        Ok(())
     }
 }
 
