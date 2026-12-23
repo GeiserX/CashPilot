@@ -538,6 +538,15 @@ pub async fn bind(
             }
         }
     }
+    if let Some(raw) = env.raw("CASHPILOT_ALLOWED_VOLUME_ROOTS") {
+        state.allowed_volume_roots_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_PROXY_BIND_MOUNTS") {
+        state.proxy_bind_mounts_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_COMPOSE_DIR") {
+        state.compose_dir_env = raw.to_owned();
+    }
     let state = Arc::new(state);
     let router = build_worker_router_with_state(state.clone());
     let addr = SocketAddr::new(bind_ip, port);

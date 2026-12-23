@@ -1678,6 +1678,49 @@ fn keep_live_mounts(
     (out, kept)
 }
 
+fn refuse_outside_proxy_roots(
+    state: &WorkerState,
+    name: &str,
+    volumes: &[(String, String, String)],
+) -> Result<(), DeployError> {
+    if !state.docker_proxied || volumes.is_empty() {
+        return Ok(());
+    }
+    let entries = crate::lifecycle::proxy_bind_mounts(&state.proxy_bind_mounts_env);
+    let refused: Vec<(&str, String)> = volumes
+        .iter()
+        .filter(|(src, _, _)| src.starts_with('/'))
+        .filter_map(|(src, _, _)| {
+            crate::lifecycle::proxy_bind_refusal(src, &entries).map(|why| (src.as_str(), why))
+        })
+        .collect();
+    if !refused.is_empty() {
+        let refused_list = refused
+            .iter()
+            .map(|(src, _)| *src)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let reasons = refused
+            .iter()
+            .map(|(src, why)| {
+                t(
+                    "err.orchestrator.bind_refused_source_why",
+                    json!({"source": src, "why": why}),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(DeployError::Runtime {
+            status: StatusCode::CONFLICT,
+            message: t(
+                "err.orchestrator.keeps_data_worker_does_not_bind",
+                json!({"name": name, "refused": refused_list, "reasons": reasons}),
+            ),
+        });
+    }
+    Ok(())
+}
+
 async fn ensure_volumes(
     state: &WorkerState,
     volumes: &[(String, String, String)],
@@ -2450,7 +2493,14 @@ pub fn build_create_payload(
     if !volumes.is_empty() {
         let binds: Vec<String> = volumes
             .iter()
-            .map(|(src, tgt, mode)| format!("{src}:{tgt}:{mode}"))
+            .map(|(src, tgt, mode)| {
+                let plain = if src.starts_with('/') {
+                    crate::lifecycle::bind_source_plain(src)
+                } else {
+                    src.clone()
+                };
+                format!("{plain}:{tgt}:{mode}")
+            })
             .collect();
         host_config.insert("Binds".into(), json!(binds));
     }
@@ -2752,6 +2802,7 @@ async fn deploy_raw(
             refuse_critical_mounts(state, slug, &volumes).await?;
             kept_mounts = kept;
         }
+        refuse_outside_proxy_roots(state, &name, &volumes)?;
 
         ensure_volumes(state, &volumes).await?;
         wallet_result = wallet_seed::prepare(
@@ -2867,6 +2918,7 @@ async fn deploy_raw(
                         refuse_critical_mounts(state, slug, &volumes).await?;
                         kept_mounts = kept;
                     }
+                    refuse_outside_proxy_roots(state, &name, &volumes)?;
                 }
             }
             Err(DockerError::NotFound(_)) => {}

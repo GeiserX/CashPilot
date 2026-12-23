@@ -2304,3 +2304,213 @@ async fn step_up_deploy_target_escapes_non_ascii_like_python() {
     );
     handle.abort();
 }
+
+#[tokio::test]
+async fn volume_allowlist_compose_dir_and_proxy_bind_checks_match_3x() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+
+    // 1. CASHPILOT_ALLOWED_VOLUME_ROOTS opens /mnt/user/storj (and subdirs), never /mnt/user or /etc/shadow.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.allowed_volume_roots_env = "/mnt/user/storj:/mnt/user:/etc/shadow".into();
+        let router = build_worker_router_with_state(Arc::new(st));
+
+        // Allowed opt-in directory succeeds.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/storj/data": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "allowlisted dir should succeed: {body}"
+        );
+
+        // Shallow root /mnt/user was rejected by the depth gate -> still 403.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/other": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "/mnt/user must stay refused: {body}"
+        );
+
+        // System root /etc/shadow was rejected by NEVER_ALLOWLISTABLE -> still 403.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/etc/shadow": {"bind": "/app/config", "mode": "ro"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "/etc/shadow must stay refused: {body}"
+        );
+        handle.abort();
+    }
+
+    // 2. CASHPILOT_COMPOSE_DIR refuses the compose dir, child, parent, and //double-slash spelling.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.compose_dir_env = "/srv/cashpilot".into();
+        st.allowed_volume_roots_env = "/srv/cashpilot/data".into();
+        let router = build_worker_router_with_state(Arc::new(st));
+
+        for bad in [
+            "/srv/cashpilot",
+            "/srv/cashpilot/data",
+            "/srv",
+            "//srv/cashpilot",
+        ] {
+            let (status, body) = post_deploy(
+                &router,
+                "/api/containers/storj/deploy-checked",
+                json!({
+                    "image": storj_img,
+                    "volumes": {bad: {"bind": "/app/config", "mode": "rw"}}
+                }),
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "compose dir overlap {bad} must be 403: {body}"
+            );
+            assert!(
+                body["detail"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("CASHPILOT_COMPOSE_DIR"),
+                "expected compose dir message for {bad}: {body}"
+            );
+        }
+        handle.abort();
+    }
+
+    // 3. docker_proxied + CASHPILOT_PROXY_BIND_MOUNTS: exact path OK, subdir 403, kept unlisted 409 before stop.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.docker_proxied = true;
+        st.proxy_bind_mounts_env = "/mnt/user/storj".into();
+        let router = build_worker_router_with_state(Arc::new(st));
+
+        // Subdir under listed path -> 403 refused before pull.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/storj/sub": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "subdir under proxy bind must be 403: {body}"
+        );
+
+        // Exact listed path with trailing slash -> allowed and sent plain without trailing slash.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/storj/": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "exact proxy bind should succeed: {body}"
+        );
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("/mnt/user/storj:/app/config:rw")),
+            "trailing slash must be stripped for proxy: {binds:?}"
+        );
+
+        // Kept live mount outside proxy bind list -> 409 before stopping the running container.
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.containers.clear();
+            g.calls.clear();
+            g.add_container(
+                "old-storj-proxied",
+                "cashpilot-storj",
+                "storj",
+                "running",
+                json!([
+                    {"Type": "bind", "Source": "/mnt/user/unlisted-old", "Destination": "/app/config", "RW": true}
+                ]),
+            );
+        }
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "old-storj-proxied",
+                "volumes": {"/mnt/user/storj": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "kept mount outside proxy roots must be refused 409: {body}"
+        );
+        let g = docker_state.lock().unwrap();
+        assert_eq!(
+            g.containers["old-storj-proxied"]["State"]["Status"],
+            "running"
+        );
+        assert!(
+            !g.calls.iter().any(|(_, p)| p.ends_with("/stop")),
+            "must refuse before stopping old container: {:?}",
+            g.calls
+        );
+        handle.abort();
+    }
+}
