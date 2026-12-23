@@ -45,6 +45,9 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
     let mut ledger = Ledger::default();
     let mut count = 0;
     for row in earnings.iter().filter(|r| r["platform"] == slug) {
+        if row["retired"].as_bool() == Some(true) || row["retired"].as_i64() == Some(1) {
+            continue;
+        }
         let date = row["date"].as_str()?.parse::<NaiveDate>().ok()?;
         let day = (date - today).num_days();
         if day < -7 {
@@ -62,7 +65,11 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or("server");
-        let stream = Stream::new(slug, source, None).ok()?;
+        let stream_key = row["account_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(source);
+        let stream = Stream::new(slug, stream_key, None).ok()?;
         ledger
             .upsert(
                 &stream,

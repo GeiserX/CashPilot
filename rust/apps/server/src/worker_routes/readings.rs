@@ -30,8 +30,30 @@ pub(super) async fn producer(
     data["services"][&slug]["has_collector"] = json!(has_collector);
     if has_collector {
         let earnings=api.store().with_connection(|c|->rusqlite::Result<Vec<_>>{
-            let mut stmt=c.prepare("SELECT platform,source,date,balance,currency,fx_rate_usd,earned FROM earnings WHERE platform=? AND date>=date('now','-7 days') ORDER BY date")?;
-            stmt.query_map([&slug],|r|Ok(json!({"platform":r.get::<_,String>(0)?,"source":r.get::<_,String>(1)?,"date":r.get::<_,String>(2)?,"balance":r.get::<_,f64>(3)?,"currency":r.get::<_,String>(4)?,"fx_rate_usd":r.get::<_,Option<f64>>(5)?,"earned":r.get::<_,Option<f64>>(6)?})))?.collect()
+            let mut stmt=c.prepare(
+                "WITH rules AS (SELECT stream, effective, canonical FROM account_rules), \
+                 intervals AS (SELECT *, LEAD(effective) OVER (PARTITION BY stream ORDER BY effective) AS until FROM rules), \
+                 registered AS (SELECT e.*, a.retired AS retired, COALESCE(r.canonical, a.id) AS series \
+                                FROM earnings e JOIN source_accounts a USING(platform, source, account_id) \
+                                LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date AND (r.until IS NULL OR r.until > e.date) \
+                                WHERE e.platform = ?), \
+                 ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY platform, series, date \
+                            ORDER BY date DESC, (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
+                            FROM registered) \
+                 SELECT platform, source, series, retired, date, balance, currency, fx_rate_usd, earned \
+                 FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series"
+            )?;
+            stmt.query_map([&slug],|r|Ok(json!({
+                "platform":r.get::<_,String>(0)?,
+                "source":r.get::<_,String>(1)?,
+                "account_id":r.get::<_,String>(2)?,
+                "retired":r.get::<_,i64>(3)? != 0,
+                "date":r.get::<_,String>(4)?,
+                "balance":r.get::<_,f64>(5)?,
+                "currency":r.get::<_,String>(6)?,
+                "fx_rate_usd":r.get::<_,Option<f64>>(7)?,
+                "earned":r.get::<_,Option<f64>>(8)?
+            })))?.collect()
         }).map_err(internal)?;
         data["earnings"] = json!(earnings);
     }

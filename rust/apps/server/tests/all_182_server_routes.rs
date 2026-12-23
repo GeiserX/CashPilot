@@ -3070,3 +3070,117 @@ async fn delete_config_clears_stored_alerts_and_lapses_auto_claim_consent() {
     assert_eq!(claim_log_count, 1);
     assert_eq!(audit_count, 1);
 }
+
+#[tokio::test]
+async fn producer_state_separates_retired_and_active_accounts() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive();
+    let yesterday = (today - chrono::Duration::days(1)).to_string();
+    let today_str = today.to_string();
+
+    // Seed an online worker running honeygain so producer_state evaluates earnings movement.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, containers, system_info)
+             VALUES ('w1', 'http://10.0.0.50:8081', 'w1-cid', 'online',
+                     '[{\"slug\":\"honeygain\",\"status\":\"running\",\"name\":\"cashpilot-honeygain\"}]',
+                     '{\"egress_ip\":\"1.2.3.4\",\"docker_available\":true,\"containers_listed\":true}')",
+            [],
+        )
+        .unwrap();
+        // Case 1: retired account had 100 USD yesterday, new active account has 110 USD today.
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-old', ?1, 100.0, 'USD'),
+             ('honeygain', 'server', 'acc-new', ?2, 110.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE source_accounts SET retired = 1 WHERE platform = 'honeygain' AND account_id = 'acc-old'",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain/producer-state")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_ne!(
+        body["state"],
+        json!("producing"),
+        "retired account (100) + new account (110) must not read as producing: {body}"
+    );
+
+    // Case 2: two active accounts (acc-a 100 yesterday, acc-b 110 today) must not read as producing.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-a', ?1, 100.0, 'USD'),
+             ('honeygain', 'server', 'acc-b', ?2, 110.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+    });
+    let resp2 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain/producer-state")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), StatusCode::OK);
+    let body2: Value =
+        serde_json::from_slice(&to_bytes(resp2.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_ne!(
+        body2["state"],
+        json!("producing"),
+        "two separate active accounts with 1 reading each must not read as producing: {body2}"
+    );
+
+    // Case 3: when acc-b itself grows from 105 yesterday to 110 today, it IS producing.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-b', ?1, 105.0, 'USD')",
+            rusqlite::params![yesterday],
+        )
+        .unwrap();
+    });
+    let resp3 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain/producer-state")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp3.status(), StatusCode::OK);
+    let body3: Value =
+        serde_json::from_slice(&to_bytes(resp3.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        body3["state"],
+        json!("producing"),
+        "active account growing 105 -> 110 must read as producing: {body3}"
+    );
+}
