@@ -855,19 +855,103 @@ async fn shutdown_during_redeploy_restores_identity_mismatch_hold() {
 
 #[tokio::test]
 async fn heartbeat_reconcile_respects_overlap_flag() {
-    let h = Harness::new(base_mock(), |s| {
+    let ui_app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(|| async { Json(json!({"status": "ok", "fleet_exits": ["9.9.9.9"]})) }),
+    );
+    let ui_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_addr = ui_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(ui_listener, ui_app).await;
+    });
+
+    let mut m = base_mock();
+    m.wait_delay_ms = 300;
+    let h = Harness::new(m, |s| {
         s.isolation_env = "on".into();
+        s.ui_url = format!("http://{ui_addr}");
         s.egress_ip_override = Some("8.8.4.4".into());
     })
     .await;
-    h.state
-        .fence
-        .reconcile_running
-        .store(true, Ordering::Release);
+    *h.state.fence.fleet_exits.lock().unwrap() = None;
+
+    // Start an initial reconcile that will be in flight when the heartbeat delivers 9.9.9.9.
+    let rec_task = tokio::spawn(loops::run_fence_reconcile_isolated(h.state.clone()));
+    tokio::time::sleep(Duration::from_millis(80)).await;
     let _ = heartbeat::send_heartbeat(&h.state).await;
+    rec_task.await.unwrap();
+
+    // Wait for the coalesced follow-up pass to finish and deliver 9.9.9.9 to the helper.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        if h.state.fence.reconcile_state.load(Ordering::Acquire) == lan_fence::RECONCILE_IDLE
+            && h.mock
+                .lock()
+                .unwrap()
+                .last_helper_env
+                .iter()
+                .any(|e| e.contains("9.9.9.9"))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let env = h.mock.lock().unwrap().last_helper_env.clone();
     assert!(
-        !h.log().iter().any(|l| l == "create cashpilot-fence"),
-        "heartbeat reconcile must skip when reconcile_running is already set"
+        env.iter().any(|e| e.contains("9.9.9.9")),
+        "new fleet exit arriving during an active reconcile must reach the helper afterwards: {env:?}"
+    );
+}
+
+#[tokio::test]
+async fn fleet_exits_arriving_during_start_reconcile_are_applied() {
+    let ui_app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(|| async { Json(json!({"status": "ok", "fleet_exits": ["9.9.9.9"]})) }),
+    );
+    let ui_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_addr = ui_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(ui_listener, ui_app).await;
+    });
+
+    let mut m = base_mock();
+    m.wait_delay_ms = 600;
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.ui_url = format!("http://{ui_addr}");
+        s.egress_ip_override = Some("8.8.4.4".into());
+    })
+    .await;
+    *h.state.fence.fleet_exits.lock().unwrap() = None;
+    let _loops = loops::spawn_background_loops(
+        h.state.clone(),
+        loops::LoopConfig {
+            initial_docker_available: true,
+            ..Default::default()
+        },
+    );
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < deadline {
+        if h.mock
+            .lock()
+            .unwrap()
+            .last_helper_env
+            .iter()
+            .any(|e| e.contains("9.9.9.9"))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let known = h.state.fence.fleet_exits.lock().unwrap().clone();
+    let env = h.mock.lock().unwrap().last_helper_env.clone();
+    assert_eq!(known, Some(vec!["9.9.9.9".to_owned()]));
+    assert!(
+        env.iter().any(|e| e.contains("9.9.9.9")),
+        "fleet exit arriving during startup reconcile must be fenced without waiting 5 minutes: {env:?}"
     );
 }
 
@@ -1057,18 +1141,32 @@ async fn overlap_flag_skips_second_concurrent_reconcile() {
     let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
 
     let st1 = h.state.clone();
-    let st2 = h.state.clone();
     let t1 = tokio::spawn(loops::run_fence_reconcile_isolated(st1));
     tokio::time::sleep(Duration::from_millis(40)).await;
-    loops::run_fence_reconcile_isolated(st2).await;
+    // Three overlapping requests during one pass must return immediately and coalesce into ONE extra pass.
+    for _ in 0..3 {
+        let start = tokio::time::Instant::now();
+        loops::run_fence_reconcile_isolated(h.state.clone()).await;
+        assert!(
+            start.elapsed() < Duration::from_millis(100),
+            "overlapping reconcile call must return immediately without stacking"
+        );
+    }
     t1.await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        if h.state.fence.reconcile_state.load(Ordering::Acquire) == lan_fence::RECONCILE_IDLE {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(
         h.log()
             .iter()
             .filter(|l| *l == "create cashpilot-fence")
             .count(),
-        1,
-        "overlap flag must skip second concurrent reconcile"
+        2,
+        "multiple overlapping requests during one pass must coalesce into exactly one follow-up pass"
     );
 }
 

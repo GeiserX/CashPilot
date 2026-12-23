@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU8};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -51,6 +51,10 @@ static MISMATCH_TEXT_RE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid mismatch regex")
 });
 
+pub const RECONCILE_IDLE: u8 = 0;
+pub const RECONCILE_RUNNING: u8 = 1;
+pub const RECONCILE_RUNNING_AGAIN: u8 = 2;
+
 /// Runtime state for the LAN fence and guard, attached to `WorkerState`.
 pub struct FenceRuntime {
     pub helper_lock: tokio::sync::Mutex<()>,
@@ -66,8 +70,9 @@ pub struct FenceRuntime {
     pub helper_timeout: Duration,
     pub helper_grace: Duration,
     pub helper_poll: Duration,
-    pub reconcile_running: AtomicBool,
+    pub reconcile_state: AtomicU8,
     pub guard_running: AtomicBool,
+    pub hold_running: AtomicBool,
     pub failed_starts_running: AtomicBool,
 }
 
@@ -85,8 +90,9 @@ impl Default for FenceRuntime {
             helper_timeout: HELPER_TIMEOUT,
             helper_grace: HELPER_GRACE,
             helper_poll: HELPER_POLL,
-            reconcile_running: AtomicBool::new(false),
+            reconcile_state: AtomicU8::new(RECONCILE_IDLE),
             guard_running: AtomicBool::new(false),
+            hold_running: AtomicBool::new(false),
             failed_starts_running: AtomicBool::new(false),
         }
     }

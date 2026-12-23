@@ -467,38 +467,71 @@ async fn refresh_egress_ip(state: &WorkerState) {
     }
 }
 
-pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) {
-    if state
-        .fence
-        .reconcile_running
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        let _ = writeln!(
-            std::io::stderr(),
-            "WARNING: Fence reconcile still running — skipping overlapping pass"
-        );
-        return;
+struct ReconcileStateGuard<'a>(&'a std::sync::atomic::AtomicU8);
+
+impl Drop for ReconcileStateGuard<'_> {
+    fn drop(&mut self) {
+        self.0
+            .store(crate::lan_fence::RECONCILE_IDLE, Ordering::Release);
+    }
+}
+
+pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
+    let transition = state.fence.reconcile_state.try_update(
+        Ordering::AcqRel,
+        Ordering::Acquire,
+        |cur| match cur {
+            crate::lan_fence::RECONCILE_IDLE => Some(crate::lan_fence::RECONCILE_RUNNING),
+            crate::lan_fence::RECONCILE_RUNNING => Some(crate::lan_fence::RECONCILE_RUNNING_AGAIN),
+            _ => None,
+        },
+    );
+    match transition {
+        Ok(crate::lan_fence::RECONCILE_IDLE) => {}
+        Ok(crate::lan_fence::RECONCILE_RUNNING) | Err(_) => {
+            return true;
+        }
+        Ok(_) => return true,
     }
     let state_for_round = state.clone();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
     // Detached task: a 30s wait timeout stops waiting without aborting helper cleanup.
     tokio::spawn(async move {
-        let _flag = ClearFlag(&state_for_round.fence.reconcile_running);
-        let state_inner = state_for_round.clone();
-        let res = tokio::spawn(async move {
-            crate::lan_fence::reconcile(&state_inner).await;
-        })
-        .await;
-        if let Err(join_err) = res
-            && join_err.is_panic()
-        {
-            let _ = writeln!(
-                std::io::stderr(),
-                "ERROR: Fence reconcile panicked — continuing"
+        let state_guard = ReconcileStateGuard(&state_for_round.fence.reconcile_state);
+        let mut done_tx = Some(done_tx);
+        loop {
+            let state_inner = state_for_round.clone();
+            let res = tokio::spawn(async move {
+                crate::lan_fence::reconcile(&state_inner).await;
+            })
+            .await;
+            if let Err(join_err) = res
+                && join_err.is_panic()
+            {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ERROR: Fence reconcile panicked — continuing"
+                );
+            }
+            if let Some(tx) = done_tx.take() {
+                let _ = tx.send(());
+            }
+            let next = state_for_round.fence.reconcile_state.try_update(
+                Ordering::AcqRel,
+                Ordering::Acquire,
+                |cur| match cur {
+                    crate::lan_fence::RECONCILE_RUNNING_AGAIN => {
+                        Some(crate::lan_fence::RECONCILE_RUNNING)
+                    }
+                    _ => Some(crate::lan_fence::RECONCILE_IDLE),
+                },
             );
+            if !matches!(next, Ok(crate::lan_fence::RECONCILE_RUNNING_AGAIN)) {
+                // Atomically moved to IDLE; disarm drop guard so a concurrent new caller is not clobbered.
+                std::mem::forget(state_guard);
+                break;
+            }
         }
-        let _ = done_tx.send(());
     });
     if tokio::time::timeout(Duration::from_secs(30), done_rx)
         .await
@@ -506,9 +539,11 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) {
     {
         let _ = writeln!(
             std::io::stderr(),
-            "WARNING: Fence reconcile exceeded 30s — continuing in background"
+            "WARNING: LAN fence check did not finish: timed out after 30s"
         );
+        return false;
     }
+    true
 }
 
 fn log_startup_isolation(state: &WorkerState) {
