@@ -397,9 +397,9 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
         Extension(ClientIp(String::new())),
         State(state.clone()),
         Path(slug.into()),
-        Query(DeployQuery {
+        DeployQuery {
             worker_id: Some(wid),
-        }),
+        },
         HeaderMap::new(),
         None,
         Json(body),

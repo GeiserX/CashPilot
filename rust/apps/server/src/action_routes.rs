@@ -1417,7 +1417,8 @@ struct RemoveQuery {
 fn parse_remove_query(raw_query: Option<&str>, with_input: bool) -> Result<RemoveQuery, Response> {
     let mut errs = Vec::new();
     let worker_id = parse_opt_query_int(raw_query, "worker_id", with_input, &mut errs);
-    let delete_volumes = parse_query_bool_default(raw_query, "delete_volumes", with_input, &mut errs);
+    let delete_volumes =
+        parse_query_bool_default(raw_query, "delete_volumes", with_input, &mut errs);
     let allow_delete_critical =
         parse_query_bool_default(raw_query, "allow_delete_critical", with_input, &mut errs);
     let only_if_restore_unfinished = parse_query_bool_default(
@@ -3555,7 +3556,7 @@ async fn import_deploy_inner(
         ip,
         State(state),
         Path(slug),
-        Query(DeployQuery { worker_id }),
+        RawQuery(worker_id.map(|id| format!("worker_id={id}"))),
         headers,
         actor,
         Json(request),
