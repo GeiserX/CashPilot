@@ -1,0 +1,625 @@
+use super::*;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use ring::hmac;
+use sha2::{Digest, Sha256};
+
+pub(super) async fn call(
+    env: &TestEnv,
+    method: Method,
+    path: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let res = env
+        .app
+        .clone()
+        .oneshot(req(method, path, &env.owner_cookie, Some(body)))
+        .await
+        .unwrap();
+    let code = res.status();
+    let bytes = to_bytes(res.into_body(), 2_000_000).await.unwrap();
+    (
+        code,
+        serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes))),
+    )
+}
+
+pub(super) fn local_ip() -> std::net::IpAddr {
+    // Ask the routing table which interface to bind. No datagram is sent.
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    sock.connect("192.0.2.1:9").unwrap();
+    sock.local_addr().unwrap().ip()
+}
+async fn worker(env: &TestEnv) -> Arc<Mutex<FakeWorkerState>> {
+    let state = Arc::new(Mutex::new(FakeWorkerState::default()));
+    let url = spawn_fake_worker(state.clone()).await;
+    insert_worker(
+        &env.store,
+        "box-id",
+        "Box",
+        &url,
+        "online",
+        Some(&runtime_secret("wk", 88)),
+        "[]",
+    );
+    state
+}
+pub(super) fn count(env: &TestEnv, sql: &str) -> i64 {
+    env.store
+        .with_connection(|c| c.query_row(sql, [], |r| r.get(0)).unwrap())
+}
+
+#[tokio::test]
+async fn url_policy() {
+    let env = setup_server();
+    let st = Arc::new(Mutex::new(FakeWorkerState::default()));
+    let addr = spawn_fake_worker(st.clone()).await;
+    let port = addr.rsplit(':').next().unwrap();
+    insert_worker(
+        &env.store,
+        "box-id",
+        "Box",
+        &format!("http://127.0.0.1:{port}"),
+        "online",
+        None,
+        "[]",
+    );
+    assert_eq!(
+        call(
+            &env,
+            Method::POST,
+            "/api/services/honeygain/start?worker_id=1",
+            json!({})
+        )
+        .await,
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"detail":"Worker URL points to loopback/link-local/unspecified address"})
+        )
+    );
+    assert!(st.lock().unwrap().last_auth.is_none());
+}
+
+#[tokio::test]
+async fn step_up_refusal() {
+    let env = setup_server();
+    let st = worker(&env).await;
+    let path = "/api/remove/honeygain?worker_id=1&delete_volumes=true&allow_delete_critical=true";
+    let mut request = req(
+        Method::DELETE,
+        path,
+        "",
+        Some(json!({"step_up_password":runtime_pw()})),
+    );
+    request.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {}", runtime_secret("adm", 2))
+            .parse()
+            .unwrap(),
+    );
+    let resp = env.app.clone().oneshot(request).await.unwrap();
+    let value: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(value["detail"]["error"], "step_up_api_key");
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM audit_events WHERE actor_uid=0 AND outcome='refused' AND detail='an API key cannot confirm with a password'"
+        ),
+        1
+    );
+    for _ in 0..5 {
+        assert_eq!(
+            call(
+                &env,
+                Method::DELETE,
+                path,
+                json!({"step_up_password":"wrong"})
+            )
+            .await,
+            (
+                StatusCode::FORBIDDEN,
+                json!({"detail":{"error":"step_up_failed","message":"The password is not correct."}})
+            )
+        );
+    }
+    assert_eq!(
+        call(
+            &env,
+            Method::DELETE,
+            path,
+            json!({"step_up_password":runtime_pw()})
+        )
+        .await
+        .0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM audit_events WHERE actor_uid=1 AND outcome='failed' AND target='honeygain|1' AND detail='wrong password'"
+        ),
+        5
+    );
+    assert!(st.lock().unwrap().last_method.is_none());
+}
+
+pub(super) fn approval(token: &str) -> Value {
+    let (body, mac) = token.split_once('.').unwrap();
+    let outer = hmac::Key::new(hmac::HMAC_SHA256, runtime_secret("wk", 88).as_bytes());
+    let key = hmac::Key::new(
+        hmac::HMAC_SHA256,
+        hmac::sign(&outer, b"cashpilot-step-up-v1").as_ref(),
+    );
+    hmac::verify(&key, body.as_bytes(), &hex::decode(mac).unwrap()).unwrap();
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(body).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn image_approval() {
+    let env = setup_server();
+    let state = worker(&env).await;
+    let (status, response) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/proxybase-xyz",
+        json!({"image":"other/image","step_up_password":runtime_pw()}),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM audit_events WHERE action='deploy-custom-image' AND target='proxybase-xyz|other/image' AND outcome='confirmed' AND actor_uid=1"
+        ),
+        1
+    );
+    let guard = state.lock().unwrap();
+    let spec = guard.last_body.as_ref().unwrap();
+    let signed = approval(spec["approval"].as_str().unwrap());
+    let canonical = json!({"command":spec["command"],"env":spec["env"],"volumes":spec["volumes"]});
+    let digest = hex::encode(Sha256::digest(serde_json::to_vec(&canonical).unwrap()));
+    assert_eq!(signed["a"], "deploy-custom-image");
+    assert_eq!(signed["t"], format!("proxybase-xyz|other/image|{digest}"));
+}
+
+pub(super) fn honey() -> Value {
+    json!({"env":{"HONEYGAIN_EMAIL":"owner@example.org","HONEYGAIN_PASSWORD":runtime_pw()}})
+}
+#[tokio::test]
+async fn route_guard() {
+    let env = setup_server();
+    let st = worker(&env).await;
+    let mut body = honey();
+    body["route"] = json!(1);
+    let (status, value) = call(&env, Method::POST, "/api/deploy/honeygain", body.clone()).await;
+    assert_eq!(status, 400, "{value}");
+    assert_eq!(value["detail"]["needs"], json!(["account_risk"]));
+    body["route_acknowledged"] = json!(["account_risk"]);
+    assert_eq!(
+        call(&env, Method::POST, "/api/deploy/honeygain", body).await,
+        (StatusCode::NOT_FOUND, json!({"detail":"No such proxy"}))
+    );
+    assert!(st.lock().unwrap().last_method.is_none());
+}
+
+#[tokio::test]
+async fn invalid_catalog() {
+    let env = setup_server();
+    let st = worker(&env).await;
+    for (slug, vars, why) in [
+        (
+            "onocoy",
+            json!({"SERIAL_DEVICE":"/dev/bad","ONOCOY_USERNAME":"name","ONOCOY_PASSWORD":runtime_pw()}),
+            "GNSS Receiver Serial Device",
+        ),
+        (
+            "mysterium",
+            json!({"UDP_PORTS":"2000:1000"}),
+            "UDP port range",
+        ),
+    ] {
+        assert_eq!(
+            call(
+                &env,
+                Method::POST,
+                &format!("/api/deploy/{slug}"),
+                json!({"env":vars})
+            )
+            .await,
+            (
+                StatusCode::BAD_REQUEST,
+                json!({"detail":format!("Invalid value for: {why}")})
+            )
+        );
+    }
+    assert!(st.lock().unwrap().last_method.is_none());
+}
+
+#[tokio::test]
+async fn gpu_preflight() {
+    let env = setup_server();
+    let st = worker(&env).await;
+    let mut body = json!({"env":{"KRYPTEX_EMAIL":"a@example.org","WORKER_NAME":"cpu1"}});
+    assert_eq!(
+        call(&env, Method::POST, "/api/deploy/kryptex-etc", body.clone()).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"detail":"This worker did not report the catalog GPU grant for Kryptex Pool (Ethereum Classic). Update the worker and wait for its next heartbeat."})
+        )
+    );
+    body["image"] = json!("another/image");
+    assert_eq!(
+        call(&env, Method::POST, "/api/deploy/kryptex-etc", body).await,
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"detail":"kryptex-etc uses a GPU and runs only the catalog image."})
+        )
+    );
+    assert!(st.lock().unwrap().last_method.is_none());
+}
+
+#[tokio::test]
+async fn command_bookkeeping() {
+    let env = setup_server();
+    let _st = worker(&env).await;
+    let spec = json!({"image":"honeygain/honeygain","env":{"HONEYGAIN_DEVICE_NAME":"node-one"},"approval":"ignored","route":3,"expected_container":"none"});
+    let (code, v) = call(
+        &env,
+        Method::POST,
+        "/api/workers/1/command",
+        json!({"command":"deploy","slug":"honeygain","spec":spec}),
+    )
+    .await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM deployments WHERE slug='honeygain' AND container_id='abc123def456'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM health_events WHERE slug='honeygain' AND event='start' AND worker_id=1 AND instance=1"
+        ),
+        1
+    );
+    let enc: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT spec_encrypted FROM deployment_specs WHERE worker_id=1 AND slug='honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    let saved: Value =
+        serde_json::from_str(&env.store.fernet().decrypt_value(&enc).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        json!({"image":"honeygain/honeygain","env":{"HONEYGAIN_DEVICE_NAME":"node-one"}})
+    );
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM device_identities WHERE slug='honeygain' AND worker_id=1 AND status='active' AND name='HONEYGAIN_DEVICE_NAME' AND instance='1'"
+        ),
+        1
+    );
+}
+
+#[tokio::test]
+async fn compose_hostname() {
+    let env = setup_server();
+    let host = String::from_utf8(
+        std::process::Command::new("hostname")
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(
+        call(&env, Method::GET, "/api/compose/honeygain", Value::Null)
+            .await
+            .1,
+        json!(include_str!("honeygain.yaml").replace("{hostname}", host.trim()))
+    );
+}
+#[tokio::test]
+async fn compose_gpu_bytes() {
+    let env = setup_server();
+    assert_eq!(
+        call(&env, Method::GET, "/api/compose/kryptex-etc", Value::Null)
+            .await
+            .1,
+        json!(include_str!("kryptex-etc.yaml"))
+    );
+}
+
+#[tokio::test]
+async fn custom_service() {
+    let env = setup_server();
+    let st = worker(&env).await;
+    let value = runtime_secret("custom", 3);
+    let def = json!({"name":"Demo","image":"demo:v1","env":[{"key":"CONFIG","value":value,"secret":true}],"data_path":"/data","command":"go"});
+    let enc = env.store.fernet().encrypt_value(&def.to_string()).unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-demo',?)",
+            [enc],
+        )
+        .unwrap()
+    });
+    let (code, detail) = call(&env, Method::GET, "/api/services/custom-demo", Value::Null).await;
+    assert_eq!(code, 200);
+    assert!(!detail.to_string().contains(&value));
+    assert_eq!(detail["definition"]["env"][0]["is_set"], true);
+    assert_eq!(
+        call(
+            &env,
+            Method::POST,
+            "/api/deploy/custom-demo",
+            json!({"image":"bad"})
+        )
+        .await,
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"detail":"Change the image by editing the custom service"})
+        )
+    );
+    assert_eq!(
+        call(&env, Method::POST, "/api/deploy/custom-demo", json!({}))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        st.lock().unwrap().last_body.as_ref().unwrap()["env"]["CONFIG"],
+        value
+    );
+}
+
+#[tokio::test]
+async fn broken_detail() {
+    let env = setup_server();
+    assert_eq!(
+        call(&env, Method::POST, "/api/deploy/gradient", json!({})).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"detail":"Service 'gradient' is no longer available for deployment (broken)"})
+        )
+    );
+}
+
+#[tokio::test]
+async fn routed_remove() {
+    let env = setup_server();
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let worker = Router::new().route(
+        "/api/proxied/honeygain/1",
+        delete(move || async move {
+            if attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                return (
+                    StatusCode::GATEWAY_TIMEOUT,
+                    Json(json!({"detail":"timeout"})),
+                );
+            }
+            (
+                StatusCode::OK,
+                Json(json!({"containers":["copy","tunnel"]})),
+            )
+        }),
+    );
+    let listener = TcpListener::bind((local_ip(), 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, worker).await.unwrap() });
+    insert_worker(&env.store, "box-id", "Box", &url, "online", None, "[]");
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"kind":"http","host":"example.org","port":80}).to_string())
+        .unwrap();
+    let spec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"route":{"proxy_id":1}}).to_string())
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute("INSERT INTO proxies(definition_encrypted) VALUES(?)", [def])
+            .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(slug,worker_id,spec_encrypted) VALUES('honeygain',1,?)",
+            [spec],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO proxied_copies(slug,worker_id,proxy_id) VALUES('honeygain',1,1)",
+            [],
+        )
+        .unwrap();
+    });
+    let (code, out) = call(
+        &env,
+        Method::DELETE,
+        "/api/services/honeygain?worker_id=1",
+        json!({}),
+    )
+    .await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(out["status"], "removing");
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM proxied_copies WHERE removing_since IS NOT NULL"
+        ),
+        1
+    );
+    assert_eq!(count(&env, "SELECT count(*) FROM deployment_specs"), 1);
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM health_events WHERE event='remove' AND instance IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        call(
+            &env,
+            Method::DELETE,
+            "/api/services/honeygain?worker_id=1",
+            json!({})
+        )
+        .await,
+        (
+            StatusCode::OK,
+            json!({"status":"removed","containers":["copy","tunnel"]})
+        )
+    );
+    assert_eq!(count(&env, "SELECT count(*) FROM proxied_copies"), 0);
+    assert_eq!(count(&env, "SELECT count(*) FROM deployment_specs"), 0);
+}
+
+#[tokio::test]
+async fn routed_deployment_and_keep() {
+    let env = setup_server();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let captures = seen.clone();
+    let worker = Router::new().route(
+        "/api/proxied/honeygain/1/deploy",
+        get(|| async { Json(json!({"expected_container":"none"})) }).post(
+            move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                captures.lock().unwrap().push((headers, body));
+                Json(json!({"container_id":"routed","exit":{"ip":"1.1.1.1","country":"AU"}}))
+            },
+        ),
+    );
+    let listener = TcpListener::bind((local_ip(), 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, worker).await.unwrap() });
+    let key = runtime_secret("wk", 88);
+    insert_worker(
+        &env.store,
+        "box-id",
+        "Box",
+        &url,
+        "online",
+        Some(&key),
+        "[]",
+    );
+    let definition = json!({"name":"Home","kind":"http","host":"example.org","port":8080,"password":runtime_pw()});
+    let enc = env
+        .store
+        .fernet()
+        .encrypt_value(&definition.to_string())
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO proxies(definition_encrypted,state) VALUES(?,?)",
+            rusqlite::params![
+                enc,
+                json!({"capped_at":"now","cap_reason":"Over quota"}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    let mut body = honey();
+    body["route"] = json!(1);
+    body["route_acknowledged"] = json!(["account_risk"]);
+    let path = "/api/deploy/honeygain";
+    assert_eq!(
+        call(&env, Method::POST, path, body.clone()).await,
+        (StatusCode::CONFLICT, json!({"detail":"Over quota"}))
+    );
+    env.store
+        .with_connection(|c| c.execute("UPDATE proxies SET state='{}'", []).unwrap());
+    assert_eq!(
+        call(&env, Method::POST, path, body.clone()).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"detail":"This worker is too old to deploy a service through a proxy, or has no Docker socket. Update it first."})
+        )
+    );
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET system_info=?",
+            [json!({"features":["route_at_deploy","proxied_isolation"]}).to_string()],
+        )
+        .unwrap()
+    });
+    for payload in [body, honey()] {
+        let (code, result) = call(&env, Method::POST, path, payload).await;
+        assert_eq!(code, 200, "{result}");
+        assert_eq!(
+            result["route"],
+            json!({"proxy_id":1,"name":"Home","exit_ip":"1.1.1.1","country":"AU"})
+        );
+    }
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM proxied_copies WHERE runs_alone=1 AND proxy_id=1 AND worker_id=1"
+        ),
+        1
+    );
+    let sent = seen.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    for (headers, body) in sent.iter() {
+        assert_eq!(headers[header::AUTHORIZATION], format!("Bearer {key}"));
+        assert_eq!(body["expected_container"], "none");
+        assert_eq!(body["routed"], true);
+        assert_eq!(body["acknowledged"], json!(["account_risk"]));
+        assert_eq!(
+            body["earner"]["env"]["HONEYGAIN_EMAIL"],
+            "owner@example.org"
+        );
+        assert_eq!(body["proxy"]["password"], definition["password"]);
+    }
+}
+
+#[tokio::test]
+async fn copies_need_worker_support() {
+    let env = setup_server();
+    let st = worker(&env).await;
+    let mut body = honey();
+    body["instances"] = json!(2);
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET system_info=?",
+            [json!({"device_type":"desktop"}).to_string()],
+        )
+        .unwrap()
+    });
+    let (status, detail) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain?worker_id=1",
+        body,
+    )
+    .await;
+    assert_eq!(status, 409, "{detail}");
+    assert!(detail["detail"].as_str().unwrap().contains("Desktop"));
+    assert!(st.lock().unwrap().last_auth.is_none());
+}
+
+#[tokio::test]
+async fn command_write_rolls_back() {
+    let env = setup_server();
+    let _worker = worker(&env).await;
+    env.store.with_connection(|c|c.execute_batch("CREATE TRIGGER reject_spec BEFORE INSERT ON deployment_specs BEGIN SELECT RAISE(ABORT, 'test failure'); END;").unwrap());
+    let response = call(
+        &env,
+        Method::POST,
+        "/api/workers/1/command",
+        json!({"command":"deploy","slug":"honeygain","spec":{"image":"honeygain/honeygain"}}),
+    )
+    .await;
+    assert_eq!(response.0, 500);
+    assert_eq!(count(&env, "SELECT count(*) FROM deployments"), 0);
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM health_events WHERE event='start'"
+        ),
+        0
+    );
+}

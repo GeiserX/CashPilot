@@ -20,6 +20,10 @@ pub async fn dispatch(jobs: &ServerJobs, job: Job) -> Outcome {
         Job::ActivityPurge => network::run_activity_purge(jobs).await,
         Job::PrivacyPurge => network::run_privacy_purge(jobs).await,
         Job::DbVacuum => maintenance::run_db_vacuum(jobs).await,
+        Job::ImageUpdates => match jobs.image_tick.get() {
+            Some(tick) => tick().await,
+            None => Outcome::Failed,
+        },
         _ => Outcome::Failed,
     }
 }

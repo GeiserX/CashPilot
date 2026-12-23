@@ -1,0 +1,430 @@
+//! Proxy lifecycle requests using the same encrypted proxy record as routed deploys.
+use super::*;
+use crate::action_routes::{
+    ActionState,
+    routed::{self, Proxy, proxy},
+};
+use axum::routing::delete;
+use chrono::{SecondsFormat, Utc};
+use rusqlite::params;
+
+#[derive(Default)]
+pub(crate) struct Locks(Mutex<HashMap<i64, std::sync::Weak<tokio::sync::Mutex<()>>>>);
+impl Locks {
+    pub(crate) async fn lock(&self, id: i64) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self.0.lock().unwrap();
+            locks.retain(|_, x| x.strong_count() > 0);
+            let lock = locks
+                .get(&id)
+                .and_then(std::sync::Weak::upgrade)
+                .unwrap_or_default();
+            locks.insert(id, Arc::downgrade(&lock));
+            lock
+        };
+        lock.lock_owned().await
+    }
+}
+pub(super) fn routes() -> Router<Shared> {
+    Router::new()
+        .route(
+            "/api/proxies/{proxy_id}",
+            axum::routing::patch(super::proxy_edit::edit),
+        )
+        .route("/api/proxies/{proxy_id}/test", post(test))
+        .route("/api/proxies/{proxy_id}/reset-usage", post(reset))
+        .route(
+            "/api/proxies/{proxy_id}/copies/{worker_id}/{slug}/{command}",
+            post(command),
+        )
+        .route(
+            "/api/proxies/{proxy_id}/copies/{worker_id}/{slug}",
+            delete(remove),
+        )
+}
+fn parse(id: &str) -> Result<i64, ApiError> {
+    integer(id, "path", "proxy_id")
+}
+fn check_kind(p: &Proxy, features: &[String], lang: &str) -> Result<(), ApiError> {
+    if p.definition["kind"] == "wireguard" && !features.iter().any(|s| s == "proxy_wireguard") {
+        return Err(error(
+            StatusCode::CONFLICT,
+            lang,
+            "api.worker_too_old_wireguard",
+        ));
+    }
+    Ok(())
+}
+fn change_state(
+    store: &ServerStore,
+    id: i64,
+    change: impl FnOnce(&mut Value),
+) -> Result<(), ApiError> {
+    store
+        .with_connection_mut(|c| -> rusqlite::Result<()> {
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let raw = tx.query_row("SELECT state FROM proxies WHERE id=?", [id], |r| {
+                r.get::<_, String>(0)
+            })?;
+            let mut state = decoded(&raw);
+            if !state.is_object() {
+                state = json!({})
+            }
+            change(&mut state);
+            tx.execute(
+                "UPDATE proxies SET state=? WHERE id=?",
+                params![state.to_string(), id],
+            )?;
+            tx.commit()
+        })
+        .map_err(internal)
+}
+async fn test(
+    State(api): State<Shared>,
+    Path(raw): Path<String>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Reply {
+    crate::detached::spawn(test_inner(api, raw, headers, uri))
+        .await
+        .map_err(internal)?
+}
+async fn test_inner(api: Shared, raw: String, headers: HeaderMap, uri: Uri) -> Reply {
+    let lang = resolve_locale(&headers);
+    let id = parse(&raw)?;
+    let worker = query_id(&uri)?;
+    let store = api.store();
+    let p = proxy(store, id, lang)?;
+    let wid = crate::worker_proxy::resolve_worker_id_for(store, worker, lang)?;
+    let worker = load_worker(store, wid);
+    let features = worker
+        .as_ref()
+        .map(WorkerRecord::features)
+        .unwrap_or_default();
+    if !features.iter().any(|s| s == "proxy_tunnel") {
+        return Err(error(
+            StatusCode::CONFLICT,
+            lang,
+            "api.worker_too_old_run_copies",
+        ));
+    }
+    check_kind(&p, &features, lang)?;
+    let name = worker
+        .map(|w| w.name)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("worker {wid}"));
+    let guard = if p.definition["kind"] == "wireguard" {
+        let guard = routed::test_tunnel(id, lang)?;
+        if store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=?)",
+                    [id],
+                    |r| r.get::<_, bool>(0),
+                )
+            })
+            .map_err(internal)?
+        {
+            return Err(error(
+                StatusCode::CONFLICT,
+                lang,
+                "api.wireguard_test_in_use",
+            ));
+        }
+        Some(guard)
+    } else {
+        None
+    };
+    let result = api
+        .call(
+            wid,
+            Method::POST,
+            "/api/proxy-test",
+            Some(&json!({"proxy":p.spec()})),
+            lang,
+            90,
+        )
+        .await;
+    if let Some(guard) = guard
+        && result.as_ref().is_err_and(|e| e.status.is_server_error())
+    {
+        crate::detached::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            drop(guard)
+        });
+    }
+    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, false);
+    let result = match result {
+        Ok(v) => v,
+        Err(e) => {
+            let e = p.mask(e);
+            if e.is_malformed_worker_json() {
+                return Err(e);
+            }
+            let msg = e
+                .detail
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| e.detail.to_string());
+            change_state(
+                store,
+                id,
+                |s| s["last_test"] = json!({"ok":false,"at":now,"worker":name,"error":msg.chars().take(400).collect::<String>()}),
+            )?;
+            return Err(e);
+        }
+    };
+    let ip = crate::fleet_bridge::public_ipv4(result.get("exit_ip"));
+    let country = text(&result["country"]);
+    change_state(store, id, |s| {
+        s["last_exit_ip"] = json!(ip);
+        s["last_test_exit_ip"] = json!(ip);
+        s["last_country"] = json!(country);
+        s["last_checked_at"] = json!(now);
+        s["last_test"] = json!({"ok":true,"at":now,"worker":name,"error":""});
+    })?;
+    Ok(Json(
+        json!({"exit_ip":ip,"country":country,"ms":result["ms"],"worker":name}),
+    ))
+}
+
+async fn start(
+    api: &WorkerApi,
+    p: &Proxy,
+    wid: i64,
+    slug: &str,
+    answers: &Value,
+    by_cap: bool,
+    lang: &str,
+) -> Result<Value, ApiError> {
+    let expected = &answers["expected_container"];
+    if let Some(id) = expected.as_str()
+        && id != "none"
+        && (id.len() != 64
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')))
+    {
+        return Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            lang,
+            "api.expected_full_docker_container_id",
+        ));
+    }
+    check_kind(
+        p,
+        &load_worker(api.store(), wid)
+            .map(|w| w.features())
+            .unwrap_or_default(),
+        lang,
+    )?;
+    let mut body = json!({"proxy":p.spec(),"expected_container":expected});
+    if answers["expected_containers"].is_object() {
+        body["expected_containers"] = answers["expected_containers"].clone();
+        body["group_approval"] = answers["group_approval"].clone();
+    }
+    if by_cap {
+        body["unless_tripped"] = json!(true)
+    }
+    let path = format!("/api/proxied/{slug}/{}/start", p.id);
+    match api
+        .call(
+            wid,
+            Method::POST,
+            &format!("{path}-checked"),
+            Some(&body),
+            lang,
+            90,
+        )
+        .await
+    {
+        Err(e)
+            if e.status == StatusCode::METHOD_NOT_ALLOWED
+                || (e.status == StatusCode::NOT_FOUND
+                    && e.detail == crate::worker_proxy::worker_failure_text(404)) =>
+        {
+            api.call(
+                wid,
+                Method::POST,
+                &path,
+                Some(&json!({"proxy":body["proxy"]})),
+                lang,
+                90,
+            )
+            .await
+            .map_err(|e| p.mask(e))
+        }
+        result => result.map_err(|e| p.mask(e)),
+    }
+}
+fn clear_mark(store: &ServerStore, pid: i64, wid: i64, slug: &str) -> Result<(), ApiError> {
+    store.with_connection(|c|c.execute("UPDATE proxied_copies SET stopped_by_cap=0 WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])).map_err(internal)?;
+    Ok(())
+}
+async fn command(
+    State(api): State<Shared>,
+    Path((pid, wid, slug, cmd)): Path<(String, String, String, String)>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Reply {
+    crate::detached::spawn(command_inner(api, pid, wid, slug, cmd, headers, bytes))
+        .await
+        .map_err(internal)?
+}
+async fn command_inner(
+    api: Shared,
+    pid: String,
+    wid: String,
+    slug: String,
+    cmd: String,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Reply {
+    let lang = resolve_locale(&headers);
+    crate::worker_proxy::validate_slug(&slug, lang)?;
+    let pid = parse(&pid)?;
+    let wid = integer(&wid, "path", "worker_id")?;
+    let body = model(
+        &bytes,
+        false,
+        &[
+            Field::String("expected_container"),
+            Field::StringMap("expected_containers"),
+            Field::String("group_approval"),
+        ],
+    )?;
+    if !matches!(cmd.as_str(), "start" | "stop") {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            lang,
+            "api.command_start_stop",
+        ));
+    }
+    let _lock = api.proxies.lock(pid).await;
+    let _copy_lock = crate::action_routes::routed::copy_lock(pid, wid, &slug).await;
+    let p = proxy(api.store(), pid, lang)?;
+    let mut result = if cmd == "start" {
+        p.check_cap(lang)?;
+        start(&api, &p, wid, &slug, &body, false, lang).await?
+    } else {
+        api.call(
+            wid,
+            Method::POST,
+            &format!("/api/proxied/{slug}/{pid}/stop"),
+            None,
+            lang,
+            90,
+        )
+        .await
+        .map_err(|e| p.mask(e))?
+    };
+    clear_mark(api.store(), pid, wid, &slug)?;
+    if let Some(reason) = crate::worker_proxy::reason(lang, &result["warning_wire"]) {
+        result["warning"] = json!(reason);
+    }
+    Ok(Json(result))
+}
+async fn remove(
+    State(api): State<Shared>,
+    Path((pid, wid, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    crate::detached::spawn(remove_inner(api, pid, wid, slug, headers))
+        .await
+        .map_err(internal)?
+}
+async fn remove_inner(
+    api: Shared,
+    pid: String,
+    wid: String,
+    slug: String,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let lang = resolve_locale(&headers);
+    crate::worker_proxy::validate_slug(&slug, lang)?;
+    let pid = parse(&pid)?;
+    let wid = integer(&wid, "path", "worker_id")?;
+    let _lock = api.proxies.lock(pid).await;
+    let state = ActionState::new(api.auth.clone(), None);
+    let result =
+        routed::remove_copy(&state, pid, wid, &slug, resolve_locale(&headers), false).await?;
+    let code = if result["status"] == "removing" {
+        StatusCode::ACCEPTED
+    } else {
+        StatusCode::OK
+    };
+    Ok((code, Json(result)).into_response())
+}
+
+async fn reset(State(api): State<Shared>, Path(raw): Path<String>, headers: HeaderMap) -> Reply {
+    crate::detached::spawn(reset_inner(api, raw, headers))
+        .await
+        .map_err(internal)?
+}
+async fn reset_inner(api: Shared, raw: String, headers: HeaderMap) -> Reply {
+    let id = parse(&raw)?;
+    let lang = resolve_locale(&headers);
+    let _lock = api.proxies.lock(id).await;
+    let store = api.store();
+    proxy(store, id, lang)?;
+    change_state(store, id, |s| {
+        s["used_bytes"] = json!(0);
+        s["period_start"] = json!(Utc::now().date_naive().to_string());
+        if let Some(obj) = s.as_object_mut() {
+            obj.remove("capped_at");
+            obj.remove("cap_reason");
+        }
+    })?;
+    let started = release(&api, id, lang).await?;
+    Ok(Json(json!({"status":"reset","started":started})))
+}
+pub(super) async fn release(api: &WorkerApi, id: i64, lang: &str) -> Result<Vec<String>, ApiError> {
+    let store = api.store();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "DELETE FROM alerts WHERE kind='proxy_cap' AND subject=?",
+                [id.to_string()],
+            )
+        })
+        .map_err(internal)?;
+    let copies=store.with_connection(|c|->rusqlite::Result<Vec<_>>{
+        let mut stmt=c.prepare("SELECT worker_id,slug FROM proxied_copies WHERE proxy_id=? AND stopped_by_cap=1 AND removing_since IS NULL ORDER BY worker_id,slug")?;
+        stmt.query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?.collect()
+    }).map_err(internal)?;
+    let mut started = Vec::new();
+    for (wid, slug) in copies {
+        let _copy_lock = crate::action_routes::routed::copy_lock(id, wid, &slug).await;
+        let still_pending: bool = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=? AND stopped_by_cap=1 AND removing_since IS NULL)",
+                    params![id, wid, slug],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap_or(false);
+        if !still_pending {
+            continue;
+        }
+        let p = proxy(store, id, lang)?;
+        if p.check_cap(lang).is_err() {
+            break;
+        }
+        match start(api, &p, wid, &slug, &Value::Null, true, lang).await {
+            Ok(_) => {
+                if proxy(store, id, lang)?.check_cap(lang).is_ok() {
+                    clear_mark(store, id, wid, &slug)?;
+                }
+                started.push(format!("{slug} on worker {wid}"));
+            }
+            Err(e)
+                if e.status == StatusCode::CONFLICT && e.error_code() == Some("tunnel_tripped") =>
+            {
+                clear_mark(store, id, wid, &slug)?
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(started)
+}

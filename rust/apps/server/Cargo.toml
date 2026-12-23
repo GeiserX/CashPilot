@@ -23,15 +23,16 @@ test-endpoints = []
 
 [dependencies]
 async-trait = "0.1"
-cashpilot-fleet-summary-api = { path = "../../crates/fleet-summary-api" }
-flate2 = "1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
-serde_norway = "0.9"
-axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "matched-path", "query", "tokio"] }
 base64 = "0.22"
+bs58 = "0.5"
+cashpilot-activity-api = { path = "../../crates/activity-api" }
 cashpilot-api-docs-api = { path = "../../crates/api-docs-api" }
 cashpilot-assets-api = { path = "../../crates/assets-api" }
 cashpilot-backup = { path = "../../crates/backup" }
+cashpilot-fleet-summary-api = { path = "../../crates/fleet-summary-api" }
+flate2 = "1"
+num-bigint = "0.4"
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-claims-api = { path = "../../crates/claims-api" }
@@ -51,6 +52,7 @@ cashpilot-fleet = { path = "../../crates/fleet" }
 cashpilot-fleet-tls = { path = "../../crates/fleet-tls" }
 cashpilot-health = { path = "../../crates/health" }
 cashpilot-heartbeat-api = { path = "../../crates/heartbeat-api" }
+cashpilot-updates-api = { path = "../../crates/updates-api" }
 cashpilot-scheduler = { path = "../../crates/scheduler" }
 cashpilot-scheduler-runtime = { path = "../../crates/scheduler-runtime" }
 cashpilot-server-jobs = { path = "../../crates/server-jobs" }
@@ -65,6 +67,8 @@ cashpilot-notification-store = { path = "../../crates/notification-store" }
 cashpilot-notifications = { path = "../../crates/notifications" }
 cashpilot-pages-api = { path = "../../crates/pages-api" }
 cashpilot-payout-api = { path = "../../crates/payout-api" }
+cashpilot-payout-registry-api = { path = "../../crates/payout-registry-api" }
+cashpilot-readings-api = { path = "../../crates/readings-api" }
 cashpilot-payouts = { path = "../../crates/payouts" }
 cashpilot-preferences-api = { path = "../../crates/preferences-api" }
 cashpilot-pricing = { path = "../../crates/pricing" }
@@ -73,21 +77,25 @@ cashpilot-server-auth = { path = "../../crates/server-auth" }
 cashpilot-star-prompt-api = { path = "../../crates/star-prompt-api" }
 cashpilot-store-server = { path = "../../crates/store-server" }
 cashpilot-supporter-api = { path = "../../crates/supporter-api" }
-cashpilot-updates-api = { path = "../../crates/updates-api" }
 cashpilot-web = { path = "../web", optional = true, default-features = false, features = ["ssr"] }
 chrono = "0.4"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+gethostname = "1.1"
 hex = "0.4"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 ipnet = "2"
-jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider"] }
 ring = "0.17"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_norway = "0.9"
 sha2 = "0.10"
+shake = "0.1"
+shlex = "2"
 tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 url = "2"

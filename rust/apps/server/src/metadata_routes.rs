@@ -28,7 +28,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use cashpilot_server_auth::request_messages;
-use cashpilot_store_server::{ServerStore, StoreError};
+use cashpilot_store_server::ServerStore;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 
@@ -87,6 +87,8 @@ const IMAGE_UPDATES_SETTLE_SECONDS: i64 = 120;
 #[derive(Clone)]
 struct MetaState {
     store: Arc<ServerStore>,
+    actions: crate::action_routes::ActionState,
+    activity: crate::activity::Rounds,
 }
 
 fn error_json(status: StatusCode, detail: &str) -> Response {
@@ -460,19 +462,7 @@ fn stored_object(raw: &str) -> rusqlite::Result<Map<String, Value>> {
     }
 }
 
-fn config_object(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Map<String, Value>> {
-    let raw = conn
-        .query_row("SELECT value FROM config WHERE key=?1", [key], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional()?;
-    match raw {
-        None => Ok(Map::new()),
-        Some(text) => stored_object(&text),
-    }
-}
-
-fn image_settings(store: &ServerStore) -> rusqlite::Result<Value> {
+pub(crate) fn image_settings(store: &ServerStore) -> rusqlite::Result<Value> {
     let raw: Option<String> = store.with_connection(|conn| {
         conn.query_row(
             "SELECT value FROM config WHERE key=?1",
@@ -528,23 +518,14 @@ fn parse_image_update_settings(data: &Value) -> Value {
     Value::Object(out)
 }
 
-/// 3.x `_image_update_lock`: held while an image update run checks the boxes.
-/// The run (`POST /api/image-updates/run` and the daily job) is not ported yet,
-/// so nothing takes it; GET reports it as 3.x does.
-pub(crate) static IMAGE_UPDATE_RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-/// 3.x `_image_update_settings_lock`.
-static IMAGE_UPDATE_SETTINGS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 const IMAGE_UPDATE_FEATURE: &str = "image_updates";
-const IMAGE_UPDATE_CLEARED_KEY: &str = "image_updates_cleared";
-const IMAGE_UPDATE_PUSHED_KEY: &str = "image_updates_pushed";
 
 fn decrypted_object(store: &ServerStore, blob: &str) -> Option<Map<String, Value>> {
     let plain = store.fernet().decrypt_value(blob).ok()?;
     stored_object(&plain).ok()
 }
 
-fn custom_service_names(
+pub(crate) fn custom_service_names(
     store: &ServerStore,
     conn: &rusqlite::Connection,
 ) -> rusqlite::Result<BTreeMap<String, Value>> {
@@ -562,7 +543,7 @@ fn custom_service_names(
 }
 
 /// `custom_names.get(slug) or catalog name or slug`.
-fn image_service_name(custom: &BTreeMap<String, Value>, slug: &str) -> String {
+pub(crate) fn image_service_name(custom: &BTreeMap<String, Value>, slug: &str) -> String {
     if let Some(v) = custom
         .get(slug)
         .filter(|v| crate::placement::truthy(Some(v)))
@@ -576,10 +557,44 @@ fn image_service_name(custom: &BTreeMap<String, Value>, slug: &str) -> String {
         .map_or_else(|| slug.to_owned(), crate::placement::py_str)
 }
 
+pub(crate) struct ImageWorker {
+    pub id: i64,
+    name: String,
+    pub online: bool,
+    info: Value,
+    pub targets: Option<Vec<String>>,
+}
+
+/// A malformed JSON inventory contributes no targets, just as _safe_json
+/// does in 3.x. A failure to enumerate the workers aborts the whole read.
+pub(crate) fn image_workers(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<ImageWorker>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, COALESCE(NULLIF(name,''), CAST(id AS TEXT)), status IS 'online',
+         system_info, containers FROM workers ORDER BY name",
+    )?;
+    stmt.query_map([], |row| {
+        let decode = |i: usize| -> rusqlite::Result<Value> {
+            Ok(row
+                .get::<_, Option<String>>(i)?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default())
+        };
+        let info = decode(3)?;
+        let listed = decode(4)?;
+        Ok(ImageWorker {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            online: row.get(2)?,
+            targets: image_update_targets(&info, listed.as_array().map_or(&[], Vec::as_slice)),
+            info,
+        })
+    })?
+    .collect()
+}
+
 /// 3.x `_image_update_targets({**w, "status": "online"})`: the services a box
 /// lists as CashPilot's own copies, or `None` when it cannot update.
-fn image_update_targets(w: &crate::placement::Worker) -> Option<Vec<String>> {
-    let info = &w.info;
+fn image_update_targets(info: &Value, listed: &[Value]) -> Option<Vec<String>> {
     if crate::placement::is_desktop(info) {
         return None;
     }
@@ -588,7 +603,7 @@ fn image_update_targets(w: &crate::placement::Worker) -> Option<Vec<String>> {
         return None;
     }
     let mut slugs: BTreeSet<String> = BTreeSet::new();
-    for entry in w.listed.iter().filter_map(Value::as_object) {
+    for entry in listed.iter().filter_map(Value::as_object) {
         // constants.CASHPILOT_DEPLOYED
         if matches!(
             entry.get("deployed_by").and_then(Value::as_str),
@@ -614,14 +629,14 @@ async fn get_image_updates(State(state): State<MetaState>) -> Response {
         let mut workers = Vec::new();
         let mut names: BTreeMap<i64, String> = BTreeMap::new();
         let mut services: BTreeMap<String, String> = BTreeMap::new();
-        for w in crate::placement::list_workers_read(conn)? {
+        for w in image_workers(conn)? {
             let info = &w.info;
-            let targets = image_update_targets(&w);
-            names.insert(w.id, w.label());
+            let targets = w.targets;
+            names.insert(w.id, w.name.clone());
             workers.push(json!({
                 "id": w.id,
-                "name": w.label(),
-                "online": w.online(),
+                "name": w.name,
+                "online": w.online,
                 "desktop": crate::placement::is_desktop(info),
                 "supported": targets.is_some(),
                 "docker": info.get("docker_available") != Some(&Value::Bool(false)),
@@ -683,7 +698,7 @@ async fn get_image_updates(State(state): State<MetaState>) -> Response {
             "workers": workers,
             "services": services,
             "history": history,
-            "running": IMAGE_UPDATE_RUN.try_lock().is_err(),
+            "running": state.actions.images.running(),
         })),
     )
         .into_response()
@@ -769,7 +784,7 @@ async fn put_image_updates(
         ("services".into(), keep(services)),
     ];
     let parsed = {
-        let _guard = IMAGE_UPDATE_SETTINGS.lock().await;
+        let _guard = state.actions.images.settings.lock().unwrap();
         let Ok(current) = image_settings(&state.store) else {
             return internal_server_error();
         };
@@ -790,85 +805,10 @@ async fn put_image_updates(
         parse_image_update_settings(&data)
     };
     // Settings have committed. The bell can retry without losing either map.
-    if let Err(error) = refresh_image_update_bell(&state.store) {
-        eprintln!("Image update bell refresh deferred: {error}");
-    }
+    crate::action_routes::images::refresh(&state.actions, Default::default());
     (StatusCode::OK, Json(json!({ "settings": parsed }))).into_response()
 }
 
-/// Python `==` between two JSON values (ints and floats compare by value).
-fn py_eq(a: Option<&Value>, b: &Value) -> bool {
-    match (a, b) {
-        (Some(Value::Number(x)), Value::Number(y)) => x.as_f64() == y.as_f64(),
-        (Some(x), y) => x == y,
-        (None, _) => false,
-    }
-}
-
-/// The durable part of 3.x `_refresh_image_update_bell()` after a settings save:
-/// the newest row of each service on each box keeps its `image_updates_cleared`
-/// and `image_updates_pushed` marks only while it is still that row; the config
-/// is rewritten only when it changed. Never fails the request. The in-process
-/// bell entries and the push of held or failed rows are rust/PLAN.md CARRIED.
-fn refresh_image_update_bell(store: &ServerStore) -> Result<(), StoreError> {
-    use crate::pycompat::{Dumps, PyInt, PyVal, py_dumps};
-    store.with_connection_mut(|conn| {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let newest: Vec<(i64, String, i64)> = {
-            let mut stmt = tx.prepare(
-                "SELECT worker_id, slug, id FROM image_updates WHERE id IN \
-                 (SELECT MAX(id) FROM image_updates GROUP BY worker_id, slug) ORDER BY id DESC",
-            )?;
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<rusqlite::Result<_>>()?
-        };
-        let cleared = config_object(&tx, IMAGE_UPDATE_CLEARED_KEY)?;
-        let pushed = config_object(&tx, IMAGE_UPDATE_PUSHED_KEY)?;
-        let mut seen: BTreeSet<(i64, String)> = BTreeSet::new();
-        let mut answered: Vec<(String, PyVal)> = Vec::new();
-        let mut pushed_now: Vec<(String, PyVal)> = Vec::new();
-        for (wid, slug, id) in newest {
-            if !seen.insert((wid, slug.clone())) {
-                continue;
-            }
-            let key = format!("{wid}|{slug}");
-            if py_eq(pushed.get(&key), &json!(id)) {
-                pushed_now.push((key.clone(), PyVal::Int(PyInt::from_i64(id))));
-            }
-            if py_eq(cleared.get(&key), &json!(id)) {
-                answered.push((key, PyVal::Int(PyInt::from_i64(id))));
-            }
-        }
-        let same = |now: &[(String, PyVal)], before: &Map<String, Value>| {
-            now.len() == before.len()
-                && now.iter().all(|(k, v)| match v {
-                    PyVal::Int(i) => py_eq(before.get(k), &json!(i.small)),
-                    _ => false,
-                })
-        };
-        if !same(&answered, &cleared) {
-            store.set_config_with_scope_in(
-                &tx,
-                IMAGE_UPDATE_CLEARED_KEY,
-                &py_dumps(&PyVal::Dict(answered), Dumps::SortedStorage),
-                false,
-            )?;
-        }
-        if !same(&pushed_now, &pushed) {
-            store.set_config_with_scope_in(
-                &tx,
-                IMAGE_UPDATE_PUSHED_KEY,
-                &py_dumps(&PyVal::Dict(pushed_now), Dumps::SortedStorage),
-                false,
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    })
-}
-
-/// 3.x `routers/activity._worker`: a non-Android worker by id, else 404.
-/// `(id, flag key)`, the key being `activity_ui.flag_key` (client id first).
 fn find_activity_worker(
     store: &ServerStore,
     worker_id: &crate::pycompat::PyInt,
@@ -982,6 +922,7 @@ async fn post_activity_settings(
     let deleted_raw: Value = if enabled {
         json!(0)
     } else {
+        state.activity.clear(wid);
         delete_activity(&state.store, wid, true).map_or(Value::Null, |n| json!(n))
     };
     (
@@ -1030,16 +971,19 @@ async fn post_activity_delete(
         );
     };
     match delete_activity(&state.store, wid, false) {
-        Ok(n) => (
-            StatusCode::OK,
-            Json(json!({ "worker_id": wid, "deleted": n })),
-        )
-            .into_response(),
+        Ok(n) => {
+            state.activity.clear(wid);
+            Json(json!({ "worker_id": wid, "deleted": n })).into_response()
+        }
         Err(_) => crate::pycompat::internal_server_error(),
     }
 }
 
-pub(crate) fn routes(store: Arc<ServerStore>) -> Router {
+pub(crate) fn routes(
+    actions: crate::action_routes::ActionState,
+    activity: crate::activity::Rounds,
+) -> Router {
+    let store = actions.store.clone();
     Router::new()
         .route("/api/collectors/meta", get(get_collectors_meta))
         .route(
@@ -1063,5 +1007,10 @@ pub(crate) fn routes(store: Arc<ServerStore>) -> Router {
         )
         .route("/api/activity/settings", post(post_activity_settings))
         .route("/api/activity/delete", post(post_activity_delete))
-        .with_state(MetaState { store })
+        .with_state(MetaState {
+            store: store.clone(),
+            actions,
+            activity: activity.clone(),
+        })
+        .merge(crate::activity::routes(store, activity))
 }

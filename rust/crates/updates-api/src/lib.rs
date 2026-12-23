@@ -24,7 +24,7 @@ use axum::{
 use images::{Settings, Target};
 use serde_json::{Value, json};
 
-pub use environment::{EnvLabels, live_info as env_info_live};
+pub use environment::{EnvLabels, live_info as env_info_live, trim_py_whitespace};
 pub use worker::upgrade_mode;
 
 /// Trusted request extensions for the fixture host.

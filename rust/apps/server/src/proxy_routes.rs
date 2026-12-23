@@ -1823,23 +1823,15 @@ async fn get_proxied_copy_needs(
     .into_response()
 }
 
-async fn not_implemented() -> Response {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({ "detail": "not_implemented_in_rust_yet" })),
-    )
-        .into_response()
-}
-
 pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
     Router::new()
         // GET /api/proxies is mounted by `network_routes`.
         .route("/api/proxies", axum::routing::post(create_proxy))
         .route("/api/proxies/import", axum::routing::post(import_proxies))
-        // PATCH is carried (group A), as above.
+        // PATCH /api/proxies/{proxy_id} is mounted by `worker_routes`.
         .route(
             "/api/proxies/{proxy_id}",
-            axum::routing::delete(delete_proxy).patch(not_implemented),
+            axum::routing::delete(delete_proxy),
         )
         .route(
             "/api/proxies/{proxy_id}/copies/needs",
