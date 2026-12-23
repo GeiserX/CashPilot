@@ -12,12 +12,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "rust" / "apps" / "desktop"
 ORIGIN = DESKTOP / "frontend" / "ORIGIN"
 LOCALES = DESKTOP / "frontend" / "src" / "locales"
 MESSAGES = ROOT / "rust" / "crates" / "desktop-app" / "locales" / "desktop_messages.json"
 GENERATOR = MESSAGES.with_name("generate_desktop_messages.py")
+# The sign-up link and code of every service, as the older app had them.
+REFERRALS = ROOT / "tests" / "desktop_referrals.json"
 # Licences a development package of the screens may have.
 LICENCES = {"MIT", "Apache-2.0", "MPL-2.0", "ISC", "BSD-3-Clause"}
 
@@ -133,3 +137,25 @@ def test_the_lockfile_names_only_known_packages_from_the_npm_registry():
         if not (entry.get("dev") or entry.get("devOptional")):
             wrong.append(f"{name}: ships with the app")
     assert not wrong, "\n".join(wrong)
+
+
+def test_no_referral_link_or_code_changes_unnoticed():
+    """A wanted change edits tests/desktop_referrals.json in the same pull request."""
+    catalog = {}
+    for path in sorted((ROOT / "services").glob("[!_]*/*.yml")):
+        service = yaml.safe_load(path.read_text(encoding="utf-8"))
+        referral = service.get("referral") or {}
+        catalog[service["slug"]] = {k: referral[k] for k in ("signup_url", "code", "code_entry") if referral.get(k)}
+    frozen = json.loads(REFERRALS.read_text(encoding="utf-8"))
+    wrong = [
+        f"{slug}: {frozen.get(slug)} became {catalog.get(slug)}"
+        for slug in sorted(frozen.keys() | catalog.keys())
+        if frozen.get(slug) != catalog.get(slug)
+    ]
+    assert not wrong, "\n".join(wrong)
+
+
+def test_the_support_links_of_the_screens_stay_the_same():
+    source = (DESKTOP / "frontend" / "src" / "render" / "settings.ts").read_text(encoding="utf-8")
+    links = re.findall(r'"(https://(?:github\.com/sponsors|www\.buymeacoffee\.com)/[^"]*)"', source)
+    assert links == ["https://github.com/sponsors/GeiserX", "https://www.buymeacoffee.com/geiser"]
