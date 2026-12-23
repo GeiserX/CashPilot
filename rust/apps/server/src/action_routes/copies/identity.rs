@@ -151,9 +151,9 @@ async fn change_inner(
         Extension(ClientIp(ip)),
         State(state.clone()),
         Path(slug.clone()),
-        Query(DeployQuery {
+        DeployQuery {
             worker_id: Some(wid),
-        }),
+        },
         headers,
         Some(Extension(actor.clone())),
         Json(deploy),

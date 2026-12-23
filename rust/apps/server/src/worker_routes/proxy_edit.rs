@@ -154,8 +154,8 @@ fn define(old: &Value, body: &Value, lang: &str) -> Result<Value, ApiError> {
     out["rotating"] = json!(truth(field("rotating")));
     let cap = field("cap_gb");
     out["cap_gb"] = if truth(cap) && cap != "0" {
-        let gb = crate::s6a_support::py_float(cap)
-            .ok_or_else(|| bad("traffic_cap_number_gb_empty"))?;
+        let gb =
+            crate::s6a_support::py_float(cap).ok_or_else(|| bad("traffic_cap_number_gb_empty"))?;
         if !(0.001..=1_000_000.).contains(&gb) {
             return Err(bad("traffic_cap_must_between_0"));
         }
