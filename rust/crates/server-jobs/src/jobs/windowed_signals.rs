@@ -471,12 +471,19 @@ async fn auto_restart(
                 );
             }
         }
-        Err(504) if proxy_id.is_some() && *instance < PROXIED_COPY_KEY => {
+        Err(504) if *instance < PROXIED_COPY_KEY => {
+            eprintln!(
+                "Auto-restart timed out (504) for {slug} on worker {wid} copy {instance}; recording restart event"
+            );
             let _ =
                 jobs.store
                     .record_health_event(slug, "restart", "", Some(*wid), Some(*instance));
         }
-        Err(_) => {}
+        Err(status) => {
+            eprintln!(
+                "Auto-restart failed (HTTP {status}) for {slug} on worker {wid} copy {instance}"
+            );
+        }
     }
 }
 

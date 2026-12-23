@@ -6,11 +6,34 @@
 //! synchronization safe under Tokio and panic-resilient across jobs.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use cashpilot_notifications::Preferences;
 use chrono::{DateTime, Utc};
+
+/// Single process-wide per-copy lock map shared by HTTP lifecycle/proxy routes and
+/// `WindowedSignals` auto-restart (`app/main.py:_copy_locks` / `_proxy_copy_lock`).
+pub fn shared_copy_lock(slug: &str, worker_id: i64, instance: i64) -> Arc<tokio::sync::Mutex<()>> {
+    type LockMap = Mutex<BTreeMap<CopyKey, Arc<tokio::sync::Mutex<()>>>>;
+    static LOCKS: OnceLock<LockMap> = OnceLock::new();
+    let map = LOCKS.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .entry((slug.to_owned(), worker_id, instance))
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
+/// Canonical per-(proxy, worker, service) lock sharing the same key space as
+/// `WindowedSignals` proxied copies (`PROXIED_COPY_KEY + proxy_id`).
+pub fn proxied_copy_lock(proxy_id: i64, worker_id: i64, slug: &str) -> Arc<tokio::sync::Mutex<()>> {
+    shared_copy_lock(
+        slug,
+        worker_id,
+        crate::jobs::windowed_signals::PROXIED_COPY_KEY + proxy_id,
+    )
+}
 
 /// Consecutive online sweeps required before clearing an offline worker alert
 /// (`app/main.py:3147`: `_SUSTAINED_RECOVERY_SWEEPS = 2`).
@@ -92,8 +115,6 @@ pub struct FleetHealthState {
     pub account_disabled_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes startup and scheduled `_check_windowed_signals` (mirrors `_windowed_lock`).
     pub windowed_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Per-copy locks ordering owner Stop and auto-restart (mirrors `_copy_locks`).
-    copy_locks: Arc<Mutex<BTreeMap<CopyKey, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl std::fmt::Debug for FleetHealthState {
@@ -121,10 +142,24 @@ impl FleetHealthState {
     }
 
     pub fn copy_lock(&self, key: &CopyKey) -> Arc<tokio::sync::Mutex<()>> {
-        let mut map = self.copy_locks.lock().unwrap_or_else(|e| e.into_inner());
-        map.entry(key.clone())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
+        shared_copy_lock(&key.0, key.1, key.2)
+    }
+
+    /// Record that a proxied copy's unchecked Start was refused pending owner approval
+    /// (`app/main.py:10990`).
+    pub fn record_proxy_start_needs_approval(&self, proxy_id: i64, worker_id: i64, slug: &str) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.proxy_start_needs_approval
+                .insert((proxy_id, worker_id, slug.to_owned()));
+        }
+    }
+
+    /// Clear the pending-approval mark once a proxied copy starts cleanly (`app/main.py:10992`).
+    pub fn clear_proxy_start_needs_approval(&self, proxy_id: i64, worker_id: i64, slug: &str) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.proxy_start_needs_approval
+                .remove(&(proxy_id, worker_id, slug.to_owned()));
+        }
     }
 
     /// Record an owner Stop on a copy so an in-flight windowed sweep does not restart it.

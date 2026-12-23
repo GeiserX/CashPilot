@@ -273,15 +273,20 @@ fn clear_mark(store: &ServerStore, pid: i64, wid: i64, slug: &str) -> Result<(),
 async fn command(
     State(api): State<Shared>,
     Path((pid, wid, slug, cmd)): Path<(String, String, String, String)>,
+    fleet: Option<axum::Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Reply {
-    crate::detached::spawn(command_inner(api, pid, wid, slug, cmd, headers, bytes))
-        .await
-        .map_err(internal)?
+    let fleet = fleet.map(|axum::Extension(f)| f);
+    crate::detached::spawn(command_inner(
+        api, fleet, pid, wid, slug, cmd, headers, bytes,
+    ))
+    .await
+    .map_err(internal)?
 }
 async fn command_inner(
     api: Shared,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
     pid: String,
     wid: String,
     slug: String,
@@ -328,8 +333,38 @@ async fn command_inner(
     let p = proxy(api.store(), pid, lang)?;
     let mut result = if cmd == "start" {
         p.check_cap(lang)?;
-        start(&api, &p, wid, &slug, &body, false, lang).await?
+        match start(&api, &p, wid, &slug, &body, false, lang).await {
+            Ok(v) => {
+                if let Some(f) = &fleet {
+                    f.clear_proxy_start_needs_approval(pid, wid, &slug);
+                }
+                v
+            }
+            Err(e) => {
+                if body["expected_container"].is_null()
+                    && body["expected_containers"].is_null()
+                    && e.status == StatusCode::CONFLICT
+                    && matches!(
+                        e.error_code(),
+                        Some("deploy_target_changed" | "confirm_proxy_start_targets")
+                    )
+                    && let Some(f) = &fleet
+                {
+                    f.record_proxy_start_needs_approval(pid, wid, &slug);
+                }
+                return Err(e);
+            }
+        }
     } else {
+        if let Some(f) = &fleet {
+            let now_unix = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+            f.record_owner_stop(
+                &slug,
+                wid,
+                cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + pid,
+                now_unix,
+            );
+        }
         api.call(
             wid,
             Method::POST,

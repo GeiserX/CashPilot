@@ -494,6 +494,19 @@ impl WorkerCaller for ServerWorkerCaller {
         let store = self.store.clone();
         let fleet_key = self.fleet_key.clone();
         Box::pin(async move {
+            // For a routed copy (instance < PROXIED_COPY_KEY with proxy_id), also take the
+            // routed copy lock so auto-restart serializes with Stop/Start/move/remove.
+            // Proxied copies (instance == PROXIED_COPY_KEY + pid) already hold this exact lock
+            // via `jobs.fleet.copy_lock` in `auto_restart`.
+            let _routed_guard = match proxy_id {
+                Some(pid)
+                    if instance
+                        < cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY =>
+                {
+                    Some(crate::action_routes::routed::copy_lock(pid, worker_id, &slug).await)
+                }
+                _ => None,
+            };
             let (path, query, timeout) = if let Some(pid) = proxy_id {
                 (
                     format!("/api/proxied/{slug}/{pid}/restart"),
@@ -505,11 +518,9 @@ impl WorkerCaller for ServerWorkerCaller {
                 if instance > 1 {
                     q.push(("instance".to_owned(), instance.to_string()));
                 }
-                (
-                    format!("/api/containers/{slug}/restart"),
-                    q,
-                    Duration::from_secs(60),
-                )
+                let timeout =
+                    crate::worker_proxy::command_timeout(&store, &slug, worker_id, "restart");
+                (format!("/api/containers/{slug}/restart"), q, timeout)
             };
             let params = if query.is_empty() {
                 None

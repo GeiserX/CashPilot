@@ -504,20 +504,13 @@ pub(crate) fn is_copy_removal_pending(status: StatusCode, is_key_refusal: bool) 
 
 /// Per-(proxy, worker, service) lock matching 3.x `_proxy_copy_lock`.
 ///
+/// Shares the single process-wide lock map with `cashpilot_server_jobs::fleet_state::proxied_copy_lock`
+/// so Stop, Start, Restart, remove, move, deploy, and automatic restarts serialize on one mutex.
 /// Lock order: see `action_routes::ActionState::claim`.
 pub(crate) async fn copy_lock(pid: i64, wid: i64, slug: &str) -> tokio::sync::OwnedMutexGuard<()> {
-    type CopyLockMap = std::sync::Mutex<HashMap<(i64, i64, String), Arc<tokio::sync::Mutex<()>>>>;
-    static LOCKS: OnceLock<CopyLockMap> = OnceLock::new();
-    let mutex = {
-        let mut map = LOCKS
-            .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        map.entry((pid, wid, slug.to_owned()))
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
-    };
-    mutex.lock_owned().await
+    cashpilot_server_jobs::fleet_state::proxied_copy_lock(pid, wid, slug)
+        .lock_owned()
+        .await
 }
 
 fn copy_removals_running() -> &'static std::sync::Mutex<HashSet<(i64, i64, String)>> {
