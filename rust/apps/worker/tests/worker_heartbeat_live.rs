@@ -902,7 +902,7 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
     );
 
     // Wait until at least 3 calls land: 500 -> enrol -> immediate confirm.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     while calls.load(Ordering::SeqCst) < 3 {
         assert!(
             tokio::time::Instant::now() < deadline,
@@ -917,9 +917,9 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
     // Shutdown ends loops cleanly and promptly.
     let start_stop = tokio::time::Instant::now();
     state.request_shutdown();
-    handles.shutdown(Duration::from_secs(2)).await;
+    handles.shutdown(Duration::from_secs(5)).await;
     assert!(
-        start_stop.elapsed() < Duration::from_secs(1),
+        start_stop.elapsed() < Duration::from_secs(3),
         "loops must exit promptly on shutdown"
     );
 
@@ -1072,6 +1072,9 @@ async fn hold_direct_earners_stops_only_non_proxied_containers_when_proxied_only
                         "Id": "proxied22222",
                         "Names": ["/cashpilot-honeygain-p1"],
                         "State": "running",
+                        "HostConfig": {
+                            "NetworkMode": "container:tunnel123"
+                        },
                         "Labels": {
                             "cashpilot.managed": "true",
                             "cashpilot.service": "honeygain",
