@@ -21,9 +21,11 @@ use crate::helper::{HelperManager, RegistrationBinding};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::PidLiveness;
+use crate::service_lock::{ServiceLocks, USER_WAIT};
 use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -325,6 +327,10 @@ pub trait UninstallHooks {
     /// How long cleanup waits for a running takeover to release `.takeover.lock`.
     fn installation_lock_wait(&self) -> std::time::Duration {
         std::time::Duration::from_secs(30)
+    }
+    /// How long cleanup waits for another change of a native earner to end.
+    fn service_lock_wait(&self) -> std::time::Duration {
+        USER_WAIT
     }
     fn user_home(&self) -> Option<PathBuf> {
         user_home_dir()
@@ -682,7 +688,8 @@ pub struct NativeRemovalSummary {
 
 /// Stop every native earner listed in `<appDir>/native/state.json` whose PID passes
 /// `entry_is_ours`, remove its firewall rule if any (recording any missing rule in
-/// `notes`), and THEN remove its folder and `state.json` (M6).
+/// `notes`), and THEN remove its folder and `state.json` (M6). Each removal holds the
+/// earner's service lock, so it never runs beside a change the app is still making.
 pub fn remove_native_earners_with_hooks(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
@@ -715,14 +722,46 @@ pub fn remove_native_earners_with_hooks(
     let mut notes = Vec::new();
     let mut errors = Vec::new();
 
-    let reg = load_native_registry(app_dir)?.unwrap_or_default();
-    for (slug, entry) in &reg.entries {
+    let locks = ServiceLocks::new(app_dir);
+    let mut seen = BTreeSet::new();
+    // The app may add an earner while cleanup waits for another one, so the registry is
+    // read again for each: `state.json` goes at the end and would take that entry along.
+    loop {
+        let reg = match load_native_registry(app_dir) {
+            Ok(reg) => reg.unwrap_or_default(),
+            Err(e) => {
+                errors.push(e);
+                break;
+            }
+        };
+        let Some(slug) = reg.entries.keys().find(|slug| !seen.contains(*slug)) else {
+            break;
+        };
+        seen.insert(slug.clone());
         if !is_valid_earner_slug(slug) {
             errors.push(format!(
                 "refusing invalid native earner slug {slug:?}; keeping earner folders and state.json"
             ));
             continue;
         }
+        let _held = match locks.lock(slug, hooks.service_lock_wait(), &|| false) {
+            Ok(held) => held,
+            Err(e) => {
+                errors.push(format!("{e}; keeping its folder and state.json"));
+                continue;
+            }
+        };
+        // What the registry said before the wait may no longer be true.
+        let current = match load_native_registry(app_dir) {
+            Ok(reg) => reg.unwrap_or_default(),
+            Err(e) => {
+                errors.push(format!("{slug}: {e}"));
+                continue;
+            }
+        };
+        let Some(entry) = current.entries.get(slug) else {
+            continue;
+        };
         if entry.pid > 0 {
             match check_entry_ownership(entry, hooks) {
                 EntryOwnership::Ours => {

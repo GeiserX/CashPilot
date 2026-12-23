@@ -16,6 +16,7 @@ pub mod hub_metrics;
 pub mod keychain;
 pub mod paths;
 pub mod process_probe;
+pub mod service_lock;
 pub mod takeover;
 pub mod uninstall;
 pub mod upgrade;
