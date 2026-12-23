@@ -650,9 +650,38 @@ async fn fetch_cached_image<'a>(
     })
 }
 
+/// Maximum age of the in-memory status cache (`orchestrator.get_status_cached`, 600 s).
+pub const STATUS_CACHE_MAX_AGE: Duration = Duration::from_secs(600);
+
+/// Return cached container status when fresh and non-empty, otherwise fall back to
+/// `collect_status_light` (full managed + external listing without stats, matching
+/// `orchestrator.get_status_cached`).
+pub async fn get_status_cached(state: &Arc<WorkerState>) -> Vec<Value> {
+    {
+        let cache = state.status_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, rows)) = cache.as_ref()
+            && !rows.is_empty()
+            && at.elapsed() < STATUS_CACHE_MAX_AGE
+        {
+            return rows.clone();
+        }
+    }
+    collect_status_light(state).await
+}
+
+/// Fast full status (managed + external containers, no `/stats` calls), matching
+/// `orchestrator.get_status_light`. Uses the `Status` outage scope.
+pub async fn collect_status_light(state: &Arc<WorkerState>) -> Vec<Value> {
+    collect_status_inner(state, false).await.0
+}
+
 /// Collect full 3.x-equivalent container status for the heartbeat (`orchestrator.get_status`).
 /// Returns `(containers, containers_listed)`.
 pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Value>, bool) {
+    collect_status_inner(state, true).await
+}
+
+async fn collect_status_inner(state: &Arc<WorkerState>, include_stats: bool) -> (Vec<Value>, bool) {
     let filters = json!({ "label": [format!("{MANAGED_LABEL}=true")] });
     let labeled_res = state
         .docker
@@ -705,24 +734,28 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         }
     }
 
-    // Collect stats concurrently for labeled containers.
-    let stats_targets: Vec<(String, String)> = inspected_labeled
-        .iter()
-        .map(|(insp, _)| {
-            let id = insp
-                .get("Id")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let st = insp
-                .pointer("/State/Status")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown")
-                .to_owned();
-            (id, st)
-        })
-        .collect();
-    let labeled_stats = collect_stats_bulk(state, &stats_targets).await;
+    // Collect stats concurrently for labeled containers when requested.
+    let labeled_stats = if include_stats {
+        let stats_targets: Vec<(String, String)> = inspected_labeled
+            .iter()
+            .map(|(insp, _)| {
+                let id = insp
+                    .get("Id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let st = insp
+                    .pointer("/State/Status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_owned();
+                (id, st)
+            })
+            .collect();
+        collect_stats_bulk(state, &stats_targets).await
+    } else {
+        HashMap::new()
+    };
 
     let mut results = Vec::new();
     for (inspected, slug) in inspected_labeled {
@@ -771,10 +804,15 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         entry.insert("name".into(), json!(name));
         entry.insert("status".into(), json!(status));
         entry.insert("image".into(), json!(image));
-        entry.insert("cpu_percent".into(), json!(stats.cpu_percent));
-        entry.insert("memory_mb".into(), json!(stats.memory_mb));
-        entry.insert("net_rx_bytes".into(), json!(stats.net_rx_bytes));
-        entry.insert("net_tx_bytes".into(), json!(stats.net_tx_bytes));
+        if include_stats {
+            entry.insert("cpu_percent".into(), json!(stats.cpu_percent));
+            entry.insert("memory_mb".into(), json!(stats.memory_mb));
+            entry.insert("net_rx_bytes".into(), json!(stats.net_rx_bytes));
+            entry.insert("net_tx_bytes".into(), json!(stats.net_tx_bytes));
+        } else {
+            entry.insert("cpu_percent".into(), json!(0.0));
+            entry.insert("memory_mb".into(), json!(0.0));
+        }
         entry.insert("created".into(), json!(created));
         entry.insert("container_id".into(), json!(short_id));
         entry.insert("deployed_by".into(), json!(deployed_by));
@@ -915,23 +953,27 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             }
         }
 
-        let ext_stats_targets: Vec<(String, String)> = matched
-            .iter()
-            .map(|(insp, _, _)| {
-                let id = insp
-                    .get("Id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let st = insp
-                    .pointer("/State/Status")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown")
-                    .to_owned();
-                (id, st)
-            })
-            .collect();
-        let ext_stats = collect_stats_bulk(state, &ext_stats_targets).await;
+        let ext_stats = if include_stats {
+            let ext_stats_targets: Vec<(String, String)> = matched
+                .iter()
+                .map(|(insp, _, _)| {
+                    let id = insp
+                        .get("Id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let st = insp
+                        .pointer("/State/Status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                        .to_owned();
+                    (id, st)
+                })
+                .collect();
+            collect_stats_bulk(state, &ext_stats_targets).await
+        } else {
+            HashMap::new()
+        };
 
         for (inspected, slug, image_name) in matched {
             let full_id = inspected.get("Id").and_then(Value::as_str).unwrap_or("");
@@ -960,10 +1002,15 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             entry.insert("name".into(), json!(name));
             entry.insert("status".into(), json!(status));
             entry.insert("image".into(), json!(image_name));
-            entry.insert("cpu_percent".into(), json!(stats.cpu_percent));
-            entry.insert("memory_mb".into(), json!(stats.memory_mb));
-            entry.insert("net_rx_bytes".into(), json!(stats.net_rx_bytes));
-            entry.insert("net_tx_bytes".into(), json!(stats.net_tx_bytes));
+            if include_stats {
+                entry.insert("cpu_percent".into(), json!(stats.cpu_percent));
+                entry.insert("memory_mb".into(), json!(stats.memory_mb));
+                entry.insert("net_rx_bytes".into(), json!(stats.net_rx_bytes));
+                entry.insert("net_tx_bytes".into(), json!(stats.net_tx_bytes));
+            } else {
+                entry.insert("cpu_percent".into(), json!(0.0));
+                entry.insert("memory_mb".into(), json!(0.0));
+            }
             entry.insert("created".into(), json!(created));
             entry.insert("container_id".into(), json!(short_id));
             entry.insert("deployed_by".into(), json!("external"));
@@ -984,6 +1031,10 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         }
     }
 
+    if include_stats {
+        *state.status_cache.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((std::time::Instant::now(), results.clone()));
+    }
     state.record_listing_result(&Ok(()));
     (results, listed)
 }

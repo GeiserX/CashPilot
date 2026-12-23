@@ -177,7 +177,7 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
         .docker
         .list_containers_with_filters(true, Some(&filters))
         .await;
-    state.record_listing_result(&res);
+    state.record_listing_result_scoped(&res, crate::state::ListingOutageScope::Managed);
     let raw_list = res?;
     let mut rows = Vec::new();
     for c in raw_list {
@@ -278,7 +278,7 @@ fn escape_html(s: &str) -> String {
 }
 
 async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<String> {
-    let containers = list_managed_containers(&state).await.unwrap_or_default();
+    let containers = crate::status::get_status_cached(&state).await;
     let available = docker_available(&state).await;
     let (ui_connected, last_heartbeat, last_error) = {
         let h = state.health.lock().unwrap_or_else(|e| e.into_inner());
@@ -350,7 +350,7 @@ async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<Strin
 }
 
 async fn api_worker_status(State(state): State<Arc<WorkerState>>) -> Json<Value> {
-    let containers = list_managed_containers(&state).await.unwrap_or_default();
+    let containers = crate::status::get_status_cached(&state).await;
     let running_count = containers
         .iter()
         .filter(|c| c.get("status").and_then(Value::as_str) == Some("running"))
@@ -372,10 +372,10 @@ async fn api_worker_status(State(state): State<Arc<WorkerState>>) -> Json<Value>
     }))
 }
 
-/// `get_status_light` answers an empty list when Docker cannot be reached or cannot list,
-/// and marks the outage for the health check; the route never answers 503 for it.
+/// `get_status_cached` returns cached full status (falling back to `get_status_light`) and
+/// marks any listing outage for the health check; the route never answers 503 for it.
 async fn api_list_containers(State(state): State<Arc<WorkerState>>) -> Response {
-    Json(list_managed_containers(&state).await.unwrap_or_default()).into_response()
+    Json(crate::status::get_status_cached(&state).await).into_response()
 }
 
 async fn lookup_deploy_target(

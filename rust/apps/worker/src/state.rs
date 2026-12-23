@@ -35,14 +35,23 @@ pub const LABEL_CATEGORY: &str = "cashpilot.category";
 pub const ISOLATION_NETWORK: &str = "cashpilot-isolated";
 pub const MAX_INSTANCES: i64 = 10;
 
+/// Scope of a Docker container-listing outage (`orchestrator._docker_listing_failed`).
+/// A working `Managed` listing ends only an outage that a `Managed` listing opened, never
+/// a wider `Status` outage opened by a full status read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListingOutageScope {
+    Status,
+    Managed,
+}
+
 /// Live health observation state (never calls Docker on `GET /api/health`, matching
 /// `app/worker_api.py:4183-4186`).
 #[derive(Debug, Clone)]
 pub struct HealthTracker {
     pub docker_unreachable_since: Option<Instant>,
-    /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing that
-    /// works ends the outage, never a ping or another call Docker answers.
-    pub docker_listing_failed: bool,
+    /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing of
+    /// the same or wider scope that works ends the outage, never a ping or narrower listing.
+    pub docker_listing_failed: Option<ListingOutageScope>,
     pub ui_connected: bool,
     pub last_heartbeat: String,
     pub last_heartbeat_ok: Instant,
@@ -55,7 +64,7 @@ impl Default for HealthTracker {
     fn default() -> Self {
         Self {
             docker_unreachable_since: None,
-            docker_listing_failed: false,
+            docker_listing_failed: None,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
             last_heartbeat_ok: Instant::now(),
@@ -140,6 +149,8 @@ pub struct WorkerState {
     pub health: Mutex<HealthTracker>,
     pub isolation: Mutex<IsolationState>,
     pub layers: LayersCache,
+    /// Cached full status rows (`orchestrator._status_cache`, 600 s max age).
+    pub status_cache: Mutex<Option<(Instant, Vec<Value>)>>,
     pub identity_values: Mutex<HashMap<String, HashMap<String, String>>>,
     pub start_retried_at: Mutex<HashMap<String, Instant>>,
     pub heartbeat_state: Mutex<HeartbeatRuntimeState>,
@@ -297,6 +308,7 @@ impl WorkerState {
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
             layers: LayersCache::default(),
+            status_cache: Mutex::new(None),
             identity_values: Mutex::new(HashMap::new()),
             start_retried_at: Mutex::new(HashMap::new()),
             heartbeat_state: Mutex::new(HeartbeatRuntimeState::default()),
@@ -539,7 +551,7 @@ impl WorkerState {
                 | DockerError::ResponseTooLarge { .. },
             ) => {
                 // `_mark_docker_available`: an answer does not end a listing outage.
-                if !tracker.docker_listing_failed {
+                if tracker.docker_listing_failed.is_none() {
                     tracker.docker_unreachable_since = None;
                 }
             }
@@ -557,19 +569,34 @@ impl WorkerState {
     }
 
     /// The outcome of a container listing (`_mark_listing_failed` / `_mark_docker_listed`).
-    /// Any failure, an error status included, is an outage that only a listing that works ends:
-    /// a daemon that answers the ping but cannot list its containers manages nothing.
-    pub fn record_listing_result<T>(&self, res: &Result<T, DockerError>) {
+    /// A `Managed` success never clears an open `Status` outage; only a `Status` success does.
+    pub fn record_listing_result_scoped<T>(
+        &self,
+        res: &Result<T, DockerError>,
+        scope: ListingOutageScope,
+    ) {
         let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
         if res.is_ok() {
-            tracker.docker_listing_failed = false;
+            if scope == ListingOutageScope::Managed
+                && tracker.docker_listing_failed == Some(ListingOutageScope::Status)
+            {
+                return;
+            }
+            tracker.docker_listing_failed = None;
             tracker.docker_unreachable_since = None;
         } else {
-            tracker.docker_listing_failed = true;
+            if tracker.docker_listing_failed != Some(ListingOutageScope::Status) {
+                tracker.docker_listing_failed = Some(scope);
+            }
             tracker
                 .docker_unreachable_since
                 .get_or_insert_with(Instant::now);
         }
+    }
+
+    /// Convenience wrapper for full `Status`-scoped container listings.
+    pub fn record_listing_result<T>(&self, res: &Result<T, DockerError>) {
+        self.record_listing_result_scoped(res, ListingOutageScope::Status);
     }
 
     /// One look at Docker, as 3.x's start, wait-for-Docker, guard and fence loops take it, so
@@ -583,7 +610,7 @@ impl WorkerState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .docker_listing_failed;
-        if listing_failed {
+        if listing_failed.is_some() {
             let _ = crate::status::collect_heartbeat_containers(self).await;
         }
     }
