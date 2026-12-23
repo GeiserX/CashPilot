@@ -417,109 +417,6 @@ fn scaling_limit(svc: &Value, lang: &str) -> (i64, String) {
     (MAX_INSTANCES, String::new())
 }
 
-fn worker_inventory_incomplete(w: &WorkerRecord) -> bool {
-    if w.is_android() {
-        return false;
-    }
-    let si = &w.system_info;
-    let partial = si.get("containers_listed") == Some(&Value::Bool(false))
-        || si.get("proxied_listed") == Some(&Value::Bool(false))
-        || si.get("routes_read") == Some(&Value::Bool(false));
-    if w.is_desktop() {
-        return partial;
-    }
-    let docker_avail = si.get("docker_available") == Some(&Value::Bool(true));
-    if !docker_avail {
-        return true;
-    }
-    let containers_non_empty = serde_json::from_str::<Value>(&w.containers_raw)
-        .ok()
-        .and_then(|v| v.as_array().map(|a| !a.is_empty()))
-        .unwrap_or(false);
-    let containers_complete = si.get("containers_listed") == Some(&Value::Bool(true))
-        || (si.get("containers_listed").is_none() && containers_non_empty);
-    !containers_complete || partial
-}
-
-fn compute_in_use_map(
-    store: &ServerStore,
-    workers: &[WorkerRecord],
-    deployed_slugs: &HashSet<String>,
-    worker_slugs: &HashSet<String>,
-) -> HashMap<String, Option<bool>> {
-    let cat = load_catalog();
-    let positive_balance: HashSet<String> = store.with_connection(|conn| {
-        let Ok(mut stmt) = conn.prepare("SELECT DISTINCT platform FROM earnings WHERE balance > 0")
-        else {
-            return HashSet::new();
-        };
-        let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
-            return HashSet::new();
-        };
-        rows.flatten().collect()
-    });
-    let any_incomplete = workers.iter().any(worker_inventory_incomplete);
-
-    let mut in_use_slugs: HashSet<String> = HashSet::new();
-    let mut unknown_slugs: HashSet<String> = HashSet::new();
-    let mut groups: HashMap<String, Vec<String>> = HashMap::new();
-
-    for svc in cat.services() {
-        let slug = svc.slug().to_owned();
-        let has_image = svc
-            .data()
-            .get("docker")
-            .and_then(|d| d.get("image"))
-            .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty());
-        if deployed_slugs.contains(&slug)
-            || worker_slugs.contains(&slug)
-            || positive_balance.contains(&slug)
-        {
-            in_use_slugs.insert(slug.clone());
-        } else if has_image && any_incomplete {
-            unknown_slugs.insert(slug.clone());
-        }
-        if let Some(group) = svc
-            .data()
-            .get("referral")
-            .and_then(|r| r.get("account_group"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            groups.entry(group.to_owned()).or_default().push(slug);
-        }
-    }
-
-    // Propagate in_use and unknown across shared referral.account_group peers.
-    for members in groups.values() {
-        if members.iter().any(|s| in_use_slugs.contains(s)) {
-            for s in members {
-                in_use_slugs.insert(s.clone());
-                unknown_slugs.remove(s);
-            }
-        } else if members.iter().any(|s| unknown_slugs.contains(s)) {
-            for s in members {
-                unknown_slugs.insert(s.clone());
-            }
-        }
-    }
-
-    let mut out = HashMap::new();
-    for svc in cat.services() {
-        let slug = svc.slug().to_owned();
-        let state = if in_use_slugs.contains(&slug) {
-            Some(true)
-        } else if unknown_slugs.contains(&slug) {
-            None
-        } else {
-            Some(false)
-        };
-        out.insert(slug, state);
-    }
-    out
-}
-
 fn collect_worker_containers(workers: &[WorkerRecord]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for w in workers {
@@ -681,7 +578,7 @@ async fn api_services_available(State(state): State<ActionState>, headers: Heade
     let specs = list_worker_specs(&state.store, None);
     let recorded_routes = recorded_routes_map(&specs);
     let deployed_slugs = list_deployed_slugs(&state.store);
-    let in_use_map = compute_in_use_map(&state.store, &workers, &deployed_slugs, &worker_slugs);
+    let eligibility = crate::eligibility::compute_eligibility_from_store(&state.store, cat);
 
     let mut available = Vec::new();
     for svc in cat.services() {
@@ -706,7 +603,7 @@ async fn api_services_available(State(state): State<ActionState>, headers: Heade
         let udp = route_udp(&docker_val);
         let routes = recorded_routes.get(&slug).cloned().unwrap_or_default();
         let acks_missing = route_acks_missing_map(&obj, &slug, &specs);
-        let in_use = in_use_map.get(&slug).copied().unwrap_or(Some(false));
+        let in_use = eligibility.state(&slug);
 
         if let Some(map) = obj.as_object_mut() {
             map.insert("deployed".into(), json!(is_deployed));
@@ -782,8 +679,8 @@ async fn api_get_service(
     let routes = recorded_routes.get(&slug).cloned().unwrap_or_default();
     let acks_missing = route_acks_missing_map(&obj, &slug, &specs);
 
-    let in_use_map = compute_in_use_map(&state.store, &workers, &deployed_slugs, &worker_slugs);
-    let in_use = in_use_map.get(&slug).copied().unwrap_or(Some(false));
+    let eligibility = crate::eligibility::compute_eligibility_from_store(&state.store, cat);
+    let in_use = eligibility.state(&slug);
 
     if let Some(map) = obj.as_object_mut() {
         map.insert("deployed".into(), json!(is_deployed));
@@ -2041,12 +1938,7 @@ async fn probe_target(
 }
 
 pub(super) fn deploy_in_use(store: &ServerStore, slug: &str) -> Value {
-    let today = chrono::Utc::now().date_naive().to_string();
-    let balances = store
-        .current_balances(None, Some(&today))
-        .unwrap_or_default();
-    let snap =
-        crate::eligibility::compute_eligibility(store, load_catalog(), None, None, None, &balances);
+    let snap = crate::eligibility::compute_eligibility_from_store(store, load_catalog());
     match snap.state(slug) {
         Some(b) => Value::Bool(b),
         None => Value::Null,
