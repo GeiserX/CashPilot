@@ -363,13 +363,21 @@ fn a_pairing_saved_after_the_listing_is_whole_in_the_copy() {
     );
 }
 
-/// Another program puts its own database there: a sync tool, or a restored backup.
+/// Another program puts its own database there: a sync tool, or a restored backup. Windows
+/// refuses that while the update holds the database open.
 fn replace_database(app: &Path) {
     let folder = tempfile::tempdir_in(app.parent().unwrap()).unwrap();
     let other = folder.path().join("cashpilot-desktop.db");
     old_database(&other);
     add_earning(&other, "restored");
-    fs::rename(&other, app.join(DATABASE)).unwrap();
+    let replaced = fs::rename(&other, app.join(DATABASE));
+    if cfg!(windows) {
+        // ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION
+        let code = replaced.expect_err("an open database was replaced");
+        assert!(matches!(code.raw_os_error(), Some(5 | 32)), "{code}");
+    } else {
+        replaced.unwrap();
+    }
 }
 
 /// What another program changes after the copy gets into a second copy, once.
@@ -409,15 +417,23 @@ fn an_input_that_changes_after_the_copy_is_copied_again() {
         if name == "a row" {
             wanted.push("late");
         }
-        if name.contains("replaced") {
+        let refused = cfg!(windows) && name.contains("replaced");
+        if name.contains("replaced") && !refused {
             wanted.push("restored");
         }
         let folder = app.clone();
-        at_point(at, move || change(&folder));
+        let tried = Rc::new(Cell::new(false));
+        let done_trying = Rc::clone(&tried);
+        at_point(at, move || {
+            change(&folder);
+            done_trying.set(true);
+        });
         let done = update(&app).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         set_hook(None);
+        assert!(tried.get(), "{name}: nothing was changed");
         assert_finished(&app, &wanted, name);
-        assert_eq!(copy_count(&app), 2, "{name}");
+        let copies = if refused { 1 } else { 2 };
+        assert_eq!(copy_count(&app), copies, "{name}");
         let copied = done.copy.path.join(DATABASE);
         if !name.ends_with("empty") {
             assert_eq!(earnings(&copied), wanted, "{name}");

@@ -99,10 +99,20 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// What the files under `root` use. It reads sizes only: an update may hold its locks now,
+/// and Windows lets nobody read a locked file.
 pub fn tree_bytes(root: &Path) -> u64 {
-    picture(root, &|_| false)
-        .values()
-        .map(|b| b.len() as u64)
+    fs::read_dir(root)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let meta = fs::metadata(&path).unwrap();
+            if meta.is_dir() {
+                tree_bytes(&path)
+            } else {
+                meta.len()
+            }
+        })
         .sum()
 }
 
