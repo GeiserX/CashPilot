@@ -765,7 +765,7 @@ async fn stale_worker_purge_enforces_status_key_heartbeat_timing_activity_and_re
     let old_2h = (now - ChronoDuration::hours(2))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
-    let old_10m = (now - ChronoDuration::minutes(10))
+    let old_15m = (now - ChronoDuration::minutes(15))
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
     let key_enc = store.fernet().encrypt_value("worker-secret-key").unwrap();
@@ -783,11 +783,11 @@ async fn stale_worker_purge_enforces_status_key_heartbeat_timing_activity_and_re
                 params![old_2h, key_enc],
             )?;
             let w1 = c.last_insert_rowid();
-            // 2. Offline 10 min, unenrolled -> under 1h purge threshold, must NOT be purged.
+            // 2. Offline 15 min, unenrolled -> under 1h purge threshold, must NOT be purged.
             c.execute(
                 "INSERT INTO workers (client_id, name, url, status, last_heartbeat)
-                 VALUES ('cid-10m', 'off-10m', '', 'offline', ?1)",
-                params![old_10m],
+                 VALUES ('cid-15m', 'off-15m', '', 'offline', ?1)",
+                params![old_15m],
             )?;
             let w2 = c.last_insert_rowid();
             // 3. Offline 2h, unenrolled -> MUST be purged, activity rows deleted, deploy spec identity retired.
