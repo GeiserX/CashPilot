@@ -833,7 +833,7 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
             .clone()
             .unwrap_or_default();
         assert!(
-            req_query.contains("delete_volumes=true"),
+            req_query.contains("\"delete_volumes\": \"true\""),
             "delete_volumes={raw} must forward delete_volumes=true, got {req_query:?}"
         );
     }
@@ -848,7 +848,7 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
             .clone()
             .unwrap_or_default();
         assert!(
-            !req_query.contains("delete_volumes=true"),
+            !req_query.contains("\"delete_volumes\": \"true\""),
             "delete_volumes={raw} must not forward delete_volumes=true, got {req_query:?}"
         );
     }
