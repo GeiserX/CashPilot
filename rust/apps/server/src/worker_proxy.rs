@@ -1128,9 +1128,10 @@ pub async fn proxy_to_worker(
 
     let status_u16 = resp.status().as_u16();
     let status = StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY);
+    let is_success = (200..300).contains(&status_u16);
     let body = match resp.bytes().await {
         Ok(body) => body,
-        Err(_) if status_u16 < 400 => {
+        Err(_) if is_success => {
             return Err(ApiError::no_answer(
                 StatusCode::GATEWAY_TIMEOUT,
                 "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
@@ -1140,7 +1141,7 @@ pub async fn proxy_to_worker(
     };
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
-        Err(_) if status_u16 < 400 => {
+        Err(_) if is_success => {
             return Err(
                 ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
                     .with_kind(ApiErrorKind::MalformedWorkerJson),
@@ -1149,7 +1150,13 @@ pub async fn proxy_to_worker(
         Err(_) => Value::Null,
     };
 
-    if status_u16 >= 400 {
+    if !is_success {
+        if status_u16 < 400 {
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                worker_failure_text(status_u16),
+            ));
+        }
         if status_u16 == 401 {
             return Err(ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
