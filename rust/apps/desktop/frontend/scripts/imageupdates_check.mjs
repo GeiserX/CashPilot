@@ -87,6 +87,16 @@ const newer = edits.beginLoad();
 check("the newest load is drawn", edits.isLatest(newer), "");
 check("an older load answering last is not drawn", !edits.isLatest(older), "");
 
+// A load in flight when a save goes through holds the choices from before it.
+const across = new ImageUpdateEdits();
+across.change();
+const beforeSave = across.beginLoad();
+const carried = across.sent();
+check("a load in flight while the save runs is still the newest", across.isLatest(beforeSave), "");
+across.saved(carried);
+check("a load that began before the save ended is not drawn", !across.isLatest(beforeSave), "");
+check("the load after the save is drawn", across.isLatest(across.beginLoad()) && across.canRedraw(), "");
+
 // A page redraw's unsaved choices reach whichever load draws: a newer load with
 // no draft of its own still puts them back, once.
 const kept = new ImageUpdateEdits();
