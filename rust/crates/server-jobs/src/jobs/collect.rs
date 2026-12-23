@@ -1160,11 +1160,11 @@ async fn run_collect_inner(
                         let safe_error = masks.redact(&out.error);
                         jobs_c.network_stats.clear_pool_hashrate(&slug);
 
-                        let category = out.error_kind.and_then(|k| match k {
-                            ErrorKind::Auth => Some("auth"),
-                            ErrorKind::Transient => Some("transient"),
-                            ErrorKind::Shape => Some("shape"),
-                            ErrorKind::Unread => Some("unread"),
+                        let category = out.error_kind.map(|k| match k {
+                            ErrorKind::Auth => "auth",
+                            ErrorKind::Transient => "transient",
+                            ErrorKind::Shape => "shape",
+                            ErrorKind::Unread => "unread",
                         });
                         let says_disabled = is_account_disabled_error(&safe_error);
                         if says_disabled {
