@@ -3029,16 +3029,20 @@ async fn claims_tick_sets_hold_on_status_error_saves_status_after_claim_and_hono
         store: store2.clone(),
     };
     run_claims_tick_with_jitter(&jobs2, t, &ok_runner, Some(0.5)).await;
-    let (last_status, next_a): (Option<String>, Option<String>) = store2
+    let (status_due, status_at, next_a): (Option<i64>, Option<String>, Option<String>) = store2
         .with_connection(|c| {
             c.query_row(
-                "SELECT last_status, next_attempt_at FROM claim_state WHERE slug = 'mysterium'",
+                "SELECT status_due, status_at, next_attempt_at FROM claim_state WHERE slug = 'mysterium'",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
         })
         .unwrap();
-    assert_eq!(last_status.as_deref(), Some("claimed"));
+    assert_eq!(status_due, Some(0));
+    assert!(
+        status_at.as_deref().is_some_and(|s| !s.is_empty()),
+        "claimed outcome must persist status_at"
+    );
 
     // 3. Explicit jitter changes next_attempt_at vs zero jitter (break 29).
     let dir3 = tempfile::tempdir().unwrap();
