@@ -89,7 +89,9 @@ fn two_miners(input: &Input, address: &str) -> Output {
     }
     let response = input.get(&format!("/api/accounts/{address}"));
     if response.status == 404 {
-        return Output::unknown();
+        return Output::unknown_with(
+            "2Miners has no record of this address yet. Check your payout address and wait for your first shares.",
+        );
     }
     if let Some(error) = pool_http_error("2Miners", response.status, ErrorKind::Transient) {
         return error;
@@ -104,7 +106,9 @@ fn two_miners(input: &Input, address: &str) -> Output {
     // Older replies mark unseen addresses with a zero timestamp, even without a balance.
     let last_share = stats["lastShare"].as_u64();
     if last_share == Some(0) {
-        return Output::unknown();
+        return Output::unknown_with(
+            "2Miners has no record of this address yet. Check your payout address and wait for your first shares.",
+        );
     }
     let (Some(balance), Some(last_share)) = (stats["balance"].as_u64(), last_share) else {
         return failure(
@@ -146,7 +150,9 @@ fn hero_miners(input: &Input, address: &str) -> Output {
     };
     if let Some(error) = payload.get("error") {
         return match error.as_str() {
-            Some("Not found") => Output::unknown(),
+            Some("Not found") => Output::unknown_with(
+                "HeroMiners has no record of this address yet. Check your payout address and wait for your first shares.",
+            ),
             Some("Invalid address") => failure(ErrorKind::Auth, INVALID),
             _ => failure(
                 ErrorKind::Shape,
@@ -293,7 +299,8 @@ fn support_xmr(input: &Input, address: &str) -> Output {
     if !(standard || integrated) || !base58(address) {
         return failure(
             ErrorKind::Auth,
-            "This is not a Monero address, so it was not sent to SupportXMR.",
+            "This is not a Monero address, so it was not sent to SupportXMR. \
+             Paste the address your miner uses as its username, without any .workername or +difficulty part.",
         );
     }
     let response = input.get(&format!("/api/miner/{address}/stats"));
@@ -313,7 +320,10 @@ fn support_xmr(input: &Input, address: &str) -> Output {
         );
     };
     if due == 0 && paid == 0 && last_hash == 0 && total == 0 {
-        return Output::unknown();
+        return Output::unknown_with(
+            "SupportXMR has no record of this address yet. Check that it is exactly the \
+             username your miner uses; a miner that has not sent shares yet also shows this.",
+        );
     }
     let warning_message = stale_hours(input, last_hash as f64)
         .map(|h| format!("SupportXMR has had no shares from this address for {h} h."));
@@ -333,13 +343,16 @@ fn unmineable(input: &Input, address: &str) -> Output {
     if !(2..=10).contains(&coin.len()) || !coin.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return failure(
             ErrorKind::Auth,
-            "Enter the ticker of the coin unMineable pays you.",
+            "Enter the ticker of the coin unMineable pays you, such as XMR, SHIB or DOGE.",
         );
     }
     if !(20..=128).contains(&address.len()) || !address.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return failure(
             ErrorKind::Auth,
-            format!("Enter the {coin} payout address your miner uses on unMineable."),
+            format!(
+                "Enter the {coin} payout address your miner uses on unMineable, \
+                 without the coin, worker name or referral code."
+            ),
         );
     }
 
@@ -358,7 +371,10 @@ fn unmineable(input: &Input, address: &str) -> Output {
         if message.starts_with("Invalid address") {
             return failure(
                 ErrorKind::Auth,
-                format!("unMineable does not accept this address for {coin}."),
+                format!(
+                    "unMineable does not accept this address for {coin}. \
+                     Check the address and the coin, and that the address is on a network unMineable pays for this coin."
+                ),
             );
         }
         if message.starts_with("Invalid or missing coin") {
@@ -376,7 +392,12 @@ fn unmineable(input: &Input, address: &str) -> Output {
         return failure(ErrorKind::Shape, "unMineable did not return address stats.");
     }
     match data["fresh"].as_bool() {
-        Some(true) => return Output::unknown(),
+        Some(true) => {
+            return Output::unknown_with(format!(
+                "unMineable has no record of this {coin} address yet. Check that it is exactly the \
+                 address your miner uses; a miner that has not sent shares yet also shows this."
+            ));
+        }
         Some(false) => {}
         None => return Output::error(ErrorKind::Shape),
     }

@@ -496,7 +496,7 @@ pub async fn collect(
         .map(String::as_str)
         .unwrap_or_default();
     if email.is_empty() || password.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified("MystNodes email/password not configured");
     }
 
     let base = overrides.resolve("mysterium", DEFAULT_BASE);

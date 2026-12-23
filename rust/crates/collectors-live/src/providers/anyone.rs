@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use cashpilot_collectors::{Context, Input, Output, parse};
 use serde_json::json;
 
 use crate::transport::{EndpointOverrides, HttpClient};
@@ -27,7 +27,7 @@ pub async fn collect(
         .filter(|s| !s.is_empty())
         .collect();
     if fps.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified("No fingerprints configured");
     }
 
     let base = overrides.resolve("anyone-protocol", DEFAULT_BASE);

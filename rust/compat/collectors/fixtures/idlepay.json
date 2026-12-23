@@ -81,7 +81,7 @@
       "expected": {
         "state": "error",
         "balance": null,
-        "error_kind": "auth"
+        "error_kind": "shape"
       }
     },
     {

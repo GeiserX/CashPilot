@@ -26,8 +26,47 @@ pub fn parse(slug: &str, input: &Input) -> Output {
     };
 
     // Only Grass explicitly classifies an exhausted rate limit as transient.
-    if response.status == 429 && slug != "grass" {
-        return Output::unclassified("HTTP 429");
+    if response.status == 429 {
+        return if slug == "grass" {
+            Output::with_error(
+                ErrorKind::Transient,
+                "Cloudflare rate limit — will retry next collection cycle",
+            )
+        } else {
+            Output::unclassified("HTTP 429")
+        };
+    }
+    if matches!(response.status, 401 | 403) {
+        match slug {
+            "earnapp" => {
+                return Output::with_error(
+                    ErrorKind::Auth,
+                    "Authentication failed — check OAuth token and session cookie",
+                );
+            }
+            "grass" => {
+                return Output::with_error(
+                    ErrorKind::Auth,
+                    "Token expired — get a new accessToken from app.grass.io Local Storage",
+                );
+            }
+            "idlepay" => {
+                return Output::with_error(
+                    ErrorKind::Shape,
+                    format!(
+                        "IdlePay refused the balance request (HTTP {})",
+                        response.status
+                    ),
+                );
+            }
+            "salad" => {
+                return Output::with_error(
+                    ErrorKind::Auth,
+                    "Auth cookie expired — get a new 'auth' cookie from salad.com",
+                );
+            }
+            _ => {}
+        }
     }
     if let Some(error) = status_error(response.status) {
         return error;
@@ -205,6 +244,12 @@ fn grass(input: &Input, body: &Value) -> Output {
     }
 
     let response = grass_get(input, "/activeDevices");
+    if response.status == 429 {
+        return Output::with_error(
+            ErrorKind::Transient,
+            "Cloudflare rate limit — will retry next collection cycle",
+        );
+    }
     if let Some(error) = status_error(response.status) {
         return error;
     }
@@ -233,7 +278,10 @@ fn grass(input: &Input, body: &Value) -> Output {
     }
     // The reference uses -1 as its active-device rate-limit sentinel.
     if total == -1.0 {
-        return Output::error(ErrorKind::Transient);
+        return Output::with_error(
+            ErrorKind::Transient,
+            "Cloudflare rate limit — will retry next collection cycle",
+        );
     }
     reading(total)
 }

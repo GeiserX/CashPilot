@@ -109,6 +109,10 @@ impl Output {
             ErrorKind::Shape => "invalid provider response",
             ErrorKind::Unread => "no usable readings",
         };
+        Self::with_error(kind, message)
+    }
+
+    pub fn with_error(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             error_kind: Some(kind),
             ..Self::unclassified(message)
@@ -120,11 +124,11 @@ impl Output {
     }
 
     pub fn unknown() -> Self {
-        Self::new(
-            State::Unknown,
-            None,
-            "pool has no record of this address".into(),
-        )
+        Self::unknown_with("pool has no record of this address")
+    }
+
+    pub fn unknown_with(message: impl Into<String>) -> Self {
+        Self::new(State::Unknown, None, message.into())
     }
 }
 

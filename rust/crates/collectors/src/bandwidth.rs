@@ -23,7 +23,7 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         _ => return Output::unclassified("unknown bandwidth collector"),
     };
 
-    if let Some(error) = http_error(response) {
+    if let Some(error) = http_error_for(slug, response) {
         return error;
     }
     let Some(body) = json_body(response) else {
@@ -57,7 +57,24 @@ fn get_with_refresh<'a>(input: &'a Input, path: &str) -> &'a Response {
     }
 }
 
-fn http_error(response: &Response) -> Option<Output> {
+fn http_error_for(slug: &str, response: &Response) -> Option<Output> {
+    if matches!(response.status, 401 | 403) {
+        let msg = match slug {
+            "earnfm" => Some("Auth token rejected — check Earn.fm email/password in Settings"),
+            "proxyrack" => Some("Authentication failed — check API key"),
+            "traffmonetizer" => Some(
+                "Token rejected, so it has expired or was revoked — copy a fresh authToken from browser Local Storage",
+            ),
+            "bytelixir" if response.status == 401 => {
+                Some("Session expired — refresh bytelixir_session cookie in Settings")
+            }
+            "packetstream" => Some("Authentication failed — check auth JWT cookie"),
+            _ => None,
+        };
+        if let Some(message) = msg {
+            return Some(Output::with_error(ErrorKind::Auth, message));
+        }
+    }
     // The web collectors' generic HTTP exception handler leaves 429 unclassified.
     if response.status == 429 {
         Some(Output::unclassified("HTTP 429"))
@@ -113,7 +130,10 @@ fn bytelixir(input: &Input) -> Output {
         .as_deref()
         .is_some_and(|path| path.starts_with("/login"))
     {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Session expired — refresh bytelixir_session cookie in Settings",
+        );
     }
     if page.status == 200 {
         if let Some(total) = page.text.as_deref().and_then(split_span_balance) {
@@ -122,7 +142,7 @@ fn bytelixir(input: &Input) -> Output {
     }
 
     let response = input.get("/api/v1/user");
-    if let Some(error) = http_error(response) {
+    if let Some(error) = http_error_for("bytelixir", response) {
         return error;
     }
     let Some(body) = json_body(response) else {
@@ -214,9 +234,12 @@ fn packetstream(response: &Response) -> Output {
         .as_deref()
         .is_some_and(|path| path.contains("/login"))
     {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Authentication failed — check auth JWT cookie",
+        );
     }
-    if let Some(error) = http_error(response) {
+    if let Some(error) = http_error_for("packetstream", response) {
         return error;
     }
     let html = response.text.as_deref().unwrap_or_default();

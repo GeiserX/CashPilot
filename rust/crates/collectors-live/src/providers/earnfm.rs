@@ -24,7 +24,9 @@ pub async fn collect(
         .map(String::as_str)
         .unwrap_or_default();
     if email.is_empty() || password.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified(
+            "No credentials configured — enter Earn.fm email and password",
+        );
     }
 
     let sb_base = overrides.resolve(
@@ -45,7 +47,10 @@ pub async fn collect(
         Err(e) => return e.into_output("Earn.fm login failed"),
     };
     if matches!(auth_resp.status, 400 | 401 | 403) {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "authentication failed",
+        );
     }
     if matches!(auth_resp.status, 429 | 500..=599) {
         return Output::error(ErrorKind::Transient);

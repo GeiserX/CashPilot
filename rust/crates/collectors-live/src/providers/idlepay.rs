@@ -23,7 +23,9 @@ pub async fn collect(
         .map(String::as_str)
         .unwrap_or_default();
     if email.is_empty() || password.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified(
+            "No credentials configured — enter the IdlePay email and password",
+        );
     }
 
     let jar = CookieJar::new();
@@ -60,7 +62,10 @@ pub async fn collect(
         Err(e) => return Output::unclassified(format!("IdlePay sign-in failed: {e}")),
     };
     if sign_in.status == 401 {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Invalid credentials — check the IdlePay email and password in Settings",
+        );
     }
     if sign_in.status == 400 {
         let msg = sign_in
@@ -70,14 +75,16 @@ pub async fn collect(
             .unwrap_or("")
             .to_ascii_lowercase();
         if msg.contains("verification") {
-            return Output::unclassified(
-                "IdlePay blocked the automatic sign-in with a verification check",
+            return Output::with_error(
+                ErrorKind::Shape,
+                "IdlePay blocked the automatic sign-in with a verification check, \
+                 so CashPilot can't read the balance. Your email and password are not the problem.",
             );
         }
         return Output::error(ErrorKind::Auth);
     }
     if sign_in.status == 403 {
-        return Output::unclassified("IdlePay refused the sign-in (HTTP 403)");
+        return Output::with_error(ErrorKind::Shape, "IdlePay refused the sign-in (HTTP 403)");
     }
     if matches!(sign_in.status, 429 | 500..=599) {
         return Output::error(ErrorKind::Transient);
