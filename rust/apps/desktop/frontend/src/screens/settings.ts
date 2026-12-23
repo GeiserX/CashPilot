@@ -78,13 +78,15 @@ export async function renderSettings(current: AppState) {
   } catch (error) {
     showErrorToast({scope: "restore", error: String(error)});
   }
+  let mode: ModeState | null = null;
   try {
-    modeState = await GetModeState();
+    mode = await GetModeState();
   } catch (error) {
-    modeState = null;
     showErrorToast({scope: "mode", error: String(error)});
   }
+  // Kept local until here: a newer draw's mode must not be replaced by an older one.
   if (request !== settingsRequest || activeView !== "settings") return;
+  modeState = mode;
   await refreshRuntimeSnapshot();
   if (request !== settingsRequest || activeView !== "settings") return;
   current = state ?? current;
