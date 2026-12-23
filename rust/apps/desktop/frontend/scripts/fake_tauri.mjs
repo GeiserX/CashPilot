@@ -29,7 +29,13 @@ export function fakeTauri(answers, events = new Map()) {
     transformCallback: (callback) => callbacks.push(callback) - 1,
     async invoke(command, args = {}) {
       if (command === "plugin:event|listen") {
-        events.set(args.event, (payload) => callbacks[args.handler]({ event: args.event, id: args.handler, payload }));
+        // A check can refuse a listener: { listen: async (event) => { throw "no"; } }
+        await answers.listen?.(args.event);
+        const others = events.get(args.event); // a second listener does not replace the first
+        events.set(args.event, (payload) => {
+          others?.(payload);
+          callbacks[args.handler]({ event: args.event, id: args.handler, payload });
+        });
         return args.handler;
       }
       const known = byRust.get(command);

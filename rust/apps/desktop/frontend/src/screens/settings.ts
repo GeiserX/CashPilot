@@ -17,7 +17,6 @@ import { draftOf, drawsOver, ImageUpdateEdits, renderImageUpdatesCard } from "..
 import { ipChecksSaves, renderIPChecksCard } from "../render/ipquality";
 import { renderLanguageCard } from "../render/language";
 import { type ModeCardView, renderModeCard } from "../render/mode";
-import { settingsWithoutSecrets } from "../render/no_secrets";
 import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../render/restore";
 import { renderRuntimeSettings, runtimeProviderNote } from "../render/runtime_state";
 import { runSave, saveNoteSlot } from "../render/savenote";
@@ -56,7 +55,7 @@ export async function renderSettings(current: AppState) {
   const ipChecksBegan = ipChecksSaved.began();
   let settings: SettingsState;
   try {
-    settings = settingsWithoutSecrets(await GetSettingsState());
+    settings = await GetSettingsState();
   } catch (error) {
     showErrorToast({scope: "settings", error: String(error)});
     return;
@@ -454,11 +453,11 @@ function wireIPChecks() {
 async function saveIPChecks(mode: string) {
   let saved: SettingsState | null = null;
   try {
-    saved = settingsWithoutSecrets(await SaveSettings({ ipChecks: mode }));
+    saved = await SaveSettings({ ipChecks: mode });
   } catch (error) {
     showErrorToast({scope: "settings", error: String(error)});
     try {
-      saved = settingsWithoutSecrets(await GetSettingsState());
+      saved = await GetSettingsState();
     } catch {
       return;
     }

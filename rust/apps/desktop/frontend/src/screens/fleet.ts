@@ -15,7 +15,6 @@ import { renderFleetSnippets } from "../render/fleet_snippets";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderThisLine, thisLineHolder } from "../render/ipquality";
-import { fleetWithoutKey } from "../render/no_secrets";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
 import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
 import { proxiedCopyPlan, removeConfirmText, removedText } from "../render/removal";
@@ -62,7 +61,7 @@ export async function renderFleet() {
   const request = ++fleetRequest;
   let fleet: FleetState;
   try {
-    fleet = fleetWithoutKey(await GetFleetState());
+    fleet = await GetFleetState();
   } catch (error) {
     showErrorToast({scope: "fleet", error: String(error)});
     return;
@@ -183,7 +182,7 @@ function keepFleetMinersFresh(drawn: FleetState) {
     if (token === null) return;
     let next: FleetState | null = null;
     try {
-      next = fleetWithoutKey(await GetFleetState());
+      next = await GetFleetState();
     } catch {
       // drawn again from the last reading below
     }

@@ -1,8 +1,8 @@
 // Secrets stay in Rust: the window learns only that a value is saved.
 //
-// Rust sends "saved" and masked snippets, and copies the real value itself
-// (CopySecret in bridge/app.ts). If an answer carries a value all the same, the page
-// refuses it before anything draws or keeps it. The error never repeats the value.
+// The pages need only "saved" and masked snippets, and Rust copies the real value
+// (CopySecret in bridge/app.ts). The adapter checks every answer with these functions
+// before a screen gets it. The error never repeats the value.
 //
 // Pure: takes an answer, returns it, touches no global.
 
@@ -11,11 +11,16 @@ import type { FleetState, SettingsState } from "../wails";
 /** What a snippet shows in place of the fleet key. */
 export const KEY_MASK = "••••";
 
-const HOLDS_A_KEY = "The app sent a saved key to the window. The page stays closed.";
+const HOLDS_A_KEY = "The page stays closed: its answer had a saved key in it.";
 
-/** The snippet as it is, when its key is masked or not set yet. */
+// A name with KEY, TOKEN, SECRET or PASSWORD in it, then = or :, then its value. The name
+// starts a word: the host in http://token:8080 is not one.
+const SECRET_LINE = /(?<![\w./:@-])[\w.-]*(?:KEY|TOKEN|SECRET|PASSWORD)[\w.-]*["']?[ \t]*[:=](.*)$/gim;
+
+/** The snippet as it is, when every key in it is masked or not set yet. */
 export function maskedSnippet(snippet: string): string {
-  for (const [, value] of snippet.matchAll(/^.*KEY=(.*)$/gm)) {
+  for (const [, text] of snippet.matchAll(SECRET_LINE)) {
+    const value = text.trim().replace(/^(["'])(.*)\1$/, "$2");
     if (value !== "" && value !== KEY_MASK) throw new Error(HOLDS_A_KEY);
   }
   return snippet;

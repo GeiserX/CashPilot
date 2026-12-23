@@ -194,9 +194,17 @@ export function wireShellNav(scope: ParentNode = document) {
     });
   });
   wireReleaseDismiss(scope);
-  scope.querySelector<HTMLSelectElement>("#currency-select")?.addEventListener("change", async (event) => {
-    const currency = (event.target as HTMLSelectElement).value;
-    await SaveSettings({displayCurrency: currency});
+  const currency = scope.querySelector<HTMLSelectElement>("#currency-select");
+  const shown = currency?.value ?? "";
+  currency?.addEventListener("change", async () => {
+    try {
+      await SaveSettings({displayCurrency: currency.value});
+    } catch (error) {
+      // Not saved: the box shows the currency in use again.
+      currency.value = shown;
+      showErrorToast({scope: "settings", error: String(error)});
+      return;
+    }
     await loadAppState();
     render();
   });
