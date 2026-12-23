@@ -1,8 +1,8 @@
-// The first draw of the window: wait while the Go side is still starting, then show
+// The first draw of the window: wait while Rust is still starting, then show
 // the first screen, or a failed page with a way to try again.
 //
-// Every bound method answers STILL_STARTING until startCore in app.go has set up the
-// config, the store, the catalog and the runtimes. The window can load before that,
+// A command can answer STILL_STARTING until Rust has set up the config, the store, the
+// catalog and the runtimes. The window can load before that,
 // most on a first start, when the PC scans the new program and sets up WebView2. A
 // single GetAppState lost that race and drew a dead failed page. bootWhenReady asks
 // again with a short backoff, for a bounded time, and only a real error, or a start
@@ -17,13 +17,12 @@ import { escapeHtml } from "./format.js";
 import { ht, t } from "./i18n.js";
 
 /**
- * The exact text of errStillStarting in app.go. A Wails binding rejects with an Error
- * whose message is the Go error's text, so this text is the signal. A Go test
- * (TestStillStartingMatchesFrontend) keeps the two equal.
+ * The exact text of the error while Rust starts. A command rejects with an Error whose
+ * message is the error's text, so this text is the signal.
  */
 export const STILL_STARTING = "app is still starting";
 
-/** How long the window waits for the Go side to finish starting. */
+/** How long the window waits for Rust to finish starting. */
 export const BOOT_WAIT_MS = 60_000;
 
 const FIRST_DELAY_MS = 200;
@@ -33,12 +32,12 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Whether a rejected binding call means the Go side has not finished starting. */
+/** Whether a rejected call means Rust has not finished starting. */
 export function isStillStarting(error: unknown): boolean {
   return errorText(error) === STILL_STARTING;
 }
 
-/** The calm page shown while the Go side starts. */
+/** The calm page shown while Rust starts. */
 export function renderStarting(): string {
   return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p>${ht("boot.starting.body")}</p></section></main>`;
 }

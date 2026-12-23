@@ -5,9 +5,8 @@
 // character for character. That URL carries the referral code. A link that gets
 // trimmed, canonicalised, or replaced by the provider's bare front page still opens
 // a working signup page, still lets the user create an account, and earns nothing —
-// silently, forever. The Go half of this rule is referral_signup_test.go, which
-// proves the URL reaches the frontend intact; this half proves the button does not
-// lose it on the last hop.
+// silently, forever. This check proves that the button does not lose the URL on the
+// last hop.
 //
 // The other rule is about not stating things we do not know. An undocumented
 // minimum renders as an em dash, never 0 ("cash out today"), and a balance is never
@@ -632,13 +631,13 @@ check("registrableDomain refuses an IP address", registrableDomain("https://1.2.
 // Two IP addresses that share their last numbers are not one provider.
 const byIp = {...lucky, website: "https://1.2.3.4/", cashout: {}, referral: {}, dailyReward: {...lucky.dailyReward, url: "https://5.6.3.4/", site: "3.4"}};
 check("a claim link on another IP address is never offered", dailyRewardUrl(byIp) === "");
-// Go names the provider's own tenant of a shared host (public-suffix list);
+// The backend names the provider's own tenant of a shared host (public-suffix list);
 // another tenant of the same host is not the provider.
 const tenant = {...lucky, website: "https://tenant.github.io/", cashout: {}, referral: {}, dailyReward: {...lucky.dailyReward, url: "https://tenant.github.io/claim", site: "tenant.github.io"}};
 check("a claim link on the provider's own tenant is offered", dailyRewardUrl(tenant) === "https://tenant.github.io/claim");
 check("a claim link on another tenant is never offered", dailyRewardUrl({...tenant, dailyReward: {...tenant.dailyReward, url: "https://other.github.io/claim"}}) === "");
 check("a site the provider's links are not under offers nothing", dailyRewardUrl({...tenant, website: "https://other.github.io/"}) === "");
-check("no site from Go, no button", dailyRewardUrl({...lucky, dailyReward: {...lucky.dailyReward, site: undefined}}) === "");
+check("no site from the backend, no button", dailyRewardUrl({...lucky, dailyReward: {...lucky.dailyReward, site: undefined}}) === "");
 
 check("exists false shows nothing", dailyRewardBlock({...lucky, dailyReward: {exists: false, checked: "2026-12-09"}}) === "");
 check("no block shows nothing", dailyRewardBlock({...lucky, dailyReward: null}) === "" && !serviceFacts(honeygain).includes("data-daily-reward"));
