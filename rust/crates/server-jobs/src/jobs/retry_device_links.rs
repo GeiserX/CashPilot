@@ -158,7 +158,6 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
         return Outcome::Failed;
     };
     let locale = background_locale(jobs);
-    let masks = device_masks(&jobs.catalog, None);
 
     for row in rows {
         if row.gave_up || row.next_at > now_str {
@@ -229,12 +228,13 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
             };
             let alert_id = {
                 let store = jobs.store.clone();
-                let masks = masks.clone();
+                let catalog = jobs.catalog.clone();
                 let slug = row.slug.clone();
                 let device_id = row.device_id.clone();
                 let next_at = row.next_at.clone();
                 let msg = message.clone();
                 tokio::task::spawn_blocking(move || {
+                    let masks = device_masks(&catalog, None);
                     let _ = store
                         .update_pending_device_link(&slug, &device_id, attempts, &next_at, true);
                     store

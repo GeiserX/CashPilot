@@ -2204,8 +2204,7 @@ fn run_health_check_phase2(
                 slug: r.get(0)?,
                 status: r.get(1)?,
                 deployed_at: r.get(2)?,
-                container_id: None,
-                worker_id: None,
+                container_id: String::new(),
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()

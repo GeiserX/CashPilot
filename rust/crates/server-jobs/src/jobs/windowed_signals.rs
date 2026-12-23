@@ -546,6 +546,7 @@ fn proxied_running_copies(workers: &[WorkerFullRow]) -> Vec<(WorkerStatus, Optio
                 fatal: None,
                 fatal_at: None,
                 held: None,
+                held_reason: None,
                 route_held: false,
                 route_proxy_id: Some(pid),
                 node: w.name.clone(),

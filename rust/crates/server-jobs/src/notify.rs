@@ -375,12 +375,29 @@ pub async fn push_alert(
 
     let settlement = {
         let store = jobs.store.clone();
-        let masks = masks.clone();
-        let plan_for_settle = plan.clone();
+        let catalog = jobs.catalog.clone();
+        let prefs = prefs.clone();
+        let title = title.to_owned();
+        let message = message.to_owned();
+        let kind = kind.to_owned();
+        let subject = subject.to_owned();
         tokio::task::spawn_blocking(move || {
+            let masks = device_masks(&catalog, None);
+            let settle_plan = prefs.plan(
+                Alert {
+                    title: &title,
+                    message: &message,
+                    kind: &kind,
+                    subject: &subject,
+                },
+                local,
+                urgent,
+                channels,
+                &masks,
+            );
             store.with_connection_mut(|conn| {
                 let ns = NotificationStore::new(conn, &masks)?;
-                ns.settle(alert_id, &plan_for_settle, delivered)
+                ns.settle(alert_id, &settle_plan, delivered)
             })
         })
         .await
@@ -416,11 +433,11 @@ pub async fn push_account_disabled_alert(
     if !jobs.fleet.begin_account_disabled_push(alert_id) {
         return;
     }
-    let masks = device_masks(&jobs.catalog, None);
     let pending = {
         let store = jobs.store.clone();
-        let masks = masks.clone();
+        let catalog = jobs.catalog.clone();
         tokio::task::spawn_blocking(move || {
+            let masks = device_masks(&catalog, None);
             store.with_connection_mut(|conn| {
                 let ns = NotificationStore::new(conn, &masks)?;
                 ns.alert_push_pending(alert_id)
@@ -459,8 +476,9 @@ pub async fn push_account_disabled_alert(
         };
         if ok {
             let store = jobs.store.clone();
-            let masks = masks.clone();
+            let catalog = jobs.catalog.clone();
             let acked = tokio::task::spawn_blocking(move || {
+                let masks = device_masks(&catalog, None);
                 store.with_connection_mut(|conn| {
                     let ns = NotificationStore::new(conn, &masks)?;
                     ns.acknowledge_alert_push(alert_id)
