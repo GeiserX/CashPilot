@@ -1,7 +1,7 @@
 //! The stored proxies and their copies. All read/modify/write sequences run under
 //! SQLite's writer lock, including duplicate detection for bulk adds.
 use crate::{
-    bindings::{ProxyBindings, Values},
+    bindings::{Logins, ProxyBindings, Values, uncapped},
     import::{Paste, ProxyImportAdded, ProxyImportResult},
     ledger::*,
 };
@@ -9,7 +9,7 @@ use cashpilot_desktop_app::{HeldSlug, decrypt_field, encrypt_field};
 use cashpilot_desktop_native::i18n::ts;
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_store_desktop::{Error, Result};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 
 pub(crate) const MISSING: &str = "no such proxy";
 pub(crate) type Row = (i64, Definition, State);
@@ -34,11 +34,13 @@ pub(crate) struct Db<'a> {
     key: &'a MasterKey,
 }
 impl Db<'_> {
-    fn decode(&self, id: i64, value: String, state: String) -> Result<Row> {
-        let raw = decrypt_field(self.key, EncryptedColumn::ProxiesValue, &value).map_err(err)?;
+    fn definition(&self, id: i64, value: &str) -> Result<Definition> {
+        let raw = decrypt_field(self.key, EncryptedColumn::ProxiesValue, value).map_err(err)?;
         // Never format serde's offending value into a binding error.
-        let def = serde_json::from_slice(&raw)
-            .map_err(|_| err(format!("proxy {id}: unreadable definition")))?;
+        serde_json::from_slice(&raw).map_err(|_| err(format!("proxy {id}: unreadable definition")))
+    }
+    fn decode(&self, id: i64, value: String, state: String) -> Result<Row> {
+        let def = self.definition(id, &value)?;
         let state = if state.is_empty() {
             State::default()
         } else {
@@ -74,6 +76,39 @@ impl Db<'_> {
     pub fn readable(&self) -> Result<Vec<Row>> {
         let row = |id| self.load(id).ok().map(|(d, s)| (id, d, s));
         Ok(self.ids()?.into_iter().filter_map(row).collect())
+    }
+    /// The connection of every proxy with its ID and revision, whose logins a text must not
+    /// show. Or why that is not every login that can be in it: one cannot be read, or a copy
+    /// can still run with the connection from before an edit.
+    pub fn connections(&self) -> Result<Logins> {
+        let records = self.records(0)?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id,value,state FROM proxies ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            let id = r.get(0)?;
+            let value = r.get::<_, String>(1).ok();
+            let Some(d) = value.and_then(|v| self.definition(id, &v).ok()) else {
+                return Ok(Err(format!("proxy {id} cannot be read")));
+            };
+            // Its login is known without its state, but not what its copies run with.
+            let state = r.get::<_, String>(2).unwrap_or_default();
+            let s = serde_json::from_str::<State>(&state).unwrap_or_default();
+            let copies = records.iter().filter(|c| c.id == id).map(|c| &c.slug);
+            let current = |slug: &String| {
+                let given = s.tunnels.get(slug).map(|t| t.revision);
+                given == Some(s.revision)
+            };
+            if let Some(slug) = copies.chain(s.tunnels.keys()).find(|c| !current(c)) {
+                return Ok(Err(format!(
+                    "{slug} is not known to have been started since the last edit of proxy {id}"
+                )));
+            }
+            out.push((id, s.revision, d));
+        }
+        Ok(Ok(out))
     }
     pub fn load(&self, id: i64) -> Result<(Definition, State)> {
         let (v, s) = self
@@ -197,14 +232,23 @@ impl Db<'_> {
         }
         Ok(had)
     }
-    /// A deploy or a start of the copy begins: until `installed`, nothing says which
-    /// connection its tunnel uses. The connection to give it, and its revision.
-    pub fn starting(&self, h: &HeldSlug, id: i64) -> Result<(Definition, u64)> {
+    /// A deploy or a start of the copy begins: until `installed`, nothing says which tunnel
+    /// it has. The connection to give it, and its revision. A copy that is `new` has never
+    /// been given another one. This always writes the state: where the use of a proxy cannot
+    /// be saved, nothing of it starts.
+    pub fn starting(&self, h: &HeldSlug, id: i64, new: bool) -> Result<(Definition, u64)> {
         h.verify(h.slug()).map_err(err)?;
         let (d, mut s) = self.load(id)?;
-        if s.tunnels.remove(h.slug()).is_some() {
-            self.save_state(id, &s)?;
+        uncapped(&s).map_err(err)?;
+        s.forget_tunnel(h.slug());
+        if new {
+            let given = Tunnel {
+                id: String::new(),
+                revision: s.revision,
+            };
+            s.tunnels.insert(h.slug().into(), given);
         }
+        self.save_state(id, &s)?;
         Ok((d, s.revision))
     }
     /// The copy is about to be removed, or is `gone`: nothing is an exit of its tunnel any
@@ -220,8 +264,11 @@ impl Db<'_> {
         let Some(mut s) = state.and_then(|s| serde_json::from_str::<State>(&s).ok()) else {
             return Ok(());
         };
-        let mut known = s.tunnels.remove(h.slug()).is_some();
-        known |= gone && s.stops_until.remove(h.slug()).is_some();
+        let known = if gone {
+            s.tunnels.remove(h.slug()).is_some() | s.stops_until.remove(h.slug()).is_some()
+        } else {
+            s.forget_tunnel(h.slug())
+        };
         if known {
             self.save_state(id, &s)?
         }
@@ -336,6 +383,11 @@ impl Db<'_> {
     }
 }
 
+/// The store itself waits for one that is busy and tries again, so that has had its tries.
+pub(crate) fn was_busy(e: &Error) -> bool {
+    matches!(e, Error::Sqlite(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy))
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Mark {
     Owner,
@@ -367,6 +419,23 @@ impl ProxyBindings {
         self.app
             .with_store_and_key_mut(|store, key| store.write(|tx| f(Db { conn: tx, key })))?
             .map_err(|e| e.to_string())
+    }
+    /// [`Self::write`] with one second try at once, so that one short failure is none.
+    pub(crate) fn write_twice<T>(
+        &self,
+        mut f: impl FnMut(Db<'_>) -> Result<T>,
+    ) -> std::result::Result<T, String> {
+        let mut once = || {
+            #[cfg(test)]
+            self.seam("write");
+            self.app
+                .with_store_and_key_mut(|store, key| store.write(|tx| f(Db { conn: tx, key })))
+        };
+        match once()? {
+            Err(e) if !was_busy(&e) => once()?,
+            done => done,
+        }
+        .map_err(|e| e.to_string())
     }
     pub(crate) fn mark(
         &self,

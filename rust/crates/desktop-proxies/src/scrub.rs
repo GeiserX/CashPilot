@@ -5,7 +5,7 @@ use crate::ledger::Definition;
 use regex::Regex;
 use std::{collections::BTreeSet, sync::LazyLock};
 
-pub(crate) const HIDDEN: &str = "***";
+const HIDDEN: &str = "***";
 
 /// `text` without the login of `d`, in any mix of the forms a URL, a form, JSON or a
 /// quoted string gives it, and without the login part of any URL.
@@ -171,6 +171,20 @@ mod tests {
             out,
             "via socks5://***@proxy.example:1080 and http://plain.example/a@b"
         );
+    }
+
+    /// A login can hold them as they are. A text that has no login but looks like it loses
+    /// a little more, which is the safe side.
+    #[test]
+    fn a_login_with_a_question_mark_or_a_hash_is_hidden_whole() {
+        for mark in ['?', '#'] {
+            let login = format!("{}:{}{mark}{}", WORDS[0], WORDS[1], WORDS[2]);
+            let out = scrub(
+                &Definition::default(),
+                &format!("via http://{login}@proxy.example:80"),
+            );
+            assert_eq!(out, "via http://***@proxy.example:80");
+        }
     }
 
     #[test]

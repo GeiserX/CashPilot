@@ -124,7 +124,7 @@ pub struct State {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub revision: u64,
     /// The tunnel of each copy, by slug, as the last deploy or start that succeeded left it.
-    /// None while that is not known.
+    /// Without an ID while a change of it is not known to have worked.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tunnels: BTreeMap<String, Tunnel>,
     /// The tunnel that `last_exit_ip` was read from, and the revision it was read for. A
@@ -146,6 +146,12 @@ pub struct Tunnel {
 }
 
 impl State {
+    /// Which tunnel the copy has is not known from now on, only which connection the last
+    /// one was given. False when it was not known before.
+    pub fn forget_tunnel(&mut self, slug: &str) -> bool {
+        let known = self.tunnels.get_mut(slug);
+        known.is_some_and(|t| !std::mem::take(&mut t.id).is_empty())
+    }
     /// Whether `last_exit_ip` is the exit of this connection: it was read for it, by a test
     /// or from a tunnel that a copy still runs behind.
     pub fn exit_holds(&self) -> bool {
@@ -468,6 +474,8 @@ pub struct CopyView {
     pub exit_ip: String,
     pub exit_country: String,
     pub stopped_by_cap: bool,
+    /// Why else the app stopped it, or empty.
+    pub stopped_reason: String,
     pub tripped: bool,
     pub reduced: Option<Vec<String>>,
     pub exit_score: Option<Score>,

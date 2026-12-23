@@ -6,7 +6,8 @@ use crate::{
     ledger::*,
     policy::*,
     probe::{self, SeenTests},
-    scrub::{HIDDEN, scrub_all},
+    scrub::scrub_all,
+    tick::stopped,
 };
 use cashpilot_desktop_app::{
     BoxFuture, ContainerError, DesktopApp, HeldSlug, SlugLocker, SlugReleaseGuard,
@@ -50,7 +51,7 @@ pub struct ProxyTestResult {
     pub ms: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxiedResult {
     pub exit_ip: String,
@@ -189,6 +190,10 @@ pub struct ProxyBindings {
     /// The proxies whose cap was reached and that nobody was told of yet. A pass can be cut
     /// off before it gets there.
     pub(crate) untold: Mutex<BTreeSet<i64>>,
+    /// The proxies whose use the last pass could not save, which is said once.
+    pub(crate) uncounted: Mutex<BTreeSet<i64>>,
+    /// The copies that it stopped for that, answered or not, until something replaces them.
+    pub(crate) cut: Mutex<BTreeSet<(i64, String)>>,
     /// The pairs that ran when their cap stopped them and whose mark could not be written,
     /// by proxy and slug, with until when a stop without an answer can take effect. Each
     /// pass, each reset and the next change of the copy writes them first. Lost only when the app ends before
@@ -204,6 +209,16 @@ pub struct ProxyBindings {
 
 pub(crate) fn clipped(s: &str, bytes: usize) -> String {
     s[..s.floor_char_boundary(bytes.min(s.len()))].into()
+}
+/// Why a copy was stopped of a proxy with a data limit whose use cannot be saved.
+const UNSAVED: &str = "its data use could not be saved";
+/// The connections of all proxies with ID and revision, or why they are not all known.
+pub(crate) type Logins = Result<Vec<(i64, u64, Definition)>, String>;
+/// Saved back and forth a connection is the same again, but its revision is not.
+fn same_logins(a: &[(i64, u64, Definition)], b: &[(i64, u64, Definition)]) -> bool {
+    let mut both = a.iter().zip(b);
+    let same = both.all(|(a, b)| (a.0, a.1) == (b.0, b.1) && a.2.same_connection(&b.2));
+    same && a.len() == b.len()
 }
 pub(crate) fn uncapped(s: &State) -> Result<(), String> {
     if s.capped_at.is_empty() {
@@ -337,6 +352,8 @@ impl ProxyBindings {
             unlisted: AtomicBool::default(),
             unstopped: Mutex::default(),
             untold: Mutex::default(),
+            uncounted: Mutex::default(),
+            cut: Mutex::default(),
             owed: Mutex::default(),
             ticking: tokio::sync::Mutex::new(()),
             #[cfg(test)]
@@ -428,6 +445,7 @@ impl ProxyBindings {
     }
     pub(crate) fn has_started(&self, id: i64, slug: &str) {
         self.started.lock().unwrap().insert((id, slug.into()));
+        self.cut.lock().unwrap().remove(&(id, slug.into()));
     }
     pub(crate) fn is_started(&self, id: i64, slug: &str) -> bool {
         self.started.lock().unwrap().contains(&(id, slug.into()))
@@ -499,21 +517,30 @@ impl ProxyBindings {
         let (rows, records) = self.read(|db| Ok((db.all()?, db.records(0)?)))?;
         let live = self.last.lock().unwrap().clone();
         let open = self.unstopped.lock().unwrap().clone();
+        let cut = self.cut.lock().unwrap().clone();
         let mut views = vec![];
+        let unlisted = self.unlisted.load(SeqCst);
         for (id, d, s) in rows {
             let mut copies = vec![];
             for r in records.iter().filter(|r| r.id == id) {
+                let listed = live
+                    .iter()
+                    .rev()
+                    .find(|(l, _)| l.id == id && l.slug == r.slug);
                 let mut c = CopyView {
                     slug: r.slug.clone(),
                     name: self.service_name(&r.slug),
                     status: "unknown".into(),
                     tunnel_status: "unknown".into(),
                     // Marked before it is stopped and until it is sure to run, so the mark
-                    // alone is no proof.
+                    // alone is no proof. After the cap was lifted only a listing is one.
                     stopped_by_cap: r.capped
-                        && (s.capped_at.is_empty()
-                            || !self.unlisted.load(SeqCst)
-                                && open.get(&id).is_some_and(|o| !o.contains_key(&r.slug))),
+                        && !unlisted
+                        && if s.capped_at.is_empty() {
+                            listed.is_some_and(|(l, _)| stopped(l))
+                        } else {
+                            open.get(&id).is_some_and(|o| !o.contains_key(&r.slug))
+                        },
                     tripped: r.tripped,
                     reduced: Some(
                         r.acknowledged
@@ -526,18 +553,18 @@ impl ProxyBindings {
                     ),
                     ..Default::default()
                 };
-                if let Some((l, before)) = live
-                    .iter()
-                    .rev()
-                    .find(|(l, _)| l.id == id && l.slug == r.slug)
-                {
+                if let Some((l, before)) = listed {
                     c.status = l.status.clone();
                     c.tunnel_status = l.tunnel_status.clone();
                     c.tripped |= l.tripped;
-                    c.stopped_by_cap &= !(s.capped_at.is_empty() && l.runs());
                     if s.owns_exit(&r.slug, before.as_ref(), &l.traffic.tunnel_id) {
                         c.exit_ip = l.traffic.exit_ip.clone();
                         c.exit_country = l.traffic.exit_country.clone();
+                    }
+                    let capped = r.capped || !s.capped_at.is_empty();
+                    let other = unlisted || r.owner || capped || c.tripped;
+                    if !other && stopped(l) && cut.contains(&(id, r.slug.clone())) {
+                        c.stopped_reason = ts("proxies.stoppedReason", &[("reason", UNSAVED)]);
                     }
                 }
                 copies.push(c)
@@ -636,26 +663,26 @@ impl ProxyBindings {
     pub fn delete_proxy(&self, id: i64) -> Result<(), String> {
         self.app.ready()?;
         self.write(|db| db.delete(id))?;
-        self.owed
-            .lock()
-            .unwrap()
-            .retain(|(proxy, _), _| *proxy != id);
+        self.owed.lock().unwrap().retain(|(p, _), _| *p != id);
         self.unstopped.lock().unwrap().remove(&id);
         self.untold.lock().unwrap().remove(&id);
+        self.uncounted.lock().unwrap().remove(&id);
+        self.cut.lock().unwrap().retain(|(p, _)| *p != id);
         self.keep_tries(|proxy, _| proxy != id);
         Ok(())
     }
     pub async fn test_proxy(&self, id: i64) -> Result<ProxyTestResult, String> {
         self.app.ready()?;
+        let logins = self.logins();
         let (d, began) = self.read(|db| db.load(id))?;
         let p = self.docker()?;
         let result = bounded(probe::WHOLE_TEST.as_secs(), async {
             let own = self.own_ip(p).await;
-            let clean = |text: &str| self.clean(Some(&d), &ProxyError::Failed(text.into()));
+            let clean = |text: &str| self.clean(&logins, &ProxyError::Failed(text.into()));
             let exit = p
                 .test_proxy(&d, &own, &clean)
                 .await
-                .map_err(|e| self.clean(Some(&d), &e))?;
+                .map_err(|e| self.clean(&logins, &e))?;
             if public_ip(&exit.exit_ip).is_empty() {
                 return Err(ts("go.runtime.proxy.exitNotPublic", &[]));
             }
@@ -710,21 +737,27 @@ impl ProxyBindings {
         self.app.ready()?;
         let start = tokio::time::Instant::now();
         let deadline = start + Duration::from_secs(240);
-        let result = self.deploy(slug, id, acknowledged, deadline).await?;
+        let (mut result, revision) = self.deploy(slug, id, acknowledged, deadline).await?;
         let _ = timeout(
             Duration::from_secs(240).saturating_sub(start.elapsed()),
             self.tick_once(),
         )
         .await;
+        // Its tunnel can have the connection from before an edit, and so the exit of that.
+        let now = self.read(|db| db.load(id));
+        if !now.is_ok_and(|(_, s)| s.revision == revision) {
+            result = ProxiedResult::default();
+        }
         Ok(result)
     }
+    /// The answer for the user, and the revision of the connection that the copy was given.
     async fn deploy(
         &self,
         slug: &str,
         id: i64,
         acknowledged: &[String],
         deadline: tokio::time::Instant,
-    ) -> Result<ProxiedResult, String> {
+    ) -> Result<(ProxiedResult, u64), String> {
         let (h, _guard) = tokio::time::timeout_at(deadline, self.hold(slug))
             .await
             .map_err(|_| "context deadline exceeded")??;
@@ -774,7 +807,7 @@ impl ProxyBindings {
                 )));
             }
             let had = db.reserve(&h, id, &ticks)?;
-            let (d, revision) = db.starting(&h, id)?;
+            let (d, revision) = db.starting(&h, id, !had)?;
             Ok((d, revision, had, s.tunnels.get(slug).cloned()))
         })?;
         self.event(&h, id, "proxied_deploy_start");
@@ -807,7 +840,9 @@ impl ProxyBindings {
                 record_runtime_event(&self.app, slug, "proxied_deploy_error", &msg);
                 // Any other end, the deadline too, can leave a copy that runs: its record
                 // stays, so it is shown and its proxy cannot be deleted under it.
-                if !created {
+                if created {
+                    self.cut.lock().unwrap().remove(&(id, slug.into()));
+                } else {
                     let _ = self.write(|db| match &before {
                         _ if !had => db.mark(&h, id, Mark::Remove),
                         Some(tunnel) => db.installed(&h, id, tunnel.clone()),
@@ -882,11 +917,12 @@ impl ProxyBindings {
                 ],
             )
         };
-        Ok(ProxiedResult {
+        let answer = ProxiedResult {
             exit_ip,
             country: exit.country,
             warning,
-        })
+        };
+        Ok((answer, revision))
     }
 
     pub async fn stop_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {
@@ -896,10 +932,11 @@ impl ProxyBindings {
             let p = self.docker()?;
             self.settle(&h, id, |db| db.mark(&h, id, Mark::Owner))
                 .map_err(|e| format!("{}: {e}", ts("go.services.proxy.notMarkedStopped", &[])))?;
-            let own = self.read(|db| db.load(id));
+            self.cut.lock().unwrap().remove(&(id, slug.into()));
+            let logins = self.logins_with(id);
             self.stop(p, self.copy(&h, id))
                 .await
-                .map_err(|e| self.mask_error(own, &e))?;
+                .map_err(|e| self.clean(&logins, &e))?;
             self.not_started(id, slug);
             self.stop_ended(id, slug, None);
             self.event(&h, id, "proxied_stopped");
@@ -908,23 +945,32 @@ impl ProxyBindings {
         Ok(())
     }
 
-    /// What the provider said, without the login of any proxy: it can name other copies than
-    /// the one it was asked about. `own` is what the call had, which can be edited by now.
-    pub(crate) fn clean(&self, own: Option<&Definition>, e: &ProxyError) -> String {
-        let Ok(stored) = self.read(|db| db.readable()) else {
-            return HIDDEN.into();
-        };
-        let stored = stored.iter().map(|(_, d, _)| d);
-        scrub_all(own.into_iter().chain(stored), e.message())
+    /// The logins that a text can have now. Read before a call, for [`Self::clean`] after it.
+    pub(crate) fn logins(&self) -> Logins {
+        let all = self.read(|db| db.connections());
+        all.unwrap_or_else(|_| Err("the stored proxies cannot be read".into()))
     }
-
-    /// [`Self::clean`] for a call that needs no login. `own` was read before it.
-    fn mask_error(&self, own: Result<(Definition, State), String>, e: &ProxyError) -> String {
-        match own {
-            Ok((d, _)) => self.clean(Some(&d), e),
-            Err(why) if why == MISSING => why,
-            Err(_) => HIDDEN.into(),
+    /// The same for a call that does not need the proxy, which can be missing.
+    fn logins_with(&self, id: i64) -> Logins {
+        match self.read(|db| db.ids()) {
+            Ok(ids) if !ids.contains(&id) => Err(MISSING.into()),
+            _ => self.logins(),
         }
+    }
+    /// What the provider said, without the login of any proxy: it can name other copies than
+    /// the one it was asked about. It can also be late, and name a login that was changed
+    /// since. So when not every login of that time is known, only the reason is shown.
+    pub(crate) fn clean(&self, before: &Logins, e: &ProxyError) -> String {
+        let now = self.logins();
+        let why = match (before, &now) {
+            (Err(why), _) if why == MISSING => return why.clone(),
+            (Ok(before), Ok(now)) if same_logins(before, now) => {
+                return scrub_all(now.iter().map(|(_, _, d)| d), e.message());
+            }
+            (Err(why), _) | (_, Err(why)) => why,
+            _ => "a proxy was changed meanwhile",
+        };
+        format!("Message hidden, it could show a login: {why}.")
     }
 
     pub async fn start_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {
@@ -946,7 +992,8 @@ impl ProxyBindings {
                 self.check_copy(&r)?
             }
             let asked = (self.now)();
-            let (d, revision) = self.write(|db| db.starting(&h, id))?;
+            let logins = self.logins();
+            let (d, revision) = self.write(|db| db.starting(&h, id, false))?;
             let tunnel = p
                 .start(Start {
                     copy: self.copy(&h, id),
@@ -955,7 +1002,7 @@ impl ProxyBindings {
                     unless_tripped: false,
                 })
                 .await
-                .map_err(|e| self.clean(Some(&d), &e))?;
+                .map_err(|e| self.clean(&logins, &e))?;
             self.has_started(id, slug);
             let written = self.settle(&h, id, |db| {
                 db.released(&h, id, Mark::Clear, asked)?;
@@ -987,12 +1034,13 @@ impl ProxyBindings {
             let copy = self.copy(&h, id);
             // Without an answer nobody knows whether its tunnel is still there.
             self.write(|db| db.forget(&h, id, false))?;
-            let own = self.read(|db| db.load(id));
+            let logins = self.logins_with(id);
             answered(stop_limit(&copy), p.remove(copy))
                 .await
-                .map_err(|e| self.mask_error(own, &e))?;
+                .map_err(|e| self.clean(&logins, &e))?;
             self.not_started(id, slug);
             self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
+            self.cut.lock().unwrap().remove(&(id, slug.into()));
             self.event(&h, id, "proxied_removed");
             self.mark(&h, id, Mark::Remove)?;
             self.stop_ended(id, slug, None);
