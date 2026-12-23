@@ -88,7 +88,7 @@ const boot = createBoot({
     };
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  now: () => Date.now(),
+  after: (ms, fn) => void setTimeout(fn, ms),
 });
 
 let backendEventsWired = false;
@@ -145,10 +145,14 @@ function wireBackendEvents() {
 
 // A setup a restart interrupted, or a start with --resume-setup, lands on the
 // Docker checklist, which reads every step again.
+// Rust says only once that it was asked for, so the answer stays here until a page used it.
+let setupAsked = false;
 async function setupResumeStep(): Promise<() => void> {
-  const asked = await TakeSetupResume().catch(() => false);
+  if (await TakeSetupResume().catch(() => false)) setupAsked = true;
   const resume = await SetupResume().catch(() => null);
   return () => {
+    const asked = setupAsked;
+    setupAsked = false;
     if (resume?.active) setupResume = resume;
     else if (!asked) return;
     if (state?.config.firstRunComplete) setActiveView("runtime");

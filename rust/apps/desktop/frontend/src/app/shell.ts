@@ -1,6 +1,7 @@
 // The page chrome every screen draws: the top bar, the page head and foot, and the
 // wiring they all share (navigation, the currency picker, the release note).
 import { DismissReleaseNotice, NotReady, SaveSettings } from "../bridge/app";
+import { focusHeading } from "../render/focus";
 import { escapeHtml } from "../render/format";
 import { ht } from "../render/i18n";
 import { notificationMessage } from "../render/reminders";
@@ -44,8 +45,8 @@ export function pageFoot() {
   return `
     <footer class="page-foot">
       <span>CashPilotClub Desktop${version ? ` v${escapeHtml(version)}` : ""}</span>
-      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot-Desktop">${ht("main.foot.source")}</button>
-      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot-Desktop/issues">${ht("main.foot.reportProblem")}</button>
+      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot">${ht("main.foot.source")}</button>
+      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot/issues">${ht("main.foot.reportProblem")}</button>
       <button class="footer-link" data-url="https://github.com/sponsors/GeiserX">${ht("main.foot.sponsor")}</button>
     </footer>
   `;
@@ -131,6 +132,7 @@ export function renderNotReady(view: View, title: string, error: unknown): boole
   `;
   wireShellNav();
   maybeResetScroll();
+  focusHeading(root);
   return true;
 }
 

@@ -17,7 +17,28 @@ export function setState(next: AppState | null) {
 export let activeView: View = "dashboard";
 
 export function setActiveView(next: View) {
+  if (next !== activeView) visit++;
   activeView = next;
+}
+
+// Counts the changes of the page, so that a page left and opened again is another visit.
+let visit = 0;
+const running = new Set<string>();
+
+/**
+ * Runs what a click started, once per visit of the page: null while the same one still
+ * runs. here() is false after the user left the page, so a late answer opens no question.
+ */
+export async function onceHere<T>(what: string, run: (here: () => boolean) => Promise<T>): Promise<T | null> {
+  const mine = visit;
+  const key = `${mine} ${what}`;
+  if (running.has(key)) return null;
+  running.add(key);
+  try {
+    return await run(() => visit === mine);
+  } finally {
+    running.delete(key);
+  }
 }
 
 // The Docker status Import, Fleet and Activity were last drawn with. Their Docker

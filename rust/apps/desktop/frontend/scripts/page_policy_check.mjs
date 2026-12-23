@@ -42,15 +42,54 @@ const DROPPED = {
 };
 const adapter = readFileSync(new URL("src/bridge/app.ts", root), "utf8");
 const calls = [...adapter.matchAll(/^export const (\w+) = command</gm)].map(([, name]) => name);
+/** Where the bracket that opens at `from` ends (or begins, with step -1). Texts are skipped. */
+function partner(text, from, step = 1) {
+  let depth = 0;
+  for (let i = from; i >= 0 && i < text.length; i += step) {
+    if (step > 0 && /["'`]/.test(text[i])) {
+      const end = text[i];
+      for (i++; text[i] !== end; i++) if (text[i] === "\\") i++;
+      continue;
+    }
+    if ("([{".includes(text[i])) depth += step;
+    if (")]}".includes(text[i])) depth -= step;
+    if (depth === 0) return i;
+  }
+  throw Error(`no partner for ${text.slice(from, from + 40)}`);
+}
+const names = (text) => [...text.matchAll(/\b(\w+)\(/g)].map(([, call]) => call);
+/** Whether the code that gets the error, under the name `error`, leaves it unused. */
+const unused = (error, code) => !error || !new RegExp(`\\b${error}\\b`).test(code);
+// Only the shape of the handler counts: `() => x`, `(_) => x` and `catch (err) { }` all
+// drop the error when nothing in them names it.
 const dropped = (name, text) => {
-  const quiet = [...text.matchAll(/\b(\w+)\([^()\n]*\)\.catch\(\(\) =>/g)].map(([, call]) => call);
-  for (const [end] of text.matchAll(/\} catch \{/g).map((m) => [m.index])) {
-    const body = text.slice(text.lastIndexOf("try {", end), end);
-    quiet.push(...[...body.matchAll(/\b(\w+)\(/g)].map(([, call]) => call));
+  const quiet = [];
+  for (const { index } of text.matchAll(/\.catch\(/g)) {
+    const open = index + ".catch".length;
+    const handler = text.slice(open + 1, partner(text, open)).trim();
+    const arrow = handler.match(/^(?:async\s*)?(?:\(\s*([\w$]*)[^)]*\)|([\w$]+))(?:\s*:\s*[^=]+)?\s*=>([^]*)$/);
+    if (arrow ? !unused(arrow[1] || arrow[2], arrow[3]) : /^[\w$.]+(\([^]*\))?$/.test(handler)) continue;
+    assert.ok(arrow, `${name}: write this handler as an arrow function: ${handler.slice(0, 60)}`);
+    if (text[index - 1] !== ")") continue;
+    const from = partner(text, index - 1, -1);
+    quiet.push(text.slice(0, from).match(/(\w+)$/)?.[1], ...names(text.slice(from, index)));
+  }
+  for (const match of text.matchAll(/\}\s*catch\s*(?:\(\s*([\w$]*)[^)]*\)\s*)?\{/g)) {
+    const open = match.index + match[0].length - 1;
+    if (!unused(match[1], text.slice(open, partner(text, open)))) continue;
+    quiet.push(...names(text.slice(partner(text, match.index, -1), match.index)));
   }
   return quiet.filter((call) => calls.includes(call)).map((call) => `${name} ${call}`);
 };
-assert.deepEqual(dropped("x", "await GetLogs(slug, 1).catch(() => null); try { a = await GetUsage(1); } catch { }"), ["x GetLogs", "x GetUsage"]);
+for (const quiet of [
+  "await GetLogs(slug, 1).catch(() => null)", 'GetLogs(slug, 1).catch((_) => "")', "GetLogs(id(slug), f(1)).catch((err) => { })", "GetLogs(slug, 1).catch(_ => 0)",
+  "GetLogs(slug, 1).catch((error: unknown): number => 0)", "try { a = await GetLogs(slug, 1); } catch { }", "try { if (b) { a = await GetLogs(slug, 1); } } catch (err) { a = null; }",
+  "Promise.all([GetLogs(slug, 1)]).catch(() => null)", "try { GetLogs(slug, 1); } catch (e) { return; }",
+]) assert.deepEqual(dropped("x", quiet), ["x GetLogs"], quiet);
+for (const told of [
+  "GetLogs(slug, 1).catch((error) => show(error))", 'GetLogs(slug, 1).catch(orWithout(""))', "GetLogs(slug, 1).catch(show)",
+  "try { GetLogs(slug, 1); } catch (error) { show(String(error)); }", "try { GetLogs(slug, 1); } catch (e) { throw e; }",
+]) assert.deepEqual(dropped("x", told), [], told);
 const quiet = new Set(files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8"))));
 assert.deepEqual([...quiet].sort(), Object.keys(DROPPED).sort());
 

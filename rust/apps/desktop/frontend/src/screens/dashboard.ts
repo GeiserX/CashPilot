@@ -5,7 +5,7 @@ import { ask } from "../app/ask";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, state } from "../app/store";
+import { activeView, onceHere, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { wireWalletCopy } from "../app/wallet_copy";
 import { attentionItems, renderAttention } from "../render/attention";
@@ -60,7 +60,7 @@ async function loadUsage() {
   } catch (error) {
     // The app is still starting or the store is busy: keep what is drawn.
     const empty = document.querySelector<HTMLDivElement>("#usage-panel");
-    if (error instanceof NotReady && empty) empty.innerHTML = `<div class="chart-empty" data-not-ready><span>${escapeHtml(error.message)}</span></div>`;
+    if (error instanceof NotReady && empty) empty.innerHTML = `<div class="chart-empty" role="status" data-not-ready><span>${escapeHtml(error.message)}</span></div>`;
     return;
   }
   const panel = document.querySelector<HTMLDivElement>("#usage-panel");
@@ -578,17 +578,18 @@ function drawReveal(slot: HTMLElement) {
 // runtime did not say, for the commands the texts give.
 type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
 
-async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
+async function askAboutRemoval(slug: string, serviceName: string, here: () => boolean): Promise<RemovalAnswers | null> {
   const cli = await ContainerCLI(slug).catch(orWithout(""));
   let plan: RemovalPlan;
   try {
     plan = await PlanServiceRemoval(slug);
   } catch (error) {
     if (error instanceof NotReady) throw error;
+    if (!here()) return null;
     // The removal keeps any saved login (services.Manager.remove).
     return (await ask(`${t("main.service.removeConfirm", {name: serviceName})}\n\n${t("removal.loginStays")}`)) === "yes" ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }
-  if ((await ask(removeConfirmText(serviceName, plan, cli))) !== "yes") return null;
+  if (!here() || (await ask(removeConfirmText(serviceName, plan, cli))) !== "yes") return null;
   const dataQuestion = deleteDataConfirmText(serviceName, plan);
   if (!dataQuestion) return {deleteData: false, allowCritical: false, plan, cli};
   return {...removalChoice(plan, (await ask(dataQuestion)) === "yes"), plan, cli};
@@ -599,7 +600,8 @@ async function runServiceAction(slug: string, action: string) {
   try {
     let removal: RemovalAnswers | null = null;
     if (action === "remove") {
-      removal = await askAboutRemoval(slug, selectedService?.name || slug);
+      const name = selectedService?.name || slug;
+      removal = await onceHere(`remove ${slug}`, (here) => askAboutRemoval(slug, name, here));
       if (!removal) return;
     }
     if (action === "collect") {

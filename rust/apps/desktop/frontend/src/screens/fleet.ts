@@ -6,7 +6,7 @@ import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
 import { copySecret } from "../app/secret_copy";
 import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, drewDocker, state } from "../app/store";
+import { activeView, drewDocker, onceHere, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { keepFormDrafts } from "../app/form_drafts";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
@@ -399,8 +399,13 @@ function wireProxies() {
     // on the dashboard, which say its volumes stay.
     const plan = proxiedCopyPlan(slug, state?.deployments);
     const name = proxyById(id)?.copies.find((c) => c.slug === slug)?.name || slug;
-    const cli = plan ? await ContainerCLI(slug).catch(orWithout("")) : "";
-    if ((await ask(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) !== "yes") return;
+    const yes = await onceHere(`remove copy ${id} ${slug}`, async (here) => {
+      const cli = plan ? await ContainerCLI(slug).catch(orWithout("")) : "";
+      if (!here()) return null;
+      return (await ask(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) === "yes" ? {cli} : null;
+    });
+    if (!yes) return;
+    const {cli} = yes;
     await RemoveProxiedCopy(slug, id);
     // Asked again: the runtime may not have answered before the removal.
     if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli || await ContainerCLI(slug).catch(() => ""))});

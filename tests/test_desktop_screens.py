@@ -309,7 +309,23 @@ def test_the_screens_and_rust_use_the_same_names_for_secrets():
 def test_the_link_table_covers_every_fixed_link_of_rust():
     table = json.loads((ROOT / "tests" / "desktop_links.json").read_text(encoding="utf-8"))
     source = (ROOT / "rust/crates/desktop-app/src/links.rs").read_text(encoding="utf-8")
-    exact, ours = (re.findall(r'"(https?://[^"]+)"', part) for part in re.findall(r"&\[&str\] = &\[(.*?)\];", source, re.S))
-    assert len(exact) == 7 and len(ours) == 3
+    exact, ours = (
+        re.findall(r'"(https?://[^"]+)"', part) for part in re.findall(r"&\[&str\] = &\[(.*?)\];", source, re.S)
+    )
+    assert len(exact) == 7 and len(ours) == 2
     assert set(exact) <= set(table["opens"])
     assert all(any(link.startswith(start) and link != start for link in table["opens"]) for start in ours)
+
+
+def test_rust_opens_every_link_to_our_own_pages_that_the_screens_write():
+    """Rust refuses an address it does not know, so a wrong one shows only on a click."""
+    table = json.loads((ROOT / "tests" / "desktop_links.json").read_text(encoding="utf-8"))
+    written = {}
+    for path in git_files("rust/apps/desktop/frontend/src"):
+        if path.endswith(".ts"):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            for link in re.findall(r"""["'`](https://(?:github\.com|geiserx\.github\.io)/[^"'`\s$]*)["'`]""", text):
+                written[link] = path
+    assert len(written) >= 4, "the search for links no longer finds them"
+    wrong = [f"{link} ({path})" for link, path in sorted(written.items()) if link not in table["opens"]]
+    assert not wrong, "\n".join(wrong)

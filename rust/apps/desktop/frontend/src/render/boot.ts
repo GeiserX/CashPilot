@@ -7,12 +7,14 @@
 // single GetAppState lost that race and drew a dead failed page. bootWhenReady asks
 // again with a short backoff, for a bounded time, and only a real error, or a start
 // that never ends, reaches the failed page. Behind a failed page for a slow start
-// it keeps asking, so the window moves on by itself when the start does finish.
+// it keeps asking, so the window moves on by itself when the start does finish. A read
+// that never answers reaches the failed page the same way.
 //
 // createBoot holds the whole boot main.ts runs: the starting and failed pages in
 // #app, and Try again. main.ts passes only its bindings and
 // its draw functions, so the checks run the boot the window runs.
 
+import { focusHeading } from "./focus.js";
 import { escapeHtml } from "./format.js";
 import { ht, t } from "./i18n.js";
 import type { TakeoverStatus } from "../wails";
@@ -54,7 +56,7 @@ export function startNote(start: TakeoverStatus): string {
 
 /** The calm page shown while Rust starts. */
 export function renderStarting(): string {
-  return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p>${ht("boot.starting.body")}</p></section></main>`;
+  return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p role="status">${ht("boot.starting.body")}</p></section></main>`;
 }
 
 /** The failed page, with the error, and a Try again button when that can help. */
@@ -63,7 +65,7 @@ export function renderFailed(error: unknown): string {
     ? t("boot.failed.slow", { seconds: BOOT_WAIT_MS / 1000 })
     : errorText(error);
   const refused = error instanceof StartRefused;
-  return `<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1>${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
+  return `<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1><div role="alert">${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre></div>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
 }
 
 export interface BootSteps {
@@ -77,7 +79,8 @@ export interface BootSteps {
   /** Draw the failed page for error. */
   showFailed(error: unknown): void;
   sleep(ms: number): Promise<void>;
-  now(): number;
+  /** Run fn once after ms, whatever the boot waits for then. */
+  after(ms: number, fn: () => void): void;
   /** The wait before the failed page; BOOT_WAIT_MS when unset. */
   waitMs?: number;
   /** False once a newer boot (Try again) has taken over: this one then stops. */
@@ -87,39 +90,40 @@ export interface BootSteps {
 /**
  * Run load until it succeeds, then draw what it read. While it rejects with STILL_STARTING, show the
  * starting page and try again with a backoff. Any other error shows the failed
- * page and stops. STILL_STARTING after waitMs shows the failed page once and keeps
- * asking behind it, so a start that finishes later still reaches the first screen.
+ * page and stops. After waitMs without an end the failed page shows once, also when a
+ * read hangs. The boot goes on behind it, so a start that finishes later still reaches
+ * the first screen.
  * Resolves true when the first screen is drawn, false when it stops.
  */
 export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
-  const limit = steps.waitMs ?? BOOT_WAIT_MS;
   const current = steps.isCurrent ?? (() => true);
-  const start = steps.now();
   let delay = FIRST_DELAY_MS;
-  let waiting = false;
-  let failedShown = false;
+  let ended = false;
+  let drawn = false;
+  steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
+    if (ended || !current()) return;
+    drawn = true;
+    steps.showFailed(new Error(STILL_STARTING));
+  });
   for (;;) {
     if (!current()) return false;
     try {
       const draw = await steps.load();
       // Try again started a newer boot during the read: that one draws.
       if (!current()) return false;
+      ended = true;
       draw();
       return true;
     } catch (error) {
       if (!current()) return false;
       if (!isStillStarting(error)) {
+        ended = true;
         steps.showFailed(error);
         return false;
       }
-      if (steps.now() - start >= limit) {
-        if (!failedShown) {
-          steps.showFailed(error);
-          failedShown = true;
-        }
-      } else if (!waiting) {
+      if (!drawn) {
         steps.showStarting();
-        waiting = true;
+        drawn = true;
       }
       await steps.sleep(delay);
       delay = Math.min(delay * 2, MAX_DELAY_MS);
@@ -134,7 +138,7 @@ export interface BootPage {
   /** Read the state, and answer the step that draws the first screen (BootSteps.load). */
   load(): Promise<() => void>;
   sleep(ms: number): Promise<void>;
-  now(): number;
+  after(ms: number, fn: () => void): void;
   waitMs?: number;
 }
 
@@ -152,13 +156,15 @@ export function createBoot(page: BootPage): () => Promise<boolean> {
       load: page.load,
       showStarting: () => {
         page.root.innerHTML = renderStarting();
+        focusHeading(page.root);
       },
       showFailed: (error) => {
         page.root.innerHTML = renderFailed(error);
+        focusHeading(page.root);
         wireBootRetry(page.root, () => void boot());
       },
       sleep: page.sleep,
-      now: page.now,
+      after: page.after,
       waitMs: page.waitMs,
       isCurrent: () => mine === generation,
     });

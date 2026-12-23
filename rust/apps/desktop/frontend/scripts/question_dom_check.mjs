@@ -3,12 +3,13 @@
 // THE RULE: only a click on OK is a yes. The real app in Chromium with a stand-in for
 // Rust: each kind of question is asked twice. After Cancel no command that changes
 // anything was sent. After OK the command was sent, so the button was the right one.
-// A question that is closed without an answer is a no as well.
+// A question that is closed without an answer is a no as well. A question that comes too
+// late, after the user left the page, is not asked, and two clicks ask once.
 import assert from "node:assert/strict";
 import { checkPages, openPage } from "./app_page.mjs";
 
 // steps: a selector is clicked, a [selector, value] is filled in.
-function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false }) {
+function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, leave }) {
   const service = (slug, name) => ({
     slug, name, category: "bandwidth", status: "active", website: `https://${slug}.example`, description: "", shortDescription: "",
     docker: { image: `example/${slug}:1`, env: [], volumes: [], ports: [] }, requirements: {}, manualOnly: false,
@@ -68,9 +69,11 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   };
   const sent = [];
   const asked = [];
+  let release;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => {
     // What only reads, or only chooses a file, changes nothing.
     if (!/^(Get|List|Plan|Preflight|Preview|Choose|HostCheck|ContainerCLI|SetupResume|UnfinishedRestores|BackgroundHelperStatus|SecureVMStatus|DeployAdminStep|VolumesOnComputer)/.test(name)) sent.push([name, ...args]);
+    if (name === hold) await new Promise((done) => { release = done; });
     return answers[name]?.(...args) ?? null;
   } });
   window.onQuestion = (text) => {
@@ -109,6 +112,24 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     await find(trigger);
     sent.length = 0;
     let unshown;
+    if (hold) {
+      // A redraw brings the button back ready while the first click still waits.
+      const click = async () => {
+        const button = q(trigger) ?? await find(trigger);
+        button.disabled = false;
+        button.click();
+        await wait(50);
+      };
+      await click();
+      for (const view of leave ?? []) (await find(`[data-view="${view}"]`)).click();
+      if (!leave) await click();
+      const first = release;
+      if (leave?.length === 2) await click();
+      first();
+      if (release !== first) release();
+      await wait(500);
+      return { asked: asked.length, sent };
+    }
     if (broken) {
       const real = HTMLDialogElement.prototype.showModal;
       HTMLDialogElement.prototype.showModal = () => { throw Error("no dialog"); };
@@ -199,4 +220,17 @@ await checkPages("question DOM, deploy to a worker", workerAsks, async (ask, car
 await checkPages("question DOM, the words of a new wallet", { no: true, yes: false }, async (answer, still) => {
   const result = await openPage(scenario, { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]', deploy], trigger: "[data-wallet-dismiss]", answers: [answer] });
   assert.deepEqual({ ...result, asked: result.asked?.length }, { asked: 1, sent: [], left: 0, still });
+});
+
+// The answers a question about a removal waits for come late.
+const waits = {
+  "a service": [{ ...removal, hold: "PlanServiceRemoval" }, "fleet", "dashboard"],
+  "a service nobody can describe": [{ ...removal, hold: "PlanServiceRemoval", change: { noPlan: true } }, "fleet", "dashboard"],
+  "a copy behind a proxy": [{ ...cases["remove a copy behind a proxy"], hold: "ContainerCLI" }, "dashboard", "fleet"],
+};
+await checkPages("question DOM, a late answer", waits, async (_, [page, away, back]) => {
+  const run = (options) => openPage(scenario, { ...page, answers: ["no", "no"], ...options });
+  assert.deepEqual(await run({}), { asked: 1, sent: [] }, "two clicks");
+  assert.deepEqual(await run({ leave: [away] }), { asked: 0, sent: [] }, "after the user left");
+  assert.deepEqual(await run({ leave: [away, back] }), { asked: 1, sent: [] }, "only the click after the user came back asks");
 });

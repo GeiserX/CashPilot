@@ -8,9 +8,13 @@
     "https://www.microsoft.com/software-download/windows11",
     "https://geiserx.github.io/CashPilot/guides/honeygain/",
     "https://geiserx.github.io/CashPilot/ratings/#honeygain",
+    "https://geiserx.github.io/CashPilot/ratings/",
+    "https://geiserx.github.io/CashPilot/proxies/",
+    "https://geiserx.github.io/CashPilot/income-export/#choose-an-accounting-basis",
     "https://github.com/GeiserX/CashPilot/releases",
-    "https://github.com/GeiserX/CashPilot-Desktop",
-    "https://github.com/GeiserX/CashPilot-Desktop/issues"
+    "https://github.com/GeiserX/CashPilot",
+    "https://github.com/GeiserX/CashPilot/issues",
+    "https://github.com/GeiserX/CashPilot/blob/main/docs/backup.md#restore-a-backup-from-the-command-line"
   ],
   "later": [
     "https://example.com",
@@ -24,6 +28,8 @@
     "https://geiserx.github.io:444/CashPilot/",
     "https://geiserx.github.io.example.com/CashPilot/",
     "https://GEISERX.github.io/CashPilot/",
+    "https://github.com/GeiserX/CashPilot-Desktop",
+    "https://github.com/GeiserX/CashPilot-Desktop/issues",
     "https://github.com/GeiserX/CashPilot-Other/",
     "https://github.com/sponsors/GeiserX/",
     "https://www.buymeacoffee.com/geiser?to=example"

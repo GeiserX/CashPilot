@@ -9,7 +9,7 @@ import type { RestorePreview, RestoreResult, UnfinishedRestore } from "../wails"
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 
-const GUIDE = "https://github.com/GeiserX/CashPilot-Desktop/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
+const GUIDE = "https://github.com/GeiserX/CashPilot/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
 
 /** The Settings card: what it does, the unfinished restores, and the file button. */
 export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undefined): string {
