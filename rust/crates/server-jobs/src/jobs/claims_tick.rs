@@ -232,7 +232,7 @@ fn load_claim_snapshot(
     // Read config and claim_state in ONE SQLite read transaction so a concurrent login
     // update + fresh consent cannot be torn across two separate reads.
     jobs.store
-        .with_connection_mut(|conn| {
+        .with_connection_mut(|conn| -> rusqlite::Result<_> {
             let tx = conn.transaction()?;
             let settings = jobs.store.config_snapshot_in(&tx)?;
             let (scene, accounts) = build_reward_snapshot(
