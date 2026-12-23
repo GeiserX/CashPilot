@@ -9,6 +9,7 @@
 //! renamed or removed here.
 
 use super::Stop;
+use super::texts;
 use crate::crypto::{create_private_dir, publish_folder, sync_folder};
 use crate::final_backup::final_snapshot_spec_for;
 use crate::takeover::{TAKEOVER_RUN_DIR, required_takeover_disk_bytes};
@@ -120,7 +121,7 @@ pub fn remove_abandoned(app_dir: &Path) -> Result<Vec<PathBuf>, Stop> {
         Stop::new(
             "backup_failed",
             format!("a folder of an earlier try cannot be removed: {e}"),
-            "make sure this computer account may write in the CashPilot data folder",
+            texts::data_folder_not_written(),
         )
     })?;
     Ok(kept)
@@ -204,22 +205,11 @@ pub fn check_room(app_dir: &Path, free: FreeBytes<'_>, kept: &[PathBuf]) -> Resu
         Stop::new(
             "insufficient_disk_space",
             format!("the free room on the disk is not known: {e}"),
-            "make sure the CashPilot data folder and its disk can be read",
+            texts::data_folder_unreadable(),
         )
     })?;
     if free >= needed {
         return Ok(());
-    }
-    let mut next = format!(
-        "free {} on this disk. You can also move the oldest {COPY_PREFIX} folders from {} to another disk",
-        megabytes(needed - free),
-        app_dir.join("backups").display()
-    );
-    for path in kept {
-        next.push_str(&format!(
-            ". CashPilot does not know who made {}; look inside it, and remove it if you do not need it",
-            path.display()
-        ));
     }
     Err(Stop::new(
         "insufficient_disk_space",
@@ -229,7 +219,12 @@ pub fn check_room(app_dir: &Path, free: FreeBytes<'_>, kept: &[PathBuf]) -> Resu
             megabytes(free),
             megabytes(needed)
         ),
-        next,
+        texts::make_room(
+            &megabytes(needed - free),
+            COPY_PREFIX,
+            &app_dir.join("backups"),
+            kept,
+        ),
     ))
 }
 
@@ -338,7 +333,7 @@ impl WorkFolder {
             Stop::new(
                 "backup_failed",
                 format!("a temporary folder cannot be removed: {e}"),
-                "make sure this computer account may write in the CashPilot data folder",
+                texts::data_folder_not_written(),
             )
         })
     }
@@ -418,7 +413,7 @@ fn fill(
         Stop::new(
             "corrupt_backup",
             format!("the copy of your data did not pass its test: {why}"),
-            "check this disk for errors",
+            texts::disk_may_be_damaged(),
         )
     };
     crate::fault::reached("restore", &work.path).map_err(|e| write_stop(app_dir, &e))?;
@@ -542,10 +537,7 @@ fn write_stop(app_dir: &Path, err: &io::Error) -> Stop {
     Stop::new(
         "backup_failed",
         format!("cannot write the copy of your data: {err}"),
-        format!(
-            "make sure this computer account may write in {}, and that no other program locks it",
-            app_dir.display()
-        ),
+        texts::folder_not_written(app_dir),
     )
 }
 
@@ -567,17 +559,14 @@ fn copy_stop(app_dir: &Path, err: &PreUpgradeError) -> Stop {
         other => Stop::new(
             "backup_failed",
             format!("cannot copy your data: {other}"),
-            "quit every other CashPilot program, and check this disk for errors",
+            texts::database_not_written(),
         ),
     }
 }
 
 fn free_what(app_dir: &Path) -> String {
     match needed_bytes(app_dir) {
-        Ok(needed) => format!(
-            "make sure this disk has at least {} free",
-            megabytes(needed)
-        ),
-        Err(_) => "free some room on this disk".to_owned(),
+        Ok(needed) => texts::have_room(&megabytes(needed)),
+        Err(_) => texts::make_some_room(),
     }
 }

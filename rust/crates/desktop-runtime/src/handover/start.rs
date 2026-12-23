@@ -4,6 +4,7 @@
 //! folder, look at the free room or touch a key, so a start that needs nothing costs little.
 
 use super::Stop;
+use super::texts;
 use crate::client_id::ClientIdentity;
 use crate::config::{CONFIG_FILE, carry_over_env_into_config, detect_desktop_1x, load_config};
 use crate::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR};
@@ -43,10 +44,7 @@ pub fn data_state(
         Stop::new(
             "invalid_config",
             e,
-            format!(
-                "repair {}, or put a backup of it there",
-                app_dir.join(CONFIG_FILE).display()
-            ),
+            texts::settings_are_damaged(&app_dir.join(CONFIG_FILE)),
         )
     })?;
     if let Some(why) = detect_desktop_1x(app_dir, &config) {
@@ -66,10 +64,7 @@ pub fn data_state(
         Stop::new(
             "invalid_client_id",
             e,
-            format!(
-                "put a backup of {} there, or move the file somewhere else",
-                ClientIdentity::file_path(app_dir).display()
-            ),
+            texts::identity_is_damaged(&ClientIdentity::file_path(app_dir)),
         )
     })?;
     let has_native = app_dir.join("native").join("state.json").exists();
@@ -110,11 +105,7 @@ pub fn ready_to_open(app_dir: &Path, env: &BTreeMap<String, String>) -> Result<D
 }
 
 fn desktop_1x(why: String) -> Stop {
-    Stop::new(
-        "desktop_1x",
-        why,
-        "this folder is from CashPilot Desktop 1.x. Open it once with Desktop 2.3, then with this version",
-    )
+    Stop::new("desktop_1x", why, texts::folder_of_desktop_1x())
 }
 
 /// What a writable open would do to the database. It reads the live file in place, and
@@ -125,10 +116,7 @@ fn database_work(app_dir: &Path) -> Result<SchemaWork, Stop> {
         Stop::new(
             "database_unreadable",
             why,
-            format!(
-                "quit every CashPilot program. If this stays, put a backup of {} there",
-                path.display()
-            ),
+            texts::database_is_damaged(&path),
         )
     };
     let length = match fs::symlink_metadata(&path) {
@@ -157,8 +145,11 @@ fn database_work(app_dir: &Path) -> Result<SchemaWork, Stop> {
     .map_err(|e| match e {
         crate::upgrade::ReadError::Unsupported(why) => Stop::new(
             "database_incompatible",
-            format!("this version does not know the database {}: {why}", path.display()),
-            "open the folder with the newest CashPilot Desktop, or put a backup of the database there",
+            format!(
+                "this version does not know the database {}: {why}",
+                path.display()
+            ),
+            texts::database_of_a_newer_version(),
         ),
         crate::upgrade::ReadError::Failed(why) => unreadable(why),
         crate::upgrade::ReadError::Scratch(why) => temp_folder_stop(&why),
@@ -170,7 +161,7 @@ pub(super) fn temp_folder_stop(why: &str) -> Stop {
     Stop::new(
         "backup_failed",
         format!("CashPilot cannot make a temporary copy of the database ({why})"),
-        super::texts::temp_folder_full(&std::env::temp_dir()),
+        texts::temp_folder_full(&std::env::temp_dir()),
     )
 }
 
@@ -183,7 +174,7 @@ pub fn unfinished_takeover(app_dir: &Path) -> Result<bool, Stop> {
         Err(e) => Err(Stop::new(
             "unsafe_folder",
             format!("cannot read {}: {e}", path.display()),
-            "make sure this computer account may read the CashPilot data folder",
+            texts::data_folder_unreadable(),
         )),
     }
 }

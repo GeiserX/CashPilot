@@ -5,6 +5,7 @@
 
 use super::Stop;
 use super::start::temp_folder_stop;
+use super::texts;
 use super::update::key_stop;
 use super::work::{self, FreeBytes};
 use crate::client_id::CLIENT_ID_FILE;
@@ -43,12 +44,12 @@ pub fn check(p: &Preflight<'_>) -> Result<(), Stop> {
             PreUpgradeError::Io(e) => Stop::new(
                 "source_unreadable",
                 e.to_string(),
-                "make sure this computer account may read the named file",
+                texts::named_file_unreadable(),
             ),
             other => Stop::new(
                 "source_unreadable",
                 other.to_string(),
-                "repair the named file, or move it out of the CashPilot data folder",
+                texts::named_file_does_not_fit(),
             ),
         })?;
     check_write_access(p.app_dir)?;
@@ -77,7 +78,7 @@ fn check_write_access(app_dir: &Path) -> Result<(), Stop> {
                 return Err(Stop::new(
                     "backup_failed",
                     format!("cannot write {}: {e}", path.display()),
-                    "make sure this computer account may write the named file, and that no other program locks it",
+                    texts::named_file_not_written(),
                 ));
             }
             _ => {}
@@ -131,7 +132,10 @@ fn open_whole(path: &Path) -> Result<ReadOnlyDbGuard, Stop> {
     if found != "ok" {
         return Err(unreadable(
             path,
-            &format!("the database is damaged: {found}"),
+            &format!(
+                "the database is damaged: {}",
+                found.split_whitespace().collect::<Vec<_>>().join(" ")
+            ),
         ));
     }
     Ok(guard)
@@ -141,6 +145,6 @@ fn unreadable(path: &Path, why: &str) -> Stop {
     Stop::new(
         "database_unreadable",
         format!("{}: {why}", path.display()),
-        "Quit every CashPilot program. If this stays, put a backup of the database there",
+        texts::database_is_damaged(path),
     )
 }

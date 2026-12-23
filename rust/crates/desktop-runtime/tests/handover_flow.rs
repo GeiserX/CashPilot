@@ -175,6 +175,7 @@ impl World {
     fn refused(&self) -> TakeoverOutcome {
         let out = self.start();
         assert_eq!(out.state, TakeoverState::Refused);
+        reads_well(&out.detail);
         out
     }
 }
@@ -363,6 +364,16 @@ impl Clock for World {
             fs::write(self.app.join("data/takeover.json"), record).unwrap();
         }
     }
+}
+
+/// Every line the user reads is whole sentences. The technical cause is one line of its own.
+fn reads_well(text: &str) {
+    for line in text.lines().filter(|line| !line.starts_with("Why: ")) {
+        let said = line.strip_prefix("What to do: ").unwrap_or(line);
+        assert!(said.starts_with(|c: char| c.is_ascii_uppercase()), "{line}");
+        assert!(line.ends_with('.') && !line.ends_with(".."), "{line}");
+    }
+    assert!(text.contains("\nWhat to do: "), "{text}");
 }
 
 /// The user's data, without what a takeover keeps for itself.
@@ -707,6 +718,7 @@ fn fail_at(nth: usize) -> Option<Option<String>> {
                 whole(&dir);
             }
         }
+        reads_well(text);
         told = text.lines().next().map(str::to_owned);
     }
     world.done();
@@ -1086,14 +1098,17 @@ fn a_start_that_waits_passes_on_a_refusal_and_gives_up_in_time() {
     lock.lock().unwrap();
     let record = |at_ms: u64| {
         format!(
-            r#"{{"state":"refused","reason":"key_unreadable","detail":"told by the other","at":"","atMs":{at_ms},"registration":"unchanged"}}"#
+            r#"{{"state":"refused","reason":"key_unreadable","detail":"Told by the other.\nWhat to do: Unlock the computer.","at":"","atMs":{at_ms},"registration":"unchanged"}}"#
         )
     };
     world.set(|is| is.holder_record = Some(record(1_001)));
     let out = world.refused();
     assert_eq!(
         (out.reason.as_str(), out.detail.as_str()),
-        ("key_unreadable", "told by the other")
+        (
+            "key_unreadable",
+            "Told by the other.\nWhat to do: Unlock the computer."
+        )
     );
     assert!(world.now_ms() < 2_000, "it did not wait for the end");
 
@@ -1101,7 +1116,7 @@ fn a_start_that_waits_passes_on_a_refusal_and_gives_up_in_time() {
     world.set(|is| is.holder_record = Some(record(999)));
     let out = world.refused();
     assert_eq!(out.reason, "lock_timeout");
-    assert!(out.detail.contains("wait a minute"), "{}", out.detail);
+    assert!(out.detail.contains("Wait a minute"), "{}", out.detail);
     assert_eq!(world.events(), ["start old"]);
     drop(lock);
     world.done();

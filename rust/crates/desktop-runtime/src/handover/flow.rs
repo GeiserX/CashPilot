@@ -275,12 +275,9 @@ fn record_self(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
             .join(TAKEOVER_RUN_DIR)
             .join(crate::takeover::PROCESSES_3X_FILE);
         let next = if crate::takeover::is_record_lock_timeout(&err) {
-            "wait a moment, then open CashPilot again".to_owned()
+            texts::data_is_busy()
         } else {
-            format!(
-                "quit every CashPilot program. If this stays, delete {}: it only notes which CashPilot processes run",
-                list.display()
-            )
+            texts::process_list_unreadable(&list)
         };
         Stop::new("old_helper_alive", err, next)
     })
@@ -300,7 +297,7 @@ pub(super) fn marker_stop(app_dir: &Path) -> Option<Stop> {
                 "the removal of this data folder did not finish ({})",
                 erase.display()
             ),
-            "run the uninstall again with the deletion of the data. To keep the data, delete the named file",
+            texts::finish_the_uninstall(),
         ));
     }
     cashpilot_backup::check_no_restore_in_progress(app_dir)
@@ -309,7 +306,7 @@ pub(super) fn marker_stop(app_dir: &Path) -> Option<Stop> {
             Stop::new(
                 "restore_in_progress",
                 e.to_string(),
-                "run the same restore again",
+                texts::finish_the_restore(),
             )
         })
 }
@@ -322,11 +319,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> Takeove
     let record = match read_takeover_record(ctx.app_dir) {
         Ok(record) => record,
         Err(why) => {
-            let stop = Stop::new(
-                "unsafe_folder",
-                why,
-                "make sure this computer account may read the CashPilot data folder",
-            );
+            let stop = Stop::new("unsafe_folder", why, texts::data_folder_unreadable());
             return outcome_of(ctx, &stop.into(), false);
         }
     };
@@ -444,7 +437,7 @@ fn replacement_is_owed(ctx: &TakeoverContext<'_>) -> Result<bool, Stop> {
         Stop::new(
             "unsafe_folder",
             format!("cannot read {}: {e}", path.display()),
-            "make sure this computer account may read the CashPilot data folder",
+            texts::data_folder_unreadable(),
         )
     })
 }
@@ -501,13 +494,8 @@ fn current_id(app_dir: &Path) -> Option<String> {
 }
 
 fn write_done(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> Result<(), Stop> {
-    write_takeover_record(ctx.app_dir, rec).map_err(|e| {
-        Stop::new(
-            "migration_failed",
-            e,
-            "check this disk for room and errors, and make sure this computer account may write in the CashPilot data folder",
-        )
-    })
+    write_takeover_record(ctx.app_dir, rec)
+        .map_err(|e| Stop::new("migration_failed", e, texts::data_folder_not_written()))
 }
 
 /// Keep a registration of ours that serves this folder up to date, and install the one an
@@ -725,13 +713,8 @@ fn take_over(
         registration: fence_status,
         ..Halt::from(stop)
     };
-    let disk = |e: std::io::Error| {
-        Stop::new(
-            "migration_failed",
-            e.to_string(),
-            "check this disk for room and errors",
-        )
-    };
+    let disk =
+        |e: std::io::Error| Stop::new("migration_failed", e.to_string(), texts::check_the_disk());
     reached("stopped", ctx.app_dir).map_err(|e| late(disk(e)))?;
 
     let mut undecryptable = 0;
@@ -868,7 +851,7 @@ fn write_fence_mark(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
         Stop::new(
             "backup_failed",
             format!("cannot note the old version: {e}"),
-            "check this disk for room, and make sure this computer account may write in the CashPilot data folder",
+            texts::data_folder_not_written(),
         )
     };
     let mut programs = old_program_paths(ctx)?;

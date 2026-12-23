@@ -6,7 +6,7 @@
 use super::failure::{Earning, Phase};
 use crate::helper::{DEFAULT_LABEL, LINUX_UNIT_NAME};
 use crate::paths::TargetOs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn how_far(phase: Phase) -> &'static str {
     match phase {
@@ -186,4 +186,149 @@ pub fn old_vm_folder_only(folder: &str) -> String {
 
 pub fn no_secure_vm() -> String {
     "This version cannot manage a Secure VM on Windows, and nothing was changed.".to_owned()
+}
+
+pub fn finish_the_uninstall() -> String {
+    "Run the uninstall again with the deletion of the data. To keep the data, delete the named file"
+        .to_owned()
+}
+
+pub fn finish_the_restore() -> String {
+    "Run the same restore again".to_owned()
+}
+
+pub fn data_folder_unreadable() -> String {
+    "Make sure this computer account may read the CashPilot data folder".to_owned()
+}
+
+pub fn data_folder_not_written() -> String {
+    "Check this disk for room and errors, and make sure this computer account may write in the CashPilot data folder".to_owned()
+}
+
+pub fn check_the_disk() -> String {
+    "Check this disk for room and errors".to_owned()
+}
+
+pub fn disk_may_be_damaged() -> String {
+    "Check this disk for errors".to_owned()
+}
+
+pub fn data_keeps_changing() -> String {
+    "Quit every other CashPilot program and every program that syncs or backs up this folder"
+        .to_owned()
+}
+
+pub fn data_is_busy() -> String {
+    "Wait a minute. If this stays, quit every other CashPilot program first".to_owned()
+}
+
+pub fn database_not_written() -> String {
+    "Quit every other CashPilot program, and check this disk for room and errors".to_owned()
+}
+
+pub fn named_file_is_damaged() -> String {
+    "Check this disk for errors, or put a backup of the named file there".to_owned()
+}
+
+pub fn named_file_unreadable() -> String {
+    "Make sure this computer account may read the named file".to_owned()
+}
+
+pub fn named_file_not_written() -> String {
+    "Make sure this computer account may write the named file, and that no other program locks it"
+        .to_owned()
+}
+
+pub fn named_file_does_not_fit() -> String {
+    "Repair the named file, or move it out of the CashPilot data folder".to_owned()
+}
+
+pub fn sign_in_here() -> String {
+    "Sign in to this computer and open CashPilot there".to_owned()
+}
+
+pub fn unlock_the_keychain() -> String {
+    "Unlock the keychain of this computer account and allow CashPilot to use it".to_owned()
+}
+
+pub fn folder_of_desktop_1x() -> String {
+    "This folder is from CashPilot Desktop 1.x. Open it once with Desktop 2.3, then with this version".to_owned()
+}
+
+pub fn database_of_a_newer_version() -> String {
+    "Open the folder with the newest CashPilot Desktop, or put a backup of the database there"
+        .to_owned()
+}
+
+pub fn another_data_folder() -> String {
+    "Choose another data folder, then open CashPilot again".to_owned()
+}
+
+pub fn file_with_two_names() -> String {
+    "Remove the other name, or put a separate copy of the file here, then open CashPilot again"
+        .to_owned()
+}
+
+pub fn not_the_right_kind() -> String {
+    "Move it somewhere else, then open CashPilot again".to_owned()
+}
+
+pub fn link_in_the_folder() -> String {
+    "Put the real file or folder here instead of the link, then open CashPilot again".to_owned()
+}
+
+pub fn path_unreadable() -> String {
+    "Make sure this computer account may read and write it, then open CashPilot again".to_owned()
+}
+
+pub fn make_some_room() -> String {
+    "Free some room on this disk".to_owned()
+}
+
+pub fn settings_are_damaged(file: &Path) -> String {
+    format!(
+        "Repair {file}, or put a backup of it there",
+        file = file.display()
+    )
+}
+
+pub fn identity_is_damaged(file: &Path) -> String {
+    format!(
+        "Put a backup of {file} there, or move the file somewhere else",
+        file = file.display()
+    )
+}
+
+pub fn database_is_damaged(file: &Path) -> String {
+    format!(
+        "Quit every CashPilot program. If this stays, put a backup of {file} there",
+        file = file.display()
+    )
+}
+
+pub fn folder_not_written(folder: &Path) -> String {
+    format!(
+        "Make sure this computer account may write in {folder}, and that no other program locks it",
+        folder = folder.display()
+    )
+}
+
+pub fn have_room(size: &str) -> String {
+    format!("Make sure this disk has at least {size} free")
+}
+
+/// `unknown` are folders that look like ours and are not proven to be. Each has its own
+/// sentence.
+pub fn make_room(size: &str, copies: &str, backups: &Path, unknown: &[PathBuf]) -> String {
+    let mut sentences = vec![format!(
+        "Free {size} on this disk. You can also move the oldest {copies} folders from {backups} to another disk",
+        backups = backups.display()
+    )];
+    sentences.extend(unknown.iter().map(|folder| {
+        format!(
+            "CashPilot does not know who made {folder}. Look inside it, and remove it if you do not need it",
+            folder = folder.display()
+        )
+    }));
+    sentences.join(". ")
 }

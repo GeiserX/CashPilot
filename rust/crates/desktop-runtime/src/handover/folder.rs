@@ -4,6 +4,7 @@
 //! send it somewhere else, so it refuses before its first write. The data folder itself may
 //! be reached through a link: it is resolved once, and everything below it must be real.
 
+use super::texts;
 use crate::client_id::CLIENT_ID_FILE;
 use crate::config::{CONFIG_FILE, CONFIG_LOCK_FILE};
 use crate::helper::HELPER_RECORD_FILE;
@@ -63,7 +64,7 @@ pub(crate) fn check_not_secure_vm(app_dir: &Path) -> Result<(), FolderProblem> {
             return Err(FolderProblem {
                 path: app_dir.to_path_buf(),
                 cause: format!("shares its place with the Secure VM ({})", vm.display()),
-                next: "Choose another data folder, then open CashPilot again".to_owned(),
+                next: texts::another_data_folder(),
             });
         }
     }
@@ -106,7 +107,7 @@ pub fn check_folder(app_dir: &Path) -> Result<(), FolderProblem> {
         return Err(FolderProblem {
             path: database,
             cause: "has a second name on this disk (a hard link)".to_owned(),
-            next: "Remove the other name, or put a separate copy of the file here, then open CashPilot again".to_owned(),
+            next: texts::file_with_two_names(),
         });
     }
     Ok(())
@@ -153,7 +154,7 @@ fn check(path: &Path, kind: Kind) -> Result<bool, FolderProblem> {
     Err(FolderProblem {
         path: path.to_path_buf(),
         cause: format!("is not {wanted}"),
-        next: "Move it somewhere else, then open CashPilot again".to_owned(),
+        next: texts::not_the_right_kind(),
     })
 }
 
@@ -161,8 +162,7 @@ fn linked(path: &Path) -> FolderProblem {
     FolderProblem {
         path: path.to_path_buf(),
         cause: "is a link to another place".to_owned(),
-        next: "Put the real file or folder here instead of the link, then open CashPilot again"
-            .to_owned(),
+        next: texts::link_in_the_folder(),
     }
 }
 
@@ -170,8 +170,7 @@ fn unreadable(path: &Path, err: &io::Error) -> FolderProblem {
     FolderProblem {
         path: path.to_path_buf(),
         cause: format!("cannot be read ({err})"),
-        next: "Make sure this computer account may read and write it, then open CashPilot again"
-            .to_owned(),
+        next: texts::path_unreadable(),
     }
 }
 

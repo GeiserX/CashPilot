@@ -5,6 +5,7 @@
 //! something changed in between, a new copy is made, once.
 
 use super::Stop;
+use super::texts;
 use super::work::{self, CheckedCopy, FreeBytes};
 use crate::client_id::ClientIdentity;
 use crate::config::{
@@ -148,7 +149,7 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
                 stop: Stop::new(
                     "data_changing",
                     format!("another program keeps changing your data ({what})"),
-                    "quit every other CashPilot program and every program that syncs or backs up this folder",
+                    texts::data_keeps_changing(),
                 ),
                 // The data kept changing, so no copy holds it as it is.
                 copy: None,
@@ -165,12 +166,12 @@ pub(super) fn lock_stop(err: &LockWaitError) -> Stop {
         LockWaitError::TimedOut { name } => Stop::new(
             "lock_timeout",
             format!("another CashPilot program is busy with your data ({name})"),
-            "wait a minute, then open CashPilot again. If this stays, quit every other CashPilot program first",
+            texts::data_is_busy(),
         ),
         LockWaitError::Failed(why) => Stop::new(
             "backup_failed",
             why.clone(),
-            "check this disk for room and errors, and make sure this computer account may write in the CashPilot data folder",
+            texts::data_folder_not_written(),
         ),
     }
 }
@@ -181,9 +182,6 @@ fn stopped(reason: &'static str, cause: String, next: &str, data_changed: bool) 
         data_changed,
     }
 }
-
-const DATABASE_NEXT: &str =
-    "quit every other CashPilot program, and check this disk for room and errors";
 
 fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize), Attempt> {
     let undecryptable = check_key(u, copy)?;
@@ -262,13 +260,20 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
             None => stopped(
                 "migration_failed",
                 format!("cannot update {}: {err}", database.display()),
-                DATABASE_NEXT,
+                &texts::database_not_written(),
                 false,
             ),
         });
     }
 
-    let after = |cause: String| stopped("migration_failed", cause, DATABASE_NEXT, true);
+    let after = |cause: String| {
+        stopped(
+            "migration_failed",
+            cause,
+            &texts::database_not_written(),
+            true,
+        )
+    };
     reached("committed", &database).map_err(|e| after(e.to_string()))?;
     save_config(u).map_err(after)?;
     let identity = ClientIdentity::load_or_init_by(
@@ -292,7 +297,7 @@ fn check_key(u: &Update<'_>, copy: &CheckedCopy) -> Result<usize, Attempt> {
         stopped(
             "corrupt_backup",
             format!("cannot read the copy {}: {e}", path.display()),
-            "check this disk for errors",
+            &texts::disk_may_be_damaged(),
             false,
         )
     };
@@ -318,17 +323,17 @@ pub(crate) fn key_stop(err: &VerifyKeyError) -> Stop {
         VerifyKeyError::ScanFailed(why) => Stop::new(
             "encrypted_values_unreadable",
             why,
-            "check this disk for errors, or put a backup of the named file there",
+            texts::named_file_is_damaged(),
         ),
         VerifyKeyError::Key(e @ MasterKeyError::NeedsSignedInSession(_)) => Stop::new(
             NEEDS_SIGNED_IN_SESSION,
             e.to_string(),
-            "sign in to this computer and open CashPilot there",
+            texts::sign_in_here(),
         ),
         VerifyKeyError::Key(e) => Stop::new(
             "key_unreadable",
             e.to_string(),
-            "unlock the keychain of this computer account and allow CashPilot to use it",
+            texts::unlock_the_keychain(),
         ),
     }
 }
@@ -380,7 +385,7 @@ fn create_database_file(path: &Path) -> Result<(u64, u64), Attempt> {
         stopped(
             "migration_failed",
             format!("cannot create {}: {e}", path.display()),
-            DATABASE_NEXT,
+            &texts::database_not_written(),
             false,
         )
     };

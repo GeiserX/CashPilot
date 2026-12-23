@@ -5,7 +5,7 @@ use super::flow::{self, Plan};
 use super::helpers::old_helpers;
 use super::preflight::{self, Preflight};
 use super::start::DataState;
-use super::{Stop, old_vm, work};
+use super::{Stop, old_vm, texts, work};
 use crate::takeover::{TakeoverContext, available_disk_space, read_takeover_record};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -91,13 +91,8 @@ fn look(
     if let Some(stop) = flow::marker_stop(ctx.app_dir) {
         return Err(stop);
     }
-    let record = read_takeover_record(ctx.app_dir).map_err(|why| {
-        Stop::new(
-            "unsafe_folder",
-            why,
-            "make sure this computer account may read the CashPilot data folder",
-        )
-    })?;
+    let record = read_takeover_record(ctx.app_dir)
+        .map_err(|why| Stop::new("unsafe_folder", why, texts::data_folder_unreadable()))?;
     let plan = flow::plan(ctx, record.and_then(|rec| rec.client_id).as_deref())?;
     if plan.is_direct() {
         steps.push(
