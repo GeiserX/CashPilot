@@ -591,7 +591,7 @@ fn record_alert_sync(
     category: Option<&str>,
     cooldown_hours: Option<u32>,
     now: DateTime<Utc>,
-) -> Option<i64> {
+) -> Result<Option<i64>, String> {
     let masks = device_masks(&jobs.catalog, None);
     jobs.store
         .with_connection_mut(|conn| {
@@ -603,16 +603,18 @@ fn record_alert_sync(
             }
             ns.record_alert(&alert, now)
         })
-        .ok()
-        .flatten()
+        .map_err(|e| masks.redact(&e.to_string()))
 }
 
-fn clear_alerts_sync(jobs: &ServerJobs, kind: &str, subject: &str) {
+fn clear_alerts_sync(jobs: &ServerJobs, kind: &str, subject: &str) -> Result<(), String> {
     let masks = device_masks(&jobs.catalog, None);
-    let _ = jobs.store.with_connection_mut(|conn| {
-        let ns = NotificationStore::new(conn, &masks)?;
-        ns.clear_alerts(Some(kind), Some(subject))
-    });
+    jobs.store
+        .with_connection_mut(|conn| {
+            let ns = NotificationStore::new(conn, &masks)?;
+            ns.clear_alerts(Some(kind), Some(subject))
+        })
+        .map(|_| ())
+        .map_err(|e| masks.redact(&e.to_string()))
 }
 
 fn kept_unless_cleared_sync(
@@ -620,12 +622,12 @@ fn kept_unless_cleared_sync(
     kind: &str,
     platform: &str,
     read_generation: &BTreeMap<String, u64>,
-) -> bool {
+) -> Result<bool, String> {
     if !jobs.fleet.login_cleared_since(read_generation, platform) {
-        return true;
+        return Ok(true);
     }
-    clear_alerts_sync(jobs, kind, platform);
-    false
+    clear_alerts_sync(jobs, kind, platform)?;
+    Ok(false)
 }
 
 /// Port of `app/main.py:_flatline_message` + `_flatline_check` (`:2022-2117`).
@@ -638,6 +640,37 @@ fn flatline_check_sync(
     locale: &str,
     now: DateTime<Utc>,
 ) -> Vec<LiveBellEntry> {
+    match flatline_check_inner(
+        jobs,
+        collected_ok,
+        deployments,
+        statuses,
+        unlinked_ok,
+        locale,
+        now,
+    ) {
+        Ok(bell) => bell,
+        Err(err) => {
+            let masks = device_masks(&jobs.catalog, None);
+            eprintln!("Flatline check failed: {}", masks.redact(&err));
+            vec![LiveBellEntry::simple(
+                "flatline",
+                "flatline check",
+                "The flatline check itself failed — earning anomalies are NOT being watched. See server logs.",
+            )]
+        }
+    }
+}
+
+fn flatline_check_inner(
+    jobs: &ServerJobs,
+    collected_ok: &BTreeSet<String>,
+    deployments: &[DeploymentRow],
+    statuses: &[WorkerStatus],
+    unlinked_ok: &BTreeSet<String>,
+    locale: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<LiveBellEntry>, String> {
     let today = now.date_naive();
     let quiet_days = quiet_days_by_platform(&jobs.catalog);
     let first_deployed: BTreeMap<String, NaiveDate> = deployments
@@ -649,42 +682,33 @@ fn flatline_check_sync(
         })
         .collect();
 
-    let query_res =
-        jobs.store
-            .with_connection(|conn| -> rusqlite::Result<Vec<(String, QuietVerdict)>> {
-                let by_platform = query_flatline_readings(conn, today)?;
-                let mut out = Vec::new();
-                for (platform, readings) in by_platform {
-                    let quiet = quiet_days.get(&platform).copied();
-                    let deployed_on = first_deployed.get(&platform).copied();
-                    if let Some(verdict) = quiet_verdict(&readings, today, quiet, deployed_on) {
-                        out.push((platform, verdict));
-                    }
+    let flat_services = jobs
+        .store
+        .with_connection(|conn| -> rusqlite::Result<Vec<(String, QuietVerdict)>> {
+            let by_platform = query_flatline_readings(conn, today)?;
+            let mut out = Vec::new();
+            for (platform, readings) in by_platform {
+                let quiet = quiet_days.get(&platform).copied();
+                let deployed_on = first_deployed.get(&platform).copied();
+                if let Some(verdict) = quiet_verdict(&readings, today, quiet, deployed_on) {
+                    out.push((platform, verdict));
                 }
-                Ok(out)
-            });
-
-    let masks = device_masks(&jobs.catalog, None);
-    let flat_services = match query_res {
-        Ok(list) => list,
-        Err(err) => {
-            eprintln!("Flatline check failed: {}", masks.redact(&err.to_string()));
-            return vec![LiveBellEntry::simple(
-                "flatline",
-                "flatline check",
-                "The flatline check itself failed — earning anomalies are NOT being watched. See server logs.",
-            )];
-        }
-    };
+            }
+            Ok(out)
+        })
+        .map_err(|e| e.to_string())?;
 
     let flat_now: BTreeSet<String> = flat_services.iter().map(|(p, _)| p.clone()).collect();
-    if let Ok(stored_subjects) = jobs.store.with_connection_mut(|conn| {
-        let ns = NotificationStore::new(conn, &masks)?;
-        ns.alert_subjects("flatline")
-    }) {
-        for recovered in stored_subjects.difference(&flat_now) {
-            clear_alerts_sync(jobs, "flatline", recovered);
-        }
+    let masks = device_masks(&jobs.catalog, None);
+    let stored_subjects = jobs
+        .store
+        .with_connection_mut(|conn| {
+            let ns = NotificationStore::new(conn, &masks)?;
+            ns.alert_subjects("flatline")
+        })
+        .map_err(|e| e.to_string())?;
+    for recovered in stored_subjects.difference(&flat_now) {
+        clear_alerts_sync(jobs, "flatline", recovered)?;
     }
 
     let has_container: BTreeSet<&str> = deployments
@@ -762,14 +786,14 @@ fn flatline_check_sync(
             None,
             Some(FLATLINE_COOLDOWN_HOURS),
             now,
-        ) {
+        )? {
             let title = translate(locale, "alert.title.flatline", &[("name", json!(name))]);
             spawn_push_alert(
                 jobs, "flatline", &platform, &title, &message, alert_id, None, now,
             );
         }
     }
-    bell
+    Ok(bell)
 }
 
 struct AbortOnDrop<T>(Vec<tokio::task::JoinHandle<T>>);
@@ -1189,9 +1213,8 @@ async fn run_collect_inner(
                             observed_at.timestamp() as f64,
                         );
 
-                        if !says_disabled
-                            && !currently_disabled.contains(&slug)
-                            && let Some(alert_id) = record_alert_sync(
+                        if !says_disabled && !currently_disabled.contains(&slug) {
+                            let alert_id = match record_alert_sync(
                                 &jobs_c,
                                 "collector",
                                 &slug,
@@ -1199,25 +1222,42 @@ async fn run_collect_inner(
                                 category,
                                 None,
                                 observed_at,
-                            )
-                            && kept_unless_cleared_sync(
-                                &jobs_c,
-                                "collector",
-                                &slug,
-                                &read_generation,
-                            )
-                        {
-                            let title = collector_failed_title(&locale, &slug, category);
-                            spawn_push_alert(
-                                &jobs_c,
-                                "collector",
-                                &slug,
-                                &title,
-                                &safe_error,
-                                alert_id,
-                                Some(category == Some("auth")),
-                                observed_at,
-                            );
+                            ) {
+                                Ok(id) => id,
+                                Err(err) => {
+                                    eprintln!("Failed to record collector alert for {slug}: {err}");
+                                    return Err(configured);
+                                }
+                            };
+                            if let Some(alert_id) = alert_id {
+                                let kept = match kept_unless_cleared_sync(
+                                    &jobs_c,
+                                    "collector",
+                                    &slug,
+                                    &read_generation,
+                                ) {
+                                    Ok(kept) => kept,
+                                    Err(err) => {
+                                        eprintln!(
+                                            "Failed to clear collector alert for {slug}: {err}"
+                                        );
+                                        return Err(configured);
+                                    }
+                                };
+                                if kept {
+                                    let title = collector_failed_title(&locale, &slug, category);
+                                    spawn_push_alert(
+                                        &jobs_c,
+                                        "collector",
+                                        &slug,
+                                        &title,
+                                        &safe_error,
+                                        alert_id,
+                                        Some(category == Some("auth")),
+                                        observed_at,
+                                    );
+                                }
+                            }
                         }
                     }
                     State::Reading => {
@@ -1349,7 +1389,7 @@ async fn run_collect_inner(
                                                 ("threshold", json!(probable.threshold_text)),
                                             ],
                                         );
-                                        if let Some(alert_id) = record_alert_sync(
+                                        let alert_id = match record_alert_sync(
                                             &jobs_c,
                                             "payout",
                                             &slug,
@@ -1358,6 +1398,15 @@ async fn run_collect_inner(
                                             None,
                                             observed_at,
                                         ) {
+                                            Ok(id) => id,
+                                            Err(err) => {
+                                                eprintln!(
+                                                    "Failed to record payout alert for {slug}: {err}"
+                                                );
+                                                return Err(configured);
+                                            }
+                                        };
+                                        if let Some(alert_id) = alert_id {
                                             let title = translate(
                                                 &locale,
                                                 "alert.title.payout",
@@ -1412,8 +1461,8 @@ async fn run_collect_inner(
                             }
                             alerts.push(notice);
 
-                            if previously_noticing.contains(&slug)
-                                && let Some(alert_id) = record_alert_sync(
+                            if previously_noticing.contains(&slug) {
+                                let alert_id = match record_alert_sync(
                                     &jobs_c,
                                     "notice",
                                     &slug,
@@ -1421,29 +1470,48 @@ async fn run_collect_inner(
                                     None,
                                     None,
                                     observed_at,
-                                )
-                                && kept_unless_cleared_sync(
-                                    &jobs_c,
-                                    "notice",
-                                    &slug,
-                                    &read_generation,
-                                )
-                            {
-                                let title = translate(
-                                    &locale,
-                                    "alert.title.notice",
-                                    &[("name", json!(slug))],
-                                );
-                                spawn_push_alert(
-                                    &jobs_c,
-                                    "notice",
-                                    &slug,
-                                    &title,
-                                    &safe_warning,
-                                    alert_id,
-                                    None,
-                                    observed_at,
-                                );
+                                ) {
+                                    Ok(id) => id,
+                                    Err(err) => {
+                                        eprintln!(
+                                            "Failed to record notice alert for {slug}: {err}"
+                                        );
+                                        return Err(configured);
+                                    }
+                                };
+                                if let Some(alert_id) = alert_id {
+                                    let kept = match kept_unless_cleared_sync(
+                                        &jobs_c,
+                                        "notice",
+                                        &slug,
+                                        &read_generation,
+                                    ) {
+                                        Ok(kept) => kept,
+                                        Err(err) => {
+                                            eprintln!(
+                                                "Failed to clear notice alert for {slug}: {err}"
+                                            );
+                                            return Err(configured);
+                                        }
+                                    };
+                                    if kept {
+                                        let title = translate(
+                                            &locale,
+                                            "alert.title.notice",
+                                            &[("name", json!(slug))],
+                                        );
+                                        spawn_push_alert(
+                                            &jobs_c,
+                                            "notice",
+                                            &slug,
+                                            &title,
+                                            &safe_warning,
+                                            alert_id,
+                                            None,
+                                            observed_at,
+                                        );
+                                    }
+                                }
                             }
                         } else if previously_noticing.contains(&slug)
                             && device_checked.contains(&slug)
@@ -1454,8 +1522,11 @@ async fn run_collect_inner(
                                     alerts.push(a.clone());
                                 }
                             }
-                        } else if previously_noticing.contains(&slug) {
-                            clear_alerts_sync(&jobs_c, "notice", &slug);
+                        } else if previously_noticing.contains(&slug)
+                            && let Err(err) = clear_alerts_sync(&jobs_c, "notice", &slug)
+                        {
+                            eprintln!("Failed to clear notice alert for {slug}: {err}");
+                            return Err(configured);
                         }
 
                         if let Some(hr) = out.hashrate {
@@ -1477,8 +1548,11 @@ async fn run_collect_inner(
                         {
                             unlinked_ok.insert(slug.clone());
                         }
-                        if previously_alerting.contains(&slug) {
-                            clear_alerts_sync(&jobs_c, "collector", &slug);
+                        if previously_alerting.contains(&slug)
+                            && let Err(err) = clear_alerts_sync(&jobs_c, "collector", &slug)
+                        {
+                            eprintln!("Failed to clear collector alert for {slug}: {err}");
+                            return Err(configured);
                         }
                     }
                 }

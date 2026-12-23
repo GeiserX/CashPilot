@@ -2298,3 +2298,132 @@ async fn login_help_texts_reach_alerts_table_live_bell_and_push() {
         "expected grass push in {sent:?}"
     );
 }
+
+#[tokio::test]
+async fn alert_write_failure_fails_run_but_flatline_alert_failure_becomes_check_error() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let fail_provider = Arc::new(AtomicBool::new(true));
+    let fail_c = fail_provider.clone();
+
+    let base = spawn_http(Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let f = fail_c.load(Ordering::SeqCst);
+            async move {
+                if f {
+                    (
+                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"error": "upstream down"})),
+                    )
+                } else {
+                    (
+                        axum::http::StatusCode::OK,
+                        Json(json!({"data": {"balance": 5.0}})),
+                    )
+                }
+            }
+        }),
+    ))
+    .await;
+
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-alert-err")
+        .unwrap();
+
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", &base);
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        overrides,
+        None,
+    );
+
+    // 1. Refuse alert writes -> collector alert write error must fail the collection run.
+    store
+        .with_connection_mut(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER refuse_alerts_ins BEFORE INSERT ON alerts \
+                 BEGIN SELECT RAISE(ABORT, 'alerts write refused'); END;",
+            )
+        })
+        .unwrap();
+    let outcome = run_collect(&jobs, None).await;
+    assert_eq!(
+        outcome,
+        Outcome::Failed,
+        "refused collector alert write must fail the run"
+    );
+
+    // 2. Allow normal writes, seed flatline history, then refuse ONLY flatline alert writes.
+    store
+        .with_connection_mut(|c| c.execute_batch("DROP TRIGGER refuse_alerts_ins;"))
+        .unwrap();
+    fail_provider.store(false, Ordering::SeqCst);
+    let ok_outcome = run_collect(&jobs, None).await;
+    assert_eq!(
+        ok_outcome,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 1,
+        }
+    );
+
+    let today = chrono::Utc::now().date_naive();
+    let d15 = today - chrono::Duration::days(15);
+    let (source, account_id): (String, String) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT source, account_id FROM earnings WHERE platform = 'traffmonetizer' LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    store
+        .with_connection_mut(|c| {
+            c.execute(
+                "UPDATE deployments SET deployed_at = ?1, status = 'external' WHERE slug = 'traffmonetizer'",
+                rusqlite::params![format!("{d15}T00:00:00+00:00")],
+            )?;
+            for days_ago in 1..=12 {
+                let d = today - chrono::Duration::days(days_ago);
+                c.execute(
+                    "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                     VALUES ('traffmonetizer', ?1, ?2, ?3, 5.0, 'USD')",
+                    rusqlite::params![source, account_id, d.to_string()],
+                )?;
+            }
+            c.execute_batch(
+                "CREATE TRIGGER refuse_flatline_ins BEFORE INSERT ON alerts \
+                 WHEN NEW.kind = 'flatline' \
+                 BEGIN SELECT RAISE(ABORT, 'flatline write refused'); END;",
+            )
+        })
+        .unwrap();
+
+    // Flatline alert write error must NOT fail the run; it becomes the flatline check failure entry.
+    let flat_outcome = run_collect(&jobs, None).await;
+    assert_eq!(
+        flat_outcome,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 1,
+        },
+        "refused flatline alert write must not fail the collection run"
+    );
+    let bell = jobs.fleet.collector_alerts_snapshot();
+    assert!(
+        bell.iter().any(|a| {
+            a.kind == "flatline"
+                && a.platform == "flatline check"
+                && a.error.contains("The flatline check itself failed")
+        }),
+        "refused flatline alert write must emit flatline check failure entry: {bell:?}"
+    );
+}
