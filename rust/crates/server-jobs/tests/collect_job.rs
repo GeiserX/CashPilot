@@ -1416,9 +1416,9 @@ async fn flatline_uses_per_account_accrual_series() {
 #[tokio::test]
 async fn node_identity_writes_device_identity_and_prunes_by_retired_at() {
     let (_dir, store) = open_temp_store();
-    // Seed 21 retired identities where the earliest-inserted row has the NEWEST retired_at
-    // and the latest-inserted row has the OLDEST retired_at, to verify pruning orders by
-    // retired_at DESC rather than id DESC.
+    // Seed 5 retired identities where the earliest-inserted row has the NEWEST retired_at
+    // and the latest-inserted row has the OLDEST retired_at, to verify pruning keeps 4
+    // ordered by retired_at DESC rather than id DESC.
     store
         .with_connection(|c| {
             c.execute(
@@ -1427,7 +1427,7 @@ async fn node_identity_writes_device_identity_and_prunes_by_retired_at() {
                  VALUES ('mysterium', 0, '1', 'node', 'node identity', 'node', '0xkeep-newest-retired', 'retired', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-12-31 00:00:00')",
                 [],
             )?;
-            for i in 1..=19 {
+            for i in 1..=3 {
                 c.execute(
                     "INSERT INTO device_identities
                      (slug, worker_id, instance, kind, name, source, value_encrypted, status, first_seen, last_seen, retired_at)
@@ -1445,13 +1445,33 @@ async fn node_identity_writes_device_identity_and_prunes_by_retired_at() {
         })
         .unwrap();
 
-    store
-        .record_node_identity("mysterium", 0, "0xactive-1", 1)
-        .unwrap();
-    // Rotating to a second active identity retires 0xactive-1 and triggers retired pruning (>20).
-    store
-        .record_node_identity("mysterium", 0, "0xactive-2", 1)
-        .unwrap();
+    // Reject out-of-range copy (>32), leading punctuation, and '@'.
+    assert!(
+        !store
+            .record_node_identity("mysterium", 0, "0xok", 33)
+            .unwrap()
+    );
+    assert!(
+        !store
+            .record_node_identity("mysterium", 0, "-leading-dash", 1)
+            .unwrap()
+    );
+    assert!(
+        !store
+            .record_node_identity("mysterium", 0, "node@host", 1)
+            .unwrap()
+    );
+    assert!(
+        store
+            .record_node_identity("mysterium", 0, "0xactive-1", 1)
+            .unwrap()
+    );
+    // Rotating to a second active identity retires 0xactive-1 and triggers retired pruning (>4).
+    assert!(
+        store
+            .record_node_identity("mysterium", 0, "0xactive-2", 1)
+            .unwrap()
+    );
 
     let (active_name, active_enc): (String, String) = store
         .with_connection(|c| {
@@ -1479,7 +1499,7 @@ async fn node_identity_writes_device_identity_and_prunes_by_retired_at() {
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .unwrap();
-    assert_eq!(retired.len(), 20);
+    assert_eq!(retired.len(), 4);
     assert!(
         retired.iter().any(|id| id == "0xkeep-newest-retired"),
         "row with newest retired_at must survive pruning"

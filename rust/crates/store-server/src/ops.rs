@@ -1938,16 +1938,17 @@ impl ServerStore {
         value: &str,
         copy: i64,
     ) -> Result<bool, StoreError> {
-        const MAX_COPY: i64 = 64;
-        const KEEP_RETIRED: i64 = 20;
+        const MAX_COPY: i64 = 32;
+        const KEEP_RETIRED: i64 = 4;
         let trimmed = value.trim();
-        if trimmed.is_empty()
-            || trimmed.len() > 128
-            || !trimmed
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'@' | b'-'))
-            || !(1..=MAX_COPY).contains(&copy)
-        {
+        let bytes = trimmed.as_bytes();
+        let valid_identity = !bytes.is_empty()
+            && bytes.len() <= 128
+            && bytes[0].is_ascii_alphanumeric()
+            && bytes[1..]
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'));
+        if !valid_identity || !(1..=MAX_COPY).contains(&copy) {
             return Ok(false);
         }
         let copy_str = copy.to_string();
