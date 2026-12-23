@@ -968,7 +968,7 @@ async fn proxied_auto_restart_waits_for_shared_copy_lock_and_504_records_only_di
             Box::pin(async { Err(504) })
         }
     }
-    jobs.set_worker_caller(Arc::new(Lock504Caller {
+    let _ = jobs.worker_caller.set(Arc::new(Lock504Caller {
         calls: restart_calls_c,
     }));
 
@@ -1168,9 +1168,11 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
             });
         }
     });
-    let (store, jobs) = open_jobs(dir.path(), HttpClient::new(Duration::from_secs(5)));
-    let jobs = jobs
-        .with_notify(NotifyConfig::default().with_ntfy(format!("http://127.0.0.1:{port}/topic")));
+    let (store, jobs) = open_jobs(
+        dir.path(),
+        HttpClient::new(Duration::from_secs(5)),
+        NotifyConfig::default().with_ntfy(format!("http://127.0.0.1:{port}/topic")),
+    );
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
     let alert_id: i64 = store
         .with_connection(|c| {
