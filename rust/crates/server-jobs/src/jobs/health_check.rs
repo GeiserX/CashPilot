@@ -178,6 +178,21 @@ pub(crate) fn entry_slug(e: &Map<String, Value>) -> String {
         .unwrap_or_default()
 }
 
+/// Proxied copy checks accept both `slug` and `service` (`app/egress.py:container_slug`),
+/// while routed-row collection uses `entry_slug` (`slug` only).
+fn proxied_entry_slug(e: &Map<String, Value>) -> String {
+    e.get("slug")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            e.get("service")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+        })
+        .map(str::to_owned)
+        .unwrap_or_default()
+}
+
 fn fleet_inventory(workers: &[ParsedWorker]) -> (bool, Vec<&ParsedWorker>, Vec<&ParsedWorker>) {
     let mut docker_online = 0usize;
     let mut blind = Vec::new();
@@ -1503,7 +1518,7 @@ fn proxied_copy_check(
         };
         let entry = entries.into_iter().find(|e| {
             e.get("proxy_id").and_then(Value::as_i64) == Some(copy.proxy_id)
-                && entry_slug(e) == copy.slug
+                && proxied_entry_slug(e) == copy.slug
         });
         let routed = entry.is_some_and(|e| e.get("routed") == Some(&Value::Bool(true)));
         if !placed.contains(&(copy.slug.clone(), copy.worker_id))
