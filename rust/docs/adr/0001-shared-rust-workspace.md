@@ -53,7 +53,7 @@ The [Distribution and cutover](#distribution-and-cutover) requirements still app
 
 This amendment changes the Decision, the Selection and the third Boundary for the Desktop only. The server's web client stays in Leptos.
 
-The Rust Desktop uses the existing TypeScript screens of CashPilot-Desktop. They move to `rust/apps/desktop/frontend`. A small adapter connects them to the Tauri commands. The adapter carries calls, answers and events. It holds no rules and changes no values.
+The Rust Desktop uses the existing TypeScript screens. They live in `rust/apps/desktop/frontend`. A small adapter connects them to the Tauri commands. The adapter carries calls, answers and events. It holds no rules and changes no values.
 
 We decided this because the screens work and have 77 automated checks. A rewrite would be 15,500 to 21,500 lines and could lose behaviour that users rely on. Nothing in the screens needs the older Go program.
 
