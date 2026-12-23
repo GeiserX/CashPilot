@@ -1,6 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use cashpilot_earnings::{Ledger, Reading, Stream};
 use cashpilot_pricing::{Rates, STALE_AFTER_SECONDS, Staleness};
 use chrono::NaiveDate;
 use serde_json::{Value, json};
@@ -39,61 +38,119 @@ pub fn latest(earnings: &[Value]) -> Value {
     )
 }
 
-/// Seven-day inclusive cutoff, just as in get_balance_history. Never use
-/// a live quote to fill a gap in the recorded series.
+/// Seven-day inclusive cutoff, matching 3.x `get_balance_history` + `_EarnedSteps`.
+/// Counts retired accounts, carries each series' last balance from before the
+/// window or mapping boundary, keeps separate accounts separate, and requires
+/// at least two merged `(date, currency)` entries inside the 7-day window.
 pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool> {
-    let mut ledger = Ledger::default();
-    let mut count = 0;
+    type Prev = (String, f64, Option<f64>);
+
+    let mut rows: Vec<(NaiveDate, &str, &Value)> = Vec::new();
     for row in earnings.iter().filter(|r| r["platform"] == slug) {
-        if row["retired"].as_bool() == Some(true) || row["retired"].as_i64() == Some(1) {
-            continue;
-        }
-        let date = row["date"].as_str()?.parse::<NaiveDate>().ok()?;
+        let date_str = row["date"].as_str()?;
+        let date = date_str.parse::<NaiveDate>().ok()?;
+        rows.push((date, date_str, row));
+    }
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut previous: BTreeMap<String, Prev> = BTreeMap::new();
+    let mut pending: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut opening: BTreeMap<(String, String), Option<Prev>> = BTreeMap::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut merged_days: BTreeSet<(NaiveDate, String)> = BTreeSet::new();
+    let mut earned_usd = 0.0_f64;
+
+    for (date, date_str, row) in rows {
         let day = (date - today).num_days();
-        if day < -7 {
-            continue;
-        }
-        let currency = row["currency"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("USD");
-        let fx_rate_usd = row["fx_rate_usd"].as_f64();
-        if !currency.eq_ignore_ascii_case("USD") && fx_rate_usd.is_none_or(|rate| rate == 0.0) {
-            return None;
-        }
+        let in_window = day >= -7;
+
         let source = row["source"]
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or("server");
-        let stream_key = row["account_id"]
+        let series = row["account_id"]
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or(source);
-        let stream = Stream::new(slug, stream_key, None).ok()?;
-        ledger
-            .upsert(
-                &stream,
-                Reading {
-                    day,
-                    currency: currency.into(),
-                    balance: row["balance"].as_f64()?,
-                    earned: row["earned"].as_f64(),
-                    fx_rate_usd,
-                },
-            )
-            .ok()?;
-        count += 1;
+
+        let mut before = previous.get(series).cloned();
+        if let Some(raw_splits) = row["split_dates"].as_str().filter(|s| !s.is_empty()) {
+            let entry = pending.entry(series.to_owned()).or_insert_with(|| {
+                let mut list: Vec<String> = serde_json::from_str(raw_splits).unwrap_or_default();
+                list.sort();
+                list.reverse();
+                list
+            });
+            while entry.last().is_some_and(|d| d.as_str() <= date_str) {
+                if let Some(split_day) = entry.pop() {
+                    opening.insert((series.to_owned(), split_day), before.clone());
+                }
+            }
+        }
+        if !seen.contains(series)
+            && let Some(boundary) = row["boundary"]
+                .as_str()
+                .filter(|b| !b.is_empty() && *b > "0001-01-01")
+            && let Some(prior) = row["prior_series"].as_str().filter(|s| !s.is_empty())
+        {
+            before = opening
+                .get(&(prior.to_owned(), boundary.to_owned()))
+                .cloned()
+                .unwrap_or_else(|| previous.get(prior).cloned());
+        }
+        seen.insert(series.to_owned());
+
+        let currency = row["currency"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("USD")
+            .to_ascii_uppercase();
+        let fx_rate_usd = row["fx_rate_usd"].as_f64();
+        let rate = if currency == "USD" {
+            Some(1.0)
+        } else {
+            fx_rate_usd.filter(|&r| r.is_finite() && r > 0.0)
+        };
+
+        if in_window {
+            merged_days.insert((date, currency.clone()));
+            if rate.is_none() {
+                return None;
+            }
+        }
+        let Some(rate) = rate else {
+            previous.remove(series);
+            continue;
+        };
+
+        let balance = row["balance"].as_f64()?;
+        let earned = row["earned"].as_f64();
+        let mapped = row["mapped"].as_str().is_some_and(|s| !s.is_empty());
+        let counter = if let Some((ref bc, bb, Some(be))) = before
+            && *bc == currency
+            && earned.is_none()
+            && mapped
+        {
+            Some(be + (balance - bb).max(0.0))
+        } else {
+            earned
+        };
+        previous.insert(series.to_owned(), (currency.clone(), balance, counter));
+
+        if in_window
+            && let Some((bc, bb, be)) = before
+            && bc == currency
+        {
+            let delta = match (be, earned) {
+                (Some(prev_e), Some(cur_e)) => cur_e - prev_e,
+                _ => balance - bb,
+            }
+            .max(0.0);
+            earned_usd += delta * rate;
+        }
     }
-    // The Python gate counts rows across sources, even if there was no
-    // comparable pair within a single source.
-    (count >= 2).then(|| {
-        ledger
-            .report(slug, i64::MAX)
-            .total
-            .accrued_usd
-            .unwrap_or_default()
-            > 0.0
-    })
+
+    (merged_days.len() >= 2).then(|| earned_usd > 0.0)
 }
 
 pub fn exchange_rates(cache: &Value, now: f64) -> Value {

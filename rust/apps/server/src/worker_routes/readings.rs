@@ -32,27 +32,37 @@ pub(super) async fn producer(
         let earnings=api.store().with_connection(|c|->rusqlite::Result<Vec<_>>{
             let mut stmt=c.prepare(
                 "WITH rules AS (SELECT stream, effective, canonical FROM account_rules), \
-                 intervals AS (SELECT *, LEAD(effective) OVER (PARTITION BY stream ORDER BY effective) AS until FROM rules), \
-                 registered AS (SELECT e.*, a.retired AS retired, COALESCE(r.canonical, a.id) AS series \
+                 intervals AS (SELECT *, LAG(canonical) OVER changes AS prior, \
+                                      LEAD(effective) OVER changes AS until \
+                               FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)), \
+                 splits AS (SELECT prior, json_group_array(DISTINCT effective) AS split_dates \
+                            FROM intervals WHERE prior IS NOT NULL GROUP BY prior), \
+                 registered AS (SELECT e.*, a.id AS stream, r.canonical AS mapped, r.effective AS boundary, s.split_dates, \
+                                       COALESCE(r.canonical, a.id) AS series, \
+                                       COALESCE(r.prior, a.id) AS prior_series \
                                 FROM earnings e JOIN source_accounts a USING(platform, source, account_id) \
                                 LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date AND (r.until IS NULL OR r.until > e.date) \
+                                LEFT JOIN splits s ON s.prior = r.canonical \
                                 WHERE e.platform = ?), \
                  ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY platform, series, date \
                             ORDER BY date DESC, (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
                             FROM registered) \
-                 SELECT platform, source, series, retired, date, balance, currency, fx_rate_usd, earned \
-                 FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series"
+                 SELECT platform, source, series, prior_series, boundary, split_dates, mapped, date, balance, currency, fx_rate_usd, earned \
+                 FROM ranked WHERE rn = 1 ORDER BY date, series"
             )?;
             stmt.query_map([&slug],|r|Ok(json!({
                 "platform":r.get::<_,String>(0)?,
                 "source":r.get::<_,String>(1)?,
                 "account_id":r.get::<_,String>(2)?,
-                "retired":r.get::<_,i64>(3)? != 0,
-                "date":r.get::<_,String>(4)?,
-                "balance":r.get::<_,f64>(5)?,
-                "currency":r.get::<_,String>(6)?,
-                "fx_rate_usd":r.get::<_,Option<f64>>(7)?,
-                "earned":r.get::<_,Option<f64>>(8)?
+                "prior_series":r.get::<_,String>(3)?,
+                "boundary":r.get::<_,Option<String>>(4)?,
+                "split_dates":r.get::<_,Option<String>>(5)?,
+                "mapped":r.get::<_,Option<String>>(6)?,
+                "date":r.get::<_,String>(7)?,
+                "balance":r.get::<_,f64>(8)?,
+                "currency":r.get::<_,String>(9)?,
+                "fx_rate_usd":r.get::<_,Option<f64>>(10)?,
+                "earned":r.get::<_,Option<f64>>(11)?
             })))?.collect()
         }).map_err(internal)?;
         data["earnings"] = json!(earnings);

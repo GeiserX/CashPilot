@@ -3388,3 +3388,169 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
         "invalid names must send nothing to the worker"
     );
 }
+
+#[tokio::test]
+async fn producer_state_movement_matches_3x_four_states_and_merged_days() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive();
+    let d_minus_10 = (today - chrono::Duration::days(10)).to_string();
+    let d_minus_2 = (today - chrono::Duration::days(2)).to_string();
+    let yesterday = (today - chrono::Duration::days(1)).to_string();
+    let today_str = today.to_string();
+
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, containers, system_info)
+             VALUES ('w1', 'http://10.0.0.51:8081', 'w1-cid-m', 'online',
+                     '[{\"slug\":\"honeygain\",\"status\":\"running\",\"name\":\"cashpilot-honeygain\"}]',
+                     '{\"egress_ip\":\"1.2.3.4\",\"docker_available\":true,\"containers_listed\":true}')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let query_state = |app: axum::Router| async move {
+        let resp = app
+            .oneshot(
+                Request::get("/api/services/honeygain/producer-state")
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+        body["state"].as_str().unwrap_or("").to_owned()
+    };
+
+    // State 1: A retired account grew this week -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-r1', ?1, 10.0, 'USD'),
+             ('honeygain', 'server', 'acc-r1', ?2, 15.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE source_accounts SET retired = 1 WHERE platform = 'honeygain' AND account_id = 'acc-r1'",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "State 1: retired account grew this week must be producing"
+    );
+
+    // State 2: Login changed today, old (retired) account grew this week, new account has 1 reading -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-new2', ?1, 2.0, 'USD')",
+            rusqlite::params![today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "State 2: login changed today after old account grew must be producing"
+    );
+
+    // State 3: A retired account has a reading without a price -> unknown.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency, fx_rate_usd) VALUES
+             ('honeygain', 'server', 'acc-r3', ?1, 10.0, 'MYST', NULL),
+             ('honeygain', 'server', 'acc-a3', ?1, 5.0, 'USD', 1.0),
+             ('honeygain', 'server', 'acc-a3', ?2, 10.0, 'USD', 1.0)",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE source_accounts SET retired = 1 WHERE platform = 'honeygain' AND account_id = 'acc-r3'",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "unknown",
+        "State 3: retired account with unpriced reading must be unknown"
+    );
+
+    // State 4: A mapping rule starts today, balance 5 yesterday -> 9 today -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-m4', ?1, 5.0, 'USD'),
+             ('honeygain', 'server', 'acc-m4', ?2, 9.0, 'USD')",
+            rusqlite::params![yesterday, today_str],
+        )
+        .unwrap();
+        let stream_id: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform = 'honeygain' AND account_id = 'acc-m4'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) VALUES (?1, ?2, 'mapped-group')",
+            rusqlite::params![stream_id, today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "State 4: mapping rule starting today with balance 5 -> 9 must be producing"
+    );
+
+    // Merged-days gate: two accounts with one reading each on the same day -> unknown (not idle).
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM account_rules", []).unwrap();
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-s1', ?1, 10.0, 'USD'),
+             ('honeygain', 'server', 'acc-s2', ?1, 20.0, 'USD')",
+            rusqlite::params![today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "unknown",
+        "two accounts with one reading each on the same day must be unknown"
+    );
+
+    // Pre-window baseline: balance 5 on day -10, then 9 on day -2 and 9 today -> producing.
+    env.store.with_connection(|conn| {
+        conn.execute("DELETE FROM earnings WHERE platform = 'honeygain'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+             ('honeygain', 'server', 'acc-pw', ?1, 5.0, 'USD'),
+             ('honeygain', 'server', 'acc-pw', ?2, 9.0, 'USD'),
+             ('honeygain', 'server', 'acc-pw', ?3, 9.0, 'USD')",
+            rusqlite::params![d_minus_10, d_minus_2, today_str],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        query_state(env.app.clone()).await,
+        "producing",
+        "balance growth from before the 7-day window into the window must be producing"
+    );
+}
