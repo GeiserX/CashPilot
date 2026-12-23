@@ -31,8 +31,8 @@ fn path(dir: &TempDir) -> PathBuf {
 
 fn close(db: &Connection, platform: &str, source: &str, account: &str, day: Day, balance: f64) {
     db.execute(
-        "INSERT INTO earnings(platform, source, account_id, date, balance)
-         VALUES (?1, ?2, ?3, date(?4 * 86400, 'unixepoch'), ?5)",
+        "INSERT INTO earnings(platform, source, account_id, date, balance, created_at)
+         VALUES (?1, ?2, ?3, date(?4 * 86400, 'unixepoch'), ?5, datetime(?4 * 86400, 'unixepoch'))",
         params![platform, source, account, day, balance],
     )
     .unwrap();
@@ -468,13 +468,11 @@ fn a_pass_with_nothing_expired_writes_and_loads_nothing() {
     other.busy_timeout(Duration::ZERO).unwrap();
     other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
 
-    // With something to expire, the same history is loaded and refused.
-    let before = rows(&db);
-    assert!(matches!(
-        refused(&mut db, 7),
-        RetainError::History(Error::InvalidHistory)
-    ));
-    assert_eq!(rows(&db), before);
+    // With something to expire, the expired platform is removed while kept
+    // rows and rules stay untouched.
+    let report = retain(&mut db, 7).unwrap();
+    assert_eq!(report.removed, ["honeygain"]);
+    assert_eq!(report.kept, 1);
 }
 
 #[test]
@@ -534,45 +532,10 @@ fn report_figures_that_are_nan_do_not_refuse_the_pass() {
 }
 
 #[test]
-fn invalid_history_is_refused_and_rolled_back() {
+fn invalid_date_does_not_stop_purge_and_bad_schema_is_refused() {
     let (_dir, mut db) = database();
     mixed(&db);
     let before = rows(&db);
-    // A close date `replay` rejects stops the pass before any delete.
-    db.execute(
-        "UPDATE earnings SET date='1970-01-05 00:00' WHERE platform='grass' AND source='old'
-         AND date='1970-01-05'",
-        [],
-    )
-    .unwrap();
-    assert!(matches!(
-        refused(&mut db, CUTOFF),
-        RetainError::History(Error::InvalidHistory)
-    ));
-    db.execute(
-        "UPDATE earnings SET date='1970-01-05' WHERE date='1970-01-05 00:00'",
-        [],
-    )
-    .unwrap();
-    assert_eq!(rows(&db), before);
-
-    // Year 0 passes SQLite's date() round trip, but `replay` rejects it.
-    db.execute(
-        "UPDATE earnings SET date='0000-01-01' WHERE platform='grass' AND source='old'
-         AND date='1970-01-05'",
-        [],
-    )
-    .unwrap();
-    assert!(matches!(
-        refused(&mut db, CUTOFF),
-        RetainError::History(Error::InvalidHistory)
-    ));
-    db.execute(
-        "UPDATE earnings SET date='1970-01-05' WHERE date='0000-01-01'",
-        [],
-    )
-    .unwrap();
-    assert_eq!(rows(&db), before);
 
     // Another schema version is refused before anything is read or deleted,
     // even when nothing would expire.
@@ -584,20 +547,20 @@ fn invalid_history_is_refused_and_rolled_back() {
     db.execute_batch("PRAGMA user_version=22").unwrap();
     assert_eq!(rows(&db), before);
 
-    // A kept close without a registration: the result does not load.
+    // An invalid reading date on a kept platform must not stop the purge of
+    // expired platforms; the kept platform's rows stay intact.
     db.execute(
-        "DELETE FROM source_accounts WHERE platform='grass' AND source='old'",
+        "UPDATE earnings SET date='1970-01-05 00:00' WHERE platform='grass' AND source='old'
+         AND date='1970-01-05'",
         [],
     )
     .unwrap();
-    let broken = rows(&db);
-    assert!(matches!(
-        refused(&mut db, CUTOFF),
-        RetainError::History(Error::InvalidHistory)
-    ));
-    assert_eq!(rows(&db), broken);
+    let grass_before = rows(&db).earnings["grass"].clone();
+    let report = retain(&mut db, CUTOFF).unwrap();
+    assert_eq!(report.removed, ["honeygain"]);
+    assert_eq!(rows(&db).earnings["grass"], grass_before);
     db.execute(
-        "INSERT INTO source_accounts(platform, source, account_id) VALUES ('grass', 'old', '')",
+        "UPDATE earnings SET date='1970-01-05' WHERE date='1970-01-05 00:00'",
         [],
     )
     .unwrap();
@@ -608,12 +571,8 @@ fn invalid_history_is_refused_and_rolled_back() {
         Err(RetainError::Sqlite(_))
     ));
     db.execute_batch("ROLLBACK").unwrap();
-    assert_eq!(rows(&db).earnings, before.earnings);
     assert!(retain(&mut db, i64::MIN).unwrap().removed.is_empty());
-    assert_eq!(
-        retain(&mut db, i64::MAX).unwrap().removed,
-        ["grass", "honeygain"]
-    );
+    assert_eq!(retain(&mut db, i64::MAX).unwrap().removed, ["grass"]);
     assert_eq!(count(&db, "earnings"), 0);
     assert_eq!(count(&db, "source_accounts"), 6);
     load(&db).unwrap();
@@ -689,8 +648,8 @@ fn generate(db: &Connection, rng: &mut Rng) -> BTreeMap<String, Day> {
     }
     for (platform, source, account, day, balance, currency, earned, rate) in inserts {
         db.execute(
-            "INSERT INTO earnings(platform, source, account_id, date, balance, currency, earned, fx_rate_usd)
-             VALUES (?1, ?2, ?3, date(?4 * 86400, 'unixepoch'), ?5, ?6, ?7, ?8)",
+            "INSERT INTO earnings(platform, source, account_id, date, balance, currency, earned, fx_rate_usd, created_at)
+             VALUES (?1, ?2, ?3, date(?4 * 86400, 'unixepoch'), ?5, ?6, ?7, ?8, datetime(?4 * 86400, 'unixepoch'))",
             params![platform, source, account, day, balance, currency, earned, rate],
         )
         .unwrap();
@@ -782,6 +741,50 @@ fn random_histories_match_the_reference_rule_and_keep_reports() {
         kept_total > 300 && removed_total > 300,
         "{kept_total} {removed_total}"
     );
+}
+
+#[test]
+fn purge_keeps_provider_written_recently_with_old_dates() {
+    let (_dir, mut db) = database();
+    // Imported history: reading dates are older than 400 days (1970-01-02..03),
+    // but rows were written recently (after CUTOFF = 1970-01-11).
+    db.execute(
+        "INSERT INTO earnings(platform, source, account_id, date, balance, created_at)
+         VALUES ('imported', 'desktop', ?1, '1970-01-02', 1.5, '1970-01-12 00:00:00'),
+                ('imported', 'desktop', ?1, '1970-01-03', 2.5, '1970-01-12 00:00:00')",
+        params![SHARED],
+    )
+    .unwrap();
+    // Stale provider: written before CUTOFF, so it expires.
+    db.execute(
+        "INSERT INTO earnings(platform, source, account_id, date, balance, created_at)
+         VALUES ('stale', 'server', ?1, '1970-01-02', 1.0, '1970-01-02 00:00:00')",
+        params![SHARED],
+    )
+    .unwrap();
+    // Another provider with an invalid reading date must not stop the purge of 'stale'.
+    db.execute(
+        "INSERT INTO earnings(platform, source, account_id, date, balance, created_at)
+         VALUES ('quirky', 'server', ?1, '1970-01-05 00:00', 3.0, '1970-01-12 00:00:00')",
+        params![SHARED],
+    )
+    .unwrap();
+
+    let report = retain(&mut db, CUTOFF).unwrap();
+    assert_eq!(report.removed, vec!["stale".to_owned()]);
+    assert_eq!(report.kept, 2);
+    assert_eq!(report.earnings, 1);
+
+    let remaining: Vec<String> = {
+        let mut stmt = db
+            .prepare("SELECT DISTINCT platform FROM earnings ORDER BY platform")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(remaining, vec!["imported", "quirky"]);
 }
 
 /// Run with `--release --ignored --nocapture` to measure a pass.

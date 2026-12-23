@@ -796,8 +796,8 @@ async fn retention_alert_uses_null_category_i18n_key_and_preserves_warning_on_bu
     // and verify the stored retention alert has category = NULL and uses the alert.retention i18n template.
     store.with_connection(|conn| {
         conn.execute(
-            "INSERT INTO earnings (platform, balance, currency, date, source)
-             VALUES ('badplat', 10.0, 'USD', '2020-01-01', 'server')",
+            "INSERT INTO earnings (platform, balance, currency, date, source, created_at)
+             VALUES ('badplat', 10.0, 'USD', '2020-01-01', 'server', '2020-01-01 00:00:00')",
             [],
         )
         .unwrap();
@@ -846,7 +846,7 @@ async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_resto
     store.with_connection(|conn| {
         // Expired platform ("oldplat") vs kept platform ("keepplat")
         conn.execute(
-            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES ('oldplat', 1.0, 'USD', '2020-01-01', 'server')",
+            "INSERT INTO earnings (platform, balance, currency, date, source, created_at) VALUES ('oldplat', 1.0, 'USD', '2020-01-01', 'server', '2020-01-01 00:00:00')",
             [],
         ).unwrap();
         conn.execute(

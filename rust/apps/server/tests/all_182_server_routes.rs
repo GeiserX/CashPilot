@@ -2781,3 +2781,76 @@ async fn r4_enrollment_token_check_order_and_exact_3x_refusal_message() {
     .unwrap();
     assert_eq!(bound_elsewhere_body["detail"], EXPECTED_REFUSED);
 }
+
+#[tokio::test]
+async fn imported_old_earnings_history_survives_data_retention_purge() {
+    let env = setup_server(false, true);
+    let own_key = "worker-key-desktop-retention-123";
+    let enc = env.store.fernet().encrypt_value(own_key).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, system_info) \
+             VALUES ('desktop-1', 'http://10.0.0.21:8081', 'desktop-1', ?1, 1, '{\"os\":\"macos\"}')",
+            rusqlite::params![enc],
+        )
+        .unwrap();
+        // A stale provider with nothing written inside the 400-day window.
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, created_at) \
+             VALUES ('pawns', 4.0, 'USD', '2020-01-01', 'server', '2020-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    // Desktop imports old earnings history (every reading date older than 400 days)
+    // through the real POST /api/workers/earnings-import route.
+    let import_body = json!({
+        "client_id": "desktop-1",
+        "readings": [
+            {"slug": "honeygain", "balance": 10.0, "currency": "USD", "date": "2020-01-01"},
+            {"slug": "honeygain", "balance": 12.5, "currency": "USD", "date": "2020-01-02"}
+        ]
+    })
+    .to_string();
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(import_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let cfg_env = cashpilot_config::Env::from_pairs([(
+        "CASHPILOT_DATA_DIR",
+        env._dir.path().to_str().unwrap(),
+    )]);
+    let settings = cashpilot_config::ServerSettings::read(&cfg_env)
+        .into_result()
+        .unwrap();
+    let jobs = cashpilot_server_jobs::ServerJobs::new(
+        (*env.store).clone(),
+        settings,
+        cashpilot_collectors_live::HttpClient::default(),
+        cashpilot_collectors_live::EndpointOverrides::new(),
+    );
+    let outcome = cashpilot_server_jobs::jobs::maintenance::run_data_retention(&jobs).await;
+    assert_eq!(outcome, cashpilot_scheduler::Outcome::Success);
+
+    let platforms: Vec<(String, i64)> = env.store.with_connection(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT platform, count(*) FROM earnings GROUP BY platform ORDER BY platform")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    });
+    assert_eq!(platforms, vec![("honeygain".to_owned(), 2)]);
+}

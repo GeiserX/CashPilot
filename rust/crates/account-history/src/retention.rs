@@ -7,7 +7,7 @@ use cashpilot_earnings::Day;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-use super::{Error, replay};
+use super::Error;
 
 /// What one retention pass removed.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -70,14 +70,17 @@ impl From<rusqlite::Error> for RetainError {
     }
 }
 
-// Each platform with closes, its last close day and its count of close dates
-// that `replay` would reject. The date test matches `replay`.
-const PLATFORMS: &str = "SELECT platform, max(day), count(*) - count(day)
-    FROM (SELECT platform,
-                 CASE WHEN date >= '0001-01-01' AND date = date(date, '+0 days')
-                      THEN unixepoch(date) / 86400 END AS day
-          FROM main.earnings)
+// Each platform with rows in `earnings`, whether any row was written on or
+// after the UTC cutoff (`created_at >= ?1`), and whether any row was written
+// before it (`created_at < ?1`). A platform stays whole while any of its rows
+// was written inside the retention window, regardless of reading `date`.
+const PLATFORMS: &str = "SELECT platform,
+       max(CASE WHEN created_at >= ?1 THEN 1 ELSE 0 END),
+       max(CASE WHEN created_at < ?1 THEN 1 ELSE 0 END)
+    FROM main.earnings
     GROUP BY platform ORDER BY platform";
+
+const ALL_PLATFORMS: &str = "SELECT DISTINCT platform FROM main.earnings ORDER BY platform";
 
 const DELETE: &str = "DELETE FROM main.earnings WHERE platform = ?1";
 
@@ -179,10 +182,34 @@ pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainEr
     Ok(report)
 }
 
-/// Same as [`retain`], running inside an caller-owned `BEGIN IMMEDIATE` transaction
+/// Same as [`retain`], running inside a caller-owned `BEGIN IMMEDIATE` transaction
 /// so the caller can purge companion tables (`node_earnings`, `_purge_other_expired`)
 /// atomically in the same transaction before committing.
 pub fn retain_in_tx(tx: &Transaction<'_>, cutoff: Day) -> Result<RetainReport, RetainError> {
+    let cutoff_utc: Option<String> = cutoff.checked_mul(86_400).and_then(|secs| {
+        tx.query_row("SELECT datetime(?1, 'unixepoch')", [secs], |row| {
+            row.get::<_, Option<String>>(0)
+        })
+        .ok()
+        .flatten()
+    });
+    match cutoff_utc {
+        Some(ts) => retain_in_tx_at(tx, &ts),
+        None if cutoff < 0 => {
+            check_preconditions(tx)?;
+            let mut stmt = tx.prepare(ALL_PLATFORMS)?;
+            let kept = stmt.query_map([], |_| Ok(()))?.count();
+            Ok(RetainReport {
+                removed: Vec::new(),
+                kept,
+                earnings: 0,
+            })
+        }
+        None => retain_in_tx_at(tx, "9999-12-31 23:59:59"),
+    }
+}
+
+fn check_preconditions(tx: &Transaction<'_>) -> Result<(), RetainError> {
     let mode: String = tx.query_row("PRAGMA main.journal_mode", [], |row| row.get(0))?;
     if mode == "off" {
         return Err(RetainError::JournalingDisabled);
@@ -191,17 +218,33 @@ pub fn retain_in_tx(tx: &Transaction<'_>, cutoff: Day) -> Result<RetainReport, R
     if !cashpilot_store_server::is_supported_account_version(version) {
         return Err(RetainError::History(Error::UnsupportedSchema));
     }
+    Ok(())
+}
+
+/// Retain every platform that has at least one `earnings` row with
+/// `created_at >= cutoff_utc` (formatted as UTC `YYYY-MM-DD HH:MM:SS`),
+/// deleting all `earnings` rows of platforms whose rows were all written
+/// before `cutoff_utc`.
+///
+/// One invalid reading `date` does not stop the purge for other providers.
+/// Before returning, every row of `earnings`, `source_accounts`,
+/// `account_rules` and `node_sources` for kept platforms is verified unchanged.
+pub fn retain_in_tx_at(
+    tx: &Transaction<'_>,
+    cutoff_utc: &str,
+) -> Result<RetainReport, RetainError> {
+    check_preconditions(tx)?;
 
     let mut report = RetainReport::default();
     let mut platforms = tx.prepare(PLATFORMS)?;
-    let mut rows = platforms.query([])?;
+    let mut rows = platforms.query([cutoff_utc])?;
     while let Some(row) = rows.next()? {
-        if row.get::<_, i64>(2)? > 0 {
-            return Err(RetainError::History(Error::InvalidHistory));
-        }
-        match row.get::<_, Option<Day>>(1)? {
-            Some(last) if last >= cutoff => report.kept += 1,
-            _ => report.removed.push(row.get(0)?),
+        let has_recent: i64 = row.get(1)?;
+        let has_expired: i64 = row.get(2)?;
+        if has_recent > 0 || has_expired == 0 {
+            report.kept += 1;
+        } else {
+            report.removed.push(row.get(0)?);
         }
     }
     drop(rows);
@@ -229,12 +272,11 @@ pub fn retain_in_tx(tx: &Transaction<'_>, cutoff: Day) -> Result<RetainReport, R
         .chain(after.keys())
         .find(|key| before.get(*key) != after.get(*key))
         .map(|(table, platform)| (*table, platform.clone()));
-    // Free both copies before the load builds a ledger of its own.
+    // Free both copies before returning.
     drop(before);
     drop(after);
     if let Some((table, platform)) = changed {
         return Err(RetainError::WouldChangeReport { table, platform });
     }
-    replay(tx).map_err(RetainError::History)?;
     Ok(report)
 }
