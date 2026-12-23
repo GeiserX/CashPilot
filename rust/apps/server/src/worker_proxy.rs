@@ -1331,22 +1331,7 @@ pub(crate) fn tr(lang: &str, key: &str, params: Value) -> String {
 /// A worker can only name a published reason, with all its scalar arguments.
 /// Leave the original text in place when an older UI cannot render the wire form.
 pub(crate) fn reason(lang: &str, wire: &Value) -> Option<String> {
-    let key = wire["code"].as_str()?.strip_prefix("reason.")?;
-    let key = format!("reason.{key}");
-    let template = messages("en").lookup(&key)?;
-    let params = wire["params"].as_object()?;
-    if !params.values().all(|v| v.is_string() || v.is_number()) {
-        return None;
-    }
-    static FIELD: OnceLock<regex::Regex> = OnceLock::new();
-    let fields = FIELD.get_or_init(|| regex::Regex::new(r"\{(\w+)\s*[,}]").unwrap());
-    if fields
-        .captures_iter(template)
-        .any(|m| !params.contains_key(&m[1]))
-    {
-        return None;
-    }
-    Some(messages(lang).t(&key, &wire["params"]))
+    cashpilot_server_jobs::notify::reword_reason(None, Some(wire), lang)
 }
 
 pub(crate) fn audit(

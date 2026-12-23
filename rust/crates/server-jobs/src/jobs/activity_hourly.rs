@@ -226,18 +226,41 @@ pub async fn run_activity_hourly_at(
     now: DateTime<Utc>,
     ipgeo_min_rows_override: Option<usize>,
 ) -> Outcome {
-    // 1. Always purge raw addresses past 24 h and rows of removed boxes.
-    if let Err(err) = jobs.store.purge_activity_raw(now.timestamp()) {
+    let mut had_error = false;
+
+    // 1. Always purge raw addresses past 24 h and rows of removed boxes; log and continue
+    //    on failure so spike alerts, ipgeo refresh, and bell updates still run.
+    let purge_res = {
+        let store = jobs.store.clone();
+        let ts = now.timestamp();
+        tokio::task::spawn_blocking(move || store.purge_activity_raw(ts))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()))
+    };
+    if let Err(err) = purge_res {
         eprintln!("Activity raw address purge failed: {err}");
-        return Outcome::Failed;
+        had_error = true;
     }
 
-    // 2. Find non-Android workers opted into Activity.
-    let Ok(config) = jobs.store.get_all_config() else {
-        return Outcome::Failed;
+    // 2. Find non-Android workers opted into Activity (on the blocking pool).
+    let loaded = {
+        let store = jobs.store.clone();
+        tokio::task::spawn_blocking(move || {
+            let config = store.get_all_config().map_err(|e| e.to_string())?;
+            let workers = store.list_workers_full().map_err(|e| e.to_string())?;
+            Ok::<_, String>((config, workers))
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
     };
-    let Ok(workers) = jobs.store.list_workers_full() else {
-        return Outcome::Failed;
+    let (config, workers) = match loaded {
+        Ok(pair) => pair,
+        Err(err) => {
+            eprintln!("ActivityHourly: failed to load config/workers: {err}");
+            return Outcome::Failed;
+        }
     };
     let opted: Vec<WorkerFullRow> = workers
         .into_iter()
@@ -249,12 +272,27 @@ pub async fn run_activity_hourly_at(
 
     // 3. Spike detection + ipgeo refresh when at least one worker is opted in.
     if !opted.is_empty() {
-        check_activity_spikes(jobs, &opted, now);
+        let jobs_c = jobs.clone();
+        let opted_c = opted.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            check_activity_spikes(&jobs_c, &opted_c, now);
+        })
+        .await;
         let now_u64 = u64::try_from(now.timestamp().max(0)).unwrap_or(0);
         let _ = refresh_ipgeo_if_due(jobs, now_u64, ipgeo_min_rows_override).await;
     }
 
     // 4. Refresh the live 24h Activity bell cache.
-    refresh_activity_bell(jobs, now);
-    Outcome::Success
+    {
+        let jobs_c = jobs.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            refresh_activity_bell(&jobs_c, now);
+        })
+        .await;
+    }
+    if had_error {
+        Outcome::Failed
+    } else {
+        Outcome::Success
+    }
 }

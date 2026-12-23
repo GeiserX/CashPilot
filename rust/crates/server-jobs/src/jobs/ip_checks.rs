@@ -375,15 +375,15 @@ pub fn build_list_db(
                     }
                 }
             }
-            let raw_count = ranges.len();
-            if raw_count < min_rows {
+            let collapsed = collapse_ranges(ranges);
+            let merged_count = collapsed.len();
+            if merged_count < min_rows {
                 return Err(format!(
                     "{}: {} rows, fewer than any real list",
-                    spec.id, raw_count
+                    spec.id, merged_count
                 ));
             }
-            let collapsed = collapse_ranges(ranges);
-            (collapsed, Vec::new(), raw_count)
+            (collapsed, Vec::new(), merged_count)
         }
         ListKind::Asns => {
             let mut asns: BTreeSet<u64> = BTreeSet::new();
@@ -782,14 +782,35 @@ pub async fn run_ip_checks_hourly_at(
     now_unix: u64,
     min_rows_override: Option<usize>,
 ) -> Outcome {
-    let Ok(mode) = read_ip_config(jobs) else {
-        return Outcome::Failed;
+    let mode_res = {
+        let jobs_c = jobs.clone();
+        tokio::task::spawn_blocking(move || read_ip_config(&jobs_c))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r)
+    };
+    let mode = match mode_res {
+        Ok(m) => m,
+        Err(err) => {
+            eprintln!("IpChecksHourly: failed to read IP checks config: {err}");
+            return Outcome::Failed;
+        }
     };
     if mode != "off" {
         let _ = refresh_lists_if_due(jobs, now_unix, min_rows_override).await;
         let _ = refresh_ipgeo_if_due(jobs, now_unix, min_rows_override).await;
     }
     // 30-day cache retention purge runs unconditionally regardless of mode.
-    let _ = jobs.store.purge_ip_checks_cache(now_unix as f64);
+    let purge_res = {
+        let store = jobs.store.clone();
+        tokio::task::spawn_blocking(move || store.purge_ip_checks_cache(now_unix as f64))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()))
+    };
+    if let Err(err) = purge_res {
+        eprintln!("IpChecksHourly: cache purge failed: {err}");
+        return Outcome::Failed;
+    }
     Outcome::Success
 }

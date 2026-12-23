@@ -830,13 +830,16 @@ fn container_down_check(
     }
 
     let masks = device_masks(&jobs.catalog, None);
-    let existing = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_subjects("container")
-        })
-        .unwrap_or_default();
+    let existing = match jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.alert_subjects("container")
+    }) {
+        Ok(list) => list,
+        Err(err) => {
+            eprintln!("Health check: container alert subjects read failed: {err}");
+            return;
+        }
+    };
 
     for slug in existing {
         if account_disabled.contains(&slug)
@@ -1021,13 +1024,16 @@ fn missing_deployment_check(
     }
 
     let masks = device_masks(&jobs.catalog, None);
-    let stored = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_subjects("missing")
-        })
-        .unwrap_or_default();
+    let stored = match jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.alert_subjects("missing")
+    }) {
+        Ok(list) => list,
+        Err(err) => {
+            eprintln!("Health check: missing alert subjects read failed: {err}");
+            return;
+        }
+    };
 
     let where_map = reported_by_worker(workers);
     let by_id: BTreeMap<i64, &ParsedWorker> = workers.iter().map(|w| (w.row.id, w)).collect();
@@ -1456,24 +1462,35 @@ fn proxied_copy_check(
     workers: &[ParsedWorker],
     placements: &[DeploymentPlacement],
     now: DateTime<Utc>,
-) {
-    let Ok(proxy_infos) = jobs.store.list_proxy_infos() else {
-        return;
+) -> bool {
+    let proxy_infos = match jobs.store.list_proxy_infos() {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Health check: proxies read failed: {err}");
+            return false;
+        }
     };
-    let Ok(copies) = jobs.store.list_proxied_copies() else {
-        return;
+    let copies = match jobs.store.list_proxied_copies() {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Health check: proxied_copies read failed: {err}");
+            return false;
+        }
     };
     let by_id: BTreeMap<i64, &ParsedWorker> = workers.iter().map(|w| (w.row.id, w)).collect();
     let proxy_map: BTreeMap<i64, _> = proxy_infos.into_iter().map(|p| (p.id, p)).collect();
     let locale = background_locale(jobs);
     let masks = device_masks(&jobs.catalog, None);
-    let stored = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_subjects("proxied")
-        })
-        .unwrap_or_default();
+    let stored = match jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.alert_subjects("proxied")
+    }) {
+        Ok(list) => list,
+        Err(err) => {
+            eprintln!("Health check: proxied alert subjects read failed: {err}");
+            return false;
+        }
+    };
 
     let placed: BTreeSet<(String, i64)> = placements
         .iter()
@@ -1718,6 +1735,7 @@ fn proxied_copy_check(
             );
         }
     }
+    true
 }
 
 #[derive(Clone, Copy)]
@@ -2241,7 +2259,9 @@ fn run_health_check_phase2(
             if let Some(deps) = &deployments {
                 missing_deployment_check(jobs, &workers, deps, &placements, now);
             }
-            proxied_copy_check(jobs, &workers, &placements, now);
+            if !proxied_copy_check(jobs, &workers, &placements, now) {
+                had_error = true;
+            }
         }
         Err(_) => {
             eprintln!("Health check: placements read failed");

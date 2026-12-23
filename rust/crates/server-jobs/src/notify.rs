@@ -155,6 +155,106 @@ pub fn translate(locale: &str, key: &str, params: &[(&str, Value)]) -> String {
 /// (`app/i18n/__init__.py:reword`).
 pub const REASON_PREFIX: &str = "reason.";
 
+/// Extract every argument name referenced by an ICU message template (including
+/// inside `plural` / `select` branches), matching `app/i18n/__init__.py:_arg_names`.
+fn extract_icu_arg_names(template: &str) -> std::collections::BTreeSet<String> {
+    fn parse_slice(
+        bytes: &[u8],
+        mut i: usize,
+        out: &mut std::collections::BTreeSet<String>,
+    ) -> usize {
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\'' => {
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                        i += 2;
+                    } else if i + 1 < bytes.len() && matches!(bytes[i + 1], b'{' | b'}' | b'#') {
+                        i += 2;
+                        while i < bytes.len() {
+                            if bytes[i] == b'\'' {
+                                if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                                    i += 2;
+                                } else {
+                                    i += 1;
+                                    break;
+                                }
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+                b'}' => return i,
+                b'{' => {
+                    i += 1;
+                    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    let start = i;
+                    while i < bytes.len()
+                        && !matches!(bytes[i], b',' | b'}')
+                        && !bytes[i].is_ascii_whitespace()
+                    {
+                        i += 1;
+                    }
+                    if i > start
+                        && let Ok(name) = std::str::from_utf8(&bytes[start..i])
+                        && !name.is_empty()
+                        && name != "#"
+                    {
+                        out.insert(name.to_owned());
+                    }
+                    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if i < bytes.len() && bytes[i] == b'}' {
+                        i += 1;
+                        continue;
+                    }
+                    if i < bytes.len() && bytes[i] == b',' {
+                        i += 1;
+                        while i < bytes.len() && !matches!(bytes[i], b',' | b'}') {
+                            i += 1;
+                        }
+                        if i < bytes.len() && bytes[i] == b',' {
+                            i += 1;
+                            while i < bytes.len() {
+                                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                                    i += 1;
+                                }
+                                if i >= bytes.len() || bytes[i] == b'}' {
+                                    if i < bytes.len() {
+                                        i += 1;
+                                    }
+                                    break;
+                                }
+                                while i < bytes.len() && !matches!(bytes[i], b'{' | b'}') {
+                                    i += 1;
+                                }
+                                if i < bytes.len() && bytes[i] == b'{' {
+                                    i = parse_slice(bytes, i + 1, out);
+                                    if i < bytes.len() && bytes[i] == b'}' {
+                                        i += 1;
+                                    }
+                                }
+                            }
+                        } else if i < bytes.len() && bytes[i] == b'}' {
+                            i += 1;
+                        }
+                    }
+                }
+                _ => i += 1,
+            }
+        }
+        i
+    }
+    let mut names = std::collections::BTreeSet::new();
+    parse_slice(template.as_bytes(), 0, &mut names);
+    names
+}
+
 /// Translate a worker-supplied `{"code": "reason....", "params": {...}}` payload into `locale`,
 /// falling back to `text` whenever `wired` is missing, malformed, lacks the `reason.` prefix,
 /// has non-scalar params, or omits any `{arg}` placeholder in the English template.
@@ -181,17 +281,9 @@ pub fn reword_reason(text: Option<&str>, wired: Option<&Value>, locale: &str) ->
     if !params_obj.values().all(|v| v.is_string() || v.is_number()) {
         return fallback;
     }
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        rest = &rest[open + 1..];
-        let Some(close) = rest.find(['}', ',']) else {
-            break;
-        };
-        let name = rest[..close].trim();
-        if !name.is_empty() && name != "#" && !params_obj.contains_key(name) {
-            return fallback;
-        }
-        rest = &rest[close + 1..];
+    let required = extract_icu_arg_names(template);
+    if required.iter().any(|name| !params_obj.contains_key(name)) {
+        return fallback;
     }
     let resolved = cashpilot_i18n::supported(locale).unwrap_or("en");
     let translated = if resolved == "en" {
@@ -428,7 +520,7 @@ pub async fn push_alert(
             if plan.release_worker_floor(delivered) {
                 jobs.fleet.release_worker_push_floor(subject);
             }
-            false
+            delivered > 0
         }
     }
 }
@@ -588,5 +680,40 @@ mod tests {
             reword_reason(Some("raw English text"), Some(&missing_param), "es").as_deref(),
             Some("raw English text")
         );
+    }
+
+    #[test]
+    fn reword_reason_translates_all_37_worker_reasons_in_spanish() {
+        let en = LOCALE_TABLES.get("en").unwrap().as_object().unwrap();
+        let reason_keys: Vec<&String> =
+            en.keys().filter(|k| k.starts_with(REASON_PREFIX)).collect();
+        assert!(
+            reason_keys.len() >= 37,
+            "expected at least 37 reason.* keys, found {}",
+            reason_keys.len()
+        );
+        for key in reason_keys {
+            let template = en.get(key).and_then(Value::as_str).unwrap();
+            let args = extract_icu_arg_names(template);
+            let mut params = serde_json::Map::new();
+            for arg in &args {
+                if template.contains(&format!("{{{arg}, plural")) {
+                    params.insert(arg.clone(), json!(2));
+                } else {
+                    params.insert(arg.clone(), json!("sample"));
+                }
+            }
+            let wired = json!({"code": key, "params": params});
+            let en_out = reword_reason(Some("FALLBACK"), Some(&wired), "en").unwrap();
+            let es_out = reword_reason(Some("FALLBACK"), Some(&wired), "es").unwrap();
+            assert_ne!(
+                es_out, "FALLBACK",
+                "Spanish reword_reason fell back to raw text for {key} (args={args:?})"
+            );
+            assert_ne!(
+                es_out, en_out,
+                "Spanish reword_reason stayed English for {key}: {es_out}"
+            );
+        }
     }
 }
