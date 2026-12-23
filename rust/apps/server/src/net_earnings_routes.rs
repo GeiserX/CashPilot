@@ -40,16 +40,16 @@ fn truncate_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
-/// Append one row to `audit_events` matching 3.x `app/database.py:add_audit_event`.
-pub(crate) fn add_audit_event(
-    store: &ServerStore,
+/// Append one row to `audit_events` on an existing SQLite connection or transaction.
+pub(crate) fn add_audit_event_in(
+    conn: &rusqlite::Connection,
     action: &str,
     target: &str,
     outcome: &str,
     actor: Option<&Principal>,
     worker_id: Option<i64>,
     detail: &str,
-) -> Result<(), String> {
+) -> rusqlite::Result<()> {
     let (actor_name, actor_uid) = match actor {
         Some(p) if p.method == AuthMethod::Bearer => (Some("api".to_owned()), Some(0i64)),
         Some(p) => (
@@ -62,14 +62,29 @@ pub(crate) fn add_audit_event(
     let target = truncate_chars(target, AUDIT_FIELD_MAX);
     let outcome = truncate_chars(outcome, AUDIT_FIELD_MAX);
     let detail = truncate_chars(detail, AUDIT_FIELD_MAX);
+    conn.execute(
+        "INSERT INTO audit_events (action, target, outcome, actor, actor_uid, worker_id, detail) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![
+            action, target, outcome, actor_name, actor_uid, worker_id, detail
+        ],
+    )
+    .map(|_| ())
+}
+
+/// Append one row to `audit_events` matching 3.x `app/database.py:add_audit_event`.
+pub(crate) fn add_audit_event(
+    store: &ServerStore,
+    action: &str,
+    target: &str,
+    outcome: &str,
+    actor: Option<&Principal>,
+    worker_id: Option<i64>,
+    detail: &str,
+) -> Result<(), String> {
     store.with_connection(|conn| {
-        conn.execute(
-            "INSERT INTO audit_events (action, target, outcome, actor, actor_uid, worker_id, detail) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            rusqlite::params![action, target, outcome, actor_name, actor_uid, worker_id, detail],
-        )
-        .map(|_| ())
-        .map_err(|e| format!("insert audit_events: {e}"))
+        add_audit_event_in(conn, action, target, outcome, actor, worker_id, detail)
+            .map_err(|e| format!("insert audit_events: {e}"))
     })
 }
 

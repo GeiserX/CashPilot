@@ -8,6 +8,7 @@
 //! `Arc<Mutex<Connection>>`, making `ServerStore: Clone + Send + Sync` for
 //! shared axum handlers and background tasks without requiring a connection pool.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,13 @@ use crate::upgrade::{UpgradeReport, check_v4_version, upgrade_to_v4, validate_ca
 use crate::{
     MigrationError, SCHEMA_VERSION, is_supported_account_version, is_supported_reader_version,
 };
+
+/// Equivalent of 3.x _ConfigDict. A damaged secret and a cleared login
+/// both read as empty, but only the latter can prove that consent lapsed.
+pub struct ConfigSnapshot {
+    pub values: BTreeMap<String, String>,
+    pub unreadable_keys: BTreeSet<String>,
+}
 
 /// Default server database filename inside the data directory.
 pub const SERVER_DB_FILENAME: &str = "cashpilot.db";
@@ -230,6 +238,7 @@ pub struct ServerStore {
     db: Arc<Mutex<Connection>>,
     _lock: Option<Arc<MigrateLock>>,
     db_path: Option<PathBuf>,
+    resolved: Option<Arc<ResolvedKey>>,
     fernet: FernetKey,
     key_source: KeySource,
     ephemeral: bool,
@@ -357,6 +366,15 @@ impl ServerStore {
             db: Arc::new(Mutex::new(db)),
             _lock: Some(Arc::new(lock)),
             db_path: Some(db_path),
+            resolved: Some(Arc::new(ResolvedKey {
+                key: resolved.key.clone(),
+                source: resolved.source,
+                ephemeral,
+                data_key_path: resolved.data_key_path.clone(),
+                external_file_path: resolved.external_file_path.clone(),
+                warnings: Vec::new(),
+                env_key_matches: resolved.env_key_matches,
+            })),
             fernet: resolved.key.clone(),
             key_source,
             ephemeral,
@@ -621,10 +639,17 @@ impl ServerStore {
             db: Arc::new(Mutex::new(db)),
             _lock: None,
             db_path: None,
+            resolved: None,
             fernet,
             key_source,
             ephemeral,
         })
+    }
+
+    /// Runtime key provenance for audited credential-storage operations.
+    /// A borrowed connection has no authority over files in a data directory.
+    pub fn resolved_key(&self) -> Option<&ResolvedKey> {
+        self.resolved.as_deref()
     }
 
     pub fn db_path(&self) -> Option<&Path> {
@@ -666,8 +691,12 @@ impl ServerStore {
     /// Decrypt an `enc:` value, returning `""` and logging an error if encrypted under another key
     /// (M6, matching Python `app/database.py:_decrypt_checked`). Never prints the value or key.
     pub(crate) fn decrypt_lossy(&self, raw: &str) -> String {
+        self.decrypt_checked(raw).unwrap_or_default()
+    }
+
+    fn decrypt_checked(&self, raw: &str) -> Option<String> {
         match self.fernet.decrypt_value(raw) {
-            Ok(plain) => plain,
+            Ok(plain) => Some(plain),
             Err(_) => {
                 // 3.x logs at ERROR on purpose: this is unattended software, and the downstream
                 // symptom is a provider auth failure that points nowhere near the real cause.
@@ -687,7 +716,7 @@ impl ServerStore {
                      encryption key to recover, or re-enter the affected credentials.",
                     key_file.display()
                 );
-                String::new()
+                None
             }
         }
     }
@@ -706,6 +735,26 @@ impl ServerStore {
             None => Ok(None),
             Some(val) if is_secret_config_key(key) => Ok(Some(self.decrypt_lossy(&val))),
             Some(val) => Ok(Some(val)),
+        }
+    }
+
+    /// Read only the key about to be written while holding the write transaction.
+    /// A failed decrypt must never make an existing login look available for import.
+    pub fn get_config_checked_in(
+        &self,
+        db: &Connection,
+        key: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let raw = db
+            .query_row("SELECT value FROM config WHERE key = ?1", [key], |row| {
+                try_value_ref_to_utf8_owned(row.get_ref(0)?)
+                    .map(|(text, _)| text)
+                    .ok_or(rusqlite::Error::InvalidQuery)
+            })
+            .optional()?;
+        match raw {
+            Some(text) if is_secret_config_key(key) => Ok(Some(self.fernet.decrypt_value(&text)?)),
+            other => Ok(other),
         }
     }
 
@@ -825,6 +874,25 @@ impl ServerStore {
     /// A single unreadable secret returns `""` instead of failing the whole list (M6).
     /// Non-text SQLite values are stringified (N7).
     pub fn list_config_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>, StoreError> {
+        self.read_config_prefix(prefix, |_| {})
+    }
+
+    pub fn config_snapshot(&self) -> Result<ConfigSnapshot, StoreError> {
+        let mut unreadable_keys = BTreeSet::new();
+        let rows = self.read_config_prefix("", |key| {
+            unreadable_keys.insert(key.to_owned());
+        })?;
+        Ok(ConfigSnapshot {
+            values: rows.into_iter().collect(),
+            unreadable_keys,
+        })
+    }
+
+    fn read_config_prefix(
+        &self,
+        prefix: &str,
+        mut unreadable: impl FnMut(&str),
+    ) -> Result<Vec<(String, String)>, StoreError> {
         let rows: Vec<(String, String)> = self.with_connection(|db| {
             let mut stmt = db.prepare("SELECT key, value FROM config ORDER BY key")?;
             let mapped = stmt.query_map([], |row| {
@@ -839,7 +907,10 @@ impl ServerStore {
         for (key, val) in rows {
             if key.starts_with(prefix) {
                 let decoded = if is_secret_config_key(&key) {
-                    self.decrypt_lossy(&val)
+                    self.decrypt_checked(&val).unwrap_or_else(|| {
+                        unreadable(&key);
+                        String::new()
+                    })
                 } else {
                     val
                 };

@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    i18n::t,
     lenient, lifecycle,
     read_routes::{container_name, parse_path_i64, proxied_earner_name, validate_instance},
     state::{LABEL_INSTANCE, WorkerState},
@@ -298,9 +299,23 @@ async fn api_image_check(
             .into_response();
     }
 
+    // 3.x `orchestrator.check_image` reads each inspected container's `Config.Image` (not
+    // the list's `Image`, which Docker rewrites to the old `sha256:...` ID once a tag moves).
     let mut refs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for c in &found {
-        let img = c.get("Image").and_then(Value::as_str).unwrap_or("");
+        let cid = c.get("Id").and_then(Value::as_str).unwrap_or("");
+        if cid.is_empty() {
+            return docker_did_not_answer();
+        }
+        let inspect_res = state.docker.inspect_container(cid).await;
+        state.record_docker_result(&inspect_res);
+        let Ok(inspected) = inspect_res else {
+            return docker_did_not_answer();
+        };
+        let img = inspected
+            .pointer("/Config/Image")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         refs.insert(img.to_owned());
     }
     if refs.len() != 1 {
@@ -319,15 +334,34 @@ async fn api_image_check(
         .into_response();
     }
 
-    match state.docker.pull_image(&image_ref).await {
+    match state
+        .pull_image_shared(&image_ref, state.image_check_timeout)
+        .await
+    {
         Ok(()) => {}
         // A pull stream line that is not JSON: docker-py cannot decode it, and 3.x answers
         // the DockerException with 503.
-        Err(DockerError::Protocol(_)) => return docker_did_not_answer(),
+        Err(DockerError::Protocol(_) | DockerError::Connect(_)) => return docker_did_not_answer(),
+        Err(DockerError::Timeout) => {
+            return image_check_error(
+                "check",
+                &image_ref,
+                DockerError::Api {
+                    status: 502,
+                    message: format!(
+                        "the pull took longer than {} s",
+                        state.image_check_timeout.as_secs()
+                    ),
+                },
+            );
+        }
         Err(err) => return image_check_error("check", &image_ref, err),
     }
     let latest_img = match state.docker.inspect_image(&image_ref).await {
         Ok(v) => v,
+        Err(DockerError::Connect(_) | DockerError::Protocol(_) | DockerError::NotFound(_)) => {
+            return docker_did_not_answer();
+        }
         Err(err) => return image_check_error("inspect", &image_ref, err),
     };
     // Deliberate deviation (rust/PLAN.md section 7): 3.x reports an image with no id as the
@@ -416,20 +450,107 @@ async fn api_restore(
     let parsed = match lenient::parse_body_checked(&body) {
         Ok(v) => v,
         Err(lenient::BodyError::TooDeep) => return crate::guards::internal_server_error(),
-        Err(lenient::BodyError::Invalid(err)) => return err.into_response(),
+        Err(lenient::BodyError::Invalid(_)) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"detail": t("worker.expected_json_object", json!({}))})),
+            )
+                .into_response();
+        }
     };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
+    let cashpilot_worker_api::lenient_json::PyJson::Object(entries) = &parsed else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"detail": t("worker.expected_json_object", json!({}))})),
+        )
+            .into_response();
+    };
+    let dedup = lenient::dedup_object_entries(entries);
+    let mut bundle_b64_val: Option<String> = None;
+    let mut passphrase_ok = false;
+    let mut approval_val: Option<String> = None;
+    let mut rest_entries: Vec<(
+        cashpilot_worker_api::lenient_json::PyString,
+        cashpilot_worker_api::lenient_json::PyJson,
+    )> = Vec::with_capacity(dedup.len());
+    for (k, v) in dedup {
+        match k.as_str() {
+            "bundle_b64" => {
+                if let cashpilot_worker_api::lenient_json::PyJson::String(s) = v {
+                    let text = match s {
+                        cashpilot_worker_api::lenient_json::PyString::Utf8(u) => u.clone(),
+                        cashpilot_worker_api::lenient_json::PyString::Wtf16(u) => {
+                            String::from_utf16_lossy(u)
+                        }
+                    };
+                    if !text.is_empty() {
+                        bundle_b64_val = Some(text);
+                    }
+                }
+            }
+            "passphrase" => {
+                if let cashpilot_worker_api::lenient_json::PyJson::String(s) = v {
+                    let non_empty = match s {
+                        cashpilot_worker_api::lenient_json::PyString::Utf8(u) => !u.is_empty(),
+                        cashpilot_worker_api::lenient_json::PyString::Wtf16(u) => !u.is_empty(),
+                    };
+                    passphrase_ok = non_empty;
+                }
+            }
+            "approval" => {
+                if let cashpilot_worker_api::lenient_json::PyJson::String(s) = v {
+                    let text = match s {
+                        cashpilot_worker_api::lenient_json::PyString::Utf8(u) => u.clone(),
+                        cashpilot_worker_api::lenient_json::PyString::Wtf16(u) => {
+                            String::from_utf16_lossy(u)
+                        }
+                    };
+                    if !text.is_empty() {
+                        approval_val = Some(text);
+                    }
+                }
+            }
+            _ => {
+                rest_entries.push((
+                    cashpilot_worker_api::lenient_json::PyString::Utf8(k),
+                    v.clone(),
+                ));
+            }
+        }
+    }
+    if bundle_b64_val.is_none() || !passphrase_ok || approval_val.is_none() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"detail": t("worker.restore_needs_file_passphrase_approval", json!({}))})),
+        )
+            .into_response();
+    }
+    let rest_obj = cashpilot_worker_api::lenient_json::PyJson::Object(rest_entries);
+    let val = match lenient::pyjson_to_value_for_shape(&rest_obj, &lenient::DEPLOY_SHAPE) {
         Ok(v) => v,
-        Err(err) => return err.into_response(),
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"detail": t("worker.deploy_spec_restore_malformed", json!({}))})),
+            )
+                .into_response();
+        }
     };
     let Some(obj) = val.as_object() else {
-        return lenient::validation_error(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"detail": t("worker.deploy_spec_restore_malformed", json!({}))})),
         )
-        .into_response();
+            .into_response();
     };
+    let instance = obj.get("instance").and_then(Value::as_i64).unwrap_or(1);
+    if instance != 1 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"detail": t("worker.restore_creates_first_copy_catalog", json!({}))})),
+        )
+            .into_response();
+    }
     // The restore itself (`orchestrator.restore_state`) is not ported yet. Refuse before the
     // one-time approval is spent and before Docker is touched, so nothing reads as restored.
     if !RESTORE_PORTED {

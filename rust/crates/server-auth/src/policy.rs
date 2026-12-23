@@ -34,7 +34,10 @@ pub enum AccessClass {
 /// FastAPI has validated the typed path, query and body parameters. On these an
 /// anonymous or under-privileged caller with malformed input gets FastAPI's 422,
 /// not the guard's 401/403 (3.x app/routers/users.py:39,71, app/main.py:8425,
-/// 12578, 17647, 17710, 17755, 17769, app/routers/activity.py:142,166). Routes
+/// 12438, 12578, 13811, 14417, 17647, 17710, 17755, 17769, 18016, 18095, 18237,
+/// app/routers/activity.py:73,109,142,166, app/routers/layers.py:59,
+/// app/routers/secure_vm.py:88, app/routers/ip_checks.py:103,
+/// app/routers/obligations.py:100, app/routers/claims.py:284,503,544). Routes
 /// that guard through `Depends` are not listed: there the guard runs first.
 pub fn validates_before_guard(method: &Method, path: &str) -> bool {
     let trimmed = if path.len() > 1 {
@@ -55,6 +58,20 @@ pub fn validates_before_guard(method: &Method, path: &str) -> bool {
             )
             | (&Method::DELETE, ["api", "deployments", _])
             | (&Method::POST, ["api", "activity", "settings" | "delete"])
+            | (&Method::GET, ["api", "activity", "summary" | "container"])
+            | (&Method::GET, ["api", "services", _, "preflight"])
+            | (&Method::GET, ["api", "usage"])
+            | (&Method::GET, ["api", "identities", "reuse", _])
+            | (&Method::POST, ["api", "identities", _, "reveal"])
+            | (&Method::DELETE, ["api", "identities", _])
+            | (&Method::GET, ["api", "workers", _, "secure-vm", "commands"])
+            | (&Method::POST, ["api", "workers", _, "runtime-choice"])
+            | (&Method::GET, ["api", "fleet", "egress-groups"])
+            | (&Method::POST, ["api", "ip-scores", "refresh"])
+            | (&Method::POST, ["api", "obligations", _, _])
+            | (&Method::POST, ["api", "claims", _, "mark"])
+            | (&Method::PUT, ["api", "claims", _, "auto"])
+            | (&Method::GET, ["api", "claims", _, "log"])
     )
 }
 
