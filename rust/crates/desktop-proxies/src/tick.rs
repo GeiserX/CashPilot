@@ -14,6 +14,7 @@ use cashpilot_desktop_services::lifecycle::record_runtime_event;
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::poll_fn,
+    pin::pin,
     sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering::SeqCst},
@@ -21,48 +22,52 @@ use std::{
     task::Poll,
     time::Duration,
 };
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 const BUSY: &str = "another change of the service is running";
 
-/// Run them side by side, in this task: whoever drops it drops them all.
-async fn together(all: impl Iterator<Item = impl Future<Output = ()>>) {
-    let mut all = all.map(Box::pin).collect::<Vec<_>>();
-    poll_fn(|cx| {
-        all.retain_mut(|f| f.as_mut().poll(cx).is_pending());
-        if all.is_empty() {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
-        }
-    })
-    .await
+/// Rows of stops side by side: how many of them wait for their service, and how many stops
+/// are over.
+#[derive(Default)]
+struct Rows {
+    waiting: AtomicUsize,
+    ended: AtomicUsize,
 }
-/// The rows of [`together`] that do something, so that the others know how long to wait.
-struct Rows(AtomicUsize, Notify);
 impl Rows {
-    fn new(n: usize) -> Self {
-        Self(n.into(), Notify::new())
-    }
-    fn ended(&self) {
-        if self.0.fetch_sub(1, SeqCst) == 1 {
-            self.1.notify_waiters()
-        }
-    }
-    /// Wait for a second if another row does something. False when none does, also after
-    /// each had the chance to begin.
-    async fn others(&self) -> bool {
-        self.ended();
-        if self.0.load(SeqCst) > 0 {
-            tokio::select! {
-                () = tokio::time::sleep(Duration::from_secs(1)) => {}
-                () = self.1.notified() => {}
+    /// Wait until a stop is over, for a second at most.
+    async fn wait(&self) {
+        let ended = self.ended.load(SeqCst);
+        let mut second = pin!(tokio::time::sleep(Duration::from_secs(1)));
+        self.waiting.fetch_add(1, SeqCst);
+        poll_fn(|cx| {
+            if self.ended.load(SeqCst) != ended {
+                return Poll::Ready(());
             }
-        } else {
-            tokio::task::yield_now().await
-        }
-        self.0.fetch_add(1, SeqCst) > 0
+            second.as_mut().poll(cx)
+        })
+        .await;
+        self.waiting.fetch_sub(1, SeqCst);
+    }
+    /// Run them in this task: whoever drops it drops them all. It is over when each is, or
+    /// waits and was refused after the last stop was over. Nothing comes between that and
+    /// what the caller does next, or the service could be free by then.
+    async fn run(&self, rows: impl Iterator<Item = impl Future<Output = ()>>) {
+        let mut rows = rows.map(Box::pin).collect::<Vec<_>>();
+        poll_fn(|cx| {
+            loop {
+                let ended = self.ended.load(SeqCst);
+                rows.retain_mut(|f| f.as_mut().poll(cx).is_pending());
+                if self.ended.load(SeqCst) != ended {
+                    continue;
+                }
+                return if rows.len() == self.waiting.load(SeqCst) {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                };
+            }
+        })
+        .await
     }
 }
 fn running(s: &str) -> bool {
@@ -594,29 +599,24 @@ impl ProxyBindings {
             for x in due.lock().unwrap().iter().filter(|x| runs(x)) {
                 rows.entry(x.1.clone()).or_default().push(x.clone())
             }
-            let busy = Rows::new(rows.len());
-            together(rows.values().map(async |row| {
-                // Nobody goes ahead of one that waits for the service. When no row does
-                // anything it has a last try, and then this row stays as it is.
-                'row: for (i, x) in row.iter().enumerate() {
-                    let mut last = false;
+            let all = Rows::default();
+            // Nobody goes ahead of one that waits for the service.
+            all.run(rows.values().map(async |row| {
+                for x in row {
                     while runs(x) && !stop(x.0, &x.1, x.2).await {
-                        let others = busy.others().await;
-                        if last && !others {
-                            let mut all = self.unstopped.lock().unwrap();
-                            for (id, slug, _) in &row[i + 1..] {
-                                if let Some(why) = all.get_mut(id).and_then(|o| o.get_mut(slug)) {
-                                    *why = BUSY.into()
-                                }
-                            }
-                            break 'row;
-                        }
-                        last = !others;
+                        all.wait().await
                     }
+                    all.ended.fetch_add(1, SeqCst);
                 }
-                busy.ended()
             }))
-            .await
+            .await;
+            // Those behind it wait for the same.
+            let mut open = self.unstopped.lock().unwrap();
+            for (id, slug, _) in due.lock().unwrap().iter().filter(|x| runs(x)) {
+                if let Some(why) = open.get_mut(id).and_then(|o| o.get_mut(slug)) {
+                    *why = BUSY.into()
+                }
+            }
         };
         hold().await;
         let looks = due.lock().unwrap().clone();

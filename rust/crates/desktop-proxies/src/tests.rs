@@ -2637,7 +2637,11 @@ async fn s43_no_copy_goes_ahead_of_one_that_waits_for_the_service() {
 /// begins in that moment.
 #[tokio::test(start_paused = true)]
 async fn s43_a_busy_service_is_tried_while_any_other_is_stopped() {
-    for names in [["other", "sample", "zeta"], ["zeta", "sample", "other"]] {
+    for names in [
+        ["other", "sample", "zeta"],
+        ["sample", "zeta", "other"],
+        ["zeta", "sample", "other"],
+    ] {
         let [late, next, first] = names;
         let h = capped_copies(1).await;
         for slug in names.into_iter().filter(|s| *s != "sample") {
@@ -2674,6 +2678,34 @@ async fn s43_a_busy_service_is_tried_while_any_other_is_stopped() {
             "{order:?}"
         );
         assert_eq!(h.cap_notices(), 1);
+    }
+}
+
+/// A service that is free again around the last try of a due stop does not go to a recovery
+/// first.
+#[tokio::test(start_paused = true)]
+async fn s43_a_recovery_takes_no_service_from_a_due_stop() {
+    for later in 0..=3 {
+        let h = deployed_copies(2).await;
+        h.b.tick_once().await;
+        h.set_down(2);
+        h.change(1, |c| c.traffic.rx = Some(900_000_001));
+        *h.p.own_takes.lock().unwrap() = Duration::from_secs(5);
+        *h.p.start_takes.lock().unwrap() = Duration::from_secs(110);
+        h.p.order.lock().unwrap().clear();
+        let began = tokio::time::Instant::now();
+        let held = h.b.hold("sample").await.unwrap();
+        tokio::join!(biased; h.b.tick_once(), async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            for _ in 0..later {
+                tokio::task::yield_now().await
+            }
+            drop(held);
+            h.b.tick_once().await
+        });
+        let order = since(&h, began);
+        assert_eq!(order[0], "stop 1 sample 5", "{later} {order:?}");
+        assert!(!h.runs(1) && h.runs(2), "{later} {order:?}");
     }
 }
 
