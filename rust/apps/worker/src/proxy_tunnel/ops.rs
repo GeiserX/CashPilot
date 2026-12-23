@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     deploy::{REPLACED_SUFFIX, ResourcesSpec},
     guards::{
-        id_of, is_managed, label, name_of, route_lock, route_mark, route_release_restore, routed,
+        id_of, label, name_of, route_lock, route_mark, route_release_restore, routed,
         status_of, stop_timeout,
     },
     i18n::t,
