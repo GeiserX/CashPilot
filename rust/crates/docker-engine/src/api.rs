@@ -1214,6 +1214,9 @@ fn check_by_name(
 }
 
 fn by_name(err: ContainerError, id: &str, name: &str) -> ContainerError {
+    if id.is_empty() {
+        return err;
+    }
     let named = |why: String| why.replace(id, name);
     match err {
         ContainerError::NotFound(why) => ContainerError::NotFound(named(why)),

@@ -5469,6 +5469,33 @@ mod tests {
         }
     }
 
+    /// A create that finds no network is Docker's own answer for such a service too, and a stop
+    /// that fails names the container for one behind the fence too.
+    #[tokio::test]
+    async fn a_failed_create_or_gated_stop_says_what_docker_said() {
+        let (engine, state, direct, _dir) = direct_mock("exited").await;
+        state.lock().unwrap().create_error = Some("network net-old not found".into());
+        let done = deploy_gated(&engine, &direct_spec(1), direct.gate()).await;
+        let err = done.unwrap_err().to_string();
+        assert!(err.contains("network net-old not found"), "{err}");
+        assert!(!err.contains("Deploy it again"), "{err}");
+
+        let (engine, state, _direct, _dir) = direct_mock("running").await;
+        state.lock().unwrap().stop_fails = Some((500, "the disk of old-1 is full".into()));
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let note = StopNote {
+            gated: true,
+            mark_stopped: &|_, _| Ok(true),
+            container: None,
+        };
+        let cancel = CancellationToken::new();
+        let done = engine.stop(&held, "sia-hostd", 1, 1, note, cancel).await;
+        let err = done.unwrap_err().to_string();
+        assert!(err.contains(&format!("the disk of {SIA} is full")), "{err}");
+        assert!(!err.contains("old-1"), "{err}");
+    }
+
     /// The route and the setting can wait for the store. A filter that goes during that wait
     /// stops the start all the same.
     #[tokio::test]

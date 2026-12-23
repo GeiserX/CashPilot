@@ -4625,6 +4625,7 @@ requirements:
     async fn a_second_try_is_for_the_same_container_and_yields_to_a_stop() {
         for (meanwhile, says) in [
             ("replaced", "it was replaced, try again"),
+            ("replaced and started", "it was replaced, try again"),
             ("stopped", "was stopped meanwhile"),
         ] {
             let h = hold_harness().await;
@@ -4634,8 +4635,13 @@ requirements:
                 if locker.try_lock("mysterium").is_err() {
                     return;
                 }
-                if meanwhile == "replaced" {
-                    runtime.change_details("mysterium", 1, |c| c.container_id = "newer".to_owned());
+                if meanwhile.starts_with("replaced") {
+                    runtime.change_details("mysterium", 1, |c| {
+                        c.container_id = "newer".to_owned();
+                        if meanwhile != "replaced" {
+                            c.started_at = "later".to_owned();
+                        }
+                    });
                 } else if let Some(mgr) = mgr.upgrade() {
                     let name = container_name("mysterium", 1);
                     *mgr.lock_user_stops().entry(name).or_default() += 1;
