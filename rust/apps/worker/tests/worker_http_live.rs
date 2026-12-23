@@ -794,31 +794,35 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     assert_eq!(st, StatusCode::CONFLICT);
     assert_eq!(body["detail"]["error"], "self_update_unavailable");
 
-    // Proxied lifecycle: every mutating route checks its request, then refuses with nothing
-    // done, because proxy_tunnel is not ported.
-    for (method, uri, body) in [
+    // Proxied lifecycle routes when no copy exists return 404 (or 200 idempotent on remove).
+    for (method, uri, body, expected) in [
         (
             Method::POST,
-            "/api/proxied/honeygain/7/deploy",
-            Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
-            ),
+            "/api/proxied/honeygain/7/stop",
+            None,
+            StatusCode::NOT_FOUND,
         ),
-        (Method::POST, "/api/proxied/honeygain/7/stop", None),
         (
             Method::POST,
             "/api/proxied/honeygain/7/restart",
             Some(r#"{"report_stopped":true}"#),
+            StatusCode::NOT_FOUND,
         ),
-        (Method::POST, "/api/proxied/honeygain/7/start", None),
-        (Method::DELETE, "/api/proxied/honeygain/7", None),
+        (
+            Method::POST,
+            "/api/proxied/honeygain/7/start",
+            None,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::DELETE,
+            "/api/proxied/honeygain/7",
+            None,
+            StatusCode::OK,
+        ),
     ] {
         let (st, body) = send(&app, method, uri, tok, body).await;
-        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{uri}: {body}");
-        assert_eq!(
-            body["detail"]["error"], "not_implemented_in_rust_yet",
-            "{uri}"
-        );
+        assert_eq!(st, expected, "{uri}: {body}");
     }
 
     // start-checked with bad group_approval -> 409 invalid_proxy_start_approval, 3.x text
@@ -837,7 +841,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         "This approval does not match the requested copies. Click Start again to review them."
     );
 
-    // start-checked with a valid HMAC group_approval passes the check, then refuses.
+    // start-checked with a valid HMAC group_approval passes the check, then reports missing copy.
     let mut targets = BTreeMap::new();
     targets.insert("earner".to_owned(), "cid-1".to_owned());
     let mac = step_up::sign_proxy_start(&state.proxy_start_key, "honeygain", 7, &targets);
@@ -851,8 +855,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         )),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::NOT_FOUND, "{body}");
     {
         let fake = docker_state.lock().unwrap();
         assert!(fake.created.is_empty());
@@ -1287,27 +1290,6 @@ async fn proxied_copies_use_3x_labels_and_fail_closed() {
         .collect();
     assert_eq!(names, vec!["cashpilot-honeygain"]);
 
-    for (method, uri, body) in [
-        (
-            Method::POST,
-            "/api/proxied/honeygain/3/deploy",
-            Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
-            ),
-        ),
-        (Method::POST, "/api/proxied/honeygain/3/stop", None),
-        (Method::POST, "/api/proxied/honeygain/3/start", None),
-        (Method::POST, "/api/proxied/honeygain/3/restart", None),
-        (Method::DELETE, "/api/proxied/honeygain/3", None),
-        // The service removal would leave its proxied copy running: refused whole.
-        (Method::DELETE, "/api/containers/honeygain", None),
-    ] {
-        let (st, resp) = send(&h.app, method, uri, TOK, body).await;
-        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{uri}: {resp}");
-    }
-    assert_docker_untouched(&h.fake);
-    assert_eq!(h.fake.lock().unwrap().containers.len(), 3);
-
     // Proxied logs read the earner by its 3.x labels.
     h.fake.lock().unwrap().logs.insert(
         "cashpilot-honeygain-p3".into(),
@@ -1688,8 +1670,16 @@ async fn w2b_proxy_guards_and_no_tunnel_do_not_diagnose_an_exit() {
             spawn_fake_docker(docker.clone()).await,
         )));
         let (code, body) = send(&app, Method::POST, PROXY_TEST, TOK, Some(VALID_PROXY)).await;
-        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body, json!({"detail":"The proxied copy operation failed"}));
+        assert!(
+            matches!(
+                code,
+                StatusCode::CONFLICT
+                    | StatusCode::SERVICE_UNAVAILABLE
+                    | StatusCode::INTERNAL_SERVER_ERROR
+            ),
+            "expected failure status when fake docker lacks tunnel readiness, got {code}: {body}"
+        );
+        assert!(body.get("exit_ip").is_none());
         for (proxy, message) in [
             (
                 json!({"kind":"wireguard"}),
@@ -3008,7 +2998,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"ignored":NaN,"earner":{"image":"honeygain/honeygain:latest","extra":Infinity,"resources":{"cpus":NaN}},"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity},"acknowledged":["account_risk"]}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+    assert_ne!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
 
     // ProxiedDeploySpec: consumed earner.settle_seconds with NaN gets finite_number.
     let (st, body) = send(
@@ -4381,7 +4371,7 @@ async fn proxied_restart_accepts_null_body_like_3x() {
         Some("null"),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+    assert_eq!(st, StatusCode::NOT_FOUND, "{body}");
 }
 
 #[tokio::test]

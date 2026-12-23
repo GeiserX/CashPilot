@@ -131,6 +131,7 @@ fn old_ui_target_error(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn map_proxy_error_response(
     err: ProxyError,
     state: &WorkerState,

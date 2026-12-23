@@ -246,16 +246,16 @@ fn clear_trip_record_locked(
     let path = marker_path(data_dir, TRIPPED_MARKER);
     match read_names(&path) {
         Ok(mut trips) => {
-            if trips.remove(name) {
-                if let Err(err) = write_names(state, &path, &trips) {
-                    if strict {
-                        return Err(err);
-                    }
-                    let _ = writeln!(
-                        std::io::stderr(),
-                        "WARNING: Could not clear the watchdog hold of {name}: {err}"
-                    );
+            if trips.remove(name)
+                && let Err(err) = write_names(state, &path, &trips)
+            {
+                if strict {
+                    return Err(err);
                 }
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not clear the watchdog hold of {name}: {err}"
+                );
             }
             Ok(())
         }

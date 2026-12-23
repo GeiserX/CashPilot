@@ -623,7 +623,7 @@ pub async fn wait_ready(
 pub async fn ready_with_gate(state: &WorkerState, container: &Value) -> Result<Value, ProxyError> {
     let cid = id_of(container);
     let timeout = state.proxied.ready_timeout;
-    let res = match wait_ready(state, cid, timeout).await {
+    match wait_ready(state, cid, timeout).await {
         Ok(exit_info) => {
             if gate::is_isolated(Some(container)) {
                 match gate::gate_running(state, container).await {
@@ -662,8 +662,7 @@ pub async fn ready_with_gate(state: &WorkerState, container: &Value) -> Result<V
             )))
         }
         Err(other) => Err(other),
-    };
-    res
+    }
 }
 
 /// Pull an image up to `deadline` (best-effort for tunnel image; local copy used on failure).
