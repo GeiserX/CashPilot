@@ -94,7 +94,7 @@ pub(super) async fn run(State(state): State<ActionState>) -> Result<Json<Value>,
         .clone()
         .try_lock_owned()
         .map_err(|_| ApiError::new(StatusCode::CONFLICT, "A check is already running."))?;
-    tokio::spawn(async move {
+    let _ = crate::detached::spawn(async move {
         let _lock = lock;
         if let Err(e) = check_all(&state, true).await {
             eprintln!("Image update check failed ({})", e.status)
