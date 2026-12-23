@@ -197,32 +197,25 @@ impl RestoreUploads {
     pub fn sweep(&self) {
         let now = self.now_secs();
         let ttl_secs = self.ttl.as_secs() as i64;
-        let (paths_to_remove, keep) = {
-            let Ok(mut g) = self.inner.lock() else {
-                return;
-            };
-            let mut expired = Vec::new();
-            for (id, entry) in &g.uploads {
-                if g.inflight.contains(&entry.sha256) {
-                    continue;
-                }
-                if now - entry.created > ttl_secs || fs::symlink_metadata(&entry.path).is_err() {
-                    expired.push(id.clone());
-                }
-            }
-            let mut remove_paths = Vec::with_capacity(expired.len());
-            for id in expired {
-                if let Some(entry) = g.uploads.remove(&id) {
-                    remove_paths.push(entry.path);
-                }
-            }
-            let mut keep: BTreeSet<PathBuf> = g.uploads.values().map(|e| e.path.clone()).collect();
-            keep.extend(g.receiving.iter().cloned());
-            (remove_paths, keep)
+        let Ok(mut g) = self.inner.lock() else {
+            return;
         };
-        for p in paths_to_remove {
-            let _ = fs::remove_file(&p);
+        let mut expired = Vec::new();
+        for (id, entry) in &g.uploads {
+            if g.inflight.contains(&entry.sha256) {
+                continue;
+            }
+            if now - entry.created > ttl_secs || fs::symlink_metadata(&entry.path).is_err() {
+                expired.push(id.clone());
+            }
         }
+        for id in expired {
+            if let Some(entry) = g.uploads.remove(&id) {
+                let _ = fs::remove_file(&entry.path);
+            }
+        }
+        let mut keep: BTreeSet<PathBuf> = g.uploads.values().map(|e| e.path.clone()).collect();
+        keep.extend(g.receiving.iter().cloned());
         if let Some(data_dir) = &self.data_dir {
             sweep_restore_uploads_dir(data_dir, &keep);
         }
