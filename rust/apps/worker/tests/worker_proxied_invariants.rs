@@ -1,6 +1,7 @@
 //! Unix-socket invariant tests for proxied-copy deploy inheritance, commit rollback,
 //! unanswered start handling, tunnel settings durability, gate trip handling, move
 //! recovery edge cases, watchdog detection, and heartbeat failure reporting.
+#![cfg(unix)]
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -1560,7 +1561,8 @@ async fn move_into_young_unready_tunnel_run_and_saved_clone_are_not_undone_early
         stl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         stl.insert(LABEL_SERVICE.into(), "honeygain".into());
         stl.insert(LABEL_PROXY.into(), "7".into());
-        g.by_name.insert(tunnel_name("honeygain", 7), src_tid.clone());
+        g.by_name
+            .insert(tunnel_name("honeygain", 7), src_tid.clone());
         g.containers.insert(
             src_tid.clone(),
             FakeContainer {
@@ -1580,7 +1582,8 @@ async fn move_into_young_unready_tunnel_run_and_saved_clone_are_not_undone_early
         dtl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         dtl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
         dtl.insert(LABEL_PROXY.into(), "7".into());
-        g.by_name.insert(shared_tunnel_name(7, None), dst_tid.clone());
+        g.by_name
+            .insert(shared_tunnel_name(7, None), dst_tid.clone());
         g.containers.insert(
             dst_tid.clone(),
             FakeContainer {
@@ -1641,8 +1644,12 @@ async fn move_into_young_unready_tunnel_run_and_saved_clone_are_not_undone_early
 
     // Case B: make destination run stale (>300s), but save `cname@clone_id` in `.proxied_containers`
     // (as an older 3.x worker would) -> clone must STILL be kept!
-    fake.lock().unwrap().containers.get_mut(&dst_tid).unwrap().started_at =
-        "2026-01-01T00:00:00Z".into();
+    fake.lock()
+        .unwrap()
+        .containers
+        .get_mut(&dst_tid)
+        .unwrap()
+        .started_at = "2026-01-01T00:00:00Z".into();
     markers::record_container(&state.proxied, &state.data_dir, &cname, Some(&clone_id));
     let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
     assert!(
@@ -2724,7 +2731,9 @@ async fn heartbeat_marks_routed_proxied_entries_and_reports_routes_read_false_on
         heartbeat::build_heartbeat_payload_arc(&state, vec![], true, true, None, None).await;
     assert_eq!(hb_other["system_info"]["routes_read"], json!(true));
     assert!(
-        hb_other["system_info"]["proxied"][0].get("routed").is_none(),
+        hb_other["system_info"]["proxied"][0]
+            .get("routed")
+            .is_none(),
         "copy on non-routed proxy_id must not have routed=true"
     );
 
@@ -2737,7 +2746,11 @@ async fn heartbeat_marks_routed_proxied_entries_and_reports_routes_read_false_on
         json!(false),
         "broken .routed must set routes_read=false"
     );
-    assert!(hb_broken["system_info"]["proxied"][0].get("routed").is_none());
+    assert!(
+        hb_broken["system_info"]["proxied"][0]
+            .get("routed")
+            .is_none()
+    );
 
     // 4. With no proxied entries at all, `routes_read` stays `true` even if `.routed` is broken (3.x :914).
     {
@@ -2957,7 +2970,10 @@ async fn recover_moves_skips_proxy_while_proxy_lock_is_held() {
     let lock = state.proxied.proxy_lock(7);
     let _guard = lock.lock().await;
     let done = recovery::recover_moves(&state, Some(0.0), None, None).await;
-    assert!(done.is_empty(), "recover_moves must skip proxy while lock is held");
+    assert!(
+        done.is_empty(),
+        "recover_moves must skip proxy while lock is held"
+    );
     assert!(
         fake.lock().unwrap().containers.contains_key(&oid),
         "locked proxy move must not be touched"
@@ -3067,7 +3083,8 @@ async fn settle_move_holds_copy_when_destination_tunnel_tripped() {
         stl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         stl.insert(LABEL_SERVICE.into(), "honeygain".into());
         stl.insert(LABEL_PROXY.into(), "7".into());
-        g.by_name.insert(tunnel_name("honeygain", 7), src_tid.clone());
+        g.by_name
+            .insert(tunnel_name("honeygain", 7), src_tid.clone());
         g.containers.insert(
             src_tid.clone(),
             FakeContainer {
@@ -3087,7 +3104,8 @@ async fn settle_move_holds_copy_when_destination_tunnel_tripped() {
         dtl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         dtl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
         dtl.insert(LABEL_PROXY.into(), "7".into());
-        g.by_name.insert(shared_tunnel_name(7, None), dst_tid.clone());
+        g.by_name
+            .insert(shared_tunnel_name(7, None), dst_tid.clone());
         g.containers.insert(
             dst_tid.clone(),
             FakeContainer {
@@ -3622,7 +3640,7 @@ fn record_unrecorded_trips_requires_disk_write_and_read_names_rejects_invalid_ut
 
 #[tokio::test]
 async fn settle_replaced_stops_when_removing_failed_holder_fails_and_recover_earner_skips_unread_aside()
-{
+ {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Mutex::new(FakeDocker::default()));
     let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
@@ -3744,11 +3762,8 @@ fn hold_for_trip_removes_clearing_marker_from_held_file() {
     )
     .unwrap();
     watchdog::hold_for_trip(&state, ename).unwrap();
-    let held_raw = markers::read_names(&markers::marker_path(
-        &state.data_dir,
-        markers::HELD_MARKER,
-    ))
-    .unwrap();
+    let held_raw =
+        markers::read_names(&markers::marker_path(&state.data_dir, markers::HELD_MARKER)).unwrap();
     assert!(
         !held_raw.contains(&clearing),
         "@clearing-watchdog-hold must be removed from .proxied_held"
@@ -3845,7 +3860,9 @@ async fn exit_stale_reads_isolated_gate_and_finish_stale_staged_emits_code_wire(
     });
     let plock = state.proxied.proxy_lock(7);
     let _guard = plock.lock().await;
-    let (_, wire) = recovery::finish_stale_staged(&state, &staged).await.unwrap();
+    let (_, wire) = recovery::finish_stale_staged(&state, &staged)
+        .await
+        .unwrap();
     assert_eq!(
         wire,
         Some(json!({"code": "reason.tunnel.busy", "params": {}})),

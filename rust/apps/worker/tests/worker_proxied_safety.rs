@@ -1345,7 +1345,9 @@ async fn deploy_refuses_when_deadline_already_expired() {
         .as_object()
         .unwrap()
         .clone();
-    let expired = Instant::now() - Duration::from_secs(1);
+    let expired = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .unwrap_or_else(Instant::now);
     let res = ops::deploy(
         &h.state,
         "honeygain",

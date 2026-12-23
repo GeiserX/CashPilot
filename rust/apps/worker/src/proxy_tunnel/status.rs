@@ -861,7 +861,9 @@ pub async fn start_down_tunnel(
         && gate::is_isolated(Some(&reloaded))
         && !gate::gate_running(state, &reloaded).await.unwrap_or(true);
     if (status_of(&reloaded) != "exited" && !restart_inner)
-        || watchdog::tripped(state, Some(&reloaded)).await.unwrap_or(true)
+        || watchdog::tripped(state, Some(&reloaded))
+            .await
+            .unwrap_or(true)
     {
         return;
     }
@@ -883,7 +885,9 @@ pub async fn start_down_tunnel(
         let Ok(re_t) = state.docker.inspect_container(&tid).await else {
             return;
         };
-        if status_of(&re_t) != "exited" || watchdog::tripped(state, Some(&re_t)).await.unwrap_or(true) {
+        if status_of(&re_t) != "exited"
+            || watchdog::tripped(state, Some(&re_t)).await.unwrap_or(true)
+        {
             return;
         }
     }

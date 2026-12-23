@@ -787,9 +787,9 @@ pub async fn in_place(
                     current = reloaded;
                 }
                 if watchdog::tripped(state, Some(&current))
-        .await
-        .map_err(|e| InPlaceError::Proxy(ProxyError::Docker(e)))?
-    {
+                    .await
+                    .map_err(|e| InPlaceError::Proxy(ProxyError::Docker(e)))?
+                {
                     watchdog::hold_copies_and_stop_gate(state, &current, Some(cap)).await;
                     return Err(InPlaceError::Proxy(ProxyError::TunnelTripped {
                         message: format!("{cap}: {}", t("fleet.copy.tripped", json!({}))),
@@ -1317,7 +1317,11 @@ pub async fn finish_staged(
         } else {
             "could not start"
         };
-        if staged_trip || watchdog::tripped(state, Some(staged)).await.unwrap_or(false) {
+        if staged_trip
+            || watchdog::tripped(state, Some(staged))
+                .await
+                .unwrap_or(false)
+        {
             let _ = watchdog::hold_others(state, staged, None).await;
         }
         if current.is_none() || current.is_some_and(replaced_before_use) {

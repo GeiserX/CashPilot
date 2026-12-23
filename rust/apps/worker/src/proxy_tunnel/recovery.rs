@@ -696,15 +696,8 @@ pub async fn settle_move(
                     }
                     let seen_true = seen.contains(&Some(true));
                     if seen_true {
-                        watchdog::hold_trip_in(
-                            state,
-                            dest,
-                            name,
-                            aside.as_ref().unwrap(),
-                            h,
-                            true,
-                        )
-                        .await?;
+                        watchdog::hold_trip_in(state, dest, name, aside.as_ref().unwrap(), h, true)
+                            .await?;
                     }
                     let trip = watchdog::stop_and_read_trip(state, dest, &seen).await;
                     destination_clean = trip == Some(false);

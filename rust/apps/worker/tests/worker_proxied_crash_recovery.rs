@@ -1,6 +1,7 @@
 //! Unix-socket crash-recovery, deadlock, watchdog, and fault-injection tests for proxied copies.
 //!
 //! Uses a Unix domain socket for the fake Docker daemon so test runs never exhaust ephemeral TCP ports.
+#![cfg(unix)]
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -1595,10 +1596,7 @@ async fn unreadable_gate_logs_in_heartbeat_without_holding_copy_and_retries_in_m
         g.fail_inspect_names.insert(gate_name("p40-live"));
         (tid, eid)
     };
-    let live_tun = sidecar::get_container(&state, &tid)
-        .await
-        .unwrap()
-        .unwrap();
+    let live_tun = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
     assert!(
         watchdog::tripped(&state, Some(&live_tun)).await.is_err(),
         "unreadable gate must return Err from watchdog::tripped"
@@ -2381,7 +2379,11 @@ async fn crash_sweep_settings_change_in_place() {
         .await;
         if fault_at == 0 {
             let (st, b) = baseline_res.as_ref().unwrap();
-            assert_eq!(*st, StatusCode::OK, "settings_in_place baseline failed: {b}");
+            assert_eq!(
+                *st,
+                StatusCode::OK,
+                "settings_in_place baseline failed: {b}"
+            );
         }
 
         let ops_count = fake.lock().unwrap().ops;
@@ -2445,12 +2447,18 @@ async fn crash_sweep_settings_change_in_place() {
             .by_name
             .get(&shared_tunnel_name(7, None))
             .expect("shared tunnel must exist after settings_in_place");
-        let proxy_ip = g.containers[tid].secret_files.get("proxy_ip").map(String::as_str);
+        let proxy_ip = g.containers[tid]
+            .secret_files
+            .get("proxy_ip")
+            .map(String::as_str);
         assert!(
             matches!(proxy_ip, Some("5.5.5.5") | Some("1.2.3.4")),
             "settings_in_place mode={mode} fault_at={fault_at}: unexpected proxy_ip={proxy_ip:?}"
         );
-        if baseline_res.as_ref().is_some_and(|(st, _)| *st == StatusCode::OK) {
+        if baseline_res
+            .as_ref()
+            .is_some_and(|(st, _)| *st == StatusCode::OK)
+        {
             assert_eq!(
                 proxy_ip,
                 Some("5.5.5.5"),
