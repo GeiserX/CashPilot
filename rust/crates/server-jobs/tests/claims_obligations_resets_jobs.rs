@@ -1999,7 +1999,7 @@ async fn backfill_identities_proves_extra_and_proxied_copies_filters_deleted_wor
     };
     let uuid_2 = derive("2");
     let uuid_p7 = derive("p7");
-    let id_keys = vec!["UUID".to_owned()];
+    let id_keys = vec!["UUID".to_owned(), "DEVICE_NAME".to_owned()];
     let d2 = identity_digest(
         &id_keys,
         &BTreeMap::from([("UUID".to_owned(), uuid_2.clone())]),
@@ -2086,5 +2086,454 @@ async fn backfill_identities_proves_extra_and_proxied_copies_filters_deleted_wor
     assert!(
         !rows.contains_key(&(999, "1".into())),
         "deleted worker spec must NOT be backfilled"
+    );
+}
+
+#[tokio::test]
+async fn backfill_identities_matches_reference_rows_across_all_scenarios_and_14_services() {
+    use cashpilot_server_jobs::jobs::startup_sync::identity_digest;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fleet_key = "fleet-key-0123456789abcdef0123456789abcdef";
+    let worker_key = "worker-own-key-aaaaaaaaaaaaaaaa";
+    let (store, jobs) = open_jobs(dir.path());
+    let jobs = jobs.with_fleet_key(fleet_key);
+
+    // 1. Verify catalog.all_identity_keys() matches 3.x for all 14 services with identifier keys.
+    let all_keys = jobs.catalog.all_identity_keys();
+    assert_eq!(
+        all_keys.get("proxyrack").map(Vec::as_slice),
+        Some(["UUID".to_owned(), "DEVICE_NAME".to_owned()].as_slice())
+    );
+    assert_eq!(
+        all_keys.get("onocoy").map(Vec::as_slice),
+        Some(["ONOCOY_USERNAME".to_owned()].as_slice())
+    );
+    for slug in [
+        "xmrig",
+        "unmineable",
+        "srbminer-multi",
+        "kryptex-ergo",
+        "kryptex-etc",
+        "kryptex-pearl",
+        "kryptex-quai",
+        "kryptex-quantus",
+        "kryptex-ravencoin",
+        "kryptex-tari-randomx",
+        "kryptex-xelis",
+        "kryptex-xmr",
+    ] {
+        assert_eq!(
+            all_keys.get(slug).map(Vec::as_slice),
+            Some(["WORKER_NAME".to_owned()].as_slice()),
+            "identity_keys mismatch for {slug}"
+        );
+    }
+
+    // 2. Seed the full 12-worker parity scenario and compare all 22 resulting rows.
+    let enc = |s: &str| store.fernet().encrypt_value(s).unwrap();
+    let base_uuid = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+    let derive = |seed: &str| {
+        use shake::{ExtendableOutput, Shake256, Update, XofReader};
+        let mut h = Shake256::default();
+        h.update(format!("{base_uuid}-{seed}").as_bytes());
+        let mut r = h.finalize_xof();
+        let mut buf = [0u8; 32];
+        r.read(&mut buf);
+        buf.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let uuid_2 = derive("2");
+    let uuid_p7 = derive("p7");
+
+    let pr_keys = all_keys.get("proxyrack").unwrap();
+    let hg_keys = all_keys.get("honeygain").unwrap();
+    let tm_keys = all_keys.get("traffmonetizer").unwrap();
+
+    let pr1_env = BTreeMap::from([
+        ("UUID".to_owned(), base_uuid.to_owned()),
+        ("DEVICE_NAME".to_owned(), "box-one".to_owned()),
+    ]);
+    let pr2_env = BTreeMap::from([
+        ("UUID".to_owned(), uuid_2.clone()),
+        ("DEVICE_NAME".to_owned(), "box-one".to_owned()),
+    ]);
+    let prp7_env = BTreeMap::from([
+        ("UUID".to_owned(), uuid_p7.clone()),
+        ("DEVICE_NAME".to_owned(), "box-one".to_owned()),
+    ]);
+    let hg2_env = BTreeMap::from([("HONEYGAIN_DEVICE_NAME".to_owned(), "hg-box-2".to_owned())]);
+    let tm2_env = BTreeMap::from([(
+        "TRAFFMONETIZER_DEVICE_NAME".to_owned(),
+        "salón-2".to_owned(),
+    )]);
+
+    let d_pr1 = identity_digest(pr_keys, &pr1_env, worker_key).unwrap();
+    let d_pr2 = identity_digest(pr_keys, &pr2_env, worker_key).unwrap();
+    let d_prp7 = identity_digest(pr_keys, &prp7_env, worker_key).unwrap();
+    let d_hg2_fk = identity_digest(hg_keys, &hg2_env, fleet_key).unwrap();
+    let d_hg2_wk = identity_digest(hg_keys, &hg2_env, worker_key).unwrap();
+    let d_tm2_wk = identity_digest(tm_keys, &tm2_env, worker_key).unwrap();
+
+    let wk_enc = enc(worker_key);
+    let pr_spec = json!({"instances": 2, "env": {"UUID": base_uuid, "DEVICE_NAME": "box-one"}});
+    let hg_spec = json!({"instances": 2, "env": {"HONEYGAIN_DEVICE_NAME": "hg-box"}});
+    let hg_new = json!({"instances": 2, "env": {"HONEYGAIN_DEVICE_NAME": "new-name"}});
+    let tm_spec = json!({"instances": 2, "env": {"TRAFFMONETIZER_DEVICE_NAME": "salón"}});
+
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            let add_worker = |id: i64, own: bool, containers: Value, proxied: Value| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT INTO workers(id, client_id, name, url, status, containers, system_info, api_key_enc)
+                     VALUES(?1, ?2, ?3, '', 'online', ?4, ?5, ?6)",
+                    params![
+                        id,
+                        format!("c{id}"),
+                        format!("b{id}"),
+                        containers.to_string(),
+                        json!({"proxied": proxied}).to_string(),
+                        if own { Some(wk_enc.clone()) } else { None },
+                    ],
+                )?;
+                Ok(())
+            };
+            let add_spec = |slug: &str, wid: i64, spec: &Value, prior: Option<&Value>| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT INTO deployment_specs(slug, worker_id, spec_encrypted, prior_spec_encrypted)
+                     VALUES(?1, ?2, ?3, ?4)",
+                    params![
+                        slug,
+                        wid,
+                        enc(&spec.to_string()),
+                        prior.map(|p| enc(&p.to_string())),
+                    ],
+                )?;
+                Ok(())
+            };
+
+            // 1 enrolled: proxyrack 1, 2, p7 + onocoy + kryptex-xmr
+            add_worker(
+                1,
+                true,
+                json!([
+                    {"slug": "proxyrack", "instance": 1, "identity_digest": d_pr1},
+                    {"slug": "proxyrack", "instance": 2, "identity_digest": d_pr2},
+                ]),
+                json!([{"slug": "proxyrack", "proxy_id": 7, "identity_digest": d_prp7}]),
+            )?;
+            add_spec("proxyrack", 1, &pr_spec, None)?;
+            c.execute(
+                "INSERT INTO proxied_copies(proxy_id, worker_id, slug) VALUES(7, 1, 'proxyrack')",
+                [],
+            )?;
+            add_spec("onocoy", 1, &json!({"env": {"ONOCOY_USERNAME": "mount-1"}}), None)?;
+            add_spec("kryptex-xmr", 1, &json!({"env": {"WORKER_NAME": "rig1"}}), None)?;
+
+            // 2 not enrolled: fleet key; honeygain copy 2
+            add_worker(
+                2,
+                false,
+                json!([{"slug": "honeygain", "instance": 2, "identity_digest": d_hg2_fk}]),
+                json!([]),
+            )?;
+            add_spec("honeygain", 2, &hg_spec, None)?;
+
+            // 3 enrolled: honeygain + accented traffmonetizer ("salón")
+            add_worker(
+                3,
+                true,
+                json!([
+                    {"slug": "honeygain", "instance": 2, "identity_digest": d_hg2_wk},
+                    {"slug": "traffmonetizer", "instance": 2, "identity_digest": d_tm2_wk},
+                ]),
+                json!([]),
+            )?;
+            add_spec("honeygain", 3, &hg_spec, None)?;
+            add_spec("traffmonetizer", 3, &tm_spec, None)?;
+
+            // 4 replaced copy still runs prior spec
+            add_worker(
+                4,
+                true,
+                json!([{"slug": "honeygain", "instance": 2, "identity_digest": d_hg2_wk}]),
+                json!([]),
+            )?;
+            add_spec("honeygain", 4, &hg_new, Some(&hg_spec))?;
+
+            // 5 legacy fleet row (12-char container id); 6 short 3-char container id rejected
+            add_worker(
+                5,
+                true,
+                json!([{"slug": "spide", "container_id": "0123456789ab"}]),
+                json!([]),
+            )?;
+            add_worker(
+                6,
+                true,
+                json!([{"slug": "spide", "container_id": "012"}]),
+                json!([]),
+            )?;
+            c.execute(
+                "INSERT INTO deployments(slug, container_id, spec_encrypted) VALUES('spide', ?1, ?2)",
+                params![
+                    format!("0123456789ab{}", "c".repeat(52)),
+                    enc(&json!({"env": {"SPIDE_MACHINE_ID": "spide-1"}}).to_string()),
+                ],
+            )?;
+
+            // 7 non-text value (number); 8 retired row reuse
+            add_worker(7, true, json!([]), json!([]))?;
+            add_spec("honeygain", 7, &json!({"env": {"HONEYGAIN_DEVICE_NAME": 12345}}), None)?;
+
+            add_worker(8, true, json!([]), json!([]))?;
+            add_spec("honeygain", 8, &json!({"env": {"HONEYGAIN_DEVICE_NAME": "back-again"}}), None)?;
+            c.execute(
+                "INSERT INTO device_identities(slug, worker_id, instance, name, value_encrypted, status, retired_at)
+                 VALUES('honeygain', 8, '1', 'HONEYGAIN_DEVICE_NAME', ?1, 'retired', datetime('now'))",
+                params![enc("back-again")],
+            )?;
+
+            // 9 extra copy without proof; 10 wrong digest; 11 over-long value; 12 name tail only
+            add_worker(9, true, json!([{"slug": "honeygain", "instance": 2}]), json!([]))?;
+            add_spec("honeygain", 9, &hg_spec, None)?;
+
+            add_worker(
+                10,
+                true,
+                json!([{"slug": "honeygain", "instance": 2, "identity_digest": "0000000000000000"}]),
+                json!([]),
+            )?;
+            add_spec("honeygain", 10, &hg_spec, None)?;
+
+            add_worker(11, true, json!([]), json!([]))?;
+            add_spec(
+                "honeygain",
+                11,
+                &json!({"env": {"HONEYGAIN_DEVICE_NAME": "x".repeat(5000)}}),
+                None,
+            )?;
+
+            add_worker(
+                12,
+                true,
+                json!([{"slug": "honeygain", "name": "cashpilot-honeygain-2", "identity_digest": d_hg2_wk}]),
+                json!([]),
+            )?;
+            add_spec("honeygain", 12, &hg_spec, None)?;
+            Ok(())
+        })
+        .unwrap();
+
+    jobs.step(Step::Startup(StartupStep::BackfillIdentities))
+        .await
+        .unwrap();
+
+    let mut actual: Vec<(i64, String, String, String, String, String)> = store
+        .with_connection(|c| {
+            let mut stmt = c.prepare(
+                "SELECT worker_id, slug, instance, name, value_encrypted, status
+                 FROM device_identities",
+            )?;
+            let mut out = Vec::new();
+            for row in stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })? {
+                let (w, s, i, n, v, st) = row?;
+                out.push((w, s, i, n, store.fernet().decrypt_value(&v).unwrap(), st));
+            }
+            Ok(out)
+        })
+        .unwrap();
+    actual.sort();
+
+    let mut expected: Vec<(i64, String, String, String, String, String)> = vec![
+        (
+            1,
+            "kryptex-xmr".into(),
+            "1".into(),
+            "WORKER_NAME".into(),
+            "rig1".into(),
+            "active".into(),
+        ),
+        (
+            1,
+            "onocoy".into(),
+            "1".into(),
+            "ONOCOY_USERNAME".into(),
+            "mount-1".into(),
+            "active".into(),
+        ),
+        (
+            1,
+            "proxyrack".into(),
+            "1".into(),
+            "DEVICE_NAME".into(),
+            "box-one".into(),
+            "active".into(),
+        ),
+        (
+            1,
+            "proxyrack".into(),
+            "1".into(),
+            "UUID".into(),
+            base_uuid.into(),
+            "active".into(),
+        ),
+        (
+            1,
+            "proxyrack".into(),
+            "2".into(),
+            "DEVICE_NAME".into(),
+            "box-one".into(),
+            "active".into(),
+        ),
+        (
+            1,
+            "proxyrack".into(),
+            "2".into(),
+            "UUID".into(),
+            uuid_2,
+            "active".into(),
+        ),
+        (
+            1,
+            "proxyrack".into(),
+            "p7".into(),
+            "DEVICE_NAME".into(),
+            "box-one".into(),
+            "active".into(),
+        ),
+        (
+            1,
+            "proxyrack".into(),
+            "p7".into(),
+            "UUID".into(),
+            uuid_p7,
+            "active".into(),
+        ),
+        (
+            2,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box".into(),
+            "active".into(),
+        ),
+        (
+            2,
+            "honeygain".into(),
+            "2".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box-2".into(),
+            "active".into(),
+        ),
+        (
+            3,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box".into(),
+            "active".into(),
+        ),
+        (
+            3,
+            "honeygain".into(),
+            "2".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box-2".into(),
+            "active".into(),
+        ),
+        (
+            3,
+            "traffmonetizer".into(),
+            "1".into(),
+            "TRAFFMONETIZER_DEVICE_NAME".into(),
+            "salón".into(),
+            "active".into(),
+        ),
+        (
+            3,
+            "traffmonetizer".into(),
+            "2".into(),
+            "TRAFFMONETIZER_DEVICE_NAME".into(),
+            "salón-2".into(),
+            "active".into(),
+        ),
+        (
+            4,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "new-name".into(),
+            "active".into(),
+        ),
+        (
+            4,
+            "honeygain".into(),
+            "2".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box-2".into(),
+            "active".into(),
+        ),
+        (
+            5,
+            "spide".into(),
+            "1".into(),
+            "SPIDE_MACHINE_ID".into(),
+            "spide-1".into(),
+            "active".into(),
+        ),
+        (
+            7,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "12345".into(),
+            "active".into(),
+        ),
+        (
+            8,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "back-again".into(),
+            "active".into(),
+        ),
+        (
+            9,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box".into(),
+            "active".into(),
+        ),
+        (
+            10,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box".into(),
+            "active".into(),
+        ),
+        (
+            12,
+            "honeygain".into(),
+            "1".into(),
+            "HONEYGAIN_DEVICE_NAME".into(),
+            "hg-box".into(),
+            "active".into(),
+        ),
+    ];
+    expected.sort();
+    assert_eq!(
+        actual, expected,
+        "backfill rows must match 3.x row-for-row (22 rows, 0 diff)"
     );
 }

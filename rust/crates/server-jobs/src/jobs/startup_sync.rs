@@ -294,23 +294,39 @@ fn spec_env_map(spec: &Value) -> BTreeMap<String, String> {
     out
 }
 
+/// Port of `app/main.py:_copy_number`: returns `1` when `instance` is absent/empty/0,
+/// `None` when `instance` is unreadable or a non-integer float.
 fn copy_number_from_container(entry: &Value) -> Option<i64> {
-    if let Some(n) = entry["instance"].as_i64().or_else(|| {
-        entry["instance"]
-            .as_str()
-            .and_then(|s| s.trim().parse().ok())
-    }) && n >= 1
-    {
-        return Some(n);
+    match entry.get("instance") {
+        None | Some(Value::Null) => Some(1),
+        Some(Value::Bool(b)) => Some(if *b { 1 } else { 1 }),
+        Some(Value::Number(n)) => {
+            if let Some(i) = n.as_i64() {
+                Some(if i == 0 { 1 } else { i })
+            } else if let Some(f) = n.as_f64() {
+                if f.is_finite() && f.fract() == 0.0 {
+                    let i = f as i64;
+                    Some(if i == 0 { 1 } else { i })
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                Some(1)
+            } else {
+                trimmed
+                    .parse::<i64>()
+                    .ok()
+                    .map(|i| if i == 0 { 1 } else { i })
+            }
+        }
+        Some(_) => None,
     }
-    let name = entry["name"].as_str().unwrap_or_default();
-    if let Some((_, tail)) = name.rsplit_once('-')
-        && let Ok(n) = tail.parse::<i64>()
-        && n >= 2
-    {
-        return Some(n);
-    }
-    Some(1)
 }
 
 fn extract_copy_digests(containers_raw: &str, slug: &str) -> BTreeMap<i64, String> {
