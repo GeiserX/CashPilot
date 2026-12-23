@@ -1488,10 +1488,13 @@ mod tests {
             );
             return;
         }
+        let mut params = rcgen::CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let key = rcgen::KeyPair::generate().unwrap();
+        let ca = params.self_signed(&key).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let id = cashpilot_fleet_tls::identity::load_identity(dir.path()).unwrap();
         let pem_path = dir.path().join("ca.pem");
-        std::fs::write(&pem_path, id.tls_chain_pem()).unwrap();
+        std::fs::write(&pem_path, ca.pem()).unwrap();
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .env("CASHPILOT_TEST_SSL_CERT_FILE_CHILD", "1")
             .env("SSL_CERT_FILE", &pem_path)
