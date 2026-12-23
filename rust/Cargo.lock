@@ -1971,6 +1971,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-lan-fence"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-metadata-replay"
 version = "0.1.0"
 dependencies = [
@@ -2808,6 +2817,7 @@ dependencies = [
  "cashpilot-enrollment-api",
  "cashpilot-health",
  "cashpilot-i18n",
+ "cashpilot-lan-fence",
  "cashpilot-server",
  "cashpilot-server-auth",
  "cashpilot-socket-policy",
@@ -2820,6 +2830,7 @@ dependencies = [
  "fs2",
  "gethostname",
  "hex",
+ "if-addrs",
  "rcgen",
  "regex",
  "reqwest",

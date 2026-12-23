@@ -15,7 +15,10 @@ ARG CASHPILOT_VERSION=dev
 ENV CASHPILOT_VERSION=${CASHPILOT_VERSION}
 LABEL org.opencontainers.image.version="${CASHPILOT_VERSION}"
 WORKDIR /app
-RUN useradd -M -u 1000 -g 0 -d /data -s /usr/sbin/nologin cashpilot \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nftables iptables ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -M -u 1000 -g 0 -d /data -s /usr/sbin/nologin cashpilot \
     && install -d -m 0700 -o 1000 -g 0 /data /fleet
 COPY probe.sh /app/probe.sh
 COPY entrypoint.sh /app/entrypoint.sh

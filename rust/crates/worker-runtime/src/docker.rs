@@ -627,13 +627,19 @@ impl DockerClient {
         }
     }
 
-    /// `GET /version`: the daemon's `ApiVersion` (docker-py `version="auto"`).
-    pub async fn api_version(&self) -> Result<String, DockerError> {
+    /// `GET /version`: the daemon's version JSON (used to detect Podman vs Docker).
+    pub async fn version(&self) -> Result<Value, DockerError> {
         let resp = Self::check_status(
             self.request(Method::GET, "/version", None).await?,
             "version",
         )?;
-        resp.json()?
+        resp.json()
+    }
+
+    /// `GET /version`: the daemon's `ApiVersion` (docker-py `version="auto"`).
+    pub async fn api_version(&self) -> Result<String, DockerError> {
+        self.version()
+            .await?
             .get("ApiVersion")
             .and_then(Value::as_str)
             .filter(|v| !v.is_empty())
@@ -686,6 +692,14 @@ impl DockerClient {
     pub async fn container_logs_stdout(&self, id_or_name: &str) -> Result<String, DockerError> {
         let seg = encode_path_segment(id_or_name);
         let path = format!("/containers/{seg}/logs?stdout=1&stderr=0");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
+        Ok(demux_docker_stream(&resp.body))
+    }
+
+    /// `GET /containers/{id}/logs?stdout=0&stderr=1`, demultiplexed (docker-py `logs(stdout=False, stderr=True)`).
+    pub async fn container_logs_stderr(&self, id_or_name: &str) -> Result<String, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/logs?stdout=0&stderr=1");
         let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
         Ok(demux_docker_stream(&resp.body))
     }
