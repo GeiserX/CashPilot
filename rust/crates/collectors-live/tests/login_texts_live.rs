@@ -573,7 +573,7 @@ async fn live_login_status_matrix_matches_3x_for_all_login_providers() {
             )
             .await;
             let overrides = if *slug == "repocket" {
-                EndpointOverrides::new().with_base("repocket_auth", &base)
+                EndpointOverrides::new().with_base("repocket_firebase", &base)
             } else {
                 EndpointOverrides::new().with_base(*slug, &base)
             };
