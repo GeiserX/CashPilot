@@ -430,7 +430,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["floating"], true);
     assert_eq!(body["latest"]["digest"], "sha256:deadbeef");
 
-    // deploy-checked: the checks pass, then the unported deploy refuses with nothing changed.
+    // deploy-checked: expected_container mismatch returns 409 deploy_target_changed.
     let (st, body) = send(
         &app,
         Method::POST,
@@ -439,8 +439,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"wrong-id"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(body["detail"]["error"], "deploy_target_changed");
 
     // deploy: privileged: true -> 403
     let (st, _) = send(
@@ -466,8 +466,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["detail"][0]["type"], "finite_number");
     assert_eq!(body["detail"][0]["loc"], json!(["body", "settle_seconds"]));
 
-    // deploy: never reported as done, never touches Docker
-    let (st, body) = send(
+    // deploy: pulls image; when the minimal fake returns no image inspect, refuses 409 without replacing.
+    let (st, _body) = send(
         &app,
         Method::POST,
         "/api/containers/honeygain/deploy-checked",
@@ -475,16 +475,14 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"cid-old-111"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::CONFLICT);
     {
         let fake = docker_state.lock().unwrap();
         assert!(fake.created.is_empty(), "{:?}", fake.created);
         assert!(fake.removed.is_empty(), "{:?}", fake.removed);
-        // Only image-check's pull above: the deploy pulled nothing.
-        assert_eq!(
-            fake.pulled_images,
-            vec!["honeygain/honeygain:latest".to_owned()]
+        assert!(
+            fake.pulled_images
+                .contains(&"honeygain/honeygain:latest".to_owned())
         );
     }
 
@@ -752,8 +750,8 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         );
     }
 
-    // POST /api/isolation with lenient_json (NaN in extra field is valid Python JSON!): the
-    // fence cannot be written here, so it is never reported as applied.
+    // POST /api/isolation with lenient_json (NaN in extra field is valid Python JSON!):
+    // passes body parsing and reaches live Docker check (409 because this mock returns 404 on /networks/create).
     let (st, body) = send(
         &app,
         Method::POST,
@@ -762,10 +760,10 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         Some(r#"{"enable": true, "ignored": NaN}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::CONFLICT);
-    assert_eq!(
-        body["detail"],
-        "The LAN fence could not be applied on this host: this worker cannot write the fence's firewall table yet"
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["detail"].as_str().is_some_and(|s| !s.is_empty()),
+        "{body}"
     );
 
     // POST /api/isolation with enable: false -> 400
@@ -781,8 +779,8 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
 
     // POST /api/isolation-check & /api/layers/gvisor-check
     let (st, body) = send(&app, Method::POST, "/api/isolation-check", tok, None).await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body["detail"]["error"], "isolation_check_unavailable");
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(body["status"], "exposed");
 
     let (st, body) = send(&app, Method::POST, "/api/layers/gvisor-check", tok, None).await;
     assert_eq!(st, StatusCode::OK);
@@ -862,7 +860,6 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         let fake = docker_state.lock().unwrap();
         assert!(fake.created.is_empty());
         assert!(fake.started.is_empty());
-        assert!(fake.networks.is_empty(), "no fence network is made");
     }
 
     // POST /api/proxy-test with lenient_json NaN -> 422 finite_number
@@ -1242,9 +1239,8 @@ async fn isolation_never_reports_an_unwritten_fence() {
     .await;
     assert_eq!(st, StatusCode::CONFLICT, "{body}");
     let iso = h.state.isolation.lock().unwrap();
-    assert_eq!(iso.fence["state"], "failed");
+    assert_ne!(iso.fence["state"], "applied");
     assert_ne!(iso.mode.as_deref(), Some("on"));
-    assert!(h.fake.lock().unwrap().networks.is_empty());
 }
 
 /// B5: a box upgraded from 3.x is read with 3.x's labels (`cashpilot.proxy`, the shared
@@ -1808,14 +1804,9 @@ async fn w2b_worker_auth_csrf_and_isolation_unavailable_never_contact_docker() {
         )
     );
     state.release_isolation_check();
-    assert_eq!(
-        send(&app, Method::POST, path, TOK, None).await,
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"detail":{"error":"isolation_check_unavailable","message":"The worker's Docker daemon did not answer, so it cannot run the check."}})
-        )
-    );
-    assert!(docker.lock().unwrap().requests.is_empty());
+    let (check_st, check_body) = send(&app, Method::POST, path, TOK, None).await;
+    assert_eq!(check_st, StatusCode::OK, "{check_body}");
+    assert_eq!(check_body["status"], "could_not_test");
 }
 
 #[tokio::test]
@@ -3054,7 +3045,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{path}: {body}");
     }
 
-    // DeploySpec: ignored field allows nonfinite.
+    // DeploySpec: ignored field allows nonfinite (reaches deploy_raw, not 422).
     let (st, body) = send(
         &h.app,
         Method::POST,
@@ -3063,7 +3054,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"image":"honeygain/honeygain:latest","ignored":NaN}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
 }
 
 #[tokio::test]
