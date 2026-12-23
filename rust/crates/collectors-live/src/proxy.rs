@@ -374,10 +374,9 @@ impl UrlPattern {
             }
             let port = if tail.is_empty() {
                 None
-            } else if let Some(p_str) = tail.strip_prefix(':') {
-                Some(p_str.parse::<u16>().ok()?)
             } else {
-                return None;
+                let p_str = tail.strip_prefix(':')?;
+                Some(p_str.parse::<u16>().ok()?)
             };
             (h.to_ascii_lowercase(), port)
         } else {
