@@ -9,6 +9,8 @@ on:
       - "rust/apps/desktop/frontend/**"
       # The message formatter runs on the cases of the Rust one.
       - "rust/crates/i18n/tests/desktop_vectors.json"
+      # The checks read the texts and links of the real service catalog.
+      - "services/**"
       - ".github/workflows/desktop-frontend.yml"
 
 concurrency:
