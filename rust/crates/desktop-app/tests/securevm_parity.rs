@@ -1613,11 +1613,13 @@ impl SweepCase {
         let extra_left = extra && read(!own_a);
         let late = own_left || extra_left;
         // 13, 14: entries that name no standing row end on a clean read.
-        let other_debt = match self.earlier {
-            Earlier::OldDebt => !read(own_a) || own_left,
-            Earlier::SlugDebt => !read(desktop_a) || late,
-            _ => false,
-        };
+        // A copy that stays has an entry of its own, for the engine it is on.
+        let other_debt = late
+            || match self.earlier {
+                Earlier::OldDebt => !read(own_a),
+                Earlier::SlugDebt => !read(desktop_a),
+                _ => false,
+            };
         let row_debt = owed && row;
         SweepState {
             own,
@@ -1907,6 +1909,100 @@ fn listing(store: &Arc<InMemorySweepStore>, lists: Vec<HostScan>) -> HostCopySwe
         Box::new(|| "i".into()),
     )
     .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))))
+}
+
+/// A service is late because its copy came up while a run was going, and the
+/// engine it is on is not read for a while. Nothing is done before that engine
+/// was read without the copy, or the copy was removed. Another socket that is
+/// skipped all the time does not matter.
+#[test]
+fn b10_a_late_copy_waits_for_the_engine_it_is_on() {
+    let scan = |engines: &[EngineRef], there: bool, skipped: &[&str]| HostScan {
+        copies: Vec::from_iter(there.then(|| HostCopy {
+            slug: "earnfm".into(),
+            container_id: "late".into(),
+            managed: true,
+            engine: engine_b(),
+        })),
+        engines_checked: engines.to_vec(),
+        ..skipping(skipped)
+    };
+    let both = [checked_engine(), engine_b()];
+    let b = engine_b().addr;
+    for starts in [Starts::Removal, Starts::Sweep] {
+        // The copy is in the last list only, or in the one before it only.
+        for seen_last in [true, false] {
+            for removed in [true, false] {
+                let case = format!("{starts:?}, seen last {seen_last}, removed {removed}");
+                let away = || scan(&both[..1], false, &[&b, "unix:///other"]);
+                let mut lists = vec![scan(&both, false, &["unix:///other"])];
+                lists.extend(if seen_last {
+                    [away(), scan(&both, true, &["unix:///other"])]
+                } else {
+                    [scan(&both, true, &["unix:///other"]), away()]
+                });
+                // Two runs, of three lists each, that do not read its engine.
+                lists.extend(std::iter::repeat_with(away).take(6));
+                lists.push(scan(&both, removed, &["unix:///other"]));
+                let (calls, there) = (AtomicUsize::new(0), Arc::new(AtomicBool::new(true)));
+                let (listed, by_id) = (there.clone(), there.clone());
+                let store = Arc::new(InMemorySweepStore::default());
+                // The row is of another container, and stays.
+                store.set_deployment("earnfm", "other", "g");
+                let sweeper = HostCopySweeper::new(
+                    Box::new(move |_| {
+                        let n = calls.fetch_add(1, Ordering::SeqCst).min(lists.len() - 1);
+                        let mut scan = lists[n].clone();
+                        scan.copies.retain(|_| listed.load(Ordering::SeqCst));
+                        Ok(scan)
+                    }),
+                    Box::new(|_, _, _, _| panic!("no row names the copy")),
+                    Box::new(move |_, c| {
+                        assert_eq!((&*c.container_id, &c.engine), ("late", &engine_b()));
+                        by_id.store(false, Ordering::SeqCst);
+                        Ok(())
+                    }),
+                    store.clone(),
+                    Box::new(|_| SweepGate::Closed),
+                    Box::new(|| "i".into()),
+                )
+                .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
+                for run in 1..=3 {
+                    assert_ne!(starts.run(&sweeper), Ok(true), "{case}, run {run}");
+                }
+                assert!(there.load(Ordering::SeqCst), "{case}");
+                assert_eq!(starts.run(&sweeper), Ok(true), "{case}");
+                assert_eq!(there.load(Ordering::SeqCst), !removed, "{case}");
+                assert!(store.get_deployment("earnfm").unwrap().is_some(), "{case}");
+                if let Some(rec) = store.get_sweep("i").unwrap() {
+                    assert!(
+                        rec.owed.is_empty() && rec.late.is_empty(),
+                        "{case}: {rec:?}"
+                    );
+                    let names = vec!["earnfm".to_owned(); usize::from(removed)];
+                    assert_eq!(rec.removed, names, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// A copy that came up during a run and went away by itself: its engine reads
+/// clean, so nothing waits for it, and nobody says that the run removed it.
+#[test]
+fn b10_a_late_copy_that_goes_by_itself_is_not_called_removed() {
+    let gone = HostScan {
+        copies: Vec::new(),
+        ..managed_scan()
+    };
+    let store = Arc::new(InMemorySweepStore::default());
+    let sweeper = listing(&store, vec![gone.clone(), managed_scan(), gone]);
+    // The service was not locked, so the next run looks at it again.
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(false));
+    let rec = store.get_sweep("i").unwrap().unwrap();
+    assert!(rec.owed.is_empty() && rec.removed.is_empty(), "{rec:?}");
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
+    assert_eq!(sweeper.seen("i"), Vec::<String>::new());
 }
 
 fn skipping(names: &[&str]) -> HostScan {
