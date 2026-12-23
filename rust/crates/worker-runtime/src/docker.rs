@@ -1151,14 +1151,25 @@ impl DockerClient {
 
     /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming progress lines
     /// under the client's normal request timeout (`self.timeout`).
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`) with a per-read idle timeout
+    /// (`self.timeout`) instead of a total transfer deadline, matching 3.x's docker-py read timeout.
     pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
-        self.pull_image_with_deadline(image_ref, self.timeout).await
+        self.pull_image_stream_inner(image_ref, Some(self.timeout))
+            .await
     }
 
     /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming newline-delimited
     /// JSON progress lines without buffering the whole response, with no internal deadline
     /// (callers bound their own wait or share the pull across checks).
     pub async fn pull_image_stream(&self, image_ref: &str) -> Result<(), DockerError> {
+        self.pull_image_stream_inner(image_ref, None).await
+    }
+
+    async fn pull_image_stream_inner(
+        &self,
+        image_ref: &str,
+        per_read_timeout: Option<Duration>,
+    ) -> Result<(), DockerError> {
         const MAX_PULL_LINE_BYTES: usize = 1024 * 1024;
         let query = {
             let (from_image, tag) = split_image_ref(image_ref);
@@ -1225,7 +1236,16 @@ impl DockerClient {
             Ok(())
         };
         let mut pending: Vec<u8> = Vec::new();
-        while let Some(frame) = body.frame().await {
+        loop {
+            let next_frame = match per_read_timeout {
+                Some(limit) => tokio::time::timeout(limit, body.frame())
+                    .await
+                    .map_err(|_| DockerError::Timeout)?,
+                None => body.frame().await,
+            };
+            let Some(frame) = next_frame else {
+                break;
+            };
             let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
             let Some(chunk) = frame.data_ref() else {
                 continue;

@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "tidak dapat dijalankan oleh penjaga pagar ({error})",
+  "reason.held.stop_failed": "tidak dapat dihentikan dan masih berjalan ({error}); alasan: {reason}",
     "text": "pemulihannya tidak selesai, jadi datanya mungkin baru setengah tertulis. Hapus layanan beserta datanya dari dasbor CashPilotClub, lalu pulihkan cadangan lagi",
     "source": "d83142d49060"
   },

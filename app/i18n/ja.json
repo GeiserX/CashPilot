@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "フェンスガードが起動できませんでした ({error})",
+  "reason.held.stop_failed": "停止できず実行中のままです ({error})。理由: {reason}",
     "text": "このサービスの復元が完了しなかったため、データが中途半端に書き込まれている可能性があります。CashPilotClub のダッシュボードからサービスをデータごと削除してから、もう一度バックアップを復元してください",
     "source": "d83142d49060"
   },

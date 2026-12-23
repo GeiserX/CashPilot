@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "el guardia de la valla no pudo iniciarlo ({error})",
+  "reason.held.stop_failed": "no se pudo detener y sigue en ejecución ({error}); motivo: {reason}",
     "text": "una restauración suya no terminó, así que sus datos pueden estar escritos a medias. Elimina el servicio junto con sus datos desde el panel de CashPilotClub y vuelve a restaurar la copia de seguridad",
     "source": "d83142d49060"
   },

@@ -84,7 +84,7 @@ fn push_py_json_str(out: &mut String, s: &str) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
+            c if (c as u32) < 0x20 || c == '\x7f' => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c if c.is_ascii() => out.push(c),
@@ -251,13 +251,18 @@ mod tests {
         env.insert("A".to_owned(), " 1 ".to_owned());
         env.insert("B".to_owned(), "two".to_owned());
         let digest = identity_digest(&svc, &env, "k").unwrap();
-        assert_eq!(digest.len(), 16);
+        assert_eq!(digest, "6687949fa55047fb");
         assert_eq!(
             py_json_dumps_pairs(&[
                 ("A".to_owned(), "1".to_owned()),
                 ("B".to_owned(), "two".to_owned())
             ]),
             r#"[["A", "1"], ["B", "two"]]"#
+        );
+        // DEL (0x7f) is escaped as \u007f, matching Python json.dumps.
+        assert_eq!(
+            py_json_dumps_pairs(&[("K".to_owned(), "\x7f".to_owned())]),
+            r#"[["K", "\u007f"]]"#
         );
         // Empty values or empty key return None.
         assert!(identity_digest(&svc, &env, "").is_none());

@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "strażnik zapory nie mógł go uruchomić ({error})",
+  "reason.held.stop_failed": "nie udało się go zatrzymać i nadal działa ({error}); powód: {reason}",
     "text": "jego przywracanie nie zakończyło się, więc jego dane mogą być zapisane tylko częściowo. Usuń usługę razem z danymi z panelu CashPilotClub, a potem ponownie przywróć kopię zapasową",
     "source": "d83142d49060"
   },

@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "não pôde ser iniciado pela guarda da cerca ({error})",
+  "reason.held.stop_failed": "não pôde ser parado e continua em execução ({error}); motivo: {reason}",
     "text": "uma restauração dele não terminou, então os dados dele podem estar gravados pela metade. Remova o serviço junto com os dados pelo painel do CashPilotClub e depois restaure o backup de novo",
     "source": "d83142d49060"
   },

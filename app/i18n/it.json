@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "non è stato possibile avviarlo dal controllo della barriera ({error})",
+  "reason.held.stop_failed": "non è stato possibile arrestarlo ed è ancora in esecuzione ({error}); motivo: {reason}",
     "text": "un suo ripristino non è terminato, quindi i suoi dati potrebbero essere scritti a metà. Rimuovi il servizio insieme ai suoi dati dalla dashboard di CashPilotClub, poi ripristina di nuovo il backup",
     "source": "d83142d49060"
   },

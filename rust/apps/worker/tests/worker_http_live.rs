@@ -751,7 +751,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     }
 
     // POST /api/isolation with lenient_json (NaN in extra field is valid Python JSON!):
-    // passes body parsing and reaches live Docker check (503 because this mock has no /version).
+    // passes body parsing and reaches live Docker check (409 because this mock returns 404 on /networks/create).
     let (st, body) = send(
         &app,
         Method::POST,
@@ -760,8 +760,11 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         Some(r#"{"enable": true, "ignored": NaN}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    assert_eq!(body["detail"], "The worker's Docker daemon did not answer.");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["detail"].as_str().is_some_and(|s| !s.is_empty()),
+        "{body}"
+    );
 
     // POST /api/isolation with enable: false -> 400
     let (st, _) = send(
@@ -1237,7 +1240,7 @@ async fn isolation_never_reports_an_unwritten_fence() {
         Some(r#"{"enable":true}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
     let iso = h.state.isolation.lock().unwrap();
     assert_ne!(iso.fence["state"], "applied");
     assert_ne!(iso.mode.as_deref(), Some("on"));

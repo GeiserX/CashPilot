@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "hindi masimulan ng bantay ng bakod ({error})",
+  "reason.held.stop_failed": "hindi maitigil at tumatakbo pa rin ({error}); dahilan: {reason}",
     "text": "hindi natapos ang isang restore nito, kaya maaaring kalahati lang ang naisulat sa data nito. Alisin ang serbisyo kasama ang data nito mula sa dashboard ng CashPilotClub, saka i-restore muli ang backup",
     "source": "d83142d49060"
   },

@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "펜스 가드가 시작하지 못했습니다 ({error})",
+  "reason.held.stop_failed": "중지하지 못해 계속 실행 중입니다 ({error}); 이유: {reason}",
     "text": "이 서비스의 복원이 완료되지 않아 데이터가 절반만 기록되었을 수 있습니다. CashPilotClub 대시보드에서 서비스를 데이터와 함께 제거한 다음 백업을 다시 복원하십시오",
     "source": "d83142d49060"
   },

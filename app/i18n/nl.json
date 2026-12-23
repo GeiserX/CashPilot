@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "kon niet worden gestart door de afschermingswachter ({error})",
+  "reason.held.stop_failed": "kon niet worden gestopt en draait nog steeds ({error}); reden: {reason}",
     "text": "een herstel ervan is niet voltooid, dus de gegevens kunnen half geschreven zijn. Verwijder de dienst samen met zijn gegevens vanaf het CashPilotClub-dashboard en herstel daarna de back-up opnieuw",
     "source": "d83142d49060"
   },

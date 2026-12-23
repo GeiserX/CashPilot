@@ -12908,6 +12908,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
+  "reason.held.start_failed": "تعذر تشغيله بواسطة حارس السياج ({error})",
+  "reason.held.stop_failed": "تعذر إيقافه ولا يزال قيد التشغيل ({error})؛ السبب: {reason}",
     "text": "لم تكتمل استعادة له، لذا قد تكون بياناته مكتوبة جزئيًا. أزل الخدمة مع بياناتها من لوحة تحكم CashPilotClub، ثم استعد النسخة الاحتياطية مرة أخرى",
     "source": "d83142d49060"
   },

@@ -126,6 +126,15 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
             ),
         )
         .route(
+            "/networks",
+            get(|State(st): State<Arc<Mutex<FakeDockerState>>>| async move {
+                if st.lock().unwrap().down {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
+                }
+                Json(json!([])).into_response()
+            }),
+        )
+        .route(
             "/containers/create",
             post(
                 |State(st): State<Arc<Mutex<FakeDockerState>>>,
