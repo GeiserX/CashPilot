@@ -11,6 +11,7 @@ pub mod maintenance;
 pub mod network;
 pub mod retry_device_links;
 pub mod stale_workers;
+pub mod startup_sync;
 pub mod update_check;
 pub mod windowed_signals;
 

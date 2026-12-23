@@ -260,6 +260,16 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             }
             Ok(())
         }
+        Step::Startup(StartupStep::WarmSessionEpochs) => {
+            if let Err(err) = crate::jobs::startup_sync::warm_session_epochs(jobs) {
+                eprintln!("Could not warm session epochs at startup: {err}");
+            }
+            Ok(())
+        }
+        Step::Startup(StartupStep::BackfillIdentities) => {
+            let _ = crate::jobs::startup_sync::backfill_identities(jobs);
+            Ok(())
+        }
         Step::Startup(StartupStep::LoadNotificationPreferences) => {
             // Port of `app/main.py:_load_notification_prefs` (`:3658-3665`):
             // best-effort read; fall back to defaults on error.
