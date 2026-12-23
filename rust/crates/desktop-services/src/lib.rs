@@ -37,8 +37,8 @@ pub use preflight::{
 
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
-    ContainerError, DeploySpec, DeploymentRecord, DesktopApp, MountSpec, NOT_ON_NETWORK,
-    RemovalPlan, RemoveOptions, SlugLocker, StartGate,
+    ContainerError, DeploySpec, DeploymentRecord, DesktopApp, DirectHold, MountSpec,
+    NOT_ON_NETWORK, RemovalPlan, RemoveOptions, SlugLocker, StartGate,
 };
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_docker_engine::{
@@ -97,6 +97,8 @@ pub struct ServiceManager {
     catalog: Arc<DesktopCatalogProvider>,
     locker: SlugLocker,
     update_guard: ImageUpdateGuard,
+    /// One pass of [`Self::hold_direct`] at a time, with what the bell says after it.
+    hold_lock: tokio::sync::Mutex<()>,
     /// Held from a fence check to the start or deploy of a fence-gated container, and around
     /// `enable_isolation`'s enable, so a fence change cannot land between them (Go
     /// `fence.reconcileMu`, `runtime.go:456-463, 859-880`). The `LanFence` trait has no
@@ -119,6 +121,7 @@ impl ServiceManager {
             catalog: Arc::new(DesktopCatalogProvider::new(catalog)),
             locker: SlugLocker::new(),
             update_guard: ImageUpdateGuard::new(),
+            hold_lock: tokio::sync::Mutex::new(()),
             fence_lock: tokio::sync::Mutex::new(()),
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
@@ -138,6 +141,7 @@ impl ServiceManager {
             catalog,
             locker: SlugLocker::new(),
             update_guard: ImageUpdateGuard::new(),
+            hold_lock: tokio::sync::Mutex::new(()),
             fence_lock: tokio::sync::Mutex::new(()),
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
@@ -487,6 +491,7 @@ impl ServiceManager {
                     message: e.to_string(),
                 }
             })?;
+        self.wanted_by_user(slug, 1);
 
         if let Some(proxy) = left_proxy {
             // Go manager.go:672-678: the primary runs from this machine's own IP now, as
@@ -503,13 +508,14 @@ impl ServiceManager {
             );
         }
 
-        for copy_spec in &copy_specs {
+        for (copy_spec, n) in copy_specs.iter().zip(2..) {
             self.app
                 .engines()
                 .runtime
                 .deploy(&held, copy_spec, gate, &|_| {}, cancel.clone())
                 .await
                 .map_err(|e| e.to_string())?;
+            self.wanted_by_user(slug, n);
         }
 
         // M9 / M13: Scale down extra copies with their own per-copy volumes (Go manager.go:704).
@@ -638,13 +644,7 @@ impl ServiceManager {
     pub async fn stop_service(&self, slug: &str) -> Result<(), String> {
         self.app.ready()?;
         let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        let timeout_secs = self.stop_timeout_for(slug);
-        self.app
-            .engines()
-            .runtime
-            .stop(&held, slug, 1, timeout_secs, self.app.cancellation_token())
-            .await
-            .map_err(|e| e.to_string())?;
+        self.stop_by_user(&held, slug, 1).await?;
         let _ = lifecycle::update_deployment_status(&self.app, slug, "exited");
         lifecycle::record_runtime_event(&self.app, slug, "stopped", "");
         Ok(())
@@ -669,6 +669,113 @@ impl ServiceManager {
         Ok(())
     }
 
+    /// Stop copy `instance` of `slug` for the user. The fence's guard starts a fence-gated
+    /// container by itself, so it is told first, and told otherwise when the stop failed and
+    /// the container still runs (Go `Stop`, `runtime.go:795-840`).
+    async fn stop_by_user(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        instance: u32,
+    ) -> Result<(), String> {
+        let name = container_name(slug, instance);
+        let engines = self.app.engines();
+        let told = engines.lan_fence.mark_stopped(&name, true);
+        if let Err(e) = &told
+            && self.is_gated(slug, &BTreeMap::new())
+        {
+            // Go go.runtime.deploy.stopNotRecorded.
+            return Err(format!("could not record the stop of {name}: {e}"));
+        }
+        let cancel = self.app.cancellation_token();
+        let timeout_secs = self.stop_timeout_for(slug);
+        let stopped = engines
+            .runtime
+            .stop(held, slug, instance, timeout_secs, cancel.clone())
+            .await;
+        if stopped.is_err()
+            && told == Ok(true)
+            && let Ok(c) = engines.runtime.inspect(slug, instance, cancel).await
+            && matches!(c.status.as_str(), "running" | "restarting" | "paused")
+        {
+            let _ = engines.lan_fence.mark_stopped(&name, false);
+        }
+        stopped.map_err(|e| e.to_string())
+    }
+
+    /// The user wants this container to run, so an earlier stop of it no longer counts. A
+    /// note that cannot be cleared only keeps a crashed one down until the next start.
+    fn wanted_by_user(&self, slug: &str, instance: u32) {
+        let name = container_name(slug, instance);
+        let _ = self.app.engines().lan_fence.mark_stopped(&name, false);
+    }
+
+    /// Bring every direct container in line with what may run from this computer's own IP
+    /// now. Where that is refused, Docker stops starting it by itself and it is stopped; where
+    /// it is allowed again, Docker may, and nothing is started. A second call waits, so the
+    /// last one goes by the newest setting and says what is left, which the bell shows.
+    pub async fn hold_direct(&self) -> Vec<String> {
+        let _pass = self.hold_lock.lock().await;
+        let left = self.hold_direct_pass().await;
+        let _ = self.app.set_unsettled(left.clone());
+        left
+    }
+
+    async fn hold_direct_pass(&self) -> Vec<String> {
+        let engines = self.app.engines();
+        let cancel = self.app.cancellation_token();
+        // One that cannot be read counts as one that may refuse.
+        let any = !matches!(self.app.proxied_only(), Ok(false));
+        let routed = self.app.routed_services();
+        let all = any || !matches!(&routed, Ok(slugs) if slugs.is_empty());
+        let slugs = match engines.runtime.direct_slugs(all, cancel.clone()).await {
+            Ok(slugs) => slugs,
+            Err(e) => return vec![format!("Docker ({e})")],
+        };
+        let mark_stopped = |name: &str, stopped: bool| {
+            let told = engines.lan_fence.mark_stopped(name, stopped);
+            told.map_err(|e| e.to_string())
+        };
+        let mut left = Vec::new();
+        for (slug, marked) in slugs {
+            if !any && !marked && matches!(&routed, Ok(slugs) if !slugs.contains(&slug)) {
+                continue;
+            }
+            // Read under the service's lock: a pass that waited goes by the newest setting.
+            let (held, _guard) = match self.locker.try_lock(&slug) {
+                Ok(held) => held,
+                Err(e) => {
+                    left.push(format!("{slug} ({e})"));
+                    continue;
+                }
+            };
+            let hold = DirectHold {
+                direct: self.app.as_ref(),
+                gated: self.is_gated(&slug, &BTreeMap::new()),
+                stop_timeout_secs: self.stop_timeout_for(&slug),
+                mark_stopped: &mark_stopped,
+            };
+            let done = engines
+                .runtime
+                .settle_direct(&held, &slug, hold, cancel.clone())
+                .await;
+            match done {
+                Ok(done) => {
+                    left.extend(done.left);
+                    for (instance, why) in done.stopped {
+                        if instance == 1 {
+                            let _ =
+                                lifecycle::update_deployment_status(&self.app, &slug, "stopped");
+                        }
+                        lifecycle::record_runtime_event(&self.app, &slug, "stopped", &why);
+                    }
+                }
+                Err(e) => left.push(format!("{slug} ({e})")),
+            }
+        }
+        left
+    }
+
     /// Start (or, with `restart`, restart) copy `instance` of `slug` for the user. Returns the
     /// hold on the service.
     ///
@@ -687,7 +794,10 @@ impl ServiceManager {
             let (held, guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
             lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
             match self.start_guarded(&held, slug, instance, restart).await? {
-                None => return Ok(guard),
+                None => {
+                    self.wanted_by_user(slug, instance);
+                    return Ok(guard);
+                }
                 Some(why) if repaired => {
                     let name = container_name(slug, instance);
                     return Err(format!("{name} was not started: {why}"));
@@ -804,13 +914,7 @@ impl ServiceManager {
         }
         self.app.ready()?;
         let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        let timeout_secs = self.stop_timeout_for(slug);
-        self.app
-            .engines()
-            .runtime
-            .stop(&held, slug, n, timeout_secs, self.app.cancellation_token())
-            .await
-            .map_err(|e| e.to_string())?;
+        self.stop_by_user(&held, slug, n).await?;
         lifecycle::record_runtime_event(&self.app, slug, "copy_stopped", &format!("copy {n}"));
         Ok(())
     }
@@ -1945,7 +2049,7 @@ mod tests {
     use cashpilot_desktop_app::{
         Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain,
         FakeLanFence, FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar,
-        FakeUpstreamProvider, FenceStatus, LanFence, NoopEventSink, StartupOptions,
+        FakeUpstreamProvider, FenceStatus, FirewallError, LanFence, NoopEventSink, StartupOptions,
     };
 
     struct TestHarness {
@@ -3777,6 +3881,22 @@ requirements:
             self.inner
                 .restart(held, slug, instance, gate, timeout_secs, cancel)
         }
+        fn direct_slugs(
+            &self,
+            all: bool,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
+            self.inner.direct_slugs(all, cancel)
+        }
+        fn settle_direct<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            slug: &'a str,
+            hold: ct::DirectHold<'a>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<ct::DirectSettled, ContainerError>> {
+            self.inner.settle_direct(held, slug, hold, cancel)
+        }
         fn remove<'a>(
             &'a self,
             held: &'a ct::HeldSlug,
@@ -3983,6 +4103,240 @@ requirements:
             let calls = h.runtime.calls();
             assert!(!calls.contains(&during.to_owned()), "{during}: {calls:?}");
         }
+    }
+
+    async fn proxied_only(h: &TestHarness, on: bool) {
+        let set = BTreeMap::from([("proxiedOnly".to_owned(), on.to_string())]);
+        h.app.save_settings(&set).await.unwrap();
+    }
+
+    /// Two copies of `honeygain` and the fence-gated `mysterium`, all running.
+    async fn hold_harness() -> TestHarness {
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        let vals = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
+        ]);
+        let two = DeployOptions {
+            instances: Some(2),
+            ..DeployOptions::default()
+        };
+        h.mgr.deploy_service("honeygain", &vals, two).await.unwrap();
+        h.mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap();
+        h
+    }
+
+    fn stops_recorded(h: &TestHarness, slug: &str) -> Vec<String> {
+        h.app
+            .with_store(|store| {
+                let mut stmt = store
+                    .connection()
+                    .prepare(
+                        "SELECT detail FROM runtime_events WHERE slug = ?1 AND event = 'stopped'",
+                    )
+                    .unwrap();
+                stmt.query_map([slug], |row| row.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap()
+            })
+            .unwrap()
+    }
+
+    /// The message of the bell entry about containers that are not settled.
+    async fn unsettled_bell(h: &TestHarness) -> Option<String> {
+        let bell = h.app.notifications().await.unwrap();
+        bell.into_iter()
+            .find(|n| n.message.starts_with("Could not finish changing: "))
+            .map(|n| n.message)
+    }
+
+    /// Proxy-only holds every direct container and tells what it stopped once. Off again, it
+    /// gives back what it took and starts nothing. A gated one waits for the user.
+    #[tokio::test]
+    async fn a_hold_follows_the_setting() {
+        let h = hold_harness().await;
+        let before = h.runtime.calls().len();
+        assert!(h.mgr.hold_direct().await.is_empty());
+        assert_eq!(h.runtime.calls().len(), before, "nothing to hold");
+
+        proxied_only(&h, true).await;
+        for _ in 0..2 {
+            assert!(h.mgr.hold_direct().await.is_empty());
+            assert_eq!(h.runtime.held_policies().len(), 3);
+            assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"]);
+            let told = stops_recorded(&h, "honeygain");
+            assert_eq!(told.len(), 2, "{told:?}");
+            assert!(told[0].contains("only through a proxy"), "{told:?}");
+            for slug in ["honeygain", "mysterium"] {
+                let row = lifecycle::get_deployment(&h.app, slug).unwrap().unwrap();
+                assert_eq!(row.status, "stopped", "{slug}");
+            }
+        }
+
+        proxied_only(&h, false).await;
+        let before = h.runtime.calls().len();
+        assert!(h.mgr.hold_direct().await.is_empty());
+        assert!(h.runtime.held_policies().is_empty());
+        let calls = h.runtime.calls().split_off(before);
+        let only = |c: &String| c == "direct_slugs" || c.starts_with("settle_direct:");
+        assert!(calls.iter().all(only), "{calls:?}");
+        assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"]);
+        h.mgr.start_service("mysterium").await.unwrap();
+        assert!(h.fence.stopped().is_empty());
+    }
+
+    /// With the setting off, a recorded route holds its own service and no other.
+    #[tokio::test]
+    async fn a_recorded_route_holds_only_its_service() {
+        let h = hold_harness().await;
+        h.app
+            .with_store_mut(|store| {
+                let add = "INSERT INTO routes (slug, proxy_id, created_at) VALUES ('honeygain', 7, '2026-12-16T00:00:00Z')";
+                store.connection().execute(add, []).unwrap();
+            })
+            .unwrap();
+        assert!(h.mgr.hold_direct().await.is_empty());
+        let held = h.runtime.held_policies();
+        assert_eq!(
+            held,
+            [("honeygain".to_owned(), 1), ("honeygain".to_owned(), 2)]
+        );
+        let calls = h.runtime.calls();
+        assert!(!calls.contains(&"settle_direct:mysterium".to_owned()));
+    }
+
+    /// What a pass could not finish is named in the bell until a later pass finished it.
+    #[tokio::test]
+    async fn the_bell_names_what_a_hold_left() {
+        let h = hold_harness().await;
+        proxied_only(&h, true).await;
+        for way in ["busy", "policy", "no listing"] {
+            let busy = (way == "busy").then(|| h.mgr.locker.try_lock("honeygain").unwrap());
+            match way {
+                "policy" => h.runtime.set_unsettled(&["honeygain"]),
+                "no listing" => h
+                    .runtime
+                    .set_failure(Some(ContainerError::Failed("answer too large".to_owned()))),
+                _ => {}
+            }
+            let left = h.mgr.hold_direct().await;
+            let name = if way == "no listing" {
+                "Docker"
+            } else {
+                "honeygain"
+            };
+            assert!(
+                !left.is_empty() && left.iter().all(|l| l.contains(name)),
+                "{way}: {left:?}"
+            );
+            let bell = unsettled_bell(&h).await.unwrap();
+            assert!(bell.contains(&left.join(", ")), "{way}: {bell}");
+
+            drop(busy);
+            h.runtime.set_unsettled(&[]);
+            h.runtime.set_failure(None);
+            assert!(h.mgr.hold_direct().await.is_empty(), "{way}");
+            assert_eq!(unsettled_bell(&h).await, None, "{way}");
+        }
+    }
+
+    /// A setting that cannot be read stops nothing and gives nothing back.
+    #[tokio::test]
+    async fn a_hold_without_a_readable_setting_changes_nothing() {
+        let h = hold_harness().await;
+        let config = image_updates::app_dir_of(&h.app)
+            .unwrap()
+            .join("config.json");
+        std::fs::write(config, "{corrupt json").unwrap();
+        let left = h.mgr.hold_direct().await;
+        assert_eq!(left.len(), 3, "{left:?}");
+        assert!(h.runtime.held_policies().is_empty());
+        assert!(stops_recorded(&h, "honeygain").is_empty());
+    }
+
+    /// On and off quickly: the second pass waits for the first one, bell included, and what
+    /// it finds is the newest setting.
+    #[tokio::test]
+    async fn a_second_hold_waits_and_goes_by_the_newest_setting() {
+        let h = hold_harness().await;
+        proxied_only(&h, true).await;
+        let (app, first) = (
+            Arc::clone(&h.app),
+            Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        );
+        h.runtime.set_before_gate(move |call| {
+            let (app, first) = (Arc::clone(&app), Arc::clone(&first));
+            Box::pin(async move {
+                if call == "settle_direct:mysterium"
+                    && first.swap(false, std::sync::atomic::Ordering::SeqCst)
+                {
+                    for _ in 0..50 {
+                        tokio::task::yield_now().await;
+                    }
+                    let off = BTreeMap::from([("proxiedOnly".to_owned(), "false".to_owned())]);
+                    app.save_settings(&off).await.unwrap();
+                }
+            })
+        });
+        let before = h.runtime.calls().len();
+        let (_, left) = tokio::join!(h.mgr.hold_direct(), h.mgr.hold_direct());
+        assert!(left.is_empty(), "{left:?}");
+        let mut calls = h.runtime.calls().split_off(before);
+        calls.retain(|c| c.contains("direct"));
+        let one = [
+            "direct_slugs",
+            "settle_direct:honeygain",
+            "settle_direct:mysterium",
+        ];
+        assert_eq!(calls[..3], one);
+        assert_eq!(calls[3..5], one[..2], "{calls:?}");
+        assert!(h.runtime.held_policies().is_empty());
+        assert_eq!(unsettled_bell(&h).await, None);
+    }
+
+    /// The fence's guard starts a gated container by itself, so a stop by the user is noted
+    /// before it, and goes when it failed or when the user starts or deploys it again.
+    #[tokio::test]
+    async fn a_stop_by_the_user_is_noted_until_the_user_starts_it() {
+        let h = hold_harness().await;
+        let node = ["cashpilot-mysterium"];
+        for again in ["start", "restart", "deploy"] {
+            h.mgr.stop_service("mysterium").await.unwrap();
+            assert_eq!(h.fence.stopped(), node);
+            match again {
+                "start" => h.mgr.start_service("mysterium").await.unwrap(),
+                "restart" => h.mgr.restart_service("mysterium").await.unwrap(),
+                _ => {
+                    let (none, opts) = (BTreeMap::new(), DeployOptions::default());
+                    h.mgr
+                        .deploy_service("mysterium", &none, opts)
+                        .await
+                        .unwrap();
+                }
+            }
+            assert!(h.fence.stopped().is_empty(), "{again}");
+        }
+
+        h.runtime.set_fail_stops(true);
+        h.mgr.stop_service("mysterium").await.unwrap_err();
+        assert!(h.fence.stopped().is_empty(), "it still runs");
+        h.runtime.set_fail_stops(false);
+
+        // Without the note the guard would start it again, so it is not stopped. Nothing
+        // starts the other one.
+        let broken = FirewallError::Failed("disk full".to_owned());
+        h.fence.set_failure(Some(broken));
+        let err = h.mgr.stop_service("mysterium").await.unwrap_err();
+        assert!(err.contains("could not record the stop"), "{err}");
+        let stops = |calls: Vec<String>| calls.iter().filter(|c| *c == "stop:mysterium:1").count();
+        assert_eq!(stops(h.runtime.calls()), 4);
+        h.mgr.stop_service("honeygain").await.unwrap();
+        h.mgr.stop_service_copy("honeygain", 2).await.unwrap();
     }
 
     /// Go Deploy (services/manager.go:672-678): once the direct primary runs, the route is

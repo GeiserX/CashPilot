@@ -50,12 +50,13 @@ impl StopRecord {
         read_locked(&g)
     }
 
-    /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`.
-    pub fn mark(&self, name: &str, stopped: bool) -> Result<(), String> {
+    /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`. Answers
+    /// whether that changed the record.
+    pub fn mark(&self, name: &str, stopped: bool) -> Result<bool, String> {
         let mut g = self.inner.lock().unwrap();
         let mut names = read_locked(&g)?;
         if names.contains(name) == stopped {
-            return Ok(());
+            return Ok(false);
         }
         if stopped {
             names.insert(name.to_owned());
@@ -64,7 +65,7 @@ impl StopRecord {
         }
         let Some(path) = g.0.clone() else {
             g.1 = names;
-            return Ok(());
+            return Ok(true);
         };
         // BTreeSet is sorted, as Go's sort.Strings.
         let body = names.iter().fold(String::new(), |mut b, n| {
@@ -97,7 +98,7 @@ impl StopRecord {
             let _ = std::fs::remove_file(&tmp);
             return Err(e.to_string());
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -167,7 +168,7 @@ pub struct GatedStarts<D: Docker> {
     pub slugs: SlugLocker,
     pub stopped: StopRecord,
     /// Go `startRefused`, under `stateMu`.
-    refused: Mutex<BTreeSet<String>>,
+    pub(crate) refused: Mutex<BTreeSet<String>>,
     /// Go `f.gated(slug)`: the catalog marks the service fence-gated.
     pub(crate) gated_slug: Box<dyn Fn(&str) -> bool + Send + Sync>,
     /// Go `fence.status`, the status the dashboard reads; the reconcile shares it.

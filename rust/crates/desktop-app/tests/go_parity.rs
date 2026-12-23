@@ -2363,6 +2363,7 @@ fn p2_17_path_escape_encodes_comma_slash_semicolon_and_question() {
             pending_device_links: &[],
             reminders: &[],
             stalls: &[],
+            unsettled: &[],
         });
     let msg = &notices[0].message;
     assert!(

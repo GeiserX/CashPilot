@@ -124,6 +124,26 @@ impl SettlingMarks {
         }
     }
 
+    /// Every name that has a mark.
+    pub fn all(&self) -> Result<BTreeSet<String>, String> {
+        let st = self
+            .inner
+            .lock()
+            .map_err(|_| "settling marks poisoned".to_owned())?;
+        let Some(dir) = &st.dir else {
+            return Ok(st.mem.clone());
+        };
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+            Err(e) => return Err(format!("read {}: {e}", dir.display())),
+        };
+        entries
+            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("read {}: {e}", dir.display()))
+    }
+
     /// Whether `name`'s replacement was left in its check period. A mark that cannot be
     /// read counts as there: undoing an update is the safe side. A mark that is not empty
     /// is of the LAN fence crate's recovery and names the containers it is about: whatever
@@ -139,6 +159,34 @@ impl SettlingMarks {
                 Err(e) => e.kind() != std::io::ErrorKind::NotFound,
             },
         }
+    }
+}
+
+/// What a pass over the direct containers did, by container ID.
+#[derive(Debug, Default)]
+pub struct HoldMarks {
+    /// The containers that got the restart policy `no`. Docker cannot tell that `no` from
+    /// one the user set, and only the first one is given back.
+    pub(crate) policy: SettlingMarks,
+    /// Stopped ones that the fence's guard was not told about yet. In memory only.
+    pub(crate) untold: SettlingMarks,
+}
+
+impl HoldMarks {
+    pub(crate) fn is_empty(&self) -> Result<bool, ContainerError> {
+        self.all().map(|all| all.is_empty())
+    }
+
+    pub(crate) fn all(&self) -> Result<BTreeSet<String>, ContainerError> {
+        let mut all = self.policy.all().map_err(ContainerError::Failed)?;
+        all.extend(self.untold.all().map_err(ContainerError::Failed)?);
+        Ok(all)
+    }
+
+    /// Drop the marks of the container `id`, which is gone.
+    pub(crate) fn forget(&self, id: &str) {
+        let _ = self.policy.clear(id);
+        let _ = self.untold.clear(id);
     }
 }
 

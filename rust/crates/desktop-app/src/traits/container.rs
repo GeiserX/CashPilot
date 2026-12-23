@@ -489,6 +489,13 @@ pub struct RouteError {
     pub message: String,
 }
 
+impl RouteError {
+    /// The setting or the route could not be read, so nobody knows whether it may run.
+    pub fn is_unknown(&self) -> bool {
+        matches!(self.code, "setting_unknown" | "route_unknown")
+    }
+}
+
 impl fmt::Display for RouteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
@@ -539,6 +546,29 @@ impl StartGate<'_> {
             ..self
         }
     }
+}
+
+/// What [`ContainerRuntime::settle_direct`] needs to know about a service.
+#[derive(Clone, Copy)]
+pub struct DirectHold<'a> {
+    pub direct: &'a dyn DirectStart,
+    /// The service runs only behind the LAN fence, whose guard starts it again by itself.
+    pub gated: bool,
+    pub stop_timeout_secs: u32,
+    /// Notes for that guard that a container was stopped on purpose, or that it was not
+    /// (see [`crate::LanFence::mark_stopped`]).
+    pub mark_stopped: &'a MarkStopped<'a>,
+}
+
+pub type MarkStopped<'a> = dyn Fn(&str, bool) -> Result<bool, String> + Send + Sync + 'a;
+
+/// What [`ContainerRuntime::settle_direct`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DirectSettled {
+    /// The copies it stopped, each with the reason.
+    pub stopped: Vec<(u32, String)>,
+    /// The containers that are not settled yet, each with the reason.
+    pub left: Vec<String>,
 }
 
 /// Async, cancellable engine trait for Docker / Podman / native earner providers.
@@ -637,6 +667,25 @@ pub trait ContainerRuntime: Send + Sync {
         timeout_secs: u32,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
+    /// The services that have a direct container, stopped and set-aside ones included. `true`
+    /// for one with a container whose restart policy [`Self::settle_direct`] changed. Without
+    /// `all` only those are wanted, and when there are none the engine is not asked.
+    fn direct_slugs(
+        &self,
+        all: bool,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>>;
+    /// Make the direct containers of `slug` fit what `hold.direct` says now. Refused: the
+    /// engine does not start them by itself any more, and what is up is stopped. Allowed: a
+    /// restart policy that this changed before is `unless-stopped` again, and nothing is
+    /// started. Not known: nothing is changed.
+    fn settle_direct<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        hold: DirectHold<'a>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<DirectSettled, ContainerError>>;
     fn remove<'a>(
         &'a self,
         held: &'a HeldSlug,
@@ -746,6 +795,24 @@ impl ContainerRuntime for UnavailableContainerRuntime {
         &self,
         _cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<Vec<ContainerEvent>, ContainerError>> {
+        Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
+    }
+
+    fn direct_slugs(
+        &self,
+        _all: bool,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
+        Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
+    }
+
+    fn settle_direct<'a>(
+        &'a self,
+        _held: &'a HeldSlug,
+        _slug: &'a str,
+        _hold: DirectHold<'a>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<DirectSettled, ContainerError>> {
         Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
     }
 
@@ -864,6 +931,11 @@ mod fake {
         /// `fence_network` of each gate so far.
         fence_networks: Vec<Option<String>>,
         off_network: usize,
+        /// Containers whose restart policy a pass set to `no`.
+        held_policies: BTreeSet<(String, u32)>,
+        /// Containers that a pass cannot settle.
+        unsettled: BTreeSet<String>,
+        fail_stops: bool,
     }
 
     type BeforeGate = Arc<dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync>;
@@ -898,6 +970,10 @@ mod fake {
                 code,
                 message: format!("not from this IP: {code}"),
             });
+        }
+
+        pub fn allow(&self) {
+            *self.refusal.lock().unwrap() = None;
         }
 
         /// Each question so far: the service, and the route the user agreed to leave.
@@ -994,6 +1070,22 @@ mod fake {
                 }
             }
             gate.check(slug)
+        }
+
+        /// The containers a pass set to restart policy `no` and did not give back yet.
+        pub fn held_policies(&self) -> Vec<(String, u32)> {
+            let st = self.inner.lock().unwrap();
+            st.held_policies.iter().cloned().collect()
+        }
+
+        /// Every stop fails, and the container runs on.
+        pub fn set_fail_stops(&self, fail: bool) {
+            self.inner.lock().unwrap().fail_stops = fail;
+        }
+
+        /// The engine refuses to change the restart policy of these services.
+        pub fn set_unsettled(&self, slugs: &[&str]) {
+            self.inner.lock().unwrap().unsettled = slugs.iter().map(|s| (*s).to_owned()).collect();
         }
 
         /// The filtered network each deploy, start and restart so far was given.
@@ -1277,6 +1369,87 @@ mod fake {
             })
         }
 
+        fn direct_slugs(
+            &self,
+            all: bool,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                let mut st = self.inner.lock().unwrap();
+                if !all && st.held_policies.is_empty() {
+                    return Ok(BTreeMap::new());
+                }
+                st.calls.push("direct_slugs".to_owned());
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                let mut out = BTreeMap::new();
+                for key in st.containers.keys() {
+                    *out.entry(key.0.clone()).or_default() |= st.held_policies.contains(key);
+                }
+                Ok(out)
+            })
+        }
+
+        fn settle_direct<'a>(
+            &'a self,
+            held: &'a HeldSlug,
+            slug: &'a str,
+            hold: DirectHold<'a>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<DirectSettled, ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                held.verify(slug)?;
+                let call = format!("settle_direct:{slug}");
+                let before = self.inner.lock().unwrap().before_gate.clone();
+                if let Some(before) = before {
+                    before(call.clone()).await;
+                }
+                let allowed = hold.direct.direct_start_allowed(slug, None);
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(call);
+                let mut done = DirectSettled::default();
+                let keys: Vec<_> = st
+                    .containers
+                    .keys()
+                    .filter(|k| k.0 == slug)
+                    .cloned()
+                    .collect();
+                for key in keys {
+                    let name = container_name(slug, key.1);
+                    match &allowed {
+                        _ if st.unsettled.contains(slug) => {
+                            done.left.push(format!("{name} (update refused)"));
+                        }
+                        Err(e) if e.is_unknown() => done.left.push(format!("{name} ({e})")),
+                        Ok(()) => {
+                            st.held_policies.remove(&key);
+                        }
+                        Err(why) => {
+                            st.held_policies.insert(key.clone());
+                            let Some(c) = st.containers.get_mut(&key) else {
+                                continue;
+                            };
+                            if c.status == "running" {
+                                if hold.gated {
+                                    (hold.mark_stopped)(&name, true)
+                                        .map_err(ContainerError::Failed)?;
+                                }
+                                c.status = "exited".to_owned();
+                                done.stopped.push((key.1, why.to_string()));
+                                if let Some(d) = st.details.get_mut(&key) {
+                                    d.status = "exited".to_owned();
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(done)
+            })
+        }
+
         fn create_network<'a>(
             &'a self,
             name: &'a str,
@@ -1371,6 +1544,9 @@ mod fake {
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
                 st.calls.push(format!("stop:{slug}:{inst}"));
+                if st.fail_stops {
+                    return Err(ContainerError::Failed("stop refused".to_owned()));
+                }
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }

@@ -49,6 +49,10 @@ pub trait LanFence: Send + Sync {
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<(), FirewallError>>;
     fn known_egress_ip(&self) -> Option<String>;
+    /// Note that the container `name` was stopped on purpose, so that the guard does not
+    /// start it again, or, with `stopped` false, that the user started it. Answers whether
+    /// that is new.
+    fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError>;
 }
 
 /// Honest production stub wired until B19c supplies the real LAN-fence implementation.
@@ -92,11 +96,17 @@ impl LanFence for UnavailableLanFence {
     fn known_egress_ip(&self) -> Option<String> {
         None
     }
+
+    /// No guard here starts anything.
+    fn mark_stopped(&self, _name: &str, _stopped: bool) -> Result<bool, FirewallError> {
+        Ok(false)
+    }
 }
 
 #[cfg(any(test, feature = "fakes"))]
 mod fake {
     use super::*;
+    use std::collections::BTreeSet;
     use std::sync::Mutex;
 
     struct FakeLanFenceState {
@@ -104,6 +114,7 @@ mod fake {
         egress_ip: Option<String>,
         fail_with: Option<FirewallError>,
         calls: Vec<String>,
+        stopped: BTreeSet<String>,
     }
 
     /// In-memory fake implementation of [`LanFence`].
@@ -135,6 +146,7 @@ mod fake {
                     egress_ip: None,
                     fail_with: None,
                     calls: Vec::new(),
+                    stopped: BTreeSet::new(),
                 }),
                 before_reconcile: Mutex::new(None),
             }
@@ -155,6 +167,11 @@ mod fake {
         /// What happens at each [`LanFence::reconcile`].
         pub fn set_before_reconcile(&self, f: impl Fn() + Send + Sync + 'static) {
             *self.before_reconcile.lock().unwrap() = Some(Box::new(f));
+        }
+
+        /// The containers noted as stopped on purpose.
+        pub fn stopped(&self) -> Vec<String> {
+            self.inner.lock().unwrap().stopped.iter().cloned().collect()
         }
 
         pub fn calls(&self) -> Vec<String> {
@@ -227,6 +244,18 @@ mod fake {
 
         fn known_egress_ip(&self) -> Option<String> {
             self.inner.lock().unwrap().egress_ip.clone()
+        }
+
+        fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError> {
+            let mut st = self.inner.lock().unwrap();
+            if let Some(ref err) = st.fail_with {
+                return Err(err.clone());
+            }
+            Ok(if stopped {
+                st.stopped.insert(name.to_owned())
+            } else {
+                st.stopped.remove(name)
+            })
         }
     }
 }

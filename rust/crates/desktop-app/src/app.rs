@@ -47,7 +47,7 @@ use cashpilot_desktop_runtime::keychain::{
 use cashpilot_store_desktop::Store;
 use rusqlite::OptionalExtension;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -233,6 +233,8 @@ struct RunningCore {
     unlinked_devices: BTreeMap<String, Vec<String>>,
     reminders: Vec<ReminderItem>,
     stalls: Vec<Notification>,
+    /// Direct containers that a pass could not bring in line with what may run here.
+    unsettled: Vec<String>,
 }
 
 enum Lifecycle {
@@ -648,6 +650,7 @@ impl DesktopApp {
             unlinked_devices: BTreeMap::new(),
             reminders: Vec::new(),
             stalls: Vec::new(),
+            unsettled: Vec::new(),
         };
 
         // Publish store and Ready state atomically under a single state -> store lock transition,
@@ -1615,6 +1618,14 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// Name the direct containers that are not in line yet with what may run from this
+    /// computer's own IP. The bell shows them until this is called without any.
+    pub fn set_unsettled(&self, unsettled: Vec<String>) -> Result<(), String> {
+        let mut guard = self.lock_state()?;
+        require_ready_mut(&mut guard)?.unsettled = unsettled;
+        Ok(())
+    }
+
     /// The config this app holds in memory, read without the config lock, as Go
     /// reads `a.cfg.Config()` (`mode.go:45-47`, `reminders_app.go:42-45`).
     pub fn live_config(&self) -> Result<DesktopConfig, String> {
@@ -1706,9 +1717,10 @@ impl DesktopApp {
         };
 
         let outdated = outdated_services(&deployments, &catalog_meta);
-        let stalls = {
+        let (stalls, unsettled) = {
             let guard = self.lock_state()?;
-            require_ready(&guard)?.stalls.clone()
+            let core = require_ready(&guard)?;
+            (core.stalls.clone(), core.unsettled.clone())
         };
         Ok(build_notifications(&NotificationInputs {
             locale: &locale,
@@ -1723,6 +1735,7 @@ impl DesktopApp {
             pending_device_links: &pending_links,
             reminders: &reminders,
             stalls: &stalls,
+            unsettled: &unsettled,
         }))
     }
 
@@ -1787,9 +1800,10 @@ impl DesktopApp {
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
 
-        let stalls = {
+        let (stalls, unsettled) = {
             let guard = self.lock_state()?;
-            require_ready(&guard)?.stalls.clone()
+            let core = require_ready(&guard)?;
+            (core.stalls.clone(), core.unsettled.clone())
         };
         let notifications = build_notifications(&NotificationInputs {
             locale: &locale,
@@ -1804,6 +1818,7 @@ impl DesktopApp {
             pending_device_links: &pending_links,
             reminders: &active_reminders,
             stalls: &stalls,
+            unsettled: &unsettled,
         });
 
         let mut retrying_devices = BTreeMap::new();
@@ -1934,6 +1949,21 @@ impl DesktopApp {
                 self.service_name(slug)
             ),
         })
+    }
+
+    /// The services that have a recorded route, read from the store now.
+    pub fn routed_services(&self) -> Result<BTreeSet<String>, String> {
+        self.with_store(|store| {
+            let mut stmt = store
+                .connection()
+                .prepare("SELECT slug FROM routes")
+                .map_err(|e| e.to_string())?;
+            let slugs = stmt
+                .query_map([], |row| row.get(0))
+                .map_err(|e| e.to_string())?;
+            slugs.collect::<Result<_, _>>().map_err(|e| e.to_string())
+        })
+        .and_then(|read| read)
     }
 
     fn service_name(&self, slug: &str) -> String {

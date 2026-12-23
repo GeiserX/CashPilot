@@ -191,6 +191,22 @@ impl ContainerRuntime for StatsRuntime {
         self.inner
             .restart(held, slug, instance, gate, timeout_secs, cancel)
     }
+    fn direct_slugs(
+        &self,
+        all: bool,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
+        self.inner.direct_slugs(all, cancel)
+    }
+    fn settle_direct<'a>(
+        &'a self,
+        held: &'a cashpilot_desktop_app::HeldSlug,
+        slug: &'a str,
+        hold: cashpilot_desktop_app::DirectHold<'a>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<cashpilot_desktop_app::DirectSettled, ContainerError>> {
+        self.inner.settle_direct(held, slug, hold, cancel)
+    }
     fn remove<'a>(
         &'a self,
         held: &'a HeldSlug,

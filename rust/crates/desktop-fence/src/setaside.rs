@@ -423,7 +423,7 @@ impl<D: Docker> SetAside<D> {
             old = rename_back(&self.docker, deadline, name, &restart.id).await?;
             back = true;
         }
-        back |= start_again(
+        let again = start_again(
             &self.docker,
             deadline,
             name,
@@ -432,10 +432,9 @@ impl<D: Docker> SetAside<D> {
             &self.gated_slug,
         )
         .await?;
-        Ok(if back {
-            ts("go.runtime.aside.updateUndone", &[("name", name)])
-        } else {
-            String::new()
+        Ok(match again {
+            Again::No if !back => String::new(),
+            again => undone(name, &again),
         })
     }
 
@@ -487,7 +486,14 @@ impl<D: Docker> SetAside<D> {
                 return ts("go.runtime.aside.previousFenced", &[("problem", &problem)]);
             }
         }
-        if let Err(e) = start_direct(&self.docker, deadline, &now).await {
+        let failed = match not_direct(&self.docker, &now) {
+            Some(why) => Some(why),
+            None => within(deadline, self.docker.start(&now.id))
+                .await
+                .err()
+                .map(|e| e.to_string()),
+        };
+        if let Some(e) = failed {
             return ts("go.runtime.aside.previousNotStarted", &[("error", &e)]);
         }
         ts("go.runtime.aside.previousRunning", &[])
@@ -545,26 +551,41 @@ async fn rename_back<D: Docker + ?Sized>(
         .map_err(|e| wrap("go.runtime.aside.checkFailed", &[("name", name)], &e))
 }
 
-/// Starts the container of a service that may run from this computer's own IP.
-async fn start_direct<D: Docker + ?Sized>(
-    docker: &D,
-    deadline: Instant,
-    c: &Inspect,
-) -> Result<(), String> {
+/// Why the container `c` may not run from this computer's own IP now.
+fn not_direct<D: Docker + ?Sized>(docker: &D, c: &Inspect) -> Option<String> {
     let slug = c.labels.as_ref().and_then(|l| l.get(LABEL_SERVICE));
     docker
         .direct_start_allowed(slug.map_or("", String::as_str), None)
-        .map_err(|e| e.to_string())?;
-    within(deadline, docker.start(&c.id))
-        .await
-        .map_err(|e| e.to_string())
+        .err()
+        .map(|e| e.to_string())
+}
+
+/// What [`start_again`] did.
+enum Again {
+    Started,
+    /// Not for it to start.
+    No,
+    /// It may not run from this computer's own IP, and stays stopped until the user starts it.
+    Refused(String),
+}
+
+fn undone(name: &str, again: &Again) -> String {
+    let mut note = ts("go.runtime.aside.updateUndone", &[("name", name)]);
+    if let Again::Refused(why) = again {
+        note.push(' ');
+        note.push_str(&ts(
+            "go.runtime.aside.previousNotStarted",
+            &[("error", why)],
+        ));
+    }
+    note
 }
 
 /// Starts `old`, which has its name back, if the update is what stopped it: it ran
 /// before, has not run since `restart` was recorded, and is not fence-gated by its label
-/// or by the catalog (the fence guard starts those). `false` when it is not for this to
-/// start. What Docker does not say is an error, and so is a service that may not run from
-/// this computer's own IP, so that the mark stays.
+/// or by the catalog (the fence guard starts those). What Docker does not say is an error,
+/// so that the mark stays. A service that may not run from this computer's own IP is not: the
+/// undo is complete, and a later pass must not start what the user left stopped.
 async fn start_again<D: Docker + ?Sized>(
     docker: &D,
     deadline: Instant,
@@ -572,7 +593,7 @@ async fn start_again<D: Docker + ?Sized>(
     old: &Inspect,
     restart: &Restart,
     gated_slug: &(dyn Fn(&str) -> bool + Send + Sync),
-) -> Result<bool, String> {
+) -> Result<Again, String> {
     let labels = old
         .labels
         .as_ref()
@@ -583,16 +604,22 @@ async fn start_again<D: Docker + ?Sized>(
     }
     match old.state.as_deref() {
         Some("exited") => {}
-        Some("created" | "running" | "restarting" | "paused") => return Ok(false),
+        Some("created" | "running" | "restarting" | "paused") => return Ok(Again::No),
         _ => return Err(unknown(name, "state")),
     }
     if old.started_at != restart.started_at || is_gated(labels, gated_slug) {
-        return Ok(false);
+        return Ok(Again::No);
     }
-    start_direct(docker, deadline, old)
-        .await
-        .map_err(|e| ts("go.runtime.aside.previousNotStarted", &[("error", &e)]))?;
-    Ok(true)
+    if let Some(why) = not_direct(docker, old) {
+        return Ok(Again::Refused(why));
+    }
+    within(deadline, docker.start(&old.id)).await.map_err(|e| {
+        ts(
+            "go.runtime.aside.previousNotStarted",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    Ok(Again::Started)
 }
 
 /// Go `recoverSetAside` (setaside.go:122-198). `record` is told which container an undone
@@ -661,8 +688,8 @@ async fn settle_aside<D: Docker + ?Sized>(
         // From the rename on, the calls get their own bound (setaside.go:162-165).
         let pdeadline = Instant::now() + CLEANUP_SLACK;
         let old = rename_back(docker, pdeadline, name, &left.id).await?;
-        start_again(docker, pdeadline, name, &old, &restart, gated_slug).await?;
-        return Ok(ts("go.runtime.aside.updateUndone", &[("name", name)]));
+        let again = start_again(docker, pdeadline, name, &old, &restart, gated_slug).await?;
+        return Ok(undone(name, &again));
     }
     if let Some(h) = &held {
         if h.state.as_deref() != Some("created") {
@@ -1573,7 +1600,7 @@ mod tests {
     }
 
     /// An update that is undone, at once or by a later pass, starts nothing from this IP when
-    /// that is not allowed. The mark stays, so it is started once that is allowed again.
+    /// that is not allowed. The answer says so, and the mark goes: no later pass starts it.
     #[tokio::test]
     async fn an_undone_update_does_not_start_from_this_ip_when_not_allowed() {
         for later in [false, true] {
@@ -1589,13 +1616,14 @@ mod tests {
                 d
             };
             *d.no_direct.lock().unwrap() = Some("only proxies".into());
-            app(&d, dir.path()).recover_all().await;
+            let s = app(&d, dir.path());
+            let said = s.recover(far(), PAWNS).await.unwrap();
+            assert!(said.contains("only proxies"), "{said}");
             assert_eq!((d.starts(), state(&d).as_str()), (0, "exited"), "{later}");
-            let err = app(&d, dir.path()).recover(far(), PAWNS).await.unwrap_err();
-            assert!(err.contains("only proxies"), "{err}");
+            assert!(!s.settling.pending(PAWNS), "{later}");
             *d.no_direct.lock().unwrap() = None;
             app(&d, dir.path()).recover_all().await;
-            assert_eq!((d.starts(), state(&d).as_str()), (1, "running"), "{later}");
+            assert_eq!((d.starts(), state(&d).as_str()), (0, "exited"), "{later}");
         }
         let d = FakeDocker::default();
         d.add(aside("pawns"));

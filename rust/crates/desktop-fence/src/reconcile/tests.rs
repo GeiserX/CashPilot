@@ -880,3 +880,29 @@ async fn the_filter_stays_while_docker_may_restart_a_gated_earner() {
         assert_eq!(f.snapshot().state, "reduced", "{case}");
     }
 }
+
+/// The guard does not start a node that was stopped on purpose, and starts it again by itself
+/// once the user wanted it to run, also one whose start was refused before.
+#[tokio::test]
+async fn a_node_stopped_on_purpose_waits_for_the_user() {
+    let (f, _io) = fixture("exited");
+    let running = || f.gated.docker.container("cashpilot-node").unwrap().state == "running";
+    assert_eq!(f.mark_stopped("cashpilot-node", true), Ok(true));
+    assert_eq!(f.mark_stopped("cashpilot-node", true), Ok(false));
+    f.reconcile_once().await;
+    assert!(!running());
+    assert!(!f.gated.guard().await);
+
+    let refused = || f.gated.refused.lock().unwrap().contains("cashpilot-node");
+    f.gated
+        .refused
+        .lock()
+        .unwrap()
+        .insert("cashpilot-node".to_owned());
+    assert_eq!(f.mark_stopped("cashpilot-node", true), Ok(false));
+    assert!(refused(), "a stop does not lift it");
+    assert_eq!(f.mark_stopped("cashpilot-node", false), Ok(true));
+    assert!(!refused());
+    f.reconcile_once().await;
+    assert!(running());
+}

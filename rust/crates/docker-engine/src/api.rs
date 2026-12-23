@@ -10,7 +10,7 @@ use crate::gpu::{
 };
 use crate::session::{EngineSession, SessionError};
 use crate::settle::{
-    IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT, SettleSignal, SettleTiming,
+    HoldMarks, IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT, SettleSignal, SettleTiming,
     SettlingMarks, remove_old_image, settle,
 };
 use crate::transport::{DEFAULT_REQUEST_TIMEOUT, HttpResponse, TransportError};
@@ -21,7 +21,8 @@ use crate::wallet::{
 use bytes::Bytes;
 use cashpilot_desktop_app::{
     ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats, DataMount,
-    DeploySpec, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemoveOptions, RouteError, StartGate,
+    DeploySpec, DirectHold, DirectSettled, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemoveOptions,
+    RouteError, StartGate,
 };
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -465,26 +466,7 @@ struct ApiContainerSummary {
 pub async fn list_managed_containers(
     session: &EngineSession,
 ) -> Result<Vec<ContainerInfo>, ContainerError> {
-    let filters = json!({
-        "label": [
-            format!("{LABEL_MANAGED}=true"),
-            format!("{LABEL_RUNTIME}={DESKTOP_RUNTIME_LABEL}")
-        ]
-    })
-    .to_string();
-    let path = format!("/containers/json?all=1&filters={}", encode_seg(&filters));
-    let resp = session
-        .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
-        .await
-        .map_err(map_transport_err)?;
-    check_status(&resp, "list containers")?;
-    let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
-        .map_err(|e| ContainerError::Failed(format!("invalid container list JSON: {e}")))?;
-
-    let items: Vec<ApiContainerSummary> = items
-        .into_iter()
-        .filter(|item| is_desktop_container(&item.labels) && !is_proxied(&item.labels))
-        .collect();
+    let items = list_direct(session).await?;
     // A copy a deploy set aside (`<name>-replaced`) is not listed while its own copy
     // exists: it keeps the copy's labels, and would read as a second, stopped copy
     // (Go runtime.go:1257, setaside.go:249-262). Left alone it is the service.
@@ -527,6 +509,30 @@ pub async fn list_managed_containers(
             .then_with(|| a.instance.cmp(&b.instance))
     });
     Ok(out)
+}
+
+/// Every direct container of this app, stopped and set-aside ones included.
+async fn list_direct(session: &EngineSession) -> Result<Vec<ApiContainerSummary>, ContainerError> {
+    let filters = json!({
+        "label": [
+            format!("{LABEL_MANAGED}=true"),
+            format!("{LABEL_RUNTIME}={DESKTOP_RUNTIME_LABEL}")
+        ]
+    })
+    .to_string();
+    let path = format!("/containers/json?all=1&filters={}", encode_seg(&filters));
+    let resp = session
+        .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
+        .await
+        .map_err(map_transport_err)?;
+    check_status(&resp, "list containers")?;
+    let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
+        .map_err(|e| ContainerError::Failed(format!("invalid container list JSON: {e}")))?;
+
+    Ok(items
+        .into_iter()
+        .filter(|item| is_desktop_container(&item.labels) && !is_proxied(&item.labels))
+        .collect())
 }
 
 #[derive(Debug, Deserialize)]
@@ -577,6 +583,11 @@ pub(crate) struct ApiInspectHealth {
 }
 
 impl ApiInspectState {
+    /// It has a process, or gets one back without the app: a paused one can go on.
+    fn is_up(&self) -> bool {
+        self.runs_or_restarts() || self.status.eq_ignore_ascii_case("paused")
+    }
+
     /// Docker says it runs or is restarting (Go `runsOrRestarts`). A daemon that sends only
     /// `Status` is read from it.
     fn runs_or_restarts(&self) -> bool {
@@ -611,12 +622,26 @@ struct ApiInspectHostConfig {
     network_mode: String,
     #[serde(default, rename = "Runtime")]
     runtime: String,
+    #[serde(default, rename = "RestartPolicy")]
+    restart_policy: ApiRestartPolicy,
     #[serde(default, rename = "Devices")]
     devices: Option<Vec<ApiDeviceMapping>>,
     #[serde(default, rename = "DeviceRequests")]
     device_requests: Option<Vec<ApiDeviceRequest>>,
     #[serde(default, rename = "PortBindings")]
     port_bindings: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ApiRestartPolicy {
+    #[serde(default, rename = "Name")]
+    name: String,
+}
+
+impl ApiRestartPolicy {
+    fn is_no(&self) -> bool {
+        matches!(self.name.as_str(), "" | "no")
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -2572,6 +2597,176 @@ pub async fn restart_managed_container(
     let req_timeout = DEFAULT_REQUEST_TIMEOUT + Duration::from_secs(u64::from(timeout_secs));
     let resp = send_decided(session, gate, slug, Some(&raw), &path, req_timeout).await?;
     check_started(&resp, &format!("restart {name}"))
+}
+
+/// [`cashpilot_desktop_app::ContainerRuntime::direct_slugs`] on a session. This listing is
+/// complete, so the marks of containers it does not have go.
+pub async fn direct_slugs(
+    session: &EngineSession,
+    marks: &HoldMarks,
+) -> Result<BTreeMap<String, bool>, ContainerError> {
+    let items = list_direct(session).await?;
+    let marked = marks.all()?;
+    for id in &marked {
+        if !items.iter().any(|item| item.id == *id) {
+            marks.forget(id);
+        }
+    }
+    let mut slugs = BTreeMap::new();
+    for item in items {
+        if let Some(slug) = item.labels.get(LABEL_SERVICE).filter(|s| !s.is_empty()) {
+            *slugs.entry(slug.clone()).or_default() |= marked.contains(&item.id);
+        }
+    }
+    Ok(slugs)
+}
+
+/// [`cashpilot_desktop_app::ContainerRuntime::settle_direct`] on a session. One container
+/// that cannot be settled does not keep the others from it.
+pub async fn settle_direct(
+    session: &EngineSession,
+    slug: &str,
+    hold: DirectHold<'_>,
+    marks: &HoldMarks,
+) -> Result<DirectSettled, ContainerError> {
+    let mut done = DirectSettled::default();
+    for item in list_direct(session).await? {
+        if item.labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug) {
+            continue;
+        }
+        let name = summary_name(&item.names);
+        let mut stopped = None;
+        if let Err(e) = settle_one(session, slug, &name, &item.id, hold, marks, &mut stopped).await
+        {
+            done.left.push(format!("{name} ({})", reason_of(&e)));
+        }
+        if let Some(why) = stopped {
+            done.stopped.push((instance_of(&item.labels), why));
+        }
+    }
+    Ok(done)
+}
+
+/// Settle one direct container. `stopped` gets the reason when it was stopped now, also when
+/// something else about it is not settled.
+async fn settle_one(
+    session: &EngineSession,
+    slug: &str,
+    name: &str,
+    id: &str,
+    hold: DirectHold<'_>,
+    marks: &HoldMarks,
+    stopped: &mut Option<String>,
+) -> Result<(), ContainerError> {
+    let c = match inspect_raw(session, id).await {
+        Ok(c) => c,
+        Err(ContainerError::NotFound(_)) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let up = c.state.is_up();
+    let gated =
+        hold.gated || c.config.labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true");
+    // A stop that the guard could not be told about is told now, unless it was started since.
+    let told = if marks.untold.pending(id) && !up {
+        (hold.mark_stopped)(name, true).map(|_| ())
+    } else {
+        Ok(())
+    };
+    if told.is_ok() {
+        let _ = marks.untold.clear(id);
+    }
+    let told = told.map_err(ContainerError::Failed);
+
+    let ask = || hold.direct.direct_start_allowed(slug, None);
+    match ask() {
+        Ok(()) => {
+            let marked = marks.policy.all().map_err(ContainerError::Failed)?;
+            if marked.contains(id) {
+                // The guard starts a gated one, never Docker by itself.
+                if !gated && c.host_config.restart_policy.is_no() {
+                    set_restart_policy(session, id, "unless-stopped").await?;
+                }
+                marks.policy.clear(id).map_err(ContainerError::Failed)?;
+            }
+            return told;
+        }
+        Err(e) if e.is_unknown() => return Err(ContainerError::Refused(e)),
+        Err(_) => {}
+    }
+    let policy = async {
+        if c.host_config.restart_policy.is_no() {
+            return Ok(());
+        }
+        // The mark first: a change that nobody noted could not be given back.
+        marks.policy.mark(id).map_err(ContainerError::Failed)?;
+        set_restart_policy(session, id, "no").await
+    }
+    .await;
+    // What is up stops, also when Docker refused the change.
+    if up {
+        match ask() {
+            Ok(()) => return policy,
+            Err(e) if e.is_unknown() => return Err(ContainerError::Refused(e)),
+            Err(why) => {
+                let told = stop_held(session, name, id, gated, hold, marks).await?;
+                *stopped = Some(why.to_string());
+                return policy.and(told);
+            }
+        }
+    }
+    policy.and(told)
+}
+
+/// Stop the container `id`. The guard is told before that one it starts by itself stops, and
+/// told otherwise when it did not stop after all. The inner result is what the guard answered.
+async fn stop_held(
+    session: &EngineSession,
+    name: &str,
+    id: &str,
+    gated: bool,
+    hold: DirectHold<'_>,
+    marks: &HoldMarks,
+) -> Result<Result<(), ContainerError>, ContainerError> {
+    let told = if gated {
+        (hold.mark_stopped)(name, true)
+    } else {
+        Ok(false)
+    };
+    if told.is_err() {
+        let _ = marks.untold.mark(id);
+    }
+    if let Err(e) = stop_container_by_name(session, id, hold.stop_timeout_secs).await
+        && !matches!(&e, ContainerError::NotFound(_))
+    {
+        let still_up = inspect_raw(session, id).await.map(|c| c.state.is_up());
+        if !matches!(still_up, Ok(false)) {
+            if matches!((&told, still_up), (Ok(true), Ok(true))) {
+                let _ = (hold.mark_stopped)(name, false);
+            }
+            return Err(e);
+        }
+    }
+    Ok(told.map(|_| ()).map_err(ContainerError::Failed))
+}
+
+async fn set_restart_policy(
+    session: &EngineSession,
+    id: &str,
+    policy: &str,
+) -> Result<(), ContainerError> {
+    let payload = serde_json::to_vec(&json!({ "RestartPolicy": { "Name": policy } }))
+        .map_err(|e| ContainerError::Failed(format!("serialize update payload: {e}")))?;
+    let resp = session
+        .request(
+            Method::POST,
+            &format!("/containers/{}/update", encode_seg(id)),
+            Some(Bytes::from(payload)),
+            Some("application/json"),
+            DEFAULT_REQUEST_TIMEOUT,
+        )
+        .await
+        .map_err(map_transport_err)?;
+    check_status(&resp, "change the restart policy")
 }
 
 pub async fn remove_volume(

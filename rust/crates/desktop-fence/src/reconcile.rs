@@ -98,8 +98,10 @@ pub trait FenceIo: Send + Sync {
 }
 
 pub trait GuardJobs: Send + Sync {
-    /// Stop every direct copy that is up, a paused one too, when nothing may run from this
-    /// computer's own IP. The loop calls it before its first check, and then again and again.
+    /// Keep the direct containers in line with what may run from this computer's own IP: the
+    /// restart policy of each, also of one that is down, and a stop for what is up. The loop
+    /// calls it before its first check, and then again and again, so a pass that was cut off
+    /// or could not finish is finished by a later one.
     fn hold_direct(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
     fn start_failed_starts(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
 }
@@ -620,6 +622,15 @@ fn cancellable<'a, T: Send + 'a>(
 }
 
 impl<D: Docker> LanFence for Reconciler<D> {
+    fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError> {
+        if !stopped {
+            self.gated.started_by_user(name);
+        }
+        self.gated
+            .stopped
+            .mark(name, stopped)
+            .map_err(FirewallError::Failed)
+    }
     fn status(&self, _: CancellationToken) -> BoxFuture<'_, AppStatus> {
         Box::pin(async { self.snapshot().into() })
     }
