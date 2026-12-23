@@ -1,7 +1,7 @@
 //! Shared live runtime state for the authenticated 8081 worker HTTP listener.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex, RwLock,
@@ -35,14 +35,23 @@ pub const LABEL_CATEGORY: &str = "cashpilot.category";
 pub const ISOLATION_NETWORK: &str = "cashpilot-isolated";
 pub const MAX_INSTANCES: i64 = 10;
 
+/// Scope of a Docker container-listing outage (`orchestrator._docker_listing_failed`).
+/// A working `Managed` listing ends only an outage that a `Managed` listing opened, never
+/// a wider `Status` outage opened by a full status read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListingOutageScope {
+    Status,
+    Managed,
+}
+
 /// Live health observation state (never calls Docker on `GET /api/health`, matching
 /// `app/worker_api.py:4183-4186`).
 #[derive(Debug, Clone)]
 pub struct HealthTracker {
     pub docker_unreachable_since: Option<Instant>,
-    /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing that
-    /// works ends the outage, never a ping or another call Docker answers.
-    pub docker_listing_failed: bool,
+    /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing of
+    /// the same or wider scope that works ends the outage, never a ping or narrower listing.
+    pub docker_listing_failed: Option<ListingOutageScope>,
     pub ui_connected: bool,
     pub last_heartbeat: String,
     pub last_heartbeat_ok: Instant,
@@ -55,7 +64,7 @@ impl Default for HealthTracker {
     fn default() -> Self {
         Self {
             docker_unreachable_since: None,
-            docker_listing_failed: false,
+            docker_listing_failed: None,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
             last_heartbeat_ok: Instant::now(),
@@ -124,7 +133,10 @@ pub struct WorkerState {
     pub egress_ip_url: Option<String>,
     pub worker_network_env: Option<String>,
     pub proxied_only: bool,
+    pub drift_warnings_enabled: bool,
     pub container_runtime: Option<String>,
+    pub container_runtime_overrides: BTreeMap<String, String>,
+    pub container_runtime_overrides_error: Option<String>,
     pub container_network: Option<String>,
     pub helper_image: Option<String>,
     /// Invalid resolver settings matter only on a custom bridge.
@@ -137,7 +149,10 @@ pub struct WorkerState {
     pub health: Mutex<HealthTracker>,
     pub isolation: Mutex<IsolationState>,
     pub layers: LayersCache,
+    /// Cached full status rows (`orchestrator._status_cache`, 600 s max age).
+    pub status_cache: Mutex<Option<(Instant, Vec<Value>)>>,
     pub identity_values: Mutex<HashMap<String, HashMap<String, String>>>,
+    pub start_retried_at: Mutex<HashMap<String, Instant>>,
     pub heartbeat_state: Mutex<HeartbeatRuntimeState>,
     pub http_client: reqwest::Client,
     pub copy_deploys: Mutex<HashMap<(String, i64), usize>>,
@@ -192,8 +207,6 @@ pub struct WorkerState {
     pub shim_binary: PathBuf,
     /// `CASHPILOT_PIDS_LIMIT` (default 512).
     pub pids_limit: i64,
-    /// `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` (`slug -> runtime`).
-    pub container_runtime_overrides: std::collections::BTreeMap<String, String>,
     /// Raw `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` value, validated at deploy time.
     pub container_runtime_overrides_raw: String,
     /// `constants.DEPLOY_DEADLINE_SECONDS` (900 s).
@@ -262,6 +275,21 @@ impl Drop for CleanupTaskGuard {
     }
 }
 
+/// Format the shutdown-drain timeout message for a tracked cleanup task.
+pub fn format_shutdown_timeout(name: &str, bound: Duration) -> String {
+    if name.starts_with("deploy:") {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
+            bound.as_secs_f64()
+        )
+    } else {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
+            bound.as_secs_f64()
+        )
+    }
+}
+
 /// The catalog the worker image ships, as 3.x's worker reads `services/`.
 pub fn bundled_catalog() -> Arc<Catalog> {
     static CATALOG: LazyLock<Arc<Catalog>> = LazyLock::new(|| {
@@ -312,19 +340,24 @@ impl WorkerState {
             egress_ip_url: None,
             worker_network_env: None,
             proxied_only: false,
+            drift_warnings_enabled: true,
             container_runtime: None,
+            container_runtime_overrides: BTreeMap::new(),
+            container_runtime_overrides_error: None,
             container_network: None,
             helper_image: None,
             container_dns: Ok(None),
             isolation_env: "auto".to_owned(),
             secure_vm_of: None,
             secure_vm_ask_dir: PathBuf::from("/run/cashpilot-vm-ask"),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: crate::read_routes::release_current(),
             docker_proxied,
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
             layers: LayersCache::default(),
+            status_cache: Mutex::new(None),
             identity_values: Mutex::new(HashMap::new()),
+            start_retried_at: Mutex::new(HashMap::new()),
             heartbeat_state: Mutex::new(HeartbeatRuntimeState::default()),
             http_client,
             copy_deploys: Mutex::new(HashMap::new()),
@@ -358,7 +391,6 @@ impl WorkerState {
             earner_secrets_mode: crate::secret_env::MODE_ENV_VALUE.to_owned(),
             shim_binary: crate::secret_env::default_shim_path(),
             pids_limit: 512,
-            container_runtime_overrides: std::collections::BTreeMap::new(),
             container_runtime_overrides_raw: String::new(),
             deploy_deadline: Duration::from_secs(900),
             start_settle_timeout: Duration::from_secs(120),
@@ -547,17 +579,7 @@ impl WorkerState {
                     stuck.sort();
                     for name in &stuck {
                         use std::io::Write;
-                        let msg = if name.starts_with("deploy:") {
-                            format!(
-                                "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
-                                bound.as_secs_f64()
-                            )
-                        } else {
-                            format!(
-                                "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
-                                bound.as_secs_f64()
-                            )
-                        };
+                        let msg = format_shutdown_timeout(name, bound);
                         let _ = writeln!(std::io::stderr(), "{msg}");
                     }
                     return stuck;
@@ -589,7 +611,7 @@ impl WorkerState {
                 | DockerError::ResponseTooLarge { .. },
             ) => {
                 // `_mark_docker_available`: an answer does not end a listing outage.
-                if !tracker.docker_listing_failed {
+                if tracker.docker_listing_failed.is_none() {
                     tracker.docker_unreachable_since = None;
                 }
             }
@@ -607,25 +629,41 @@ impl WorkerState {
     }
 
     /// The outcome of a container listing (`_mark_listing_failed` / `_mark_docker_listed`).
-    /// Any failure, an error status included, is an outage that only a listing that works ends:
-    /// a daemon that answers the ping but cannot list its containers manages nothing.
-    pub fn record_listing_result<T>(&self, res: &Result<T, DockerError>) {
+    /// A `Managed` success never clears an open `Status` outage; only a `Status` success does.
+    pub fn record_listing_result_scoped<T>(
+        &self,
+        res: &Result<T, DockerError>,
+        scope: ListingOutageScope,
+    ) {
         let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
         if res.is_ok() {
-            tracker.docker_listing_failed = false;
+            if scope == ListingOutageScope::Managed
+                && tracker.docker_listing_failed == Some(ListingOutageScope::Status)
+            {
+                return;
+            }
+            tracker.docker_listing_failed = None;
             tracker.docker_unreachable_since = None;
         } else {
-            tracker.docker_listing_failed = true;
+            if tracker.docker_listing_failed != Some(ListingOutageScope::Status) {
+                tracker.docker_listing_failed = Some(scope);
+            }
             tracker
                 .docker_unreachable_since
                 .get_or_insert_with(Instant::now);
         }
     }
 
+    /// Convenience wrapper for full `Status`-scoped container listings.
+    pub fn record_listing_result<T>(&self, res: &Result<T, DockerError>) {
+        self.record_listing_result_scoped(res, ListingOutageScope::Status);
+    }
+
     /// One look at Docker, as 3.x's start, wait-for-Docker, guard and fence loops take it, so
     /// `/api/health` sees an outage even when nothing else calls Docker: a ping, then, while a
-    /// listing outage is open, the listing again (`_recheck_status_listing`).
-    pub async fn observe_docker(&self) {
+    /// listing outage is open, the light full status read again (`_recheck_status_listing`,
+    /// which never populates the status cache).
+    pub async fn observe_docker(self: &Arc<Self>) {
         let ping = self.docker.ping().await;
         self.record_docker_result(&ping);
         let listing_failed = self
@@ -633,8 +671,8 @@ impl WorkerState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .docker_listing_failed;
-        if listing_failed {
-            let _ = crate::read_routes::list_managed_containers(self).await;
+        if listing_failed.is_some() {
+            let _ = crate::status::collect_status_light(self).await;
         }
     }
 

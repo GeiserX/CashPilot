@@ -21,7 +21,7 @@ use regex::Regex;
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
-use crate::{guards, read_routes, state::WorkerState};
+use crate::{guards, read_routes, state::WorkerState, status};
 
 /// Interval between heartbeat cycles (`worker_api.py:HEARTBEAT_INTERVAL`).
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
@@ -127,7 +127,11 @@ pub enum HeartbeatOutcome {
 // Production TLS HTTP client (explicit ring provider + webpki-roots + system CAs)
 // ---------------------------------------------------------------------------
 
-fn roots_from(ssl_cert_file: Option<&str>, system_bundles: &[&str]) -> rustls::RootCertStore {
+fn roots_from(
+    ssl_cert_file: Option<&str>,
+    ssl_cert_dir: Option<&str>,
+    system_bundles: &[&str],
+) -> rustls::RootCertStore {
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     let mut roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
@@ -151,13 +155,28 @@ fn roots_from(ssl_cert_file: Option<&str>, system_bundles: &[&str]) -> rustls::R
             break;
         }
     }
+    if let Some(dir) = ssl_cert_dir.map(str::trim).filter(|s| !s.is_empty())
+        && let Ok(entries) = fs::read_dir(dir)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file()
+                && let Ok(certs) = CertificateDer::pem_file_iter(&path)
+            {
+                for cert in certs.flatten() {
+                    let _ = roots.add(cert);
+                }
+            }
+        }
+    }
     roots
 }
 
-/// Embedded Mozilla root store plus `SSL_CERT_FILE` / system CA bundle.
+/// Embedded Mozilla root store plus `SSL_CERT_FILE`, `SSL_CERT_DIR`, and system CA bundle.
 pub fn default_roots() -> rustls::RootCertStore {
     let env_file = std::env::var("SSL_CERT_FILE").ok();
-    roots_from(env_file.as_deref(), &SYSTEM_CA_BUNDLES)
+    let env_dir = std::env::var("SSL_CERT_DIR").ok();
+    roots_from(env_file.as_deref(), env_dir.as_deref(), &SYSTEM_CA_BUNDLES)
 }
 
 /// Build the production `reqwest::Client` with an explicit `ring` rustls
@@ -558,35 +577,31 @@ pub async fn detect_egress_ip(state: &WorkerState) -> Option<String> {
     None
 }
 
-fn disk_usage(data_dir: &Path) -> Value {
-    let free = fs2::available_space(data_dir);
-    let total = fs2::total_space(data_dir);
-    match (free, total) {
-        (Ok(free_bytes), Ok(total_bytes)) => json!({
-            "path": data_dir.display().to_string(),
-            "free_bytes": free_bytes,
-            "total_bytes": total_bytes,
-        }),
-        _ => Value::Null,
-    }
+async fn disk_usage(data_dir: &Path) -> Value {
+    let path = data_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let free = fs2::available_space(&path);
+        let total = fs2::total_space(&path);
+        match (free, total) {
+            (Ok(free_bytes), Ok(total_bytes)) => json!({
+                "path": path.display().to_string(),
+                "free_bytes": free_bytes,
+                "total_bytes": total_bytes,
+            }),
+            _ => Value::Null,
+        }
+    })
+    .await
+    .unwrap_or(Value::Null)
 }
 
 async fn gpu_info(state: &WorkerState, docker_ok: bool) -> Value {
-    let mut info = if cfg!(target_os = "linux") {
-        json!({
-            "available": null,
-            "devices": [],
-            "detected_by": null,
-            "reason": "GPU detection did not observe a conclusive device list",
-        })
-    } else {
-        json!({
-            "available": null,
-            "devices": [],
-            "detected_by": null,
-            "reason": format!("GPU detection not implemented on {}", os_display_name()),
-        })
-    };
+    let mut info = json!({
+        "available": null,
+        "devices": [],
+        "detected_by": null,
+        "reason": format!("GPU detection is not implemented on {} in this worker yet", os_display_name()),
+    });
     let docker_info = if docker_ok {
         state.layers.docker_info(&state.docker, false).await
     } else {
@@ -698,6 +713,83 @@ fn os_display_name() -> &'static str {
     }
 }
 
+fn os_with_release() -> String {
+    let name = os_display_name();
+    if cfg!(target_os = "linux")
+        && let Ok(rel) = fs::read_to_string("/proc/sys/kernel/osrelease")
+    {
+        let trimmed = rel.trim();
+        if !trimmed.is_empty() {
+            return format!("{name} {trimmed}");
+        }
+    }
+    #[cfg(unix)]
+    if let Ok(out) = std::process::Command::new("uname").arg("-r").output()
+        && out.status.success()
+    {
+        let rel = String::from_utf8_lossy(&out.stdout);
+        let trimmed = rel.trim();
+        if !trimmed.is_empty() {
+            return format!("{name} {trimmed}");
+        }
+    }
+    name.to_owned()
+}
+
+/// Inspect whether any proxied copies, tunnels, route records, or move records exist on this box.
+/// Returns `(Value::Array([]), true)` only when the check succeeded and none exist; otherwise
+/// `(Value::Null, false)` so the server does not mistake unread proxied copies for removed ones.
+async fn proxied_inventory_status(state: &WorkerState, docker_ok: bool) -> (Value, bool) {
+    if !docker_ok {
+        return (Value::Array(Vec::new()), false);
+    }
+    // Check route marker and move record files on disk.
+    let routed_path = state.data_dir.join(".routed");
+    if routed_path.exists() {
+        let non_empty = fs::read_to_string(&routed_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .and_then(|v| v.as_object().map(|m| !m.is_empty()))
+            .unwrap_or(true);
+        if non_empty {
+            return (Value::Null, false);
+        }
+    }
+    if let Ok(entries) = fs::read_dir(&state.data_dir) {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return (Value::Null, false);
+            };
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s == ".proxied_moves" || s == ".proxied_held" {
+                let Ok(content) = fs::read_to_string(entry.path()) else {
+                    return (Value::Null, false);
+                };
+                if content.lines().any(|line| !line.trim().is_empty()) {
+                    return (Value::Null, false);
+                }
+            }
+        }
+    } else if state.data_dir.exists() {
+        return (Value::Null, false);
+    }
+
+    // Check Docker for any proxied copy or tunnel sidecar.
+    let filters = json!({ "label": [format!("{}=true", cashpilot_worker_runtime::MANAGED_LABEL)] });
+    let Ok(containers) = state
+        .docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await
+    else {
+        return (Value::Null, false);
+    };
+    if containers.iter().any(guards::is_proxied) {
+        return (Value::Null, false);
+    }
+    (Value::Array(Vec::new()), true)
+}
+
 fn best_effort_local_ip(fallback_hostname: &str) -> String {
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
         && sock.connect("8.8.8.8:80").is_ok()
@@ -797,11 +889,12 @@ pub async fn build_heartbeat_payload(
         .to_json();
     let layers = state.layers.report(state).await;
     let gpu = gpu_info(state, docker_ok).await;
-    let disk = disk_usage(&state.data_dir);
+    let disk = disk_usage(&state.data_dir).await;
+    let (proxied, proxied_listed) = proxied_inventory_status(state, docker_ok).await;
     let docker_access = read_routes::docker_access_label(state);
 
     let mut sys = Map::new();
-    sys.insert("os".into(), json!(os_display_name()));
+    sys.insert("os".into(), json!(os_with_release()));
     sys.insert("arch".into(), json!(std::env::consts::ARCH));
     sys.insert("hostname".into(), json!(hostname));
     sys.insert("docker_available".into(), json!(docker_ok));
@@ -817,8 +910,8 @@ pub async fn build_heartbeat_payload(
     sys.insert("gpu".into(), gpu);
     sys.insert("isolation".into(), isolation);
     sys.insert("layers".into(), layers);
-    sys.insert("proxied".into(), json!([]));
-    sys.insert("proxied_listed".into(), json!(false));
+    sys.insert("proxied".into(), proxied);
+    sys.insert("proxied_listed".into(), json!(proxied_listed));
     sys.insert("routes_read".into(), json!(true));
     sys.insert("proxied_only".into(), json!(state.proxied_only));
     sys.insert(
@@ -878,18 +971,37 @@ fn is_dns_resolution_error(err: &reqwest::Error) -> bool {
     false
 }
 
-/// Send a single heartbeat to `CASHPILOT_UI_URL/api/workers/heartbeat` (`app/worker_api.py:_send_heartbeat`).
-pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
-    let (containers, containers_listed) = match read_routes::list_managed_containers(state).await {
-        Ok(list) => (list, true),
-        Err(err) => {
-            let _ = writeln!(
-                io::stderr(),
-                "WARNING: Failed to get container status for heartbeat: {err}"
-            );
-            (Vec::new(), false)
+fn transport_error_cause(err: &reqwest::Error) -> String {
+    let mut parts = Vec::new();
+    if err.is_timeout() {
+        parts.push("timed out".to_owned());
+    } else if err.is_connect() {
+        parts.push("connect error".to_owned());
+    } else if err.is_redirect() {
+        parts.push("redirect refused".to_owned());
+    }
+    let mut source: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(err);
+    let mut depth = 0;
+    while let Some(cur) = source
+        && depth < 8
+    {
+        let text = redact_userinfo(&cur.to_string());
+        if !text.is_empty() && !parts.contains(&text) {
+            parts.push(text);
         }
-    };
+        source = cur.source();
+        depth += 1;
+    }
+    if parts.is_empty() {
+        "connection failed".to_owned()
+    } else {
+        parts.join(": ")
+    }
+}
+
+/// Send a single heartbeat to `CASHPILOT_UI_URL/api/workers/heartbeat` (`app/worker_api.py:_send_heartbeat`).
+pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
+    let (containers, containers_listed) = status::collect_heartbeat_containers(state).await;
 
     let ping = state.docker.ping().await;
     state.record_docker_result(&ping);
@@ -940,11 +1052,23 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
     )
     .await;
 
-    let endpoint = format!(
+    let raw_endpoint = format!(
         "{}/api/workers/heartbeat",
         state.ui_url.trim_end_matches('/')
     );
     let sent_key = state.heartbeat_key();
+    // Strip URL userinfo whenever we attach a Bearer key so reqwest sends a single Bearer
+    // Authorization header rather than emitting both Basic (from the URL) and Bearer.
+    let endpoint = if sent_key.is_some()
+        && let Ok(mut parsed) = url::Url::parse(&raw_endpoint)
+        && (!parsed.username().is_empty() || parsed.password().is_some())
+    {
+        let _ = parsed.set_username("");
+        let _ = parsed.set_password(None);
+        parsed.to_string()
+    } else {
+        raw_endpoint
+    };
     let mut req = state.http_client.post(&endpoint).json(&payload);
     if let Some(ref key) = sent_key {
         req = req.header(
@@ -977,10 +1101,8 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
                 }
             };
             let host = ui_host(&state.ui_url);
-            let _ = writeln!(
-                io::stderr(),
-                "WARNING: Heartbeat to {host} failed: connection failed"
-            );
+            let cause = transport_error_cause(&err);
+            let _ = writeln!(io::stderr(), "WARNING: Heartbeat to {host} failed: {cause}");
             if should_hint {
                 let _ = writeln!(
                     io::stderr(),

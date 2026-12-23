@@ -4566,3 +4566,387 @@ async fn serial_override_shutdown_locale_gpu_and_trailing_slash_checks() {
 
     handle.abort();
 }
+
+#[tokio::test]
+async fn recovered_asides_mark_lifecycle_active_refusal_concurrency_and_nits() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+
+    // 1. Normal replace where removal returns 500 -> service removed -> fresh deploy gets fresh_vol,
+    //    and a normal replace where removal succeeds leaves .recovered_asides empty.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container(
+                "old-storj-norm",
+                "cashpilot-storj",
+                "storj",
+                "running",
+                json!([
+                    {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+                ]),
+            );
+            g.faults.insert(
+                "remove_aside".into(),
+                (500, "busy on normal replace".into()),
+            );
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "old-storj-norm",
+                "volumes": {"old_identity": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "normal replace with 500 rm: {body}");
+        let mark_text = std::fs::read_to_string(tmp.path().join(".recovered_asides")).unwrap();
+        assert!(
+            mark_text.lines().any(|l| l.trim() == "old-storj-norm"),
+            "failed removal must keep id in .recovered_asides: {mark_text:?}"
+        );
+
+        // User removes the active container (leaving old-storj-norm as -replaced), then deploys fresh.
+        {
+            let mut g = docker_state.lock().unwrap();
+            let active = g.find_id("cashpilot-storj").unwrap();
+            g.containers.remove(&active);
+        }
+        let (status2, body2) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status2,
+            StatusCode::OK,
+            "fresh deploy after normal replace 500: {body2}"
+        );
+        assert!(
+            body2.get("kept_mounts").is_none(),
+            "must NOT take old_identity after normal replace removal failure: {body2}"
+        );
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("fresh_vol:/app/config:rw")),
+            "expected fresh_vol, got {binds:?}"
+        );
+
+        // Now do a clean replace whose removal succeeds: .recovered_asides must not retain the new old id.
+        let cur_id = docker_state
+            .lock()
+            .unwrap()
+            .find_id("cashpilot-storj")
+            .unwrap();
+        let (status3, body3) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": cur_id,
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status3, StatusCode::OK, "good replace: {body3}");
+        let mark_after = std::fs::read_to_string(tmp.path().join(".recovered_asides")).unwrap();
+        assert!(
+            !mark_after.lines().any(|l| l.trim() == cur_id),
+            "good removal must remove id from .recovered_asides: {mark_after:?}"
+        );
+        handle.abort();
+    }
+
+    // 2. Clean recovery leaves .recovered_asides empty (no leftover id).
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "aside-clean-rm",
+            "cashpilot-storj-replaced",
+            "storj",
+            "exited",
+            json!([
+                {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "clean recovery: {body}");
+        let mark_text =
+            std::fs::read_to_string(tmp.path().join(".recovered_asides")).unwrap_or_default();
+        assert!(
+            mark_text.trim().is_empty(),
+            "good recovery removal must leave .recovered_asides empty: {mark_text:?}"
+        );
+        handle.abort();
+    }
+
+    // 3. Simulated kill between start and removal (mark already on disk) -> fresh deploy gets fresh_vol.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        deploy::mark_aside_recovered(tmp.path(), "aside-killed-mid-rm");
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "aside-killed-mid-rm",
+            "cashpilot-storj-replaced",
+            "storj",
+            "exited",
+            json!([
+                {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "after kill between start and rm: {body}"
+        );
+        assert!(body.get("kept_mounts").is_none());
+        handle.abort();
+    }
+
+    // 4. Marked -replaced that is later started (running) STILL refuses 409 (translated in Spanish)
+    //    so two containers on old_identity can never run together.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        deploy::mark_aside_recovered(tmp.path(), "aside-marked-running");
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "aside-marked-running",
+            "cashpilot-storj-replaced",
+            "storj",
+            "running",
+            json!([
+                {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let resp = router
+            .clone()
+            .oneshot(
+                Request::post("/api/containers/storj/deploy-checked")
+                    .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::ACCEPT_LANGUAGE, "es")
+                    .body(Body::from(
+                        json!({
+                            "image": storj_img,
+                            "expected_container": "none",
+                            "volumes": {"old_identity": {"bind": "/app/config", "mode": "rw"}}
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("no se despleg"),
+            "expected translated Spanish 409 for active marked -replaced: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+
+    // 5. Concurrent mark writes from multiple threads lose zero IDs, and unwritable path does not fail deploy.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut handles = Vec::new();
+        for i in 0..8 {
+            let dir = tmp.path().to_path_buf();
+            handles.push(std::thread::spawn(move || {
+                deploy::mark_aside_recovered(&dir, &format!("cid-concurrent-{i}"));
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let raw = std::fs::read_to_string(tmp.path().join(".recovered_asides")).unwrap();
+        for i in 0..8 {
+            assert!(
+                raw.lines()
+                    .any(|l| l.trim() == format!("cid-concurrent-{i}")),
+                "lost concurrent id cid-concurrent-{i} in {raw:?}"
+            );
+        }
+
+        // Unwritable .recovered_asides (directory at file path) logs warning without failing deploy.
+        let tmp_ro = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp_ro.path().join(".recovered_asides")).unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "old-hg-ro-mark",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp_ro.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({"image": "honeygain/honeygain:latest", "expected_container": "old-hg-ro-mark"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "unwritable mark must not fail deploy: {body}"
+        );
+        handle.abort();
+    }
+
+    // 6. Shutdown timeout message for deploy tasks does not say backup cleanup / PAUSED,
+    //    and Unraid proxy policy fallback inspects `cashpilot-worker` when hostname misses.
+    {
+        let msg = cashpilot_worker::state::format_shutdown_timeout(
+            "deploy:honeygain",
+            Duration::from_secs(120),
+        );
+        assert!(
+            msg.contains("waiting for deploy:honeygain to finish"),
+            "{msg}"
+        );
+        assert!(
+            !msg.contains("PAUSED") && !msg.contains("backup cleanup"),
+            "{msg}"
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ds_u = Arc::new(Mutex::new(FakeDockerState::new()));
+        ds_u.lock().unwrap().add_container(
+            "worker-by-name",
+            "cashpilot-worker",
+            "worker",
+            "running",
+            json!([]),
+        );
+        let (d_u, h_u) = spawn_fake_docker(ds_u).await;
+        let mut st_u = Arc::try_unwrap(make_worker_state(d_u, tmp.path()))
+            .ok()
+            .unwrap();
+        let gpu_pin = st_u
+            .catalog
+            .get("kryptex-ergo")
+            .unwrap()
+            .data()
+            .pointer("/docker/image")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_owned();
+        st_u.docker_proxied = true;
+        st_u.hostname = "custom-unraid-hostname-not-in-docker".into();
+        st_u.proxy_digest_path = tmp.path().join("missing-digest-unraid-2");
+        let r_u = build_worker_router_with_state(Arc::new(st_u));
+        let (status, body) = post_deploy(
+            &r_u,
+            "/api/containers/kryptex-ergo/deploy-checked",
+            json!({"image": gpu_pin}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "Unraid fallback: {body}");
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("unraid-community-applications"),
+            "Unraid fallback to cashpilot-worker failed: {body}"
+        );
+        h_u.abort();
+    }
+
+    // 7. Translated 503 on shutdown before stop (Accept-Language: es).
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let ds = Arc::new(Mutex::new(FakeDockerState::new()));
+        ds.lock().unwrap().add_container(
+            "run-es-sd",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        let (d, h) = spawn_fake_docker(ds).await;
+        let st = make_worker_state(d, tmp.path());
+        st.request_shutdown();
+        let r = build_worker_router_with_state(st);
+        let resp = r
+            .oneshot(
+                Request::post("/api/containers/honeygain/deploy-checked")
+                    .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::ACCEPT_LANGUAGE, "es")
+                    .body(Body::from(
+                        json!({"image": "honeygain/honeygain:latest", "expected_container": "run-es-sd"})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("no se despleg"),
+            "expected translated Spanish 503 on shutdown: {body}"
+        );
+        h.abort();
+    }
+}
