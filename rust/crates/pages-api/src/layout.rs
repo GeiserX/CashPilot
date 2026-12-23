@@ -13,6 +13,13 @@ use std::sync::LazyLock;
 #[derive(Clone)]
 pub struct ScriptNonce(pub String);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RegisterHeading {
+    First,
+    Add,
+    AddShort,
+}
+
 pub const SETUP_TOKEN_MARKER: &str = "Setup token to create the owner account";
 
 static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
@@ -178,29 +185,21 @@ impl<'a> Layout<'a> {
     pub fn register(
         &self,
         is_first: bool,
-        short_add_subtitle: bool,
+        heading: RegisterHeading,
         error: &str,
         setup_token: &str,
     ) -> Response {
         let messages = render::messages(self.locale);
-        let title = messages.t(
-            if is_first {
-                "auth.register.first.title"
-            } else {
-                "auth.register.add.title"
-            },
-            &Value::Null,
-        );
-        let subtitle = messages.t(
-            if is_first {
-                "auth.register.first.subtitle"
-            } else if short_add_subtitle {
-                "auth.register.add.subtitle_short"
-            } else {
-                "auth.register.add.subtitle"
-            },
-            &Value::Null,
-        );
+        let (title_key, subtitle_key) = match heading {
+            RegisterHeading::First => ("auth.register.first.title", "auth.register.first.subtitle"),
+            RegisterHeading::Add => ("auth.register.add.title", "auth.register.add.subtitle"),
+            RegisterHeading::AddShort => (
+                "auth.register.add.title",
+                "auth.register.add.subtitle_short",
+            ),
+        };
+        let title = messages.t(title_key, &Value::Null);
+        let subtitle = messages.t(subtitle_key, &Value::Null);
         let button_text = messages.t("auth.register.button", &Value::Null);
         self.document(
             "auth.html",

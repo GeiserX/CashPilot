@@ -768,3 +768,145 @@ async fn fleet_economics_window_boundary_account_mapping_unpriced_and_future_rea
         "unpriced service must not be treated as measured: {eco}"
     );
 }
+
+#[tokio::test]
+async fn register_first_owner_redirects_to_setup_validates_json_422_rejects_padded_token_and_owner_error_uses_short_subtitle()
+ {
+    let env = setup_fresh();
+    let token = env
+        .store
+        .get_config("_setup_token")
+        .unwrap()
+        .expect("setup token armed on fresh store");
+
+    // 1. Missing required field returns 422 JSON with FastAPI detail array.
+    let missing_pw = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "username=alice&password_confirm=StrongPass123&setup_token={token}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing_pw.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let ct = missing_pw.headers()[header::CONTENT_TYPE].to_str().unwrap();
+    assert!(
+        ct.contains("application/json"),
+        "expected JSON 422, got {ct}"
+    );
+    let body_422: Value =
+        serde_json::from_slice(&to_bytes(missing_pw.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(body_422["detail"][0]["type"], "missing");
+    assert_eq!(
+        body_422["detail"][0]["loc"],
+        serde_json::json!(["body", "password"])
+    );
+
+    // 2. Setup token padded with spaces is rejected with 403.
+    let padded = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "username=alice&password=StrongPass123&password_confirm=StrongPass123&setup_token=+{token}+"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(padded.status(), StatusCode::FORBIDDEN);
+
+    // 3. Valid first-owner creation redirects 303 to /setup (not /).
+    let created = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "username=alice&password=StrongPass123&password_confirm=StrongPass123&setup_token={token}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::SEE_OTHER);
+    assert_eq!(created.headers()[header::LOCATION], "/setup");
+    let cookie = created.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+
+    // 4. Owner GET /register uses full add-user subtitle; owner POST /register error
+    // uses the short add-user subtitle and never echoes a submitted setup_token.
+    let get_add = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/register")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_add.status(), StatusCode::OK);
+    let get_add_html = String::from_utf8(
+        to_bytes(get_add.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        get_add_html.contains("<p class=\"gate-lede\">Add a new user to this instance</p>"),
+        "expected full add-user subtitle on GET /register"
+    );
+
+    let owner_err = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "username=bob&password=StrongPass123&password_confirm=Mismatch123&setup_token=SHOULD-NOT-ECHO",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(owner_err.status(), StatusCode::BAD_REQUEST);
+    let owner_err_html = String::from_utf8(
+        to_bytes(owner_err.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        owner_err_html.contains("<p class=\"gate-lede\">Add a new user</p>"),
+        "expected short add-user subtitle on owner POST error"
+    );
+    assert!(
+        !owner_err_html.contains("Add a new user to this instance"),
+        "full subtitle must not appear on owner POST error"
+    );
+    assert!(
+        !owner_err_html.contains("SHOULD-NOT-ECHO"),
+        "setup_token must never be echoed for a non-first user"
+    );
+    assert!(!owner_err_html.contains("name=\"setup_token\""));
+}
