@@ -32,15 +32,6 @@ use crate::{
     step_up,
 };
 
-const PROXY_KINDS: &[&str] = &[
-    "http",
-    "https",
-    "socks5",
-    "wireguard",
-    "openvpn",
-    "tailscale",
-];
-
 pub fn routes() -> Router<Arc<WorkerState>> {
     Router::new()
         .route(
@@ -68,30 +59,7 @@ pub fn routes() -> Router<Arc<WorkerState>> {
 }
 
 fn validate_proxy_object(proxy: &Map<String, Value>) -> Result<(), Response> {
-    let kind = proxy.get("kind").and_then(Value::as_str).unwrap_or("");
-    if !PROXY_KINDS.contains(&kind) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!({"detail": format!("Unknown proxy type '{kind}'")})),
-        )
-            .into_response());
-    }
-    if matches!(kind, "http" | "https" | "socks5") {
-        let host = proxy
-            .get("host")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
-        let port = proxy.get("port").and_then(Value::as_i64).unwrap_or(0);
-        if host.is_empty() || !(1..=65535).contains(&port) {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(json!({"detail": "A proxy needs a host name or IPv4 address and a port"})),
-            )
-                .into_response());
-        }
-    }
-    Ok(())
+    proxy_test::validate(proxy).map_err(|message| detail(StatusCode::BAD_REQUEST, message))
 }
 
 /// The proxied copy paths need `app/proxy_tunnel.py` (the tunnel sidecar, its shared
@@ -144,7 +112,7 @@ async fn api_proxied_deploy(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
+    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_DEPLOY_SHAPE) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
@@ -204,7 +172,7 @@ async fn api_proxied_deploy(
         *deploys.entry(key.clone()).or_insert(0) += 1;
     }
     let _deploying = CopyDeploy { state: &state, key };
-    if let Err(resp) = validate_proxy_object(proxy) {
+    if let Err(resp) = validate_proxied(&state, &slug, proxy_id, obj, earner, proxy).await {
         return resp;
     }
     proxied_not_ported(&slug, proxy_id)
@@ -234,8 +202,10 @@ async fn api_proxied_start(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    if let Some(parsed) = parsed_opt {
-        let val = match lenient::pyjson_to_value_strict(&parsed) {
+    if let Some(parsed) = parsed_opt
+        && !matches!(parsed, cashpilot_worker_api::lenient_json::PyJson::Null)
+    {
+        let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_START_SHAPE) {
             Ok(v) => v,
             Err(err) => return err.into_response(),
         };
@@ -290,8 +260,16 @@ async fn api_proxied_restart(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    if let Err(err) = lenient::parse_optional_body(&body) {
-        return err.into_response();
+    match lenient::parse_optional_body(&body) {
+        Ok(None) | Ok(Some(cashpilot_worker_api::lenient_json::PyJson::Null)) => {}
+        Ok(Some(parsed)) => {
+            if let Err(err) =
+                lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_RESTART_SHAPE)
+            {
+                return err.into_response();
+            }
+        }
+        Err(err) => return err.into_response(),
     }
     proxied_not_ported(&slug, proxy_id)
 }
@@ -330,7 +308,7 @@ async fn api_proxy_test(body: Bytes) -> Response {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
+    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXY_TEST_SHAPE) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
@@ -377,3 +355,237 @@ async fn api_proxy_test(body: Bytes) -> Response {
 }
 
 mod proxy_test;
+
+fn is_valid_volume_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 255 {
+        return false;
+    }
+    bytes[0].is_ascii_alphanumeric()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+fn json_truthy(val: Option<&Value>) -> bool {
+    match val {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(m)) => !m.is_empty(),
+    }
+}
+
+/// `_validate_proxied` (`app/worker_api.py:2564-2648`): runs earner & isolation checks in 3.x
+/// order, then `validate_deploy_spec`, and checks `proxy` last.
+async fn validate_proxied(
+    state: &WorkerState,
+    slug: &str,
+    proxy_id: i64,
+    spec: &serde_json::Map<String, Value>,
+    earner: &serde_json::Map<String, Value>,
+    proxy: &serde_json::Map<String, Value>,
+) -> Result<(), Response> {
+    let has_ports = earner
+        .get("ports")
+        .and_then(Value::as_object)
+        .is_some_and(|m| !m.is_empty());
+    let has_net = earner
+        .get("network_mode")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    if has_ports || has_net {
+        return Err(detail(
+            StatusCode::BAD_REQUEST,
+            t("worker.proxied_copy_cannot_publish_ports", json!({})),
+        ));
+    }
+
+    let routed = spec.get("routed").and_then(Value::as_bool).unwrap_or(false);
+    if !routed && let Some(volumes) = earner.get("volumes").and_then(Value::as_object) {
+        let suffix = format!("-p{proxy_id}");
+        for source in volumes.keys() {
+            if !is_valid_volume_name(source) {
+                return Err(detail(
+                    StatusCode::BAD_REQUEST,
+                    t("worker.proxied_copy_named_volumes_only", json!({})),
+                ));
+            }
+            if !source.ends_with(&suffix) {
+                return Err(detail(
+                    StatusCode::BAD_REQUEST,
+                    t(
+                        "worker.proxied_copy_volume_own",
+                        json!({"proxy_id": proxy_id.to_string()}),
+                    ),
+                ));
+            }
+        }
+    }
+
+    let instance = earner.get("instance").and_then(Value::as_i64).unwrap_or(1);
+    if instance != 1 {
+        return Err(detail(
+            StatusCode::BAD_REQUEST,
+            t("worker.proxied_copy_has_no_instance", json!({})),
+        ));
+    }
+
+    let acked: std::collections::BTreeSet<&str> = spec
+        .get("acknowledged")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+
+    let caps: std::collections::BTreeSet<String> = earner
+        .get("cap_add")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    v.as_str().map(|s| {
+                        let up = s.to_ascii_uppercase();
+                        up.strip_prefix("CAP_").unwrap_or(&up).to_owned()
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let risky: Vec<&str> = ["ALL", "SYS_ADMIN"]
+        .into_iter()
+        .filter(|c| caps.contains(*c))
+        .collect();
+    if !risky.is_empty() {
+        return Err(detail(
+            StatusCode::BAD_REQUEST,
+            t(
+                "worker.proxied_copy_cannot_hold_could",
+                json!({"risky": risky.join(", ")}),
+            ),
+        ));
+    }
+
+    let missing_caps: Vec<&str> = ["NET_ADMIN", "NET_RAW"]
+        .into_iter()
+        .filter(|c| caps.contains(*c) && !acked.contains(c.to_ascii_lowercase().as_str()))
+        .collect();
+    if !missing_caps.is_empty() {
+        let needs: Vec<String> = missing_caps
+            .iter()
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "detail": {
+                    "error": "acknowledge_reduced_isolation",
+                    "needs": needs,
+                    "message": t(
+                        "worker.proxied_copy_ack_caps",
+                        json!({"caps": missing_caps.join(", ")}),
+                    ),
+                }
+            })),
+        )
+            .into_response());
+    }
+
+    let devices: std::collections::BTreeSet<String> = earner
+        .get("devices")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    v.as_str().map(|s| {
+                        s.split(':')
+                            .next()
+                            .unwrap_or("")
+                            .trim_end_matches('/')
+                            .to_owned()
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if devices.iter().any(|d| d != "/dev/net/tun") {
+        return Err(detail(
+            StatusCode::BAD_REQUEST,
+            t("worker.proxied_copy_gets_no_host", json!({})),
+        ));
+    }
+    if !devices.is_empty() && !acked.contains("tun_device") {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "detail": {
+                    "error": "acknowledge_reduced_isolation",
+                    "needs": ["tun_device"],
+                    "message": t("worker.proxied_copy_ack_tun", json!({})),
+                }
+            })),
+        )
+            .into_response());
+    }
+
+    if !slug.starts_with("custom-")
+        && json_truthy(crate::guards::docker_conf(state, slug).and_then(|d| d.get("gpu")))
+    {
+        return Err(detail(
+            StatusCode::BAD_REQUEST,
+            t("worker.proxied_copy_gets_no_gpu", json!({})),
+        ));
+    }
+
+    let wants_udp =
+        json_truthy(crate::guards::docker_conf(state, slug).and_then(|d| d.get("udp_port_range")));
+    if wants_udp {
+        let kind = proxy.get("kind").and_then(Value::as_str).unwrap_or("");
+        if kind != "tailscale" && kind != "wireguard" {
+            return Err(detail(
+                StatusCode::BAD_REQUEST,
+                t("worker.proxied_copy_udp_needs_tailscale", json!({})),
+            ));
+        }
+        if !acked.contains("no_inbound") {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "detail": {
+                        "error": "acknowledge_reduced_isolation",
+                        "needs": ["no_inbound"],
+                        "message": t("worker.proxied_copy_ack_no_inbound", json!({})),
+                    }
+                })),
+            )
+                .into_response());
+        }
+    }
+
+    let proxy_risk = json_truthy(
+        crate::guards::service_data(state, slug)
+            .and_then(|s| s.get("requirements"))
+            .and_then(|r| r.get("proxy_risk")),
+    );
+    if proxy_risk && !acked.contains("account_risk") {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "detail": {
+                    "error": "acknowledge_reduced_isolation",
+                    "needs": ["account_risk"],
+                    "message": t(
+                        "worker.proxied_copy_ack_account_risk",
+                        json!({"slug": slug}),
+                    ),
+                }
+            })),
+        )
+            .into_response());
+    }
+
+    crate::lifecycle::validate_deploy_spec(state, slug, earner).await?;
+    validate_proxy_object(proxy)
+}

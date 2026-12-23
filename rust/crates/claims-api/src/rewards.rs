@@ -24,6 +24,8 @@ pub fn scrub(detail: &str) -> String {
 #[serde(default)]
 pub struct Observation {
     pub adapter: bool,
+    /// Loss of access to a saved secret does not confirm the owner removed it.
+    pub unreadable_login: bool,
     /// Synthetic account generation. No login data or fingerprint.
     pub account: Option<u64>,
     pub status: Option<Value>,

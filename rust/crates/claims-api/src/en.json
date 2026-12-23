@@ -27,8 +27,8 @@
   "obligations.cash_out.loss": "Money left at a provider can be lost if it bans the account, stalls payouts or closes.",
   "obligations.cash_out.title": "Cash out your {name} balance",
   "obligations.credential.how": "Paste a fresh value under Settings, Earnings collection.",
-  "obligations.credential.loss": "CashPilot stops reading this balance, so its other reminders go stale.",
-  "obligations.credential.title": "Renew the {name} {field} in CashPilot",
+  "obligations.credential.loss": "CashPilotClub stops reading this balance, so its other reminders go stale.",
+  "obligations.credential.title": "Renew the {name} {field} in CashPilotClub",
   "obligations.muted.cash_out": "Cash-out reminder",
   "obligations.muted.credential": "Credential reminder ({field})",
   "obligations.muted.every": "Every reminder"

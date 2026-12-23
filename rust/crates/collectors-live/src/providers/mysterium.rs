@@ -210,7 +210,7 @@ impl MysteriumClaimAdapter {
             .post_json(
                 &format!("{base}/auth/login"),
                 &[],
-                &json!({"email": self.email, "password": self.password}),
+                &json!({"email": self.email, "password": self.password, "remember": true}),
                 None,
             )
             .await
@@ -529,4 +529,146 @@ pub async fn collect(
 
     let input = Input::new(json!({}), now_unix, context, responses);
     parse("mysterium", input).unwrap_or_else(Output::unclassified)
+}
+
+/// Owner-only MystNodes breakdown. As in 3.x a malformed numeric field
+/// invalidates the whole breakdown, without discarding the account total.
+pub async fn per_node(
+    email: &str,
+    password: &str,
+    client: &HttpClient,
+    overrides: &EndpointOverrides,
+) -> Vec<Value> {
+    let base = overrides.resolve("mysterium", DEFAULT_BASE);
+    if email.is_empty() || password.is_empty() {
+        return vec![];
+    }
+    let mut tokens = NodeTokens::default();
+    for attempt in 0..=2 {
+        match tokens.fetch(base, client, email, password).await {
+            Ok(Some(body)) => {
+                return body["nodes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(node_view)
+                    .collect::<Option<Vec<_>>>()
+                    .unwrap_or_default();
+            }
+            Err(error) if error.is_transient() && attempt < 2 => {
+                tokio::time::sleep(client.retry_backoff() * (1 << attempt)).await;
+            }
+            _ => break,
+        }
+    }
+    vec![]
+}
+
+// _retry wraps the complete login, GET, refresh and GET sequence. An HTTP
+// error ends the attempt. Only transport failures spend the two retries.
+#[derive(Default)]
+struct NodeTokens {
+    access: String,
+    refresh: String,
+}
+impl NodeTokens {
+    async fn fetch(
+        &mut self,
+        base: &str,
+        client: &HttpClient,
+        email: &str,
+        password: &str,
+    ) -> Result<Option<Value>, crate::HttpError> {
+        let url = format!("{base}/node?page=1&itemsPerPage=100");
+        for attempt in 0..2 {
+            if self.access.is_empty() {
+                let resp = client
+                    .post_json(
+                        &format!("{base}/auth/login"),
+                        &[],
+                        &json!({"email":email,"password":password,"remember":true}),
+                        None,
+                    )
+                    .await?;
+                if !(200..300).contains(&resp.status) {
+                    return Ok(None);
+                }
+                let body = resp.json();
+                self.access = body["accessToken"].as_str().unwrap_or_default().to_owned();
+                self.refresh = body["refreshToken"].as_str().unwrap_or_default().to_owned();
+                if self.access.is_empty() {
+                    return Ok(None);
+                }
+            }
+            let resp = client
+                .get(
+                    &url,
+                    &[("Authorization", &format!("Bearer {}", self.access))],
+                    None,
+                    false,
+                )
+                .await?;
+            if resp.status != 401 || attempt != 0 {
+                return Ok((200..300).contains(&resp.status).then(|| resp.json()));
+            }
+            self.access.clear();
+            if !self.refresh.is_empty() {
+                let refresh = client
+                    .post_json(
+                        &format!("{base}/auth/refresh"),
+                        &[],
+                        &json!({"refreshToken":self.refresh}),
+                        None,
+                    )
+                    .await?;
+                if matches!(refresh.status, 401 | 403) {
+                    continue;
+                }
+                if !(200..300).contains(&refresh.status) {
+                    return Ok(None);
+                }
+                let body = refresh.json();
+                self.access = body["accessToken"].as_str().unwrap_or_default().to_owned();
+                if let Some(token) = body["refreshToken"].as_str() {
+                    self.refresh = token.to_owned()
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+fn node_view(node: &Value) -> Option<Value> {
+    if !node.is_object()
+        || ["nodeStatus", "country"]
+            .iter()
+            .any(|k| node.get(k).is_some_and(|v| !v.is_object()))
+    {
+        return None;
+    }
+    fn number(v: &Value, key: &str) -> Option<f64> {
+        if !(v.is_object() || v.is_null()) {
+            return None;
+        }
+        let Some(raw) = v.get(key) else {
+            return Some(0.);
+        };
+        raw.as_f64()
+            .or_else(|| raw.as_str()?.trim().parse().ok())
+            .filter(|n| n.is_finite())
+    }
+    let round = |n: f64| format!("{n:.6}").parse::<f64>().ok();
+    let mut total = 0.;
+    if let Some(entries) = node.get("earnings") {
+        for e in entries.as_array()? {
+            total += number(e, "etherAmount")?
+        }
+    }
+    let life = &node["lifetimeEarnings"];
+    Some(
+        json!({"identity":node.get("identity").cloned().unwrap_or(json!("")),"name":node["name"].as_str().unwrap_or(""),
+ "local_ip":node.get("localIp").cloned().unwrap_or(json!("")),"online":node["nodeStatus"].get("online").cloned().unwrap_or(json!(false)),
+ "country":node["country"].get("code").cloned().unwrap_or(json!("")),"version":node.get("version").cloned().unwrap_or(json!("")),
+ "earnings_myst":round(total)?,"lifetime_myst":round(number(life,"totalEther")?)?,
+ "lifetime_settled_myst":round(number(life,"settledEther")?)?,"lifetime_unsettled_myst":round(number(life,"unsettledEther")?)?}),
+    )
 }

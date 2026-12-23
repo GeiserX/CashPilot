@@ -78,7 +78,8 @@ jobs:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    # A run without a cache took over 34 minutes on Windows and hit 35 on Ubuntu.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

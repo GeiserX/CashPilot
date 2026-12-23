@@ -1452,7 +1452,7 @@ async fn restore_refuses_before_its_approval_is_spent_or_docker_is_touched() {
         "restore-once",
     )
     .unwrap();
-    let body = json!({"bundle_b64": bundle, "passphrase": passphrase(), "step_up_approval": token});
+    let body = json!({"bundle_b64": bundle, "passphrase": passphrase(), "approval": token, "image": "mysteriumnetwork/myst:latest"});
     for _ in 0..2 {
         let (st, got, _) = w
             .call(

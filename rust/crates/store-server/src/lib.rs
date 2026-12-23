@@ -18,7 +18,7 @@ pub use ops::{
     ALERT_COOLDOWN_HOURS, AlertRow, ClaimStateRow, ClaimStateUpdate, DeploymentRow, DriftWarning,
     EarningRow, IP_CHECK_KEEP_SECONDS, NewEarning, NodeTotals, ObligationRow,
     PREFIX_IMPORT_WAITING, PayoutAccount, PendingDeviceLink, ProxyRow, RegisterOwnerOutcome,
-    WorkerRow,
+    WorkerRow, public_ip,
 };
 
 pub use cashpilot_backup::{

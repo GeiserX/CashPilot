@@ -385,6 +385,7 @@ async fn observe(state: &WorkerState, id: &str) -> Result<Value> {
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 struct Created {
     id: String,
+    #[allow(dead_code)]
     warnings: Option<Vec<String>>,
 }
 
@@ -394,12 +395,17 @@ async fn probe(
     spec: &Value,
     leftovers: &mut Vec<String>,
 ) -> Result<Value> {
+    // 3.x `gvisor_check._probe`: `_remove(client, [])` discards pre-cleanup warnings
+    // and never removes a container this worker does not own.
     match owned(state, name).await {
         Ok(None) => (),
-        Ok(Some(id)) if remove(state, &id).await.is_ok() => (),
-        _ => {
-            leftovers.push(name.to_owned());
-            return Err(invalid());
+        Ok(Some(id)) => {
+            if let Err(err) = remove(state, &id).await {
+                eprintln!("Could not remove stale gVisor probe {name}: {err}");
+            }
+        }
+        Err(err) => {
+            eprintln!("Pre-cleanup skipped for gVisor probe {name}: {err}");
         }
     }
     let creation = request(
@@ -437,14 +443,14 @@ async fn probe(
         }
     };
     let result = match creation {
-        Ok(created) if created.id == id && created.warnings.as_ref().is_none_or(Vec::is_empty) => {
-            observe(state, &id).await
-        }
+        Ok(created) if created.id == id => observe(state, &id).await,
         _ => Err(invalid()),
     };
-    if remove(state, &id).await.is_err() {
+    // 3.x `gvisor_check._probe`: post-cleanup removal failure records a leftover without
+    // vetoing the kernel and DNS results already observed.
+    if let Err(err) = remove(state, &id).await {
+        eprintln!("Could not remove the gVisor probe {name}: {err}");
         leftovers.push(name.to_owned());
-        return Err(invalid());
     }
     result
 }
@@ -506,8 +512,7 @@ pub(crate) async fn run(state: &WorkerState) -> Result<Value> {
         row["name"] = json!(runtime);
         rows.push(row);
     }
-    let green =
-        leftovers.is_empty() && rows.iter().all(|r| r["kernel"] == true && r["dns"] == true);
+    let green = rows.iter().all(|r| r["kernel"] == true && r["dns"] == true);
     result["runtimes"] = Value::Array(rows);
     if green {
         result["state"] = json!("green");

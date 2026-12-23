@@ -22,9 +22,16 @@ demo = [
 test-endpoints = []
 
 [dependencies]
+async-trait = "0.1"
+cashpilot-fleet-summary-api = { path = "../../crates/fleet-summary-api" }
+flate2 = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+serde_norway = "0.9"
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+base64 = "0.22"
 cashpilot-api-docs-api = { path = "../../crates/api-docs-api" }
 cashpilot-assets-api = { path = "../../crates/assets-api" }
+cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-claims-api = { path = "../../crates/claims-api" }
@@ -74,7 +81,9 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 ipnet = "2"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+regex = "1"
 ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -82,13 +91,15 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 url = "2"
+webpki-roots = "1"
 
 [dev-dependencies]
 flate2 = "1"
 cashpilot-server = { path = ".", features = ["test-endpoints"] }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.13"
 rustls-pki-types = "1"
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
