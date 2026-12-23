@@ -269,12 +269,38 @@ pub(super) async fn deploy(
     divergence: Vec<String>,
 ) -> Result<Value, ApiError> {
     let pid = route.proxy.id;
+    let _proxy_lock = state.proxies.lock(pid).await;
     let _deploy_lock = crate::deployment_forget::acquire_deploy_lock_waiting(slug, Some(wid))
         .await
         .map_err(|_| internal("deploy lock poisoned"))?;
     let _copy_lock = copy_lock(pid, wid, slug).await;
     let p = proxy(&state.store, pid, lang)?;
     p.check_cap(lang)?;
+    if p.definition["kind"] == "wireguard"
+        && state
+            .store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=? AND (worker_id!=? OR slug!=?))",
+                    params![pid, wid, slug],
+                    |r| r.get::<_, bool>(0),
+                )
+            })
+            .map_err(internal)?
+    {
+        let name = load_catalog()
+            .get(slug)
+            .and_then(|s| s.data()["name"].as_str())
+            .unwrap_or(slug);
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            tr(
+                lang,
+                "api.wireguard_one_tunnel",
+                json!({"name": name, "proxy": p.definition["name"]}),
+            ),
+        ));
+    }
     let _tunnel = if p.definition["kind"] == "wireguard" {
         Some(test_tunnel(pid, lang)?)
     } else {
