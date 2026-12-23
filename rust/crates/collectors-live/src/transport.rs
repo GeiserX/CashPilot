@@ -403,6 +403,32 @@ impl HttpClient {
         Self::build(req_timeout, false, DEFAULT_RETRY_BACKOFF)
     }
 
+    /// Build an `HttpClient` trusting an additional PEM root CA certificate (for local TLS tests).
+    pub fn with_extra_pem_ca(req_timeout: Duration, pem: &[u8]) -> Result<Self, HttpError> {
+        let mut roots = load_roots(false);
+        let mut cursor = pem;
+        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_reader_iter(&mut cursor)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| HttpError::Tls(format!("invalid PEM CA: {e}")))?;
+        for cert in certs {
+            let _ = roots.add(cert);
+        }
+        let root_count = roots.len();
+        let config =
+            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .expect("default TLS versions")
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+        Ok(Self {
+            timeout: req_timeout,
+            tls: Arc::new(config),
+            root_count,
+            retry_backoff: DEFAULT_RETRY_BACKOFF,
+            max_body: None,
+        })
+    }
+
     pub fn timeout(&self) -> Duration {
         self.timeout
     }
@@ -521,6 +547,16 @@ impl HttpClient {
             false,
         )
         .await
+    }
+
+    pub async fn post_bytes(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        self.send(Method::POST, url, headers, Some(Bytes::from(body)), None, false)
+            .await
     }
 
     pub async fn post_form(

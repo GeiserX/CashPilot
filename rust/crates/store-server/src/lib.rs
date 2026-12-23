@@ -15,10 +15,11 @@ pub use keys::{
     format_setup_token_announcement, generate_setup_token,
 };
 pub use ops::{
-    ALERT_COOLDOWN_HOURS, AlertRow, ClaimStateRow, ClaimStateUpdate, DeploymentRow, DriftWarning,
-    EarningRow, IP_CHECK_KEEP_SECONDS, NewEarning, NodeTotals, ObligationRow,
-    PREFIX_IMPORT_WAITING, PayoutAccount, PendingDeviceLink, ProxyRow, RegisterOwnerOutcome,
-    WorkerRow, public_ip,
+    ALERT_COOLDOWN_HOURS, AlertRow, ClaimStateRow, ClaimStateUpdate, DeploymentPlacement,
+    DeploymentRow, DriftWarning, EarningRow, IP_CHECK_KEEP_SECONDS, NewEarning, NodeTotals,
+    ObligationRow, PREFIX_IMPORT_WAITING, PayoutAccount, PendingDeviceLink, ProxiedCopyRow,
+    ProxyInfoRow, ProxyRow, RegisterOwnerOutcome, UsageHourlyRow, WorkerFullRow, WorkerRow,
+    public_ip,
 };
 
 pub use cashpilot_backup::{
