@@ -2256,37 +2256,25 @@ async fn api_deploy(
         ));
         None
     } else {
-        match crate::worker_routes::model(
-            &bytes,
-            true,
-            &[
-                crate::worker_routes::Field::StringMap("env"),
-                crate::worker_routes::Field::Bool("replace_existing"),
-                crate::worker_routes::Field::StringMap("expected_containers"),
-                crate::worker_routes::Field::String("hostname"),
-                crate::worker_routes::Field::String("image"),
-                crate::worker_routes::Field::String("step_up_password"),
-                crate::worker_routes::Field::Strings("route_acknowledged"),
-                crate::worker_routes::Field::Bool("allow_shared_identity"),
-            ],
+        match crate::worker_routes::collect_422(
+            crate::worker_routes::model(
+                &bytes,
+                true,
+                &[
+                    crate::worker_routes::Field::StringMap("env"),
+                    crate::worker_routes::Field::Bool("replace_existing"),
+                    crate::worker_routes::Field::StringMap("expected_containers"),
+                    crate::worker_routes::Field::String("hostname"),
+                    crate::worker_routes::Field::String("image"),
+                    crate::worker_routes::Field::String("step_up_password"),
+                    crate::worker_routes::Field::Strings("route_acknowledged"),
+                    crate::worker_routes::Field::Bool("allow_shared_identity"),
+                ],
+            ),
+            &mut errs,
         ) {
-            Ok(v) => Some(v),
-            Err(err) => {
-                if let Some(items) = err.detail.as_array() {
-                    let is_json_invalid = items
-                        .first()
-                        .and_then(|v| v.get("type"))
-                        .and_then(Value::as_str)
-                        == Some("json_invalid");
-                    if is_json_invalid {
-                        return err.into_response();
-                    }
-                    errs.extend(items.iter().cloned());
-                } else {
-                    return err.into_response();
-                }
-                None
-            }
+            Ok(v) => v,
+            Err(err) => return err.into_response(),
         }
     };
     let body = match parsed {
@@ -3276,34 +3264,22 @@ async fn api_worker_command(
         ));
         None
     } else {
-        match crate::worker_routes::model(
-            &bytes,
-            true,
-            &[
-                crate::worker_routes::Field::RequiredString("command"),
-                crate::worker_routes::Field::NonNullString("slug"),
-                crate::worker_routes::Field::Object("spec"),
-                crate::worker_routes::Field::Bool("allow_shared_identity"),
-                crate::worker_routes::Field::String("step_up_password"),
-            ],
+        match crate::worker_routes::collect_422(
+            crate::worker_routes::model(
+                &bytes,
+                true,
+                &[
+                    crate::worker_routes::Field::RequiredString("command"),
+                    crate::worker_routes::Field::NonNullString("slug"),
+                    crate::worker_routes::Field::Object("spec"),
+                    crate::worker_routes::Field::Bool("allow_shared_identity"),
+                    crate::worker_routes::Field::String("step_up_password"),
+                ],
+            ),
+            &mut errs,
         ) {
-            Ok(v) => Some(v),
-            Err(err) => {
-                if let Some(items) = err.detail.as_array() {
-                    let is_json_invalid = items
-                        .first()
-                        .and_then(|v| v.get("type"))
-                        .and_then(Value::as_str)
-                        == Some("json_invalid");
-                    if is_json_invalid {
-                        return err.into_response();
-                    }
-                    errs.extend(items.iter().cloned());
-                } else {
-                    return err.into_response();
-                }
-                None
-            }
+            Ok(v) => v,
+            Err(err) => return err.into_response(),
         }
     };
     if !errs.is_empty() {

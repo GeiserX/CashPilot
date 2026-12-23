@@ -494,46 +494,21 @@ async fn add_inner(
     bytes: Bytes,
 ) -> Reply {
     let mut errs = Vec::new();
-    let pid = match integer(&raw, "path", "proxy_id") {
-        Ok(id) => Some(id),
-        Err(e) => {
-            if let Some(items) = e.detail.as_array() {
-                errs.extend(items.iter().cloned());
-            } else {
-                return Err(e);
-            }
-            None
-        }
-    };
-    let body = match model(
-        &bytes,
-        true,
-        &[
-            Field::RequiredInteger("worker_id"),
-            Field::RequiredString("slug"),
-            Field::StringMap("expected_containers"),
-            Field::Strings("acknowledged"),
-            Field::String("step_up_password"),
-        ],
-    ) {
-        Ok(v) => Some(v),
-        Err(e) => {
-            if let Some(items) = e.detail.as_array() {
-                let is_json_invalid = items
-                    .first()
-                    .and_then(|v| v.get("type"))
-                    .and_then(Value::as_str)
-                    == Some("json_invalid");
-                if is_json_invalid {
-                    return Err(e);
-                }
-                errs.extend(items.iter().cloned());
-            } else {
-                return Err(e);
-            }
-            None
-        }
-    };
+    let pid = collect_422(integer(&raw, "path", "proxy_id"), &mut errs)?;
+    let body = collect_422(
+        model(
+            &bytes,
+            true,
+            &[
+                Field::RequiredInteger("worker_id"),
+                Field::RequiredString("slug"),
+                Field::StringMap("expected_containers"),
+                Field::Strings("acknowledged"),
+                Field::String("step_up_password"),
+            ],
+        ),
+        &mut errs,
+    )?;
     if !errs.is_empty() {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
