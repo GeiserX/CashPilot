@@ -565,3 +565,46 @@ fn no_proxy_matches_httpx_513_case_fixture_with_zero_differences() {
         diffs.join("\n")
     );
 }
+
+#[tokio::test]
+async fn connect_rejects_oversized_response_headers_and_sends_proxy_auth() {
+    // Oversized CONNECT response (>16 KiB without \r\n\r\n) must fail closed (break 115).
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen_req = Arc::new(Mutex::new(String::new()));
+    let seen_bg = seen_req.clone();
+    let srv = tokio::spawn(async move {
+        if let Ok((mut s, _)) = listener.accept().await {
+            let mut buf = vec![0u8; 4096];
+            let n = s.read(&mut buf).await.unwrap_or(0);
+            *seen_bg.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let huge = format!("HTTP/1.1 200 OK\r\nX-Pad: {}", "a".repeat(20_000));
+            let _ = s.write_all(huge.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(Duration::from_secs(3)).with_proxy_env(ProxyEnv {
+        https_proxy: Some(format!("http://alice:pw@127.0.0.1:{}", addr.port())),
+        ..ProxyEnv::default()
+    });
+    let err = client
+        .get("https://[::1]:443/ping", &[], None, false)
+        .await
+        .expect_err("oversized CONNECT headers without terminator must fail");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("too large") || msg.contains("CONNECT"),
+        "expected CONNECT header size error, got: {msg}"
+    );
+    let req = seen_req.lock().unwrap().clone();
+    assert!(
+        req.starts_with("CONNECT [::1]:443 HTTP/1.1\r\n"),
+        "IPv6 CONNECT target must be bracketed, got: {req}"
+    );
+    assert!(
+        req.to_ascii_lowercase()
+            .contains("proxy-authorization: basic "),
+        "CONNECT request must include Proxy-Authorization header, got: {req}"
+    );
+    srv.abort();
+}

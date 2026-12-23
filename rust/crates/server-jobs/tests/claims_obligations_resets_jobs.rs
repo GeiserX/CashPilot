@@ -2973,3 +2973,321 @@ async fn obligations_summary_push_includes_cashout_minimum_overdue_line_and_drop
     );
     srv.abort();
 }
+
+#[tokio::test]
+async fn claims_tick_sets_hold_on_status_error_saves_status_after_claim_and_honors_jitter() {
+    struct StatusErrorRunner;
+    impl ClaimAdapterRunner for StatusErrorRunner {
+        fn run(
+            &self,
+            _slug: String,
+            _action: ClaimAction,
+            _creds: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            Box::pin(async {
+                ClaimStepOutcome {
+                    result: "error".to_owned(),
+                    amount: None,
+                    currency: None,
+                    detail: "boom".to_owned(),
+                    posts: Some(0),
+                    retry_after_secs: None,
+                }
+            })
+        }
+    }
+
+    // 1. Failed status sets a 5-minute hold_until (break 18).
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    seed_mysterium_consent(&store);
+    let t = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+    run_claims_tick_with(&jobs, t, &StatusErrorRunner).await;
+    let hold: Option<String> = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT hold_until FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(
+        hold.as_deref().is_some_and(|h| !h.is_empty()),
+        "failed status check must persist a short hold_until"
+    );
+
+    // 2. Claimed outcome persists last_status = 'claimed' (break 27).
+    let dir2 = tempfile::tempdir().unwrap();
+    let (store2, jobs2) = open_jobs(dir2.path());
+    seed_mysterium_consent(&store2);
+    let ok_runner = StatusHookRunner {
+        status_hits: AtomicUsize::new(0),
+        post_hits: AtomicUsize::new(0),
+        claim_result: "claimed",
+        on_status: Box::new(|_| {}),
+        store: store2.clone(),
+    };
+    run_claims_tick_with_jitter(&jobs2, t, &ok_runner, Some(0.5)).await;
+    let (last_status, next_a): (Option<String>, Option<String>) = store2
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT last_status, next_attempt_at FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(last_status.as_deref(), Some("claimed"));
+
+    // 3. Explicit jitter changes next_attempt_at vs zero jitter (break 29).
+    let dir3 = tempfile::tempdir().unwrap();
+    let (store3, jobs3) = open_jobs(dir3.path());
+    seed_mysterium_consent(&store3);
+    let ok_runner3 = StatusHookRunner {
+        status_hits: AtomicUsize::new(0),
+        post_hits: AtomicUsize::new(0),
+        claim_result: "claimed",
+        on_status: Box::new(|_| {}),
+        store: store3.clone(),
+    };
+    run_claims_tick_with_jitter(&jobs3, t, &ok_runner3, Some(0.0)).await;
+    let next_b: Option<String> = store3
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT next_attempt_at FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_ne!(
+        next_a, next_b,
+        "jitter=0.5 must schedule a different next_attempt_at than jitter=0.0"
+    );
+}
+
+#[tokio::test]
+async fn proxy_cap_resets_clears_alert_records_needs_approval_and_uses_copy_lock() {
+    use cashpilot_server_jobs::worker_caller::{ProxiedStartError, WorkerCaller, WorkerFuture};
+
+    struct NeedsApprovalCaller {
+        entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+        calls: AtomicUsize,
+    }
+    impl WorkerCaller for NeedsApprovalCaller {
+        fn start_proxied_copy(
+            &self,
+            _worker_id: i64,
+            _slug: String,
+            _proxy_id: i64,
+            _definition: Value,
+        ) -> WorkerFuture<Result<(), ProxiedStartError>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let entered = self.entered.clone();
+            let release = self.release.clone();
+            Box::pin(async move {
+                entered.notify_one();
+                release.notified().await;
+                Err(ProxiedStartError::NeedsApproval)
+            })
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let def_enc = store
+        .fernet()
+        .encrypt_value(
+            &json!({"name": "p55", "kind": "http", "host": "10.0.0.55", "port": 8080, "traffic_cap_gb": 10, "reset_day": 1}).to_string(),
+        )
+        .unwrap();
+    let state = json!({"capped_at": "2026-05-20T10:00:00Z", "used_bytes": 1000, "last_reset": "2026-05-01"}).to_string();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state) VALUES (55, ?1, ?2)",
+                params![def_enc, state],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap) VALUES (55, 1, 'honeygain', 1)",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message) VALUES ('proxy_cap', '55', 'capped')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let caller = Arc::new(NeedsApprovalCaller {
+        entered: entered.clone(),
+        release: release.clone(),
+        calls: AtomicUsize::new(0),
+    });
+    let _ = jobs.worker_caller.set(caller.clone());
+
+    // Hold proxied_copy_lock before starting ProxyCapResets -> must wait for the lock (break 69).
+    let lock_guard = cashpilot_server_jobs::fleet_state::proxied_copy_lock(55, 1, "honeygain")
+        .lock_owned()
+        .await;
+    let jobs_bg = jobs.clone();
+    let mut job_task = tokio::spawn(async move {
+        run_proxy_cap_resets_on(
+            &jobs_bg,
+            chrono::NaiveDate::from_ymd_opt(2026, 6, 2).unwrap(),
+        )
+        .await
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(120), entered.notified())
+            .await
+            .is_err(),
+        "ProxyCapResets must wait for proxied_copy_lock before calling worker"
+    );
+    drop(lock_guard);
+    tokio::time::timeout(Duration::from_secs(3), entered.notified())
+        .await
+        .expect("worker call should start once copy lock is dropped");
+    release.notify_one();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(3), &mut job_task)
+            .await
+            .unwrap()
+            .unwrap(),
+        Outcome::Success
+    );
+
+    // proxy_cap alert must be cleared (break 66) and NeedsApproval recorded (break 68).
+    let cap_alerts: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'proxy_cap' AND subject = '55'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        cap_alerts, 0,
+        "due proxy cap reset must clear proxy_cap alert"
+    );
+    assert!(
+        jobs.fleet
+            .inner
+            .lock()
+            .unwrap()
+            .proxy_start_needs_approval
+            .contains(&(55, 1, "honeygain".to_owned())),
+        "NeedsApproval error must be recorded in fleet state"
+    );
+}
+
+#[tokio::test]
+async fn backfill_identities_skips_duplicate_rename_pending_routed_and_parses_text_instance_2() {
+    use cashpilot_server_jobs::jobs::startup_sync::identity_digest;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let wk = "worker-key-edge-cases";
+    let wk_enc = store.fernet().encrypt_value(wk).unwrap();
+    let hg_keys = jobs
+        .catalog
+        .all_identity_keys()
+        .remove("honeygain")
+        .unwrap();
+    let d2_a = identity_digest(
+        &hg_keys,
+        &BTreeMap::from([("HONEYGAIN_DEVICE_NAME".to_owned(), "hg-2".to_owned())]),
+        wk,
+    )
+    .unwrap();
+    let d2_b = identity_digest(
+        &hg_keys,
+        &BTreeMap::from([("HONEYGAIN_DEVICE_NAME".to_owned(), "hg-other".to_owned())]),
+        wk,
+    )
+    .unwrap();
+    let dp1 = identity_digest(
+        &hg_keys,
+        &BTreeMap::from([("HONEYGAIN_DEVICE_NAME".to_owned(), "hg-p1".to_owned())]),
+        wk,
+    )
+    .unwrap();
+    let dp2 = identity_digest(
+        &hg_keys,
+        &BTreeMap::from([("HONEYGAIN_DEVICE_NAME".to_owned(), "hg-p2".to_owned())]),
+        wk,
+    )
+    .unwrap();
+
+    let enc = |v: Value| store.fernet().encrypt_value(&v.to_string()).unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            // Worker 1: duplicate conflicting digest for copy 2 (break 83), rename_pending p1 (break 84),
+            // routed proxy p2 (break 85).
+            c.execute(
+                "INSERT INTO workers(id, client_id, name, url, status, containers, system_info, api_key_enc)
+                 VALUES(1, 'c1', 'b1', '', 'online', ?1, ?2, ?3)",
+                params![
+                    json!([
+                        {"slug": "honeygain", "instance": 2, "identity_digest": d2_a},
+                        {"slug": "honeygain", "instance": 2, "identity_digest": d2_b},
+                    ]).to_string(),
+                    json!({"proxied": [
+                        {"slug": "honeygain", "proxy_id": 1, "identity_digest": dp1},
+                        {"slug": "honeygain", "proxy_id": 2, "identity_digest": dp2},
+                    ]}).to_string(),
+                    wk_enc,
+                ],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs(slug, worker_id, spec_encrypted) VALUES('honeygain', 1, ?1)",
+                params![enc(json!({"instances": 2, "route": {"proxy_id": 2}, "env": {"HONEYGAIN_DEVICE_NAME": "hg"}}))],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies(proxy_id, worker_id, slug, rename_pending) VALUES(1, 1, 'honeygain', 1)",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies(proxy_id, worker_id, slug, rename_pending) VALUES(2, 1, 'honeygain', 0)",
+                [],
+            )?;
+
+            // Worker 2: text "instance": "2" (not default 1, break 89).
+            c.execute(
+                "INSERT INTO workers(id, client_id, name, url, status, containers, system_info, api_key_enc)
+                 VALUES(2, 'c2', 'b2', '', 'online', '[]', '{}', ?1)",
+                params![wk_enc],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs(slug, worker_id, spec_encrypted) VALUES('honeygain', 2, ?1)",
+                params![enc(json!({"instance": "2", "env": {"HONEYGAIN_DEVICE_NAME": "hg-copy2"}}))],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    jobs.step(Step::Startup(StartupStep::BackfillIdentities))
+        .await
+        .unwrap();
+
+    let rows: Vec<(i64, String)> = store
+        .with_connection(|c| -> rusqlite::Result<Vec<(i64, String)>> {
+            let mut stmt = c.prepare(
+                "SELECT worker_id, instance FROM device_identities ORDER BY worker_id, instance",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![(1, "1".to_owned()), (2, "2".to_owned())],
+        "duplicate copy 2, rename_pending p1, and routed p2 must be skipped, while text instance '2' must be recorded as '2'"
+    );
+}
