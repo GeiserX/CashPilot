@@ -125,7 +125,7 @@ impl ProxyBindings {
             let (h, _guard) = if wait {
                 self.wait_for(&r.slug, true).await?
             } else {
-                let Some(hold) = self.try_hold(id, &r.slug, TURN) else {
+                let Some(hold) = self.try_for(id, &r.slug, TURN) else {
                     continue;
                 };
                 hold
@@ -168,7 +168,12 @@ impl ProxyBindings {
         own: Option<&str>,
         trip_only: bool,
     ) -> Result<(), String> {
-        let Some((h, _guard)) = self.try_hold(r.id, &r.slug, TURN) else {
+        let hold = if trip_only {
+            self.try_hold(&r.slug, TURN)
+        } else {
+            self.try_for(r.id, &r.slug, TURN)
+        };
+        let Some((h, _guard)) = hold else {
             return Ok(());
         };
         let id = r.id;
@@ -238,7 +243,7 @@ impl ProxyBindings {
         mut live: bool,
     ) {
         let turn = if live { TURN } else { TURN_TO_LOOK };
-        let Some((h, _guard)) = self.try_hold(id, slug, turn) else {
+        let Some((h, _guard)) = self.try_for(id, slug, turn) else {
             self.stop_ended(
                 id,
                 slug,
@@ -392,24 +397,14 @@ impl ProxyBindings {
             .iter()
             .map(|c| (c.clone(), before(c).cloned()))
             .collect();
-        let Ok(mut ids) = self.read(|db| db.ids()) else {
+        let Ok(ids) = self.read(|db| db.ids()) else {
             return;
         };
-        {
-            // One whose copy hangs would otherwise use up every turn before the others.
-            let mut tries = self.tries.lock().unwrap();
-            for t in tries.values_mut() {
-                if !std::mem::take(&mut t.missed) {
-                    t.all = t.last;
-                }
-            }
-            ids.sort_by_key(|id| tries.get(id).and_then(|t| t.all));
-        }
         let now = (self.now)();
         let today = Date::from_unix(now);
         // First the whole listing is counted, without waiting for anything. Then the caps
         // are held, and only then comes what can start a copy, which can take minutes.
-        let (mut capped, mut others) = (vec![], vec![]);
+        let (mut capped, mut stops, mut others) = (vec![], vec![], vec![]);
         for id in ids {
             let mine = status.iter().filter(|x| x.id == id).collect::<Vec<_>>();
             let Ok((d, next, crossed, reset)) = self.write(|db| {
@@ -469,23 +464,35 @@ impl ProxyBindings {
                     open.entry(slug.clone()).or_default();
                 }
             }
-            capped.push((id, d, next, mine, targets));
-        }
-        for (id, d, next, mine, targets) in capped {
-            if self.lifted(id) {
-                self.untold.lock().unwrap().remove(&id);
-                continue;
-            }
             for slug in targets {
                 let live = mine
                     .iter()
                     .any(|x| x.slug == slug && (running(&x.status) || running(&x.tunnel_status)));
-                self.stop_capped(p, id, &d, &slug, live).await;
+                stops.push((id, slug, live));
             }
-            let untold = self.untold.lock().unwrap().remove(&id);
-            if untold {
-                self.app
-                    .emit_notice("proxy-cap", &self.message(id, &d, &next))
+            capped.push((id, d, next));
+        }
+        stops.sort_by_key(|(id, slug, _)| self.tried(*id, slug));
+        let mut stops = stops.into_iter();
+        loop {
+            // Told once nothing of the proxy is left to stop.
+            let left = |id| stops.as_slice().iter().any(|s| s.0 == id);
+            for (id, d, next) in capped.extract_if(.., |c| !left(c.0)) {
+                let untold = self.untold.lock().unwrap().remove(&id);
+                if untold && !self.lifted(id) {
+                    // As it is now: it can have been edited during the stops.
+                    let (d, s) = self.read(|db| db.load(id)).unwrap_or((d, next));
+                    self.app.emit_notice("proxy-cap", &self.message(id, &d, &s))
+                }
+            }
+            let Some((id, slug, live)) = stops.next() else {
+                break;
+            };
+            if self.lifted(id) {
+                continue;
+            }
+            if let Some((_, d, _)) = capped.iter().find(|c| c.0 == id) {
+                self.stop_capped(p, id, d, &slug, live).await;
             }
         }
         // Each looks again first, and that can take a minute. A cap stop takes no trip away.
@@ -501,29 +508,35 @@ impl ProxyBindings {
                 }
             }
         }
+        let mut starts = vec![];
         for (id, mine, reset) in others {
             // As they are now: the stops can have taken long.
             let records = self.read(|db| db.records(id)).unwrap_or_default();
             if reset {
                 let _ = self.release(id, false).await;
             }
-            let mut own = None;
-            for r in records.iter().filter(|r| !r.tripped && !r.owner) {
+            for r in records.into_iter().filter(|r| !r.tripped && !r.owner) {
                 let live = mine.iter().find(|c| c.slug == r.slug);
                 // release already tried every capped record on a period reset.
                 if (r.capped && reset) || (!r.capped && !live.is_some_and(|x| down(x))) {
                     continue;
                 }
                 let clearing = r.capped && live.is_some_and(|x| x.runs());
-                if own.is_none() && !clearing {
-                    own = Some(self.own_ip(p).await)
-                }
-                let _ = bounded(
-                    self.auto_limit(&r.slug),
-                    self.recover(p, r, own.as_deref(), false),
-                )
-                .await;
+                starts.push((r, clearing));
             }
+        }
+        starts.sort_by_key(|(r, _)| self.tried(r.id, &r.slug));
+        for (r, clearing) in starts {
+            let own = if clearing {
+                None
+            } else {
+                Some(self.own_ip(p).await)
+            };
+            let _ = bounded(
+                self.auto_limit(&r.slug),
+                self.recover(p, &r, own.as_deref(), false),
+            )
+            .await;
         }
     }
 

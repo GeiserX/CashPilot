@@ -48,6 +48,7 @@ struct Provider {
     start_takes: Mutex<Duration>,
     /// The engine never answers a start, and starts nothing.
     start_hangs: AtomicBool,
+    start_hangs_for: Mutex<Option<i64>>,
     own_takes: Mutex<Duration>,
     stop_takes: Mutex<Duration>,
     /// The copies whose stop only fails, by proxy and slug, and after how long.
@@ -174,7 +175,8 @@ impl ProxyProvider for Provider {
         if self.fail.load(SeqCst) {
             return answer(Err(ProxyError::Tripped("trip".into())));
         }
-        if self.start_hangs.load(SeqCst) {
+        let for_one = *self.start_hangs_for.lock().unwrap() == Some(req.copy.id);
+        if for_one || self.start_hangs.load(SeqCst) {
             return Box::pin(std::future::pending());
         }
         let pair = (req.copy.id, req.copy.held.slug());
@@ -2037,11 +2039,11 @@ async fn s43_a_cap_goes_before_the_copies_of_a_new_period() {
     assert_eq!((h.used(1), h.used(2)), (0, 900_000_000));
 }
 
-/// A cap that is lifted while the pass stops copies is no reason for a stop any more, nor
-/// for a notice when it was not that proxy's turn yet. The same for a proxy that is gone.
+/// A cap that is lifted while the pass stops copies is no reason for a stop or a notice any
+/// more. The same for a proxy that is gone.
 #[tokio::test(start_paused = true)]
 async fn s43_a_cap_lifted_during_the_stops_holds_nothing() {
-    for (lifted, gone, notices) in [(1, false, 2), (2, false, 1), (2, true, 1)] {
+    for (lifted, gone, notices) in [(1, false, 1), (2, false, 1), (2, true, 1)] {
         let h = capped_copies(2).await;
         *h.p.stop_takes.lock().unwrap() = Duration::from_secs(60);
         let began = tokio::time::Instant::now();
@@ -2067,6 +2069,95 @@ async fn s43_a_cap_lifted_during_the_stops_holds_nothing() {
         assert!(h.runs(lifted) && !h.runs(3 - lifted));
         assert_eq!(h.cap_notices(), notices, "{lifted} {gone}");
         assert!(h.b.owed.lock().unwrap().is_empty());
+    }
+}
+
+/// The same during the stops of its own first copy.
+#[tokio::test(start_paused = true)]
+async fn s43_a_proxy_deleted_during_its_own_stops_gets_no_further_one() {
+    let h = capped_copies(2).await;
+    let mut other = h.p.live.lock().unwrap()[1].clone();
+    other.slug = "zzz".into();
+    h.p.live.lock().unwrap().push(other);
+    h.p.live.lock().unwrap().remove(0);
+    *h.p.stop_takes.lock().unwrap() = Duration::from_secs(50);
+    let began = tokio::time::Instant::now();
+    tokio::join!(h.b.tick_once(), async {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        h.b.delete_proxy(2).unwrap();
+    });
+    assert_eq!(since(&h, began), ["stop 2 sample 0"]);
+    assert_eq!(h.cap_notices(), 0);
+}
+
+/// A notice says what the page says when it goes out, also after an edit during the stops.
+#[tokio::test(start_paused = true)]
+async fn s43_a_cap_notice_shows_an_edit_during_the_stops() {
+    let h = deployed_copies(2).await;
+    (1..=2).for_each(|id| h.change(id, |c| c.traffic.rx = Some(900_000_000)));
+    *h.p.stop_takes.lock().unwrap() = Duration::from_secs(60);
+    tokio::join!(h.b.tick_once(), async {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let edit = [("name", "Renamed"), ("cap_gb", "0.95")];
+        let edit = edit.map(|(k, v)| (k.into(), v.into())).into();
+        h.b.save_proxy(2, &edit).await.unwrap();
+    });
+    let said = |e| match e {
+        AppEvent::Notice { scope, message } if scope == "proxy-cap" => Some(message),
+        _ => None,
+    };
+    let said = h.sink.events().into_iter().filter_map(said);
+    let page = h.b.proxy_notifications().into_iter().map(|n| n.message);
+    let (said, page) = (said.collect::<Vec<_>>(), page.collect::<Vec<_>>());
+    assert!(said[1].contains("Renamed"), "{said:?}");
+    assert_eq!(said, page);
+}
+
+/// A copy whose watchdog stopped its tunnel is only looked at after its cap stop, and that
+/// look gives its proxy no new turn before another one whose cap is reached.
+#[tokio::test(start_paused = true)]
+async fn s43_a_look_at_a_trip_does_not_change_whose_turn_is_next() {
+    for tripped in [true, false] {
+        let h = deployed_copies(2).await;
+        for id in 3..=7 {
+            let mut v = values();
+            v.insert("host".into(), format!("other-{id}.net"));
+            assert_eq!(h.b.save_proxy(0, &v).await.unwrap().id, id);
+        }
+        h.change(1, |c| c.traffic.rx = Some(900_000_000));
+        h.change(2, |c| c.traffic.rx = Some(900_000_000));
+        *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(20);
+        let fails = ((1, "sample"), Duration::from_secs(60));
+        h.p.stop_fails.lock().unwrap().extend([fails]);
+        h.p.order.lock().unwrap().clear();
+        let world = async {
+            for second in 1.. {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if h.runs(2) {
+                    h.change(2, |c| *c.traffic.rx.as_mut().unwrap() += 500_000);
+                }
+                if second == 5 {
+                    h.change(1, |c| {
+                        c.tunnel_status = "exited".into();
+                        c.tripped = tripped;
+                    });
+                }
+            }
+        };
+        let order = tokio::select! {
+            biased;
+            () = world => unreachable!(),
+            order = passes_and_deploys(&h, 2, [0, 10, 90, 170, 250], 700) => order,
+        };
+        let of = |what| order.iter().filter(move |c| c.starts_with(what)).cloned();
+        let first = of("stop").take(2).collect::<Vec<_>>();
+        assert_eq!(
+            first,
+            ["stop 1 sample 20", "stop 2 sample 100"],
+            "{order:?}"
+        );
+        assert_eq!(of("deploy").count(), 5);
+        assert_eq!(h.used(2), 950_000_000, "{tripped}");
     }
 }
 
@@ -2204,23 +2295,31 @@ async fn s43_a_stop_that_fails_keeps_no_other_cap_out() {
     assert_eq!(stop.unwrap(), "stop 2 sample 90", "{order:?}");
 }
 
-/// A proxy whose stop hangs has one turn, and the next one is for the others: also for one
-/// with a second copy that the passes do get to each time.
+/// A copy whose stop hangs has one turn, and the next one is for the others: also when the
+/// passes do get to a second copy of the other proxy each time, or when they once did not
+/// get to a second copy of its own.
 #[tokio::test(start_paused = true)]
 async fn s43_a_stop_that_hangs_does_not_take_every_turn() {
-    for second in [false, true] {
+    for second in [0, 1, 2] {
         let h = capped_copies(2).await;
         *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(20);
         h.p.stop_fails.lock().unwrap().insert((1, "sample"), HANGS);
-        if second {
+        if second > 0 {
             let mut live = h.p.live.lock().unwrap();
-            let mut copy = live[1].clone();
+            let mut copy = live[second - 1].clone();
             copy.slug = "other".into();
             live.push(copy);
             let mut fails = h.p.stop_fails.lock().unwrap();
             fails.insert((2, "other"), Duration::ZERO);
         }
-        let order = passes_and_deploys(&h, 2, [0, 10, 50, 100, 150], 900).await;
+        let busy = (second == 1).then(|| h.b.slugs.try_lock("other").unwrap());
+        let (order, ()) = tokio::join!(
+            passes_and_deploys(&h, 2, [0, 10, 50, 100, 150], 900),
+            async {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                drop(busy);
+            }
+        );
         let sample = order.iter().filter(|c| c.contains("sample"));
         let want = [
             "deploy 3 sample 0",
@@ -2234,6 +2333,25 @@ async fn s43_a_stop_that_hangs_does_not_take_every_turn() {
             "{second}: {order:?}"
         );
     }
+}
+
+/// The same for the copies that the app starts again.
+#[tokio::test(start_paused = true)]
+async fn s43_a_start_that_hangs_does_not_take_every_turn() {
+    let h = deployed_copies(2).await;
+    for id in 3..=7 {
+        let mut v = values();
+        v.insert("host".into(), format!("other-{id}.net"));
+        assert_eq!(h.b.save_proxy(0, &v).await.unwrap().id, id);
+    }
+    (1..=2).for_each(|id| h.set_down(id));
+    *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(20);
+    *h.p.start_hangs_for.lock().unwrap() = Some(1);
+    h.p.order.lock().unwrap().clear();
+    let order = passes_and_deploys(&h, 2, [0, 10, 50, 100, 150], 900).await;
+    let auto = order.iter().filter(|c| c.starts_with("auto"));
+    let want = ["auto 1 sample 20", "auto 2 sample 190"];
+    assert_eq!(auto.take(2).collect::<Vec<_>>(), want, "{order:?}");
 }
 
 /// Whoever waits gets the service within the time that a change waits at least, whatever
@@ -2312,7 +2430,7 @@ async fn s43_a_wait_that_ended_blocks_no_pass() {
         h.pair("exited", "exited");
         h.p.live.lock().unwrap()[0].app_starts = true;
         // The app has used up its turn, so whoever waits is next.
-        let turn = h.b.try_hold(1, "sample", TURN).unwrap();
+        let turn = h.b.try_hold("sample", TURN).unwrap();
         tokio::time::sleep(TURN).await;
         drop(turn);
         let hold = h.b.slugs.try_lock("sample").unwrap();
@@ -2323,7 +2441,7 @@ async fn s43_a_wait_that_ended_blocks_no_pass() {
         let ((), stopped) = tokio::join!(
             async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                assert!(h.b.try_hold(1, "sample", TURN).is_none());
+                assert!(h.b.try_hold("sample", TURN).is_none());
             },
             waits
         );

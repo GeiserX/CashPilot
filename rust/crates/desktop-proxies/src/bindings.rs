@@ -166,8 +166,8 @@ pub struct ProxyBindings {
     pub(crate) slugs: SlugLocker,
     /// The app's own passes and the changes that wait for a service take turns.
     pub(crate) turns: Turns,
-    /// The proxy that the passes got to longest ago is the next one's first.
-    pub(crate) tries: Mutex<BTreeMap<i64, Tries>>,
+    /// When the passes last got to a copy to stop or to start it, by proxy and slug.
+    pub(crate) tries: Mutex<BTreeMap<(i64, String), tokio::time::Instant>>,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     /// The last listing, with what was known of each tunnel when it was asked for.
     pub(crate) last: Mutex<Vec<(LiveCopy, Option<Tunnel>)>>,
@@ -289,16 +289,6 @@ impl Drop for Hold<'_> {
     }
 }
 
-/// When the passes last got to the copies of a proxy.
-#[derive(Default)]
-pub(crate) struct Tries {
-    pub last: Option<tokio::time::Instant>,
-    /// Whether one of its copies was not reached since the last pass began.
-    pub missed: bool,
-    /// `last`, as of the last pass that missed none.
-    pub all: Option<tokio::time::Instant>,
-}
-
 impl ProxyBindings {
     pub fn new(
         app: Arc<DesktopApp>,
@@ -380,34 +370,36 @@ impl ProxyBindings {
         };
         Ok((held, hold))
     }
-    /// The service for something that a pass does on its own for a proxy, if nobody has it.
+    /// The service for something that a pass does on its own, if nobody has it.
     /// A pass can follow the one before it at once, and would win against a change that
     /// waits every time. So once the app has had the service for `turn` in all, such a
     /// change goes first. After it the app has a whole turn again although the next one
     /// waits, so that a row of them keeps no cap from being held.
-    pub(crate) fn try_hold(
+    pub(crate) fn try_hold(&self, slug: &str, turn: Duration) -> Option<(HeldSlug, Hold<'_>)> {
+        let mut turns = self.turns.lock().unwrap();
+        let over = |t: &Turn| t.waiting > 0 && t.used >= turn;
+        if turns.get(slug).is_some_and(over) {
+            return None;
+        }
+        self.take_in(&mut turns, slug, true).ok()
+    }
+    /// The same for a cap stop or a start of a copy, which then comes last in the next pass.
+    pub(crate) fn try_for(
         &self,
         id: i64,
         slug: &str,
         turn: Duration,
     ) -> Option<(HeldSlug, Hold<'_>)> {
-        let hold = {
-            let mut turns = self.turns.lock().unwrap();
-            let over = |t: &Turn| t.waiting > 0 && t.used >= turn;
-            if turns.get(slug).is_some_and(over) {
-                None
-            } else {
-                self.take_in(&mut turns, slug, true).ok()
-            }
-        };
-        let mut tries = self.tries.lock().unwrap();
-        let tries = tries.entry(id).or_default();
-        if hold.is_some() {
-            tries.last = Some(tokio::time::Instant::now());
-        } else {
-            tries.missed = true;
-        }
-        hold
+        let hold = self.try_hold(slug, turn)?;
+        let now = tokio::time::Instant::now();
+        self.tries.lock().unwrap().insert((id, slug.into()), now);
+        Some(hold)
+    }
+    /// When a pass last got to a copy to stop or to start it. The one that waits longest is
+    /// first, or one that hangs would use up every turn before the others.
+    pub(crate) fn tried(&self, id: i64, slug: &str) -> Option<tokio::time::Instant> {
+        let tries = self.tries.lock().unwrap();
+        tries.get(&(id, slug.to_owned())).copied()
     }
     pub(crate) async fn status(
         &self,
