@@ -311,6 +311,9 @@ pub(super) fn blocker(
         if !text(&r["hostname"]).is_empty() {
             return why("it was deployed with its own hostname, and a redeploy would not keep it");
         }
+        if text(&r["command"]).trim().is_empty() && !text(&d["command"]).trim().is_empty() {
+            return why("a saved command of it was not deployed yet; redeploy it to apply it");
+        }
     }
     let worker = try_workers(store)
         .map_err(internal)?
