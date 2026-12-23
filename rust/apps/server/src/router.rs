@@ -141,7 +141,7 @@ async fn sanitize_secret_prefix_422(
         return resp;
     }
     let (parts, body) = resp.into_parts();
-    let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
         return axum::response::Response::from_parts(parts, axum::body::Body::empty());
     };
     let Ok(mut val) = serde_json::from_slice::<Value>(&bytes) else {
