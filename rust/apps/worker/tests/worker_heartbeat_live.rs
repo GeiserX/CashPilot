@@ -3151,6 +3151,8 @@ async fn drift_warnings_off_paused_stats_and_malformed_runtime_overrides() {
 // 30. List routes preserve open status outage (11 min -> /api/health 503) and list externals
 // ---------------------------------------------------------------------------
 
+// A Windows `Instant` counts from boot, so a fresh CI machine cannot go back ten minutes.
+#[cfg(not(windows))]
 #[tokio::test]
 async fn list_routes_preserve_open_status_outage_and_include_external_containers() {
     let fail_inspect = Arc::new(AtomicBool::new(true));
@@ -3920,7 +3922,7 @@ async fn observe_docker_recheck_uses_light_read_and_does_not_fill_status_cache()
 
     // Worker with no CASHPILOT_UI_URL (no heartbeat loop).
     let dir = tempfile::tempdir().unwrap();
-    let state = make_worker_state(dir.path(), docker_addr, "", Some("worker-key-m3"), None);
+    let state = make_worker_state(dir.path(), docker_addr, "", Some("worker-key-list"), None);
     let router = build_worker_router_with_state(state.clone());
 
     // Open a listing outage, then recover Docker and run observe_docker().
@@ -3942,7 +3944,7 @@ async fn observe_docker_recheck_uses_light_read_and_does_not_fill_status_cache()
         async move {
             let req = Request::builder()
                 .uri(&uri)
-                .header(header::AUTHORIZATION, "Bearer worker-key-m3")
+                .header(header::AUTHORIZATION, "Bearer worker-key-list")
                 .body(Body::empty())
                 .unwrap();
             let resp = app.oneshot(req).await.unwrap();
@@ -3974,6 +3976,8 @@ async fn observe_docker_recheck_uses_light_read_and_does_not_fill_status_cache()
 // 40. Status cache: fresh hit, 600 s expiry, empty/light/partial/failed rules
 // ---------------------------------------------------------------------------
 
+// A Windows `Instant` counts from boot, so a fresh CI machine cannot go back ten minutes.
+#[cfg(not(windows))]
 #[tokio::test]
 async fn status_cache_serves_fresh_rows_expires_after_600s_and_handles_edge_cases() {
     let is_exited = Arc::new(AtomicBool::new(false));

@@ -2,7 +2,6 @@
 //! rollback gating, swallowed Docker errors, and isolation check.
 
 use std::collections::HashMap;
-use std::net::TcpListener as StdTcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1104,9 +1103,11 @@ async fn isolation_check_inspects_containers_and_sees_host_net_admin() {
     );
 }
 
+// Only macOS gives its loopback interface a link-local address (`fe80::1%lo0`).
+#[cfg(target_os = "macos")]
 #[test]
 fn link_local_ipv6_probe_connects_by_interface_name() {
-    let listener = StdTcpListener::bind("[fe80::1%1]:0").expect("bind [fe80::1%1]:0");
+    let listener = std::net::TcpListener::bind("[fe80::1%1]:0").expect("bind [fe80::1%1]:0");
     let port = listener.local_addr().unwrap().port();
     let scoped = "fe80::1%lo0";
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"))
@@ -1554,6 +1555,8 @@ async fn deploy_with_podman_and_isolation_on_refuses_before_creating() {
     );
 }
 
+// A Windows `Instant` counts from boot, so a fresh CI machine cannot go back ten minutes.
+#[cfg(not(windows))]
 #[tokio::test]
 async fn fence_managed_listing_outage_shows_in_health_and_clears_on_recovery() {
     let h = Harness::new(base_mock(), |s| s.isolation_env = "on".into()).await;

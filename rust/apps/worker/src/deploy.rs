@@ -1907,7 +1907,8 @@ fn update_recovered_asides(data_dir: &Path, id: &str, add: bool) {
                 std::io::stderr(),
                 "WARNING: Could not read {RECOVERED_ASIDES_FILE} for {id}: {err}"
             );
-            BTreeSet::new()
+            // Writing a new list now would drop the marks of the other containers.
+            return;
         }
     };
     let changed = if add {

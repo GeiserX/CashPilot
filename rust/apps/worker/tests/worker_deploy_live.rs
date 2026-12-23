@@ -1686,7 +1686,7 @@ fn create_request_matches_3x_hardening_for_every_catalog_service() {
 }
 
 // ---------------------------------------------------------------------------
-// 9. Real-Docker end-to-end test (CASHPILOT_LIVE_DOCKER=1, cp-s2-deploy- names)
+// 9. Real-Docker end-to-end test (CASHPILOT_LIVE_DOCKER=1, cp-live-deploy- names)
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -1711,7 +1711,7 @@ async fn live_docker_deploy_replace_and_put_archive() {
     let tmp = tempfile::tempdir().unwrap();
     let state = make_worker_state(docker.clone(), tmp.path());
     let router = build_worker_router_with_state(state);
-    let slug = "cp-s2-deploy-smoke";
+    let slug = "cp-live-deploy-smoke";
     let cname = format!("cashpilot-{slug}");
     let _ = docker.remove_container(&cname, true).await;
     let _ = docker
@@ -1735,7 +1735,7 @@ async fn live_docker_deploy_replace_and_put_archive() {
     // Verify put_archive works against the real container.
     let archive = tar::write_files(&[tar::FileEntry {
         name: "probe.txt",
-        data: b"s2-deploy-ok",
+        data: b"live-deploy-ok",
         mode: 0o600,
         uid: 0,
         gid: 0,
@@ -1750,7 +1750,7 @@ async fn live_docker_deploy_replace_and_put_archive() {
         .await
         .expect("get_archive on real Docker");
     let members = tar::members(&got, false).unwrap();
-    assert_eq!(tar::data(&got, &members[0]).unwrap(), b"s2-deploy-ok");
+    assert_eq!(tar::data(&got, &members[0]).unwrap(), b"live-deploy-ok");
 
     // Replace running container with expected_container = cid1.
     let (status2, body2) = post_deploy(
