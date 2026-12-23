@@ -4399,6 +4399,23 @@ requirements:
         h.fence.set_failure(None);
         h.mgr.stop_service_copy("honeygain", 2).await.unwrap();
         assert!(h.fence.stopped().is_empty());
+
+        // One made before containers had the label is known by its service.
+        h.runtime.change_details("mysterium", 1, |c| {
+            c.labels.remove(LABEL_FENCE_GATED);
+        });
+        h.mgr.stop_service("mysterium").await.unwrap();
+        assert_eq!(h.fence.stopped(), node);
+
+        // Every copy of a deploy is wanted again.
+        let copy = container_name("honeygain", 2);
+        h.app.engines().lan_fence.mark_stopped(&copy, true).unwrap();
+        let (none, opts) = (BTreeMap::new(), DeployOptions::default());
+        h.mgr
+            .deploy_service("honeygain", &none, opts)
+            .await
+            .unwrap();
+        assert_eq!(h.fence.stopped(), node);
     }
 
     /// Whether a service is gated comes from the service that was asked for. A container of
@@ -4456,6 +4473,16 @@ requirements:
                 "{calls:?}"
             );
         }
+        // Another one takes the name after the app looked, for any service.
+        let h = hold_harness().await;
+        let runtime = Arc::clone(&h.runtime);
+        h.runtime.set_before_gate(move |_| {
+            runtime.change_details("honeygain", 1, |c| c.container_id = "newer".to_owned());
+            Box::pin(async {})
+        });
+        let err = h.mgr.start_service("honeygain").await.unwrap_err();
+        assert!(err.contains("it was replaced, try again"), "{err}");
+
         // A stop by the user is what counts there.
         let h = hold_harness().await;
         h.mgr.stop_service("mysterium").await.unwrap();
@@ -4487,8 +4514,14 @@ requirements:
         );
     }
 
+    /// `honeygain` runs through `proxy`, or through none with 0.
     fn set_route(app: &DesktopApp, proxy: i64) {
         app.with_store_mut(|store| {
+            if proxy == 0 {
+                let gone = "DELETE FROM routes WHERE slug = 'honeygain'";
+                store.connection().execute(gone, []).unwrap();
+                return;
+            }
             store
                 .connection()
                 .execute(
@@ -4520,6 +4553,7 @@ requirements:
         for (case, before, during, left) in [
             ("the same", Some(7), None, Some(1)),
             ("none any more", None, None, Some(0)),
+            ("none any more meanwhile", Some(7), Some(0), Some(0)),
             ("another one", Some(8), None, None),
             ("another one meanwhile", Some(7), Some(8), None),
         ] {

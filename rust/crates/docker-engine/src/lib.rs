@@ -5471,6 +5471,16 @@ mod tests {
         assert!(engine.holds.is_untold("id-0"));
         settle(&engine, &state, &direct, true, false).await.unwrap();
         assert_eq!(requests_with(&state, &format!("NOTE {SIA} true")), 1);
+
+        // The folder can be read, and says nothing of the note that it did not take.
+        let (engine, _state, _, _dir) = hold_mock(&[]).await;
+        let id = "no such folder/id-0";
+        engine.holds.note_untold(id);
+        assert!(!engine.holds.untold.pending(id));
+        assert!(engine.holds.is_untold(id));
+        assert!(!engine.holds.is_empty());
+        engine.holds.told(id);
+        assert!(engine.holds.is_empty());
     }
 
     /// The user starts it by hand: that stop is over, and nobody is told of it any more.

@@ -477,6 +477,14 @@ async fn the_status_names_the_network_only_while_it_is_filtered() {
     f.reconcile_once().await;
     assert_eq!(f.snapshot().state, "reduced");
     assert_eq!(f.snapshot().network_id, "");
+    // A round that ends before it comes to the filter.
+    io.off.store(false, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().network_id, "cashpilot-isolated-id");
+    io.conflict.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().state, "failed");
+    assert_eq!(f.snapshot().network_id, "");
 }
 
 /// The answer to a start is from memory. It names the network only from the end of a good round
