@@ -141,18 +141,24 @@ impl Scene {
         }
         Ok(())
     }
-    fn now(&self) -> Result<schedule::Time, Failure> {
+    fn now_in(
+        &self,
+        catalog: Option<&cashpilot_i18n::Catalog<'_>>,
+    ) -> Result<schedule::Time, Failure> {
         self.now
             .filter(|_| !self.unavailable)
             .map(|t| t.to_utc())
-            .ok_or_else(unavailable)
+            .ok_or_else(|| unavailable_in(catalog))
     }
-    fn local(&self) -> Result<(chrono::NaiveDate, String), Failure> {
+    fn local_in(
+        &self,
+        catalog: Option<&cashpilot_i18n::Catalog<'_>>,
+    ) -> Result<(chrono::NaiveDate, String), Failure> {
         let now = self
             .local_now
             .or(self.now)
             .filter(|_| !self.unavailable)
-            .ok_or_else(unavailable)?;
+            .ok_or_else(|| unavailable_in(catalog))?;
         let precision = if now.timestamp_subsec_micros() == 0 {
             SecondsFormat::Secs
         } else {
@@ -187,8 +193,15 @@ fn fail_in(
 fn fail(status: StatusCode, key: &str) -> Failure {
     fail_in(None, status, key)
 }
+fn unavailable_in(catalog: Option<&cashpilot_i18n::Catalog<'_>>) -> Failure {
+    fail_in(
+        catalog,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "api.could_not_check",
+    )
+}
 fn unavailable() -> Failure {
-    fail(StatusCode::SERVICE_UNAVAILABLE, "api.could_not_check")
+    unavailable_in(None)
 }
 
 #[derive(Clone, Copy)]

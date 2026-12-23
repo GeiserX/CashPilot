@@ -42,7 +42,7 @@ impl Desk<'_> {
     }
 
     pub(super) fn reminders(&mut self) -> Answer {
-        let (today, now) = self.scene.local()?;
+        let (today, now) = self.scene.local_in(self.catalog)?;
         let mut evaluation = reminders::evaluate_in(
             &self.scene.services,
             &self.scene.facts,
@@ -99,7 +99,7 @@ impl Desk<'_> {
             row["muted"] = json!(action == "mute");
             row["updated_by"] = json!(uid);
         } else {
-            let (today, _) = self.scene.local()?;
+            let (today, _) = self.scene.local_in(self.catalog)?;
             let evaluation =
                 reminders::evaluate(&self.scene.services, &self.scene.facts, state, today);
             let item = evaluation
@@ -153,7 +153,7 @@ impl Desk<'_> {
     }
 
     pub(super) fn log(&self, slug: &str, limit: i64) -> Answer {
-        rewards::reward(self.scene.service(slug)).ok_or_else(no_reward)?;
+        rewards::reward(self.scene.service(slug)).ok_or_else(|| self.no_reward())?;
         Ok(json!({"slug":slug,"entries":rewards::log(&self.memory.claim_log,slug,limit)}))
     }
 
@@ -256,14 +256,14 @@ impl Desk<'_> {
         self.items(now)
             .into_iter()
             .find(|i| i["slug"] == slug)
-            .ok_or_else(no_reward)
+            .ok_or_else(|| self.no_reward())
     }
 
     pub(super) fn reward(&mut self, op: Op, slug: &str, body: &Value) -> Answer {
         if matches!(op, Op::Mark) && !matches!(s(&body["result"]), "claimed" | "skipped") {
             return Err(self.fail(StatusCode::BAD_REQUEST, "claims.api.bad_mark"));
         }
-        let now = self.scene.now()?;
+        let now = self.scene.now_in(self.catalog)?;
         if matches!(op, Op::Claims) {
             return Ok(json!({"evaluated_at":iso(now),"items":self.items(now)}));
         }
