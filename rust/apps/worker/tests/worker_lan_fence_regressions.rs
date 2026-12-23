@@ -1593,7 +1593,7 @@ async fn fence_managed_listing_outage_shows_in_health_and_clears_on_recovery() {
         assert!(tracker.docker_unreachable_since.is_some());
         // Age the recorded outage past the health grace window to verify /api/health flips to 503.
         tracker.docker_unreachable_since =
-            Some(std::time::Instant::now() - Duration::from_secs(600));
+            Some(std::time::Instant::now() - Duration::from_secs(605));
     }
     let (s1, during) = health(h.state.clone()).await;
     assert_eq!(
@@ -1619,7 +1619,7 @@ async fn fence_managed_listing_outage_shows_in_health_and_clears_on_recovery() {
             "status down".into(),
         )));
     h.state.health.lock().unwrap().docker_unreachable_since =
-        Some(std::time::Instant::now() - Duration::from_secs(600));
+        Some(std::time::Instant::now() - Duration::from_secs(605));
     let _ = lan_fence::guard(&h.state).await;
     let (s3, still_down) = health(h.state.clone()).await;
     assert_eq!(
