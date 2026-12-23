@@ -1979,3 +1979,68 @@ async fn s6b2_definitive_failure_removes_only_new_records_but_timeout_keeps_them
     }
     seen.empty();
 }
+
+#[tokio::test]
+async fn worker_routes_integer_matches_3x_and_proxy_delete_patch_agree() {
+    // Expected status/types recorded from real 3.x FastAPI TestClient against
+    // DELETE/PATCH /api/proxies/{id} and GET /api/update-info?worker_id=...
+    // (64-bit overflow returns 422 int_parsing_size per PLAN.md).
+    let (env, _seen) = setup().await;
+    let proxy_cases: &[(&str, StatusCode, Option<&str>)] = &[
+        ("1_0", StatusCode::NOT_FOUND, None),
+        ("1_0.00", StatusCode::NOT_FOUND, None),
+        ("1.0", StatusCode::NOT_FOUND, None),
+        ("1.5", StatusCode::UNPROCESSABLE_ENTITY, Some("int_parsing")),
+        ("abc", StatusCode::UNPROCESSABLE_ENTITY, Some("int_parsing")),
+        (
+            "99999999999999999999",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("int_parsing_size"),
+        ),
+    ];
+    for &(raw, expected_status, expected_type) in proxy_cases {
+        let path = format!("/api/proxies/{raw}");
+        let del = call(&env, Method::DELETE, &path, Value::Null).await;
+        let pat = call(&env, Method::PATCH, &path, json!({})).await;
+        assert_eq!(del.0, expected_status, "DELETE {path}: {}", del.1);
+        assert_eq!(pat.0, expected_status, "PATCH {path}: {}", pat.1);
+        assert_eq!(
+            del, pat,
+            "DELETE and PATCH /api/proxies/{raw} must give the same answer"
+        );
+        if let Some(kind) = expected_type {
+            assert_eq!(pat.1["detail"][0]["type"], kind, "PATCH {path}: {}", pat.1);
+            assert_eq!(
+                pat.1["detail"][0]["loc"],
+                json!(["path", "proxy_id"]),
+                "PATCH {path}: {}",
+                pat.1
+            );
+        }
+    }
+
+    let query_cases: &[(&str, StatusCode, Option<&str>)] = &[
+        ("1_0", StatusCode::NOT_FOUND, None),
+        ("1_0.00", StatusCode::NOT_FOUND, None),
+        ("1.0", StatusCode::OK, None),
+        ("1.5", StatusCode::UNPROCESSABLE_ENTITY, Some("int_parsing")),
+        (
+            "99999999999999999999",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("int_parsing_size"),
+        ),
+    ];
+    for &(raw, expected_status, expected_type) in query_cases {
+        let path = format!("/api/update-info?worker_id={raw}");
+        let (st, body) = call(&env, Method::GET, &path, Value::Null).await;
+        assert_eq!(st, expected_status, "GET {path}: {body}");
+        if let Some(kind) = expected_type {
+            assert_eq!(body["detail"][0]["type"], kind, "GET {path}: {body}");
+            assert_eq!(
+                body["detail"][0]["loc"],
+                json!(["query", "worker_id"]),
+                "GET {path}: {body}"
+            );
+        }
+    }
+}
