@@ -27,13 +27,13 @@ fn test_wrong_pw() -> String {
 }
 
 struct Env {
-    _dir: tempfile::TempDir,
     store: Arc<ServerStore>,
     app: axum::Router,
     owner_cookie: String,
     writer_cookie: String,
     viewer_cookie: String,
     admin_bearer: String,
+    _dir: tempfile::TempDir,
 }
 
 fn setup() -> Env {
@@ -1119,4 +1119,312 @@ async fn group6_activity_layers_and_secure_vm() {
     )
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn fleet_economics_online_worker_reports_unknown_gross_without_losing_verdict() {
+    let env = setup();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (client_id, name, url, status, system_info, containers) \
+                 VALUES ('box-a', 'Box A', 'http://127.0.0.1:9999', 'online', '{}', '[]')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('power_price_per_kwh', '0.20')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('power_currency', 'USD')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('worker_box-a_watts', '100')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let (st, eco) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/fleet/economics",
+        Some(&env.viewer_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "fleet/economics: {eco}");
+    let m = &eco["machines"][0];
+    assert_eq!(m["monthly_gross"], Value::Null);
+    assert_eq!(m["monthly_net"], Value::Null);
+    assert_eq!(m["verdict"], "unknown");
+    assert!(m["monthly_cost"].as_f64().is_some_and(|v| v > 0.0));
+    assert_eq!(eco["total_monthly_gross"], Value::Null);
+    assert_eq!(eco["total_monthly_net"], Value::Null);
+}
+
+#[tokio::test]
+async fn restore_upload_reserves_slots_while_streaming_and_releases_on_disconnect_or_oversize() {
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct ChannelBody {
+        rx: tokio::sync::mpsc::Receiver<Result<hyper::body::Frame<axum::body::Bytes>, axum::Error>>,
+    }
+
+    impl hyper::body::Body for ChannelBody {
+        type Data = axum::body::Bytes;
+        type Error = axum::Error;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+            self.rx.poll_recv(cx)
+        }
+    }
+
+    let env = setup();
+    let mut senders = Vec::new();
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let (tx, rx) = tokio::sync::mpsc::channel(2);
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/restore/upload")
+            .header(header::HOST, "localhost:8080")
+            .header(header::ORIGIN, "http://localhost:8080")
+            .header(header::COOKIE, &env.owner_cookie)
+            .body(Body::new(ChannelBody { rx }))
+            .unwrap();
+        let app = env.app.clone();
+        tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+        senders.push(tx);
+    }
+    // Wait until all 4 streaming uploads have reserved their slots.
+    let mut saw_429 = false;
+    for _ in 0..50 {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/restore/upload")
+            .header(header::HOST, "localhost:8080")
+            .header(header::ORIGIN, "http://localhost:8080")
+            .header(header::COOKIE, &env.owner_cookie)
+            .body(Body::from("tiny"))
+            .unwrap();
+        let resp = env.app.clone().oneshot(req).await.unwrap();
+        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+            saw_429 = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(
+        saw_429,
+        "four in-flight streaming uploads must reserve all slots and return 429 to a fifth"
+    );
+
+    // Abort one streaming upload (simulating client disconnect); its slot must be released.
+    let first = tasks.remove(0);
+    first.abort();
+    let _ = first.await;
+    drop(senders.remove(0));
+
+    // A streaming body exceeding 65 MiB without Content-Length must return 413 and free its slot.
+    let (tx_big, rx_big) = tokio::sync::mpsc::channel(4);
+    let big_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/restore/upload")
+        .header(header::HOST, "localhost:8080")
+        .header(header::ORIGIN, "http://localhost:8080")
+        .header(header::COOKIE, &env.owner_cookie)
+        .body(Body::new(ChannelBody { rx: rx_big }))
+        .unwrap();
+    let app_big = env.app.clone();
+    let big_task = tokio::spawn(async move { app_big.oneshot(big_req).await.unwrap() });
+    let chunk = axum::body::Bytes::from(vec![0u8; 8 * 1024 * 1024]);
+    for _ in 0..9 {
+        if tx_big
+            .send(Ok(hyper::body::Frame::data(chunk.clone())))
+            .await
+            .is_err()
+        {
+            break;
+        }
+    }
+    drop(tx_big);
+    let big_resp = big_task.await.unwrap();
+    assert_eq!(big_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    // After the 413 freed its slot, a new upload is no longer rejected with 429.
+    let probe = Request::builder()
+        .method(Method::POST)
+        .uri("/api/restore/upload")
+        .header(header::HOST, "localhost:8080")
+        .header(header::ORIGIN, "http://localhost:8080")
+        .header(header::COOKIE, &env.owner_cookie)
+        .body(Body::from("not-a-bundle"))
+        .unwrap();
+    let probe_resp = env.app.clone().oneshot(probe).await.unwrap();
+    assert_eq!(probe_resp.status(), StatusCode::BAD_REQUEST);
+
+    for task in tasks {
+        task.abort();
+        let _ = task.await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn restore_upload_stalled_stream_returns_408_and_frees_slot() {
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct StalledBody {
+        rx: tokio::sync::mpsc::Receiver<Result<hyper::body::Frame<axum::body::Bytes>, axum::Error>>,
+    }
+
+    impl hyper::body::Body for StalledBody {
+        type Data = axum::body::Bytes;
+        type Error = axum::Error;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+            self.rx.poll_recv(cx)
+        }
+    }
+
+    let env = setup();
+    let mut senders = Vec::new();
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/restore/upload")
+            .header(header::HOST, "localhost:8080")
+            .header(header::ORIGIN, "http://localhost:8080")
+            .header(header::COOKIE, &env.owner_cookie)
+            .body(Body::new(StalledBody { rx }))
+            .unwrap();
+        let app = env.app.clone();
+        tasks.push(tokio::spawn(async move { app.oneshot(req).await.unwrap() }));
+        senders.push(tx);
+    }
+    // Let all four tasks enter poll_frame and hold all four slots.
+    tokio::task::yield_now().await;
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+
+    let blocked_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/restore/upload")
+        .header(header::HOST, "localhost:8080")
+        .header(header::ORIGIN, "http://localhost:8080")
+        .header(header::COOKIE, &env.owner_cookie)
+        .body(Body::from("tiny"))
+        .unwrap();
+    let blocked = env.app.clone().oneshot(blocked_req).await.unwrap();
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Advance past the 60 s per-chunk idle deadline: all four stalled uploads end with 408.
+    tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    for task in tasks {
+        let resp = task.await.unwrap();
+        assert_eq!(resp.status(), StatusCode::REQUEST_TIMEOUT);
+    }
+    drop(senders);
+
+    // Slots are free again after the 408 timeouts.
+    let next_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/restore/upload")
+        .header(header::HOST, "localhost:8080")
+        .header(header::ORIGIN, "http://localhost:8080")
+        .header(header::COOKIE, &env.owner_cookie)
+        .body(Body::from("not-a-bundle"))
+        .unwrap();
+    let next = env.app.clone().oneshot(next_req).await.unwrap();
+    assert_eq!(next.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn proxy_delete_and_cap_validation_match_3x_number_rules() {
+    let env = setup();
+
+    // Proxy cap accepts Python underscore float syntax and rejects malformed underscores.
+    let (st, created) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/proxies",
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({
+            "name": "cap-under",
+            "kind": "socks5",
+            "host": "198.51.100.10",
+            "port": 1080,
+            "cap_gb": "1_000",
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "create proxy with 1_000 cap: {created}");
+    let pid = created["id"].as_i64().unwrap();
+
+    let (st, _) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/proxies",
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({
+            "name": "cap-bad",
+            "kind": "socks5",
+            "host": "198.51.100.11",
+            "port": 1080,
+            "cap_gb": "1__000",
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Integral decimal path id ("1.0") is accepted; "1.5" is int_parsing; >i64 is int_parsing_size.
+    let (st, bad_frac) = send_json(
+        &env.app,
+        Method::DELETE,
+        "/api/proxies/1.5",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(bad_frac["detail"][0]["type"], "int_parsing");
+
+    let (st, over) = send_json(
+        &env.app,
+        Method::DELETE,
+        "/api/proxies/99999999999999999999",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(over["detail"][0]["type"], "int_parsing_size");
+
+    let (st, deleted) = send_json(
+        &env.app,
+        Method::DELETE,
+        &format!("/api/proxies/{pid}.0"),
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "delete proxy with .0 id: {deleted}");
 }

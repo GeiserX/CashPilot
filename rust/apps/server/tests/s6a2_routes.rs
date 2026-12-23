@@ -2381,12 +2381,50 @@ async fn c2_concurrent_claims_reads_lapse_once_and_preserve_fresh_yes() {
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .unwrap();
 
+    type BusyGate = (
+        Option<std::sync::mpsc::SyncSender<()>>,
+        Option<std::sync::mpsc::Receiver<()>>,
+    );
+    static BUSY_GATE: std::sync::Mutex<Option<BusyGate>> = std::sync::Mutex::new(None);
+    struct ClearGate;
+    impl Drop for ClearGate {
+        fn drop(&mut self) {
+            *BUSY_GATE.lock().unwrap() = None;
+        }
+    }
+    fn write_lock_checkpoint(_attempts: i32) -> bool {
+        let (tx, rx) = {
+            let mut slot = BUSY_GATE.lock().unwrap();
+            match slot.as_mut() {
+                Some((tx, rx)) => (tx.take(), rx.take()),
+                None => (None, None),
+            }
+        };
+        if let Some(tx) = tx {
+            let _ = tx.send(());
+        }
+        if let Some(rx) = rx {
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(5));
+        }
+        true
+    }
+    let (hit_tx, hit_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let (go_tx, go_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    *BUSY_GATE.lock().unwrap() = Some((Some(hit_tx), Some(go_rx)));
+    let _clear_gate = ClearGate;
+    env.store
+        .with_connection(|db| db.busy_handler(Some(write_lock_checkpoint)))
+        .unwrap();
+
     // Start GET /api/claims: reads old snapshot (enabled_at='2026-12-01...'), then blocks on write lock.
     let (app, cookie) = (env.app.clone(), env.owner_cookie.clone());
     let get_task = tokio::spawn(async move {
         send_json(&app, Method::GET, "/api/claims", Some(&cookie), None, None).await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    tokio::task::spawn_blocking(move || hit_rx.recv_timeout(std::time::Duration::from_secs(5)))
+        .await
+        .unwrap()
+        .expect("GET /api/claims should reach the write lock after reading the old consent");
 
     // Fresh "yes" commits with a new enabled_at before the stale GET writes.
     tx.execute(
@@ -2395,6 +2433,7 @@ async fn c2_concurrent_claims_reads_lapse_once_and_preserve_fresh_yes() {
     )
     .unwrap();
     tx.commit().unwrap();
+    let _ = go_tx.send(());
 
     let (status, _) = get_task.await.unwrap();
     assert_eq!(status, StatusCode::OK);
@@ -2668,10 +2707,12 @@ async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {
         .unwrap();
     assert!(status.success());
 
-    let exited = tokio::task::spawn_blocking(move || child.wait())
-        .await
-        .unwrap()
-        .unwrap();
+    let exited = tokio::task::spawn_blocking(move || {
+        wait_child_bounded(child, std::time::Duration::from_secs(15))
+    })
+    .await
+    .unwrap()
+    .unwrap();
     mock_srv.abort();
     assert!(exited.success(), "server should exit cleanly on SIGTERM");
     assert!(
@@ -3233,10 +3274,12 @@ async fn d3_m2_shutdown_shared_8s_deadline_with_connected_browser() {
             .unwrap()
             .success()
     );
-    let exited = tokio::task::spawn_blocking(move || child.wait())
-        .await
-        .unwrap()
-        .unwrap();
+    let exited = tokio::task::spawn_blocking(move || {
+        wait_child_bounded(child, std::time::Duration::from_secs(15))
+    })
+    .await
+    .unwrap()
+    .unwrap();
     let elapsed = started.elapsed();
     drop(stream);
     mock_srv.abort();
@@ -3418,7 +3461,9 @@ async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request
                     .unwrap()
                     .success()
             );
-            let wait_child = tokio::task::spawn_blocking(move || child.wait());
+            let wait_child = tokio::task::spawn_blocking(move || {
+                wait_child_bounded(child, std::time::Duration::from_secs(15))
+            });
             let mut resp_buf = [0u8; 256];
             let (wait_res, read_n) = if expect_complete {
                 let read_fut = async { stream.read(&mut resp_buf).await.unwrap_or(0) };
@@ -4201,4 +4246,118 @@ async fn d3_m5_auto_off_rechecks_state_after_lock() {
     })
     .await
     .expect("d3_m5_auto_off_rechecks_state_after_lock timed out");
+}
+
+#[cfg(unix)]
+fn wait_child_bounded(
+    mut child: std::process::Child,
+    limit: std::time::Duration,
+) -> std::io::Result<std::process::ExitStatus> {
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("child process did not exit within {limit:?}"),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
+#[tokio::test]
+async fn import_preview_recognises_earnapp_device_urls_before_proxy_skip() {
+    let env = setup();
+    let (status, body) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/import/preview",
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({
+            "source": "auto",
+            "files": [
+                {
+                    "name": "earnapp.txt",
+                    "content": "https://earnapp.com/r/sdk-node-abcdef0123456789abcdef0123456789\n"
+                },
+                {
+                    "name": "proxies.txt",
+                    "content": "http://user:pass@198.51.100.10:8080\n"
+                }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "import preview: {body}");
+    assert_eq!(body["source"], "internetincome");
+    let skipped = body["not_imported"].as_array().unwrap();
+    assert!(
+        skipped.iter().any(|s| s["key"] == "proxies.txt"),
+        "ordinary proxy file must stay skipped: {body}"
+    );
+    assert!(
+        !skipped.iter().any(|s| s["key"] == "earnapp.txt"),
+        "earnapp device file must not be skipped as a proxy file: {body}"
+    );
+    let rows = body["rows"].as_array().unwrap();
+    assert!(
+        rows.iter().any(|s| s["slug"] == "earnapp"),
+        "earnapp device id must be imported: {body}"
+    );
+}
+
+#[tokio::test]
+async fn remove_data_copy_retries_leftover_staging_copy_and_audits() {
+    let env = setup();
+    let data_dir = env.store.db_path().unwrap().parent().unwrap().to_path_buf();
+    let main_copy = data_dir.join(".fernet_key");
+    let staging_copy = data_dir.join(".fernet_key.restore.tmp");
+    let active_key = env.store.fernet().as_base64().to_owned();
+    std::fs::remove_file(&main_copy).unwrap();
+    std::fs::write(&staging_copy, format!("{active_key}\n")).unwrap();
+
+    let (st, info) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/settings/encryption-key",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "status: {info}");
+    assert_eq!(info["data_copy"], "none");
+    assert_eq!(info["outside"], false);
+    assert_eq!(info["removable"], true);
+
+    let (st, after) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/settings/encryption-key/remove-data-copy",
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({"step_up_password": test_owner_pw()})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "remove retry: {after}");
+    assert!(
+        !staging_copy.exists(),
+        "matching staging copy must be removed"
+    );
+    assert_eq!(after["data_copy"], "none");
+    assert_eq!(after["removable"], false);
+    assert_eq!(
+        query_i64(
+            &env.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action='encryption_key_copy_removed' AND outcome='deleted'",
+        ),
+        1,
+        "completed staging-copy cleanup must record the removal audit row"
+    );
 }

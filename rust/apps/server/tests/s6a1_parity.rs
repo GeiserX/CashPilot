@@ -36,11 +36,11 @@ fn wg(private: &[u8], public: &[u8]) -> String {
 }
 
 struct Env {
-    _dir: tempfile::TempDir,
     store: Arc<ServerStore>,
     app: axum::Router,
     owner: String,
     admin: String,
+    _dir: tempfile::TempDir,
 }
 
 #[derive(Clone, Copy)]
