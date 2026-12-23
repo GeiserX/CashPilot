@@ -80,7 +80,7 @@ impl Store<'_> {
             if disabled {
                 matches!(*value, "collector" | "log")
             } else {
-                matches!(*value, "auth" | "transient" | "shape" | "unread")
+                matches!(*value, "auth" | "transient" | "shape")
             }
         });
         let message = if kind == "flatline" {

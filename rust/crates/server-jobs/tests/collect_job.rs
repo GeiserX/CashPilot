@@ -1593,7 +1593,8 @@ async fn db_error_fails_run_unread_category_and_long_flatline_preserved_and_netw
             .any(|a| a.platform == "collection" && a.error.contains("Collection run failed"))
     );
 
-    // 2. NotificationStore preserves "unread" category and does not truncate >400-char flatline text.
+    // 2. NotificationStore normalizes "unread" to NULL in DB (matching 3.x database.py:5745)
+    //    and does not truncate >400-char flatline text.
     let (_dir2, store2) = open_temp_store();
     let long_flatline = "a".repeat(460);
     let masks = cashpilot_notifications::DeviceMasks::from_catalog(std::iter::empty(), None);
@@ -1619,7 +1620,7 @@ async fn db_error_fails_run_unread_category_and_long_flatline_preserved_and_netw
             )
         })
         .unwrap();
-    assert_eq!(cat.as_deref(), Some("unread"));
+    assert_eq!(cat, None);
     let stored_flat: String = store2
         .with_connection(|c| {
             c.query_row(
