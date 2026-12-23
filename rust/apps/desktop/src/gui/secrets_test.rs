@@ -2,16 +2,18 @@
 //!
 //! Every secret of the app gets a value with [`MARK`] in it. Then the code behind every
 //! command of `permissions/local.toml` runs, also with wrong input, and the mark must be
-//! in no answer, error, event or log line. The commands themselves need a real window, so
-//! this runs what they call. A command without a line here fails the test, and so does a
+//! in no answer, error, event or log line, also not in capitals, percent-encoded or cut
+//! short.
+//! The commands themselves need a real window, so this runs what they call. A secret that a
+//! command's own few lines in `gui.rs` or `system.rs` add is not found here. A command without a line here fails the test, and so does a
 //! new secret: `every_secret` names each field of the config and each keychain entry.
 
 use super::*;
 use cashpilot_desktop_app::{
-    ClipboardFailed, Copied, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain,
-    FakeLanFence, FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar,
-    FakeUpstreamProvider, Keychain, KeychainError, RecordingEventSink, SecretClipboard, SecretName,
-    check_link,
+    AppEvent, CatalogEntryMeta, ClipboardFailed, Copied, DeviceLinkMeta, FakeCatalogProvider,
+    FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
+    FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, Keychain, KeychainError,
+    RecordingEventSink, SecretClipboard, SecretName, check_link,
 };
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CollectorKeys, DesktopConfig, ENV_EARNFM_KEY, ENV_REPOCKET_KEY, PAIRING_FILE,
@@ -28,12 +30,54 @@ use cashpilot_desktop_winsetup::{
 use serde::Serialize;
 use tauri::async_runtime::block_on;
 
+/// Every marked value starts and ends with one of these.
 const MARK: &str = "zq7mark";
+const END: &str = "mark9qz";
+/// As much as is left of a value that shows only its first or its last four characters.
+const CUT: usize = 4;
+/// The id of a device is no secret: the window shows it.
+const DEVICE: &str = "device-1";
 const REVISION: &str = "rev-1";
 
 /// A value that stands for a secret. It is made here and is no real one.
 fn marked(name: &str) -> String {
-    format!("{MARK}-{name}")
+    format!("{MARK}-{name}-{END}")
+}
+
+/// The bytes of `text` with each `%7a` as the character it stands for.
+fn percent_decoded(text: &str) -> String {
+    let (mut out, mut rest) = (Vec::new(), text.as_bytes());
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after.get(..2).and_then(|hex| std::str::from_utf8(hex).ok());
+        match code.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            Some(byte) if first == b'%' => {
+                out.push(byte);
+                rest = &after[2..];
+            }
+            _ => {
+                out.push(first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether `text` holds a marked value or the master key: as it is, in other capitals,
+/// percent-encoded once or twice, or cut to its first or last characters.
+fn holds_a_secret(text: &str, master: &str) -> bool {
+    let mut pieces = vec![&MARK[..CUT], &END[END.len() - CUT..]];
+    if !master.is_empty() {
+        // Longer than four, because the master key is random.
+        pieces.extend([&master[..8], &master[master.len() - 8..]]);
+    }
+    let pieces: Vec<String> = pieces.iter().map(|piece| piece.to_lowercase()).collect();
+    let once = percent_decoded(text);
+    let twice = percent_decoded(&once);
+    [text, &once, &twice].iter().any(|text| {
+        let text = text.to_lowercase();
+        pieces.iter().any(|piece| text.contains(piece))
+    })
 }
 
 fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -154,6 +198,21 @@ fn every_secret(dir: &Path, keychain: &FakeKeychain) -> String {
     master
 }
 
+/// One service that is collected and has a device to link, so that the code that reads
+/// stored logins runs.
+fn honeygain() -> CatalogEntryMeta {
+    let mut entry = CatalogEntryMeta::default();
+    entry.slug = "honeygain".to_owned();
+    entry.name = "Honeygain".to_owned();
+    entry.collector_type = "api".to_owned();
+    entry.required_credential_keys = vec!["EMAIL".to_owned(), "PASSWORD".to_owned()];
+    entry.device_link = Some(DeviceLinkMeta {
+        id_env: "DEVICE_UUID".to_owned(),
+        ..DeviceLinkMeta::default()
+    });
+    entry
+}
+
 fn engines(keychain: Arc<FakeKeychain>) -> Engines {
     Engines {
         runtime: Arc::new(FakeContainerRuntime::default()),
@@ -162,7 +221,7 @@ fn engines(keychain: Arc<FakeKeychain>) -> Engines {
         registrar: Arc::new(FakeServiceRegistrar::default()),
         firewall: Arc::new(FakeFirewall::default()),
         pairing: Arc::new(FakePairingEnroller::default()),
-        catalog: Arc::new(FakeCatalogProvider::default()),
+        catalog: Arc::new(FakeCatalogProvider::new(vec![honeygain()])),
         scheduler: Arc::new(FakeSchedulerProvider::default()),
         upstream: Arc::new(FakeUpstreamProvider::default()),
     }
@@ -214,12 +273,15 @@ impl SecretClipboard for Clip {
     fn window_in_front(&self) -> bool {
         !self.behind.load(Ordering::SeqCst)
     }
-    fn put(&self, text: &str) -> Result<Copied, ClipboardFailed> {
+    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
         *self.content.lock().unwrap() = text.to_owned();
-        Ok(Copied::Copied)
+        Ok((Copied::Copied, 1))
     }
-    fn empty(&self) -> Result<(), ClipboardFailed> {
+    fn empty(&self, _: Option<u64>) -> Result<(), ClipboardFailed> {
         Err(ClipboardFailed)
+    }
+    fn last_copy(&self) -> u64 {
+        1
     }
 }
 
@@ -235,11 +297,7 @@ impl Seen {
     fn check(&self, master: &str) {
         for (from, text) in &self.0 {
             // The text itself stays out of the message: CI keeps its logs.
-            assert!(!text.contains(MARK), "{from} holds a marked secret");
-            assert!(
-                master.is_empty() || !text.contains(master),
-                "{from} holds the master key"
-            );
+            assert!(!holds_a_secret(text, master), "{from} holds a secret");
         }
     }
 }
@@ -352,6 +410,13 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
                     .map(|(copied, _)| copied),
             );
             desk.copier.empty_now();
+            // Two minutes later the clipboard cannot be emptied, and the window is told.
+            tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .start_paused(true)
+                .build()
+                .unwrap()
+                .block_on(desk.copier.empty_later(1));
         }
         // The answer is empty. Only an error text can hold something.
         "open_my_server" => seen.add(at, app.my_server_link().map(drop)),
@@ -392,12 +457,45 @@ fn every_command_without_a_secret() {
         .collect();
     app.startup(opts).unwrap();
     let login = marked("login");
-    let logins = values(&[("EMAIL", &login), ("PASSWORD", &login)]);
+    let logins = values(&[
+        ("EMAIL", &login),
+        ("PASSWORD", &login),
+        ("DEVICE_UUID", DEVICE),
+    ]);
     app.save_credentials("honeygain", &logins).unwrap();
     assert_eq!(app.get_credentials("honeygain").unwrap(), logins);
+    app.with_store_mut(|store| {
+        store
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
+                     VALUES ('honeygain', 'c-1', 'cashpilot-honeygain', 'x', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO pending_device_links(slug, device_id, attempts, first_at, next_at, gave_up)
+                     VALUES ('honeygain', ?1, 1, 0, 0, 0)",
+                    [DEVICE],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    })
+    .unwrap();
 
-    // Each secret row of Settings is known here.
+    // The stored login was read for both pages: the service counts as set up, and its
+    // device id was found.
+    let state = block_on(app.get_app_state()).unwrap();
+    assert_eq!(state.retrying_devices["honeygain"], DEVICE);
     let settings = app.get_settings_state().unwrap();
+    let collectors = settings.collectors.iter();
+    assert_eq!(
+        collectors
+            .map(|row| (row.slug.as_str(), row.configured))
+            .collect::<Vec<_>>(),
+        [("honeygain", true)]
+    );
+    // Each secret row of Settings is known here.
     let secret = settings.environment.iter().filter(|row| row.secret);
     assert_eq!(
         secret
@@ -445,7 +543,9 @@ fn every_command_without_a_secret() {
     desk.app.emit_error("test", "the events are read");
     let _ = desk.app.shutdown();
     let events = desk.events.events();
-    assert!(!events.is_empty());
+    let told =
+        |event: &AppEvent| matches!(event, AppEvent::Error { scope, .. } if scope == "clipboard");
+    assert!(events.iter().any(told), "no event about the clipboard");
     seen.add("an event", format!("{events:?}"));
     read_logs(&desk.dir, &mut seen);
     seen.check(&master);
@@ -505,6 +605,43 @@ fn a_broken_or_old_file() {
     seen.check("");
 }
 
+/// The search finds a value that was changed on its way, and nothing in other text.
+#[test]
+fn the_search_finds_a_changed_secret() {
+    let secret = marked("example");
+    let percent = |text: &str| {
+        text.bytes()
+            .map(|b| format!("%{b:02x}"))
+            .collect::<String>()
+    };
+    let (first, last) = (&secret[..CUT], &secret[secret.len() - CUT..]);
+    for changed in [
+        secret.clone(),
+        secret.to_uppercase(),
+        percent(&secret),
+        percent(&percent(&secret)),
+        percent(&secret).to_uppercase(),
+        format!("{first}..."),
+        format!("...{last}"),
+    ] {
+        assert!(holds_a_secret(&format!("a {changed} b"), ""), "{changed}");
+    }
+    let master = MasterKey::generate().unwrap().to_base64();
+    for changed in [&master[..8], &master[master.len() - 8..], &percent(&master)] {
+        assert!(holds_a_secret(changed, &master));
+        assert!(!holds_a_secret(changed, ""));
+    }
+    for clean in [
+        "",
+        "100% of 5 %",
+        "%zq %7",
+        cashpilot_desktop_app::KEY_MASK,
+        DEVICE,
+    ] {
+        assert!(!holds_a_secret(clean, &master), "{clean}");
+    }
+}
+
 /// Both run in a process of their own, because its printed lines are searched too.
 #[test]
 fn no_secret_reaches_the_window_or_a_log() {
@@ -524,7 +661,7 @@ fn no_secret_reaches_the_window_or_a_log() {
     let printed = [output.stdout, output.stderr].concat();
     let printed = String::from_utf8_lossy(&printed);
     assert!(
-        !printed.contains(MARK),
+        !holds_a_secret(&printed, ""),
         "a printed line holds a marked secret"
     );
     assert!(

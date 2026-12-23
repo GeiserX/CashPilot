@@ -256,7 +256,7 @@
   "boot.failed.retry": "Yeniden dene",
   "boot.refused.body": "Bu çözülene kadar CashPilotClub başlatılamaz. Kapatın, aşağıdaki sorunu çözün ve yeniden açın.",
   "bridge.notReady": "Bu sürümde henüz kullanılamıyor. Hiçbir şey değiştirilmedi.",
-  "bridge.linkRefused": "Bu bağlantı açılmadı: tarayıcıda yalnızca https adresleri açılır.",
+  "bridge.linkRefused": "Bu bağlantı kullanılamıyor, bu yüzden açılmadı.",
   "bridge.heldKey": "Sayfa kapalı kalıyor: yanıtında kayıtlı bir anahtar vardı.",
   "notReady.short": "Henüz kullanılamıyor",
   "notReady.docker": "Bu sürüm, Docker'ın bu bilgisayarda hazır olup olmadığını henüz kontrol edemiyor.",
@@ -2889,15 +2889,15 @@
   "ipq.settings.offHelp": "Puanlama yok, IP denetimlerinin liste indirmesi de yok. Etkinlik açık olduğu sürece kendi ağ tablosunu indirmeye devam eder.",
   "ipq.settings.status": "Bu bilgisayardaki listeler: {present} / {total}.",
   "settings.secret.unreadable": "Okunamadı. Kayıtlı bir anahtar olabilir.",
-  "copy.secret.copied": "Anahtar panoda. CashPilotClub panoyu 2 dakika sonra boşaltır, bu yüzden anahtarı daha önce yapıştırın.",
-  "copy.secret.notMarked": "Anahtar panoda. CashPilotClub panoyu 2 dakika sonra boşaltır, bu yüzden anahtarı daha önce yapıştırın. Bu sistem anahtarı gizli olarak işaretleyemedi: pano geçmişi onu daha uzun süre saklayabilir, bu yüzden oradan da silin.",
+  "copy.secret.copied": "Anahtar panoda. CashPilotClub 2 dakika sonra panoyu boşaltmayı dener, bu yüzden anahtarı daha önce yapıştırın.",
+  "copy.secret.notMarked": "Anahtar panoda. CashPilotClub 2 dakika sonra panoyu boşaltmayı dener, bu yüzden anahtarı daha önce yapıştırın. Bu sistem anahtarı gizli olarak işaretleyemedi: pano geçmişi onu daha uzun süre saklayabilir, bu yüzden oradan da silin.",
   "go.app.copy.noKey": "Kayıtlı anahtar okunamadı, bu yüzden hiçbir şey kopyalanmadı. CashPilotClub'ı yeniden başlatıp tekrar deneyin.",
   "go.app.copy.failed": "Pano anahtarı kabul etmedi. Tekrar deneyin.",
   "go.app.copy.notInFront": "CashPilotClub penceresi önde olmadığı için hiçbir şey kopyalanmadı. Pencereye tıklayıp tekrar deneyin.",
-  "go.app.copy.notEmptied": "CashPilotClub panoyu boşaltamadığı için anahtar hâlâ panoda. Anahtarı kaldırmak için başka bir şey kopyalayın.",
+  "go.app.copy.notEmptied": "CashPilotClub panoyu boşaltamadı. Anahtar hâlâ orada olabilir. Kaldırmak için başka bir şey kopyalayın.",
   "go.app.link.later": "Bu bağlantı bu sürümde henüz kullanılamıyor, bu yüzden açılmadı.",
   "go.app.link.failed": "Tarayıcı açılmadı. Tekrar deneyin veya bu adresi kendiniz açın: {url}",
   "go.app.link.noServer": "Kayıtlı bir sunucu adresi yok, bu yüzden hiçbir şey açılmadı.",
   "go.app.link.server": "Kayıtlı sunucu adresi açılmadı. Adres http veya https ile başlamalı, kullanıcı adı ve parola içermemelidir.",
-  "go.app.link.refused": "Bu bağlantı açılmadı: tarayıcıda yalnızca https adresleri açılır."
+  "go.app.link.refused": "Bu bağlantı kullanılamıyor, bu yüzden açılmadı."
 }

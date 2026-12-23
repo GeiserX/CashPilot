@@ -20,7 +20,7 @@ async function load(file, ready) {
 const app = await load("src/bridge/app.ts", ["deploy_service", "run_setup_step", "get_app_state"]);
 const runtime = await load("src/bridge/runtime.ts");
 const NOT_READY = "Not available in this version yet. Nothing was changed.";
-const LINK_REFUSED = "This link was not opened: only https addresses open in the browser.";
+const LINK_REFUSED = "This link is not available, so it was not opened.";
 
 let sent = [];
 let answer = async () => null;

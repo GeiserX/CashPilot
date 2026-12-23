@@ -256,7 +256,7 @@
   "boot.failed.retry": "Tentar novamente",
   "boot.refused.body": "O CashPilotClub não pode iniciar até que isto seja resolvido. Feche-o, resolva o problema abaixo e abra-o novamente.",
   "bridge.notReady": "Ainda não disponível nesta versão. Nada foi alterado.",
-  "bridge.linkRefused": "Este link não foi aberto: só endereços https abrem no navegador.",
+  "bridge.linkRefused": "Este link não está disponível, então não foi aberto.",
   "bridge.heldKey": "A página continua fechada: a resposta continha uma chave salva.",
   "notReady.short": "Ainda não disponível",
   "notReady.docker": "Esta versão ainda não consegue verificar se o Docker está pronto neste computador.",
@@ -2889,15 +2889,15 @@
   "ipq.settings.offHelp": "Sem avaliações e sem downloads das listas das verificações de IP. Enquanto Atividade estiver ligada, ela continua baixando sua tabela de redes.",
   "ipq.settings.status": "Listas neste computador: {present} de {total}.",
   "settings.secret.unreadable": "Não foi possível ler. Pode haver uma chave salva.",
-  "copy.secret.copied": "A chave está na área de transferência. O CashPilotClub esvazia a área de transferência após 2 minutos, então cole a chave antes disso.",
-  "copy.secret.notMarked": "A chave está na área de transferência. O CashPilotClub esvazia a área de transferência após 2 minutos, então cole a chave antes disso. Este sistema não conseguiu marcar a chave como secreta: um histórico da área de transferência pode guardá-la por mais tempo, então exclua-a de lá também.",
+  "copy.secret.copied": "A chave está na área de transferência. O CashPilotClub tenta esvaziar a área de transferência após 2 minutos, então cole a chave antes disso.",
+  "copy.secret.notMarked": "A chave está na área de transferência. O CashPilotClub tenta esvaziar a área de transferência após 2 minutos, então cole a chave antes disso. Este sistema não conseguiu marcar a chave como secreta: um histórico da área de transferência pode guardá-la por mais tempo, então exclua-a de lá também.",
   "go.app.copy.noKey": "Não foi possível ler a chave salva, então nada foi copiado. Reinicie o CashPilotClub e tente novamente.",
   "go.app.copy.failed": "A área de transferência não aceitou a chave. Tente novamente.",
   "go.app.copy.notInFront": "Nada foi copiado, porque a janela do CashPilotClub não estava em primeiro plano. Clique na janela e tente novamente.",
-  "go.app.copy.notEmptied": "A chave ainda está na área de transferência, porque o CashPilotClub não conseguiu esvaziá-la. Copie outra coisa para remover a chave.",
+  "go.app.copy.notEmptied": "O CashPilotClub não conseguiu esvaziar a área de transferência. A chave ainda pode estar lá. Copie outra coisa para removê-la.",
   "go.app.link.later": "Este link ainda não está disponível nesta versão, então não foi aberto.",
   "go.app.link.failed": "O navegador não abriu. Tente novamente ou abra este endereço você mesmo: {url}",
   "go.app.link.noServer": "Nenhum endereço de servidor está salvo, então nada foi aberto.",
   "go.app.link.server": "O endereço de servidor salvo não foi aberto. Ele deve começar com http ou https e não pode conter nome de usuário nem senha.",
-  "go.app.link.refused": "Este link não foi aberto: só endereços https abrem no navegador."
+  "go.app.link.refused": "Este link não está disponível, então não foi aberto."
 }

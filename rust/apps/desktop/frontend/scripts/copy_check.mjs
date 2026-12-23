@@ -27,6 +27,19 @@ check("the reset comes after about 2 seconds", COPIED_MS >= 1500 && COPIED_MS <=
 timers[0]?.reset();
 check("after the wait the button says Copy again", button.textContent === "Copy", button.textContent);
 
+// Two copies within the wait: the first timer must not take the second one's word back.
+timers.length = 0;
+flashCopied(button, schedule);
+flashCopied(button, schedule);
+timers[0]?.reset();
+check("the timer of an older copy leaves the newer Copied", button.textContent === "Copied", button.textContent);
+timers[1]?.reset();
+check("the newer copy's own timer ends it", button.textContent === "Copy", button.textContent);
+flashCopied(button, schedule);
+button.textContent = "Busy";
+timers[2]?.reset();
+check("a timer leaves another word alone", button.textContent === "Busy", button.textContent);
+
 // wireCopyText: one listener on the root copies the value of the [data-copy-text]
 // button a click lands in (or inside), once per click, even when the root is wired
 // twice. A button drawn after the wiring works too: nothing is bound to it.

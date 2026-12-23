@@ -3,11 +3,11 @@
 //! The rules (which name, which address, when the clipboard is emptied) live in
 //! `cashpilot-desktop-app`, where they are tested without a desktop.
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use cashpilot_desktop_app::{
-    ClipboardFailed, Copied, DesktopApp, SecretClipboard, SecretCopier, SecretName, check_link,
-    i18n,
+    ClipboardFailed, Copied, DesktopApp, LastCopy, SecretClipboard, SecretCopier, SecretName,
+    check_link, i18n,
 };
 use cashpilot_desktop_winsetup::{DOCKER_DOWNLOAD_URL, VIRTUALIZATION_HELP_URL};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -25,8 +25,9 @@ fn main_window(window: &WebviewWindow) -> Result<(), String> {
 struct SystemClipboard {
     app: AppHandle,
     ui_thread: std::thread::ThreadId,
-    /// How to tell that the clipboard still holds our copy.
-    held: Mutex<Option<os::Held>>,
+    /// Only work on the UI thread uses it for a copy or to empty the clipboard, and it holds
+    /// it until the clipboard is done.
+    last: Arc<Mutex<LastCopy<os::Held>>>,
 }
 
 impl SystemClipboard {
@@ -51,6 +52,10 @@ impl SystemClipboard {
     }
 }
 
+fn lock<T>(last: &Mutex<LastCopy<T>>) -> MutexGuard<'_, LastCopy<T>> {
+    last.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl SecretClipboard for SystemClipboard {
     fn window_in_front(&self) -> bool {
         self.on_ui(|app| {
@@ -61,31 +66,23 @@ impl SecretClipboard for SystemClipboard {
         .unwrap_or(false)
     }
 
-    fn put(&self, text: &str) -> Result<Copied, ClipboardFailed> {
-        let text = text.to_owned();
-        let (copied, held) = self
-            .on_ui(move |app| {
-                let window = app.get_webview_window(WINDOW).ok_or(())?;
-                os::put(&os::clipboard(), &os::owner(&window)?, &text)
-            })
-            .map_err(|()| ClipboardFailed)?;
-        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Some(held);
-        Ok(copied)
+    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
+        let (text, last) = (text.to_owned(), Arc::clone(&self.last));
+        self.on_ui(move |app| {
+            let window = app.get_webview_window(WINDOW).ok_or(())?;
+            lock(&last).put(|| os::put(&os::clipboard(), &os::owner(&window)?, &text))
+        })
+        .map_err(|()| ClipboardFailed)
     }
 
-    fn empty(&self) -> Result<(), ClipboardFailed> {
-        let held = self
-            .held
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .cloned();
-        match held {
-            Some(held) => self
-                .on_ui(move |_| os::empty(&os::clipboard(), &held))
-                .map_err(|()| ClipboardFailed),
-            None => Ok(()),
-        }
+    fn empty(&self, copy: Option<u64>) -> Result<(), ClipboardFailed> {
+        let last = Arc::clone(&self.last);
+        self.on_ui(move |_| lock(&last).empty(copy, |held| os::empty(&os::clipboard(), held)))
+            .map_err(|()| ClipboardFailed)
+    }
+
+    fn last_copy(&self) -> u64 {
+        lock(&self.last).number()
     }
 }
 
@@ -94,7 +91,7 @@ pub fn copier(app: &AppHandle, desktop: Arc<DesktopApp>) -> Arc<SecretCopier> {
     let clipboard = SystemClipboard {
         app: app.clone(),
         ui_thread: std::thread::current().id(),
-        held: Mutex::new(None),
+        last: Arc::default(),
     };
     Arc::new(SecretCopier::new(desktop, Arc::new(clipboard)))
 }
@@ -237,6 +234,9 @@ mod os {
     use super::{Copied, WebviewWindow};
     use std::ptr;
     use windows_sys::Win32::Foundation::{GlobalFree, HWND};
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, IsClipboardFormatAvailable, OpenClipboard,
         RegisterClipboardFormatW, SetClipboardData,
@@ -273,14 +273,16 @@ mod os {
     pub struct Open;
 
     impl Open {
-        /// Another program can hold the clipboard for a moment, so this tries for 100 ms.
+        /// Another program can hold the clipboard for a moment, so this tries for 90 ms.
         pub fn new(owner: HWND) -> Result<Self, ()> {
-            for _ in 0..10 {
+            for attempt in 0..10 {
+                if attempt > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
                 // SAFETY: `owner` is a window of this process, or null.
                 if unsafe { OpenClipboard(owner) } != 0 {
                     return Ok(Self);
                 }
-                std::thread::sleep(std::time::Duration::from_millis(10));
             }
             Err(())
         }
@@ -357,15 +359,28 @@ mod os {
     }
 
     pub fn empty(_: &(), _: &Held) -> Result<(), ()> {
+        empty_if(format(OURS))
+    }
+
+    /// `ours` is 0 when Windows did not give the number of our format. Then nobody can tell
+    /// whose copy it is.
+    pub fn empty_if(ours: u32) -> Result<(), ()> {
+        if ours == 0 {
+            return Err(());
+        }
         let open = Open::new(ptr::null_mut())?;
         // SAFETY: only a number goes in.
-        if unsafe { IsClipboardFormatAvailable(format(OURS)) } == 0 {
+        if unsafe { IsClipboardFormatAvailable(ours) } == 0 {
             return Ok(());
         }
         open.clear()
     }
 
     pub fn open(url: &str) -> Result<(), ()> {
+        // The program that opens the address can need COM on this thread.
+        let mode = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
+        // SAFETY: the first argument has to be null.
+        let com = unsafe { CoInitializeEx(ptr::null(), mode as u32) };
         // SAFETY: both texts end with a zero and live until the call returns.
         let code = unsafe {
             ShellExecuteW(
@@ -377,6 +392,10 @@ mod os {
                 SW_SHOWNORMAL,
             )
         };
+        if com >= 0 {
+            // SAFETY: only after a start that succeeded, on the same thread.
+            unsafe { CoUninitialize() };
+        }
         (code as isize > 32).then_some(()).ok_or(())
     }
 }
@@ -423,6 +442,7 @@ mod os {
         let types = [
             plain("UTF8_STRING"),
             plain("text/plain;charset=utf-8"),
+            plain("text/plain"),
             plain("STRING"),
             gtk::TargetEntry::new(KDE_MARK, gtk::TargetFlags::empty(), 1),
         ];
@@ -567,6 +587,9 @@ mod tests {
             };
             assert_eq!((content, history), (text(), 0));
         }
+        // Without the number of our format nothing is removed, and that is an error.
+        assert_eq!(os::empty_if(0), Err(()));
+        assert!(has(CF_UNICODETEXT.into()));
         assert_eq!(os::empty(&(), &()), Ok(()));
         assert!(!has(CF_UNICODETEXT.into()) && !has(os::format(os::OURS)));
 
@@ -594,6 +617,11 @@ mod tests {
 
         let (_, held) = os::put(&board, &(), &text()).unwrap();
         assert_eq!(content(), Some(text()));
+        // Some programs ask only for the plain type.
+        let plain = board
+            .wait_for_contents(&gtk::gdk::Atom::intern("text/plain"))
+            .expect("the plain text is there");
+        assert_eq!(plain.data(), text().as_bytes());
         let mark = board
             .wait_for_contents(&gtk::gdk::Atom::intern(os::KDE_MARK))
             .expect("the mark is there");

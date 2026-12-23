@@ -30,6 +30,7 @@ const OURS: &[&str] = &[
 fn known(url: &str) -> bool {
     EXACT.contains(&url)
         || (OURS.iter().any(|start| url.starts_with(start))
+            && !url.contains('\\')
             && !url.to_ascii_lowercase().contains("%2e")
             && Url::parse(url).is_ok_and(|parsed| parsed.as_str() == url))
 }

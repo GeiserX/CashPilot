@@ -39,6 +39,8 @@ let proxyPasting: ProxyPasting | null = null;
 let pasteRevision = 0;
 // Numbers each Add of a pasted list, so the one that ends changes only its own box.
 let pasteAddRuns = 0;
+// Numbers each Check, so an older one that answers late does not replace a newer one.
+let pasteCheckRuns = 0;
 
 function metricCard(label: string, value: string, caption: string) {
   return `
@@ -331,9 +333,10 @@ function wireProxies() {
   // Check adds nothing; the redraw shows its table under the live form. A result for
   // a list the owner changed while it ran is dropped.
   on("[data-proxy-list-check]", async () => {
+    const run = ++pasteCheckRuns;
     const sent = pasteValues();
     const result = await CheckProxyList(sent.text, sent.values);
-    proxyPasting = proxyListCheckDone(proxyPasting, sent, pasteValues(), result);
+    proxyPasting = proxyListCheckDone(proxyPasting, sent, pasteValues(), result, run);
   });
   // Add sends the list and settings that were checked, never the form read again, and
   // runs once: a second click while it runs adds nothing.

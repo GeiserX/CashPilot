@@ -256,7 +256,7 @@
   "boot.failed.retry": "Riprova",
   "boot.refused.body": "CashPilotClub non può avviarsi finché questo non è risolto. Chiudilo, risolvi il problema qui sotto e poi riaprilo.",
   "bridge.notReady": "Non ancora disponibile in questa versione. Non è stato modificato nulla.",
-  "bridge.linkRefused": "Questo link non è stato aperto: nel browser si aprono solo indirizzi https.",
+  "bridge.linkRefused": "Questo link non è disponibile, quindi non è stato aperto.",
   "bridge.heldKey": "La pagina resta chiusa: la sua risposta conteneva una chiave salvata.",
   "notReady.short": "Non ancora disponibile",
   "notReady.docker": "Questa versione non può ancora verificare se Docker è pronto su questo computer.",
@@ -2889,15 +2889,15 @@
   "ipq.settings.offHelp": "Nessuna valutazione e nessun download delle liste dei controlli IP. Finché Attività è attiva, continua a scaricare la sua tabella delle reti.",
   "ipq.settings.status": "Liste su questo computer: {present} di {total}.",
   "settings.secret.unreadable": "Impossibile leggere. Potrebbe esserci una chiave salvata.",
-  "copy.secret.copied": "La chiave è negli appunti. CashPilotClub svuota gli appunti dopo 2 minuti, quindi incollala prima.",
-  "copy.secret.notMarked": "La chiave è negli appunti. CashPilotClub svuota gli appunti dopo 2 minuti, quindi incollala prima. Questo sistema non ha potuto contrassegnare la chiave come segreta: una cronologia degli appunti può conservarla più a lungo, quindi eliminala anche lì.",
+  "copy.secret.copied": "La chiave è negli appunti. CashPilotClub prova a svuotare gli appunti dopo 2 minuti, quindi incollala prima.",
+  "copy.secret.notMarked": "La chiave è negli appunti. CashPilotClub prova a svuotare gli appunti dopo 2 minuti, quindi incollala prima. Questo sistema non ha potuto contrassegnare la chiave come segreta: una cronologia degli appunti può conservarla più a lungo, quindi eliminala anche lì.",
   "go.app.copy.noKey": "Non è stato possibile leggere la chiave salvata, quindi non è stato copiato nulla. Riavvia CashPilotClub e riprova.",
   "go.app.copy.failed": "Gli appunti non hanno accettato la chiave. Riprova.",
   "go.app.copy.notInFront": "Non è stato copiato nulla, perché la finestra di CashPilotClub non era in primo piano. Fai clic sulla finestra e riprova.",
-  "go.app.copy.notEmptied": "La chiave è ancora negli appunti, perché CashPilotClub non è riuscito a svuotarli. Copia qualcos'altro per rimuoverla.",
+  "go.app.copy.notEmptied": "CashPilotClub non è riuscito a svuotare gli appunti. La chiave potrebbe essere ancora lì. Copia qualcos'altro per rimuoverla.",
   "go.app.link.later": "Questo link non è ancora disponibile in questa versione, quindi non è stato aperto.",
   "go.app.link.failed": "Il browser non si è aperto. Riprova oppure apri tu questo indirizzo: {url}",
   "go.app.link.noServer": "Nessun indirizzo del server è salvato, quindi non è stato aperto nulla.",
   "go.app.link.server": "L'indirizzo del server salvato non è stato aperto. Deve iniziare con http o https e non contenere nome utente né password.",
-  "go.app.link.refused": "Questo link non è stato aperto: nel browser si aprono solo indirizzi https."
+  "go.app.link.refused": "Questo link non è disponibile, quindi non è stato aperto."
 }

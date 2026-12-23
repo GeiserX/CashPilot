@@ -256,7 +256,7 @@
   "boot.failed.retry": "Réessayer",
   "boot.refused.body": "CashPilotClub ne peut pas démarrer tant que ce problème n'est pas résolu. Fermez-le, résolvez le problème ci-dessous, puis rouvrez-le.",
   "bridge.notReady": "Pas encore disponible dans cette version. Rien n'a été modifié.",
-  "bridge.linkRefused": "Ce lien n'a pas été ouvert : seules les adresses https s'ouvrent dans le navigateur.",
+  "bridge.linkRefused": "Ce lien n'est pas disponible, il n'a donc pas été ouvert.",
   "bridge.heldKey": "La page reste fermée : sa réponse contenait une clé enregistrée.",
   "notReady.short": "Pas encore disponible",
   "notReady.docker": "Cette version ne peut pas encore vérifier si Docker est prêt sur cet ordinateur.",
@@ -2889,15 +2889,15 @@
   "ipq.settings.offHelp": "Aucune note et aucun téléchargement de listes pour les vérifications d'IP. Tant qu'Activité est activée, elle télécharge toujours sa table des réseaux.",
   "ipq.settings.status": "Listes sur cet ordinateur : {present} sur {total}.",
   "settings.secret.unreadable": "Lecture impossible. Une clé est peut-être enregistrée.",
-  "copy.secret.copied": "La clé est dans le presse-papiers. CashPilotClub vide le presse-papiers après 2 minutes : collez-la avant.",
-  "copy.secret.notMarked": "La clé est dans le presse-papiers. CashPilotClub vide le presse-papiers après 2 minutes : collez-la avant. Ce système n'a pas pu marquer la clé comme secrète : un historique du presse-papiers peut la garder plus longtemps, supprimez-la donc aussi à cet endroit.",
+  "copy.secret.copied": "La clé est dans le presse-papiers. CashPilotClub essaie de vider le presse-papiers après 2 minutes : collez-la avant.",
+  "copy.secret.notMarked": "La clé est dans le presse-papiers. CashPilotClub essaie de vider le presse-papiers après 2 minutes : collez-la avant. Ce système n'a pas pu marquer la clé comme secrète : un historique du presse-papiers peut la garder plus longtemps, supprimez-la donc aussi à cet endroit.",
   "go.app.copy.noKey": "La clé enregistrée n'a pas pu être lue, rien n'a donc été copié. Redémarrez CashPilotClub et réessayez.",
   "go.app.copy.failed": "Le presse-papiers n'a pas accepté la clé. Réessayez.",
   "go.app.copy.notInFront": "Rien n'a été copié, car la fenêtre de CashPilotClub n'était pas au premier plan. Cliquez sur la fenêtre et réessayez.",
-  "go.app.copy.notEmptied": "La clé est toujours dans le presse-papiers, car CashPilotClub n'a pas pu le vider. Copiez autre chose pour la retirer.",
+  "go.app.copy.notEmptied": "CashPilotClub n'a pas pu vider le presse-papiers. La clé s'y trouve peut-être encore. Copiez autre chose pour la retirer.",
   "go.app.link.later": "Ce lien n'est pas encore disponible dans cette version, il n'a donc pas été ouvert.",
   "go.app.link.failed": "Le navigateur ne s'est pas ouvert. Réessayez ou ouvrez vous-même cette adresse : {url}",
   "go.app.link.noServer": "Aucune adresse de serveur n'est enregistrée, rien n'a donc été ouvert.",
   "go.app.link.server": "L'adresse de serveur enregistrée n'a pas été ouverte. Elle doit commencer par http ou https et ne contenir ni nom d'utilisateur ni mot de passe.",
-  "go.app.link.refused": "Ce lien n'a pas été ouvert : seules les adresses https s'ouvrent dans le navigateur."
+  "go.app.link.refused": "Ce lien n'est pas disponible, il n'a donc pas été ouvert."
 }

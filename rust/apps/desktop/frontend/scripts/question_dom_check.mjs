@@ -85,14 +85,18 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   // The page's clock runs ahead of the browser: a second of waiting can pass before the
   // browser has drawn once, and only then it tells of a closed dialog. A request to the
   // page's server takes real time, and the clock stands still for it. So this waits for
-  // the state itself. It gives up after many requests, and the state is still wrong then.
+  // the state itself. It gives up after many requests, and the check fails.
   const moment = (i) => new Promise((done) => {
     const image = new Image();
     image.onload = image.onerror = done;
     image.src = `/moment-${i}`;
   });
   async function until(state) {
-    for (let i = 0; i < 3000 && !state(); i++) await moment(i);
+    for (let i = 0; i < 3000; i++) {
+      if (state()) return;
+      await moment(i);
+    }
+    throw Error(`still not so: ${state}`);
   }
   async function find(selector) {
     for (let i = 0; i < 100 && (!q(selector) || q(selector).disabled); i++) await wait(10);

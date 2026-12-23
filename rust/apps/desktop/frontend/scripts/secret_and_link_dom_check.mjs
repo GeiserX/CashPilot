@@ -3,8 +3,11 @@
 // THE RULE: a click on Copy asks Rust for a name, and the page says how long the key stays
 // in the clipboard. Remove sends the name that clears a key. A link that is refused, by the
 // page or by Rust, always says so. The settings rows have the names Rust gives them.
+// Settings runs with every command ready and with the commands this version has: a card
+// whose command is missing says so in its place, and only a real error is a message.
 import assert from "node:assert/strict";
-import { checkPages, openPage } from "./app_page.mjs";
+import { readFileSync } from "node:fs";
+import { bundle, checkPages, openPage } from "./app_page.mjs";
 
 function scenario({ view, clicks = [], link, fails = {}, answer = "copied" }) {
   const row = (key, extra) => ({ key, label: key, value: "", source: "config", secret: false, readOnly: false, help: "", ...extra });
@@ -55,11 +58,12 @@ function scenario({ view, clicks = [], link, fails = {}, answer = "copied" }) {
     for (let i = 0; i < 200 && !q("#toast-stack > *") && !sent.length; i++) await wait(10);
     await wait(300);
     return { sent, label: button?.textContent, toasts: [...document.querySelectorAll("#toast-stack small")].map((toast) => toast.textContent),
-      unknown: q('[data-setting="upstreamKey"]')?.placeholder ?? null };
+      unknown: q('[data-setting="upstreamKey"]')?.placeholder ?? null, saved: q("#save-settings-note")?.textContent.trim() ?? null,
+      missing: Object.fromEntries(["#mode-card-slot", "#restore-card"].map((card) => [card, q(card)?.querySelector("[data-not-ready]")?.textContent ?? null])) };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 
-const COPIED = "The key is in the clipboard. CashPilotClub empties the clipboard after 2 minutes, so paste it before then.";
+const COPIED = "The key is in the clipboard. CashPilotClub tries to empty the clipboard after 2 minutes, so paste it before then.";
 const LATER = "This link is not available in this version yet, so it was not opened.";
 const UNREADABLE = "Could not be read. A key may be saved.";
 const cases = {
@@ -77,12 +81,33 @@ const cases = {
   "a link Rust refuses": [{ view: "settings", link: { url: "https://example.com/x?ref=1" }, fails: { OpenLink: LATER } },
     { sent: [["OpenLink", "https://example.com/x?ref=1"]], toasts: [`Error: ${LATER}`], unknown: UNREADABLE }],
   "a link the page refuses": [{ view: "settings", link: { url: "http://example.com" } },
-    { sent: [], toasts: ["Error: This link was not opened: only https addresses open in the browser."], unknown: UNREADABLE }],
+    { sent: [], toasts: ["Error: This link is not available, so it was not opened."], unknown: UNREADABLE }],
   "a server that does not open": [{ view: "settings", link: { openServer: "" }, fails: { OpenMyServer: "No server address is saved, so nothing was opened." } },
     { sent: [["OpenMyServer"]], toasts: ["Error: No server address is saved, so nothing was opened."], unknown: UNREADABLE }],
 };
-await checkPages("secrets and links DOM", cases, async (_, [options, wanted]) => {
-  const result = await openPage(scenario, options);
-  assert.equal(result.error, undefined);
+const NONE = { "#mode-card-slot": null, "#restore-card": null };
+const run = async ([options, wanted], script, missing) => {
+  const { error, saved, missing: shown, ...result } = await openPage(scenario, options, { script });
+  assert.equal(error, undefined);
   assert.deepEqual(result, wanted);
+  assert.deepEqual(shown, missing);
+  if (options.clicks?.includes("#save-settings")) assert.equal(saved, "Saved");
+};
+await checkPages("secrets and links DOM", cases, (_, one) => run(one, undefined, NONE));
+
+// The same Settings with the list of permissions/local.toml.
+const permissions = readFileSync(new URL("../../permissions/local.toml", import.meta.url), "utf8");
+const allowed = permissions.match(/^commands\.allow = (\[[^\]]*\])/m)[1];
+const production = bundle.replace(/new Set\(\[[^\]]*"get_app_state"[^\]]*\]\)/, () => `new Set(${allowed})`);
+assert.notEqual(production, bundle);
+const LACKS = "Not available in this version yet. Nothing was changed.";
+const settings = Object.fromEntries(Object.entries(cases).filter(([, [{ view }]]) => view === "settings"));
+await checkPages("secrets and links DOM, the commands of this version", settings,
+  (_, one) => run(one, production, { "#mode-card-slot": LACKS, "#restore-card": LACKS }));
+
+// A command that is there and fails is an error, not a missing one.
+const failing = { UnfinishedRestores: "the disk does not answer", GetModeState: "the settings file is broken" };
+await checkPages("secrets and links DOM, a real error", { "both cards": failing }, async (_, fails) => {
+  const { toasts, missing } = await openPage(scenario, { view: "settings", clicks: ["#save-settings-note"], fails });
+  assert.deepEqual({ toasts, missing }, { toasts: Object.values(failing).map((text) => `Error: ${text}`), missing: NONE });
 });
