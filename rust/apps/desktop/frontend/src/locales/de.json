@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Kopieren",
   "fleet_snippets.worker": "Docker-Worker",
   "fleet_snippets.mobile": "Mobil / Begleit-App",
-  "fleet_snippets.hidden": "Der Schlüssel ist hier verborgen. Kopieren legt den echten Schlüssel in deine Zwischenablage.",
+  "fleet_snippets.hidden": "Der Schlüssel ist hier verborgen. Kopieren legt den echten Schlüssel für 2 Minuten in deine Zwischenablage.",
   "topbar.dashboard": "Dashboard",
   "topbar.fleet": "Flotte",
   "topbar.activity": "Aktivität",
@@ -2882,5 +2882,17 @@
   "ipq.settings.localHelp": "CashPilotClub lädt öffentliche Listen zu Rechenzentren, VPNs, Tor und Missbrauch herunter und bewertet jeden Ausgang auf diesem Computer. Die IP-Prüfungen senden keine Adresse an einen Abfragedienst.",
   "ipq.settings.off": "Aus",
   "ipq.settings.offHelp": "Keine Bewertungen und keine Listen-Downloads der IP-Prüfungen. Solange Aktivität eingeschaltet ist, lädt sie weiter ihre Netzwerktabelle herunter.",
-  "ipq.settings.status": "Listen auf diesem Computer: {present} von {total}."
+  "ipq.settings.status": "Listen auf diesem Computer: {present} von {total}.",
+  "settings.secret.unreadable": "Konnte nicht gelesen werden. Möglicherweise ist ein Schlüssel gespeichert.",
+  "copy.secret.copied": "Der Schlüssel ist in der Zwischenablage. CashPilotClub leert die Zwischenablage nach 2 Minuten, füge ihn also vorher ein.",
+  "copy.secret.notMarked": "Der Schlüssel ist in der Zwischenablage. CashPilotClub leert die Zwischenablage nach 2 Minuten, füge ihn also vorher ein. Dieses System konnte den Schlüssel nicht als geheim markieren: Ein Zwischenablageverlauf kann ihn länger behalten, lösche ihn also auch dort.",
+  "go.app.copy.noKey": "Der gespeicherte Schlüssel konnte nicht gelesen werden, deshalb wurde nichts kopiert. Starte CashPilotClub neu und versuche es noch einmal.",
+  "go.app.copy.failed": "Die Zwischenablage hat den Schlüssel nicht angenommen. Versuche es noch einmal.",
+  "go.app.copy.notInFront": "Es wurde nichts kopiert, weil das Fenster von CashPilotClub nicht im Vordergrund war. Klicke auf das Fenster und versuche es noch einmal.",
+  "go.app.copy.notEmptied": "Der Schlüssel ist noch in der Zwischenablage, weil CashPilotClub sie nicht leeren konnte. Kopiere etwas anderes, um ihn zu entfernen.",
+  "go.app.link.later": "Dieser Link ist in dieser Version noch nicht verfügbar und wurde deshalb nicht geöffnet.",
+  "go.app.link.failed": "Der Browser wurde nicht geöffnet. Versuche es noch einmal oder öffne diese Adresse selbst: {url}",
+  "go.app.link.noServer": "Es ist keine Serveradresse gespeichert, deshalb wurde nichts geöffnet.",
+  "go.app.link.server": "Die gespeicherte Serveradresse wurde nicht geöffnet. Sie muss mit http oder https beginnen und darf weder Benutzernamen noch Passwort enthalten.",
+  "go.app.link.refused": "Dieser Link wurde nicht geöffnet: Im Browser öffnen sich nur https-Adressen."
 }

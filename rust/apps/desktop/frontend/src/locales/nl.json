@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Kopiëren",
   "fleet_snippets.worker": "Docker-worker",
   "fleet_snippets.mobile": "Mobiel / companion-app",
-  "fleet_snippets.hidden": "De sleutel is hier verborgen. Kopiëren zet de echte sleutel op je klembord.",
+  "fleet_snippets.hidden": "De sleutel is hier verborgen. Kopiëren zet de echte sleutel 2 minuten op je klembord.",
   "topbar.dashboard": "Dashboard",
   "topbar.fleet": "Vloot",
   "topbar.activity": "Activiteit",
@@ -2882,5 +2882,17 @@
   "ipq.settings.localHelp": "CashPilotClub downloadt openbare lijsten van datacenters, VPN's, Tor en misbruik, en beoordeelt elke exit op deze computer. De IP-controles sturen geen adres naar een opzoekdienst.",
   "ipq.settings.off": "Uit",
   "ipq.settings.offHelp": "Geen beoordelingen en geen lijstdownloads van de IP-controles. Zolang Activiteit aanstaat, downloadt die nog steeds haar netwerktabel.",
-  "ipq.settings.status": "Lijsten op deze computer: {present} van {total}."
+  "ipq.settings.status": "Lijsten op deze computer: {present} van {total}.",
+  "settings.secret.unreadable": "Kon niet worden gelezen. Er is mogelijk een sleutel opgeslagen.",
+  "copy.secret.copied": "De sleutel staat op het klembord. CashPilotClub maakt het klembord na 2 minuten leeg, dus plak hem voor die tijd.",
+  "copy.secret.notMarked": "De sleutel staat op het klembord. CashPilotClub maakt het klembord na 2 minuten leeg, dus plak hem voor die tijd. Dit systeem kon de sleutel niet als geheim markeren: een klembordgeschiedenis kan hem langer bewaren, dus verwijder hem daar ook.",
+  "go.app.copy.noKey": "De opgeslagen sleutel kon niet worden gelezen, dus er is niets gekopieerd. Start CashPilotClub opnieuw en probeer het nog eens.",
+  "go.app.copy.failed": "Het klembord heeft de sleutel niet aangenomen. Probeer het nog eens.",
+  "go.app.copy.notInFront": "Er is niets gekopieerd, omdat het venster van CashPilotClub niet op de voorgrond stond. Klik op het venster en probeer het nog eens.",
+  "go.app.copy.notEmptied": "De sleutel staat nog op het klembord, omdat CashPilotClub het niet leeg kon maken. Kopieer iets anders om hem te verwijderen.",
+  "go.app.link.later": "Deze link is nog niet beschikbaar in deze versie en is daarom niet geopend.",
+  "go.app.link.failed": "De browser is niet geopend. Probeer het nog eens of open dit adres zelf: {url}",
+  "go.app.link.noServer": "Er is geen serveradres opgeslagen, dus er is niets geopend.",
+  "go.app.link.server": "Het opgeslagen serveradres is niet geopend. Het moet met http of https beginnen en mag geen gebruikersnaam of wachtwoord bevatten.",
+  "go.app.link.refused": "Deze link is niet geopend: alleen https-adressen worden in de browser geopend."
 }
