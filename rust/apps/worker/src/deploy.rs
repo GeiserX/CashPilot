@@ -1716,30 +1716,43 @@ async fn ensure_volumes(
     Ok(())
 }
 
-async fn leftover_aside(state: &WorkerState, old: &Value, name: &str) -> Option<Value> {
+async fn leftover_aside(
+    state: &WorkerState,
+    old: &Value,
+    name: &str,
+) -> Result<Option<Value>, DeployError> {
     let aside = format!("{name}{REPLACED_SUFFIX}");
     let res = state.docker.inspect_container(&aside).await;
     state.record_docker_result(&res);
-    let Ok(leftover) = res else {
-        return None;
+    let leftover = match res {
+        Ok(c) => c,
+        Err(DockerError::NotFound(_)) => return Ok(None),
+        Err(err) => return Err(DeployError::Docker(err)),
     };
     if guards::id_of(&leftover) == guards::id_of(old) {
-        return None;
+        return Ok(None);
     }
-    Some(leftover)
+    Ok(Some(leftover))
 }
 
-async fn aside_taken(state: &WorkerState, old: &Value, name: &str, slug: &str) -> Option<String> {
+async fn aside_taken(
+    state: &WorkerState,
+    old: &Value,
+    name: &str,
+    slug: &str,
+) -> Result<Option<String>, DeployError> {
     let aside = format!("{name}{REPLACED_SUFFIX}");
-    let leftover = leftover_aside(state, old, name).await?;
+    let Some(leftover) = leftover_aside(state, old, name).await? else {
+        return Ok(None);
+    };
     let leftover_slug = guards::label(&leftover, LABEL_SERVICE);
     if leftover_slug == Some(slug) && guards::instance_of(&leftover) == guards::instance_of(old) {
-        return None;
+        return Ok(None);
     }
-    let owner = leftover_slug.unwrap_or("a container CashPilot did not deploy");
-    Some(format!(
+    let owner = leftover_slug.unwrap_or("a container CashPilotClub did not deploy");
+    Ok(Some(format!(
         "{name} was not replaced: {aside}, the name it is moved aside to while its replacement starts, belongs to {owner}. The running container was not touched; remove or rename that container, then redeploy."
-    ))
+    )))
 }
 
 async fn remove_container_for_slug(state: &WorkerState, container: &Value, slug: &str) {
@@ -1778,7 +1791,12 @@ async fn move_aside(
     slug: &str,
 ) -> Result<(), DockerError> {
     let aside = format!("{name}{REPLACED_SUFFIX}");
-    if let Some(leftover) = leftover_aside(state, old, name).await {
+    let leftover = match leftover_aside(state, old, name).await {
+        Ok(v) => v,
+        Err(DeployError::Docker(err)) => return Err(err),
+        Err(_) => None,
+    };
+    if let Some(leftover) = leftover {
         remove_container_for_slug(state, &leftover, slug).await;
     }
     state
@@ -1947,6 +1965,7 @@ async fn roll_back(
     replaced: Option<&Value>,
     was_running: bool,
     created_id: Option<&str>,
+    conflict: bool,
     watch: bool,
 ) -> (String, bool) {
     let mut leftover_gone = true;
@@ -1956,7 +1975,7 @@ async fn roll_back(
             let cur_id = guards::id_of(&current);
             let ours = match created_id {
                 Some(cid) => cur_id == cid,
-                None => guards::status_of(&current) != "running",
+                None => !conflict && guards::status_of(&current) != "running",
             };
             if ours {
                 if guards::status_of(&current) == "running" {
@@ -2713,7 +2732,7 @@ async fn deploy_raw(
                 ),
             });
         }
-        if let Some(problem) = aside_taken(state, &old_c, &name, slug).await {
+        if let Some(problem) = aside_taken(state, &old_c, &name, slug).await? {
             return Err(DeployError::Runtime {
                 status: StatusCode::CONFLICT,
                 message: problem,
@@ -2820,6 +2839,39 @@ async fn deploy_raw(
         }
         replaced = Some(old_c);
     } else {
+        // Recover kept data mounts from a same-service set-aside container if the
+        // worker crashed between renaming the old container aside and creating its replacement.
+        let aside_name = format!("{name}{REPLACED_SUFFIX}");
+        let aside_res = state.docker.inspect_container(&aside_name).await;
+        state.record_docker_result(&aside_res);
+        match aside_res {
+            Ok(aside_c) => {
+                let own_aside = guards::is_managed(&aside_c)
+                    && guards::label(&aside_c, LABEL_SERVICE) == Some(slug)
+                    && guards::instance_of(&aside_c) == spec.instance
+                    && guards::label(&aside_c, LABEL_PROXY).is_none()
+                    && guards::label(&aside_c, LABEL_ROLE) != Some(guards::ROLE_TUNNEL);
+                if own_aside {
+                    let keep_targets: BTreeSet<String> = guards::catalog_volumes(state, slug)
+                        .into_iter()
+                        .map(|(_, tgt)| norm_mount(&tgt))
+                        .collect();
+                    let (merged_vols, kept) = keep_live_mounts(
+                        &aside_c,
+                        &volumes,
+                        &spec.moved_mounts,
+                        Some(&keep_targets),
+                    );
+                    volumes = merged_vols;
+                    if !kept.is_empty() {
+                        refuse_critical_mounts(state, slug, &volumes).await?;
+                        kept_mounts = kept;
+                    }
+                }
+            }
+            Err(DockerError::NotFound(_)) => {}
+            Err(err) => return Err(DeployError::Docker(err)),
+        }
         ensure_volumes(state, &volumes).await?;
         wallet_result = wallet_seed::prepare(
             &state.docker,
@@ -2924,49 +2976,61 @@ async fn deploy_raw(
                 .await
                 .map_err(DeployError::Docker)?;
         }
-        let cid = state
-            .docker
-            .create_container(&name, &create_payload)
-            .await
-            .map_err(DeployError::Docker)?;
-        created_id = Some(cid.clone());
-
-        let mut inspected = state
-            .docker
-            .inspect_container(&cid)
-            .await
-            .map_err(DeployError::Docker)?;
-
-        if !spec.expect_image.is_empty()
-            && inspected.get("Image").and_then(Value::as_str).unwrap_or("") != spec.expect_image
-        {
-            return Err(DeployError::Runtime {
-                status: StatusCode::CONFLICT,
-                message: format!(
-                    "The tag {} moved to another build after the check. The previous container was put back; the next check tries the new build.",
-                    spec.image
-                ),
-            });
-        }
-        if let Some(ref sp) = secrets_plan {
-            secret_env::provision(&state.docker, &cid, sp)
-                .await
-                .map_err(|msg| DeployError::Runtime {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: msg,
-                })?;
-        }
-        if let Err(err) = state.docker.start_container(&cid).await {
-            if outcome_unknown(&err) {
-                inspected = await_start(state, &name, Some(&cid), began, &err).await?;
-            } else {
-                return Err(DeployError::Docker(err));
+        let inspected = match state.docker.create_container(&name, &create_payload).await {
+            Ok(cid) => {
+                created_id = Some(cid.clone());
+                let ins = state
+                    .docker
+                    .inspect_container(&cid)
+                    .await
+                    .map_err(DeployError::Docker)?;
+                if !spec.expect_image.is_empty()
+                    && ins.get("Image").and_then(Value::as_str).unwrap_or("") != spec.expect_image
+                {
+                    return Err(DeployError::Runtime {
+                        status: StatusCode::CONFLICT,
+                        message: format!(
+                            "The tag {} moved to another build after the check. The previous container was put back; the next check tries the new build.",
+                            spec.image
+                        ),
+                    });
+                }
+                if let Some(ref sp) = secrets_plan {
+                    secret_env::provision(&state.docker, &cid, sp)
+                        .await
+                        .map_err(|msg| DeployError::Runtime {
+                            status: StatusCode::INTERNAL_SERVER_ERROR,
+                            message: msg,
+                        })?;
+                }
+                match state.docker.start_container(&cid).await {
+                    Ok(()) => ins,
+                    Err(err) if outcome_unknown(&err) => {
+                        await_start(state, &name, Some(&cid), began, &err).await?
+                    }
+                    Err(err) => return Err(DeployError::Docker(err)),
+                }
             }
-        }
+            Err(err)
+                if outcome_unknown(&err)
+                    && spec.expect_image.is_empty()
+                    && spec.settle_seconds <= 0.0
+                    && secrets_plan.is_none() =>
+            {
+                let ins = await_start(state, &name, None, began, &err).await?;
+                let cid = guards::id_of(&ins).to_owned();
+                if !cid.is_empty() {
+                    created_id = Some(cid);
+                }
+                ins
+            }
+            Err(err) => return Err(DeployError::Docker(err)),
+        };
         if spec.settle_seconds > 0.0 && replaced.is_some() {
+            let cid = guards::id_of(&inspected);
             settle(
                 state,
-                &cid,
+                cid,
                 slug,
                 spec.settle_seconds,
                 began_wall,
@@ -2982,12 +3046,12 @@ async fn deploy_raw(
     let started_container = match create_and_start {
         Ok(c) => c,
         Err(mut err) => {
-            let conflict = spec.expected_container.is_some()
-                && created_id.is_none()
+            let create_conflict = created_id.is_none()
                 && matches!(
                     err,
                     DeployError::Docker(DockerError::Api { status: 409, .. })
                 );
+            let conflict = spec.expected_container.is_some() && create_conflict;
             let (restored_text, ok_restored) = roll_back(
                 state,
                 &name,
@@ -2995,6 +3059,7 @@ async fn deploy_raw(
                 replaced.as_ref(),
                 replaced_running,
                 created_id.as_deref(),
+                create_conflict,
                 spec.settle_seconds > 0.0,
             )
             .await;

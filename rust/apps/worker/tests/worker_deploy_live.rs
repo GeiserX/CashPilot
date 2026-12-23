@@ -321,6 +321,35 @@ async fn spawn_fake_docker(
                 } else {
                     "create_container"
                 };
+                if fault_key == "create_container"
+                    && let Some((code, msg)) = g.take_fault("create_unknown_then_running")
+                {
+                    g.next_id += 1;
+                    let id = format!("cid-{:04}", g.next_id);
+                    let img_ref = body.get("Image").and_then(Value::as_str).unwrap_or("");
+                    let labels = body.get("Labels").cloned().unwrap_or(json!({}));
+                    let rec = json!({
+                        "Id": id,
+                        "Name": format!("/{name}"),
+                        "Names": [format!("/{name}")],
+                        "Image": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                        "State": { "Status": "running", "Running": true, "Paused": false, "Restarting": false, "ExitCode": 0, "Error": "" },
+                        "RestartCount": 0,
+                        "Config": { "Image": img_ref, "Env": [], "Labels": labels },
+                        "Labels": labels,
+                        "HostConfig": body.get("HostConfig").cloned().unwrap_or(json!({})),
+                        "Mounts": [],
+                    });
+                    g.create_bodies.insert(name, body);
+                    g.containers.insert(id, rec);
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                if fault_key == "create_container"
+                    && let Some((code, msg)) = g.take_fault("create_conflict_stopped")
+                {
+                    g.add_container("intruder-stopped", &name, "honeygain", "created", json!([]));
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
                 if let Some((code, msg)) = g.take_fault(fault_key) {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                 }
@@ -396,6 +425,11 @@ async fn spawn_fake_docker(
                 g.calls.push(("GET".into(), format!("/containers/{id}/json")));
                 if id.starts_with("cid-")
                     && let Some((code, msg)) = g.take_fault("inspect_created")
+                {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                if id.ends_with("-replaced")
+                    && let Some((code, msg)) = g.take_fault("inspect_aside")
                 {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                 }
@@ -1944,6 +1978,281 @@ async fn isolation_mode_gate_matches_3x_lan_fence() {
             status,
             StatusCode::CONFLICT,
             "docker error must fail closed: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 13. Data & identity edge cases: unknown create, 409 rollback, aside error, crash-aside mounts
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn create_unknown_waits_by_name_for_plain_deploy_and_refuses_for_image_update() {
+    // Plain deploy: 502 on create where Docker actually started the container -> awaits by name and succeeds.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().faults.insert(
+            "create_unknown_then_running".into(),
+            (502, "bad gateway".into()),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({"image": "honeygain/honeygain:latest", "expected_container": "none"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "plain deploy should await by name: {body}"
+        );
+        assert_eq!(body["status"], "deployed");
+        handle.abort();
+    }
+
+    // Image update (expect_image + settle_seconds): 502 on create must NOT wait by name; rolls back to old.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container(
+                "old-hg-iu",
+                "cashpilot-honeygain",
+                "honeygain",
+                "running",
+                json!([]),
+            );
+            g.faults.insert(
+                "create_unknown_then_running".into(),
+                (502, "bad gateway".into()),
+            );
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({
+                "image": "honeygain/honeygain:latest",
+                "expected_container": "old-hg-iu",
+                "expect_image": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                "settle_seconds": 1
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "image update must not accept unknown create: {body}"
+        );
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn rollback_never_removes_existing_container_on_409_conflict() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        g.add_container(
+            "old-hg",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        g.faults.insert(
+            "create_conflict_stopped".into(),
+            (
+                409,
+                "Conflict. The container name \"/cashpilot-honeygain\" is already in use.".into(),
+            ),
+        );
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({"image": "honeygain/honeygain:latest", "expected_container": "old-hg"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "body={body}");
+    let g = docker_state.lock().unwrap();
+    assert!(
+        g.containers.contains_key("intruder-stopped"),
+        "rollback must NEVER delete a stopped container that caused 409 conflict"
+    );
+    assert!(
+        g.containers.contains_key("old-hg"),
+        "old container must remain kept as -replaced when name is taken"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn leftover_aside_inspect_error_refuses_before_stop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        g.add_container(
+            "old-hg",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        g.faults
+            .insert("inspect_aside".into(), (500, "daemon read error".into()));
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({"image": "honeygain/honeygain:latest", "expected_container": "old-hg"}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "aside inspect error must refuse: {body}"
+    );
+    let g = docker_state.lock().unwrap();
+    assert_eq!(g.containers["old-hg"]["State"]["Status"], "running");
+    assert!(
+        !g.calls.iter().any(|(_, p)| p.ends_with("/stop")),
+        "must not stop running container when aside inspect fails: {:?}",
+        g.calls
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn crash_between_rename_and_create_recovers_mounts_from_same_service_aside() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+
+    // A. Same-service managed -replaced exists, normal name absent -> keeps storj_data mount!
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "aside-storj",
+            "cashpilot-storj-replaced",
+            "storj",
+            "exited",
+            json!([
+                {"Type": "volume", "Name": "storj_data", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"new_empty_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "body={body}");
+        assert_eq!(body["kept_mounts"][0]["kept"], "storj_data");
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("storj_data:/app/config:rw")),
+            "expected recovered storj_data in Binds, got {binds:?}"
+        );
+        handle.abort();
+    }
+
+    // B. Foreign -replaced exists (different service) -> does NOT inherit its mounts.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "foreign-aside",
+            "cashpilot-storj-replaced",
+            "pawns",
+            "exited",
+            json!([
+                {"Type": "volume", "Name": "pawns_vol", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"storj_fresh": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "body={body}");
+        assert!(body.get("kept_mounts").is_none());
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("storj_fresh:/app/config:rw")),
+            "foreign aside must not override requested mount: {binds:?}"
+        );
+        handle.abort();
+    }
+
+    // C. Inspecting -replaced returns non-404 error -> refuses before creating anything.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state
+            .lock()
+            .unwrap()
+            .faults
+            .insert("inspect_aside".into(), (500, "daemon read error".into()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"storj_fresh": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "aside inspect error must refuse: {body}"
         );
         assert!(docker_state.lock().unwrap().create_bodies.is_empty());
         handle.abort();
