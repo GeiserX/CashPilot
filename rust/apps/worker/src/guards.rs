@@ -751,9 +751,13 @@ pub async fn route_check(
     }
 }
 
+static ROUTED_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static ROUTED_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// `route_gate.mark`: record that `slug` runs through `proxy_id` on this box.
 /// Returns the previous proxy id if any. Raises on write failure.
 pub fn route_mark(data_dir: &Path, slug: &str, proxy_id: i64) -> Result<Option<i64>, String> {
+    let _guard = ROUTED_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut lock = routed(data_dir)?;
     let before = lock.get(slug).copied();
     if before != Some(proxy_id) {
@@ -769,13 +773,20 @@ fn write_routed_file(data_dir: &Path, lock: &BTreeMap<String, i64>) -> Result<()
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = data_dir.join(".routed.tmp");
+    let seq = ROUTED_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = data_dir.join(format!(".routed.{}.{seq}.tmp", std::process::id()));
     let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
     use std::io::Write;
-    file.write_all(&bytes).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
-    Ok(())
+    let res = (|| -> Result<(), String> {
+        file.write_all(&bytes).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
 }
 
 /// `route_gate.release`: forget the route of `slug` after a confirmed direct deploy.
@@ -786,6 +797,7 @@ pub fn route_release(data_dir: &Path, slug: &str) {
 
 /// `route_gate.release(slug, restore)`: forget the route of `slug`, or restore `before`.
 pub fn route_release_restore(data_dir: &Path, slug: &str, restore: Option<i64>) {
+    let _guard = ROUTED_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut lock) = routed(data_dir) else {
         return;
     };

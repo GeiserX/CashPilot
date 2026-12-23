@@ -629,14 +629,27 @@ async fn deploy_inner(
     // tunnels or deploy_raw (which would otherwise treat `-replaced` as a leftover).
     settle_before_deploy(state, &name, slug, proxy_id, None, false).await?;
 
-    let old_tunnel = match get_container(state, &name).await {
-        Ok(Some(prev)) if is_ours(Some(&prev), slug, proxy_id) => {
-            tunnel_of(state, Some(&prev), slug, proxy_id)
-                .await
-                .ok()
-                .flatten()
-        }
-        _ => None,
+    let old = get_container(state, &name)
+        .await
+        .map_err(ProxyError::Docker)?;
+    let old_is_ours = is_ours(old.as_ref(), slug, proxy_id);
+    let old_tunnel = if old_is_ours {
+        tunnel_of(state, old.as_ref(), slug, proxy_id)
+            .await
+            .map_err(ProxyError::Docker)?
+    } else {
+        None
+    };
+    // A route that replaces a copy, or a copy that replaces a route: the old
+    // earner's live mounts belong to the other kind, so none is kept. A tunnel
+    // image or settings change of the same kind keeps the live mounts.
+    let switched = if let Some(ref ot) = old_tunnel {
+        (own_key(Some(ot)) == Some(slug)) != own_tunnel
+    } else if old_is_ours {
+        let was_routed = old.as_ref().and_then(|o| routed_by_volumes(o, proxy_id));
+        was_routed != Some(own_tunnel)
+    } else {
+        false
     };
 
     // Count other copies across final, staged, and retired tunnels before deciding upgrade.
@@ -808,9 +821,6 @@ async fn deploy_inner(
     if !own_tunnel {
         deploy_spec.moved_mounts.clear();
     }
-    let switched = previous
-        .as_ref()
-        .is_some_and(|p| tunnel_id_of(p) != id_of(&tunnel));
     let on_created_state = state.clone();
     let on_created_name = name.clone();
     let on_created_prev = previous_id.clone();
@@ -2399,6 +2409,34 @@ pub async fn remove_all(state: &WorkerState, slug: &str) -> Result<Vec<String>, 
     }
     let _ = (is_managed, going, read_exit, Duration::from_secs(0));
     Ok(removed)
+}
+
+/// Whether `earner` ran as the routed service (`Some(true)`) or as a copy (`Some(false)`),
+/// inferred from its live mounts when its old tunnel is gone (`proxy_tunnel._routed_by_volumes`).
+fn routed_by_volumes(earner: &Value, proxy_id: i64) -> Option<bool> {
+    let mounts = earner.get("Mounts").and_then(Value::as_array)?;
+    let names: Vec<&str> = mounts
+        .iter()
+        .filter(|m| m.get("Type").and_then(Value::as_str) == Some("volume"))
+        .filter_map(|m| m.get("Name").and_then(Value::as_str))
+        .filter(|n| !n.is_empty())
+        .collect();
+    if names.is_empty() {
+        let has_bind = mounts.iter().any(|m| {
+            m.get("Type").and_then(Value::as_str) == Some("bind")
+                && m.get("Source")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty())
+        });
+        return if has_bind { Some(true) } else { None };
+    }
+    let suffix = format!("-p{proxy_id}");
+    let all_copy = names.iter().all(|n| n.ends_with(&suffix));
+    let any_copy = names.iter().any(|n| n.ends_with(&suffix));
+    if any_copy && !all_copy {
+        return None;
+    }
+    Some(!any_copy)
 }
 
 fn extract_string_list(val: Option<&Value>) -> Vec<String> {

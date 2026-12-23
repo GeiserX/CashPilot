@@ -862,15 +862,99 @@ pub async fn same_run(state: &WorkerState, tunnel_id: &str, run: &str) -> bool {
     }
 }
 
+/// Deferred settlement for an unanswered earner start when `wait == false`
+/// (`proxy_tunnel._StartUnanswered`).
+pub struct StartSettlement {
+    earner_id: String,
+    earner_name: String,
+    tunnel_id: String,
+    refreshed_tunnel: Value,
+    run: String,
+    isolated: bool,
+    timeout: u64,
+    began: Instant,
+    orig_err: DockerError,
+}
+
+impl StartSettlement {
+    /// Wait for the unanswered start using `deploy::await_start` (`state.start_settle_timeout`),
+    /// then verify the tunnel is still on the same ready run (stopping the earner if not).
+    pub async fn settle(self, state: &WorkerState) -> Result<bool, ProxyError> {
+        let wait_res = crate::deploy::await_start(
+            state,
+            &self.earner_name,
+            Some(&self.earner_id),
+            self.began,
+            &self.orig_err,
+        )
+        .await;
+        let same = verify_same_run(
+            state,
+            &self.earner_id,
+            &self.earner_name,
+            &self.tunnel_id,
+            &self.refreshed_tunnel,
+            &self.run,
+            self.isolated,
+            self.timeout,
+        )
+        .await;
+        match wait_res {
+            Ok(_) => Ok(same),
+            Err(crate::deploy::DeployError::Runtime { status, message }) => {
+                Err(ProxyError::Tunnel { status, message })
+            }
+            Err(crate::deploy::DeployError::Docker(err)) => Err(ProxyError::Docker(err)),
+            Err(other) => Err(ProxyError::tunnel(format!("{other:?}"))),
+        }
+    }
+}
+
+/// Result of `start_in_ready_run_with_wait`.
+pub enum StartOutcome {
+    Done(bool),
+    Unanswered(Box<StartSettlement>),
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn verify_same_run(
+    state: &WorkerState,
+    earner_id: &str,
+    earner_nm: &str,
+    tunnel_id: &str,
+    refreshed_tunnel: &Value,
+    run: &str,
+    isolated: bool,
+    timeout: u64,
+) -> bool {
+    let mut ok = same_run(state, tunnel_id, run).await;
+    if ok && isolated {
+        ok = gate::gate_serves(state, refreshed_tunnel, true).await
+            && same_run(state, tunnel_id, run).await;
+    }
+    if !ok {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: The tunnel of {earner_nm} restarted while it started, or its gate stopped, or could not be read; stopping it"
+        );
+        let _ = state.docker.stop_container(earner_id, Some(timeout)).await;
+    }
+    ok
+}
+
 /// Start or restart `earner` inside `tunnel`'s current ready run (`proxy_tunnel._start_in_ready_run`).
-/// Verifies the tunnel run and gate both before and after starting, stopping the earner if either changed.
-pub async fn start_in_ready_run(
+///
+/// When `wait` is `false` (heartbeat recovery holding `swap_lock`), an unanswered start
+/// returns `StartOutcome::Unanswered` so the caller can settle it in the background
+/// while holding only `proxy_lock`.
+pub async fn start_in_ready_run_with_wait(
     state: &WorkerState,
     earner: &Value,
     tunnel: &Value,
     slug: &str,
     restart: bool,
-) -> Result<bool, ProxyError> {
+    wait: bool,
+) -> Result<StartOutcome, ProxyError> {
     let timeout = stop_timeout(state, slug);
     let earner_id = id_of(earner);
     let earner_nm = name_of(earner);
@@ -881,7 +965,7 @@ pub async fn start_in_ready_run(
         .await
         .map_err(ProxyError::Docker)?
     else {
-        return Ok(false);
+        return Ok(StartOutcome::Done(false));
     };
     if replaced_before_use(&refreshed_tunnel) {
         let _ = writeln!(
@@ -889,7 +973,7 @@ pub async fn start_in_ready_run(
             "WARNING: The tunnel of {earner_nm} is one {}; not starting it",
             why_replaced(&refreshed_tunnel)
         );
-        return Ok(false);
+        return Ok(StartOutcome::Done(false));
     }
     let run = ready_run(state, tunnel_id, false).await;
     let gate_ok = !isolated || gate::gate_serves(state, &refreshed_tunnel, true).await;
@@ -898,14 +982,14 @@ pub async fn start_in_ready_run(
             std::io::stderr(),
             "WARNING: The tunnel of {earner_nm} is not ready; not starting it"
         );
-        return Ok(false);
+        return Ok(StartOutcome::Done(false));
     };
     if !gate_ok || (isolated && !same_run(state, tunnel_id, &run).await) {
         let _ = writeln!(
             std::io::stderr(),
             "WARNING: The tunnel of {earner_nm} is not ready; not starting it"
         );
-        return Ok(false);
+        return Ok(StartOutcome::Done(false));
     }
 
     let began = Instant::now();
@@ -919,61 +1003,66 @@ pub async fn start_in_ready_run(
     };
     state.record_docker_result(&op_res);
 
-    let verify_same = || async {
-        let mut ok = same_run(state, tunnel_id, &run).await;
-        if ok && isolated {
-            ok = gate::gate_serves(state, &refreshed_tunnel, true).await
-                && same_run(state, tunnel_id, &run).await;
-        }
-        if !ok {
-            let _ = writeln!(
-                std::io::stderr(),
-                "WARNING: The tunnel of {earner_nm} restarted while it started, or its gate stopped, or could not be read; stopping it"
-            );
-            let _ = state.docker.stop_container(earner_id, Some(timeout)).await;
-        }
-        ok
-    };
-
     match op_res {
-        Ok(()) => Ok(verify_same().await),
+        Ok(()) => Ok(StartOutcome::Done(
+            verify_same_run(
+                state,
+                earner_id,
+                &earner_nm,
+                tunnel_id,
+                &refreshed_tunnel,
+                &run,
+                isolated,
+                timeout,
+            )
+            .await,
+        )),
         Err(err) => {
-            let outcome_unknown = matches!(
-                err,
-                DockerError::Timeout | DockerError::Connect(_) | DockerError::Protocol(_)
-            );
-            if restart || !outcome_unknown {
-                let _ = verify_same().await;
+            if restart || !crate::deploy::outcome_unknown(&err) {
+                let _ = verify_same_run(
+                    state,
+                    earner_id,
+                    &earner_nm,
+                    tunnel_id,
+                    &refreshed_tunnel,
+                    &run,
+                    isolated,
+                    timeout,
+                )
+                .await;
                 return Err(ProxyError::Docker(err));
             }
-            // No answer is not a refusal: Docker may have started the earner.
-            // Poll by container ID until it runs or the wait budget expires, then
-            // verify the tunnel is still on the same ready run.
-            let wait_limit = state.proxied.ready_timeout.min(Duration::from_secs(10));
-            let poll_step = state
-                .proxied
-                .ready_poll_interval
-                .max(Duration::from_millis(20));
-            let mut running = false;
-            loop {
-                if let Ok(Some(cur)) = get_container(state, earner_id).await
-                    && status_of(&cur) == "running"
-                {
-                    running = true;
-                    break;
-                }
-                if began.elapsed() >= wait_limit {
-                    break;
-                }
-                tokio::time::sleep(poll_step).await;
+            let settlement = StartSettlement {
+                earner_id: earner_id.to_owned(),
+                earner_name: earner_nm,
+                tunnel_id: tunnel_id.to_owned(),
+                refreshed_tunnel,
+                run,
+                isolated,
+                timeout,
+                began,
+                orig_err: err,
+            };
+            if !wait {
+                return Ok(StartOutcome::Unanswered(Box::new(settlement)));
             }
-            let same = verify_same().await;
-            if running {
-                Ok(same)
-            } else {
-                Err(ProxyError::Docker(err))
-            }
+            Ok(StartOutcome::Done(settlement.settle(state).await?))
         }
+    }
+}
+
+/// Start or restart `earner` inside `tunnel`'s current ready run (`proxy_tunnel._start_in_ready_run`).
+/// Verifies the tunnel run and gate both before and after starting, stopping the earner if either changed.
+pub async fn start_in_ready_run(
+    state: &WorkerState,
+    earner: &Value,
+    tunnel: &Value,
+    slug: &str,
+    restart: bool,
+) -> Result<bool, ProxyError> {
+    match start_in_ready_run_with_wait(state, earner, tunnel, slug, restart, true).await? {
+        StartOutcome::Done(ok) => Ok(ok),
+        StartOutcome::Unanswered(s) => s.settle(state).await,
     }
 }
 

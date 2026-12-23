@@ -512,7 +512,7 @@ async fn status_inner(
             && let Some(t_c) = sidecar_c
             && (failed || move_engine::earner_action(e, t_c, exit_info.is_some()).is_some())
         {
-            recover_earner(state, e, t_c, slug, pid, exit_info.is_some()).await;
+            recover_earner_with_bg(state, bg_state, e, t_c, slug, pid, exit_info.is_some()).await;
         }
 
         let short_id = |c: Option<&Value>| -> String {
@@ -680,8 +680,20 @@ pub async fn recover_earner(
     proxy_id: i64,
     ready: bool,
 ) {
+    recover_earner_with_bg(state, None, earner, sidecar_c, slug, proxy_id, ready).await;
+}
+
+async fn recover_earner_with_bg(
+    state: &WorkerState,
+    bg_state: Option<&Arc<WorkerState>>,
+    earner: &Value,
+    sidecar_c: &Value,
+    slug: &str,
+    proxy_id: i64,
+    ready: bool,
+) {
     let lock = state.proxied.proxy_lock(proxy_id);
-    let Ok(_guard) = lock.try_lock() else {
+    let Ok(guard) = lock.try_lock_owned() else {
         return;
     };
     let listed_name = name_of(earner);
@@ -806,7 +818,27 @@ pub async fn recover_earner(
         }
         Some(action @ ("start" | "restart")) => {
             let restart = action == "restart";
-            let _ = sidecar::start_in_ready_run(state, &earner, &sidecar_now, slug, restart).await;
+            if let Ok(sidecar::StartOutcome::Unanswered(settlement)) =
+                sidecar::start_in_ready_run_with_wait(
+                    state,
+                    &earner,
+                    &sidecar_now,
+                    slug,
+                    restart,
+                    bg_state.is_none(),
+                )
+                .await
+            {
+                if let Some(arc) = bg_state {
+                    let st = Arc::clone(arc);
+                    tokio::spawn(async move {
+                        let _keep_proxy_lock = guard;
+                        let _ = settlement.settle(&st).await;
+                    });
+                } else {
+                    let _ = settlement.settle(state).await;
+                }
+            }
         }
         _ => {}
     }

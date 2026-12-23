@@ -2005,7 +2005,7 @@ async fn still_running(state: &WorkerState, id: &str) -> bool {
     }
 }
 
-fn outcome_unknown(err: &DockerError) -> bool {
+pub(crate) fn outcome_unknown(err: &DockerError) -> bool {
     match err {
         DockerError::Timeout | DockerError::Connect(_) | DockerError::Protocol(_) => true,
         DockerError::Api { status, .. } => matches!(*status, 502 | 504),
@@ -2013,7 +2013,7 @@ fn outcome_unknown(err: &DockerError) -> bool {
     }
 }
 
-async fn await_start(
+pub(crate) async fn await_start(
     state: &WorkerState,
     name: &str,
     created_id: Option<&str>,

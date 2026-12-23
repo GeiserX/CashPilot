@@ -46,6 +46,7 @@ struct FakeContainer {
     image: String,
     status: String,
     exit_code: i64,
+    state_error: String,
     started_at: String,
     created: String,
     labels: BTreeMap<String, String>,
@@ -72,6 +73,7 @@ struct FakeDocker {
     fail_exec_ids: HashSet<String>,
     kill_on_trip_exec_ids: HashSet<String>,
     unanswered_start_ids: HashSet<String>,
+    start_error_once: HashMap<String, (StatusCode, Option<(Duration, String, String)>)>,
     unanswered_put_archive_ids: HashSet<String>,
     freeze_dir_on_start_name: Option<(String, PathBuf)>,
     recreate_count: u64,
@@ -118,6 +120,7 @@ impl FakeDocker {
                 "Running": c.status == "running",
                 "Restarting": c.status == "restarting",
                 "ExitCode": c.exit_code,
+                "Error": c.state_error,
                 "StartedAt": c.started_at,
             },
             "NetworkSettings": {
@@ -135,6 +138,7 @@ impl FakeDocker {
             "Image": c.image,
             "State": c.status,
             "Labels": c.labels,
+            "HostConfig": c.host_config,
         })
     }
 }
@@ -279,6 +283,7 @@ async fn spawn_fake_docker(
                             image,
                             status: "created".into(),
                             exit_code: 0,
+                            state_error: String::new(),
                             started_at: "0001-01-01T00:00:00Z".into(),
                             created: "2026-01-01T00:00:00Z".into(),
                             labels,
@@ -337,6 +342,34 @@ async fn spawn_fake_docker(
                         )
                             .into_response();
                     };
+                    if let Some((err_status, after)) = g.start_error_once.remove(&cid) {
+                        if let Some((delay, next_status, next_err)) = after {
+                            let f_bg = f.clone();
+                            let cid_bg = cid.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(delay).await;
+                                let mut g = f_bg.lock().unwrap();
+                                g.seq += 1;
+                                let ts = FakeDocker::stamp(g.seq);
+                                if next_status == "__GONE__" {
+                                    if let Some(c) = g.containers.remove(&cid_bg) {
+                                        g.by_name.remove(&c.name);
+                                    }
+                                } else if let Some(c) = g.containers.get_mut(&cid_bg) {
+                                    c.status = next_status;
+                                    c.state_error = next_err;
+                                    if c.status == "running" {
+                                        c.started_at = ts;
+                                    }
+                                }
+                            });
+                        }
+                        return (
+                            err_status,
+                            axum::Json(json!({"message": format!("gateway error {}", err_status.as_u16())})),
+                        )
+                            .into_response();
+                    }
                     if g.unanswered_start_ids.remove(&cid) {
                         // Start succeeds slightly later while HTTP connection drops with no reply.
                         let f_bg = f.clone();
@@ -3869,4 +3902,534 @@ async fn exit_stale_reads_isolated_gate_and_finish_stale_staged_emits_code_wire(
         "finish_stale_staged must emit `code` + `params` matching server reword()"
     );
     srv.abort();
+}
+
+#[tokio::test]
+async fn redeploy_switched_preserves_live_volume_on_tunnel_image_change_and_drops_on_kind_switch() {
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let dir = tempfile::tempdir().unwrap();
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+
+    // 1. Routed service on a custom live volume `my-old-identity`: tunnel image changes -> keeps live volume.
+    {
+        let state1 = make_state(docker.clone(), dir.path().to_path_buf());
+        let router1 = build_worker_router_with_state(state1);
+        let (st, body) = send(
+            &router1,
+            Method::POST,
+            "/api/proxied/earnapp/1/deploy",
+            Some(json!({
+                "earner": {
+                    "image": "earnapp/earnapp:latest",
+                    "volumes": {"my-old-identity": {"bind": "/etc/earnapp", "mode": "rw"}}
+                },
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "routed": true,
+                "expected_container": "none"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "initial routed deploy failed: {body}");
+    }
+    // Change worker tunnel image to v2 and redeploy routed with default volume name `earnapp-data`.
+    {
+        let prev_id = fake.lock().unwrap().resolve_id("cashpilot-earnapp-p1").unwrap();
+        let mut state2 = make_state(docker.clone(), dir.path().to_path_buf());
+        Arc::get_mut(&mut state2)
+            .unwrap()
+            .proxied
+            .tunnel_image_override = Some("ghcr.io/geiserx/cashpilot-tunnel:v2".into());
+        let router2 = build_worker_router_with_state(state2);
+        let (st, body) = send(
+            &router2,
+            Method::POST,
+            "/api/proxied/earnapp/1/deploy",
+            Some(json!({
+                "earner": {
+                    "image": "earnapp/earnapp:latest",
+                    "volumes": {"earnapp-data": {"bind": "/etc/earnapp", "mode": "rw"}}
+                },
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "routed": true,
+                "expected_container": prev_id
+            })),
+        )
+        .await;
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "routed redeploy after tunnel image change failed: {body}"
+        );
+        let g = fake.lock().unwrap();
+        let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+        let earner = &g.containers[&eid];
+        let vol_names: Vec<&str> = earner
+            .mounts
+            .iter()
+            .filter_map(|m| m.get("Name").and_then(Value::as_str))
+            .collect();
+        assert!(
+            vol_names.contains(&"my-old-identity"),
+            "routed redeploy after tunnel image change must keep live volume `my-old-identity`, got: {vol_names:?}"
+        );
+    }
+
+    // 2. Route -> copy switch drops the routed live volume and uses copy's spec volume.
+    {
+        cashpilot_worker::guards::route_release(dir.path(), "earnapp");
+        let prev_id = fake.lock().unwrap().resolve_id("cashpilot-earnapp-p1").unwrap();
+        let state = make_state(docker.clone(), dir.path().to_path_buf());
+        let router = build_worker_router_with_state(state);
+        let (st, body) = send(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/1/deploy",
+            Some(json!({
+                "earner": {
+                    "image": "earnapp/earnapp:latest",
+                    "volumes": {"earnapp-data-p1": {"bind": "/etc/earnapp", "mode": "rw"}}
+                },
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "routed": false,
+                "expected_container": prev_id
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "route->copy deploy failed: {body}");
+        let g = fake.lock().unwrap();
+        let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+        let vol_names: Vec<&str> = g.containers[&eid]
+            .mounts
+            .iter()
+            .filter_map(|m| m.get("Name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            vol_names,
+            vec!["earnapp-data-p1"],
+            "route->copy must drop routed live volume"
+        );
+    }
+
+    // 3. Copy -> route switch drops the copy live volume and uses routed spec volume.
+    {
+        let prev_id = fake.lock().unwrap().resolve_id("cashpilot-earnapp-p1").unwrap();
+        let state = make_state(docker.clone(), dir.path().to_path_buf());
+        let router = build_worker_router_with_state(state);
+        let (st, body) = send(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/1/deploy",
+            Some(json!({
+                "earner": {
+                    "image": "earnapp/earnapp:latest",
+                    "volumes": {"earnapp-data": {"bind": "/etc/earnapp", "mode": "rw"}}
+                },
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "routed": true,
+                "expected_container": prev_id
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "copy->route deploy failed: {body}");
+        let g = fake.lock().unwrap();
+        let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+        let vol_names: Vec<&str> = g.containers[&eid]
+            .mounts
+            .iter()
+            .filter_map(|m| m.get("Name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            vol_names,
+            vec!["earnapp-data"],
+            "copy->route must drop copy live volume"
+        );
+    }
+
+    // 4. Old tunnel gone: routed_by_volumes returns Some(true), Some(false), and None.
+    // Case 4a: Some(true) (routed volume `custom-routed-vol`), old tunnel removed -> routed keeps it.
+    {
+        let state = make_state(docker.clone(), dir.path().to_path_buf());
+        let router = build_worker_router_with_state(state);
+        let prev_id = {
+            let mut g = fake.lock().unwrap();
+            let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+            let tid = g.containers[&eid]
+                .host_config
+                .get("NetworkMode")
+                .and_then(Value::as_str)
+                .unwrap()
+                .strip_prefix("container:")
+                .unwrap()
+                .to_owned();
+            if let Some(t) = g.containers.remove(&tid) {
+                g.by_name.remove(&t.name);
+            }
+            g.containers.get_mut(&eid).unwrap().mounts = vec![json!({
+                "Type": "volume",
+                "Name": "custom-routed-vol",
+                "Source": "custom-routed-vol",
+                "Destination": "/etc/earnapp",
+                "RW": true,
+            })];
+            eid
+        };
+        let (st, body) = send(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/1/deploy",
+            Some(json!({
+                "earner": {
+                    "image": "earnapp/earnapp:latest",
+                    "volumes": {"earnapp-data": {"bind": "/etc/earnapp", "mode": "rw"}}
+                },
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "routed": true,
+                "expected_container": prev_id
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "old tunnel gone (routed) failed: {body}");
+        let g = fake.lock().unwrap();
+        let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+        let vol_names: Vec<&str> = g.containers[&eid]
+            .mounts
+            .iter()
+            .filter_map(|m| m.get("Name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            vol_names,
+            vec!["custom-routed-vol"],
+            "old tunnel gone with routed volume must keep live volume on routed redeploy"
+        );
+    }
+
+    // Case 4b: Some(false) (copy volume `custom-copy-p1`), old tunnel removed -> copy keeps it.
+    {
+        cashpilot_worker::guards::route_release(dir.path(), "earnapp");
+        let state = make_state(docker.clone(), dir.path().to_path_buf());
+        let router = build_worker_router_with_state(state);
+        let prev_id = {
+            let mut g = fake.lock().unwrap();
+            let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+            let tid = g.containers[&eid]
+                .host_config
+                .get("NetworkMode")
+                .and_then(Value::as_str)
+                .unwrap()
+                .strip_prefix("container:")
+                .unwrap()
+                .to_owned();
+            if let Some(t) = g.containers.remove(&tid) {
+                g.by_name.remove(&t.name);
+            }
+            g.containers.get_mut(&eid).unwrap().mounts = vec![json!({
+                "Type": "volume",
+                "Name": "custom-copy-p1",
+                "Source": "custom-copy-p1",
+                "Destination": "/etc/earnapp",
+                "RW": true,
+            })];
+            eid
+        };
+        let (st, body) = send(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/1/deploy",
+            Some(json!({
+                "earner": {
+                    "image": "earnapp/earnapp:latest",
+                    "volumes": {"earnapp-data-p1": {"bind": "/etc/earnapp", "mode": "rw"}}
+                },
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "routed": false,
+                "expected_container": prev_id
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "old tunnel gone (copy) failed: {body}");
+        let g = fake.lock().unwrap();
+        let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+        let vol_names: Vec<&str> = g.containers[&eid]
+            .mounts
+            .iter()
+            .filter_map(|m| m.get("Name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            vol_names,
+            vec!["custom-copy-p1"],
+            "old tunnel gone with copy volume must keep live volume on copy redeploy"
+        );
+    }
+
+    // Case 4c: None (mixed volumes: one routed + one `-p1`), old tunnel removed -> drops both live volumes.
+    {
+        let state = make_state(docker.clone(), dir.path().to_path_buf());
+        let router = build_worker_router_with_state(state);
+        let prev_id = {
+            let mut g = fake.lock().unwrap();
+            let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+            let tid = g.containers[&eid]
+                .host_config
+                .get("NetworkMode")
+                .and_then(Value::as_str)
+                .unwrap()
+                .strip_prefix("container:")
+                .unwrap()
+                .to_owned();
+            if let Some(t) = g.containers.remove(&tid) {
+                g.by_name.remove(&t.name);
+            }
+            g.containers.get_mut(&eid).unwrap().mounts = vec![
+                json!({
+                    "Type": "volume",
+                    "Name": "mixed-routed",
+                    "Source": "mixed-routed",
+                    "Destination": "/etc/earnapp",
+                    "RW": true,
+                }),
+                json!({
+                    "Type": "volume",
+                    "Name": "mixed-copy-p1",
+                    "Source": "mixed-copy-p1",
+                    "Destination": "/var/extra",
+                    "RW": true,
+                }),
+            ];
+            eid
+        };
+        let (st, body) = send(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/1/deploy",
+            Some(json!({
+                "earner": {
+                    "image": "earnapp/earnapp:latest",
+                    "volumes": {"earnapp-data-p1": {"bind": "/etc/earnapp", "mode": "rw"}}
+                },
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "routed": false,
+                "expected_container": prev_id
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "old tunnel gone (mixed) failed: {body}");
+        let g = fake.lock().unwrap();
+        let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
+        let vol_names: Vec<&str> = g.containers[&eid]
+            .mounts
+            .iter()
+            .filter_map(|m| m.get("Name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            vol_names,
+            vec!["earnapp-data-p1"],
+            "old tunnel gone with mixed volumes (routed_by_volumes == None) must drop live mounts"
+        );
+    }
+
+    srv.abort();
+}
+
+#[tokio::test]
+async fn slow_start_504_and_unanswered_uses_start_settle_timeout_and_maps_terminal_states() {
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let dir = tempfile::tempdir().unwrap();
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let mut state = make_state(docker.clone(), dir.path().to_path_buf());
+    // Short ready_timeout (40ms) vs generous start_settle_timeout (600ms) proves await_start
+    // uses start_settle_timeout rather than ready_timeout.min(10s).
+    {
+        let s = Arc::get_mut(&mut state).unwrap();
+        s.proxied.ready_timeout = Duration::from_millis(40);
+        s.start_settle_timeout = Duration::from_millis(600);
+    }
+
+    // Seed a running ready tunnel and a stopped earner.
+    let (tid, eid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let eid = g.next_id();
+        let tname = shared_tunnel_name(3, None);
+        let ename = earner_name("earnapp", 3);
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "3".into());
+        g.by_name.insert(tname.clone(), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: tname,
+                image: TUNNEL_IMG.into(),
+                status: "running".into(),
+                started_at: "2026-12-23T12:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                ready_json: Some(r#"{"ip":"8.8.8.8","country":"US"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "earnapp".into());
+        el.insert(LABEL_PROXY.into(), "3".into());
+        g.by_name.insert(ename.clone(), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid.clone(),
+                name: ename,
+                image: "earnapp/earnapp:latest".into(),
+                status: "created".into(),
+                started_at: "0001-01-01T00:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        (tid, eid)
+    };
+
+    let tunnel_v = state.docker.inspect_container(&tid).await.unwrap();
+    let earner_v = state.docker.inspect_container(&eid).await.unwrap();
+
+    // 1. HTTP 504 on start, container becomes running 120ms later (past ready_timeout=40ms,
+    //    within start_settle_timeout=600ms) -> succeeds and stays running.
+    fake.lock().unwrap().start_error_once.insert(
+        eid.clone(),
+        (
+            StatusCode::GATEWAY_TIMEOUT,
+            Some((Duration::from_millis(120), "running".into(), String::new())),
+        ),
+    );
+    let ok = sidecar::start_in_ready_run(&state, &earner_v, &tunnel_v, "earnapp", false)
+        .await
+        .expect("504 followed by running container within start_settle_timeout must succeed");
+    assert!(ok, "start_in_ready_run must return Ok(true)");
+    assert_eq!(fake.lock().unwrap().containers[&eid].status, "running");
+
+    // 2. Unanswered start (connection dropped), container becomes running 120ms later -> succeeds.
+    {
+        let mut g = fake.lock().unwrap();
+        g.containers.get_mut(&eid).unwrap().status = "created".into();
+        g.start_error_once.insert(
+            eid.clone(),
+            (
+                StatusCode::BAD_GATEWAY,
+                Some((Duration::from_millis(120), "running".into(), String::new())),
+            ),
+        );
+    }
+    let ok2 = sidecar::start_in_ready_run(&state, &earner_v, &tunnel_v, "earnapp", false)
+        .await
+        .expect("502 followed by running container must succeed");
+    assert!(ok2);
+
+    // 3. 504 on start, container is `exited` -> 3.x `did not start` error.
+    {
+        let mut g = fake.lock().unwrap();
+        g.containers.get_mut(&eid).unwrap().status = "exited".into();
+        g.start_error_once
+            .insert(eid.clone(), (StatusCode::GATEWAY_TIMEOUT, None));
+    }
+    let err_exited = sidecar::start_in_ready_run(&state, &earner_v, &tunnel_v, "earnapp", false)
+        .await
+        .expect_err("exited container after 504 must fail");
+    assert!(
+        err_exited.message().to_lowercase().contains("did not start")
+            || err_exited.message().to_lowercase().contains("exited"),
+        "expected 3.x did_not_start error, got: {}",
+        err_exited.message()
+    );
+
+    // 4. 504 on start, container is `created` with State.Error -> 3.x error citing State.Error.
+    {
+        let mut g = fake.lock().unwrap();
+        let c = g.containers.get_mut(&eid).unwrap();
+        c.status = "created".into();
+        c.state_error = "oci runtime create failed".into();
+        g.start_error_once
+            .insert(eid.clone(), (StatusCode::GATEWAY_TIMEOUT, None));
+    }
+    let err_created = sidecar::start_in_ready_run(&state, &earner_v, &tunnel_v, "earnapp", false)
+        .await
+        .expect_err("created container with State.Error after 504 must fail");
+    assert!(
+        err_created.message().contains("oci runtime create failed"),
+        "expected State.Error in error message, got: {}",
+        err_created.message()
+    );
+
+    // 5. 504 on start, container disappears (404) -> 3.x gone error.
+    {
+        let mut g = fake.lock().unwrap();
+        let c = g.containers.get_mut(&eid).unwrap();
+        c.status = "created".into();
+        c.state_error.clear();
+        g.start_error_once.insert(
+            eid.clone(),
+            (
+                StatusCode::GATEWAY_TIMEOUT,
+                Some((Duration::from_millis(10), "__GONE__".into(), String::new())),
+            ),
+        );
+    }
+    let err_gone = sidecar::start_in_ready_run(&state, &earner_v, &tunnel_v, "earnapp", false)
+        .await
+        .expect_err("gone container after 504 must fail");
+    assert!(
+        err_gone.message().to_lowercase().contains("gone"),
+        "expected 3.x gone_docker_did_not_start error, got: {}",
+        err_gone.message()
+    );
+
+    srv.abort();
+}
+
+#[test]
+fn concurrent_route_mark_and_release_never_lose_marks_or_corrupt_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().to_path_buf();
+    let threads = 8usize;
+    let per_thread = 25usize;
+    let handles: Vec<_> = (0..threads)
+        .map(|t| {
+            let d = base.clone();
+            std::thread::spawn(move || {
+                for i in 0..per_thread {
+                    let keep_slug = format!("svc-keep-{t}-{i}");
+                    cashpilot_worker::guards::route_mark(&d, &keep_slug, (t + 1) as i64)
+                        .expect("route_mark must not fail under contention");
+                    let temp_slug = format!("svc-temp-{t}-{i}");
+                    let before =
+                        cashpilot_worker::guards::route_mark(&d, &temp_slug, (t + 1) as i64)
+                            .expect("temp route_mark must not fail under contention");
+                    cashpilot_worker::guards::route_release_restore(&d, &temp_slug, before);
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("worker thread panicked");
+    }
+    let final_map = cashpilot_worker::guards::routed(&base)
+        .expect(".routed must remain valid JSON after concurrent updates");
+    assert_eq!(
+        final_map.len(),
+        threads * per_thread,
+        "every permanent route mark must survive concurrent writers"
+    );
+    for t in 0..threads {
+        for i in 0..per_thread {
+            let keep_slug = format!("svc-keep-{t}-{i}");
+            assert_eq!(
+                final_map.get(&keep_slug).copied(),
+                Some((t + 1) as i64),
+                "missing mark for {keep_slug}"
+            );
+        }
+    }
 }
