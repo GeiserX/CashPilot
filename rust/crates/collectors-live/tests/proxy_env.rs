@@ -633,14 +633,12 @@ fn no_proxy_mount_priority_and_edge_entries_match_httpx() {
         ("https://", "http://example.com/", true),
         ("http://", "http://example.com/", false),
         ("http://", "https://example.com/", true),
-        // Upper-case scheme lower-cased before dropping default port -> direct on 443, proxy on 8443.
-        ("HTTPS://example.com:443", "https://example.com/", false),
-        ("HTTPS://example.com:443", "https://example.com:443/", false),
-        (
-            "HTTPS://example.com:443",
-            "https://example.com:8443/",
-            false,
-        ),
+        // httpx keeps the default port after an upper-case scheme, so the entry never matches.
+        ("HTTPS://example.com:443", "https://example.com/", true),
+        ("HTTPS://example.com:443", "https://example.com:443/", true),
+        ("HTTPS://example.com:443", "https://example.com:8443/", true),
+        ("HTTP://example.com:80", "http://example.com/", true),
+        ("HTTPS://example.com", "https://example.com/", false),
         ("HTTPS://example.com:443", "http://example.com/", true),
         // Bracketed IPv6 with trailing empty colon -> direct.
         ("all://[::1]:", "https://[::1]/", false),

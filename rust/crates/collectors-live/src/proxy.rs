@@ -449,8 +449,9 @@ impl UrlPattern {
             };
             (h.to_ascii_lowercase(), port)
         };
-        // Lower-case scheme already computed above; drop default port for http/https.
-        let port = match (scheme.as_str(), port) {
+        // Drop the default port only after a lower-case scheme: httpx looks it up before it
+        // lower-cases the scheme, so `HTTPS://host:443` keeps its port.
+        let port = match (raw_scheme, port) {
             ("http", Some(80)) | ("https", Some(443)) => None,
             _ => port,
         };
