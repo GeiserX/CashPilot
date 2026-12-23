@@ -298,13 +298,22 @@ pub(super) fn blocker(
             "it is deployed as {n} copies here, and only a single copy is updated by itself"
         ));
     }
+    let worker = try_workers(store)
+        .map_err(internal)?
+        .into_iter()
+        .find(|w| w.id == wid);
     let d = &svc["docker"];
     let custom = svc["custom"] == true;
     if custom {
+        let hn = deployment::device_hostname(worker.as_ref(), wid);
         if rows(&d["env"]).len() != r["env"].as_object().map_or(0, Map::len)
-            || rows(&d["env"])
-                .iter()
-                .any(|v| v["default"] != r["env"][text(&v["key"])])
+            || rows(&d["env"]).iter().any(|v| {
+                let expected = match v["default"].as_str() {
+                    Some(s) if s.contains("{hostname}") => json!(s.replace("{hostname}", &hn)),
+                    _ => v["default"].clone(),
+                };
+                expected != r["env"][text(&v["key"])]
+            })
         {
             return why("a saved setting of it was not deployed yet; redeploy it to apply it");
         }
@@ -315,10 +324,6 @@ pub(super) fn blocker(
             return why("a saved command of it was not deployed yet; redeploy it to apply it");
         }
     }
-    let worker = try_workers(store)
-        .map_err(internal)?
-        .into_iter()
-        .find(|w| w.id == wid);
     let arch = worker
         .as_ref()
         .and_then(WorkerRecord::arch)
