@@ -283,6 +283,18 @@ pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
 /// path so fence-gated, routed, and unfinished-restore guards are honoured. One retry per
 /// container every `START_RETRY_SECONDS` (300 s) (`app/orchestrator.py:start_failed_starts`).
 pub async fn start_failed_starts(state: &Arc<WorkerState>) -> Vec<String> {
+    start_failed_starts_with_log(state, |line| {
+        let _ = writeln!(std::io::stderr(), "{line}");
+    })
+    .await
+}
+
+/// Same as [`start_failed_starts`], delivering each log line to `log` (used by tests to
+/// verify refused-start log reasons deterministically without capturing process-wide stderr).
+pub async fn start_failed_starts_with_log(
+    state: &Arc<WorkerState>,
+    mut log: impl FnMut(&str),
+) -> Vec<String> {
     let filters = json!({
         "label": [format!("{MANAGED_LABEL}=true")],
         "status": ["exited"],
@@ -348,17 +360,15 @@ pub async fn start_failed_starts(state: &Arc<WorkerState>) -> Vec<String> {
         if resp.status().is_success() {
             started.push(name.clone());
             let truncated: String = error.chars().take(300).collect();
-            let _ = writeln!(
-                std::io::stderr(),
+            log(&format!(
                 "WARNING: Started {name} again: Docker could not start it ({truncated})"
-            );
+            ));
         } else {
             let status_code = resp.status();
             let reason = extract_response_reason(resp).await;
-            let _ = writeln!(
-                std::io::stderr(),
+            log(&format!(
                 "INFO: Left {name} stopped, which Docker could not start ({reason}; HTTP {status_code})"
-            );
+            ));
         }
     }
     {

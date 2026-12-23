@@ -127,12 +127,12 @@ fn image_ref(inspected: &Value, image_info: Option<&Value>) -> String {
 
 fn short_image_id(inspected: &Value) -> String {
     let img_id = inspected.get("Image").and_then(Value::as_str).unwrap_or("");
-    img_id
-        .strip_prefix("sha256:")
-        .unwrap_or(img_id)
-        .chars()
-        .take(12)
-        .collect()
+    if let Some(hex) = img_id.strip_prefix("sha256:") {
+        let short: String = hex.chars().take(12).collect();
+        format!("sha256:{short}")
+    } else {
+        img_id.chars().take(12).collect()
+    }
 }
 
 fn managed_image_ref(inspected: &Value, image_info: Option<&Value>) -> String {

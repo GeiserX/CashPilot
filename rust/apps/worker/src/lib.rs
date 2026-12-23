@@ -509,8 +509,10 @@ pub async fn bind(
             }
         }
         if let Some(bad) = bad_entry {
-            state.container_runtime_overrides_error = Some(format!(
-                "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES has invalid entry {bad:?} (expected slug=runtime)"
+            let quoted = format!("'{}'", bad.replace('\\', "\\\\").replace('\'', "\\'"));
+            state.container_runtime_overrides_error = Some(crate::i18n::t(
+                "err.orchestrator.cashpilot_container_runtime_overrides_has",
+                serde_json::json!({ "entry": quoted }),
             ));
         } else {
             state.container_runtime_overrides = parsed;
