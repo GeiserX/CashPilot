@@ -65,10 +65,12 @@ pub fn resolve_from_headers(headers: &HeaderMap) -> &'static str {
         .get(header::COOKIE)
         .and_then(|v| v.to_str().ok())
         .and_then(|raw| {
-            raw.split(';').find_map(|part| {
-                let (name, value) = part.trim().split_once('=')?;
-                (name == cashpilot_i18n::COOKIE).then(|| value.trim().to_owned())
-            })
+            raw.split(';')
+                .filter_map(|part| {
+                    let (name, value) = part.trim().split_once('=')?;
+                    (name == cashpilot_i18n::COOKIE).then(|| value.trim().to_owned())
+                })
+                .next_back()
         });
     let accept_language = headers
         .get(header::ACCEPT_LANGUAGE)

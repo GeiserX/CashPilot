@@ -623,7 +623,7 @@ async fn run_deploy_container(
     spec: DeploySpec,
     deadline: Instant,
 ) -> Result<Value, DeployError> {
-    validate_gpu(&state, &slug, &spec)?;
+    validate_gpu(&state, &slug, &spec).await?;
     validate_critical_spec(&state, &slug, &spec)?;
     let leave_route = validate_route_approval(&state, &slug, &spec)?;
 
@@ -755,7 +755,7 @@ fn gpu_grant_for_deploy(
     Ok(Some(grant))
 }
 
-fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
+async fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
     if !state.docker_proxied {
         return None;
     }
@@ -776,6 +776,7 @@ fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
         && parts
             .iter()
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let tag = if release { ver } else { "latest" };
     let reference = if release {
         format!("v{ver}")
     } else {
@@ -788,17 +789,37 @@ fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
     } else {
         ver.to_owned()
     };
+    let compose_managed = if state.hostname.trim().is_empty() {
+        true
+    } else {
+        match state.docker.inspect_container(state.hostname.trim()).await {
+            Ok(c) => guards::label(&c, "com.docker.compose.project").is_some(),
+            Err(_) => true,
+        }
+    };
+    if !compose_managed {
+        let url = format!(
+            "https://github.com/GeiserX/CashPilot/blob/{reference}/docs/app-stores.md#unraid-community-applications"
+        );
+        return Some(format!(
+            "its policy is not the one this worker image ({display}) expects, so some calls may be refused. Set the socket-proxy Repository to `drumsergio/cashpilot-socket-proxy:{tag}`, clear any 3.x Post Arguments, and apply. Steps: {url}"
+        ));
+    }
     let url = format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docker-compose.yml");
     Some(format!(
         "its policy is not the one this worker image ({display}) expects, so some calls may be refused. Replace the whole cashpilot-socket-proxy service in your compose file with the one in {url}: a 3.x definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount line) cannot start on the new image; UPGRADING.md has the steps. Then run `docker compose pull cashpilot-socket-proxy cashpilot-worker` and `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker` (with your -f if you use one)."
     ))
 }
 
-fn validate_gpu(state: &WorkerState, slug: &str, spec: &DeploySpec) -> Result<(), DeployError> {
+async fn validate_gpu(
+    state: &WorkerState,
+    slug: &str,
+    spec: &DeploySpec,
+) -> Result<(), DeployError> {
     let Some(grant) = gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)? else {
         return Ok(());
     };
-    if let Some(fix) = proxy_policy_outdated_fix_text(state) {
+    if let Some(fix) = proxy_policy_outdated_fix_text(state).await {
         return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
             message: t(
@@ -1826,10 +1847,16 @@ fn keep_live_mounts(
         if let Some((live_src, read_only)) = live.get(&target) {
             let keepable = !moved.contains(&target)
                 && keep_targets.is_none_or(|allowed| allowed.contains(&target));
-            if keepable && (live_src != host || (*read_only && mode != "ro")) {
+            let src_changed = if live_src.starts_with('/') && host.starts_with('/') {
+                crate::lifecycle::bind_source_plain(live_src)
+                    != crate::lifecycle::bind_source_plain(host)
+            } else {
+                live_src != host
+            };
+            if keepable && (src_changed || (*read_only && mode != "ro")) {
                 let final_mode = if *read_only { "ro" } else { mode.as_str() };
                 out.push((live_src.clone(), bind.clone(), final_mode.to_owned()));
-                let kept_label = if live_src != host {
+                let kept_label = if src_changed {
                     live_src.clone()
                 } else {
                     format!("{live_src} (read-only)")
@@ -3035,6 +3062,14 @@ async fn deploy_raw(
             already_signals = signals_already(state, guards::id_of(&old_c), slug).await;
         }
 
+        if state.is_shutting_down() {
+            return Err(DeployError::Runtime {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                message:
+                    "Worker is shutting down; deploy aborted before stopping the running container."
+                        .to_owned(),
+            });
+        }
         let old_id = guards::id_of(&old_c).to_owned();
         let stop_res = state
             .docker
