@@ -5349,7 +5349,8 @@ async fn settle_move_keeps_shared_tunnel_when_crashed_neighbour_is_unheld() {
         nl.insert(LABEL_MANAGED.into(), "true".into());
         nl.insert(LABEL_SERVICE.into(), "earnapp".into());
         nl.insert(LABEL_PROXY.into(), "7".into());
-        g.by_name.insert(neighbour_name.clone(), neighbour_id.clone());
+        g.by_name
+            .insert(neighbour_name.clone(), neighbour_id.clone());
         g.containers.insert(
             neighbour_id.clone(),
             FakeContainer {
@@ -5456,7 +5457,8 @@ async fn settle_move_keeps_dest_tunnel_after_reboot_when_neighbour_unheld_and_st
             nl.insert(LABEL_MANAGED.into(), "true".into());
             nl.insert(LABEL_SERVICE.into(), "pawns".into());
             nl.insert(LABEL_PROXY.into(), "7".into());
-            g.by_name.insert(neighbour_name.clone(), neighbour_id.clone());
+            g.by_name
+                .insert(neighbour_name.clone(), neighbour_id.clone());
             g.containers.insert(
                 neighbour_id.clone(),
                 FakeContainer {
@@ -5476,8 +5478,16 @@ async fn settle_move_keeps_dest_tunnel_after_reboot_when_neighbour_unheld_and_st
             format!("{cname}@{orig_id}@{clone_id}@committed\n"),
         )
         .unwrap();
-        markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false)
-            .unwrap();
+        markers::set_held(
+            &state.proxied,
+            &state.data_dir,
+            &cname,
+            true,
+            false,
+            false,
+            false,
+        )
+        .unwrap();
         if neighbour_held {
             markers::set_held(
                 &state.proxied,
@@ -5610,7 +5620,16 @@ async fn settle_move_does_not_confirm_stop_while_gate_still_runs() {
         format!("{cname}@{orig_id}@{clone_id}@committed\n"),
     )
     .unwrap();
-    markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false).unwrap();
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &cname,
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
 
     let recovered = recovery::recover_moves(&state, Some(0.0), None, None).await;
     assert!(
@@ -5701,7 +5720,16 @@ async fn start_with_proxy_settings_resumes_committed_move_in_place() {
         format!("{cname}@{orig_id}@{clone_id}@committed\n"),
     )
     .unwrap();
-    markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false).unwrap();
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &cname,
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
 
     let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080})
         .as_object()
@@ -5736,7 +5764,12 @@ async fn start_with_proxy_settings_resumes_committed_move_in_place() {
 
 #[tokio::test]
 async fn start_with_proxy_settings_during_move_refuses_unproved_tunnel_cases() {
-    for case in ["wrong_tunnel", "replaced_before_use", "non_final_name", "promotion_pending"] {
+    for case in [
+        "wrong_tunnel",
+        "replaced_before_use",
+        "non_final_name",
+        "promotion_pending",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let fake = Arc::new(Mutex::new(FakeDocker::default()));
         let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
@@ -5843,8 +5876,16 @@ async fn start_with_proxy_settings_during_move_refuses_unproved_tunnel_cases() {
             )
             .unwrap();
         }
-        markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false)
-            .unwrap();
+        markers::set_held(
+            &state.proxied,
+            &state.data_dir,
+            &cname,
+            true,
+            false,
+            false,
+            false,
+        )
+        .unwrap();
 
         let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080})
             .as_object()
@@ -5954,8 +5995,16 @@ async fn start_with_proxy_settings_during_move_handles_broken_tunnel_both_outcom
             format!("{cname}@{orig_id}@{clone_id}@committed\n"),
         )
         .unwrap();
-        markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false)
-            .unwrap();
+        markers::set_held(
+            &state.proxied,
+            &state.data_dir,
+            &cname,
+            true,
+            false,
+            false,
+            false,
+        )
+        .unwrap();
 
         let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080})
             .as_object()
@@ -6081,7 +6130,16 @@ async fn start_failed_resume_restores_hold_stops_copy_and_returns_clean_error() 
         format!("{cname}@{orig_id}@{clone_id}@committed\n"),
     )
     .unwrap();
-    markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false).unwrap();
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &cname,
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
 
     let err = cashpilot_worker::proxy_tunnel::ops::start(
         &state,
@@ -6200,8 +6258,16 @@ async fn cap_start_resuming_move_checks_trip_before_clearing_hold_and_keeps_gate
             format!("{cname}@{orig_id}@{clone_id}@committed\n"),
         )
         .unwrap();
-        markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false)
-            .unwrap();
+        markers::set_held(
+            &state.proxied,
+            &state.data_dir,
+            &cname,
+            true,
+            false,
+            false,
+            false,
+        )
+        .unwrap();
 
         let err = cashpilot_worker::proxy_tunnel::ops::start(
             &state,
@@ -6342,8 +6408,16 @@ async fn cap_start_resuming_move_checks_trip_before_clearing_hold_and_keeps_gate
             format!("{cname}@{orig_id}@{clone_id}@committed\n"),
         )
         .unwrap();
-        markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false)
-            .unwrap();
+        markers::set_held(
+            &state.proxied,
+            &state.data_dir,
+            &cname,
+            true,
+            false,
+            false,
+            false,
+        )
+        .unwrap();
         let err = cashpilot_worker::proxy_tunnel::ops::start(
             &state,
             "mysterium",
@@ -6721,7 +6795,16 @@ async fn cap_start_refuses_moving_copy_out_of_tripped_tunnel_after_replace() {
         );
         (old_tid, eid)
     };
-    markers::set_held(&state.proxied, &state.data_dir, &cname, true, false, false, false).unwrap();
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &cname,
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
 
     let err = cashpilot_worker::proxy_tunnel::ops::start(
         &state,
@@ -6815,24 +6898,32 @@ async fn unanswered_start_settlement_stops_earner_when_tunnel_restarts_before_se
         (tid, eid)
     };
 
-    let earner = sidecar::get_container(&state, &cname).await.unwrap().unwrap();
-    let tunnel = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
-    let outcome = sidecar::start_in_ready_run_with_wait(&state, &earner, &tunnel, "honeygain", false, false)
+    let earner = sidecar::get_container(&state, &cname)
         .await
-        .expect("unanswered start should return StartOutcome::Unanswered");
+        .unwrap()
+        .unwrap();
+    let tunnel = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
+    let outcome =
+        sidecar::start_in_ready_run_with_wait(&state, &earner, &tunnel, "honeygain", false, false)
+            .await
+            .expect("unanswered start should return StartOutcome::Unanswered");
     let settlement = match outcome {
         sidecar::StartOutcome::Unanswered(s) => s,
         sidecar::StartOutcome::Done(v) => panic!("expected Unanswered, got Done({v})"),
     };
     // Tunnel restarts onto a new run before settlement checks it.
-    fake.lock().unwrap().containers.get_mut(&tid).unwrap().started_at =
-        "2026-12-23T09:00:00Z".into();
+    fake.lock()
+        .unwrap()
+        .containers
+        .get_mut(&tid)
+        .unwrap()
+        .started_at = "2026-12-23T09:00:00Z".into();
 
-    let ok = settlement.settle(&state).await.expect("settle should return Ok(false)");
-    assert!(
-        !ok,
-        "late start whose tunnel restarted must return false"
-    );
+    let ok = settlement
+        .settle(&state)
+        .await
+        .expect("settle should return Ok(false)");
+    assert!(!ok, "late start whose tunnel restarted must return false");
     assert_eq!(
         fake.lock().unwrap().containers[&eid].status,
         "exited",

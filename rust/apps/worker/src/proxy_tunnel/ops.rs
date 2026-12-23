@@ -1674,7 +1674,6 @@ async fn start_unlocked(
     expected_containers: Option<&BTreeMap<String, String>>,
     unless_tripped: bool,
 ) -> Result<Value, ProxyError> {
-
     let name = earner_name(slug, proxy_id);
     let effective_expected: Option<&str> = if let Some(map) = expected_containers {
         let valid = map.contains_key(slug)
@@ -2141,7 +2140,9 @@ async fn start_unlocked(
                     .await
                     .map_err(|e| e.redact_with(&secrets))?;
                 if unless_tripped && move_phase.is_some() {
-                    if let Err(gate_error) = gate::gate_up(state, &cur_tunnel, true, None, None).await {
+                    if let Err(gate_error) =
+                        gate::gate_up(state, &cur_tunnel, true, None, None).await
+                    {
                         if let Ok(true) = tripped(state, Some(&cur_tunnel)).await {
                             super::watchdog::restore_start_hold(state, &name, true);
                             return Err(ProxyError::TunnelTripped {
@@ -2428,10 +2429,8 @@ pub(crate) async fn stop_if_unwanted_with(
                     return false;
                 }
             };
-            let tunnel_stopped = matches!(
-                status_of(&re),
-                "created" | "exited" | "dead" | "removing"
-            );
+            let tunnel_stopped =
+                matches!(status_of(&re), "created" | "exited" | "dead" | "removing");
             let gate_live = match gate::gate_running(state, &re).await {
                 Ok(live) => live,
                 Err(err) => {
