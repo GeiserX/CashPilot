@@ -22,7 +22,7 @@ function without(names) {
   return bundle.replace(list, () => shorter);
 }
 
-function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts = [], setupAsked = false }) {
+function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts = [], setupAsked = false, late = false }) {
   const state = {
     config: { firstRunComplete: true, displayCurrency: "USD", mode: "lead", sessionConsent: {} },
     runtime: { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" },
@@ -47,6 +47,16 @@ function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts 
   } });
   window.onQuestion = () => { asked++; return false; };
   window.start = () => starts.length > 1 ? starts.shift() : starts[0];
+  // The start takes longer than the wait, and the first read after that hangs.
+  let endLate;
+  if (late) {
+    const done = (detail) => ({ state: "done", reason: "ok", detail });
+    let reads = 0;
+    window.start = () => {
+      if (!document.querySelector('[data-boot="failed"]')) return reads ? done("the newer read") : { state: "pending", reason: "in_progress", detail: "" };
+      return reads++ ? done("the newer read") : new Promise((resolve) => { endLate = () => resolve(done("the older read")); });
+    };
+  }
   window.setupAsked = () => { const answer = setupAsked; setupAsked = false; return answer; };
   const q = (selector) => document.querySelector(selector);
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,6 +71,12 @@ function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts 
     return q(selector);
   }
   (async () => {
+    if (late) {
+      for (let i = 0; i < 800 && !endLate; i++) await wait(100);
+      q("[data-boot-retry]").click();
+      await find(".start-note");
+      endLate();
+    }
     for (const selector of clicks) (await find(selector)).click();
     await find(place);
     await wait(300 + waitMs);
@@ -112,6 +128,8 @@ const dashboard = '.topnav [data-view="dashboard"]';
 const starts = {
   "waits, then opens with the note": [{ starts: [pending, pending, { state: "done", reason: "ok", detail: "kept 2 rows <as they are>" }], clicks: [dashboard], place: ".start-note" },
     { text: "kept 2 rows <as they are>", seen: ["starting"], retry: false, view: "dashboard", read: true }],
+  "a read that ends after Try again": [{ late: true, place: ".start-note" },
+    { text: "the newer read", seen: ["starting", "failed"], retry: false, view: "dashboard", read: true }],
   "refused": [{ starts: [{ state: "refused", reason: "lock_timeout", detail: "another program holds <the folder>" }], place: '[data-boot="failed"]' },
     { text: "CashPilotClub failed to startCashPilotClub cannot start until this is solved. Close it, solve the problem below, then open it again.lock_timeout: another program holds <the folder>",
       seen: ["failed"], retry: false, view: null, read: false }],

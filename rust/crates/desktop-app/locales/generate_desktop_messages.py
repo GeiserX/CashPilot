@@ -390,6 +390,9 @@ def build_messages(desktop: Path) -> bytes:
     out: dict[str, dict[str, str]] = {}
     for code in LOCALES:
         messages: dict[str, str] = json.loads((locales_dir / f"{code}.json").read_text(encoding="utf-8"))
+        # The Rust side reads a map of texts, and one other value would lose every language.
+        if wrong := sorted(key for key, value in messages.items() if not isinstance(value, str)):
+            raise SystemExit(f"{code}: not a text: {', '.join(wrong)}")
         if code != "en":
             hash_file = hashes_dir / f"{code}.json"
             if hash_file.exists():
