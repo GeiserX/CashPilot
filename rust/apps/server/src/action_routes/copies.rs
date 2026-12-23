@@ -493,8 +493,19 @@ async fn add_inner(
     Extension(actor): Extension<Principal>,
     bytes: Bytes,
 ) -> Reply {
-    let pid = integer(&raw, "path", "proxy_id")?;
-    let body = model(
+    let mut errs = Vec::new();
+    let pid = match integer(&raw, "path", "proxy_id") {
+        Ok(id) => Some(id),
+        Err(e) => {
+            if let Some(items) = e.detail.as_array() {
+                errs.extend(items.iter().cloned());
+            } else {
+                return Err(e);
+            }
+            None
+        }
+    };
+    let body = match model(
         &bytes,
         true,
         &[
@@ -504,7 +515,33 @@ async fn add_inner(
             Field::Strings("acknowledged"),
             Field::String("step_up_password"),
         ],
-    )?;
+    ) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            if let Some(items) = e.detail.as_array() {
+                let is_json_invalid = items
+                    .first()
+                    .and_then(|v| v.get("type"))
+                    .and_then(Value::as_str)
+                    == Some("json_invalid");
+                if is_json_invalid {
+                    return Err(e);
+                }
+                errs.extend(items.iter().cloned());
+            } else {
+                return Err(e);
+            }
+            None
+        }
+    };
+    if !errs.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Value::Array(errs),
+        ));
+    }
+    let pid = pid.expect("validated proxy_id");
+    let body = body.expect("validated body");
     let lang = resolve_locale(&headers);
     let wid = body["worker_id"].as_i64().unwrap();
     let slug = text(&body["slug"]);

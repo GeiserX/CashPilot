@@ -282,8 +282,37 @@ async fn command_inner(
 ) -> Reply {
     let lang = resolve_locale(&headers);
     crate::worker_proxy::validate_slug(&slug, lang)?;
-    let pid = parse(&pid)?;
-    let wid = integer(&wid, "path", "worker_id")?;
+    let mut errs = Vec::new();
+    let pid = match parse(&pid) {
+        Ok(id) => Some(id),
+        Err(e) => {
+            if let Some(items) = e.detail.as_array() {
+                errs.extend(items.iter().cloned());
+            } else {
+                return Err(e);
+            }
+            None
+        }
+    };
+    let wid = match integer(&wid, "path", "worker_id") {
+        Ok(id) => Some(id),
+        Err(e) => {
+            if let Some(items) = e.detail.as_array() {
+                errs.extend(items.iter().cloned());
+            } else {
+                return Err(e);
+            }
+            None
+        }
+    };
+    if !errs.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Value::Array(errs),
+        ));
+    }
+    let pid = pid.expect("validated proxy_id");
+    let wid = wid.expect("validated worker_id");
     let body = model(
         &bytes,
         false,
@@ -342,8 +371,37 @@ async fn remove_inner(
 ) -> Result<Response, ApiError> {
     let lang = resolve_locale(&headers);
     crate::worker_proxy::validate_slug(&slug, lang)?;
-    let pid = parse(&pid)?;
-    let wid = integer(&wid, "path", "worker_id")?;
+    let mut errs = Vec::new();
+    let pid = match parse(&pid) {
+        Ok(id) => Some(id),
+        Err(e) => {
+            if let Some(items) = e.detail.as_array() {
+                errs.extend(items.iter().cloned());
+            } else {
+                return Err(e);
+            }
+            None
+        }
+    };
+    let wid = match integer(&wid, "path", "worker_id") {
+        Ok(id) => Some(id),
+        Err(e) => {
+            if let Some(items) = e.detail.as_array() {
+                errs.extend(items.iter().cloned());
+            } else {
+                return Err(e);
+            }
+            None
+        }
+    };
+    if !errs.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Value::Array(errs),
+        ));
+    }
+    let pid = pid.expect("validated proxy_id");
+    let wid = wid.expect("validated worker_id");
     let _lock = api.proxies.lock(pid).await;
     let state = ActionState::new(api.auth.clone(), None);
     let result =
