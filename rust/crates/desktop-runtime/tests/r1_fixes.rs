@@ -1285,12 +1285,15 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
     };
     use cashpilot_store_desktop::Store;
     use std::fs::OpenOptions;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    /// Runs once, in the first sleep: the waiter sleeps only after it found the lock taken.
+    type FirstSleep = Box<dyn FnOnce() + Send>;
     struct AdvClock {
         ms: AtomicU64,
+        first_sleep: Mutex<Option<FirstSleep>>,
     }
     impl Clock for AdvClock {
         fn now_rfc3339(&self) -> String {
@@ -1300,6 +1303,9 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
             self.ms.load(Ordering::SeqCst)
         }
         fn sleep(&self, dur: Duration) {
+            if let Some(run) = self.first_sleep.lock().unwrap().take() {
+                run();
+            }
             self.ms.fetch_add(dur.as_millis() as u64, Ordering::SeqCst);
         }
     }
@@ -1366,6 +1372,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
     let kc = MemKeychain::default();
     let clock = AdvClock {
         ms: AtomicU64::new(1_700_000_000_000),
+        first_sleep: Mutex::default(),
     };
     let reg1 = StaticReg {
         exe: None,
@@ -1429,6 +1436,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
     let kc2 = Arc::new(MemKeychain::default());
     let clock2 = Arc::new(AdvClock {
         ms: AtomicU64::new(1_700_000_000_000),
+        first_sleep: Mutex::default(),
     });
     let ctx2 = TakeoverContext::new(
         CallerRole::Daemon,
@@ -1449,7 +1457,9 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
     assert_eq!(initial.state, TakeoverState::Done, "{initial:?}");
     rewrote.store(false, Ordering::SeqCst);
 
-    // Hold `.takeover.lock` in main thread while spawning Done-path takeover in a worker thread.
+    // Another program holds `.takeover.lock` until the waiter has met it. The clock is not the
+    // real one, so the lock is released from inside its first sleep: how fast this computer
+    // runs does not matter.
     let lock_file = OpenOptions::new()
         .create(true)
         .write(true)
@@ -1457,53 +1467,35 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         .open(app2.join(TAKEOVER_LOCK_FILE))
         .unwrap();
     lock_file.lock().unwrap();
-    // The waiter sleeps on this clock only after a `try_lock` found the lock taken.
-    let before_wait = clock2.ms.load(Ordering::SeqCst);
-
-    let app2_clone = app2.clone();
-    let procs2_c = procs2.clone();
-    let reg2_c = reg2.clone();
-    let kc2_c = kc2.clone();
-    let clock2_c = clock2.clone();
-    let handle = std::thread::spawn(move || {
-        let env = BTreeMap::new();
-        let ctx = TakeoverContext::new(
-            CallerRole::Daemon,
-            TargetOs::MacOs,
-            &app2_clone,
-            None,
-            &env,
-            9022,
-            None,
-            "/opt/cashpilot/cashpilot-desktop",
-            600,
-            procs2_c.as_ref(),
-            reg2_c.as_ref(),
-            kc2_c.as_ref(),
-            clock2_c.as_ref(),
-        );
-        run_takeover(&ctx)
-    });
-
-    // r16 (CodeRabbit #1434 r1_fixes.rs:1964): see the worker contend for the lock
-    // before releasing it, so the test cannot pass without the contention.
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while clock2.ms.load(Ordering::SeqCst) == before_wait {
+    let rewrote_while_held = rewrote.clone();
+    *clock2.first_sleep.lock().unwrap() = Some(Box::new(move || {
         assert!(
-            std::time::Instant::now() < deadline,
-            "the worker never waited for .takeover.lock"
+            !rewrote_while_held.load(Ordering::SeqCst),
+            "Done-path registration repair must block until .takeover.lock is released"
         );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        lock_file.unlock().unwrap();
+    }));
+    let done_repair = run_takeover(&TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app2,
+        None,
+        &env,
+        9022,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        600,
+        procs2.as_ref(),
+        reg2.as_ref(),
+        kc2.as_ref(),
+        clock2.as_ref(),
+    ))
+    .unwrap();
     assert!(
-        !rewrote.load(Ordering::SeqCst),
-        "Done-path registration repair must block until .takeover.lock is released"
+        clock2.first_sleep.lock().unwrap().is_none(),
+        "it never waited for .takeover.lock"
     );
-    let _ = lock_file.unlock();
-    drop(lock_file);
-
-    let done_repair = handle.join().unwrap().unwrap();
-    assert_eq!(done_repair.state, TakeoverState::Done);
+    assert_eq!(done_repair.state, TakeoverState::Done, "{done_repair:?}");
     assert!(rewrote.load(Ordering::SeqCst));
 }
 
