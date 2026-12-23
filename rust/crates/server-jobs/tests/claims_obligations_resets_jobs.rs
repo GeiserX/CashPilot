@@ -3482,7 +3482,9 @@ async fn backfill_identities_ignores_short_container_id_and_retires_deleted_work
             c.execute(
                 "INSERT INTO deployments (slug, container_id, status, spec_encrypted)
                  VALUES ('honeygain', 'abcdef0123456789', 'running', ?1)",
-                [enc(json!({"env": {"HONEYGAIN_DEVICE_NAME": "short-id-box"}}))],
+                [enc(
+                    json!({"env": {"HONEYGAIN_DEVICE_NAME": "short-id-box"}}),
+                )],
             )?;
             // Worker 99 exists when backfill starts, then is deleted right as its identity is
             // inserted: backfill must retire the newly written active row immediately.
@@ -3494,7 +3496,9 @@ async fn backfill_identities_ignores_short_container_id_and_retires_deleted_work
             c.execute(
                 "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
                  VALUES ('honeygain', 99, ?1)",
-                [enc(json!({"env": {"HONEYGAIN_DEVICE_NAME": "gone-worker-box"}}))],
+                [enc(
+                    json!({"env": {"HONEYGAIN_DEVICE_NAME": "gone-worker-box"}}),
+                )],
             )?;
             c.execute_batch(
                 "CREATE TRIGGER delete_worker_99_mid_backfill AFTER INSERT ON device_identities
@@ -3513,9 +3517,8 @@ async fn backfill_identities_ignores_short_container_id_and_retires_deleted_work
 
     let rows: Vec<(i64, String)> = store
         .with_connection(|c| -> rusqlite::Result<Vec<(i64, String)>> {
-            let mut stmt = c.prepare(
-                "SELECT worker_id, status FROM device_identities ORDER BY worker_id",
-            )?;
+            let mut stmt =
+                c.prepare("SELECT worker_id, status FROM device_identities ORDER BY worker_id")?;
             stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect()
         })

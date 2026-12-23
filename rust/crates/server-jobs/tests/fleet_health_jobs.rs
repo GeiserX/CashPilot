@@ -1508,7 +1508,11 @@ async fn health_alert_sweeps_keep_failed_push_retry_once_on_recovery_then_quiet(
             "{kind}: sweep 1 must attempt push"
         );
         let rows1 = store.list_alerts_by_kind(kind, 10).unwrap();
-        assert_eq!(rows1.len(), 1, "{kind}: sweep 1 must keep alert row in bell");
+        assert_eq!(
+            rows1.len(),
+            1,
+            "{kind}: sweep 1 must keep alert row in bell"
+        );
         assert!(
             rows1[0].push_pending,
             "{kind}: sweep 1 must keep push_pending = true"
