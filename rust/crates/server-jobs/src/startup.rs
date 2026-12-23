@@ -15,7 +15,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
 
 use crate::ServerJobs;
-use crate::fleet_state::MissingBellEntry;
+use crate::fleet_state::{LiveBellEntry, MissingBellEntry};
 use crate::notify::device_masks;
 
 const WARM_ALERT_LIMIT: u32 = 100;
@@ -147,6 +147,7 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
         });
 
     let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut restored_entries: Vec<LiveBellEntry> = Vec::new();
     let mut restored_count = 0usize;
     for alert in &stored {
         if !matches!(
@@ -186,8 +187,19 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
                 .entry(alert.subject.clone())
                 .or_insert_with(|| alert.message.clone());
         }
+        if alert.kind != "account_disabled" {
+            let mut entry = LiveBellEntry::simple(
+                alert.kind.clone(),
+                alert.subject.clone(),
+                alert.message.clone(),
+            );
+            entry.category = alert.category.clone();
+            restored_entries.push(entry);
+        }
         restored_count += 1;
     }
+    jobs.fleet
+        .set_collector_alerts_with_disabled(restored_entries, &jobs.catalog);
 
     // Restore `_collection_has_run` (collection_status -> restored alerts -> earnings).
     let last_attempt = jobs

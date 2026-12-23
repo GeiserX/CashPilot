@@ -9,8 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use cashpilot_catalog::Catalog;
 use cashpilot_notifications::Preferences;
 use chrono::{DateTime, Utc};
+use serde_json::Value;
 
 /// Single process-wide per-copy lock map shared by HTTP lifecycle/proxy routes and
 /// `WindowedSignals` auto-restart (`app/main.py:_copy_locks` / `_proxy_copy_lock`).
@@ -66,11 +68,64 @@ pub struct MissingBellEntry {
     pub boxes: Vec<(i64, String)>,
 }
 
+/// One unlinked device exposed in the owner's live bell (`app/main.py:2492-2509`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnlinkedDeviceInfo {
+    pub id: String,
+    pub masked: String,
+    pub url: String,
+}
+
+/// Live in-process bell entry (`app/main.py:_collector_alerts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveBellEntry {
+    pub kind: String,
+    pub platform: String,
+    pub error: String,
+    pub category: Option<String>,
+    pub focus_target: Option<String>,
+    pub devices: Vec<UnlinkedDeviceInfo>,
+    pub device_steps: Option<String>,
+    pub name: Option<String>,
+    pub support_url: Option<String>,
+    pub everywhere: Option<bool>,
+    pub boxes: Vec<(i64, String)>,
+}
+
+impl LiveBellEntry {
+    pub fn simple(
+        kind: impl Into<String>,
+        platform: impl Into<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: kind.into(),
+            platform: platform.into(),
+            error: error.into(),
+            category: None,
+            focus_target: None,
+            devices: Vec::new(),
+            device_steps: None,
+            name: None,
+            support_url: None,
+            everywhere: None,
+            boxes: Vec::new(),
+        }
+    }
+}
+
 /// Inner mutex-protected state for fleet and health jobs.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct FleetInner {
     pub notification_prefs: Preferences,
     pub collection_has_run: bool,
+    pub collected_since_start: bool,
+    pub process_started_at: String,
+    pub last_collection_finished: Instant,
+    pub collection_lock_skips: u32,
+    pub collector_alerts: Vec<LiveBellEntry>,
+    pub node_readers: BTreeMap<String, String>,
+    pub login_clears: BTreeMap<String, u64>,
 
     // StaleWorkers state
     pub worker_online_streak: BTreeMap<String, i64>,
@@ -107,10 +162,56 @@ pub struct FleetInner {
     pub owner_stopped_at: BTreeMap<CopyKey, f64>,
 }
 
+impl Default for FleetInner {
+    fn default() -> Self {
+        Self {
+            notification_prefs: Preferences::default(),
+            collection_has_run: false,
+            collected_since_start: false,
+            process_started_at: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            last_collection_finished: Instant::now(),
+            collection_lock_skips: 0,
+            collector_alerts: Vec::new(),
+            node_readers: BTreeMap::new(),
+            login_clears: BTreeMap::new(),
+            worker_online_streak: BTreeMap::new(),
+            worker_last_offline_push: BTreeMap::new(),
+            moved_worker_ids: BTreeMap::new(),
+            blind_workers_logged: None,
+            container_first_seen_down: BTreeMap::new(),
+            deployment_first_missing: BTreeMap::new(),
+            missing_bell: BTreeMap::new(),
+            retention_bell: BTreeMap::new(),
+            proxied_first_seen: BTreeMap::new(),
+            docker_first_seen: BTreeMap::new(),
+            proxy_start_needs_approval: BTreeSet::new(),
+            account_disabled: BTreeMap::new(),
+            account_disabled_clear_failed: BTreeSet::new(),
+            collector_says_disabled: BTreeMap::new(),
+            disabled_by_logs: BTreeMap::new(),
+            restored_account_disabled: BTreeSet::new(),
+            collected_ok_last_run: BTreeSet::new(),
+            balance_reads: BTreeMap::new(),
+            account_disabled_pushes: BTreeSet::new(),
+            account_disabled_push_sent: BTreeMap::new(),
+            windowed_hints: BTreeMap::new(),
+            signal_hints: BTreeMap::new(),
+            probe_hints: BTreeMap::new(),
+            probe_state: BTreeMap::new(),
+            auto_restarted_at: BTreeMap::new(),
+            owner_stopped_at: BTreeMap::new(),
+        }
+    }
+}
+
 /// Thread-safe handle to shared fleet/health state across `ServerJobs` and HTTP routes.
 #[derive(Clone, Default)]
 pub struct FleetHealthState {
     pub inner: Arc<Mutex<FleetInner>>,
+    /// Serializes hourly and on-demand collection runs (mirrors `_collection_lock`).
+    pub collection_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes login-clear transactions with collection config reads (mirrors `_login_clear_lock`).
+    pub login_clear_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes `_account_disabled_check` + `_container_down_check` (mirrors `_account_disabled_lock`).
     pub account_disabled_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes startup and scheduled `_check_windowed_signals` (mirrors `_windowed_lock`).
@@ -318,5 +419,123 @@ impl FleetHealthState {
         if let Ok(mut g) = self.inner.lock() {
             g.account_disabled_push_sent.remove(&alert_id);
         }
+    }
+
+    /// Increment the login-clear generation for `slug` (called under `login_clear_lock`
+    /// before deleting config keys, mirroring `app/main.py:15478`).
+    pub fn bump_login_clear(&self, slug: &str) -> u64 {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = g.login_clears.entry(slug.to_owned()).or_insert(0);
+        *entry += 1;
+        *entry
+    }
+
+    /// Snapshot the current login-clear generations for all slugs.
+    pub fn login_clear_generation(&self) -> BTreeMap<String, u64> {
+        self.inner
+            .lock()
+            .map(|g| g.login_clears.clone())
+            .unwrap_or_default()
+    }
+
+    /// True if `slug`'s login was cleared after `generation` was captured.
+    pub fn login_cleared_since(&self, generation: &BTreeMap<String, u64>, slug: &str) -> bool {
+        let current = self
+            .inner
+            .lock()
+            .ok()
+            .and_then(|g| g.login_clears.get(slug).copied())
+            .unwrap_or(0);
+        let before = generation.get(slug).copied().unwrap_or(0);
+        current != before
+    }
+
+    /// Remove `collector` and `notice` entries for `slug` from the live bell
+    /// (`app/main.py:15507-15509`).
+    pub fn prune_cleared_bell_alerts(&self, slug: &str) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.collector_alerts.retain(|a| {
+                !(a.platform == slug && matches!(a.kind.as_str(), "collector" | "notice"))
+            });
+        }
+    }
+
+    /// Record a collection-level bell alert while keeping per-platform entries
+    /// (`app/main.py:2550-2560`).
+    pub fn set_collection_bell_alert(&self, message: impl Into<String>) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.collector_alerts.retain(|a| a.platform != "collection");
+            g.collector_alerts
+                .push(LiveBellEntry::simple("collector", "collection", message));
+        }
+    }
+
+    /// Snapshot the live in-process bell list.
+    pub fn collector_alerts_snapshot(&self) -> Vec<LiveBellEntry> {
+        self.inner
+            .lock()
+            .map(|g| g.collector_alerts.clone())
+            .unwrap_or_default()
+    }
+
+    /// Replace the live bell list, applying `_with_account_disabled` (`app/main.py:1045-1070`).
+    pub fn set_collector_alerts_with_disabled(
+        &self,
+        alerts: Vec<LiveBellEntry>,
+        catalog: &Catalog,
+    ) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let disabled = g.account_disabled.clone();
+        let mut kept: Vec<LiveBellEntry> = alerts
+            .into_iter()
+            .filter(|a| {
+                a.kind != "account_disabled"
+                    && !(disabled.contains_key(&a.platform)
+                        && matches!(a.kind.as_str(), "collector" | "container" | ""))
+            })
+            .collect();
+        for (slug, msg) in disabled {
+            let svc = catalog.get(&slug);
+            let name = svc
+                .and_then(|s| s.data().get("name"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&slug)
+                .to_owned();
+            let support_url = svc
+                .and_then(|s| s.data().get("support_url"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let mut entry = LiveBellEntry::simple("account_disabled", slug, msg);
+            entry.name = Some(name);
+            entry.support_url = Some(support_url);
+            kept.push(entry);
+        }
+        g.collector_alerts = kept;
+    }
+
+    /// Mark that a collection run has finished (success or failure) (`app/main.py:3020-3026`).
+    pub fn mark_collection_finished(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.collection_has_run = true;
+            g.last_collection_finished = Instant::now();
+        }
+    }
+
+    /// Seconds since the last collection run finished.
+    pub fn last_collection_age_secs(&self) -> u64 {
+        self.inner
+            .lock()
+            .map(|g| g.last_collection_finished.elapsed().as_secs())
+            .unwrap_or(0)
+    }
+
+    /// Whether at least one collection run has finished (or been restored from DB).
+    pub fn collection_has_run(&self) -> bool {
+        self.inner
+            .lock()
+            .map(|g| g.collection_has_run)
+            .unwrap_or(false)
     }
 }

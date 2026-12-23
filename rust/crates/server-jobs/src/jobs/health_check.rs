@@ -444,7 +444,7 @@ fn balance_read_at(jobs: &ServerJobs, slug: &str) -> Option<DateTime<Utc>> {
 }
 
 /// Port of `app/main.py:_account_disabled_check` (`:841-966`).
-fn account_disabled_check(
+pub(crate) fn account_disabled_check(
     jobs: &ServerJobs,
     statuses: &[WorkerStatus],
     now: DateTime<Utc>,

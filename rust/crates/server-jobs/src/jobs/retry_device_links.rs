@@ -68,7 +68,7 @@ pub fn copy_device_id(device_id: &str, proxy_id: i64) -> Option<String> {
     Some(hex)
 }
 
-fn device_still_deployed(
+pub(crate) fn device_still_deployed(
     jobs: &ServerJobs,
     slug: &str,
     device_id: &str,
