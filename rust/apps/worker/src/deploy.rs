@@ -752,10 +752,10 @@ fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
     let actual = std::fs::read_to_string(&state.proxy_digest_path)
         .ok()
         .map(|s| s.trim().to_owned());
-    let current = match (expected, actual) {
-        (Some(exp), Some(act)) if !act.is_empty() && act == exp => true,
-        _ => false,
-    };
+    let current = matches!(
+        (expected, actual),
+        (Some(exp), Some(act)) if !act.is_empty() && act == exp
+    );
     if current {
         return None;
     }
