@@ -2,13 +2,19 @@
 //! The caller supplies a private scratch directory. No keyring, crypto or service
 //! initialization occurs here. Opaque encrypted fields are never decoded.
 
+mod purge;
 mod schema;
+
+pub use purge::{PURGE_BUDGET, PurgeError};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use purge::{PurgeAfterDeleteHook, PurgeNowFn};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 use schema::Layout;
 use std::fmt;
 use std::fs::DirBuilder;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const DATABASE_NAME: &str = "cashpilot-desktop.db";
@@ -73,6 +79,10 @@ fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut() -> Result<T>) -> Re
 pub struct Store {
     db: Connection,
     layout: Layout,
+    pub(crate) purge_gate: purge::PurgeGate,
+    pub(crate) retention_warning: Mutex<String>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) purge_hooks: purge::PurgeHooks,
 }
 
 impl Store {
@@ -230,7 +240,14 @@ impl Store {
             Ok(())
         })?;
 
-        let mut store = Self { db, layout };
+        let mut store = Self {
+            db,
+            layout,
+            purge_gate: purge::PurgeGate::default(),
+            retention_warning: Mutex::new(String::new()),
+            #[cfg(any(test, feature = "test-hooks"))]
+            purge_hooks: purge::PurgeHooks::default(),
+        };
         store.write(|tx| {
             expected.validate(tx)?;
             layout.upgrade(tx, seed)?;
@@ -247,6 +264,7 @@ impl Store {
     /// Acquire the writer lock before reading mutable state. A busy error can
     /// replay the whole transaction, so keep external side effects out of `op`.
     pub fn write<T>(&mut self, mut op: impl FnMut(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        self.purge_gate.wait();
         retry_busy(RETRY_BUDGET, || {
             let tx = self
                 .db

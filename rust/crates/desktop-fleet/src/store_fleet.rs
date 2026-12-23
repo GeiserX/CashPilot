@@ -14,10 +14,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-/// Default offline grace for Docker workers (10 minutes, matching Go `fleetOfflineAfter`).
-pub const WORKER_OFFLINE_AFTER_SECS: i64 = 10 * 60;
-/// Offline grace for mobile devices (30 minutes, matching Go `fleetOfflineAfterFor`).
-pub const MOBILE_OFFLINE_AFTER_SECS: i64 = 30 * 60;
+pub use cashpilot_desktop_runtime::fleet_times::{
+    FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
+    fleet_offline_after_secs,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,15 +73,6 @@ pub struct PendingDeviceLinkRow {
 pub fn hash_fleet_key(key: &str) -> String {
     let sum = Sha256::digest(key.as_bytes());
     hex::encode(sum)
-}
-
-/// Return the offline grace duration in seconds for `kind`.
-pub fn fleet_offline_after_secs(kind: &str) -> i64 {
-    if kind == "mobile" {
-        MOBILE_OFFLINE_AFTER_SECS
-    } else {
-        WORKER_OFFLINE_AFTER_SECS
-    }
 }
 
 /// Compute effective status reflecting the offline grace window (matches Go `store.EffectiveFleetStatus`).
@@ -248,6 +239,68 @@ pub fn delete_fleet_device(conn: &Connection, id: i64) -> Result<(), String> {
     conn.execute("DELETE FROM fleet_devices WHERE id = ?1", params![id])
         .map_err(|e| format!("delete fleet_device: {e}"))?;
     Ok(())
+}
+
+/// Flip non-offline fleet devices past their offline cutoff to `'offline'` and
+/// delete `'offline'` devices past `reap_after_secs`, in one write transaction.
+///
+/// Direct port of Go `Store.SweepStaleFleetDevices` (`internal/store/store.go:1303-1334`).
+/// `last_seen` is compared in fixed-width UTC via `strftime('%Y-%m-%dT%H:%M:%f', ...)`,
+/// so non-timestamp placeholders such as `"not connected yet"` yield `NULL` and are
+/// never swept.
+pub fn sweep_stale_fleet_devices(
+    conn: &Connection,
+    offline_after_secs: i64,
+    mobile_offline_after_secs: i64,
+    reap_after_secs: i64,
+    now: DateTime<Utc>,
+) -> Result<(u64, u64), String> {
+    let offline_cutoff = (now - Duration::seconds(offline_after_secs))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let mobile_cutoff = (now - Duration::seconds(mobile_offline_after_secs))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let reap_cutoff = (now - Duration::seconds(reap_after_secs))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+
+    if conn.is_autocommit() {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+            .map_err(|e| format!("sweep_stale_fleet_devices begin: {e}"))?;
+        let counts =
+            sweep_stale_fleet_devices_inner(&tx, &offline_cutoff, &mobile_cutoff, &reap_cutoff)?;
+        tx.commit()
+            .map_err(|e| format!("sweep_stale_fleet_devices commit: {e}"))?;
+        Ok(counts)
+    } else {
+        sweep_stale_fleet_devices_inner(conn, &offline_cutoff, &mobile_cutoff, &reap_cutoff)
+    }
+}
+
+fn sweep_stale_fleet_devices_inner(
+    conn: &Connection,
+    offline_cutoff: &str,
+    mobile_cutoff: &str,
+    reap_cutoff: &str,
+) -> Result<(u64, u64), String> {
+    let offlined = conn
+        .execute(
+            "UPDATE fleet_devices SET status = 'offline', updated_at = datetime('now') \
+             WHERE status != 'offline' \
+               AND ((kind = 'mobile' AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?1)) \
+                 OR (kind != 'mobile' AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?2)))",
+            params![mobile_cutoff, offline_cutoff],
+        )
+        .map_err(|e| format!("sweep_stale_fleet_devices offline: {e}"))? as u64;
+
+    let reaped = conn
+        .execute(
+            "DELETE FROM fleet_devices \
+             WHERE status = 'offline' \
+               AND strftime('%Y-%m-%dT%H:%M:%f', last_seen) < strftime('%Y-%m-%dT%H:%M:%f', ?1)",
+            params![reap_cutoff],
+        )
+        .map_err(|e| format!("sweep_stale_fleet_devices reap: {e}"))? as u64;
+
+    Ok((offlined, reaped))
 }
 
 /// Read `(api_key_hash, key_confirmed)` for `(kind, name)`.
