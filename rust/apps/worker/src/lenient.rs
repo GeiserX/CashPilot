@@ -847,19 +847,14 @@ fn convert_port_pair(pair: &[PyJson], path: &mut Vec<Value>, issues: &mut Vec<Va
         return Value::Null;
     }
     if pair.len() > 2 {
-        issues.push(json!({
-            "loc": path,
-            "type": "too_long",
-            "msg": format!(
+        issues.push(issue(
+            path,
+            "too_long",
+            &format!(
                 "Tuple should have at most 2 items after validation, not {}",
                 pair.len()
             ),
-            "ctx": {
-                "field_type": "Tuple",
-                "max_length": 2,
-                "actual_length": pair.len(),
-            },
-        }));
+        ));
         return Value::Null;
     }
     path.push(Value::Number(Number::from(0)));
@@ -1120,14 +1115,9 @@ mod tests {
                 detail["msg"], "Tuple should have at most 2 items after validation, not 3",
                 "{body}"
             );
-            assert_eq!(
-                detail["ctx"],
-                json!({
-                    "field_type": "Tuple",
-                    "max_length": 2,
-                    "actual_length": 3
-                }),
-                "{body}"
+            assert!(
+                detail.get("ctx").is_none(),
+                "3.x deploy routes omit ctx from validation details: {body}"
             );
         }
 
