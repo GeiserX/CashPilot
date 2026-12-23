@@ -256,12 +256,12 @@ async fn slug_validation_matrix() {
         }
     }
 
-    // POST /api/workers/1/command with plain non-canonical slugs in JSON body
+    // POST /api/workers/1/command with invalid service names in JSON body
     let plain_bad = [
         "../proxied/honeygain/5",
         "honeygain/instances/2",
         "honeygain\n",
-        "custom-my_app.v2",
+        ".custom-my_app.v2",
         "x?y",
         "x#y",
         "..",
