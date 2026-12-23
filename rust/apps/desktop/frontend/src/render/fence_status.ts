@@ -21,6 +21,11 @@ export function fenceStatusText(fence: FenceStatus, runtime: EngineReading): str
   const inside = (fence.inside || []).length;
   const outside = (fence.outside || []).length;
   const outsideNote = outside ? ` ${t("fence_status.outside", { n: outside })}` : "";
+  // The status is the last check's, so it can still count earners that ran before
+  // Docker stopped. None of them runs now.
+  if (kind === "not-running" && (inside || outside) && (fence.mode === "on" || fence.mode === "legacy")) {
+    return t("fence_status.noEarner", { reason: t("fence_status.dockerNotRunning") });
+  }
   switch (fence.mode) {
     case "on":
       if (fence.state === "failed") return t("fence_status.on.failed");

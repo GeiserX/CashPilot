@@ -130,6 +130,11 @@ function chart(html, id) {
 {
   const html = renderUsagePanel(view());
   check("no reading in the window renders the empty state", /No resource readings in the last 7 days/.test(html) && !/<svg/.test(html), html);
+  const picked = renderUsagePanel(view({ container: "cashpilot-honeygain" }));
+  check("a picked container with no reading keeps the picker, to pick another", /<select id="usage-container">/.test(picked) && /<option value="">All containers<\/option>/.test(picked) && /<option value="cashpilot-honeygain" selected>/.test(picked), picked);
+  check("and still says there is no reading", /No resource readings in the last 7 days/.test(picked) && !/<svg/.test(picked), picked);
+  const none = renderUsagePanel(view({ containers: [] }));
+  check("with no container there is no picker", !/usage-container/.test(none) && /No resource readings/.test(none), none);
   check("not loaded yet renders no chart", !/<svg/.test(renderUsagePanel(null)));
 }
 

@@ -21,7 +21,8 @@
 //      form; while an Add runs a second one sends nothing and the button is disabled;
 //      an edit drops the check.
 //  11. A PREVIEW IS ONLY DRAWN BESIDE ITS LIST: a redraw with no live form to carry
-//      over (the owner left Fleet and came back) drops the check.
+//      over (the owner left Fleet and came back) drops the check, or the end of the Add
+//      that still needed it does.
 //  12. A REFUSED LINE SHOWS NOTHING IT READ, even if a host or port came with it.
 //
 //   node scripts/proxy_list_check.mjs      # against ./.harness-build
@@ -196,7 +197,13 @@ check("a file far over the limit is refused with the limit", proxyListFileRefusa
   const backHtml = renderProxiesSection({ proxies: [stored], candidates: [], tunnelImage: "x", tunnelImageError: "" }, null, undefined, undefined, back);
   check("so the empty form is drawn with no preview", backHtml.includes("data-proxy-list-form") && !backHtml.includes("data-proxy-list-add"), backHtml);
   check("a redraw that carries the live form keeps the check", proxyPastingForRedraw(landed, true) === landed);
-  check("a redraw while an Add runs keeps it", proxyPastingForRedraw(running, false) === running);
+  const away = proxyPastingForRedraw(started, false);
+  check("a redraw while an Add runs keeps its check", away?.adding === true && away.result === result && away.checked === started.checked, JSON.stringify(away));
+  check("a list added while its form was gone closes the box", proxyListAddDone(away, 7, sent, true) === null);
+  const lost = proxyListAddDone(proxyPastingForRedraw(away, true), 7, sent, false);
+  check("a failed Add whose form went away drops the check, so nothing is added from an empty form", lost !== null && !lost.adding && lost.result === null && proxyListAddInput(lost) === null, JSON.stringify(lost));
+  const again = proxyListAddDone(proxyListCheckDone(away, edited, edited, result), 7, sent, false);
+  check("a list checked in the new form meanwhile keeps its check", proxyListAddInput(again)?.text === edited.text, JSON.stringify(again));
   check("a redraw of a closed box keeps it closed", proxyPastingForRedraw(null, false) === null);
 }
 
