@@ -1689,6 +1689,12 @@ pub async fn start(
         .await
         .map_err(ProxyError::Docker)?;
     require_deploy_target(effective_expected, earner.as_ref())?;
+    if let Some(ref e) = earner {
+        let aside = get_container(state, &format!("{name}{REPLACED_SUFFIX}"))
+            .await
+            .map_err(ProxyError::Docker)?;
+        super::move_engine::require_resolved_deploy(state, e, aside.as_ref())?;
+    }
     settle_before_deploy(state, &name, slug, proxy_id, effective_expected, true).await?;
     let earner = get_container(state, &name)
         .await

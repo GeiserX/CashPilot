@@ -707,7 +707,10 @@ pub fn is_committed_leftover_sync(state: &WorkerState, member: &Value) -> bool {
         return false;
     };
     let prefix = format!("{canonical}@{mid}@");
-    created.iter().any(|k| k.starts_with(&prefix))
+    created.iter().any(|k| {
+        k.strip_prefix(&prefix)
+            .is_some_and(|holder_id| super::move_engine::committed_aside_ids(state, canonical, mid, holder_id))
+    })
 }
 
 /// Whether `name` is currently held by the watchdog (fails closed on read error).

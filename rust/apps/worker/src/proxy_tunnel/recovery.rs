@@ -18,7 +18,7 @@ use crate::state::WorkerState;
 
 use super::gate;
 use super::markers::{
-    self, CONTAINER_MARKER, CREATED_MARKER, FAILED_MARKER, KEPT_MARKER, MOVE_MARKER,
+    self, CONTAINER_MARKER, FAILED_MARKER, KEPT_MARKER, MOVE_MARKER,
 };
 use super::move_engine::{self, FinishMoveError};
 use super::sidecar::{
@@ -775,17 +775,7 @@ pub async fn settle_move(
     }))
 }
 
-/// Whether `aside` (`-replaced`) is still the authoritative copy over `holder` (`_aside_is_copy`).
-pub fn aside_is_copy(state: &WorkerState, holder: &Value, aside: &Value) -> std::io::Result<bool> {
-    let kept = markers::read_names(&markers::marker_path(&state.data_dir, KEPT_MARKER))?;
-    if kept.contains(id_of(aside)) {
-        return Ok(true);
-    }
-    let name = name_of(holder);
-    let created = markers::read_names(&markers::marker_path(&state.data_dir, CREATED_MARKER))?;
-    let key = markers::created_key(&name, id_of(aside), id_of(holder));
-    Ok(!created.contains(&key))
-}
+pub use super::move_engine::aside_is_copy;
 
 /// Whether a `-moving` half has a committed move record (`_committed_move`).
 pub fn committed_move(
@@ -880,6 +870,7 @@ pub async fn settle_replaced_with_expected(
     if id_of(&holder_c) == id_of(aside) {
         return Ok(None);
     }
+    move_engine::require_resolved_deploy(state, &holder_c, Some(aside))?;
     let failed = match aside_is_copy(state, &holder_c, aside) {
         Ok(v) => v,
         Err(exc) => {
@@ -924,10 +915,17 @@ pub async fn settle_replaced_with_expected(
         return Ok(Some(format!("restored {canonical}")));
     }
     // Replacement committed: retire the aside once holder runs in a ready tunnel.
+    if !move_engine::committed_aside(state, &holder_c, aside) {
+        return Ok(None);
+    }
     if status_of(&holder_c) == "running" {
         let tid = tunnel_id_of(&holder_c);
-        if !tid.is_empty() && sidecar::ready_run(state, tid, true).await.is_some() {
-            let _ = state.docker.remove_container(id_of(aside), true).await;
+        if !tid.is_empty()
+            && sidecar::ready_run(state, tid, true).await.is_some()
+            && move_engine::remove_original(state, aside, &holder_c, None, "", None, false)
+                .await
+                .is_ok()
+        {
             sidecar::remove_anonymous_volumes(state, aside).await;
             markers::forget_created(
                 &state.proxied,

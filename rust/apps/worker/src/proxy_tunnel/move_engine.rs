@@ -64,41 +64,96 @@ pub fn is_aside_of(aside: &Value, canonical_name: &str) -> bool {
     name_of(aside) == format!("{canonical_name}{REPLACED_SUFFIX}")
 }
 
-/// Whether `member` has a committed `-replaced` aside (`CREATED_MARKER` links `aside -> member`).
-pub fn committed_aside(state: &WorkerState, member: &Value, aside: &Value) -> bool {
-    let name = name_of(member);
-    let expected = markers::created_key(&name, id_of(aside), id_of(member));
-    markers::read_names(&markers::marker_path(&state.data_dir, CREATED_MARKER))
-        .map(|set| set.contains(&expected))
-        .unwrap_or(false)
+/// Whether `holder` was created by a deploy over `previous` (`_created_by_deploy`).
+pub fn created_by_deploy(
+    state: &WorkerState,
+    holder: &Value,
+    previous: &str,
+) -> std::io::Result<bool> {
+    let key = markers::created_key(&name_of(holder), previous, id_of(holder));
+    let created = markers::read_names(&markers::marker_path(&state.data_dir, CREATED_MARKER))?;
+    Ok(created.contains(&key))
 }
 
-/// Check that a `-replaced` aside is not an unresolved deploy (`KEPT_MARKER` / unreadable).
+/// Whether `aside` (`-replaced`) is still the authoritative copy over `holder` (`_aside_is_copy`).
+///
+/// Exact 3.x rule: not going(aside), created_by_deploy(holder, aside.id), and either
+/// aside.id is in KEPT_MARKER or holder is recorded failed.
+pub fn aside_is_copy(
+    state: &WorkerState,
+    holder: &Value,
+    aside: &Value,
+) -> std::io::Result<bool> {
+    if sidecar::going(Some(aside)) {
+        return Ok(false);
+    }
+    if !created_by_deploy(state, holder, id_of(aside))? {
+        return Ok(false);
+    }
+    let kept = markers::read_names(&markers::marker_path(&state.data_dir, KEPT_MARKER))?;
+    if kept.contains(id_of(aside)) {
+        return Ok(true);
+    }
+    markers::recorded_failed(&state.data_dir, &name_of(holder), id_of(holder))
+}
+
+/// Whether `aside_id` is the old earner of a committed redeploy of `canonical` -> `holder_id`.
+///
+/// Exact 3.x rule (`_committed_aside`): CREATED_MARKER has `(canonical, aside_id, holder_id)`,
+/// `aside_id` is no longer in `KEPT_MARKER`, and `holder_id` is not recorded failed.
+/// Any unreadable marker file means "not committed" (`false`).
+pub fn committed_aside_ids(
+    state: &WorkerState,
+    canonical: &str,
+    aside_id: &str,
+    holder_id: &str,
+) -> bool {
+    let expected = markers::created_key(canonical, aside_id, holder_id);
+    let Ok(created) = markers::read_names(&markers::marker_path(&state.data_dir, CREATED_MARKER))
+    else {
+        return false;
+    };
+    if !created.contains(&expected) {
+        return false;
+    }
+    let Ok(kept) = markers::read_names(&markers::marker_path(&state.data_dir, KEPT_MARKER)) else {
+        return false;
+    };
+    if kept.contains(aside_id) {
+        return false;
+    }
+    let Ok(failed) = markers::recorded_failed(&state.data_dir, canonical, holder_id) else {
+        return false;
+    };
+    !failed
+}
+
+/// Whether `aside` is the old earner of a committed redeploy of `member` (`_committed_aside`).
+pub fn committed_aside(state: &WorkerState, member: &Value, aside: &Value) -> bool {
+    committed_aside_ids(state, &name_of(member), id_of(aside), id_of(member))
+}
+
+/// Refuse to touch a name holder that an interrupted deploy cannot identify (`_require_resolved_deploy`).
 pub fn require_resolved_deploy(
     state: &WorkerState,
     member: &Value,
     aside: Option<&Value>,
 ) -> Result<(), ProxyError> {
-    let Some(aside_c) = aside else {
-        return Ok(());
-    };
     let name = name_of(member);
-    let kept =
-        markers::read_names(&markers::marker_path(&state.data_dir, KEPT_MARKER)).map_err(|_| {
-            ProxyError::RecoveryConflict {
-                message: t(
-                    "err.proxy_tunnel.recovery_skipped_previous_deploy_has",
-                    json!({"name": name}),
-                ),
-            }
-        })?;
-    if kept.contains(id_of(aside_c)) {
-        return Err(ProxyError::RecoveryConflict {
-            message: t(
-                "err.proxy_tunnel.recovery_skipped_previous_deploy_has",
-                json!({"name": name}),
-            ),
-        });
+    let previous = aside.map(id_of).unwrap_or("none");
+    let conflict = || ProxyError::RecoveryConflict {
+        message: t(
+            "err.proxy_tunnel.recovery_skipped_deploy_record_cannot",
+            json!({"name": name}),
+        ),
+    };
+    let is_failed =
+        markers::recorded_failed(&state.data_dir, &name, id_of(member)).map_err(|_| conflict())?;
+    if aside.is_some() || is_failed {
+        let created = created_by_deploy(state, member, previous).map_err(|_| conflict())?;
+        if !created {
+            return Err(conflict());
+        }
     }
     Ok(())
 }
