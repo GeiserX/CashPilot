@@ -479,15 +479,22 @@ fn live_earnings_window(
     days: Day,
 ) -> Result<LiveEarningsWindow, rusqlite::Error> {
     store.with_connection(|conn| {
+        let cutoff = today - days.max(1);
+        let cutoff_str = NaiveDate::from_num_days_from_ce_opt((cutoff + 719_163) as i32)
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
         let mut ledger = Ledger::account_mapping();
         let mut platforms: BTreeSet<String> = BTreeSet::new();
         let mut loaded: BTreeSet<Stream> = BTreeSet::new();
+        let mut max_day = today;
         let mut stmt = conn.prepare(
             "SELECT platform, date, balance, currency, fx_rate_usd, earned, \
                     COALESCE(source, 'server'), COALESCE(account_id, '') \
-             FROM earnings ORDER BY date, id",
+             FROM earnings \
+             WHERE date >= ?1 \
+             ORDER BY date, id",
         )?;
-        let rows = stmt.query_map([], |r| {
+        let rows = stmt.query_map(params![cutoff_str], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -516,6 +523,7 @@ fn live_earnings_window(
                     )
                     .is_ok()
             {
+                max_day = max_day.max(day);
                 platforms.insert(platform);
                 loaded.insert(stream);
             }
@@ -568,12 +576,11 @@ fn live_earnings_window(
             }
         }
 
-        let cutoff = today - days.max(1);
         let mut earned = Map::new();
         let mut measured = Vec::new();
         let mut covered_days = Map::new();
         for slug in platforms {
-            let report = ledger.report(&slug, today);
+            let report = ledger.report(&slug, max_day);
             let mut spans = Vec::new();
             for &(since, day, _) in &report.priced_spans {
                 if since >= cutoff && day >= cutoff {

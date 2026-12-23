@@ -627,3 +627,144 @@ async fn fleet_economics_summaries_follow_request_language_including_offline_and
         );
     }
 }
+
+#[tokio::test]
+async fn fleet_economics_window_boundary_account_mapping_unpriced_and_future_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    // fixed_now = 2026-12-20; 30-day cutoff = 2026-11-20.
+    // 40 days ago = 2026-11-10, 31 days ago = 2026-11-19, 30 days ago = 2026-11-20,
+    // 29 days ago = 2026-11-21, tomorrow = 2026-12-21.
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap();
+
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('alice', 'hash', 'owner')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, containers, system_info) \
+             VALUES (1, 'box-mapped', 'box-mapped', 'http://127.0.0.1:9001', 'online', \
+                     '[{\"slug\":\"honeygain\",\"status\":\"running\"}]', \
+                     '{\"docker_available\":true}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, containers, system_info) \
+             VALUES (2, 'box-unpriced', 'box-unpriced', 'http://127.0.0.1:9002', 'online', \
+                     '[{\"slug\":\"unpriced-svc\",\"status\":\"running\"}]', \
+                     '{\"docker_available\":true}')",
+            [],
+        )
+        .unwrap();
+        for (k, v) in [
+            ("power_price_per_kwh", "0.20"),
+            ("power_currency", "USD"),
+            ("worker_box-mapped_watts", "50"),
+            ("worker_box-unpriced_watts", "50"),
+        ] {
+            conn.execute(
+                "INSERT INTO config (key, value) VALUES (?1, ?2)",
+                rusqlite::params![k, v],
+            )
+            .unwrap();
+        }
+        // Readings at 40d (10), 31d (20), 30d (30), 29d (35) on server, plus mapped
+        // worker stream reading at 29d (35) and tomorrow reading at +1d (40).
+        // Pre-window gains (40->31 = 10, 31->30 = 10) must NOT count.
+        // Inside window: 30->29 = 5, plus tomorrow 29->+1 = 5 => total = 10.0.
+        // Without account mapping, worker stream would also start at 35 with 0 gain
+        // or double-count if it had a second reading; here worker stream holds tomorrow's 40,
+        // so mapping merges server(30->35) + worker(40) into one continuous +10.0 gain!
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES (1, 'honeygain', 'server', '', 0), (2, 'honeygain', 'worker', 'acct-b', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) \
+             VALUES (1, '2026-11-01', 'main'), (2, '2026-11-01', 'main')",
+            [],
+        )
+        .unwrap();
+        for (date, bal, source, acct) in [
+            ("2026-11-10", 10.0, "server", ""),
+            ("2026-11-19", 20.0, "server", ""),
+            ("2026-11-20", 30.0, "server", ""),
+            ("2026-11-21", 35.0, "server", ""),
+            ("2026-12-21", 40.0, "worker", "acct-b"),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id) \
+                 VALUES ('honeygain', ?1, ?2, 'USD', 1.0, ?3, ?4)",
+                rusqlite::params![date, bal, source, acct],
+            )
+            .unwrap();
+        }
+        // Unpriced service: readings with NULL fx_rate_usd must not mark it measured.
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id) \
+             VALUES ('unpriced-svc', '2026-11-20', 5.0, 'MYST', NULL, 'server', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id) \
+             VALUES ('unpriced-svc', '2026-11-21', 9.0, 'MYST', NULL, 'server', '')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-window-test-0001"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new("ro-key-111111")),
+            admin: Some(Secret::new("adm-key-222222")),
+            fleet: Some(Secret::new("flt-key-333333")),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: Some(LiveRates::new()),
+        fixed_now: Some(fixed_now),
+    })
+    .unwrap();
+    let token = routers.auth.sessions.create_token(1, "alice", Role::Owner);
+    let cookie = format!("cashpilot_session={token}");
+
+    let resp = routers
+        .ui
+        .oneshot(
+            Request::get("/api/fleet/economics")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let eco: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    let machines = eco["machines"].as_array().unwrap();
+    assert_eq!(machines[0]["machine"], "box-mapped");
+    assert_eq!(machines[0]["monthly_gross"], 10.0);
+    assert!(machines[0]["break_even_price_per_kwh"].is_number());
+    assert_eq!(machines[1]["machine"], "box-unpriced");
+    assert_eq!(machines[1]["monthly_gross"], 0.0);
+    assert!(
+        machines[1]["break_even_price_per_kwh"].is_null(),
+        "unpriced service must not be treated as measured: {eco}"
+    );
+}
