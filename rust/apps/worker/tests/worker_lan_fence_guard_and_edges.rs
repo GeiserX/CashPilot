@@ -46,6 +46,8 @@ struct MockDocker {
     break_on_rename: bool,
     exec_outputs: HashMap<String, (i64, String)>,
     last_helper_env: Vec<String>,
+    helper_missing_msg: Option<String>,
+    pull_hang: bool,
 }
 
 fn err_500(msg: &str) -> Response {
@@ -184,6 +186,13 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                         tokio::time::sleep(Duration::from_millis(delay)).await;
                     }
                     let mut g = m.lock().unwrap();
+                    if name == "cashpilot-fence"
+                        && let Some(msg) = g.helper_missing_msg.take()
+                    {
+                        g.log.push(format!("create-404 {name}"));
+                        return (StatusCode::NOT_FOUND, Json(json!({"message": msg})))
+                            .into_response();
+                    }
                     g.seq += 1;
                     let id = format!("id{}-{name}", g.seq);
                     g.log.push(format!("create {name}"));
@@ -401,7 +410,20 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                 },
             ),
         )
-        .route("/images/create", post(|| async { "{\"status\":\"ok\"}\n" }))
+        .route(
+            "/images/create",
+            post(|State(m): State<SharedMock>| async move {
+                let hang = {
+                    let mut g = m.lock().unwrap();
+                    g.log.push("pull".into());
+                    g.pull_hang
+                };
+                if hang {
+                    std::future::pending::<()>().await;
+                }
+                "{\"status\":\"ok\"}\n"
+            }),
+        )
         .route(
             "/images/{*r}",
             get(|AxumPath(r): AxumPath<String>| async move {
@@ -1317,4 +1339,145 @@ async fn guard_clears_previous_holds_when_container_list_fails() {
     h.mock.lock().unwrap().list_500 = true;
     let _ = lan_fence::guard(&h.state).await;
     assert_eq!(lan_fence::status_json(&h.state)["guard"], json!({}));
+}
+
+async fn raw_stalling_server(reply: &'static str) -> std::net::SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                if !reply.is_empty() {
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                }
+                tokio::time::sleep(Duration::from_secs(600)).await;
+            });
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn pull_image_times_out_without_headers() {
+    let addr = raw_stalling_server("").await;
+    let client = DockerClient::new(DockerEndpoint::Tcp {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+    })
+    .with_timeout(Duration::from_millis(500));
+    let res = tokio::time::timeout(Duration::from_secs(5), client.pull_image("a/b:1")).await;
+    assert!(
+        matches!(res, Ok(Err(cashpilot_worker_runtime::DockerError::Timeout))),
+        "pull_image must time out when response headers never arrive: {res:?}"
+    );
+}
+
+#[tokio::test]
+async fn pull_image_times_out_when_error_body_stalls() {
+    let addr = raw_stalling_server("HTTP/1.1 500 Err\r\nContent-Length: 50\r\n\r\n{").await;
+    let client = DockerClient::new(DockerEndpoint::Tcp {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+    })
+    .with_timeout(Duration::from_millis(500));
+    let res = tokio::time::timeout(Duration::from_secs(5), client.pull_image("a/b:1")).await;
+    assert!(
+        matches!(res, Ok(Err(cashpilot_worker_runtime::DockerError::Timeout))),
+        "pull_image must time out when an error response body stalls: {res:?}"
+    );
+}
+
+#[tokio::test]
+async fn pull_image_times_out_when_stream_stalls() {
+    let addr = raw_stalling_server("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").await;
+    let client = DockerClient::new(DockerEndpoint::Tcp {
+        host: addr.ip().to_string(),
+        port: addr.port(),
+    })
+    .with_timeout(Duration::from_millis(500));
+    let res = tokio::time::timeout(Duration::from_secs(5), client.pull_image("a/b:1")).await;
+    assert!(
+        matches!(res, Ok(Err(cashpilot_worker_runtime::DockerError::Timeout))),
+        "pull_image must time out when a 200 stream stalls: {res:?}"
+    );
+}
+
+#[tokio::test]
+async fn missing_helper_image_is_pulled_once_for_docker_and_proxy_404() {
+    for missing_msg in [
+        "No such image: drumsergio/cashpilot-worker:test",
+        "owner policy could not resolve image \"drumsergio/cashpilot-worker:test\" referenced by container",
+    ] {
+        let mut m = base_mock();
+        // Worker container absent -> helper_image falls back to state.helper_image.
+        m.containers.clear();
+        m.helper_missing_msg = Some(missing_msg.to_owned());
+        let h = Harness::new(m, |s| {
+            s.isolation_env = "on".into();
+            s.egress_detect_off = true;
+        })
+        .await;
+        let _ = lan_fence::reconcile(&h.state).await;
+        let log = h.log();
+        assert_eq!(
+            log.iter().filter(|l| *l == "pull").count(),
+            1,
+            "missing helper image ({missing_msg}) must be pulled once: {log:?}"
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|l| *l == "create cashpilot-fence")
+                .count(),
+            1,
+            "helper container must be created after pulling ({missing_msg}): {log:?}"
+        );
+        assert_eq!(
+            lan_fence::status_json(&h.state)["fence"]["state"],
+            "applied",
+            "fence must reach applied state after pull+create ({missing_msg})"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hung_helper_pull_does_not_block_guard_stopping_gated_node() {
+    let mut m = base_mock();
+    m.containers.retain(|c| c["Id"] != "w1");
+    m.containers
+        .push(myst_container("myst-1", "cashpilot-mysterium", true));
+    m.fence_ok = false;
+    m.pull_hang = true;
+    m.helper_missing_msg = Some("No such image: drumsergio/cashpilot-worker:test".into());
+    let h = Harness::new(m, |s| {
+        s.docker = s.docker.clone().with_timeout(Duration::from_secs(1));
+        s.isolation_env = "on".into();
+        s.egress_detect_off = true;
+    })
+    .await;
+    let loop_task = tokio::spawn(loops::run_docker_guard_loop(
+        h.state.clone(),
+        Duration::from_millis(250),
+        true,
+    ));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    let mut stopped = false;
+    while tokio::time::Instant::now() < deadline {
+        if h.log().iter().any(|l| l == "stop cashpilot-mysterium") {
+            stopped = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    loop_task.abort();
+    assert!(
+        stopped,
+        "running gated node without a fence must be stopped promptly even when helper image pull hangs: {:?}",
+        h.log()
+    );
 }
