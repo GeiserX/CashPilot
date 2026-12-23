@@ -528,3 +528,60 @@ fn a_withdrawn_guest_is_never_installed_but_keeps_its_host_copy_stopped() {
         }
     }
 }
+
+/// The answers of an action without an install that can be read: with a
+/// malformed record, with none, and with none while another action runs.
+/// Nothing may reach the guard or the VM.
+fn without_an_install(
+    act: fn(&MacVmEngine, &Ctx) -> Result<(), String>,
+) -> ([Result<(), String>; 3], Vec<String>) {
+    let lab = Lab::new();
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (asked, stopped) = (calls.clone(), calls.clone());
+    let engine = MacVmEngine::new(
+        InstanceId::DEFAULT,
+        lab.names.clone(),
+        lab.root.path().join("tart"),
+        "",
+        Box::new(Vec::new),
+        Box::new(|_, _, _| Ok(())),
+        Box::new(move |_, request| {
+            asked.lock().unwrap().push(format!("asked to {request}"));
+            Ok(())
+        }),
+    )
+    .with_stop_vm(Box::new(move |_, vm| {
+        stopped.lock().unwrap().push(format!("stopped {vm}"));
+        Ok(())
+    }));
+    let ctx = Ctx::background();
+    let record = lab.names.paths.state.join(INSTALL_FILE);
+    std::fs::write(&record, "{").unwrap();
+    assert!(!engine.status(&ctx).installed);
+    let malformed = act(&engine, &ctx);
+    std::fs::remove_file(&record).unwrap();
+    let missing = act(&engine, &ctx);
+    engine.set_busy_for_test("install");
+    let busy = act(&engine, &ctx);
+    assert_eq!(engine.status(&ctx).busy, "install");
+    let calls = calls.lock().unwrap().clone();
+    ([malformed, missing, busy], calls)
+}
+
+#[test]
+fn start_is_refused_without_an_install_that_can_be_read() {
+    let ([malformed, missing, busy], calls) = without_an_install(|e, ctx| e.start(ctx));
+    let refused = Err("There is no Secure VM yet. Press Install first.".to_owned());
+    assert_eq!(
+        (malformed, missing, calls),
+        (refused.clone(), refused.clone(), Vec::new())
+    );
+    assert!(busy.is_err() && busy != refused, "{busy:?}");
+}
+
+#[test]
+fn stop_has_nothing_to_do_without_an_install_that_can_be_read() {
+    let ([malformed, missing, busy], calls) = without_an_install(|e, ctx| e.stop(ctx));
+    assert_eq!((malformed, missing, calls), (Ok(()), Ok(()), Vec::new()));
+    assert!(busy.is_err(), "another action runs");
+}

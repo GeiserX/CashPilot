@@ -180,6 +180,15 @@ impl SweepRecord {
             && self.cleared.is_empty())
     }
 
+    /// Set aside the work of services this run does not hold. The store keeps
+    /// it for the next run. Says whether there was any.
+    fn defer(&mut self, held: &Held) -> bool {
+        let all = self.owed.len() + self.late.len();
+        self.owed.retain(|o| held.slugs.contains(&o.slug));
+        self.late.retain(|s| held.slugs.contains(s));
+        all != self.owed.len() + self.late.len()
+    }
+
     // Only explicit settlements may erase what another writer recorded.
     fn merge(&mut self, prev: Option<Self>) {
         if let Some(old) = prev {
@@ -526,6 +535,9 @@ pub struct HostCopySweeper {
     /// What is left to do and not in the store, by install. Only a run that
     /// has the turn reads or writes it.
     pending: Mutex<BTreeMap<String, SweepRecord>>,
+    /// The work this object last saw in each record of the store. What is
+    /// gone from the record since then was settled by another sweeper.
+    seen_work: Mutex<BTreeMap<String, SweepRecord>>,
 }
 
 impl HostScan {
@@ -599,6 +611,7 @@ impl HostCopySweeper {
             install,
             running: AtomicBool::new(false),
             pending: Mutex::new(BTreeMap::new()),
+            seen_work: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -807,16 +820,57 @@ impl HostCopySweeper {
         Ok(())
     }
 
+    /// Remember work that is in the record of `install_id`.
+    fn saw(&self, install_id: &str, owed: &[SweepOwed], late: &[String]) -> Result<(), String> {
+        let mut seen = self.seen_work.lock().map_err(|_| "lock poisoned")?;
+        seen.entry(install_id.into())
+            .or_default()
+            .merge(Some(SweepRecord {
+                owed: owed.to_vec(),
+                late: late.to_vec(),
+                ..SweepRecord::default()
+            }));
+        Ok(())
+    }
+
+    /// Read the record of `install_id` again under the service locks. Another
+    /// sweeper may have settled work while this one waited for them, so that
+    /// work leaves `pending` too, whichever record it was in.
+    fn reread(&self, install_id: &str) -> Result<Option<SweepRecord>, String> {
+        let mut seen = self.seen_work.lock().map_err(|_| "lock poisoned")?;
+        let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
+        if install_id != NO_INSTALL {
+            seen.entry(install_id.into()).or_default();
+        }
+        let mut rec = None;
+        for (id, was) in seen.iter_mut() {
+            let Some(now) = self.store.get_sweep(id)? else {
+                continue;
+            };
+            for left in pending.values_mut() {
+                left.owed
+                    .retain(|o| now.owed.contains(o) || !was.owed.contains(o));
+                left.late
+                    .retain(|s| now.late.contains(s) || !was.late.contains(s));
+            }
+            (was.owed, was.late) = (now.owed.clone(), now.late.clone());
+            if id == install_id {
+                rec = Some(now);
+            }
+        }
+        pending.retain(|_, l| l.is_open());
+        Ok(rec)
+    }
+
     fn sweep_inner(&self, ctx: &Ctx, install_id: &str) -> Result<SweepRecord, String> {
         self.write_settled(install_id)?;
-        let mut rec = self
-            .store
-            .get_sweep(install_id)?
-            .unwrap_or_else(|| SweepRecord {
-                install_id: install_id.into(),
-                swept_at: self.clock.now().timestamp(),
-                ..Default::default()
-            });
+        let new = || SweepRecord {
+            install_id: install_id.into(),
+            swept_at: self.clock.now().timestamp(),
+            ..Default::default()
+        };
+        // This read only says which services to lock.
+        let mut rec = self.store.get_sweep(install_id)?.unwrap_or_else(new);
         let left = self.left_for(install_id)?;
         if left.is_none() && rec.done && rec.owed.is_empty() && rec.late.is_empty() {
             return Ok(rec);
@@ -824,11 +878,19 @@ impl HostCopySweeper {
         rec.merge(left);
         self.gate_check(install_id)?;
         let held = self.lock_slugs(ctx, &rec)?;
+        let mut rec = self.reread(install_id)?.unwrap_or_else(new);
+        rec.merge(self.left_for(install_id)?);
+        let deferred = rec.defer(&held);
         rec.done = false;
         let result = self.cleanup(ctx, &held, &mut rec);
-        rec.done =
-            result.as_ref().is_ok_and(|o| !o.blind) && rec.late.is_empty() && rec.owed.is_empty();
-        let recorded = self.store.record_sweep(rec.clone());
+        rec.done = result.as_ref().is_ok_and(|o| !o.blind)
+            && !deferred
+            && rec.late.is_empty()
+            && rec.owed.is_empty();
+        let recorded = self
+            .store
+            .record_sweep(rec.clone())
+            .and_then(|()| self.saw(install_id, &rec.owed, &rec.late));
         self.leave(&rec, recorded.is_ok())?;
         recorded?;
         result?;
@@ -929,6 +991,8 @@ impl HostCopySweeper {
                 if c.container_id.is_empty() || !last.scan.checked(&c.engine) {
                     Err(ERR_SWEEP_ENGINE_MOVED.to_owned())
                 } else {
+                    // The install can end during the lookup or the write above.
+                    self.gate_check(&rec.install_id)?;
                     (self.remove_id)(ctx, c)
                 }
             };
@@ -1017,7 +1081,8 @@ impl HostCopySweeper {
                 }));
             return Ok(());
         }
-        self.store.owe_sweep(&rec.install_id, owed)
+        self.store.owe_sweep(&rec.install_id, owed)?;
+        self.saw(&rec.install_id, owed, &[])
     }
 
     /// Run the watch loop until `wait()` returns false (`securevm_sweep.go:178`).
@@ -1061,15 +1126,24 @@ impl HostCopySweeper {
         let mut rec = self.left_for(NO_INSTALL)?.unwrap_or_default();
         // The sweep of the install there is now may still owe a row.
         let id = (self.install)();
-        let mut sweep = SweepRecord::default();
+        let work = |stored: Option<SweepRecord>| {
+            let stored = stored.unwrap_or_default();
+            SweepRecord {
+                owed: stored.owed,
+                late: stored.late,
+                ..SweepRecord::default()
+            }
+        };
         if !id.is_empty() {
             self.write_settled(&id)?;
-            if let Some(stored) = self.store.get_sweep(&id)? {
-                (sweep.owed, sweep.late) = (stored.owed, stored.late);
-            }
+            // This read only says which services to lock.
+            rec.merge(Some(work(self.store.get_sweep(&id)?)));
         }
-        rec.merge(Some(sweep.clone()));
         let held = self.lock_slugs(ctx, &rec)?;
+        let mut sweep = work(self.reread(&id)?);
+        let mut rec = self.left_for(NO_INSTALL)?.unwrap_or_default();
+        rec.merge(Some(sweep.clone()));
+        let deferred = rec.defer(&held);
         let result = self.cleanup(ctx, &held, &mut rec);
         let run = rec.clone();
         rec.merge(None);
@@ -1086,6 +1160,7 @@ impl HostCopySweeper {
         let written = self.write_settled(&id);
         let done = result.as_ref().is_ok_and(|o| !o.blind)
             && written.is_ok()
+            && !deferred
             && rec.owed.is_empty()
             && rec.late.is_empty();
         self.leave(&run, done)?;

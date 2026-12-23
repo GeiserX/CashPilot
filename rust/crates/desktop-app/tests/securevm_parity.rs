@@ -6,10 +6,10 @@ use cashpilot_desktop_app::securevm::{
     SecureVmStatus, guest_layers, lock_reason,
 };
 use cashpilot_desktop_app::securevm_sweep::{
-    ERR_SWEEP_INSTALL_GONE, ERR_SWEEP_RUNNING, EngineRef, GateState, HostCopy, HostCopySweeper,
-    HostScan, InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING, SWEEP_TIMEOUT,
-    SqliteSweepStore, SweepGate, SweepOwed, SweepRecord, SweepStore, read_sweep_gate,
-    sweep_install,
+    DeploymentSnapshot, ERR_SWEEP_INSTALL_GONE, ERR_SWEEP_RUNNING, EngineRef, GateState, HostCopy,
+    HostCopySweeper, HostScan, InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING,
+    SWEEP_TIMEOUT, SqliteSweepStore, SweepGate, SweepOwed, SweepRecord, SweepStore,
+    read_sweep_gate, sweep_install,
 };
 use cashpilot_securevm_core::types::{FENCE_HELD, NET_CONNECTED, Proof, RemoveResult, UndoPlan};
 use cashpilot_securevm_core::{Ctx, FakeClock, GoTime, InstanceId};
@@ -2485,6 +2485,412 @@ fn b10_the_next_install_takes_over_the_unwritten_work_of_the_one_before() {
     assert!(!world.row());
     let rec = next(&sweeper);
     assert!(rec.done && rec.removed.is_empty(), "{rec:?}");
+}
+
+type Waits = Box<dyn Fn(&[String]) + Send + Sync>;
+type Before = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
+/// A database file with a row of `earnfm`, which install "i" owes on the
+/// engine it was on.
+fn owing_file() -> (tempfile::NamedTempFile, SweepOwed) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let db = rusqlite::Connection::open(file.path()).unwrap();
+    db.execute_batch(SWEEP_SCHEMA).unwrap();
+    let owed = SweepOwed {
+        slug: "earnfm".into(),
+        engine: checked_engine(),
+        generation: "g".into(),
+    };
+    let store = SqliteSweepStore::new(db);
+    store.owe_sweep("i", std::slice::from_ref(&owed)).unwrap();
+    (file, owed)
+}
+
+fn open_store(file: &tempfile::NamedTempFile) -> Arc<SqliteSweepStore> {
+    let db = rusqlite::Connection::open(file.path()).unwrap();
+    Arc::new(SqliteSweepStore::new(db))
+}
+
+/// A sweeper that reads `engine` only, with no copy on it. `waits` runs while
+/// it waits for the locks of the services it is given.
+fn reading(
+    file: &tempfile::NamedTempFile,
+    store: Arc<dyn SweepStore>,
+    engine: EngineRef,
+    install: impl Fn() -> &'static str + Send + Sync + 'static,
+    waits: Waits,
+) -> HostCopySweeper {
+    let db = Mutex::new(rusqlite::Connection::open(file.path()).unwrap());
+    let (listed, desktop) = (engine.clone(), engine.addr.clone());
+    HostCopySweeper::new(
+        Box::new(move |_| {
+            Ok(HostScan {
+                engines_checked: vec![listed.clone()],
+                ..HostScan::default()
+            })
+        }),
+        Box::new(move |_, slug, on, generation| {
+            assert_eq!(*on, engine);
+            let sql = "DELETE FROM deployments WHERE slug=? AND generation=?";
+            let db = db.lock().unwrap();
+            assert_eq!(db.execute(sql, [slug, generation]).unwrap(), 1);
+            Ok(())
+        }),
+        Box::new(|_, _| panic!("no copy is listed")),
+        store,
+        Box::new(|_| SweepGate::Closed),
+        Box::new(move || install().into()),
+    )
+    .with_hold(Box::new(move |_, slugs| {
+        waits(slugs);
+        Ok(Box::new(|| {}))
+    }))
+    .with_engine_pin(
+        Box::new(move || Ok(desktop.clone())),
+        Box::new(str::to_owned),
+    )
+}
+
+/// Calls `before` with the name of each call before it reaches the store.
+struct Watched<S: SweepStore> {
+    store: Arc<S>,
+    before: Before,
+}
+
+impl<S: SweepStore> SweepStore for Watched<S> {
+    fn record_sweep(&self, rec: SweepRecord) -> Result<(), String> {
+        (self.before)("record")?;
+        self.store.record_sweep(rec)
+    }
+    fn owe_sweep(&self, id: &str, owed: &[SweepOwed]) -> Result<(), String> {
+        (self.before)("owe")?;
+        self.store.owe_sweep(id, owed)
+    }
+    fn get_sweep(&self, id: &str) -> Result<Option<SweepRecord>, String> {
+        (self.before)("read")?;
+        self.store.get_sweep(id)
+    }
+    fn get_deployment(&self, slug: &str) -> Result<Option<DeploymentSnapshot>, String> {
+        (self.before)("lookup")?;
+        self.store.get_deployment(slug)
+    }
+}
+
+/// Another sweeper settles the row while a run waits for the locks. The run
+/// then goes on without it, and nobody waits for the old engine again.
+#[test]
+fn b10_a_waiting_run_never_brings_back_what_another_sweeper_settled() {
+    let mut wrong = Vec::new();
+    for waits in [Starts::Removal, Starts::Sweep] {
+        for settles in [Starts::Removal, Starts::Sweep] {
+            let (file, _) = owing_file();
+            let other = reading(
+                &file,
+                open_store(&file),
+                checked_engine(),
+                || "i",
+                Box::new(|_| {}),
+            );
+            let first = AtomicBool::new(true);
+            let waiter = reading(
+                &file,
+                open_store(&file),
+                engine_b(),
+                || "i",
+                Box::new(move |_| {
+                    if first.swap(false, Ordering::SeqCst) {
+                        assert_eq!(settles.run(&other), Ok(true));
+                    }
+                }),
+            );
+            let answer = waits.run(&waiter);
+            let owed = open_store(&file).get_sweep("i").unwrap().unwrap().owed;
+            let fresh = reading(
+                &file,
+                open_store(&file),
+                engine_b(),
+                || "i",
+                Box::new(|_| {}),
+            );
+            let later = [&waiter, &fresh].map(|s| Starts::Removal.run(s));
+            if answer != Ok(true) || !owed.is_empty() || later != [Ok(true), Ok(true)] {
+                wrong.push(format!(
+                    "{waits:?} waits, {settles:?} settles: {answer:?}, owed {owed:?}, then {later:?}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The same when the run kept the work in memory before: a removal that was
+/// not done, and a sweep whose last write failed. Also once the install ended.
+#[test]
+fn b10_work_kept_in_memory_ends_when_another_sweeper_settles_it() {
+    for keeps in [Starts::Removal, Starts::Sweep] {
+        for (next, ended) in [
+            (Starts::Removal, false),
+            (Starts::Sweep, false),
+            (Starts::Removal, true),
+        ] {
+            let (file, _) = owing_file();
+            let over = Arc::new(AtomicBool::new(false));
+            let gone = over.clone();
+            let fails = AtomicBool::new(keeps == Starts::Sweep);
+            let store = Arc::new(Watched {
+                store: open_store(&file),
+                before: Box::new(move |call| {
+                    if call == "record" && fails.swap(false, Ordering::SeqCst) {
+                        return Err("disk full".into());
+                    }
+                    Ok(())
+                }),
+            });
+            let install = move || if gone.load(Ordering::SeqCst) { "" } else { "i" };
+            let kept = reading(&file, store, engine_b(), install, Box::new(|_| {}));
+            assert!(keeps.run(&kept).is_err());
+            let other = reading(
+                &file,
+                open_store(&file),
+                checked_engine(),
+                || "i",
+                Box::new(|_| {}),
+            );
+            assert_eq!(Starts::Sweep.run(&other), Ok(true));
+            over.store(ended, Ordering::SeqCst);
+            assert_eq!(
+                next.run(&kept),
+                Ok(true),
+                "{keeps:?}, then {next:?}, ended {ended}"
+            );
+            let rec = open_store(&file).get_sweep("i").unwrap().unwrap();
+            assert!(rec.owed.is_empty(), "{keeps:?}, then {next:?}: {rec:?}");
+        }
+    }
+}
+
+/// A row nobody settled waits for its own engine, whatever runs meanwhile.
+#[test]
+fn b10_a_row_that_is_still_owed_keeps_waiting_for_its_engine() {
+    let (file, owed) = owing_file();
+    for _ in 0..2 {
+        let away = reading(
+            &file,
+            open_store(&file),
+            engine_b(),
+            || "i",
+            Box::new(|_| {}),
+        );
+        for _ in 0..2 {
+            assert!(Starts::Removal.run(&away).is_err());
+            assert_eq!(Starts::Sweep.run(&away), Ok(false));
+            let rec = open_store(&file).get_sweep("i").unwrap().unwrap();
+            assert_eq!(rec.owed, std::slice::from_ref(&owed));
+        }
+    }
+    let back = reading(
+        &file,
+        open_store(&file),
+        checked_engine(),
+        || "i",
+        Box::new(|_| {}),
+    );
+    assert_eq!(Starts::Removal.run(&back), Ok(true));
+    let store = open_store(&file);
+    assert!(store.get_deployment("earnfm").unwrap().is_none());
+    assert!(store.get_sweep("i").unwrap().unwrap().owed.is_empty());
+}
+
+/// Work of other services that is recorded while a run waits for its locks is
+/// left to the next run, which locks those services too. The run neither says
+/// that all is done nor brings that work back when it is settled meanwhile.
+#[test]
+fn b10_work_of_a_service_that_is_not_locked_waits_for_the_next_run() {
+    for starts in [Starts::Removal, Starts::Sweep] {
+        for settled_meanwhile in [false, true] {
+            let case = format!("{starts:?}, settled meanwhile {settled_meanwhile}");
+            let (file, earnfm) = owing_file();
+            rusqlite::Connection::open(file.path())
+                .unwrap()
+                .execute_batch("INSERT INTO deployments VALUES('repocket','cid-2','g2');")
+                .unwrap();
+            let new = SweepRecord {
+                install_id: "i".into(),
+                owed: vec![SweepOwed {
+                    slug: "repocket".into(),
+                    generation: "g2".into(),
+                    ..earnfm
+                }],
+                late: vec!["pawns".into()],
+                ..SweepRecord::default()
+            };
+            let (writer, appears) = (open_store(&file), new.clone());
+            let locks = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+            let locked = locks.clone();
+            let (settler, ends) = (open_store(&file), new.clone());
+            let looked = AtomicBool::new(!settled_meanwhile);
+            let store = Arc::new(Watched {
+                store: open_store(&file),
+                before: Box::new(move |call| {
+                    if call == "lookup" && !looked.swap(true, Ordering::SeqCst) {
+                        settler.record_sweep(SweepRecord {
+                            install_id: "i".into(),
+                            settled: ends.owed.clone(),
+                            cleared: ends.late.clone(),
+                            ..SweepRecord::default()
+                        })?;
+                    }
+                    Ok(())
+                }),
+            });
+            let sweeper = reading(
+                &file,
+                store,
+                checked_engine(),
+                || "i",
+                Box::new(move |slugs| {
+                    let mut locked = locked.lock().unwrap();
+                    if locked.is_empty() {
+                        writer.record_sweep(appears.clone()).unwrap();
+                    }
+                    locked.push(slugs.to_vec());
+                }),
+            );
+            let answer = starts.run(&sweeper);
+            let store = open_store(&file);
+            let rec = store.get_sweep("i").unwrap().unwrap();
+            assert!(store.get_deployment("repocket").unwrap().is_some());
+            if settled_meanwhile {
+                assert!(
+                    rec.owed.is_empty() && rec.late.is_empty(),
+                    "{case}: {rec:?}"
+                );
+                continue;
+            }
+            assert_ne!(answer, Ok(true), "{case}");
+            assert_eq!((&rec.owed, &rec.late), (&new.owed, &new.late), "{case}");
+            assert_eq!(starts.run(&sweeper), Ok(true), "{case}");
+            assert!(store.get_deployment("repocket").unwrap().is_none());
+            assert_eq!(
+                *locks.lock().unwrap(),
+                [vec!["earnfm"], vec!["pawns", "repocket"]],
+                "{case}"
+            );
+        }
+    }
+}
+
+/// When the record cannot be read again under the locks, the run ends before
+/// any removal and the next one still has all the work.
+#[test]
+fn b10_a_failed_second_read_removes_nothing_and_loses_nothing() {
+    for starts in [Starts::Removal, Starts::Sweep] {
+        let (file, owed) = owing_file();
+        let reads = AtomicUsize::new(0);
+        let store = Arc::new(Watched {
+            store: open_store(&file),
+            before: Box::new(move |call| {
+                if call == "read" && reads.fetch_add(1, Ordering::SeqCst) == 1 {
+                    return Err("database is locked".into());
+                }
+                Ok(())
+            }),
+        });
+        let sweeper = reading(&file, store, checked_engine(), || "i", Box::new(|_| {}));
+        assert_eq!(
+            starts.run(&sweeper),
+            Err("database is locked".into()),
+            "{starts:?}"
+        );
+        let store = open_store(&file);
+        assert!(store.get_deployment("earnfm").unwrap().is_some());
+        assert_eq!(store.get_sweep("i").unwrap().unwrap().owed, [owed]);
+        assert_eq!(starts.run(&sweeper), Ok(true), "{starts:?}");
+        assert!(store.get_deployment("earnfm").unwrap().is_none());
+    }
+}
+
+/// The install can end while the row of a copy is looked up, or while its
+/// debt is written. The copy then stays, and so does the work. A removal
+/// without an install has no such end.
+fn the_install_ends_during(call: &'static str) {
+    for starts in [Starts::Sweep, Starts::Removal] {
+        let rows = Arc::new(InMemorySweepStore::default());
+        let late = SweepRecord {
+            install_id: "i".into(),
+            late: vec!["earnfm".into()],
+            ..SweepRecord::default()
+        };
+        rows.record_sweep(late).unwrap();
+        let over = Arc::new(AtomicBool::new(false));
+        let removed = Arc::new(AtomicUsize::new(0));
+        let held = Arc::new(AtomicBool::new(false));
+        let (ends, gate, ids) = (over.clone(), over.clone(), removed.clone());
+        let (locks, cleared, appears) = (held.clone(), rows.clone(), rows.clone());
+        let lookups = AtomicUsize::new(0);
+        let store = Arc::new(Watched {
+            store: rows.clone(),
+            before: Box::new(move |now| {
+                let second = now == "lookup" && lookups.fetch_add(1, Ordering::SeqCst) == 1;
+                if second && call == "owe" {
+                    // Only now does a row name the copy.
+                    appears.set_deployment("earnfm", "cid", "g");
+                }
+                if now == call && (second || call == "owe") {
+                    ends.store(true, Ordering::SeqCst);
+                }
+                Ok(())
+            }),
+        });
+        let sweeper = HostCopySweeper::new(
+            Box::new(|_| Ok(managed_scan())),
+            Box::new(move |_, slug, _, _| {
+                cleared.remove_deployment(slug);
+                Ok(())
+            }),
+            Box::new(move |_, _| {
+                ids.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }),
+            store,
+            Box::new(move |_| {
+                if gate.load(Ordering::SeqCst) {
+                    SweepGate::Over
+                } else {
+                    SweepGate::Closed
+                }
+            }),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(move |_, _| {
+            assert!(!locks.swap(true, Ordering::SeqCst));
+            let locks = locks.clone();
+            Ok(Box::new(move || locks.store(false, Ordering::SeqCst)))
+        }));
+        let answer = starts.run(&sweeper);
+        let removed = removed.load(Ordering::SeqCst);
+        assert!(!held.load(Ordering::SeqCst));
+        if starts == Starts::Removal {
+            assert_eq!((answer, removed), (Ok(true), 1));
+            continue;
+        }
+        assert_eq!((answer, removed), (Err(ERR_SWEEP_INSTALL_GONE.into()), 0));
+        assert!(over.load(Ordering::SeqCst));
+        let rec = rows.get_sweep("i").unwrap().unwrap();
+        assert!(!rec.done);
+        assert_eq!(rec.late, ["earnfm"]);
+        assert_eq!(rec.owed.len(), usize::from(call == "owe"));
+    }
+}
+
+#[test]
+fn b10_no_copy_goes_by_id_when_the_install_ends_during_the_lookup() {
+    the_install_ends_during("lookup");
+}
+
+#[test]
+fn b10_no_copy_goes_by_id_when_the_install_ends_during_the_write_of_its_debt() {
+    the_install_ends_during("owe");
 }
 
 /// The engine that removed the copies is the one that installs, also when

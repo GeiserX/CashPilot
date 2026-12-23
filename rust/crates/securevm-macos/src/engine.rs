@@ -279,6 +279,11 @@ impl MacVmEngine {
         &self.names
     }
 
+    /// The install record, if it can be read.
+    fn installed(&self) -> Option<Install> {
+        read_json(&self.names.paths.state.join(INSTALL_FILE)).ok()
+    }
+
     /// Read and validate the saved `vnc://` endpoint from `self.names.vnc_endpoint()`.
     pub fn read_vnc_url(&self) -> Result<String, String> {
         let path = self.names.vnc_endpoint();
@@ -478,8 +483,7 @@ impl SecureVmEngine for MacVmEngine {
             st.last_error = s.last_err.clone();
         }
 
-        let inst_path = self.names.paths.state.join(INSTALL_FILE);
-        let inst: Option<Install> = read_json(&inst_path).ok();
+        let inst = self.installed();
         let vm_exists = self
             .names
             .vm_dir(&self.tart_home)
@@ -663,11 +667,11 @@ impl SecureVmEngine for MacVmEngine {
 
     /// R10: Request daemon to start the Secure VM (requires installed + not busy).
     fn start(&self, ctx: &Ctx) -> Result<(), String> {
-        if !self.names.paths.state.join(INSTALL_FILE).exists() {
-            return Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]));
-        }
         self.begin("start")?;
-        let res = (self.send_request)(ctx, "start");
+        let res = match self.installed() {
+            Some(_) => (self.send_request)(ctx, "start"),
+            None => Err(i18n::t(&self.locale, "go.macvm.notInstalled", &[])),
+        };
         self.finish(res.as_ref().err().map(String::as_str));
         res
     }
@@ -675,11 +679,10 @@ impl SecureVmEngine for MacVmEngine {
     /// R11: Stop Tart directly (`engine.go:762-788`), never sending an
     /// unrecognized `"stop"` request to the daemon.
     fn stop(&self, ctx: &Ctx) -> Result<(), String> {
-        if !self.names.paths.state.join(INSTALL_FILE).exists() {
-            return Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]));
-        }
         self.begin("stop")?;
         let res = match &self.stop_vm {
+            // Without an install there is nothing to stop.
+            _ if self.installed().is_none() => Ok(()),
             Some(f) => f(ctx, &self.names.vm),
             None => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
         };
