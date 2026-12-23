@@ -6,9 +6,30 @@ use std::collections::BTreeMap;
 use cashpilot_collectors::{Context, Input, Output, parse};
 use serde_json::json;
 
-use crate::transport::{EndpointOverrides, HttpClient};
+use crate::transport::{EndpointOverrides, HttpClient, HttpError};
 
 pub const DEFAULT_BASE: &str = "http://localhost:14002";
+
+/// Remove any username/password embedded in a configured Storj URL so credentials
+/// can never appear in error messages or logs, while leaving host/port intact.
+fn safe_storj_url(raw: &str) -> String {
+    match url::Url::parse(raw) {
+        Ok(mut parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            parsed.as_str().trim_end_matches('/').to_owned()
+        }
+        _ => raw.to_owned(),
+    }
+}
+
+fn storj_not_reachable(base: &str) -> Output {
+    let safe_url = safe_storj_url(base);
+    Output::unclassified(format!(
+        "Storagenode API not reachable at {safe_url} — if running in Docker, \
+         use the node's LAN IP instead of localhost (e.g. http://192.168.1.x:14002)"
+    ))
+}
 
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
@@ -44,6 +65,7 @@ pub async fn collect(
             .await
         {
             Ok(r) => r,
+            Err(HttpError::Connect(_)) => return storj_not_reachable(base),
             Err(e) => return Output::unclassified(format!("Storj request failed: {e}")),
         };
         let payout_status = payout.status;
@@ -56,6 +78,7 @@ pub async fn collect(
                 .await
             {
                 Ok(r) => r,
+                Err(HttpError::Connect(_)) => return storj_not_reachable(base),
                 Err(e) => return Output::unclassified(format!("Storj fallback failed: {e}")),
             };
             ok = (200..=299).contains(&fallback.status);

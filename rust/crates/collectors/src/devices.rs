@@ -82,9 +82,19 @@ pub fn parse(slug: &str, input: &Input) -> Output {
     match slug {
         "earnapp" => earnapp(input, &body),
         "grass" => grass(input, &body),
-        "honeygain" => balance_field(&body, &["data", "payout", "usd_cents"], 100.0),
+        "honeygain" => balance_field(
+            &body,
+            &["data", "payout", "usd_cents"],
+            100.0,
+            "usd_cents field missing — API shape may have changed",
+        ),
         "idlepay" => idlepay(&body),
-        "salad" => balance_field(&body, &["currentBalance"], 1.0),
+        "salad" => balance_field(
+            &body,
+            &["currentBalance"],
+            1.0,
+            "currentBalance field missing — API shape may have changed",
+        ),
         _ => unreachable!(),
     }
 }
@@ -142,10 +152,10 @@ fn field<'a>(mut value: &'a Value, path: &[&str]) -> Result<Option<&'a Value>, &
     Ok(Some(value))
 }
 
-fn balance_field(body: &Value, path: &[&str], divisor: f64) -> Output {
+fn balance_field(body: &Value, path: &[&str], divisor: f64, missing_msg: &str) -> Output {
     match field(body, path) {
         Err(message) => Output::unclassified(message),
-        Ok(None | Some(Value::Null)) => Output::error(ErrorKind::Shape),
+        Ok(None | Some(Value::Null)) => Output::with_error(ErrorKind::Shape, missing_msg),
         Ok(Some(raw)) => match float(raw) {
             Some(value) => reading(value / divisor),
             None => Output::unclassified("invalid numeric balance"),
@@ -163,6 +173,12 @@ fn idlepay(body: &Value) -> Output {
 }
 
 fn earnapp(input: &Input, body: &Value) -> Output {
+    if !body.is_object() {
+        return Output::with_error(
+            ErrorKind::Shape,
+            "EarnApp response is not a JSON object — API shape may have changed",
+        );
+    }
     if let Some(error) = body.get("error") {
         let message = match error {
             _ if !truthy(error) => "EarnApp returned an error with no message".to_owned(),
@@ -175,7 +191,10 @@ fn earnapp(input: &Input, body: &Value) -> Output {
         return Output::unclassified(message);
     }
     let Some(balance) = number(&body["balance"]) else {
-        return Output::error(ErrorKind::Shape);
+        return Output::with_error(
+            ErrorKind::Shape,
+            "balance field missing — API shape may have changed",
+        );
     };
     Output {
         unlinked_devices: unlinked_devices(input),

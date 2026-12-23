@@ -414,3 +414,243 @@ async fn live_grass_salad_traffmonetizer_packetstream_proxyrack_earnapp_auth_tex
         "Authentication failed — check auth JWT cookie"
     );
 }
+
+#[tokio::test]
+async fn live_login_status_matrix_matches_3x_for_all_login_providers() {
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let statuses = [
+        StatusCode::BAD_REQUEST,
+        StatusCode::UNAUTHORIZED,
+        StatusCode::FORBIDDEN,
+        StatusCode::NOT_FOUND,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        StatusCode::TOO_MANY_REQUESTS,
+        StatusCode::INTERNAL_SERVER_ERROR,
+    ];
+
+    // 1. IPRoyal: 422 -> Auth("Login failed — check email/password"),
+    //    429 -> Transient("Pawns rate-limited..."),
+    //    401/403 -> Auth (generic, NOT "Login failed" and NOT user_disabled),
+    //    500 -> Transient, 400/404 -> None.
+    for status in statuses {
+        let base = spawn(Router::new().route(
+            "/api/v1/users/tokens",
+            post(
+                move || async move { (status, Json(json!({"error": {"code": "user_disabled"}}))) },
+            ),
+        ))
+        .await;
+        let out = collect_one(
+            "iproyal",
+            &cfg(&[("iproyal_email", "a@b.c"), ("iproyal_password", "pw")]),
+            Context::default(),
+            None,
+            &client,
+            &EndpointOverrides::new().with_base("iproyal", &base),
+        )
+        .await;
+        let expected_kind = match status.as_u16() {
+            401 | 403 => Some(ErrorKind::Auth),
+            422 => None, // user_disabled on 422 ONLY
+            429 | 500 => Some(ErrorKind::Transient),
+            _ => None, // 400, 404
+        };
+        assert_eq!(out.error_kind, expected_kind, "iproyal status {status}");
+        if status == StatusCode::FORBIDDEN {
+            assert!(
+                !out.error.contains("Account disabled"),
+                "403 must not trigger 422-only user_disabled: {}",
+                out.error
+            );
+            assert!(
+                !out.error.contains("Login failed — check email/password"),
+                "403 must use generic auth error, not 422 password text: {}",
+                out.error
+            );
+        }
+    }
+
+    // 2. IdlePay: 401 -> Auth, 403 -> Shape, 500 -> Transient,
+    //    400 (without "verification"), 404, 422, 429 -> None.
+    for status in statuses {
+        let base = spawn(
+            Router::new()
+                .route(
+                    "/auth/login",
+                    get(|| async {
+                        (
+                            StatusCode::OK,
+                            [("set-cookie", "ipaycsrf=tok123; Path=/")],
+                            "ok",
+                        )
+                    }),
+                )
+                .route(
+                    "/api/auth/login",
+                    post(move || async move { (status, Json(json!({"message": "bad request"}))) }),
+                ),
+        )
+        .await;
+        let out = collect_one(
+            "idlepay",
+            &cfg(&[("idlepay_email", "a@b.c"), ("idlepay_password", "pw")]),
+            Context::default(),
+            None,
+            &client,
+            &EndpointOverrides::new().with_base("idlepay", &base),
+        )
+        .await;
+        let expected_kind = match status.as_u16() {
+            401 => Some(ErrorKind::Auth),
+            403 => Some(ErrorKind::Shape),
+            500 => Some(ErrorKind::Transient),
+            _ => None, // 400 without verification, 404, 422, 429
+        };
+        assert_eq!(out.error_kind, expected_kind, "idlepay status {status}");
+    }
+
+    // 3. Earn.fm: 400 -> Auth("Invalid credentials..."), 401/403 -> Auth (generic),
+    //    500 -> Transient, 404/422/429 -> None.
+    for status in statuses {
+        let base = spawn(Router::new().route(
+            "/auth/v1/token",
+            post(move || async move { (status, Json(json!({}))) }),
+        ))
+        .await;
+        let out = collect_one(
+            "earnfm",
+            &cfg(&[("earnfm_email", "a@b.c"), ("earnfm_password", "pw")]),
+            Context::default(),
+            None,
+            &client,
+            &EndpointOverrides::new().with_base("earnfm", &base),
+        )
+        .await;
+        let expected_kind = match status.as_u16() {
+            400 | 401 | 403 => Some(ErrorKind::Auth),
+            500 => Some(ErrorKind::Transient),
+            _ => None, // 404, 422, 429
+        };
+        assert_eq!(out.error_kind, expected_kind, "earnfm status {status}");
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            assert!(
+                !out.error.contains("Invalid credentials"),
+                "earnfm {status} goes through raise_for_status, not 400 text: {}",
+                out.error
+            );
+        }
+    }
+
+    // 4. Bitping, Honeygain, Mysterium, Repocket: all use raise_for_status ->
+    //    401/403 -> Auth, 500 -> Transient, 400/404/422/429 -> None.
+    type GenericLogin<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+    let generic_providers: &[GenericLogin<'_>] = &[
+        (
+            "bitping",
+            "/auth/login",
+            &[("bitping_email", "a@b.c"), ("bitping_password", "pw")],
+        ),
+        (
+            "honeygain",
+            "/api/v1/users/tokens",
+            &[("honeygain_email", "a@b.c"), ("honeygain_password", "pw")],
+        ),
+        (
+            "mysterium",
+            "/auth/login",
+            &[("mysterium_email", "a@b.c"), ("mysterium_password", "pw")],
+        ),
+        (
+            "repocket",
+            "/v1/accounts:signInWithPassword",
+            &[("repocket_email", "a@b.c"), ("repocket_password", "pw")],
+        ),
+    ];
+    for (slug, path, pairs) in generic_providers {
+        for status in statuses {
+            let base = spawn(
+                Router::new().route(path, post(move || async move { (status, Json(json!({}))) })),
+            )
+            .await;
+            let overrides = if *slug == "repocket" {
+                EndpointOverrides::new().with_base("repocket_auth", &base)
+            } else {
+                EndpointOverrides::new().with_base(*slug, &base)
+            };
+            let out = collect_one(
+                slug,
+                &cfg(pairs),
+                Context::default(),
+                None,
+                &client,
+                &overrides,
+            )
+            .await;
+            let expected_kind = match status.as_u16() {
+                401 | 403 => Some(ErrorKind::Auth),
+                500 => Some(ErrorKind::Transient),
+                _ => None, // 400, 404, 422, 429
+            };
+            assert_eq!(out.error_kind, expected_kind, "{slug} status {status}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn live_storj_unreachable_advice_and_userinfo_stripping() {
+    let client = HttpClient::new(Duration::from_secs(2)).with_retry_backoff(Duration::ZERO);
+    // Bind and immediately drop a local listener so the port refuses connections deterministically.
+    let closed_port = {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+
+    // 1. Plain URL: exact 3.x advice with the configured address.
+    let plain_url = format!("http://127.0.0.1:{closed_port}");
+    let out = collect_one(
+        "storj",
+        &cfg(&[("storj_api_url", &plain_url)]),
+        Context::default(),
+        None,
+        &client,
+        &EndpointOverrides::new(),
+    )
+    .await;
+    assert_eq!(out.state, State::Error);
+    assert_eq!(out.error_kind, None);
+    assert_eq!(
+        out.error,
+        format!(
+            "Storagenode API not reachable at {plain_url} — if running in Docker, \
+             use the node's LAN IP instead of localhost (e.g. http://192.168.1.x:14002)"
+        )
+    );
+
+    // 2. URL with embedded credentials: username and password must never appear in error text.
+    let cred_url = format!("http://alice:s3cr3t-pw@127.0.0.1:{closed_port}");
+    let out_cred = collect_one(
+        "storj",
+        &cfg(&[("storj_api_url", &cred_url)]),
+        Context::default(),
+        None,
+        &client,
+        &EndpointOverrides::new(),
+    )
+    .await;
+    assert_eq!(out_cred.error_kind, None);
+    assert!(
+        !out_cred.error.contains("alice"),
+        "username leaked: {}",
+        out_cred.error
+    );
+    assert!(
+        !out_cred.error.contains("s3cr3t-pw"),
+        "password leaked: {}",
+        out_cred.error
+    );
+    assert!(
+        out_cred.error.contains(&plain_url),
+        "host:port should remain in advice: {}",
+        out_cred.error
+    );
+}

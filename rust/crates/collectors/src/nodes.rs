@@ -112,7 +112,10 @@ fn bitping(input: &Input) -> Output {
     };
     match number(&data["usdEarnings"]) {
         Some(usd) => Output::reading(rounded(usd, 4)),
-        None => Output::error(ErrorKind::Shape),
+        None => Output::with_error(
+            ErrorKind::Shape,
+            "usdEarnings field missing — API shape may have changed",
+        ),
     }
 }
 

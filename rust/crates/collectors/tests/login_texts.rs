@@ -410,3 +410,107 @@ fn pool_address_and_unseen_texts() {
         "unMineable has no record of this DOGE address yet. Check that it is exactly the address your miner uses; a miner that has not sent shares yet also shows this."
     );
 }
+
+#[test]
+fn shape_error_texts_match_3x() {
+    type ShapeCase<'a> = (&'a str, Vec<Response>, &'a str);
+    let cases: Vec<ShapeCase<'_>> = vec![
+        (
+            "bitping",
+            vec![resp("GET", "/api/v2/payouts/earnings", 200, json!({}))],
+            "usdEarnings field missing — API shape may have changed",
+        ),
+        (
+            "earnapp",
+            vec![
+                resp("GET", "/dashboard/api/sec/rotate_xsrf", 200, json!({})),
+                resp("GET", "/dashboard/api/money", 200, json!([1, 2, 3])),
+            ],
+            "EarnApp response is not a JSON object — API shape may have changed",
+        ),
+        (
+            "earnapp",
+            vec![
+                resp("GET", "/dashboard/api/sec/rotate_xsrf", 200, json!({})),
+                resp("GET", "/dashboard/api/money", 200, json!({})),
+            ],
+            "balance field missing — API shape may have changed",
+        ),
+        (
+            "earnfm",
+            vec![resp(
+                "GET",
+                "/v2/harvester/view_balance",
+                200,
+                json!({"data": {}}),
+            )],
+            "totalBalance field missing — API shape may have changed",
+        ),
+        (
+            "honeygain",
+            vec![resp(
+                "GET",
+                "/api/v1/users/balances",
+                200,
+                json!({"data": {"payout": {}}}),
+            )],
+            "usd_cents field missing — API shape may have changed",
+        ),
+        (
+            "iproyal",
+            vec![resp(
+                "GET",
+                "/api/v1/users/me/balance-dashboard",
+                200,
+                json!({}),
+            )],
+            "balance field missing — API shape may have changed",
+        ),
+        (
+            "proxyrack",
+            vec![resp("POST", "/api/balance", 200, json!({"data": {}}))],
+            "balance field missing — API shape may have changed",
+        ),
+        (
+            "repocket",
+            vec![resp("GET", "/api/reports/current", 200, json!({}))],
+            "centsCredited field missing — API shape may have changed",
+        ),
+        (
+            "salad",
+            vec![resp("GET", "/api/v1/profile/balance", 200, json!({}))],
+            "currentBalance field missing — API shape may have changed",
+        ),
+        (
+            "traffmonetizer",
+            vec![resp(
+                "GET",
+                "/api/app_user/get_balance",
+                200,
+                json!({"data": {}}),
+            )],
+            "balance field missing — API shape may have changed",
+        ),
+        (
+            "packetstream",
+            vec![html_resp(
+                "/dashboard",
+                200,
+                Some("/dashboard"),
+                "<html>empty</html>",
+            )],
+            "Could not parse balance from dashboard — page structure may have changed",
+        ),
+    ];
+
+    for (slug, responses, expected) in cases {
+        let out = parse(
+            slug,
+            Input::new(json!({}), None, Context::default(), responses),
+        )
+        .unwrap();
+        assert_eq!(out.state, State::Error, "{slug}");
+        assert_eq!(out.error_kind, Some(ErrorKind::Shape), "{slug}");
+        assert_eq!(out.error, expected, "{slug}");
+    }
+}

@@ -81,13 +81,16 @@ pub async fn collect(
                  so CashPilot can't read the balance. Your email and password are not the problem.",
             );
         }
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified("HTTP 400");
     }
     if sign_in.status == 403 {
         return Output::with_error(ErrorKind::Shape, "IdlePay refused the sign-in (HTTP 403)");
     }
-    if matches!(sign_in.status, 429 | 500..=599) {
+    if (500..=599).contains(&sign_in.status) {
         return Output::error(ErrorKind::Transient);
+    }
+    if !(200..=299).contains(&sign_in.status) {
+        return Output::unclassified(format!("HTTP {}", sign_in.status));
     }
 
     let overview = match client

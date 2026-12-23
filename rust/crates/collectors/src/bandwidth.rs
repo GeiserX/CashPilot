@@ -29,8 +29,13 @@ pub fn parse(slug: &str, input: &Input) -> Output {
     let Some(body) = json_body(response) else {
         return Output::unclassified("invalid JSON response");
     };
+    let missing_msg = match slug {
+        "earnfm" => "totalBalance field missing — API shape may have changed",
+        "repocket" => "centsCredited field missing — API shape may have changed",
+        _ => "balance field missing — API shape may have changed",
+    };
     let Some(raw) = body.pointer(field) else {
-        return Output::error(ErrorKind::Shape);
+        return Output::with_error(ErrorKind::Shape, missing_msg);
     };
     let amount = match (slug, raw) {
         ("proxyrack", Value::String(s)) => number(&Value::String(s.replace('$', ""))),
@@ -38,7 +43,7 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         _ => number(raw),
     };
     let Some(amount) = amount else {
-        return Output::error(ErrorKind::Shape);
+        return Output::with_error(ErrorKind::Shape, missing_msg);
     };
     let mut output = Output::reading(round_usd(amount));
     if slug == "proxyrack" {
@@ -251,7 +256,10 @@ fn packetstream(response: &Response) -> Output {
     }
     match legacy_balance(html) {
         Some(value) => Output::reading(round_usd(value)),
-        None => Output::error(ErrorKind::Shape),
+        None => Output::with_error(
+            ErrorKind::Shape,
+            "Could not parse balance from dashboard — page structure may have changed",
+        ),
     }
 }
 
