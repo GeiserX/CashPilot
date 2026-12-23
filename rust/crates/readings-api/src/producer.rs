@@ -148,7 +148,7 @@ fn assess(
         None if collector => ("unknown", "Not enough earnings history yet to judge."),
         None => (
             "unknown",
-            "This service has no collector, so CashPilot cannot see its earnings. Only declared log signals can say anything about it.",
+            "This service has no collector, so CashPilotClub cannot see its earnings. Only declared log signals can say anything about it.",
         ),
     };
     severity = severity.max(rank(state));
