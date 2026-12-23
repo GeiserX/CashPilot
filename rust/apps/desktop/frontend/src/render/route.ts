@@ -17,7 +17,9 @@ import { ht, t } from "./i18n.js";
  * `draft` is what the owner picked in the box before a redraw: a proxy id, null for
  * this computer's own IP, or undefined for no pick (the recorded route is selected).
  * A redraw must keep the pick, or a proxy chosen for an unrouted service would fall
- * back to Direct and the next deploy would show this computer's IP unasked.
+ * back to Direct and the next deploy would show this computer's IP unasked. For the
+ * same reason a picked or recorded proxy that is gone from the list stays selected,
+ * marked as not available.
  */
 export function routeChoiceSection(service: Service, route: RouteState | null | undefined, draft?: number | null): string {
   if (service.manualOnly || service.custom || !route) return "";
@@ -27,10 +29,12 @@ export function routeChoiceSection(service: Service, route: RouteState | null | 
   if (refusal) {
     return `<p class="muted compact-copy route-hint">${ht("route.ownIp")} ${escapeHtml(refusal)}</p>`;
   }
-  if (proxies.length === 0 && !route.proxiedOnly) return "";
   const current = draft !== undefined ? draft : route.recorded?.[service.slug];
+  const gone = typeof current === "number" && proxyGone(current, route);
+  if (proxies.length === 0 && !route.proxiedOnly && !gone) return "";
   const options = [
     route.proxiedOnly ? "" : `<option value="">${ht("route.direct")}</option>`,
+    gone ? `<option value="${current}" selected>${escapeHtml(goneProxyText(current))}</option>` : "",
     ...proxies.map((p) => {
       const exit = [p.exitIp, p.country ? `(${p.country})` : ""].filter(Boolean).join(" ");
       const proxy = p.name || t("route.proxyN", { id: p.id });
@@ -49,6 +53,16 @@ export function routeChoiceSection(service: Service, route: RouteState | null | 
       ${(route.needs?.[service.slug] || []).map((key) => `<label class="muted compact-copy route-hint"><input type="checkbox" data-wizard-route-ack="${slug}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`).join("")}
     </div>
   `;
+}
+
+/** Whether a proxy is no longer in the list of this computer's proxies. */
+function proxyGone(id: number, route: RouteState): boolean {
+  return !(route.proxies || []).some((p) => p.id === id);
+}
+
+/** What the Route box and a refused deploy say of a proxy that is gone; only its id is left. */
+function goneProxyText(id: number): string {
+  return `${t("route.through", { proxy: t("route.proxyN", { id }) })}: ${t("securevm.unavailable")}`;
 }
 
 /** The words of one tick a service needs behind a proxy (proxies.Acknowledgements). */
@@ -124,8 +138,8 @@ export interface RouteDeployCalls<D, R> {
 
 /**
  * Deploy from the setup card. A routed deploy runs the catalog image once, so a chosen
- * image or more than one copy is refused. The deploy binding saves credentials
- * when the service deploys successfully.
+ * image or more than one copy is refused, and so is a proxy that is gone. The deploy
+ * binding saves credentials when the service deploys successfully.
  */
 export async function runRouteDeploy<D, R>(
   slug: string,
@@ -135,6 +149,9 @@ export async function runRouteDeploy<D, R>(
   route: RouteState | null | undefined,
   calls: RouteDeployCalls<D, R>,
 ): Promise<RouteDeployOutcome<D, R>> {
+  if (proxyId !== null && route && proxyGone(proxyId, route)) {
+    return { kind: "refused", message: `${goneProxyText(proxyId)} ${t("where.nothingDeployed")}` };
+  }
   if (proxyId !== null && (image || (instances !== null && instances > 1))) {
     return {
       kind: "refused",
