@@ -119,6 +119,16 @@ smoke_role worker 8081 '{"8081/tcp":{}}' \
     '{"worker":"box","heartbeat":{"state":"unconfigured"},"docker":{"state":"reachable"}}' \
     '{"status":"ok","worker":"box"}'
 
+# Worker image ships the static cashpilot-env secret shim and it runs.
+shim_rc=0
+shim_out=$(docker_local run --rm --pull=never --network=none \
+    --entrypoint /usr/local/lib/cashpilot/cashpilot-env \
+    cashpilot-rust-worker:disposable 2>&1) || shim_rc=$?
+[[ $shim_rc -eq 127 && $shim_out == *"cashpilot-env: no program to run"* ]] || {
+    echo "worker cashpilot-env shim check failed (rc=$shim_rc): $shim_out" >&2
+    exit 1
+}
+
 # Matrix row 1 + CARRIED q5: `cashpilot check` alias works in both images. The worker
 # has no Docker here, so its check exits 2: ownership could not be inspected.
 for role in server worker; do

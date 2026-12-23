@@ -19,6 +19,20 @@ fn main() -> ExitCode {
     {
         return gvisor_probe();
     }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "fence-helper")
+    {
+        let action = std::env::args().nth(2).unwrap_or_default();
+        return cashpilot_worker::fence_helper::run_cli(&action);
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "isolation-probe")
+    {
+        let mode = std::env::args().nth(2).unwrap_or_default();
+        return cashpilot_worker::isolation_probe::run_cli(&mode);
+    }
     if let Some(code) = cashpilot_socket_policy::fix_owner::maybe_run_cli() {
         return ExitCode::from(code);
     }
