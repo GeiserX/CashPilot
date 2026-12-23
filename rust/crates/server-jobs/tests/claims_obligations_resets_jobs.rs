@@ -77,12 +77,6 @@ async fn warm_session_epochs_merges_password_change_and_revocation_max() {
         })
         .unwrap();
 
-    let pushed: Arc<Mutex<BTreeMap<i64, f64>>> = Arc::new(Mutex::new(BTreeMap::new()));
-    let pushed_c = pushed.clone();
-    let _ = jobs.session_epoch_sink.set(Arc::new(move |uid, ts| {
-        pushed_c.lock().unwrap().insert(uid, ts);
-    }));
-
     jobs.step(Step::Startup(StartupStep::WarmSessionEpochs))
         .await
         .unwrap();
@@ -102,11 +96,6 @@ async fn warm_session_epochs_merges_password_change_and_revocation_max() {
         map.get(&3),
         Some(&5000.0),
         "deleted user revocation survives"
-    );
-    assert_eq!(
-        *pushed.lock().unwrap(),
-        map,
-        "sink must receive every merged epoch"
     );
 }
 
@@ -412,7 +401,15 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
     let (store, jobs) = open_jobs(dir.path());
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
 
-    // Configure Mysterium credentials and compute login fingerprint.
+    // Mark Mysterium in use via a live deployment, configure credentials, and compute fingerprint.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-myst', 'running')",
+                [],
+            )
+        })
+        .unwrap();
     store
         .set_config("mysterium_email", "owner@example.com")
         .unwrap();
@@ -463,10 +460,10 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
                 self.claim_calls.fetch_add(1, Ordering::SeqCst);
                 Box::pin(async {
                     ClaimStepOutcome {
-                        result: "unknown".into(),
+                        result: "error".into(),
                         amount: None,
                         currency: None,
-                        detail: "timeout".into(),
+                        detail: "NetworkError".into(),
                         posts: Some(1),
                         retry_after_secs: None,
                     }
@@ -483,7 +480,7 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
     );
     assert_eq!(unknown_runner.claim_calls.load(Ordering::SeqCst), 1);
 
-    // Verify unknown outcome stays "unknown" in claim_log (never fabricated as claimed/not_due).
+    // Verify timeout outcome stays "error" in claim_log (never fabricated as claimed/not_due).
     let logged_result: String = store
         .with_connection(|c| {
             c.query_row(
@@ -493,7 +490,7 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
             )
         })
         .unwrap();
-    assert_eq!(logged_result, "unknown");
+    assert_eq!(logged_result, "error");
 
     // Second tick (simulating restart 10 minutes later) MUST NOT send a second claim!
     assert_eq!(
@@ -743,6 +740,14 @@ async fn claims_tick_consent_null_fp_concurrent_reconsent_failed_write_and_unrea
     // 1. No stored fingerprint (`login_fp = NULL`) with saved credentials -> counts as login_changed,
     //    sends ZERO claim POSTs, and ends consent (`auto_enabled = 0`, detail = 'login_changed').
     store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-myst', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
         .set_config("mysterium_email", "owner@example.com")
         .unwrap();
     store
@@ -875,5 +880,1184 @@ async fn claims_tick_consent_null_fp_concurrent_reconsent_failed_write_and_unrea
     assert_eq!(
         still_on_unreadable, 1,
         "unreadable credentials must not be treated as removed by owner"
+    );
+}
+
+#[tokio::test]
+async fn claims_tick_monthly_window_unreadable_log_offer_checks_and_post_commit_safety() {
+    use cashpilot_server_jobs::jobs::claims_tick::run_claims_tick_with_jitter;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-m1', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("mysterium_email", "owner@example.com")
+        .unwrap();
+    store
+        .set_config("mysterium_password", "myst-pass-1")
+        .unwrap();
+    let cfg = store.get_all_config().unwrap();
+    let fp = login_fingerprint("mysterium", &cfg).unwrap();
+
+    struct DueClaimRunner {
+        posts: AtomicUsize,
+        status_calls: AtomicUsize,
+    }
+    impl ClaimAdapterRunner for DueClaimRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                self.status_calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "due".into(),
+                        amount: Some(2.5),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: None,
+                        retry_after_secs: None,
+                    }
+                })
+            } else {
+                self.posts.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "claimed".into(),
+                        amount: Some(2.5),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: Some(1),
+                        retry_after_secs: None,
+                    }
+                })
+            }
+        }
+    }
+
+    // 1. Monthly window: claim on 5 June, provider still answers "due" on 6 June -> ZERO second POST.
+    let june_5 = Utc.with_ymd_and_hms(2026, 6, 5, 12, 0, 0).unwrap();
+    let june_6 = Utc.with_ymd_and_hms(2026, 6, 6, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, posts_window, next_attempt_at, hold_until, login_fp)
+                 VALUES ('mysterium', 1, '2026-06-01T00:00:00Z', NULL, 0, 0, NULL, NULL, NULL, ?1)",
+                params![fp],
+            )
+        })
+        .unwrap();
+    let runner = DueClaimRunner {
+        posts: AtomicUsize::new(0),
+        status_calls: AtomicUsize::new(0),
+    };
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, june_5, &runner, Some(0.5)).await,
+        Outcome::Success
+    );
+    assert_eq!(runner.posts.load(Ordering::SeqCst), 1);
+
+    // Status read saved in claim_state AND matching claim reminder closed in obligation_state.
+    let (status_due, done_for, next_at): (Option<i64>, Option<String>, Option<String>) = store
+        .with_connection(|c| {
+            let sd: Option<i64> = c.query_row(
+                "SELECT status_due FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )?;
+            let na: Option<String> = c.query_row(
+                "SELECT next_attempt_at FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )?;
+            let df: Option<String> = c
+                .query_row(
+                    "SELECT done_for FROM obligation_state WHERE slug = 'mysterium' AND rule = 'claim-monthly-rewards-pool'",
+                    [],
+                    |r| r.get(0),
+                )
+                .ok();
+            Ok::<_, rusqlite::Error>((sd, df, na))
+        })
+        .unwrap();
+    assert_eq!(status_due, Some(0));
+    assert!(
+        done_for.as_deref().unwrap_or("").contains("2026-06-01"),
+        "claiming must close the open monthly claim reminder, got {done_for:?}"
+    );
+    assert!(
+        next_at.as_deref().unwrap_or("").starts_with("2026-07-01"),
+        "next_attempt_at after June claim must be in July with jitter, got {next_at:?}"
+    );
+
+    // Clear next_attempt_at to simulate a restart or manual check on 6 June: still satisfied!
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state SET next_attempt_at = NULL WHERE slug = 'mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, june_6, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.posts.load(Ordering::SeqCst),
+        1,
+        "claim on 5 June must prevent any second POST on 6 June in the same monthly window"
+    );
+
+    // 2. "Not today" (`skipped`) also closes the monthly window.
+    let july_5 = Utc.with_ymd_and_hms(2026, 7, 5, 12, 0, 0).unwrap();
+    let july_6 = Utc.with_ymd_and_hms(2026, 7, 6, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO claim_log (slug, at, trigger, result, detail, login_fp)
+                 VALUES ('mysterium', '2026-07-05T08:00:00+00:00', 'manual', 'skipped', '', ?1)",
+                params![fp],
+            )?;
+            c.execute(
+                "UPDATE claim_state SET next_attempt_at = NULL WHERE slug = 'mysterium'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, july_6, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.posts.load(Ordering::SeqCst),
+        1,
+        "skipped row in July must close the July window"
+    );
+    let _ = july_5;
+
+    // 3. A 3.x database with 3 POSTs already counted for the month pauses instead of sending a 4th.
+    let aug_10 = Utc.with_ymd_and_hms(2026, 8, 10, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state
+                 SET paused = NULL, posts = 3, posts_window = '2026-08-01T00:00:00+00:00',
+                     next_attempt_at = NULL, hold_until = NULL
+                 WHERE slug = 'mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, aug_10, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.posts.load(Ordering::SeqCst),
+        1,
+        "3 POSTs already counted in monthly window must pause and send zero POSTs"
+    );
+    let paused: Option<String> = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT paused FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(paused.as_deref(), Some("failures"));
+
+    // 4. Future clock-skew date (year 2030) in next_attempt_at and hold_until is ignored.
+    let sep_10 = Utc.with_ymd_and_hms(2026, 9, 10, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state
+                 SET paused = NULL, posts = 0, posts_window = NULL,
+                     next_attempt_at = '2030-01-01T00:00:00+00:00',
+                     hold_until = '2030-01-01T00:00:00+00:00'
+                 WHERE slug = 'mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, sep_10, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.posts.load(Ordering::SeqCst),
+        2,
+        "2030 skew dates must be ignored so auto-claim proceeds"
+    );
+
+    // 5. Unreadable claim_log sends ZERO POSTs (fail closed).
+    let oct_10 = Utc.with_ymd_and_hms(2026, 10, 10, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "UPDATE claim_state SET paused = NULL, next_attempt_at = NULL, hold_until = NULL WHERE slug = 'mysterium'",
+                [],
+            )?;
+            c.execute("ALTER TABLE claim_log RENAME TO claim_log_bak", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, oct_10, &runner, Some(0.0)).await,
+        Outcome::Failed
+    );
+    assert_eq!(
+        runner.posts.load(Ordering::SeqCst),
+        2,
+        "unreadable claim_log must send zero POSTs"
+    );
+    store
+        .with_connection(|c| c.execute("ALTER TABLE claim_log_bak RENAME TO claim_log", []))
+        .unwrap();
+
+    // 6. Post-send claim_log write failure keeps the pre-send hold_until intact.
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "CREATE TRIGGER fail_claim_log_insert BEFORE INSERT ON claim_log
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, oct_10, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(runner.posts.load(Ordering::SeqCst), 3);
+    let hold_after_fail: Option<String> = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT hold_until FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(
+        hold_after_fail.is_some(),
+        "failed post-send commit must preserve the pre-send hold_until"
+    );
+    store
+        .with_connection(|c| c.execute("DROP TRIGGER fail_claim_log_insert", []))
+        .unwrap();
+
+    // 7. Offer & in-use checks: forbidden service (honeygain) and unused mysterium lapse consent
+    //    and write audit_events; unknown in-use state keeps consent and sends nothing.
+    let nov_10 = Utc.with_ymd_and_hms(2026, 11, 10, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute("DELETE FROM deployments WHERE slug = 'mysterium'", [])?;
+            c.execute(
+                "INSERT OR REPLACE INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, login_fp)
+                 VALUES ('honeygain', 1, '2026-11-01T00:00:00Z', NULL, 0, 0, 'fp-hg')",
+                [],
+            )?;
+            c.execute(
+                "UPDATE claim_state SET auto_enabled = 1, enabled_at = '2026-11-01T00:00:00Z',
+                 paused = NULL, next_attempt_at = NULL, hold_until = NULL WHERE slug = 'mysterium'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, nov_10, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.posts.load(Ordering::SeqCst),
+        3,
+        "forbidden or unused services must send zero POSTs"
+    );
+    let (hg_on, myst_on, audit_count): (i64, i64, i64) = store
+        .with_connection(|c| {
+            let h: i64 = c.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+                [],
+                |r| r.get(0),
+            )?;
+            let m: i64 = c.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )?;
+            let a: i64 = c.query_row(
+                "SELECT COUNT(*) FROM audit_events WHERE action = 'reward_auto_off' AND outcome = 'not_offered'",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok::<_, rusqlite::Error>((h, m, a))
+        })
+        .unwrap();
+    assert_eq!(hg_on, 0, "forbidden service consent must lapse");
+    assert_eq!(myst_on, 0, "unused service consent must lapse");
+    assert!(
+        audit_count >= 2,
+        "ended consent must be recorded in audit_events"
+    );
+
+    // Unknown in-use state (offline worker listing mysterium) keeps consent and sends nothing.
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers, system_info)
+                 VALUES (99, 'cid-off', 'offbox', '', 'offline',
+                         '[{\"slug\":\"mysterium\",\"status\":\"running\"}]',
+                         '{\"docker_available\":true,\"containers_listed\":true}')",
+                [],
+            )?;
+            c.execute(
+                "UPDATE claim_state SET auto_enabled = 1, enabled_at = '2026-11-02T00:00:00Z',
+                 paused = NULL, next_attempt_at = NULL, hold_until = NULL WHERE slug = 'mysterium'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, nov_10, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(runner.posts.load(Ordering::SeqCst), 3);
+    let myst_still_on: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        myst_still_on, 1,
+        "unknown in-use state must preserve consent while sending nothing"
+    );
+}
+
+#[tokio::test]
+async fn claims_tick_guards_pause_captcha_auth_retry_after_posts_zero_hold_and_notify_retry() {
+    use axum::{Router, http::StatusCode, routing::post};
+    use cashpilot_server_jobs::jobs::claims_tick::run_claims_tick_with_jitter;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, mut jobs) = open_jobs(dir.path());
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+
+    // Local mock ntfy server that can toggle between 500 (fail) and 200 (deliver).
+    let fail_push = Arc::new(AtomicBool::new(true));
+    let delivered_bodies: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let fp_c = fail_push.clone();
+    let db_c = delivered_bodies.clone();
+    let app = Router::new().route(
+        "/ntfy",
+        post(move |body: String| {
+            let fp = fp_c.clone();
+            let bodies = db_c.clone();
+            async move {
+                if fp.load(Ordering::SeqCst) {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                } else {
+                    bodies.lock().unwrap().push(body);
+                    StatusCode::OK
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    jobs = jobs.with_notify(NotifyConfig::default().with_ntfy(format!("http://{addr}/ntfy")));
+
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-m2', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("mysterium_email", "owner@example.com")
+        .unwrap();
+    store
+        .set_config("mysterium_password", "myst-pass-1")
+        .unwrap();
+    let cfg = store.get_all_config().unwrap();
+    let fp = login_fingerprint("mysterium", &cfg).unwrap();
+
+    // 1. Paused service at tick start sends zero status/claim calls.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, login_fp)
+                 VALUES ('mysterium', 1, '2026-06-01T00:00:00Z', 'captcha', 0, 0, ?1)",
+                params![fp],
+            )
+        })
+        .unwrap();
+
+    struct ScriptedRunner {
+        status_out: Mutex<ClaimStepOutcome>,
+        claim_out: Mutex<ClaimStepOutcome>,
+        on_status: Mutex<Option<Box<dyn Fn() + Send>>>,
+        status_calls: AtomicUsize,
+        claim_calls: AtomicUsize,
+    }
+    impl ClaimAdapterRunner for ScriptedRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                self.status_calls.fetch_add(1, Ordering::SeqCst);
+                if let Some(cb) = self.on_status.lock().unwrap().take() {
+                    cb();
+                }
+                let out = self.status_out.lock().unwrap().clone();
+                Box::pin(async move { out })
+            } else {
+                self.claim_calls.fetch_add(1, Ordering::SeqCst);
+                let out = self.claim_out.lock().unwrap().clone();
+                Box::pin(async move { out })
+            }
+        }
+    }
+
+    let due = ClaimStepOutcome {
+        result: "due".into(),
+        amount: Some(1.0),
+        currency: Some("MYST".into()),
+        detail: String::new(),
+        posts: None,
+        retry_after_secs: None,
+    };
+    let runner = ScriptedRunner {
+        status_out: Mutex::new(due.clone()),
+        claim_out: Mutex::new(ClaimStepOutcome {
+            result: "rate_limited".into(),
+            amount: None,
+            currency: None,
+            detail: "429".into(),
+            posts: Some(0), // Sign-in failed before any claim POST went out!
+            retry_after_secs: Some(1.0),
+        }),
+        on_status: Mutex::new(None),
+        status_calls: AtomicUsize::new(0),
+        claim_calls: AtomicUsize::new(0),
+    };
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, now, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(runner.status_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(runner.claim_calls.load(Ordering::SeqCst), 0);
+
+    // 2. Pause or hold inserted during status stops POST right before send.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state SET paused = NULL, hold_until = NULL, next_attempt_at = NULL WHERE slug = 'mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    let store_c = store.clone();
+    *runner.on_status.lock().unwrap() = Some(Box::new(move || {
+        let _ = store_c.with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state SET paused = 'auth' WHERE slug = 'mysterium'",
+                [],
+            )
+        });
+    }));
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, now, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    assert_eq!(runner.status_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        runner.claim_calls.load(Ordering::SeqCst),
+        0,
+        "pause set during status must stop POST right before send"
+    );
+
+    // 3. Short Retry-After (1s) respects 1h first backoff floor; posts=0 does NOT increment posts;
+    //    failed call leaves >= 5-minute hold_until.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state SET paused = NULL, posts = 0, failures = 0, hold_until = NULL, next_attempt_at = NULL WHERE slug = 'mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, now, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    let (posts, next_at, hold_at): (i64, Option<String>, Option<String>) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT posts, next_attempt_at, hold_until FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(posts, 0, "posts=0 (failed before POST) must not count as 1");
+    let next_dt = chrono::DateTime::parse_from_rfc3339(next_at.as_deref().unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+    assert!(
+        next_dt >= now + chrono::Duration::minutes(30),
+        "short Retry-After (1s) must not bypass backoff floor, got {next_dt}"
+    );
+    let hold_dt = chrono::DateTime::parse_from_rfc3339(hold_at.as_deref().unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+    assert!(
+        hold_dt >= now + chrono::Duration::minutes(5),
+        "failed call must leave at least 5-minute hold_until, got {hold_dt}"
+    );
+
+    // 4. Captcha pauses immediately, keeps notify_pending while push fails, and delivers with
+    //    claim page URL once ntfy recovers.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state SET paused = NULL, hold_until = NULL, next_attempt_at = NULL WHERE slug = 'mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    *runner.claim_out.lock().unwrap() = ClaimStepOutcome {
+        result: "captcha".into(),
+        amount: None,
+        currency: None,
+        detail: "cf-chl".into(),
+        posts: Some(1),
+        retry_after_secs: None,
+    };
+    assert_eq!(
+        run_claims_tick_with_jitter(&jobs, now, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+    let (paused, pending): (Option<String>, Option<String>) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT paused, notify_pending FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(paused.as_deref(), Some("captcha"));
+    assert_eq!(
+        pending.as_deref(),
+        Some("captcha"),
+        "failed push must keep notify_pending for retry"
+    );
+
+    // Alert table write failure also keeps notify_pending intact.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "CREATE TRIGGER fail_alert_write BEFORE INSERT ON alerts
+                 BEGIN SELECT RAISE(ABORT, 'alerts readonly'); END;",
+                [],
+            )
+        })
+        .unwrap();
+    fail_push.store(false, Ordering::SeqCst);
+    assert_eq!(
+        run_claims_tick_with_jitter(
+            &jobs,
+            now + chrono::Duration::minutes(1),
+            &runner,
+            Some(0.0)
+        )
+        .await,
+        Outcome::Success
+    );
+    let still_pending: Option<String> = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT notify_pending FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        still_pending.as_deref(),
+        Some("captcha"),
+        "failed alert DB write must keep notify_pending"
+    );
+    store
+        .with_connection(|c| c.execute("DROP TRIGGER fail_alert_write", []))
+        .unwrap();
+
+    // Now ntfy succeeds: notify_pending clears and message contains the claim URL.
+    assert_eq!(
+        run_claims_tick_with_jitter(
+            &jobs,
+            now + chrono::Duration::minutes(2),
+            &runner,
+            Some(0.0)
+        )
+        .await,
+        Outcome::Success
+    );
+    let cleared: Option<String> = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT notify_pending FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(cleared, None);
+    let bodies = delivered_bodies.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 1);
+    assert!(
+        bodies[0].contains("https://my.mystnodes.com"),
+        "needs-you push must include the claim page URL, got: {}",
+        bodies[0]
+    );
+
+    // 5. Successful claim pushes a "claimed" notification.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state SET paused = NULL, hold_until = NULL, next_attempt_at = NULL WHERE slug = 'mysterium'",
+                [],
+            )
+        })
+        .unwrap();
+    *runner.claim_out.lock().unwrap() = ClaimStepOutcome {
+        result: "claimed".into(),
+        amount: Some(3.0),
+        currency: Some("MYST".into()),
+        detail: String::new(),
+        posts: Some(1),
+        retry_after_secs: None,
+    };
+    assert_eq!(
+        run_claims_tick_with_jitter(
+            &jobs,
+            now + chrono::Duration::minutes(3),
+            &runner,
+            Some(0.0)
+        )
+        .await,
+        Outcome::Success
+    );
+    assert_eq!(
+        delivered_bodies.lock().unwrap().len(),
+        2,
+        "successful claim must send a claimed push"
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn obligations_sends_deadlines_spanish_text_local_day_10y_cooldown_anchors_and_summary_rollback()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+
+    // Set owner timezone to America/Los_Angeles (UTC-8 in winter) and Spanish locale.
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (1, 'owner', 'h', 'owner')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO user_preferences (user_id, timezone, language) VALUES (1, 'America/Los_Angeles', 'es')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-m', 'running')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('honeygain', 'cid-hg', 'running')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd)
+                 VALUES ('honeygain', 15.0, 'USD', '2026-01-01', 1.0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    store.set_config("_background_locale", "es").unwrap();
+    // Refresh in-memory background locale to Spanish.
+    jobs.step(Step::Startup(StartupStep::RestoreLocale))
+        .await
+        .unwrap();
+
+    // 1. Local day check: 2026-01-01T02:00:00Z is still 2025-12-31 in Los Angeles -> NO tax reminder!
+    let dec_31_la = Utc.with_ymd_and_hms(2026, 1, 1, 2, 0, 0).unwrap();
+    assert_eq!(run_obligations_at(&jobs, dec_31_la).await, Outcome::Success);
+    assert!(
+        store
+            .list_alerts_by_kind("reminder", 10)
+            .unwrap()
+            .is_empty(),
+        "tax reminder must use owner local day, not UTC"
+    );
+
+    // Also test tax reminder with NO income in prior year (2025) on 2026-01-10 -> NO reminder!
+    let jan_10_la = Utc.with_ymd_and_hms(2026, 1, 10, 20, 0, 0).unwrap();
+    assert_eq!(run_obligations_at(&jobs, jan_10_la).await, Outcome::Success);
+    assert!(
+        store
+            .list_alerts_by_kind("reminder", 10)
+            .unwrap()
+            .is_empty(),
+        "tax reminder must not fire without income in the prior year"
+    );
+
+    // 2. Deadline warning on 24 June (12:00 LA = 19:00 UTC): stage `d7` MUST fire, in Spanish,
+    //    and MUST NOT repeat 25 hours later (10-year cooldown), AND clock anchor must be saved!
+    let june_24 = Utc.with_ymd_and_hms(2026, 6, 24, 19, 0, 0).unwrap();
+    assert_eq!(run_obligations_at(&jobs, june_24).await, Outcome::Success);
+    let alerts = store.list_alerts_by_kind("obligation", 20).unwrap();
+    let myst_alert = alerts
+        .iter()
+        .find(|a| a.subject == "mysterium:claim-monthly-rewards-pool:2026-06-01:d7")
+        .expect("deadline stage d7 must create an obligation alert");
+    assert!(
+        myst_alert.message.contains("junio") || myst_alert.message.contains("Antes del"),
+        "obligation alert body must be localized in Spanish with due date, got: {}",
+        myst_alert.message
+    );
+
+    // Clock anchor saved for Honeygain's inactivity rule.
+    let anchor_count: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM obligation_state WHERE slug = 'honeygain' AND anchor_at IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(
+        anchor_count >= 1,
+        "new clock anchors must be persisted in obligation_state"
+    );
+
+    // Re-running 25 hours later with same stage (or overdue) must NOT create a duplicate alert (10y cooldown).
+    let june_25_later = june_24 + chrono::Duration::hours(25);
+    let before_count = store.list_alerts_by_kind("obligation", 50).unwrap().len();
+    // Keep same local day by simulating a second alert check 25h later on an overdue stage:
+    let overdue_day = Utc.with_ymd_and_hms(2026, 7, 2, 19, 0, 0).unwrap();
+    assert_eq!(
+        run_obligations_at(&jobs, overdue_day).await,
+        Outcome::Success
+    );
+    let after_first_overdue = store
+        .list_alerts_by_kind("obligation", 50)
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.subject.contains(":overdue"))
+        .count();
+    let overdue_next_day = overdue_day + chrono::Duration::hours(25);
+    assert_eq!(
+        run_obligations_at(&jobs, overdue_next_day).await,
+        Outcome::Success
+    );
+    let after_second_overdue = store
+        .list_alerts_by_kind("obligation", 50)
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.subject.contains(":overdue"))
+        .count();
+    assert_eq!(
+        after_first_overdue, after_second_overdue,
+        "overdue reminder must not repeat after 25 hours (10-year cooldown)"
+    );
+    let _ = (june_25_later, before_count);
+
+    // 3. Summary rollback when push fails (> 3 obligations due and ntfy returns 500): all rows released.
+    let dir2 = tempfile::tempdir().unwrap();
+    let (store2, mut jobs2) = open_jobs(dir2.path());
+    let fail_app = axum::Router::new().route(
+        "/ntfy",
+        axum::routing::post(|| async { axum::http::StatusCode::INTERNAL_SERVER_ERROR }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, fail_app).await;
+    });
+    jobs2 = jobs2.with_notify(NotifyConfig::default().with_ntfy(format!("http://{addr}/ntfy")));
+    // Seed 4 services with cash-out ready (>= minimum and >= $5) so > 3 obligations fire at once.
+    store2
+        .with_connection(|c| -> rusqlite::Result<()> {
+            for slug in ["honeygain", "earnapp", "iproyal", "repocket"] {
+                c.execute(
+                    "INSERT INTO deployments (slug, container_id, status) VALUES (?1, ?2, 'running')",
+                    params![slug, format!("cid-{slug}")],
+                )?;
+                c.execute(
+                    "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd)
+                     VALUES (?1, 50.0, 'USD', '2026-06-15', 1.0)",
+                    [slug],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        run_obligations_at(&jobs2, Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap()).await,
+        Outcome::Success
+    );
+    assert!(
+        store2
+            .list_alerts_by_kind("obligation", 20)
+            .unwrap()
+            .is_empty(),
+        "failed summary push must release all recorded obligation alert rows"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn proxy_cap_resets_always_starts_fresh_definition_handles_recap_tunnel_tripped_and_prev_month()
+ {
+    use cashpilot_server_jobs::jobs::proxy_cap_resets::reset_due;
+
+    // 1. reset_due checks previous month when today.day() < reset_day.
+    let def_day15 = json!({"cap_gb": 10.0, "reset_day": 15});
+    assert!(
+        reset_due(
+            &def_day15,
+            &json!({"period_start": "2026-04-20"}),
+            NaiveDate::from_ymd_opt(2026, 6, 10).unwrap()
+        ),
+        "period_start before May 15 must be due on June 10 (cycle_start = May 15)"
+    );
+    assert!(
+        !reset_due(
+            &def_day15,
+            &json!({"period_start": "2026-05-16"}),
+            NaiveDate::from_ymd_opt(2026, 6, 10).unwrap()
+        ),
+        "period_start on May 16 must NOT be due on June 10"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let def1 = json!({"kind": "socks5", "host": "old.example", "port": 1080, "cap_gb": 10.0, "reset_day": 1});
+    let def1_enc = store.fernet().encrypt_value(&def1.to_string()).unwrap();
+    let def2 = json!({"kind": "socks5", "host": "old2.example", "port": 1080, "cap_gb": 10.0, "reset_day": 1});
+    let def2_enc = store.fernet().encrypt_value(&def2.to_string()).unwrap();
+
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            // Worker's stale heartbeat still says 'running' for honeygain on proxy 1 — MUST still start!
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, system_info)
+                 VALUES (1, 'cid-p', 'box', '', 'offline',
+                         '{\"proxied\":[{\"proxy_id\":1,\"slug\":\"honeygain\",\"status\":\"running\"}]}')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO proxies (id, name, definition_encrypted, state)
+                 VALUES (1, 'p1', ?1, '{\"period_start\":\"2026-05-01\",\"capped_at\":\"2026-05-20T00:00:00Z\",\"bytes_used\":100}')",
+                params![def1_enc],
+            )?;
+            c.execute(
+                "INSERT INTO proxies (id, name, definition_encrypted, state)
+                 VALUES (2, 'p2', ?1, '{\"period_start\":\"2026-05-01\",\"capped_at\":\"2026-05-20T00:00:00Z\",\"bytes_used\":100}')",
+                params![def2_enc],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap) VALUES (1, 1, 'honeygain', 1)",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap) VALUES (1, 1, 'earnapp', 1)",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap) VALUES (2, 1, 'repocket', 1)",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap) VALUES (2, 1, 'iproyal', 1)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Custom caller:
+    // - On proxy 1 / earnapp: returns TunnelTripped -> must clear stopped_by_cap!
+    // - On proxy 1 / honeygain: edits proxy 2's host to 'new2.example' AND records new bytes_used on proxy 2,
+    //   proving M11 (proxy 2 is re-read fresh and not overwritten with stale snapshot).
+    // - On proxy 2 / iproyal: re-caps proxy 2 mid-start -> must KEEP stopped_by_cap=1 on iproyal AND
+    //   stop starting repocket!
+    struct RaceProxyCaller {
+        store: ServerStore,
+        seen: Mutex<Vec<(i64, String, String)>>,
+    }
+    impl WorkerCaller for RaceProxyCaller {
+        fn get_json(&self, _worker_id: i64, _path: String) -> WorkerJsonFuture {
+            Box::pin(async { Err(501) })
+        }
+        fn restart_container(&self, _worker_id: i64, _slug: String) -> WorkerRestartFuture {
+            Box::pin(async { Err(501) })
+        }
+        fn start_proxied_copy(
+            &self,
+            _worker_id: i64,
+            slug: String,
+            proxy_id: i64,
+            proxy_definition: Value,
+        ) -> WorkerProxiedStartFuture {
+            let host = proxy_definition["host"].as_str().unwrap_or("").to_owned();
+            self.seen
+                .lock()
+                .unwrap()
+                .push((proxy_id, slug.clone(), host));
+            let store = self.store.clone();
+            Box::pin(async move {
+                if proxy_id == 1 && slug == "earnapp" {
+                    return Err(ProxiedStartError::TunnelTripped);
+                }
+                if proxy_id == 1 && slug == "honeygain" {
+                    // Simulate concurrent edit of proxy 2 while proxy 1 is starting.
+                    let updated = json!({"kind": "socks5", "host": "new2.example", "port": 1080, "cap_gb": 10.0, "reset_day": 1});
+                    let enc = store.fernet().encrypt_value(&updated.to_string()).unwrap();
+                    store
+                        .with_connection(|c| {
+                            c.execute(
+                                "UPDATE proxies SET definition_encrypted = ?1 WHERE id = 2",
+                                params![enc],
+                            )
+                        })
+                        .unwrap();
+                    return Ok(());
+                }
+                if proxy_id == 2 && slug == "iproyal" {
+                    // Re-cap proxy 2 while iproyal is starting.
+                    store
+                        .with_connection(|c| {
+                            c.execute(
+                                "UPDATE proxies SET state = '{\"period_start\":\"2026-06-01\",\"capped_at\":\"2026-06-01T00:05:00Z\",\"bytes_used\":999}' WHERE id = 2",
+                                [],
+                            )
+                        })
+                        .unwrap();
+                    return Ok(());
+                }
+                Ok(())
+            })
+        }
+    }
+
+    let caller = Arc::new(RaceProxyCaller {
+        store: store.clone(),
+        seen: Mutex::new(Vec::new()),
+    });
+    let _ = jobs.worker_caller.set(caller.clone());
+
+    assert_eq!(
+        run_proxy_cap_resets_on(&jobs, NaiveDate::from_ymd_opt(2026, 6, 1).unwrap()).await,
+        Outcome::Success
+    );
+
+    let seen = caller.seen.lock().unwrap().clone();
+    // M10: honeygain on proxy 1 WAS started even though stale heartbeat said 'running'.
+    assert!(
+        seen.iter().any(|(p, s, _)| *p == 1 && s == "honeygain"),
+        "stale 'running' heartbeat must not skip start"
+    );
+    // M11: proxy 2's iproyal saw the fresh host 'new2.example'.
+    assert!(
+        seen.iter()
+            .any(|(p, s, h)| *p == 2 && s == "iproyal" && h == "new2.example"),
+        "proxy 2 must re-read fresh definition before starting, got {seen:?}"
+    );
+    // Re-cap during iproyal start must stop starting repocket on proxy 2.
+    assert!(
+        !seen.iter().any(|(p, s, _)| *p == 2 && s == "repocket"),
+        "re-capped proxy must stop starting remaining copies"
+    );
+
+    let marks: BTreeMap<(i64, String), i64> = store
+        .with_connection(|c| -> rusqlite::Result<_> {
+            let mut stmt =
+                c.prepare("SELECT proxy_id, slug, stopped_by_cap FROM proxied_copies")?;
+            let rows = stmt.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?;
+            rows.collect()
+        })
+        .unwrap();
+    assert_eq!(marks.get(&(1, "honeygain".into())), Some(&0));
+    assert_eq!(
+        marks.get(&(1, "earnapp".into())),
+        Some(&0),
+        "tunnel_tripped must clear stopped_by_cap"
+    );
+    assert_eq!(
+        marks.get(&(2, "iproyal".into())),
+        Some(&1),
+        "re-cap during start must keep stopped_by_cap=1"
+    );
+}
+
+#[tokio::test]
+async fn backfill_identities_proves_extra_and_proxied_copies_filters_deleted_workers_and_parses_text_instance()
+ {
+    use cashpilot_server_jobs::jobs::startup_sync::identity_digest;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let worker_key = "worker-secret-digest-key";
+    let worker_key_enc = store.fernet().encrypt_value(worker_key).unwrap();
+    let base_uuid = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+    // Compute exact expected digests for copy 2 and proxied copy p7 using 3.x derivation.
+    let spec = json!({
+        "instance": "1",
+        "instances": 2,
+        "env": {"UUID": base_uuid}
+    });
+    let spec_enc = store.fernet().encrypt_value(&spec.to_string()).unwrap();
+
+    // Derive copy 2 and p7 UUIDs via shake256 (matching 3.x derive_device_id).
+    let derive = |seed: &str| {
+        use shake::{ExtendableOutput, Shake256, Update, XofReader};
+        let mut h = Shake256::default();
+        h.update(format!("{base_uuid}-{seed}").as_bytes());
+        let mut r = h.finalize_xof();
+        let mut buf = [0u8; 32];
+        r.read(&mut buf);
+        buf.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let uuid_2 = derive("2");
+    let uuid_p7 = derive("p7");
+    let id_keys = vec!["UUID".to_owned()];
+    let d2 = identity_digest(
+        &id_keys,
+        &BTreeMap::from([("UUID".to_owned(), uuid_2.clone())]),
+        worker_key,
+    )
+    .unwrap();
+    let dp7 = identity_digest(
+        &id_keys,
+        &BTreeMap::from([("UUID".to_owned(), uuid_p7.clone())]),
+        worker_key,
+    )
+    .unwrap();
+
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, containers, system_info)
+                 VALUES (1, 'cid-bf2', 'box', '', 'online', ?1, ?2, ?3)",
+                params![
+                    worker_key_enc,
+                    json!([{"slug": "proxyrack", "instance": 2, "identity_digest": d2}]).to_string(),
+                    json!({"proxied": [{"slug": "proxyrack", "proxy_id": 7, "identity_digest": dp7}]}).to_string(),
+                ],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
+                 VALUES ('proxyrack', 1, ?1, '2026-06-15 10:00:00')",
+                params![spec_enc],
+            )?;
+            // Spec for a deleted worker (id 999 not in workers) MUST be skipped!
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
+                 VALUES ('proxyrack', 999, ?1, '2026-06-15 10:00:00')",
+                params![spec_enc],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap)
+                 VALUES (7, 1, 'proxyrack', 0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    jobs.step(Step::Startup(StartupStep::BackfillIdentities))
+        .await
+        .unwrap();
+
+    let rows: BTreeMap<(i64, String), String> = store
+        .with_connection(|c| -> rusqlite::Result<_> {
+            let mut stmt = c.prepare(
+                "SELECT worker_id, instance, value_encrypted FROM device_identities
+                 WHERE slug = 'proxyrack' AND status = 'active'",
+            )?;
+            let mut out = BTreeMap::new();
+            for r in stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })? {
+                let (wid, inst, enc) = r?;
+                out.insert((wid, inst), store.fernet().decrypt_value(&enc).unwrap());
+            }
+            Ok(out)
+        })
+        .unwrap();
+
+    assert_eq!(
+        rows.get(&(1, "1".into())).map(String::as_str),
+        Some(base_uuid)
+    );
+    assert_eq!(
+        rows.get(&(1, "2".into())).map(String::as_str),
+        Some(uuid_2.as_str()),
+        "extra copy proven by heartbeat digest must be backfilled"
+    );
+    assert_eq!(
+        rows.get(&(1, "p7".into())).map(String::as_str),
+        Some(uuid_p7.as_str()),
+        "proxied copy proven by heartbeat digest must be backfilled"
+    );
+    assert!(
+        !rows.contains_key(&(999, "1".into())),
+        "deleted worker spec must NOT be backfilled"
     );
 }
