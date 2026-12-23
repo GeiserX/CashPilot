@@ -491,8 +491,14 @@ fn retry_after_parses_http_date_and_caps_at_31_days() {
 
     let make_resp = |val: &str| HttpResponse {
         status: 429,
-        headers: vec![("retry-after".to_owned(), val.to_owned())],
-        body: Vec::new(),
+        headers: std::collections::BTreeMap::from([(
+            "retry-after".to_owned(),
+            vec![val.to_owned()],
+        )]),
+        body: Default::default(),
+        final_path: String::new(),
+        method: "GET".to_owned(),
+        path_suffix: String::new(),
     };
     // 2026-06-15T12:00:00Z = 1781524800
     let now = 1_781_524_800.0;

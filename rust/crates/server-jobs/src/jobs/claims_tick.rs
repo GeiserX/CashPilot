@@ -234,31 +234,7 @@ fn load_claim_snapshot(
     jobs.store
         .with_connection_mut(|conn| {
             let tx = conn.transaction()?;
-            let mut stmt = tx.prepare("SELECT key, value FROM config")?;
-            let mut values = BTreeMap::new();
-            let mut unreadable_keys = BTreeSet::new();
-            let rows = stmt.query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-            })?;
-            for row in rows {
-                let (key, raw) = row?;
-                let Some(raw) = raw else {
-                    continue;
-                };
-                match jobs.store.fernet().decrypt_if_encrypted(&raw) {
-                    Ok(plain) => {
-                        values.insert(key, plain);
-                    }
-                    Err(_) => {
-                        unreadable_keys.insert(key);
-                    }
-                }
-            }
-            drop(stmt);
-            let settings = cashpilot_store_server::store::ConfigSnapshot {
-                values,
-                unreadable_keys,
-            };
+            let settings = jobs.store.config_snapshot_in(&tx)?;
             let (scene, accounts) = build_reward_snapshot(
                 &tx,
                 &settings,
