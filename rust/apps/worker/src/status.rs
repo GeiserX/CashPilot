@@ -363,19 +363,17 @@ fn shape_entry(inspected: &Value, deployed_by: &str) -> Option<Value> {
             set.into_iter().collect()
         })
         .unwrap_or_default();
-    let env_keys: Vec<String> = config
+    let mut env_key_set: BTreeSet<String> = config
         .and_then(|c| c.get("Env"))
         .and_then(Value::as_array)
         .map(|arr| {
-            let set: BTreeSet<String> = arr
-                .iter()
+            arr.iter()
                 .filter_map(Value::as_str)
                 .map(|item| item.split('=').next().unwrap_or("").to_owned())
-                .collect();
-            set.into_iter().collect()
+                .collect()
         })
         .unwrap_or_default();
-    let entrypoint: Option<Vec<String>> = config
+    let mut entrypoint: Option<Vec<String>> = config
         .and_then(|c| c.get("Entrypoint"))
         .and_then(Value::as_array)
         .map(|arr| {
@@ -384,10 +382,13 @@ fn shape_entry(inspected: &Value, deployed_by: &str) -> Option<Value> {
                 .map(ToOwned::to_owned)
                 .collect()
         });
-    let secrets_file = inspected
-        .pointer("/Config/Labels/cashpilot.secrets-file")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
+    let secrets_file = crate::secret_env::is_shimmed(inspected);
+    if secrets_file {
+        let (logical_ep, in_file) = crate::secret_env::logical_view(inspected);
+        entrypoint = logical_ep;
+        env_key_set.extend(in_file);
+    }
+    let env_keys: Vec<String> = env_key_set.into_iter().collect();
     let restart_policy = host
         .and_then(|h| h.get("RestartPolicy"))
         .and_then(|rp| rp.get("Name"))
