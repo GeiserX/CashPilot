@@ -1525,9 +1525,12 @@ fn a_damaged_second_database_is_found_before_the_stop() {
     let world = World::old(tmp.path());
     let out = world.refused();
     assert_eq!(out.reason, "database_unreadable", "{}", out.detail);
+    // The text shows the resolved folder, which can have another name than ours.
+    let named = Path::new("data").join("cashpilot.db").display().to_string();
     assert!(
-        out.detail.contains(&second.display().to_string()),
-        "{}",
+        out.detail.contains(&named) && !out.detail.contains("cashpilot-desktop.db"),
+        "not {}: {}",
+        second.display(),
         out.detail
     );
     assert_eq!(world.events(), ["start old"]);
