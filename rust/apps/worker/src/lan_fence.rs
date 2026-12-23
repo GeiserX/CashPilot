@@ -2252,3 +2252,24 @@ pub fn status_json(state: &WorkerState) -> Value {
         .unwrap_or_else(|e| e.into_inner())
         .to_json()
 }
+
+/// Refresh tunnel exceptions in the LAN fence once a tunnel container is running
+/// (`app/lan_fence.py:tunnel_started`). Best-effort: only applies when isolation is on.
+pub async fn tunnel_started(state: &WorkerState) {
+    let is_on = state
+        .isolation
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .mode
+        .as_deref()
+        == Some(MODE_ON);
+    if !is_on {
+        return;
+    }
+    if let Err(err) = apply_fence(state).await {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not refresh the LAN fence for a started tunnel: {err}"
+        );
+    }
+}

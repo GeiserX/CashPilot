@@ -205,8 +205,10 @@ pub struct WorkerState {
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Proxied-copy runtime state (`app/proxy_tunnel.py`).
+    pub proxied: crate::proxy_tunnel::ProxyTunnelState,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
-    /// Lock order across worker operations: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
+    /// Lock order across worker operations: `route_lock` -> `proxied.proxy_lock` -> `claim_slug` -> `gated_lock` -> `proxied.swap_lock` -> `proxied.held_lock` (and `fence.helper_lock` is never held across a proxy lock).
     pub gated_lock: tokio::sync::Mutex<()>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,
@@ -380,6 +382,7 @@ impl WorkerState {
             proxy_digest_path: PathBuf::from(PROXY_POLICY_DIGEST_PATH),
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
+            proxied: crate::proxy_tunnel::ProxyTunnelState::default(),
             gated_lock: tokio::sync::Mutex::new(()),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),

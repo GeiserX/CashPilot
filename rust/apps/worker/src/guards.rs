@@ -673,7 +673,7 @@ fn route_refused(error: &str, message: String) -> Response {
 }
 
 /// `route_gate.routed()`: slug -> proxy id of every service routed on this box.
-fn routed(data_dir: &Path) -> Result<BTreeMap<String, i64>, String> {
+pub fn routed(data_dir: &Path) -> Result<BTreeMap<String, i64>, String> {
     let raw = match std::fs::read(data_dir.join(".routed")) {
         Ok(raw) => raw,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
@@ -748,28 +748,55 @@ pub async fn route_check(
     }
 }
 
+/// `route_gate.mark`: record that `slug` runs through `proxy_id` on this box.
+/// Returns the previous proxy id if any. Raises on write failure.
+pub fn route_mark(data_dir: &Path, slug: &str, proxy_id: i64) -> Result<Option<i64>, String> {
+    let mut lock = routed(data_dir)?;
+    let before = lock.get(slug).copied();
+    if before != Some(proxy_id) {
+        lock.insert(slug.to_owned(), proxy_id);
+        write_routed_file(data_dir, &lock)?;
+    }
+    Ok(before)
+}
+
+fn write_routed_file(data_dir: &Path, lock: &BTreeMap<String, i64>) -> Result<(), String> {
+    let bytes = serde_json::to_vec(lock).map_err(|e| e.to_string())?;
+    let path = data_dir.join(".routed");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = data_dir.join(".routed.tmp");
+    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// `route_gate.release`: forget the route of `slug` after a confirmed direct deploy.
 /// Best effort: a mark that stays only means the next switch to direct asks for the password again.
 pub fn route_release(data_dir: &Path, slug: &str) {
+    route_release_restore(data_dir, slug, None);
+}
+
+/// `route_gate.release(slug, restore)`: forget the route of `slug`, or restore `before`.
+pub fn route_release_restore(data_dir: &Path, slug: &str, restore: Option<i64>) {
     let Ok(mut lock) = routed(data_dir) else {
         return;
     };
-    if lock.remove(slug).is_none() {
-        return;
-    }
-    let Ok(bytes) = serde_json::to_vec(&lock) else {
-        return;
-    };
-    let path = data_dir.join(".routed");
-    let tmp = data_dir.join(".routed.tmp");
-    if let Ok(mut file) = std::fs::File::create(&tmp) {
-        use std::io::Write;
-        if file.write_all(&bytes).is_ok() && file.sync_all().is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        } else {
-            let _ = std::fs::remove_file(&tmp);
+    match restore {
+        None => {
+            if lock.remove(slug).is_none() {
+                return;
+            }
+        }
+        Some(prev) => {
+            lock.insert(slug.to_owned(), prev);
         }
     }
+    let _ = write_routed_file(data_dir, &lock);
 }
 
 // ---------------------------------------------------------------------------
