@@ -1,5 +1,4 @@
-//! Fleet offline/reap threshold and `sweep_stale_fleet_devices` tests,
-//! covering rules R7 and R8 of `RULE-6B.md`.
+//! Fleet offline/reap threshold and `sweep_stale_fleet_devices` tests.
 
 use cashpilot_desktop_fleet::{
     FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS, FleetDevice,
@@ -39,12 +38,33 @@ fn canonical_fleet_time_constants_reexported() {
     assert_eq!(fleet_offline_after_secs("mobile"), 45 * 60);
 }
 
+fn sweep_in_write(
+    store: &mut Store,
+    offline_after_secs: i64,
+    mobile_offline_after_secs: i64,
+    reap_after_secs: i64,
+    now: DateTime<Utc>,
+) -> (u64, u64) {
+    store
+        .write(|tx| {
+            sweep_stale_fleet_devices(
+                tx,
+                offline_after_secs,
+                mobile_offline_after_secs,
+                reap_after_secs,
+                now,
+            )
+            .map_err(cashpilot_store_desktop::Error::Unsupported)
+        })
+        .unwrap()
+}
+
 /// R8: Worker offline after 180s, mobile still online at 30m and offline after
 /// 45m, offline device reaped after 1h, never-connected untouched, second sweep
 /// returns `(0, 0)`.
 #[test]
 fn sweep_worker_and_mobile_thresholds_and_reap_idempotence() {
-    let (_dir, store) = open_test_store();
+    let (_dir, mut store) = open_test_store();
     let conn = store.connection();
     let now = Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap();
 
@@ -138,18 +158,17 @@ fn sweep_worker_and_mobile_thresholds_and_reap_idempotence() {
     .unwrap();
     upsert_fleet_device(conn, dev("empty-seen", "worker", "offline", String::new())).unwrap();
 
-    let (offlined, reaped) = sweep_stale_fleet_devices(
-        conn,
+    let (offlined, reaped) = sweep_in_write(
+        &mut store,
         FLEET_OFFLINE_AFTER_SECS,
         FLEET_OFFLINE_AFTER_MOBILE_SECS,
         FLEET_REAP_AFTER_SECS,
         now,
-    )
-    .unwrap();
+    );
     assert_eq!(offlined, 2, "worker-stale + phone-stale offlined");
     assert_eq!(reaped, 1, "offline-reap deleted");
 
-    let devices = list_fleet_devices(conn).unwrap();
+    let devices = list_fleet_devices(store.connection()).unwrap();
     let status_of = |name: &str| {
         devices
             .iter()
@@ -167,21 +186,20 @@ fn sweep_worker_and_mobile_thresholds_and_reap_idempotence() {
     assert_eq!(status_of("empty-seen"), Some("offline"));
 
     // Second sweep at the same timestamp is idempotent.
-    let second = sweep_stale_fleet_devices(
-        conn,
+    let second = sweep_in_write(
+        &mut store,
         FLEET_OFFLINE_AFTER_SECS,
         FLEET_OFFLINE_AFTER_MOBILE_SECS,
         FLEET_REAP_AFTER_SECS,
         now,
-    )
-    .unwrap();
+    );
     assert_eq!(second, (0, 0));
 }
 
 /// R8: Timezone offsets and fractional seconds in `last_seen` compare in UTC.
 #[test]
 fn sweep_handles_offset_and_fractional_timestamps() {
-    let (_dir, store) = open_test_store();
+    let (_dir, mut store) = open_test_store();
     let conn = store.connection();
     // now = 12:00:00Z, worker cutoff = 11:57:00Z
     let now = Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap();
@@ -199,13 +217,12 @@ fn sweep_handles_offset_and_fractional_timestamps() {
     )
     .unwrap();
 
-    let (offlined, reaped) = sweep_stale_fleet_devices(
-        conn,
+    let (offlined, reaped) = sweep_in_write(
+        &mut store,
         FLEET_OFFLINE_AFTER_SECS,
         FLEET_OFFLINE_AFTER_MOBILE_SECS,
         FLEET_REAP_AFTER_SECS,
         now,
-    )
-    .unwrap();
+    );
     assert_eq!((offlined, reaped), (1, 0));
 }

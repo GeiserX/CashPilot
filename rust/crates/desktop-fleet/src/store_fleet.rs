@@ -242,14 +242,15 @@ pub fn delete_fleet_device(conn: &Connection, id: i64) -> Result<(), String> {
 }
 
 /// Flip non-offline fleet devices past their offline cutoff to `'offline'` and
-/// delete `'offline'` devices past `reap_after_secs`, in one write transaction.
+/// delete `'offline'` devices past `reap_after_secs`, inside the caller's write
+/// transaction (e.g. `Store::write`).
 ///
 /// Direct port of Go `Store.SweepStaleFleetDevices` (`internal/store/store.go:1303-1334`).
 /// `last_seen` is compared in fixed-width UTC via `strftime('%Y-%m-%dT%H:%M:%f', ...)`,
 /// so non-timestamp placeholders such as `"not connected yet"` yield `NULL` and are
 /// never swept.
 pub fn sweep_stale_fleet_devices(
-    conn: &Connection,
+    tx: &Transaction<'_>,
     offline_after_secs: i64,
     mobile_offline_after_secs: i64,
     reap_after_secs: i64,
@@ -262,26 +263,7 @@ pub fn sweep_stale_fleet_devices(
     let reap_cutoff = (now - Duration::seconds(reap_after_secs))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
 
-    if conn.is_autocommit() {
-        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-            .map_err(|e| format!("sweep_stale_fleet_devices begin: {e}"))?;
-        let counts =
-            sweep_stale_fleet_devices_inner(&tx, &offline_cutoff, &mobile_cutoff, &reap_cutoff)?;
-        tx.commit()
-            .map_err(|e| format!("sweep_stale_fleet_devices commit: {e}"))?;
-        Ok(counts)
-    } else {
-        sweep_stale_fleet_devices_inner(conn, &offline_cutoff, &mobile_cutoff, &reap_cutoff)
-    }
-}
-
-fn sweep_stale_fleet_devices_inner(
-    conn: &Connection,
-    offline_cutoff: &str,
-    mobile_cutoff: &str,
-    reap_cutoff: &str,
-) -> Result<(u64, u64), String> {
-    let offlined = conn
+    let offlined = tx
         .execute(
             "UPDATE fleet_devices SET status = 'offline', updated_at = datetime('now') \
              WHERE status != 'offline' \
@@ -291,7 +273,7 @@ fn sweep_stale_fleet_devices_inner(
         )
         .map_err(|e| format!("sweep_stale_fleet_devices offline: {e}"))? as u64;
 
-    let reaped = conn
+    let reaped = tx
         .execute(
             "DELETE FROM fleet_devices \
              WHERE status = 'offline' \
