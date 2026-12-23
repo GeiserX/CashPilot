@@ -28,8 +28,12 @@ struct Desk {
 }
 
 fn desk_with(prepare: impl FnOnce(&std::path::Path, &FakeKeychain)) -> Desk {
+    desk_on(FakeKeychain::default(), prepare)
+}
+
+fn desk_on(keychain: FakeKeychain, prepare: impl FnOnce(&std::path::Path, &FakeKeychain)) -> Desk {
     let dir = TempDir::new().unwrap();
-    let keychain = Arc::new(FakeKeychain::default());
+    let keychain = Arc::new(keychain);
     prepare(dir.path(), &keychain);
     let events = Arc::new(RecordingEventSink::new());
     let engines = Engines {
@@ -365,18 +369,18 @@ async fn an_old_address_is_shown_without_its_password_and_stays_stored() {
 
 #[test]
 fn a_pairing_key_that_cannot_be_read_is_not_called_missing() {
+    // A system without a keychain service: the reader takes no answer for an empty keychain.
+    let desk = desk_on(FakeKeychain::new(false), old_follower);
+    let silent = KeychainError::Unavailable("no answer".into());
+    desk.keychain.set_get_error(Some(silent));
+    let state = desk.app.get_settings_state().unwrap();
+    assert_eq!(row(&state, "upstreamKey"), (String::new(), None));
+
     let desk = desk_with(old_follower);
-    // The reader stops at a locked keychain, and it takes one that is not there for empty.
-    let mut state = desk.app.get_settings_state().unwrap();
-    for error in [
-        KeychainError::LockedOrDenied("locked".into()),
-        KeychainError::Unavailable("no answer".into()),
-    ] {
-        desk.keychain.set_get_error(Some(error.clone()));
-        state = desk.app.get_settings_state().unwrap();
-        let shown = row(&state, "upstreamKey");
-        assert_eq!(shown, (String::new(), None), "{error:?}");
-    }
+    let locked = KeychainError::LockedOrDenied("locked".into());
+    desk.keychain.set_get_error(Some(locked));
+    let state = desk.app.get_settings_state().unwrap();
+    assert_eq!(row(&state, "upstreamKey"), (String::new(), None));
     let sent = serde_json::to_value(&state).unwrap();
     let rows = sent["environment"].as_array().unwrap();
     let sent_row = |key: &str| rows.iter().find(|r| r["key"] == key).unwrap();
