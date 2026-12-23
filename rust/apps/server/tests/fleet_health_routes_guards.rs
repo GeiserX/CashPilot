@@ -553,11 +553,11 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _jobs, app, admin_key) = build_test_app(dir.path(), None);
 
-    // Mock worker that accepts POST /api/containers/honeygain/stop.
+    // Mock worker that accepts POST /api/containers/proxybase/stop.
     let stop_hits = Arc::new(AtomicUsize::new(0));
     let hits_bg = stop_hits.clone();
     let worker_app = Router::new().route(
-        "/api/containers/honeygain/stop",
+        "/api/containers/proxybase/stop",
         post(move || {
             let h = hits_bg.clone();
             async move {
@@ -573,23 +573,24 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
     });
 
     let api_key_enc = store.fernet().encrypt_value("wk-direct-lock-key").unwrap();
-    store
-        .with_connection(|c| -> rusqlite::Result<()> {
+    let hb = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let containers = json!([
+        {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "worker", "instance": 1}
+    ])
+    .to_string();
+    let wid: i64 = store
+        .with_connection(|c| -> rusqlite::Result<i64> {
             c.execute(
-                "INSERT INTO users (id, username, password, role) VALUES (1, 'owner', 'hash', 'owner')",
-                [],
+                "INSERT INTO workers (client_id, name, url, status, last_heartbeat, containers, apps, system_info, api_key_enc, key_confirmed)
+                 VALUES ('cid-dir', 'box', ?1, 'online', ?2, ?3, '[]', '{\"docker_available\":true}', ?4, 1)",
+                params![format!("http://{worker_addr}"), hb, containers, api_key_enc],
             )?;
-            c.execute(
-                "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, key_confirmed)
-                 VALUES (1, 'cid-dir', 'box', ?1, 'online', ?2, 1)",
-                params![format!("http://{worker_addr}"), api_key_enc],
-            )?;
-            Ok(())
+            Ok(c.last_insert_rowid())
         })
         .unwrap();
 
     // Hold the EXACT shared_copy_lock that WindowedSignals uses around direct auto-restart.
-    let guard = cashpilot_server_jobs::fleet_state::shared_copy_lock("honeygain", 1, 1)
+    let guard = cashpilot_server_jobs::fleet_state::shared_copy_lock("proxybase", wid, 1)
         .lock_owned()
         .await;
 
@@ -598,7 +599,7 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
     let mut stop_task = tokio::spawn(async move {
         let req = Request::builder()
             .method(Method::POST)
-            .uri("/api/services/honeygain/stop?worker_id=1")
+            .uri(format!("/api/services/proxybase/stop?worker_id={wid}"))
             .header(header::AUTHORIZATION, format!("Bearer {key_c}"))
             .body(Body::empty())
             .unwrap();
@@ -619,7 +620,14 @@ async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
         .await
         .expect("direct Stop should complete once direct_copy_lock is released")
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    let status = resp.status();
+    let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "direct Stop failed: {}",
+        String::from_utf8_lossy(&body)
+    );
     assert_eq!(stop_hits.load(Ordering::SeqCst), 1);
     worker_srv.abort();
 }
@@ -629,7 +637,7 @@ async fn bind_worker_caller_attaches_live_caller_and_worker_calls_ignore_http_pr
     let dir = tempfile::tempdir().unwrap();
     let env = Env::from_pairs([
         ("DATA_DIR", dir.path().to_str().unwrap()),
-        ("FLEET_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_FLEET_DIR", dir.path().to_str().unwrap()),
         ("CASHPILOT_FLEET_API_KEY", "test-fleet-key-bind"),
     ]);
     let settings = ServerSettings::read(&env).into_result().unwrap();

@@ -1138,7 +1138,7 @@ async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_share
         format!("{}/ipgeo.tsv.gz", mock.base_url),
     );
     let (_s, jobs) = open_jobs(lock_dir.path(), &[], client, overrides);
-    let held = shared_ipgeo_lock().try_lock_owned().unwrap();
+    let held = shared_ipgeo_lock().lock_owned().await;
     let res = refresh_ipgeo_if_due(&jobs, 2_000_000_000, Some(1))
         .await
         .unwrap();
