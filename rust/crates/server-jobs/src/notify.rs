@@ -373,10 +373,20 @@ pub async fn push_alert(
         deliver_payloads(&jobs.client, &jobs.notify, plan.payloads()).await
     };
 
-    let settlement = jobs.store.with_connection_mut(|conn| {
-        let ns = NotificationStore::new(conn, &masks)?;
-        ns.settle(alert_id, &plan, delivered)
-    });
+    let settlement = {
+        let store = jobs.store.clone();
+        let masks = masks.clone();
+        let plan_for_settle = plan.clone();
+        tokio::task::spawn_blocking(move || {
+            store.with_connection_mut(|conn| {
+                let ns = NotificationStore::new(conn, &masks)?;
+                ns.settle(alert_id, &plan_for_settle, delivered)
+            })
+        })
+        .await
+        .map_err(|_| ())
+        .and_then(|r| r.map_err(|_| ()))
+    };
 
     match settlement {
         Ok(s) => {
@@ -407,16 +417,23 @@ pub async fn push_account_disabled_alert(
         return;
     }
     let masks = device_masks(&jobs.catalog, None);
-    let pending = match jobs.store.with_connection_mut(|conn| {
-        let ns = NotificationStore::new(conn, &masks)?;
-        ns.alert_push_pending(alert_id)
-    }) {
-        Ok(p) => p,
-        Err(_) => {
-            // Keep any "already sent" mark so a failed pending read never causes a second push.
-            jobs.fleet.end_account_disabled_push(alert_id);
-            return;
-        }
+    let pending = {
+        let store = jobs.store.clone();
+        let masks = masks.clone();
+        tokio::task::spawn_blocking(move || {
+            store.with_connection_mut(|conn| {
+                let ns = NotificationStore::new(conn, &masks)?;
+                ns.alert_push_pending(alert_id)
+            })
+        })
+        .await
+        .map_err(|_| ())
+        .and_then(|r| r.map_err(|_| ()))
+    };
+    let Ok(pending) = pending else {
+        // Keep any "already sent" mark so a failed pending read never causes a second push.
+        jobs.fleet.end_account_disabled_push(alert_id);
+        return;
     };
     if pending {
         let already_sent = jobs.fleet.is_account_disabled_push_sent(alert_id);
@@ -440,16 +457,20 @@ pub async fn push_account_disabled_alert(
             }
             sent
         };
-        if ok
-            && jobs
-                .store
-                .with_connection_mut(|conn| {
+        if ok {
+            let store = jobs.store.clone();
+            let masks = masks.clone();
+            let acked = tokio::task::spawn_blocking(move || {
+                store.with_connection_mut(|conn| {
                     let ns = NotificationStore::new(conn, &masks)?;
                     ns.acknowledge_alert_push(alert_id)
                 })
-                .is_ok()
-        {
-            jobs.fleet.clear_account_disabled_push_sent(alert_id);
+            })
+            .await
+            .is_ok_and(|r| r.is_ok());
+            if acked {
+                jobs.fleet.clear_account_disabled_push_sent(alert_id);
+            }
         }
     } else {
         jobs.fleet.clear_account_disabled_push_sent(alert_id);

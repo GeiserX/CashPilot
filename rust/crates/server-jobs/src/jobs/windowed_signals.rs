@@ -224,7 +224,7 @@ fn private_ipv4(url: &str) -> Option<String> {
     Some(host.to_owned())
 }
 
-fn render_signal_means(
+async fn render_signal_means(
     jobs: &ServerJobs,
     signal: &Value,
     slug: &str,
@@ -250,9 +250,18 @@ fn render_signal_means(
         }
     }
 
-    let recorded = worker
-        .and_then(|w| jobs.store.get_deployment_spec(slug, w.id).ok())
-        .flatten();
+    let recorded = if let Some(w) = worker {
+        let store = jobs.store.clone();
+        let slug_owned = slug.to_owned();
+        let wid = w.id;
+        tokio::task::spawn_blocking(move || store.get_deployment_spec(&slug_owned, wid).ok())
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+    } else {
+        None
+    };
     let mut recorded_env: BTreeMap<String, String> = BTreeMap::new();
     if let Some(rec) = &recorded
         && let Some(map) = rec.get("env").and_then(Value::as_object)
@@ -463,22 +472,28 @@ async fn auto_restart(
         Ok(()) => {
             eprintln!("Auto-restarted {slug} on worker {wid} copy {instance}");
             if *instance < PROXIED_COPY_KEY {
-                let _ = jobs.store.record_health_event(
-                    slug,
-                    "restart",
-                    "",
-                    Some(*wid),
-                    Some(*instance),
-                );
+                let store = jobs.store.clone();
+                let slug = slug.clone();
+                let wid = *wid;
+                let instance = *instance;
+                let _ = tokio::task::spawn_blocking(move || {
+                    store.record_health_event(&slug, "restart", "", Some(wid), Some(instance))
+                })
+                .await;
             }
         }
         Err(504) if *instance < PROXIED_COPY_KEY => {
             eprintln!(
                 "Auto-restart timed out (504) for {slug} on worker {wid} copy {instance}; recording restart event"
             );
-            let _ =
-                jobs.store
-                    .record_health_event(slug, "restart", "", Some(*wid), Some(*instance));
+            let store = jobs.store.clone();
+            let slug = slug.clone();
+            let wid = *wid;
+            let instance = *instance;
+            let _ = tokio::task::spawn_blocking(move || {
+                store.record_health_event(&slug, "restart", "", Some(wid), Some(instance))
+            })
+            .await;
         }
         Err(status) => {
             eprintln!(
@@ -657,7 +672,9 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
                             }
                             let logs = resp.get("logs").and_then(Value::as_str).unwrap_or_default();
                             if windowed_hit(logs, signal) {
-                                logged.push(render_signal_means(jobs, signal, &c.slug, worker_row));
+                                logged.push(
+                                    render_signal_means(jobs, signal, &c.slug, worker_row).await,
+                                );
                                 if signal.get("restart") == Some(&Value::Bool(true)) {
                                     restart_due = true;
                                 }
@@ -743,7 +760,7 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
                     .unwrap_or(&[]);
                 for i in held {
                     if let Some(chk) = checks.get(i) {
-                        probed.push(render_signal_means(jobs, chk, &c.slug, worker_row));
+                        probed.push(render_signal_means(jobs, chk, &c.slug, worker_row).await);
                     }
                 }
                 if let Some(reason) = unreadable {
