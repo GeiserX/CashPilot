@@ -365,10 +365,12 @@ fn register(is: &mut Computer, exe: &str, args: &[String]) -> RewriteResult {
         args: args.to_vec(),
         folder,
     });
-    if is.registration == job {
+    if is.registration == job && !is.odd_setting {
         return RewriteResult::Unchanged;
     }
     is.registration = job;
+    // It has only what this version writes.
+    is.odd_setting = false;
     RewriteResult::Rewritten
 }
 
@@ -1174,14 +1176,11 @@ fn a_registration_of_this_version_never_keeps_cashpilot_from_opening() {
                 is.registration.as_mut().unwrap().exe = OWN.to_owned();
                 change(is);
             });
-            let registration = world.get(|is| is.registration.clone());
+            let setup = || world.get(|is| (is.registration.clone(), is.odd_setting));
+            let before = setup();
             assert_eq!(world.check().exit_code, 0, "{name} {needs_update}");
             assert_eq!(world.done().migrated, needs_update, "{name}");
-            assert_eq!(
-                world.get(|is| is.registration.clone()),
-                registration,
-                "{name} {needs_update}"
-            );
+            assert_eq!(setup(), before, "{name} {needs_update}");
         }
     }
 }
