@@ -1821,23 +1821,20 @@ async fn crash_sweep_redeploy() {
             "redeploy sweep mode={mode} fault_at={fault_at}: never two running copies"
         );
         if running_earners.is_empty() {
-            let holder_id = g
-                .by_name
-                .get("cashpilot-honeygain-p7")
-                .unwrap_or_else(|| {
-                    panic!("redeploy mode={mode} fault_at={fault_at}: 0 running and no canonical holder")
-                });
+            let holder_id = g.by_name.get("cashpilot-honeygain-p7").unwrap_or_else(|| {
+                panic!(
+                    "redeploy mode={mode} fault_at={fault_at}: 0 running and no canonical holder"
+                )
+            });
             let aside_id = g
                 .by_name
                 .get("cashpilot-honeygain-p7-replaced")
                 .unwrap_or_else(|| {
                     panic!("redeploy mode={mode} fault_at={fault_at}: 0 running and no aside")
                 });
-            let created_set = markers::read_names(&markers::marker_path(
-                dir.path(),
-                markers::CREATED_MARKER,
-            ))
-            .unwrap_or_default();
+            let created_set =
+                markers::read_names(&markers::marker_path(dir.path(), markers::CREATED_MARKER))
+                    .unwrap_or_default();
             assert!(
                 !created_set.contains(&markers::created_key(
                     "cashpilot-honeygain-p7",
@@ -1862,7 +1859,10 @@ async fn crash_sweep_redeploy() {
     };
 
     let baseline_ops = run_once(0, 0).await;
-    assert!(baseline_ops > 0, "redeploy baseline must perform mutating Docker ops");
+    assert!(
+        baseline_ops > 0,
+        "redeploy baseline must perform mutating Docker ops"
+    );
     let mut fired_total = 0u64;
     for mode in 1u8..=4 {
         for fault_at in 1..=baseline_ops {
@@ -1948,13 +1948,9 @@ async fn crash_sweep_legacy_into_shared_tunnel() {
         let dead = Arc::new(AtomicBool::new(false));
         let death_notify = Arc::new(tokio::sync::Notify::new());
         let sock = dir.path().join("docker.sock");
-        let (docker, srv) = spawn_unix_docker_with_notify(
-            fake.clone(),
-            sock.clone(),
-            dead,
-            death_notify.clone(),
-        )
-        .await;
+        let (docker, srv) =
+            spawn_unix_docker_with_notify(fake.clone(), sock.clone(), dead, death_notify.clone())
+                .await;
         let state = make_worker_state(docker, dir.path().to_path_buf());
         markers::record_container(
             &state.proxied,
@@ -2031,7 +2027,10 @@ async fn crash_sweep_legacy_into_shared_tunnel() {
     };
 
     let baseline_ops = run_once(0, 0).await;
-    assert!(baseline_ops > 0, "legacy baseline must perform mutating Docker ops");
+    assert!(
+        baseline_ops > 0,
+        "legacy baseline must perform mutating Docker ops"
+    );
     let mut fired_total = 0u64;
     for mode in 1u8..=4 {
         for fault_at in 1..=baseline_ops {
@@ -2128,13 +2127,9 @@ async fn crash_sweep_replace_older_shared_tunnel_two_copies() {
         let dead = Arc::new(AtomicBool::new(false));
         let death_notify = Arc::new(tokio::sync::Notify::new());
         let sock = dir.path().join("docker.sock");
-        let (docker, srv) = spawn_unix_docker_with_notify(
-            fake.clone(),
-            sock.clone(),
-            dead,
-            death_notify.clone(),
-        )
-        .await;
+        let (docker, srv) =
+            spawn_unix_docker_with_notify(fake.clone(), sock.clone(), dead, death_notify.clone())
+                .await;
         let state = make_worker_state(docker, dir.path().to_path_buf());
         markers::record_container(
             &state.proxied,
@@ -2378,13 +2373,9 @@ async fn crash_sweep_isolated_copy() {
         let dead = Arc::new(AtomicBool::new(false));
         let death_notify = Arc::new(tokio::sync::Notify::new());
         let sock = dir.path().join("docker.sock");
-        let (docker, srv) = spawn_unix_docker_with_notify(
-            fake.clone(),
-            sock.clone(),
-            dead,
-            death_notify.clone(),
-        )
-        .await;
+        let (docker, srv) =
+            spawn_unix_docker_with_notify(fake.clone(), sock.clone(), dead, death_notify.clone())
+                .await;
         let state = make_worker_state(docker, dir.path().to_path_buf());
         let app = build_worker_router_with_state(state.clone());
         let myst_docker = &state.catalog.get("mysterium").unwrap().data()["docker"];
@@ -2529,7 +2520,9 @@ async fn crash_sweep_isolated_copy() {
             }
         }
         for (net_name, net_val) in &g.networks {
-            if let Some(tag) = net_val.pointer(&format!("/Labels/{LABEL_GATE_OF}")).and_then(Value::as_str)
+            if let Some(tag) = net_val
+                .pointer(&format!("/Labels/{LABEL_GATE_OF}"))
+                .and_then(Value::as_str)
             {
                 assert!(
                     live_gate_tags.contains(tag),
@@ -2553,7 +2546,5 @@ async fn crash_sweep_isolated_copy() {
             fired_total += 1;
         }
     }
-    eprintln!(
-        "crash_sweep_isolated_copy: baseline_ops={baseline_ops} faults_fired={fired_total}"
-    );
+    eprintln!("crash_sweep_isolated_copy: baseline_ops={baseline_ops} faults_fired={fired_total}");
 }
