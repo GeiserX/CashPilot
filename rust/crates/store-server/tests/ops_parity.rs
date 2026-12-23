@@ -978,9 +978,19 @@ fn get_all_config_reads_blobs_and_survives_an_unreadable_secret() {
         )
         .unwrap();
     });
+    assert!(matches!(
+        store.with_connection(|db| store.get_config_checked_in(db, "bad_password")),
+        Err(cashpilot_store_server::StoreError::Fernet(_))
+    ));
     let all = store
         .get_all_config()
         .expect("one unreadable secret must not fail the bulk read");
+    let snapshot = store.config_snapshot().unwrap();
+    assert_eq!(snapshot.values, all);
+    assert_eq!(
+        snapshot.unreadable_keys,
+        std::collections::BTreeSet::from(["bad_password".to_owned()])
+    );
     assert_eq!(all.get("blob_key").map(String::as_str), Some("hello"));
     assert_eq!(
         all.get("good_password").map(String::as_str),

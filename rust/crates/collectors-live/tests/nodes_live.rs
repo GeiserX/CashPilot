@@ -9,7 +9,7 @@ use axum::{
     routing::{get, post},
 };
 use cashpilot_collectors_live::{
-    ClaimResult, Context, EndpointOverrides, HttpClient, MysteriumClaimAdapter, State, collect_one,
+    ClaimResult, Context, EndpointOverrides, HttpClient, State, collect_one, providers,
 };
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -214,7 +214,18 @@ async fn live_node_collectors_and_mysterium_claim_match_python_parity() {
     assert_eq!(out.currency.as_deref(), Some("MYST"));
     assert!(!out.warning);
 
-    let claimer = MysteriumClaimAdapter::new("a@b.com", "pw");
+    let nodes = providers::per_node("mysterium", &cfg, &client, &overrides)
+        .await
+        .unwrap();
+    assert_eq!(
+        nodes,
+        vec![
+            json!({"identity":"0xnode1","name":"","local_ip":"","online":true,
+        "country":"","version":"","earnings_myst":0.0,"lifetime_myst":10.5,
+        "lifetime_settled_myst":8.0,"lifetime_unsettled_myst":2.5})
+        ]
+    );
+    let claimer = providers::claim_adapter("mysterium", &cfg).unwrap();
     let status = claimer.status(&client, &overrides).await;
     assert_eq!(status.result, ClaimResult::Due);
     assert_eq!(status.amount, Some(0.15));
