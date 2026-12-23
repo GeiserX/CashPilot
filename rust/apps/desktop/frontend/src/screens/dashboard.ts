@@ -5,7 +5,7 @@ import { ask } from "../app/ask";
 import { openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, state } from "../app/store";
+import { activeView, Reads, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { wireWalletCopy } from "../app/wallet_copy";
 import { attentionItems, renderAttention } from "../render/attention";
@@ -45,18 +45,19 @@ let usageContainer = "";
 
 let usageView: UsageView | null = null;
 
-let usageRequest = 0;
+const usageReads = new Reads();
+// The log box shows one log: the one that was asked for last.
+const logReads = new Reads();
 
 // Fetch the usage graphs for the current window and container and redraw only
 // their panel, so a slow answer never re-renders the dashboard under the user.
 // A stale answer (the window or the pick changed meanwhile) is dropped.
 async function loadUsage() {
-  const request = ++usageRequest;
   try {
-    const view = await GetUsage(chartDays, usageContainer);
-    if (request !== usageRequest) return;
-    usageView = view;
-    usageContainer = view.container;
+    const view = await usageReads.ask(() => GetUsage(chartDays, usageContainer));
+    if (!view) return;
+    usageView = view.value;
+    usageContainer = view.value.container;
   } catch {
     // The app is still starting or the store is busy: keep what is drawn.
     return;
@@ -606,7 +607,8 @@ async function runServiceAction(slug: string, action: string) {
       return;
     }
     if (action === "logs") {
-      setLogs(await GetLogs(slug, 200));
+      const log = await logReads.ask(() => GetLogs(slug, 200));
+      if (log) setLogs(log.value);
       return;
     }
     if (action === "stop") {
@@ -710,7 +712,8 @@ async function runEnableIsolation() {
 async function runCopyAction(slug: string, n: number, action: string) {
   try {
     if (action === "logs") {
-      setLogs(await GetCopyLogs(slug, n, 200));
+      const log = await logReads.ask(() => GetCopyLogs(slug, n, 200));
+      if (log) setLogs(log.value);
       return;
     }
     if (action === "stop") await StopServiceCopy(slug, n);

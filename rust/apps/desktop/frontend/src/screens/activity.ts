@@ -2,7 +2,7 @@
 import { DeleteActivityData, GetActivity, GetActivityDetail, RefreshActivityNetworks, SetActivityEnabled } from "../bridge/app";
 import { ask } from "../app/ask";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, drewDocker, state } from "../app/store";
+import { activeView, drewDocker, Reads, ReadsByName, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { renderActivityPage } from "../render/activity";
 import { t } from "../render/i18n";
@@ -12,13 +12,11 @@ import type { ActivityDetail, ActivityView } from "../wails";
 // its detail once loaded (null while it loads).
 let activityDays = 1;
 
-// Moves on with every window change, switch or delete, so a page answer that
-// arrives after a newer one is dropped instead of drawn over it.
-let activityRequest = 0;
+// The page's reads. A window change, a switch or a delete ends the ones that run.
+const pageReads = new Reads();
 
-// Moves on with every page fetch, so of two fetches in one generation only the
-// newer one is drawn.
-let activityPage = 0;
+// The reads of each row's detail. Closing the row ends them.
+const rowReads = new ReadsByName();
 
 // The Activity view last drawn: a late detail answer redraws this one, never
 // the older view its click came from.
@@ -26,21 +24,28 @@ let activityShown: ActivityView | null = null;
 
 let activityOpen: Record<string, ActivityDetail | null> = {};
 
+function closeRows() {
+  activityOpen = {};
+  rowReads.end();
+}
+
 // Deletes still running (switch-off or Delete data): rows do not open meanwhile.
 let activityDeleting = 0;
 
 export async function renderActivity(view?: ActivityView) {
-  const request = activityRequest;
-  const page = view ? activityPage : ++activityPage;
   let data: ActivityView;
-  try {
-    data = view || (await GetActivity(activityDays));
-  } catch (error) {
-    if (page !== activityPage || request !== activityRequest || activeView !== "activity") return;
-    showErrorToast({scope: "activity", error: String(error)});
-    return;
+  if (view) data = view;
+  else {
+    try {
+      const read = await pageReads.ask(() => GetActivity(activityDays));
+      if (!read) return;
+      data = read.value;
+    } catch (error) {
+      if (activeView === "activity") showErrorToast({scope: "activity", error: String(error)});
+      return;
+    }
   }
-  if (!state || page !== activityPage || activeView !== "activity" || request !== activityRequest) return;
+  if (!state || activeView !== "activity") return;
   activityShown = data;
   drewDocker(state.runtime);
   root.innerHTML = `
@@ -69,39 +74,39 @@ export async function renderActivity(view?: ActivityView) {
   };
   document.querySelector<HTMLInputElement>("#activity-toggle")?.addEventListener("change", (event) => {
     const on = (event.target as HTMLInputElement).checked;
-    activityRequest++;
+    pageReads.end();
     if (on) {
       void run(() => SetActivityEnabled(on));
       return;
     }
     // Off deletes the addresses: drop the open rows' copies, refuse to open a
     // row until the delete is done, then drop anything opened meanwhile.
-    activityOpen = {};
+    closeRows();
     activityDeleting++;
     // Take the open rows' addresses off the screen now, not when the delete returns.
     void renderActivity({...data, enabled: false});
     void run(() => SetActivityEnabled(on)).finally(() => {
       activityDeleting--;
-      activityOpen = {};
+      closeRows();
     });
   });
   document.querySelector<HTMLSelectElement>("#activity-days")?.addEventListener("change", (event) => {
     activityDays = Number((event.target as HTMLSelectElement).value) || 1;
-    activityRequest++;
-    activityOpen = {};
+    pageReads.end();
+    closeRows();
     void renderActivity();
   });
   document.querySelector("#activity-delete")?.addEventListener("click", async () => {
     if ((await ask(t("main.activity.deleteConfirm"))) !== "yes") return;
-    activityRequest++;
-    activityOpen = {};
+    pageReads.end();
+    closeRows();
     // As on switch-off: no row opens until the delete is done, and the open
     // rows' addresses leave the screen now.
     activityDeleting++;
     void renderActivity(data);
     void run(() => DeleteActivityData()).finally(() => {
       activityDeleting--;
-      activityOpen = {};
+      closeRows();
     });
   });
   document.querySelector("#activity-networks")?.addEventListener("click", () => {
@@ -114,26 +119,22 @@ export async function renderActivity(view?: ActivityView) {
       if (activityDeleting > 0) return;
       if (Object.hasOwn(activityOpen, name)) {
         delete activityOpen[name];
+        rowReads.of(name).end();
         void renderActivity(data);
         return;
       }
-      const open = activityOpen;
-      open[name] = null;
+      activityOpen[name] = null;
       void renderActivity(data);
-      let detail: ActivityDetail;
       try {
-        detail = await GetActivityDetail(name, activityDays);
+        // Null: the window changed, the data was deleted, or the row was closed. This
+        // answer belongs to a row that is gone, also when the same one is open again.
+        const detail = await rowReads.of(name).ask(() => GetActivityDetail(name, activityDays));
+        if (!detail) return;
+        activityOpen[name] = detail.value;
       } catch (error) {
-        if (open !== activityOpen || open[name] !== null) return;
-        delete open[name];
-        showErrorToast({scope: "activity", error: String(error)});
-        if (activeView === "activity" && activityShown) void renderActivity(activityShown);
-        return;
+        delete activityOpen[name];
+        if (activeView === "activity") showErrorToast({scope: "activity", error: String(error)});
       }
-      // The window changed, the data was deleted or the row was closed meanwhile:
-      // this answer belongs to a page that is gone.
-      if (open !== activityOpen || open[name] !== null) return;
-      open[name] = detail;
       // Redraw the newest view, not the one this click came from.
       if (activeView === "activity" && activityShown) void renderActivity(activityShown);
     });

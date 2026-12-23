@@ -7,7 +7,7 @@ import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { readAcks } from "../app/dom";
 import { loadAppState, render, showView } from "../app/hooks";
 import { capitalize, maybeResetScroll, pageFoot, pageHead, requestScrollReset, root, topbar, wireShellNav } from "../app/shell";
-import { setActiveView, setState, state, type View } from "../app/store";
+import { Reads, ReadsByName, setActiveView, setState, state, type View } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { credentialCheckTone, credentialEdits, renderCredentialCheck } from "../render/credential_check";
 import { wireWalletCopy } from "../app/wallet_copy";
@@ -317,11 +317,15 @@ export function renderSetupWizard(current: AppState) {
 // The payout ledger under a service's card: load it, then wire its record form
 // and Remove buttons. A record or a removal refreshes the summary in place (not a
 // full render, which would drop credentials typed but not saved yet).
+const payoutReads = new ReadsByName();
+const summaryReads = new Reads();
+
 async function hydratePayouts(service: Service) {
   const box = document.querySelector<HTMLElement>(`[data-payouts-slug="${CSS.escape(service.slug)}"]`);
   if (!box) return;
-  const payouts = await ListPayouts(service.slug).catch(() => null);
-  box.innerHTML = payoutLedger(service, payouts);
+  const payouts = await payoutReads.of(service.slug).ask(() => ListPayouts(service.slug).catch(() => null));
+  if (!payouts) return;
+  box.innerHTML = payoutLedger(service, payouts.value);
   box.querySelector<HTMLButtonElement>("[data-record-payout]")?.addEventListener("click", () => void recordPayout(service, box));
   box.querySelectorAll<HTMLButtonElement>("[data-remove-payout]").forEach((button) => {
     button.addEventListener("click", () => void removePayout(service, Number(button.dataset.removePayout)));
@@ -358,8 +362,8 @@ async function removePayout(service: Service, id: number) {
 
 async function afterPayoutChange(service: Service) {
   await hydratePayouts(service);
-  const summary = await GetEarningsSummary().catch(() => null);
-  if (state && summary) setState({...state, summary});
+  const summary = await summaryReads.ask(() => GetEarningsSummary().catch(() => null));
+  if (state && summary?.value) setState({...state, summary: summary.value});
 }
 
 function renderWizardProgress() {
@@ -524,10 +528,14 @@ function markWizardSecretsSaved(slug: string, keys: string[]) {
   }
 }
 
+const credentialReads = new ReadsByName();
+
 async function hydrateWizardForm(service: Service) {
   const inputs = wizardCredentialInputs(service.slug);
+  const counts = credentialReads.of(service.slug).begin();
   try {
     const { values, savedSecrets } = await GetCredentials(service.slug);
+    if (!counts()) return;
     for (const input of inputs) {
       if (!input.isConnected) continue;
       const key = input.dataset.wizardEnv || "";
@@ -542,7 +550,8 @@ async function hydrateWizardForm(service: Service) {
       }
     }
   } catch (error) {
-    showErrorToast({scope: "credentials", error: String(error)});
+    // The form that asked is gone, or a newer one asked again.
+    if (counts() && [...inputs].some((input) => input.isConnected)) showErrorToast({scope: "credentials", error: String(error)});
   }
 }
 

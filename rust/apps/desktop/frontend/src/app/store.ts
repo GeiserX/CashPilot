@@ -35,3 +35,50 @@ export function drewDocker(runtime: RuntimeStatus) {
 export function dockerChanged(runtime: RuntimeStatus) {
   return dockerKey(runtime) !== dockerDrawn;
 }
+
+/**
+ * Every read of one kind of data, whoever asks: a page draw, the refresh after an action
+ * or a second try. Only the read that began last counts. A late answer changes nothing,
+ * no data, no button and no message, also when it is an error.
+ */
+export class Reads {
+  private last = 0;
+
+  /** Starts a read. The function says whether it is still the last one. */
+  begin(): () => boolean {
+    const mine = ++this.last;
+    return () => mine === this.last;
+  }
+
+  /** What still runs no longer counts: its box was closed, or its data is gone. */
+  end(): void {
+    this.last++;
+  }
+
+  /** Runs one read. Null when another one began meanwhile, whether this one worked or not. */
+  async ask<T>(read: () => Promise<T>): Promise<{ value: T } | null> {
+    const counts = this.begin();
+    try {
+      const value = await read();
+      return counts() ? { value } : null;
+    } catch (error) {
+      if (counts()) throw error;
+      return null;
+    }
+  }
+}
+
+/** The reads of the same data for each name: a service, a container. */
+export class ReadsByName {
+  private readonly all = new Map<string, Reads>();
+
+  of(name: string): Reads {
+    let reads = this.all.get(name);
+    if (!reads) this.all.set(name, reads = new Reads());
+    return reads;
+  }
+
+  end(): void {
+    for (const reads of this.all.values()) reads.end();
+  }
+}
