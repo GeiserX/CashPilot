@@ -101,4 +101,5 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 rcgen = "0.13"
 rustls-pki-types = "1"
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

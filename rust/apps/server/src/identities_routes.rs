@@ -12,13 +12,15 @@
 //! counts as an empty ledger.
 use std::{
     collections::{BTreeMap, BTreeSet},
+    future::poll_fn,
+    pin::Pin,
     sync::{Arc, Mutex},
 };
 
 use axum::{
     Extension, Json, Router,
-    body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, Path, State},
+    body::{Body, Bytes},
+    extract::{ConnectInfo, Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -27,8 +29,9 @@ use base64::Engine;
 use cashpilot_server_auth::{AuthState, GuardDeferred, Principal, client_ip, verify_password};
 use cashpilot_store_server::{ServerStore, WorkerRow};
 use chrono::{DateTime, Utc};
+use hyper::body::Body as _;
 use ring::{
-    digest::{SHA256, digest},
+    digest::{Context as DigestContext, SHA256},
     rand::{SecureRandom, SystemRandom},
 };
 use rusqlite::{OptionalExtension, params};
@@ -58,6 +61,8 @@ const ACTION_EXPORT_IDENTITIES: &str = "export-device-ids";
 const RESTORE_UPLOAD_MAX: usize = 65 * 1024 * 1024;
 /// `RESTORE_UPLOAD_TTL`: an upload no restore used is forgotten after 15 minutes.
 const RESTORE_UPLOAD_TTL: i64 = 15 * 60;
+/// `RESTORE_UPLOAD_IDLE`: per-chunk deadline while streaming a restore upload (`app/main.py:18296`).
+const RESTORE_UPLOAD_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 const RESTORE_UPLOAD_MAX_PENDING: usize = 4;
 /// `_RESTORE_HEADER_MAX`.
 const RESTORE_HEADER_MAX: usize = 64 * 1024;
@@ -78,12 +83,33 @@ pub(crate) struct UploadEntry {
     pub created: i64,
 }
 
+#[derive(Default)]
+struct UploadSlots {
+    uploads: BTreeMap<String, UploadEntry>,
+    receiving: usize,
+}
+
+struct ReceivingGuard {
+    slots: Arc<Mutex<UploadSlots>>,
+    armed: bool,
+}
+
+impl Drop for ReceivingGuard {
+    fn drop(&mut self) {
+        if self.armed
+            && let Ok(mut slots) = self.slots.lock()
+        {
+            slots.receiving = slots.receiving.saturating_sub(1);
+        }
+    }
+}
+
 #[derive(Clone)]
 struct IdentitiesState {
     store: Arc<ServerStore>,
     auth: Arc<AuthState>,
     fixed_now: Option<DateTime<Utc>>,
-    uploads: Arc<Mutex<BTreeMap<String, UploadEntry>>>,
+    uploads: Arc<Mutex<UploadSlots>>,
 }
 
 fn now_utc(fixed_now: Option<DateTime<Utc>>) -> DateTime<Utc> {
@@ -1520,43 +1546,82 @@ async fn restore_upload(
     tr: Tr,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
-    body: Bytes,
+    mut body: Body,
 ) -> Response {
     let now = now_utc(state.fixed_now).timestamp();
-    {
-        let Ok(mut uploads) = state.uploads.lock() else {
+    let mut slot_guard = {
+        let Ok(mut slots) = state.uploads.lock() else {
             return internal_error();
         };
-        sweep_uploads(&mut uploads, now);
-        if uploads.len() >= RESTORE_UPLOAD_MAX_PENDING {
+        sweep_uploads(&mut slots.uploads, now);
+        if slots.uploads.len() + slots.receiving >= RESTORE_UPLOAD_MAX_PENDING {
             return detail(
                 StatusCode::TOO_MANY_REQUESTS,
                 tr.s("api.too_many_backup_files_waiting"),
             );
         }
+        let declared = headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !declared.is_empty()
+            && declared.bytes().all(|b| b.is_ascii_digit())
+            && declared
+                .parse::<u128>()
+                .map_or(true, |n| n > RESTORE_UPLOAD_MAX as u128)
+        {
+            return detail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                tr.s("api.file_larger_than_any_backup"),
+            );
+        }
+        slots.receiving += 1;
+        ReceivingGuard {
+            slots: Arc::clone(&state.uploads),
+            armed: true,
+        }
+    };
+    let mut size: usize = 0;
+    let mut hasher = DigestContext::new(&SHA256);
+    let header_cap = 4 + RESTORE_HEADER_MAX;
+    let mut header_buf = Vec::new();
+    loop {
+        let next = tokio::time::timeout(
+            RESTORE_UPLOAD_IDLE,
+            poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)),
+        )
+        .await;
+        let Ok(maybe_frame) = next else {
+            return detail(
+                StatusCode::REQUEST_TIMEOUT,
+                tr.s("api.file_stopped_arriving_not_kept"),
+            );
+        };
+        let Some(frame) = maybe_frame else {
+            break;
+        };
+        let Ok(frame) = frame else {
+            return detail(
+                StatusCode::BAD_REQUEST,
+                tr.s("api.not_cashpilot_backup_bundle"),
+            );
+        };
+        if let Ok(chunk) = frame.into_data() {
+            size = size.saturating_add(chunk.len());
+            if size > RESTORE_UPLOAD_MAX {
+                return detail(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    tr.s("api.file_larger_than_any_backup"),
+                );
+            }
+            hasher.update(&chunk);
+            if header_buf.len() < header_cap {
+                let take = (header_cap - header_buf.len()).min(chunk.len());
+                header_buf.extend_from_slice(&chunk[..take]);
+            }
+        }
     }
-    let declared = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if !declared.is_empty()
-        && declared.bytes().all(|b| b.is_ascii_digit())
-        && declared
-            .parse::<u128>()
-            .map_or(true, |n| n > RESTORE_UPLOAD_MAX as u128)
-    {
-        return detail(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            tr.s("api.file_larger_than_any_backup"),
-        );
-    }
-    if body.len() > RESTORE_UPLOAD_MAX {
-        return detail(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            tr.s("api.file_larger_than_any_backup"),
-        );
-    }
-    let header = match read_bundle_header(tr, &body) {
+    let header = match read_bundle_header(tr, &header_buf) {
         Ok(h) => h,
         Err(r) => return r,
     };
@@ -1581,26 +1646,23 @@ async fn restore_upload(
     let Some(upload_id) = upload_token() else {
         return internal_error();
     };
+    let created = now_utc(state.fixed_now).timestamp();
     let entry = UploadEntry {
         slug,
-        sha256: hex::encode(digest(&SHA256, &body).as_ref()),
-        size: body.len(),
+        sha256: hex::encode(hasher.finish().as_ref()),
+        size,
         uid: principal.as_ref().map_or(0, |Extension(p)| p.uid),
         made_on,
-        created: now,
+        created,
     };
     {
-        let Ok(mut uploads) = state.uploads.lock() else {
+        let Ok(mut slots) = state.uploads.lock() else {
             return internal_error();
         };
-        // Re-checked under the lock that adds it: the count is never passed.
-        if uploads.len() >= RESTORE_UPLOAD_MAX_PENDING {
-            return detail(
-                StatusCode::TOO_MANY_REQUESTS,
-                tr.s("api.too_many_backup_files_waiting"),
-            );
-        }
-        uploads.insert(upload_id.clone(), entry.clone());
+        // Transfer the reserved receiving slot to the pending uploads map under one lock.
+        slots.receiving = slots.receiving.saturating_sub(1);
+        slot_guard.armed = false;
+        slots.uploads.insert(upload_id.clone(), entry.clone());
     }
     match restore_preview(&state.store, tr, &upload_id, &entry) {
         Ok(v) => Json(v).into_response(),
@@ -1617,7 +1679,7 @@ pub fn routes(
         store,
         auth,
         fixed_now,
-        uploads: Arc::new(Mutex::new(BTreeMap::new())),
+        uploads: Arc::new(Mutex::new(UploadSlots::default())),
     };
     Router::new()
         .route("/api/identities", get(list_identities).post(add_identity))
@@ -1628,10 +1690,7 @@ pub fn routes(
         )
         .route("/api/identities/{identity_id}", delete(forget_identity))
         .route("/api/identities/reuse/{slug}", get(reuse_identities))
-        .route(
-            "/api/restore/upload",
-            post(restore_upload).layer(DefaultBodyLimit::max(RESTORE_UPLOAD_MAX + 1024)),
-        )
+        .route("/api/restore/upload", post(restore_upload))
         .with_state(state)
 }
 
