@@ -805,8 +805,8 @@ fn best_effort_local_ip(fallback_hostname: &str) -> String {
 }
 
 /// Truthful feature list advertised by this Rust worker today.
-/// Advertises direct deploy, LAN fence, and isolation-check features; still-unported
-/// features (restore, proxied copies, activity/miner) stay out of the list.
+/// Advertises direct deploy, LAN fence, isolation-check, backup, and restore features;
+/// still-unported features (proxied copies, activity/miner) stay out of the list.
 pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static str> {
     let mut features = vec![
         "instances",

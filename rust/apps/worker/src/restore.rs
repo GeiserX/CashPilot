@@ -605,20 +605,23 @@ async fn start_restored(
     slug: &str,
     container_id: &str,
     container_name: &str,
+    started_ok: &AtomicBool,
 ) -> Result<bool, DockerError> {
+    // Caller (`restore_locked`) already holds `gated_lock` when `fence_gated(state, slug)`.
     if guards::fence_gated(state, slug) {
-        guards::clear_identity_hold(&state.data_dir, container_name);
+        crate::lan_fence::remember_identity(state, container_name, None);
         let _ = guards::mark_stopped(&state.data_dir, container_name, false);
-        guards::mark_failed(&state.data_dir, container_name, false);
-        // Without a confirmed fence (operator network is confirmed; full fence check lands later),
-        // leave the container created so the guard starts it once the fence holds.
-        if state.container_network.is_none() {
+        crate::lan_fence::mark_failed(state, container_name, false);
+        if let Err(exc) = crate::lan_fence::require_fence(state, slug).await {
+            eprintln!("INFO: Restored {slug} waits for the LAN fence: {exc}");
+            started_ok.store(true, Ordering::Release);
             return Ok(false);
         }
     }
     let res = state.docker.start_container(container_id).await;
     state.record_docker_result(&res);
     res?;
+    started_ok.store(true, Ordering::Release);
     Ok(true)
 }
 
@@ -848,7 +851,7 @@ async fn restore_locked(
     let mut written: Vec<String> = Vec::new();
 
     let failed_before = if gated {
-        match guards::failed_on_disk(&state.data_dir) {
+        match crate::lan_fence::deploy_failed(state) {
             Ok(set) => set.contains(name),
             Err(exc) => {
                 return Err(RestoreError::new(
@@ -882,11 +885,11 @@ async fn restore_locked(
             )));
         }
         if gated {
-            let ok = guards::mark_failed(&state.data_dir, name, true)
-                && guards::failed_on_disk(&state.data_dir)
-                    .map(|s| s.contains(name))
-                    .unwrap_or(false);
-            if !ok {
+            crate::lan_fence::mark_failed(state, name, true);
+            let on_disk = std::fs::read_to_string(state.data_dir.join(".fence_gated_failed"))
+                .map(|txt| txt.lines().any(|l| l.trim() == name))
+                .unwrap_or(false);
+            if !on_disk {
                 return Err(InternalError::Restore(RestoreError::new(
                     StatusCode::CONFLICT,
                     t(
@@ -1038,10 +1041,9 @@ async fn restore_locked(
         }
         containers.retain(|c| c.id != mark.id);
 
-        let started = start_restored(state, slug, &service_mc.id, name)
+        let started = start_restored(state, slug, &service_mc.id, name, &started_ok)
             .await
             .map_err(InternalError::Docker)?;
-        started_ok.store(true, Ordering::Release);
         #[cfg(feature = "fault-injection")]
         if state
             .restore_fault
@@ -1091,11 +1093,7 @@ async fn restore_locked(
             let held = taken && !left.iter().any(|l| l == name);
             if gated {
                 let half_written = !replaced.is_empty() || written.iter().any(|v| kept.contains(v));
-                guards::mark_failed(
-                    &state.data_dir,
-                    name,
-                    failed_before || half_written || taken,
-                );
+                crate::lan_fence::mark_failed(state, name, failed_before || half_written || taken);
             }
 
             let mut note = String::new();

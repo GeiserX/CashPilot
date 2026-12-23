@@ -622,24 +622,27 @@ async fn api_restore(
         )
             .into_response();
     }
-    // Until the LAN fence lane is joined, refuse fence-gated restores without an operator
-    // network before spending the one-time approval or creating any mark/volume.
-    if guards::fence_gated(&state, &slug) && state.container_network.is_none() {
-        let problem = t(
-            "reason.fence.unread",
-            json!({"error": "this worker cannot confirm the LAN fence yet"}),
-        );
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({
-                "detail": t(
-                    "err.orchestrator.not_deployed_running_container_not",
-                    json!({"slug": slug, "problem": problem})
-                ),
-                "restored": false,
-            })),
-        )
-            .into_response();
+    // Check fence isolation mode before spending the one-time approval or touching Docker:
+    // mode `on` and operator network pass here and let `start_restored` decide whether the
+    // fence is confirmed now (`started: true`) or waits for the guard (`started: false`).
+    if guards::fence_gated(&state, &slug) {
+        let mode_err = match crate::lan_fence::resolve_mode(&state).await {
+            Ok(mode) => crate::lan_fence::mode_problem(mode, &guards::service_name(&state, &slug)),
+            Err(exc) => Some(exc),
+        };
+        if let Some(problem) = mode_err {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "detail": t(
+                        "err.orchestrator.not_deployed_running_container_not",
+                        json!({"slug": slug, "problem": problem})
+                    ),
+                    "restored": false,
+                })),
+            )
+                .into_response();
+        }
     }
     let found = deploy::critical_spec_deviations(&state, &slug, &spec);
     if !found.is_empty() {

@@ -241,8 +241,13 @@ pub struct WorkerState {
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// `orchestrator.GATED_DEPLOY_LOCK`.
-    /// Lock order across worker operations: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
+    /// Worker lock acquisition order (every path must follow this order; never invert):
+    /// 1. `route_locks` (deploy/restart) OR `restore_lock` (restore) — never both at once.
+    /// 2. `slug_work` mutex (`claim_slug` / `claim_removal` / `claim_restore` — leaf mutex, released immediately).
+    /// 3. `gated_lock` (deploy when `start && gated`, start/restart/stop/remove when `gated`, `restore_locked` when `gated`, `lan_fence::guard` / `reconcile`).
+    /// 4. `fence.helper_lock` (inside `lan_fence::run_helper`).
+    /// All synchronous mutexes (`restore_mark_lock`, `restore_mark_unwritten`, `fence.*`, `isolation`,
+    /// `step_up_nonces`) are leaf locks never held across `.await`.
     pub gated_lock: tokio::sync::Mutex<()>,
     /// `orchestrator._RESTORE_LOCK`: one state restore at a time on a box.
     pub restore_lock: tokio::sync::Mutex<()>,

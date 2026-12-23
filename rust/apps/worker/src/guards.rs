@@ -851,42 +851,6 @@ pub fn mark_restore_unfinished(
     }
 }
 
-/// `orchestrator._failed_on_disk`: container names in `.fence_gated_failed`.
-pub fn failed_on_disk(data_dir: &Path) -> io::Result<BTreeSet<String>> {
-    let text = match std::fs::read(data_dir.join(".fence_gated_failed")) {
-        Ok(bytes) => String::from_utf8(bytes)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
-        Err(err) => return Err(err),
-    };
-    Ok(text
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .collect())
-}
-
-/// `orchestrator._mark_failed(name, failed)` for `.fence_gated_failed`.
-pub fn mark_failed(data_dir: &Path, name: &str, failed: bool) -> bool {
-    let Ok(mut names) = failed_on_disk(data_dir) else {
-        return false;
-    };
-    if failed {
-        names.insert(name.to_owned());
-    } else {
-        names.remove(name);
-    }
-    let path = data_dir.join(".fence_gated_failed");
-    let content: String = names.iter().map(|n| format!("{n}\n")).collect();
-    if let Some(parent) = path.parent()
-        && std::fs::create_dir_all(parent).is_err()
-    {
-        return false;
-    }
-    std::fs::write(&path, content).is_ok()
-}
-
 /// Normalize a mount path by stripping trailing slashes while keeping `"/"`.
 pub fn norm_mount(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
@@ -895,22 +859,6 @@ pub fn norm_mount(path: &str) -> String {
     } else {
         trimmed.to_owned()
     }
-}
-
-/// Clear a persisted node identity hold (`.fence_gated_identity/<safe_name>`).
-pub fn clear_identity_hold(data_dir: &Path, name: &str) {
-    let safe: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let path = data_dir.join(".fence_gated_identity").join(safe);
-    let _ = std::fs::remove_file(path);
 }
 
 /// `orchestrator._restore_helper`: the helper a restore of `slug` left, if any.
