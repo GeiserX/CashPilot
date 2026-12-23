@@ -283,6 +283,25 @@ impl DockerClient {
         path_and_query: &str,
         json_body: Option<&Value>,
     ) -> Result<DockerResponse, DockerError> {
+        let (payload, content_type) = if let Some(val) = json_body {
+            (
+                Bytes::from(serde_json::to_vec(val).unwrap_or_default()),
+                Some("application/json"),
+            )
+        } else {
+            (Bytes::new(), None)
+        };
+        self.send_raw_once(method, path_and_query, payload, content_type)
+            .await
+    }
+
+    async fn send_raw_once(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        payload: Bytes,
+        content_type: Option<&str>,
+    ) -> Result<DockerResponse, DockerError> {
         let uri: Uri = path_and_query
             .parse()
             .map_err(|e: http::uri::InvalidUri| DockerError::Protocol(e.to_string()))?;
@@ -290,12 +309,11 @@ impl DockerClient {
             .method(method)
             .uri(uri)
             .header(HOST, HeaderValue::from_static("docker"));
-        let payload = if let Some(val) = json_body {
-            builder = builder.header(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-            Bytes::from(serde_json::to_vec(val).unwrap_or_default())
-        } else {
-            Bytes::new()
-        };
+        if let Some(ct) = content_type {
+            let val = HeaderValue::from_str(ct)
+                .map_err(|e| DockerError::Protocol(e.to_string()))?;
+            builder = builder.header(CONTENT_TYPE, val);
+        }
         let req = builder
             .body(Full::new(payload))
             .map_err(|e| DockerError::Protocol(e.to_string()))?;
@@ -364,9 +382,24 @@ impl DockerClient {
             .json()
             .ok()
             .and_then(|v| {
-                v.get("message")
+                let message = v
+                    .get("message")
                     .and_then(|m| m.as_str())
-                    .map(ToOwned::to_owned)
+                    .map(ToOwned::to_owned);
+                let reason = v
+                    .get("reason")
+                    .and_then(|r| r.as_str())
+                    .map(|r| r.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .filter(|r| !r.is_empty());
+                match (resp.status, message, reason) {
+                    (403, Some(m), Some(r))
+                        if m.contains("sockguard") || m.contains("policy denied") =>
+                    {
+                        Some(format!("sockguard:{r}"))
+                    }
+                    (_, Some(m), _) => Some(m),
+                    _ => None,
+                }
             })
             .unwrap_or_else(|| resp.text());
         Err(DockerError::Api {
@@ -623,10 +656,20 @@ impl DockerClient {
 
     /// `POST /containers/{id}/wait`, with no time limit (docker-py `wait()`).
     pub async fn wait_container(&self, id_or_name: &str) -> Result<Value, DockerError> {
+        self.wait_container_with_timeout(id_or_name, WAIT_TIMEOUT)
+            .await
+    }
+
+    /// `POST /containers/{id}/wait`, bounded by `req_timeout` (docker-py `wait(timeout=...)`).
+    pub async fn wait_container_with_timeout(
+        &self,
+        id_or_name: &str,
+        req_timeout: Duration,
+    ) -> Result<Value, DockerError> {
         let seg = encode_path_segment(id_or_name);
         let path = format!("/containers/{seg}/wait");
         let resp = Self::check_status(
-            self.request_with_timeout(Method::POST, &path, None, WAIT_TIMEOUT)
+            self.request_with_timeout(Method::POST, &path, None, req_timeout)
                 .await?,
             id_or_name,
         )?;
@@ -637,6 +680,14 @@ impl DockerClient {
             ));
         }
         Ok(value)
+    }
+
+    /// `GET /containers/{id}/logs?stdout=1&stderr=0`, demultiplexed (docker-py `logs(stdout=True, stderr=False)`).
+    pub async fn container_logs_stdout(&self, id_or_name: &str) -> Result<String, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/logs?stdout=1&stderr=0");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
+        Ok(demux_docker_stream(&resp.body))
     }
 
     /// `GET /containers/{id}/logs?stdout=1&stderr=1` of a container created without a TTY,
@@ -1287,6 +1338,38 @@ impl DockerClient {
             id_or_name,
         )?;
         Ok(resp.body)
+    }
+
+    /// Write a tar archive into a container directory (`PUT /containers/{id}/archive?path=`),
+    /// matching docker-py's `container.put_archive(path, data)`.
+    pub async fn put_archive(
+        &self,
+        id_or_name: &str,
+        path: &str,
+        tar_bytes: Bytes,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let query: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("path", path)
+            .finish();
+        let req_path = format!("/containers/{seg}/archive?{query}");
+        let resp = timeout(
+            self.timeout,
+            self.send_raw_once(Method::PUT, &req_path, tar_bytes, Some("application/x-tar")),
+        )
+        .await
+        .map_err(|_| DockerError::Timeout)??;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Delete an image by ID or ref (`DELETE /images/{id}`), never forced.
+    pub async fn remove_image(&self, image_id: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(image_id);
+        let path = format!("/images/{seg}");
+        let resp = self.request(Method::DELETE, &path, None).await?;
+        Self::check_status(resp, image_id)?;
+        Ok(())
     }
 
     /// Pause a running container (`POST /containers/{id}/pause`).
