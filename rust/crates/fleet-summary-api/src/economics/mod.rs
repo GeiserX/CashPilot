@@ -2,7 +2,7 @@ mod assessment;
 mod heat;
 
 use super::{Snapshot, Worker, array, flag, number, round, t, text, timestamp};
-use crate::miners::sanitize_miner_target;
+use crate::miners::sanitize_snapshot;
 use assessment::{Machine, totals};
 use chrono::{DateTime, NaiveDate, Utc};
 use heat::Heat;
@@ -207,29 +207,23 @@ impl Snapshot {
     fn miners(&self, price: Option<f64>) -> Vec<Value> {
         let mut estimates = Vec::new();
         for worker in self.workers.iter().filter(|w| w.online()) {
-            let mut seen = HashSet::new();
-            for d in array(&worker.info()["miners"]["devices"]).iter().take(64) {
-                let Some((protocol, target)) = sanitize_miner_target(text(&d["target"])) else {
+            let Some(snapshot) = sanitize_snapshot(&worker.info()["miners"]) else {
+                continue;
+            };
+            for d in array(&snapshot["devices"]) {
+                let Some(watts) = d["watts"].as_f64() else {
                     continue;
                 };
-                if d["protocol"].as_str() != Some(protocol) {
-                    continue;
-                }
                 let Some(read_at) = timestamp(&d["read_at"]) else {
                     continue;
                 };
-                if !seen.insert(target.clone())
-                    || d["ok"] != true
-                    || !(0..=180).contains(&self.now.saturating_sub(read_at))
-                {
+                if !(0..=180).contains(&self.now.saturating_sub(read_at)) {
                     continue;
                 }
-                let Some(watts) = d["watts"].as_f64().filter(|n| (0.0..=20000.0).contains(n))
-                else {
-                    continue;
-                };
-                estimates.push(json!({"worker":worker.name(),"target":target,"watts":watts,
-                    "monthly_cost":price.map(|p|watts/1000.0*730.0*p),"quality":"device-reported"}));
+                estimates.push(
+                    json!({"worker":worker.name(),"target":d["target"],"watts":watts,
+                    "monthly_cost":price.map(|p|watts/1000.0*730.0*p),"quality":"device-reported"}),
+                );
             }
         }
         estimates

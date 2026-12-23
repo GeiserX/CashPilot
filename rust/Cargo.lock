@@ -1806,6 +1806,7 @@ dependencies = [
  "cashpilot-i18n",
  "chrono",
  "form_urlencoded",
+ "regex",
  "serde",
  "serde_json",
  "tokio",

@@ -98,17 +98,18 @@ async fn heating_uses_trailing_calendar_days_and_miners_stay_outside_totals() {
     let result = economics(json!({"today":"2026-01-15","now":500,"rates_usd":{"EUR":2.0},
         "config":{"power_price_per_kwh":"0.10","worker_1_watts":"100","worker_1_heat":"Resistive","worker_1_heat_months":"01,1"},
         "workers":[{"id":1,"status":"online","containers":[{"slug":"a"}],"system_info":{"miners":{"devices":[
-            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":50,"read_at":320,"ok":true},
-            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":40,"read_at":500,"ok":true},
-            {"target":"axeos://192.168.1.6","protocol":"axeos","watts":40,"read_at":319,"ok":true},
-            {"target":"axeos://192.168.1.7","protocol":"axeos","watts":40,"read_at":501,"ok":true},
-            {"target":"miner-1","protocol":"axeos","watts":40,"read_at":500,"ok":true},
-            {"target":"axeos://8.8.8.8","protocol":"axeos","watts":40,"read_at":500,"ok":true},
-            {"target":"axeos://[::ffff:8.8.8.8]","protocol":"axeos","watts":40,"read_at":500,"ok":true},
-            {"target":"axeos://[fd00:ec2::254]","protocol":"axeos","watts":40,"read_at":500,"ok":true},
-            {"target":"axeos://user:pass@192.168.1.8","protocol":"axeos","watts":40,"read_at":500,"ok":true},
-            {"target":"http://192.168.1.9","protocol":"http","watts":40,"read_at":500,"ok":true},
-            {"target":"cgminer://10.0.0.12:4028","protocol":"cgminer","watts":1200,"read_at":490,"ok":true}
+            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":50,"read_at":"1970-01-01T00:05:20Z","ok":true},
+            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://192.168.1.6","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:05:19Z","ok":true},
+            {"target":"axeos://192.168.1.7","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:21Z","ok":true},
+            {"target":"axeos://192.168.1.11","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"miner-1","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://8.8.8.8","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://[::ffff:8.8.8.8]","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://[fd00:ec2::254]","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://user:pass@192.168.1.8","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"http://192.168.1.9","protocol":"http","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"cgminer://10.0.0.12:4028","protocol":"cgminer","watts":1200,"read_at":"1970-01-01T00:08:10Z","ok":true}
         ]}}}],"earned":{"a":10}})).await;
     assert_eq!(result["monthly_cost"], 14.6);
     assert_eq!(result["monthly_heat_credit"], 7.3);

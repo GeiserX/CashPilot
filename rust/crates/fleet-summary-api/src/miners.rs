@@ -3,12 +3,19 @@
 use std::{
     collections::HashSet,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    sync::LazyLock,
 };
 
 use chrono::{DateTime, Utc};
+use regex::Regex;
 use serde_json::{Map, Value, json};
 
 pub const MAX_DEVICES: usize = 64;
+
+/// Letters, marks, numbers, punctuation, symbols, and ASCII space (matching
+/// `crates/desktop-fleet/src/miners.rs` `PRINTABLE_RE`).
+static PRINTABLE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$").expect("printable"));
 
 const FIGURES: &[(&str, f64, f64)] = &[
     ("hashrate_ghs", 0.0, 1e6),
@@ -239,10 +246,7 @@ fn sanitize_text(value: Option<&Value>, limit: usize) -> Option<String> {
     let raw = value?.as_str()?;
     let truncated: String = raw.chars().take(limit).collect();
     let trimmed = truncated.trim();
-    if trimmed.chars().any(char::is_control) {
-        return None;
-    }
-    Some(trimmed.to_owned())
+    PRINTABLE_RE.is_match(trimmed).then(|| trimmed.to_owned())
 }
 
 fn sanitize_timestamp(value: Option<&Value>) -> Option<String> {
@@ -478,5 +482,34 @@ mod tests {
         assert_eq!(devs[0]["pool_url"], "stratum+tcp://mine.ocean.xyz:3334");
         assert_eq!(devs[0]["pool_user"], "wallet.worker");
         assert!(devs[0].get("unknown_field").is_none());
+    }
+
+    #[test]
+    fn sanitize_text_rejects_unprintable_unicode_characters() {
+        for bad in [
+            "rtl\u{202E}override",
+            "zero\u{200B}width",
+            "nbsp\u{00A0}space",
+            "line\u{2028}sep",
+            "pua\u{E000}char",
+        ] {
+            let snap = sanitize_snapshot(&json!({
+                "errors": [bad],
+                "devices": [{
+                    "target": "axeos://192.168.1.5",
+                    "protocol": "axeos",
+                    "ok": true,
+                    "watts": 15,
+                    "model": bad,
+                    "read_at": "2026-01-30T23:59:00Z"
+                }]
+            }))
+            .unwrap();
+            assert_eq!(snap["errors"], json!([]), "error `{bad:?}` must be dropped");
+            assert!(
+                snap["devices"][0]["model"].is_null(),
+                "model `{bad:?}` must be dropped"
+            );
+        }
     }
 }
