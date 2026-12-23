@@ -689,7 +689,8 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
     }
 
     // 2. Integer query and path parameters (owner caller).
-    let int_cases: &[(Method, &str, Value, StatusCode, Option<(&str, Value)>)] = &[
+    type IntCase<'a> = (Method, &'a str, Value, StatusCode, Option<(&'a str, Value)>);
+    let int_cases: &[IntCase<'_>] = &[
         (
             Method::GET,
             "/api/services/honeygain/logs?worker_id=1.0",
@@ -1009,8 +1010,15 @@ async fn worker_command_and_whitespace_body_validation_matches_3x() {
         }
     };
 
+    type CmdCase<'a> = (
+        &'a str,
+        Option<&'a str>,
+        &'static [u8],
+        StatusCode,
+        Option<Value>,
+    );
     let owner = Some(env.owner_cookie.as_str());
-    let cases: &[(&str, Option<&str>, &'static [u8], StatusCode, Option<Value>)] = &[
+    let cases: &[CmdCase<'_>] = &[
         (
             "empty",
             owner,
