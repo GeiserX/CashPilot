@@ -1008,6 +1008,7 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
             heartbeat_interval: Duration::from_secs(60),
             guard_interval: Duration::from_secs(60),
             initial_docker_available: true,
+            ..LoopConfig::default()
         },
     );
     let confirm_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -1863,6 +1864,7 @@ async fn wait_for_docker_loop_recovers_when_docker_comes_back() {
             heartbeat_interval: Duration::from_secs(60),
             guard_interval: Duration::from_millis(30),
             initial_docker_available: false,
+            ..LoopConfig::default()
         },
     );
 
