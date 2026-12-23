@@ -1147,3 +1147,40 @@ async fn panic_in_one_job_does_not_stop_scheduler_or_other_jobs() {
     handle.shutdown();
     let _ = task.await.unwrap();
 }
+
+#[tokio::test]
+async fn warm_collector_alerts_restores_retention_alerts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_test_jobs(
+        dir.path(),
+        HttpClient::default(),
+        EndpointOverrides::new(),
+        NotifyConfig::default(),
+    );
+    let now = fixed_now();
+    store
+        .with_connection_mut(|conn| {
+            conn.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    "retention",
+                    "honeygain",
+                    "Data retention stopped because deleting old honeygain rows would change a report.",
+                    now.to_rfc3339(),
+                ],
+            )
+        })
+        .unwrap();
+
+    cashpilot_server_jobs::startup::warm_collector_alerts(&jobs);
+    let inner = jobs.fleet.inner.lock().unwrap();
+    assert!(
+        inner.collection_has_run,
+        "restoring a retention alert must mark collection_has_run"
+    );
+    assert_eq!(
+        inner.retention_bell.get("honeygain").map(String::as_str),
+        Some("Data retention stopped because deleting old honeygain rows would change a report."),
+        "retention alert must be restored into retention_bell"
+    );
+}

@@ -162,6 +162,7 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
                 | "proxied"
                 | "docker"
                 | "stall"
+                | "retention"
         ) {
             continue;
         }
@@ -177,6 +178,13 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
             g.missing_bell
                 .entry(alert.subject.clone())
                 .or_insert_with(MissingBellEntry::default);
+        }
+        if alert.kind == "retention"
+            && let Ok(mut g) = jobs.fleet.inner.lock()
+        {
+            g.retention_bell
+                .entry(alert.subject.clone())
+                .or_insert_with(|| alert.message.clone());
         }
         restored_count += 1;
     }

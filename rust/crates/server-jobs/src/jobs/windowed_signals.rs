@@ -295,7 +295,7 @@ fn render_signal_means(
         .collect();
     if recorded.is_some() && used.iter().any(|k| !recorded_env.contains_key(k)) {
         text = format!(
-            "This copy was deployed before CashPilot set these values, so it does not use them yet: \
+            "This copy was deployed before CashPilotClub set these values, so it does not use them yet: \
              redeploy it from the dashboard first. {text}"
         );
     }
