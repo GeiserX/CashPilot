@@ -3353,7 +3353,7 @@ async fn proxied_marker_ignores_tmp_and_unrelated_move_files() {
 }
 
 // ---------------------------------------------------------------------------
-// 32. Managed container with missing or untagged image (R4 + R8)
+// 32. Managed container with missing or untagged image
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -3455,7 +3455,7 @@ async fn managed_container_with_missing_or_untagged_image_keeps_row_and_sha256_s
 }
 
 // ---------------------------------------------------------------------------
-// 33. External inspect HTTP 500 marks list partial (R6)
+// 33. External inspect HTTP 500 marks list partial
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -3506,7 +3506,7 @@ async fn external_inspect_http_500_marks_list_partial() {
 }
 
 // ---------------------------------------------------------------------------
-// 34. hold_direct_earners includes paused containers (R6)
+// 34. hold_direct_earners includes paused containers
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -3579,7 +3579,7 @@ async fn hold_direct_earners_includes_paused_containers() {
 }
 
 // ---------------------------------------------------------------------------
-// 35. Shared repository first-service-wins in build_image_slug_map (R6)
+// 35. Shared repository first-service-wins in build_image_slug_map
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -3659,7 +3659,7 @@ fn secret_env_requires_label_and_reads_deploy_side_format() {
         "is_shimmed must require cashpilot.secret-env label"
     );
 
-    // Exact container config written by the deploy lane's secret_env::Plan:
+    // Exact container config written by the deploy code's secret_env::Plan:
     // Entrypoint = [SHIM_PATH], Cmd = [earner_ep..., args...], Labels = {LABEL_KEYS, LABEL_ENTRYPOINT_LEN},
     // Mount = {Destination: SECRET_DIR, Name: VOLUME_PREFIX + 16 hex chars}.
     let deploy_created = json!({
@@ -3690,7 +3690,7 @@ fn secret_env_requires_label_and_reads_deploy_side_format() {
 }
 
 // ---------------------------------------------------------------------------
-// 37. CASHPILOT_DRIFT_WARNINGS=0/false/no and empty-side runtime overrides (R6 + R7)
+// 37. CASHPILOT_DRIFT_WARNINGS=0/false/no and empty-side runtime overrides
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -3756,7 +3756,7 @@ async fn drift_warnings_all_off_values_and_empty_side_runtime_overrides() {
 }
 
 // ---------------------------------------------------------------------------
-// 38. Refused failed-start logs the response reason, not just HTTP status (R6)
+// 38. Refused failed-start logs the response reason, not just HTTP status
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -3819,4 +3819,513 @@ async fn start_failed_starts_logs_refusal_reason_from_response() {
             .any(|l| l.contains("cashpilot-mysterium") && l.contains("LAN fence")),
         "refused failed-start log must include the refusal reason from the response; got {logs:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 39. observe_docker recheck uses light read and never populates status_cache
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn observe_docker_recheck_uses_light_read_and_does_not_fill_status_cache() {
+    let fail_list = Arc::new(AtomicBool::new(true));
+    let is_exited = Arc::new(AtomicBool::new(false));
+    let fl = fail_list.clone();
+    let ex = is_exited.clone();
+    let ex_insp = is_exited.clone();
+
+    let docker_app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route(
+            "/containers/json",
+            get(move |Query(q): Query<HashMap<String, String>>| {
+                let fl = fl.clone();
+                let ex = ex.clone();
+                async move {
+                    if fl.load(Ordering::SeqCst) {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                    let st = if ex.load(Ordering::SeqCst) {
+                        "exited"
+                    } else {
+                        "running"
+                    };
+                    if q.get("filters")
+                        .is_some_and(|f| f.contains("cashpilot.managed"))
+                    {
+                        Json(json!([
+                            {
+                                "Id": "recheck_hg_1",
+                                "Names": ["/cashpilot-honeygain"],
+                                "Image": "honeygain/honeygain:latest",
+                                "ImageID": "sha256:img_hg",
+                                "State": st,
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.service": "honeygain",
+                                    "cashpilot.deployed-by": "worker"
+                                }
+                            }
+                        ]))
+                        .into_response()
+                    } else {
+                        Json(json!([])).into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/containers/recheck_hg_1/json",
+            get(move || {
+                let ex_insp = ex_insp.clone();
+                async move {
+                    let st = if ex_insp.load(Ordering::SeqCst) {
+                        "exited"
+                    } else {
+                        "running"
+                    };
+                    Json(json!({
+                        "Id": "recheck_hg_1",
+                        "Name": "/cashpilot-honeygain",
+                        "Created": "2026-04-01T10:00:00Z",
+                        "Image": "sha256:img_hg",
+                        "State": {"Status": st},
+                        "Config": {
+                            "Image": "honeygain/honeygain:latest",
+                            "Labels": {
+                                "cashpilot.managed": "true",
+                                "cashpilot.service": "honeygain",
+                                "cashpilot.deployed-by": "worker"
+                            }
+                        },
+                        "HostConfig": {"NetworkMode": "bridge"}
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/images/{id}/json",
+            get(|| async { Json(json!({"RepoTags": ["honeygain/honeygain:latest"]})) }),
+        )
+        .route("/containers/{id}/stats", get(|| async { Json(json!({})) }));
+    let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_addr = docker_listener.local_addr().unwrap();
+    let docker_handle = tokio::spawn(async move {
+        let _ = axum::serve(docker_listener, docker_app).await;
+    });
+
+    // Worker with no CASHPILOT_UI_URL (no heartbeat loop).
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", Some("worker-key-m3"), None);
+    let router = build_worker_router_with_state(state.clone());
+
+    // Open a listing outage, then recover Docker and run observe_docker().
+    let _ = cashpilot_worker::status::collect_status_light(&state).await;
+    assert!(state.health.lock().unwrap().docker_listing_failed.is_some());
+    fail_list.store(false, Ordering::SeqCst);
+    state.observe_docker().await;
+    assert!(
+        state.health.lock().unwrap().docker_listing_failed.is_none(),
+        "observe_docker recheck must clear the outage once Docker recovers"
+    );
+
+    // Stop the container; all three list routes must report exited immediately.
+    is_exited.store(true, Ordering::SeqCst);
+
+    let get_route = |uri: &str| {
+        let app = router.clone();
+        let uri = uri.to_owned();
+        async move {
+            let req = Request::builder()
+                .uri(&uri)
+                .header(header::AUTHORIZATION, "Bearer worker-key-m3")
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.oneshot(req).await.unwrap();
+            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+    };
+
+    let list_json: Value = serde_json::from_str(&get_route("/api/containers").await).unwrap();
+    assert_eq!(
+        list_json[0]["status"],
+        json!("exited"),
+        "/api/containers must report live exited state after observe_docker recheck"
+    );
+    let status_json: Value = serde_json::from_str(&get_route("/api/status").await).unwrap();
+    assert_eq!(status_json["running_count"], json!(0));
+    let html = get_route("/").await;
+    assert!(
+        html.contains("exited") && !html.contains(">running<"),
+        "worker status page must report exited after observe_docker recheck"
+    );
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 40. Status cache: fresh hit, 600 s expiry, empty/light/partial/failed rules
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn status_cache_serves_fresh_rows_expires_after_600s_and_handles_edge_cases() {
+    let is_exited = Arc::new(AtomicBool::new(false));
+    let fail_list = Arc::new(AtomicBool::new(false));
+    let include_broken = Arc::new(AtomicBool::new(false));
+
+    let ex_list = is_exited.clone();
+    let ex_insp = is_exited.clone();
+    let fl = fail_list.clone();
+    let br = include_broken.clone();
+
+    let docker_app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route(
+            "/containers/json",
+            get(move |Query(q): Query<HashMap<String, String>>| {
+                let fl = fl.clone();
+                let ex = ex_list.clone();
+                let br = br.clone();
+                async move {
+                    if fl.load(Ordering::SeqCst) {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                    let st = if ex.load(Ordering::SeqCst) {
+                        "exited"
+                    } else {
+                        "running"
+                    };
+                    if q.get("filters")
+                        .is_some_and(|f| f.contains("cashpilot.managed"))
+                    {
+                        let mut list = vec![json!({
+                            "Id": "cache_hg_1",
+                            "Names": ["/cashpilot-honeygain"],
+                            "Image": "honeygain/honeygain:latest",
+                            "ImageID": "sha256:img_hg",
+                            "State": st,
+                            "Labels": {
+                                "cashpilot.managed": "true",
+                                "cashpilot.service": "honeygain",
+                                "cashpilot.deployed-by": "worker"
+                            }
+                        })];
+                        if br.load(Ordering::SeqCst) {
+                            list.push(json!({
+                                "Id": "cache_broken_2",
+                                "Names": ["/cashpilot-broken"],
+                                "State": "running",
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.service": "pawns"
+                                }
+                            }));
+                        }
+                        Json(Value::Array(list)).into_response()
+                    } else {
+                        Json(json!([])).into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/containers/{id}/json",
+            get(move |Path(id): Path<String>| {
+                let ex_insp = ex_insp.clone();
+                async move {
+                    if id == "cache_broken_2" {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                    let st = if ex_insp.load(Ordering::SeqCst) {
+                        "exited"
+                    } else {
+                        "running"
+                    };
+                    Json(json!({
+                        "Id": "cache_hg_1",
+                        "Name": "/cashpilot-honeygain",
+                        "Created": "2026-04-01T10:00:00Z",
+                        "Image": "sha256:img_hg",
+                        "State": {"Status": st},
+                        "Config": {
+                            "Image": "honeygain/honeygain:latest",
+                            "Labels": {
+                                "cashpilot.managed": "true",
+                                "cashpilot.service": "honeygain",
+                                "cashpilot.deployed-by": "worker"
+                            }
+                        },
+                        "HostConfig": {"NetworkMode": "bridge"}
+                    }))
+                    .into_response()
+                }
+            }),
+        )
+        .route(
+            "/images/{id}/json",
+            get(|| async { Json(json!({"RepoTags": ["honeygain/honeygain:latest"]})) }),
+        )
+        .route("/containers/{id}/stats", get(|| async { Json(json!({})) }));
+    let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_addr = docker_listener.local_addr().unwrap();
+    let docker_handle = tokio::spawn(async move {
+        let _ = axum::serve(docker_listener, docker_app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", Some("worker-key-m2"), None);
+    let router = build_worker_router_with_state(state.clone());
+
+    let get_route = |uri: &str| {
+        let app = router.clone();
+        let uri = uri.to_owned();
+        async move {
+            let req = Request::builder()
+                .uri(&uri)
+                .header(header::AUTHORIZATION, "Bearer worker-key-m2")
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.oneshot(req).await.unwrap();
+            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+    };
+
+    // 1. Light read must NOT fill status_cache.
+    let light_rows = cashpilot_worker::status::collect_status_light(&state).await;
+    assert_eq!(light_rows.len(), 1);
+    assert!(
+        state.status_cache.lock().unwrap().is_none(),
+        "light status read must not populate status_cache"
+    );
+
+    // 2. Heartbeat fills status_cache; stopping the container keeps cached "running" on all 3 routes.
+    let (hb_rows, listed) = cashpilot_worker::status::collect_heartbeat_containers(&state).await;
+    assert!(listed && hb_rows.len() == 1);
+    assert!(
+        state.status_cache.lock().unwrap().is_some(),
+        "heartbeat full status read must populate status_cache"
+    );
+    is_exited.store(true, Ordering::SeqCst);
+
+    let cached_list: Value = serde_json::from_str(&get_route("/api/containers").await).unwrap();
+    assert_eq!(
+        cached_list[0]["status"],
+        json!("running"),
+        "/api/containers must serve fresh cached row after stop"
+    );
+    let cached_status: Value = serde_json::from_str(&get_route("/api/status").await).unwrap();
+    assert_eq!(
+        cached_status["running_count"],
+        json!(1),
+        "/api/status must serve fresh cached row after stop"
+    );
+    let cached_html = get_route("/").await;
+    assert!(
+        cached_html.contains(">running<"),
+        "/ must serve fresh cached row after stop"
+    );
+
+    // 3. Age the cache entry past 600 s without sleeping -> all 3 routes return live "exited".
+    {
+        let mut cache = state.status_cache.lock().unwrap();
+        if let Some((at, _)) = cache.as_mut() {
+            *at = std::time::Instant::now() - Duration::from_secs(601);
+        }
+    }
+    let expired_list: Value = serde_json::from_str(&get_route("/api/containers").await).unwrap();
+    assert_eq!(
+        expired_list[0]["status"],
+        json!("exited"),
+        "/api/containers must refresh after 600 s cache expiry"
+    );
+    let expired_status: Value = serde_json::from_str(&get_route("/api/status").await).unwrap();
+    assert_eq!(expired_status["running_count"], json!(0));
+    let expired_html = get_route("/").await;
+    assert!(expired_html.contains(">exited<"));
+
+    // 4. Empty cache entry must NOT be served; get_status_cached falls back to light read.
+    *state.status_cache.lock().unwrap() = Some((std::time::Instant::now(), Vec::new()));
+    let after_empty = cashpilot_worker::status::get_status_cached(&state).await;
+    assert_eq!(
+        after_empty.len(),
+        1,
+        "empty status_cache entry must not be served; must fall back to light read"
+    );
+
+    // 5. Partial heartbeat result (one broken inspect -> listed=false) MUST still be stored.
+    *state.status_cache.lock().unwrap() = None;
+    include_broken.store(true, Ordering::SeqCst);
+    let (partial_rows, partial_listed) =
+        cashpilot_worker::status::collect_heartbeat_containers(&state).await;
+    assert!(!partial_listed);
+    assert_eq!(partial_rows.len(), 1);
+    assert!(
+        state
+            .status_cache
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|(_, rows)| rows.len() == 1),
+        "partial heartbeat result must still be stored in status_cache"
+    );
+
+    // 6. Failed heartbeat read must NOT clear the previously cached rows.
+    fail_list.store(true, Ordering::SeqCst);
+    let (failed_rows, failed_listed) =
+        cashpilot_worker::status::collect_heartbeat_containers(&state).await;
+    assert!(!failed_listed && failed_rows.is_empty());
+    assert!(
+        state
+            .status_cache
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|(_, rows)| rows.len() == 1),
+        "failed heartbeat list must keep previously cached rows"
+    );
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 41. Outage scope rules: observe_docker recheck, no narrowing, and widening
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn outage_scope_rules_recheck_no_narrow_and_widen() {
+    use cashpilot_worker::state::ListingOutageScope;
+    use cashpilot_worker_runtime::DockerError;
+
+    let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", None, None);
+
+    // 1. Managed failure must NOT narrow an open Status outage.
+    state
+        .record_listing_result_scoped::<()>(&Err(DockerError::Timeout), ListingOutageScope::Status);
+    state.record_listing_result_scoped::<()>(
+        &Err(DockerError::Timeout),
+        ListingOutageScope::Managed,
+    );
+    assert_eq!(
+        state.health.lock().unwrap().docker_listing_failed,
+        Some(ListingOutageScope::Status),
+        "managed failure must not narrow an open Status outage"
+    );
+    state.record_listing_result_scoped(&Ok(()), ListingOutageScope::Managed);
+    assert_eq!(
+        state.health.lock().unwrap().docker_listing_failed,
+        Some(ListingOutageScope::Status),
+        "managed success must not clear Status outage after managed failure"
+    );
+
+    // 2. observe_docker recheck clears an open Status outage when Docker is healthy again.
+    state.observe_docker().await;
+    assert_eq!(
+        state.health.lock().unwrap().docker_listing_failed,
+        None,
+        "observe_docker must recheck and clear an open listing outage once Docker recovers"
+    );
+    assert!(
+        state
+            .health
+            .lock()
+            .unwrap()
+            .docker_unreachable_since
+            .is_none()
+    );
+
+    // 3. Status failure MUST widen an open Managed outage so Managed success cannot clear it.
+    state.record_listing_result_scoped::<()>(
+        &Err(DockerError::Timeout),
+        ListingOutageScope::Managed,
+    );
+    assert_eq!(
+        state.health.lock().unwrap().docker_listing_failed,
+        Some(ListingOutageScope::Managed)
+    );
+    state
+        .record_listing_result_scoped::<()>(&Err(DockerError::Timeout), ListingOutageScope::Status);
+    assert_eq!(
+        state.health.lock().unwrap().docker_listing_failed,
+        Some(ListingOutageScope::Status),
+        "Status failure must widen an open Managed outage"
+    );
+    state.record_listing_result_scoped(&Ok(()), ListingOutageScope::Managed);
+    assert_eq!(
+        state.health.lock().unwrap().docker_listing_failed,
+        Some(ListingOutageScope::Status),
+        "managed success must not clear an outage widened to Status"
+    );
+
+    docker_handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 42. External container pinned by digest whose image is gone keeps row and listed=true
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn external_digest_pinned_container_with_missing_image_keeps_row_and_listed_true() {
+    let digest_ref =
+        "iproyal/pawns-cli@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let docker_app = Router::new()
+        .route(
+            "/containers/json",
+            get(move |Query(q): Query<HashMap<String, String>>| async move {
+                if q.contains_key("filters") {
+                    Json(json!([]))
+                } else {
+                    Json(json!([
+                        {
+                            "Id": "ext_dig_gone_1",
+                            "Names": ["/ext-pawns-digest"],
+                            "Image": digest_ref,
+                            "ImageID": "sha256:gone_digest_img",
+                            "State": "running"
+                        }
+                    ]))
+                }
+            }),
+        )
+        .route(
+            "/containers/ext_dig_gone_1/json",
+            get(move || async move {
+                Json(json!({
+                    "Id": "ext_dig_gone_1",
+                    "Name": "/ext-pawns-digest",
+                    "Created": "2026-04-01T10:00:00Z",
+                    "Image": "sha256:gone_digest_img",
+                    "State": {"Status": "running"},
+                    "Config": {"Image": digest_ref, "Labels": {}},
+                    "HostConfig": {"NetworkMode": "bridge"}
+                }))
+            }),
+        )
+        .route("/images/{id}/json", get(|| async { StatusCode::NOT_FOUND }))
+        .route("/containers/{id}/stats", get(|| async { Json(json!({})) }));
+    let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_addr = docker_listener.local_addr().unwrap();
+    let docker_handle = tokio::spawn(async move {
+        let _ = axum::serve(docker_listener, docker_app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", None, None);
+    let (containers, listed) = cashpilot_worker::status::collect_heartbeat_containers(&state).await;
+    assert!(
+        listed,
+        "external container pinned by digest with missing image keeps containers_listed=true"
+    );
+    assert_eq!(containers.len(), 1);
+    assert_eq!(containers[0]["slug"], json!("iproyal"));
+    assert_eq!(containers[0]["deployed_by"], json!("external"));
+    assert_eq!(containers[0]["image"], json!(digest_ref));
+
+    docker_handle.abort();
 }
