@@ -4614,7 +4614,7 @@ async fn s43_only_what_was_stopped_for_its_use_comes_back() {
 
 /// A start by the owner that worked, but could not be saved, leaves the mark of the stop
 /// before it. The app cannot tell that from a stop, so the copy stays down as stopped by
-/// its owner, and only its owner brings it back.
+/// its owner, and only its owner brings it back. That is why the answer is an error.
 #[tokio::test(start_paused = true)]
 async fn s43_a_start_that_was_not_saved_stays_the_stop_before_it() {
     let h = deployed_copies(1).await;
@@ -4624,7 +4624,8 @@ async fn s43_a_start_that_was_not_saved_stays_the_stop_before_it() {
         tokio::time::sleep(Duration::from_secs(1)).await;
         h.saves(false);
     });
-    started.unwrap();
+    let said = started.unwrap_err();
+    assert!(said.starts_with("The copy was started, but this could not be saved: "));
     assert!(!h.runs(1));
     h.saves(true);
     h.b.tick_once().await;
@@ -5004,6 +5005,62 @@ async fn s38_a_deploy_during_an_edit_answers_without_an_exit() {
         assert_eq!(r.country.is_empty(), edited);
         assert_eq!(r.warning.is_empty(), edited);
     }
+}
+
+/// A deploy that worked, but could not be saved, answers with that. The copy runs on.
+#[tokio::test(start_paused = true)]
+async fn s38_a_deploy_that_was_not_saved_is_no_success() {
+    let h = deployed_copies(1).await;
+    *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(5);
+    let ack = ["account_risk".into()];
+    let (result, ()) = tokio::join!(h.b.deploy_proxied_copy("sample", 1, &ack), async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        h.records_change(false);
+    });
+    let said = result.unwrap_err();
+    assert!(said.starts_with("The copy was started, but this could not be saved: "));
+    assert!(h.runs(1));
+    h.records_change(true);
+    h.b.deploy_proxied_copy("sample", 1, &ack).await.unwrap();
+}
+
+/// A second deploy can replace the tunnel of the first one before that has its answer, also
+/// with the same connection. The exit of a tunnel that is gone is not told.
+#[tokio::test(start_paused = true)]
+async fn s38_a_deploy_that_was_replaced_answers_without_an_exit() {
+    let h = deployed_copies(1).await;
+    *h.p.status_takes.lock().unwrap() = Duration::from_secs(5);
+    let ack = ["account_risk".into()];
+    let (first, second) = tokio::join!(h.b.deploy_proxied_copy("sample", 1, &ack), async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        h.change(1, |c| c.traffic.tunnel_id = "t2".into());
+        h.b.deploy_proxied_copy("sample", 1, &ack).await
+    });
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert!(first.exit_ip.is_empty() && first.country.is_empty() && first.warning.is_empty());
+    assert_eq!((&*second.exit_ip, &*second.country), ("203.0.113.9", "DE"));
+}
+
+/// Copies that are down are looked at again for each service at once, and one after the
+/// other within a service.
+#[tokio::test(start_paused = true)]
+async fn s43_no_service_waits_for_a_look_at_another_one() {
+    let h = deployed_copies(2).await;
+    h.b.tick_once().await;
+    for id in [1, 2] {
+        h.add(id, "zeta");
+        h.set_down(id);
+        h.change(id, |c| c.traffic.rx = Some(900_000_001));
+    }
+    *h.p.status_takes.lock().unwrap() = Duration::from_secs(10);
+    h.p.calls.lock().unwrap().clear();
+    let began = tokio::time::Instant::now();
+    h.b.tick_once().await;
+    assert_eq!(
+        (h.said("tick"), h.said("reread"), h.cap_notices()),
+        (1, 4, 2)
+    );
+    assert_eq!(began.elapsed().as_secs(), 30);
 }
 
 /// The write that begins a start refuses it when the cap was reached since the last look.

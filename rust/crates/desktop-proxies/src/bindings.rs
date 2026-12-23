@@ -253,6 +253,12 @@ const STOP_ROOM: u64 = 90;
 const NO_ANSWER: &str = "Docker did not answer in time, so the result is not confirmed.";
 const NOT_CREATED: &str = "The copy could not be deployed, and nothing of it was created. Test the proxy, then try again.";
 const NOT_DEPLOYED: &str = "The copy could not be deployed. The answer is not shown, because it can hold settings of the service. Test the proxy, then try again.";
+/// The answer for a copy that Docker started without the app being able to record it.
+fn not_saved(e: String) -> String {
+    format!(
+        "The copy was started, but this could not be saved: {e}. Start it again once it can be saved, or the app goes by what it knew before."
+    )
+}
 
 /// An operation of the provider that ends in time, or is not confirmed.
 async fn answered<T>(limit: Duration, op: Operation<'_, T>) -> Result<T, ProxyError> {
@@ -737,27 +743,31 @@ impl ProxyBindings {
         self.app.ready()?;
         let start = tokio::time::Instant::now();
         let deadline = start + Duration::from_secs(240);
-        let (mut result, revision) = self.deploy(slug, id, acknowledged, deadline).await?;
+        let (mut result, tunnel, saved) = self.deploy(slug, id, acknowledged, deadline).await?;
         let _ = timeout(
             Duration::from_secs(240).saturating_sub(start.elapsed()),
             self.tick_once(),
         )
         .await;
+        saved.map_err(not_saved)?;
         // Its tunnel can have the connection from before an edit, and so the exit of that.
+        // Or another change of the copy replaced it by now.
         let now = self.read(|db| db.load(id));
-        if !now.is_ok_and(|(_, s)| s.revision == revision) {
+        let same =
+            |s: &State| s.revision == tunnel.revision && s.tunnels.get(slug) == Some(&tunnel);
+        if !now.is_ok_and(|(_, s)| same(&s)) {
             result = ProxiedResult::default();
         }
         Ok(result)
     }
-    /// The answer for the user, and the revision of the connection that the copy was given.
+    /// The answer for the user, the tunnel that the copy got, and whether that was recorded.
     async fn deploy(
         &self,
         slug: &str,
         id: i64,
         acknowledged: &[String],
         deadline: tokio::time::Instant,
-    ) -> Result<(ProxiedResult, u64), String> {
+    ) -> Result<(ProxiedResult, Tunnel, Result<(), String>), String> {
         let (h, _guard) = tokio::time::timeout_at(deadline, self.hold(slug))
             .await
             .map_err(|_| "context deadline exceeded")??;
@@ -855,18 +865,16 @@ impl ProxyBindings {
         };
         self.has_started(id, slug);
         let (exit, tunnel) = exit;
-        if let Err(e) = self.write(|db| {
+        let tunnel = Tunnel {
+            id: tunnel,
+            revision,
+        };
+        let saved = self.write(|db| {
             db.deployed(&h, id, &ticks)?;
-            db.installed(
-                &h,
-                id,
-                Tunnel {
-                    id: tunnel.clone(),
-                    revision,
-                },
-            )
-        }) {
-            record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
+            db.installed(&h, id, tunnel.clone())
+        });
+        if let Err(e) = &saved {
+            record_runtime_event(&self.app, slug, "proxied_mark_error", e);
         }
         self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
         self.event(&h, id, "proxied_deployed");
@@ -922,7 +930,7 @@ impl ProxyBindings {
             country: exit.country,
             warning,
         };
-        Ok((answer, revision))
+        Ok((answer, tunnel, saved))
     }
 
     pub async fn stop_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {
@@ -975,7 +983,7 @@ impl ProxyBindings {
 
     pub async fn start_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {
         self.app.ready()?;
-        bounded(120, async {
+        let saved = bounded(120, async {
             let (h, _guard) = self.hold(slug).await?;
             // Before the checks: they hold only for a start that follows at once.
             let p = self.docker()?;
@@ -1015,15 +1023,15 @@ impl ProxyBindings {
                     },
                 )
             });
-            if let Err(e) = written {
-                record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
+            if let Err(e) = &written {
+                record_runtime_event(&self.app, slug, "proxied_mark_error", e);
             }
             self.event(&h, id, "proxied_started");
-            Ok(())
+            Ok(written)
         })
         .await?;
         self.refresh().await;
-        Ok(())
+        saved.map_err(not_saved)
     }
 
     pub async fn remove_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {

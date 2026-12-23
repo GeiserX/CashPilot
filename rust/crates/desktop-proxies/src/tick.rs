@@ -744,15 +744,23 @@ impl ProxyBindings {
             }
         };
         hold().await;
-        let looks = due.lock().unwrap().clone();
-        for (id, slug, live) in looks.into_iter().filter(|x| !runs(x)) {
-            loop {
-                hold().await;
-                let there = due.lock().unwrap().contains(&(id, slug.clone(), live));
-                if !there || stop(id, &slug, live).await != Took::Due {
-                    break;
+        let mut looks = BTreeMap::<_, Vec<_>>::new();
+        for x in due.lock().unwrap().iter().filter(|x| !runs(x)) {
+            looks.entry(x.1.clone()).or_default().push(x.clone())
+        }
+        // A look can take a minute, so no service waits for another one. One of each at a
+        // time: what runs meanwhile is stopped before the next ones.
+        while !looks.is_empty() {
+            hold().await;
+            let round = looks.values_mut().map(async |row| {
+                let (id, slug, live) = &row[0];
+                let there = due.lock().unwrap().contains(&row[0]);
+                if !there || stop(*id, slug, *live).await != Took::Due {
+                    row.remove(0);
                 }
-            }
+            });
+            Rows::default().run(round).await;
+            looks.retain(|_, row| !row.is_empty());
         }
         // Each looks again first, and that can take a minute. A cap stop takes no trip away.
         if status.iter().any(|c| c.tripped) {
