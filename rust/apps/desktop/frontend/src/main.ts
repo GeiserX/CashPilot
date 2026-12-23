@@ -73,12 +73,15 @@ const boot = createBoot({
     setVersion((await GetDesktopInfo()).version);
     await loadLanguage();
     await loadAppState();
-    await applySetupResume();
-    render();
-    if (hostReadingPending) {
-      hostReadingPending = false;
-      void refreshRuntimeSnapshot();
-    }
+    const landOnSetup = await setupResumeStep();
+    return () => {
+      landOnSetup();
+      render();
+      if (hostReadingPending) {
+        hostReadingPending = false;
+        void refreshRuntimeSnapshot();
+      }
+    };
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
@@ -129,7 +132,8 @@ function wireBackendEvents() {
   EventsOn("app:error", (payload) => showErrorToast(payload));
   EventsOn("app:notice", (payload) => showInfoToast(payload));
   // Windows reopened CashPilot after a restart while this window was open.
-  EventsOn("setup:resume", () => void applySetupResume().then(() => {
+  EventsOn("setup:resume", () => void setupResumeStep().then((landOnSetup) => {
+    landOnSetup();
     if (dockerGuide) dockerGuide.showResume(setupResume);
     else render();
   }));
@@ -137,12 +141,14 @@ function wireBackendEvents() {
 
 // A setup a restart interrupted, or a start with --resume-setup, lands on the
 // Docker checklist, which reads every step again.
-async function applySetupResume() {
+async function setupResumeStep(): Promise<() => void> {
   const resume = await SetupResume().catch(() => null);
-  if (!resume?.active) return;
-  setupResume = resume;
-  if (state?.config.firstRunComplete) setActiveView("runtime");
-  else onboardingStep = "runtime";
+  return () => {
+    if (!resume?.active) return;
+    setupResume = resume;
+    if (state?.config.firstRunComplete) setActiveView("runtime");
+    else onboardingStep = "runtime";
+  };
 }
 
 // Publish every explicit host check to the shared runtime, even when it fails.

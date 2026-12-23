@@ -51,8 +51,11 @@ export function renderFailed(error: unknown): string {
 }
 
 export interface BootSteps {
-  /** Read the state and draw the first screen. Rejects as the bindings do. */
-  load(): Promise<void>;
+  /**
+   * Read the state, and answer the step that draws the first screen. Rejects as the
+   * bindings do. It draws nothing itself: a newer boot can take over while it reads.
+   */
+  load(): Promise<() => void>;
   /** Draw the starting page. Called once, on the first STILL_STARTING. */
   showStarting(): void;
   /** Draw the failed page for error. */
@@ -66,7 +69,7 @@ export interface BootSteps {
 }
 
 /**
- * Run load until it succeeds. While it rejects with STILL_STARTING, show the
+ * Run load until it succeeds, then draw what it read. While it rejects with STILL_STARTING, show the
  * starting page and try again with a backoff. Any other error shows the failed
  * page and stops. STILL_STARTING after waitMs shows the failed page once and keeps
  * asking behind it, so a start that finishes later still reaches the first screen.
@@ -82,7 +85,10 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
   for (;;) {
     if (!current()) return false;
     try {
-      await steps.load();
+      const draw = await steps.load();
+      // Try again started a newer boot during the read: that one draws.
+      if (!current()) return false;
+      draw();
       return true;
     } catch (error) {
       if (!current()) return false;
@@ -109,16 +115,16 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
 export interface BootPage {
   /** #app: the boot's pages go here. */
   root: ParentNode & { innerHTML: string };
-  /** Read the state and draw the first screen. Rejects as the bindings do. */
-  load(): Promise<void>;
+  /** Read the state, and answer the step that draws the first screen (BootSteps.load). */
+  load(): Promise<() => void>;
   sleep(ms: number): Promise<void>;
   now(): number;
   waitMs?: number;
 }
 
 /**
- * The window's boot: returns boot(), which draws the starting page while the Go
- * side starts, the failed page with Try again when it fails, and the first screen
+ * The window's boot: returns boot(), which draws the starting page while Rust
+ * starts, the failed page with Try again when it fails, and the first screen
  * when it is ready. Try again calls boot() again, and a newer boot stops the older
  * one, so two never poll at once.
  */

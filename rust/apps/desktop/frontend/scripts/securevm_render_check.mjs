@@ -324,6 +324,19 @@ const lxStale = unreadSecureVM(linux({ checked: "Checked 12 s ago.", guardWords:
   { id: "worker", state: "yes", detail: "" }, { id: "docker", state: "yes", detail: "" }, { id: "internet", state: "yes", detail: "" },
 ] }));
 const lxUnread = renderSecureVM(lxStale, { now });
+const actionsOf = (html) => [...html.matchAll(/data-securevm-action="([\w-]+)"( disabled)?/g)].map((m) => m[1] + (m[2] || "")).join(",");
+const freshAndUnread = (status) => [status, unreadSecureVM(status)].map((s) => actionsOf(renderSecureVM(s, { now })));
+for (const [network, fresh] of [["connected", "verify,stop,undo-ask"], ["off", "verify disabled,start,undo-ask"], ["disconnected", "verify,start,stop,undo-ask"]]) {
+  const got = freshAndUnread(linux({ network }));
+  check(`RULE 6: Linux, last read ${network}: a failed refresh offers both Start and Stop`, got[0] === fresh && got[1] === "verify,start,stop,undo-ask", got.join(" | "));
+}
+for (const [network, mac] of [["connected", "verify,stop,screen,undo-ask"], ["off", "verify disabled,start,screen disabled,undo-ask"]]) {
+  const got = freshAndUnread(base({ network }));
+  check(`a failed refresh keeps the macOS actions (${network})`, got[0] === mac && got[1] === mac, got.join(" | "));
+  const onWin = freshAndUnread(win({ installed: true, needsMedia: false, network }));
+  const want = network === "connected" ? "verify,screen,undo-ask" : "verify,screen disabled,undo-ask";
+  check(`RULE 5: a failed refresh keeps the Windows actions (${network})`, onWin[0] === want && onWin[1] === want, onWin.join(" | "));
+}
 check("RULE 2: a failed refresh drops the freshness line", !lxUnread.includes("data-securevm-checked") && !lxUnread.includes("Checked 12 s ago."), lxUnread);
 check("RULE 2: a failed refresh shows Network's facts as unknown, never yes",
   !/data-securevm-net-check="[^"]*" data-state="yes"/.test(lxUnread) &&
