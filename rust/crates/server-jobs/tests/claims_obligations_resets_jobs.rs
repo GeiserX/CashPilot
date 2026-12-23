@@ -1844,7 +1844,7 @@ async fn proxy_cap_resets_always_starts_fresh_definition_handles_recap_tunnel_tr
     // Custom caller:
     // - On proxy 1 / earnapp: returns TunnelTripped -> must clear stopped_by_cap!
     // - On proxy 1 / honeygain: edits proxy 2's host to 'new2.example' AND records new bytes_used on proxy 2,
-    //   proving M11 (proxy 2 is re-read fresh and not overwritten with stale snapshot).
+    //   proving that proxy 2 is read again and not overwritten with a stale snapshot.
     // - On proxy 2 / iproyal: re-caps proxy 2 mid-start -> must KEEP stopped_by_cap=1 on iproyal AND
     //   stop starting repocket!
     struct RaceProxyCaller {
@@ -1930,12 +1930,12 @@ async fn proxy_cap_resets_always_starts_fresh_definition_handles_recap_tunnel_tr
     );
 
     let seen = caller.seen.lock().unwrap().clone();
-    // M10: honeygain on proxy 1 WAS started even though stale heartbeat said 'running'.
+    // Honeygain on proxy 1 WAS started even though stale heartbeat said 'running'.
     assert!(
         seen.iter().any(|(p, s, _)| *p == 1 && s == "honeygain"),
         "stale 'running' heartbeat must not skip start"
     );
-    // M11: proxy 2's iproyal saw the fresh host 'new2.example'.
+    // Proxy 2's iproyal saw the fresh host 'new2.example'.
     assert!(
         seen.iter()
             .any(|(p, s, h)| *p == 2 && s == "iproyal" && h == "new2.example"),
