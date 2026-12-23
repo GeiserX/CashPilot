@@ -133,12 +133,19 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("restore-uploads");
         create_private_dir(&dir).unwrap();
-        assert_eq!(fs::symlink_metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::symlink_metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
 
         let file_path = dir.join("upload-1");
         let _f = create_private_file(&file_path).unwrap();
         assert_eq!(
-            fs::symlink_metadata(&file_path).unwrap().permissions().mode() & 0o777,
+            fs::symlink_metadata(&file_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
             0o600
         );
         // O_EXCL refuses to overwrite an existing file.

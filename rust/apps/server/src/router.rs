@@ -56,6 +56,7 @@ pub struct ServerRouterConfig {
 pub struct ServerRouters {
     pub image_updates: Arc<crate::action_routes::ImageUpdateJob>,
     pub image_tick: cashpilot_server_jobs::ImageTick,
+    pub restore_sweep: cashpilot_server_jobs::RestoreSweepHook,
     /// Mounted on the 8080 UI listener (real routes + explicit 501 fallback).
     pub ui: Router,
     /// Mounted on the 8443 `FleetListener` TLS 1.3 listener (`routes_v4 -> receive_v4`
@@ -403,6 +404,19 @@ pub fn build_routers_with_clients(
     let proxies = actions.proxies.clone();
     let image_updates = actions.images.clone();
     let image_tick = crate::action_routes::images::scheduler(actions.clone());
+    let restore_data_dir = cfg
+        .store
+        .db_path()
+        .and_then(std::path::Path::parent)
+        .map(std::path::Path::to_path_buf);
+    let restore_uploads = Arc::new(crate::restore_uploads::RestoreUploads::new(
+        restore_data_dir,
+        fixed_now,
+    ));
+    let restore_sweep: cashpilot_server_jobs::RestoreSweepHook = {
+        let uploads = Arc::clone(&restore_uploads);
+        Arc::new(move || uploads.sweep())
+    };
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
         .merge(ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy))
@@ -428,6 +442,7 @@ pub fn build_routers_with_clients(
             auth.clone(),
             proxies,
             fixed_now,
+            Arc::clone(&restore_uploads),
         ))
         .merge(compose::routes(cfg.store.clone()))
         .merge(cashpilot_earning_accounts_api::routes(
@@ -463,10 +478,11 @@ pub fn build_routers_with_clients(
             shared_rates.clone(),
             fixed_now,
         ))
-        .merge(identities_routes::routes(
+        .merge(identities_routes::routes_with_uploads(
             cfg.store.clone(),
             auth.clone(),
             fixed_now,
+            restore_uploads,
         ))
         .merge(activity_layers_routes::routes(cfg.store.clone(), fixed_now))
         .merge(crate::credential_routes::routes(auth.clone()))
@@ -556,5 +572,6 @@ pub fn build_routers_with_clients(
         auth,
         image_updates,
         image_tick,
+        restore_sweep,
     })
 }

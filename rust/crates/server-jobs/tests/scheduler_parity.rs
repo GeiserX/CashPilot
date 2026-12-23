@@ -182,14 +182,21 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
     #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, uploads_dir.join("link-out")).unwrap();
 
-    assert!(srv.step(Step::Startup(StartupStep::RestoreSweep)).await.is_ok());
+    assert!(
+        srv.step(Step::Startup(StartupStep::RestoreSweep))
+            .await
+            .is_ok()
+    );
     assert!(!orphan.exists());
     #[cfg(unix)]
     assert!(!uploads_dir.join("link-out").exists());
     assert_eq!(std::fs::read(&outside).unwrap(), b"keep");
 
     std::fs::write(&orphan, b"stale2").unwrap();
-    assert_eq!(jobs::dispatch(&srv, Job::RestoreSweep).await, Outcome::Success);
+    assert_eq!(
+        jobs::dispatch(&srv, Job::RestoreSweep).await,
+        Outcome::Success
+    );
     assert!(!orphan.exists());
 
     // Cut startup steps must return Err(Failed), never Ok(()).

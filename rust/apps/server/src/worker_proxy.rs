@@ -29,6 +29,7 @@ use crate::{fleet_bridge::is_phone_system_info, live_routes::load_catalog};
 
 pub const APPROVAL_HEADER: &str = "X-CashPilot-Step-Up";
 pub const ACTION_CUSTOM_IMAGE: &str = "deploy-custom-image";
+pub const ACTION_RESTORE: &str = "restore-backup";
 pub const ACTION_LEAVE_ROUTE: &str = "leave-route";
 pub const ACTION_DELETE_CRITICAL: &str = "delete-critical-volumes";
 pub const APPROVAL_TTL_SECONDS: i64 = 300;
@@ -677,6 +678,13 @@ fn worker_refusal_text(status: u16, body: &Value, sent: Option<&Value>) -> Optio
         return None;
     }
     let mut text = detail.to_owned();
+    if let Some(passphrase) = sent
+        .and_then(|s| s.get("passphrase"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        text = text.replace(passphrase, "***");
+    }
     if let Some(env) = sent.and_then(|s| s.get("env")).and_then(Value::as_object) {
         let mut vals: Vec<String> = env
             .values()
@@ -1019,6 +1027,40 @@ pub async fn proxy_to_worker(
     locale: &str,
     timeout: Duration,
 ) -> Result<Value, ApiError> {
+    proxy_to_worker_with_options(
+        store,
+        fleet_key,
+        worker_id,
+        method,
+        path,
+        params,
+        json_body,
+        extra_headers,
+        locale,
+        timeout,
+        false,
+        true,
+    )
+    .await
+}
+
+/// Port of `app/main.py:_proxy_to_worker` with `marked` and `allow_plain_http` options
+/// used by `POST /api/restore` (`_proxy_worker_restore`).
+#[allow(clippy::too_many_arguments)]
+pub async fn proxy_to_worker_with_options(
+    store: &ServerStore,
+    fleet_key: Option<&Secret>,
+    worker_id: i64,
+    method: Method,
+    path: &str,
+    params: Option<&[(String, String)]>,
+    json_body: Option<&Value>,
+    extra_headers: Option<&[(String, String)]>,
+    locale: &str,
+    timeout: Duration,
+    marked: bool,
+    allow_plain_http: bool,
+) -> Result<Value, ApiError> {
     let worker = try_worker(store, worker_id)?;
     let desktop_projected: Option<Value> = if let Some(body) = json_body
         && worker.as_ref().is_some_and(WorkerRecord::is_desktop)
@@ -1030,6 +1072,21 @@ pub async fn proxy_to_worker(
     let effective_body = desktop_projected.as_ref().or(json_body);
     let (mut parsed_url, auth_key, pin) =
         get_verified_worker_url(store, fleet_key, worker.as_ref(), locale).await?;
+    if !allow_plain_http && parsed_url.scheme() != "https" {
+        let name = worker
+            .as_ref()
+            .map(|w| w.name.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| tr(locale, "api.this_worker", Value::Null));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            json!({
+                "error": "restore_plain_http",
+                "message": tr(locale, "api.reached_over_plain_http_now", json!({"name": name})),
+            }),
+        ));
+    }
     if !path.starts_with('/')
         || path.contains('?')
         || path.contains('#')
@@ -1118,7 +1175,25 @@ pub async fn proxy_to_worker(
 
     let status_u16 = resp.status().as_u16();
     let status = StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY);
-    let parsed: Value = match resp.json().await {
+    let body_bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(err) => {
+            if err.is_timeout() {
+                return Err(ApiError::no_answer(
+                    StatusCode::GATEWAY_TIMEOUT,
+                    format!(
+                        "The worker did not answer within {} s. It may still be working on it; check the worker.",
+                        timeout.as_secs()
+                    ),
+                ));
+            }
+            return Err(ApiError::no_answer(
+                StatusCode::GATEWAY_TIMEOUT,
+                "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
+            ));
+        }
+    };
+    let parsed: Value = match serde_json::from_slice(&body_bytes) {
         Ok(value) => value,
         Err(_) if status_u16 < 400 => {
             return Err(
@@ -1141,7 +1216,20 @@ pub async fn proxy_to_worker(
             .or_else(|| worker_refusal_text(status_u16, &parsed, json_body).map(Value::String));
         let worker_text = safe.is_some();
         let detail = safe.unwrap_or_else(|| Value::String(worker_failure_text(status_u16)));
-        let unknown = matches!(status_u16, 502 | 504);
+        let gateway = matches!(status_u16, 502 | 504 | 520 | 524) || (marked && status_u16 == 503);
+        let worker_restored_nothing = parsed.get("restored") == Some(&Value::Bool(false));
+        let worker_left_restore = parsed.get("left").is_some_and(|v| match v {
+            Value::Array(a) => !a.is_empty(),
+            Value::String(s) => !s.is_empty(),
+            Value::Bool(b) => *b,
+            Value::Object(m) => !m.is_empty(),
+            _ => false,
+        });
+        let unknown = if marked {
+            (gateway && !worker_restored_nothing) || worker_left_restore
+        } else {
+            matches!(status_u16, 502 | 504 | 520 | 524)
+        };
         return Err(ApiError {
             status,
             detail,
@@ -1178,6 +1266,10 @@ fn now_unix() -> i64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64
+}
+
+pub fn restore_target(slug: &str, worker_client_id: &str, bundle_sha256: &str) -> String {
+    format!("{slug}|{worker_client_id}|{bundle_sha256}")
 }
 
 pub fn delete_target(slug: &str, worker_client_id: &str, critical_set: Option<&str>) -> String {
