@@ -37,6 +37,8 @@ struct Table {
     of_others: Vec<u32>,
     /// What other accounts run.
     elsewhere: Vec<(u32, String)>,
+    /// What every command line starts with.
+    called: Option<String>,
 }
 
 impl Table {
@@ -51,6 +53,7 @@ impl Table {
             }),
             of_others: Vec::new(),
             elsewhere: Vec::new(),
+            called: None,
         }
     }
     fn signals(&self) -> Vec<(u32, StopSignal)> {
@@ -71,6 +74,9 @@ impl ProcessTable for Table {
     }
     fn is_of_another_account(&self, pid: u32) -> bool {
         self.of_others.contains(&pid)
+    }
+    fn called_as(&self, _: u32) -> Option<String> {
+        self.called.clone()
     }
     fn of_other_accounts(&self, wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
         let mut found = self.elsewhere.clone();
@@ -226,6 +232,15 @@ fn alive(id: ProcIdentity) -> ProcProbe {
 fn record(app: &Path, exe: &str) {
     let text = format!(r#"{{"version":"2.3.0","exe":{exe:?},"pid":{PID},"started":1000}}"#);
     fs::write(app.join("helper-version"), text).unwrap();
+}
+
+/// The note a process of this version, which runs from [`OWN`], leaves in its folder.
+fn note_ours(app: &Path, start: i64) {
+    let run = app.join(".takeover.run");
+    fs::create_dir_all(&run).unwrap();
+    let list =
+        format!(r#"{{"entries":[{{"pid":{PID},"startTimeMs":{start}}}],"knownExes":[{OWN:?}]}}"#);
+    fs::write(run.join("3x-processes.json"), list).unwrap();
 }
 
 #[test]
@@ -439,23 +454,128 @@ fn windows_and_other_programs_are_judged_by_their_folder_first() {
 fn our_own_processes_are_known_by_their_id_and_start_time() {
     let tmp = tempfile::tempdir().unwrap();
     let app = tmp.path();
-    let run = app.join(".takeover.run");
-    fs::create_dir(&run).unwrap();
-    fs::write(
-        run.join("3x-processes.json"),
-        r#"{"entries":[{"pid":41,"startTimeMs":1000}],"knownExes":[]}"#,
-    )
-    .unwrap();
+    note_ours(app, 1_000);
     let mut ours = daemon(app);
     ours.exe_path = OWN.to_owned();
-    let found = |id: ProcIdentity| Case::new(app, &Table::new([(PID, alive(id))])).find();
-    assert_eq!(found(ours.clone()), Ok(vec![]));
-    // An old version at our path: the path alone proves nothing.
+    let found = |id: &ProcIdentity| Case::new(app, &Table::new([(PID, alive(id.clone()))])).stop();
+    assert_eq!(found(&ours), Ok(vec![]));
+    // Our path alone does not say which version it is. An old helper says it itself.
     ours.start_time_ms = 1_001;
-    assert_eq!(found(ours.clone()).unwrap().len(), 1);
-    // Started from our file after us: it has not recorded itself yet.
-    ours.start_time_ms = 5_000;
-    assert_eq!(found(ours).unwrap(), []);
+    let (stop, stopped) = found(&ours).unwrap_err();
+    assert_eq!(stopped, [0; 0]);
+    assert!(stop.cause.contains("of which version"), "{}", stop.cause);
+    assert!(stop.next.contains("Free some room"), "{}", stop.next);
+    assert!(stop.next.contains("Activity Monitor"), "{}", stop.next);
+    record(app, OWN);
+    assert_eq!(found(&ours), Ok(vec![PID]));
+}
+
+/// An update replaced, deleted or moved the program of a helper of this version that runs.
+#[test]
+fn a_helper_of_this_version_whose_program_an_update_took_away_does_not_block() {
+    let tmp = tempfile::tempdir().unwrap();
+    note_ours(tmp.path(), 1_000);
+    let runs = |exe: &str| {
+        let mut id = daemon(tmp.path());
+        id.exe_path = exe.to_owned();
+        alive(id)
+    };
+    let mut deleted = nameless();
+    if let ProcProbe::Unreadable { start_time_ms, .. } = &mut deleted {
+        *start_time_ms = Some(1_000);
+    }
+    for (os, probe) in [
+        (TargetOs::MacOs, deleted.clone()),
+        (TargetOs::Windows, deleted),
+        (TargetOs::MacOs, runs("/Users/u/.Trash/cashpilot-desktop")),
+        (TargetOs::Linux, runs(&format!("{OWN} (deleted)"))),
+    ] {
+        let table = Table::new([(PID, probe.clone())]);
+        let mut case = Case::new(tmp.path(), &table);
+        case.os = os;
+        assert_eq!(case.stop(), Ok(vec![]), "{probe:?}");
+        assert_eq!(table.signals(), []);
+    }
+    // The note names a process with another program: the note does not count.
+    let table = Table::new([(PID, runs(OLD))]);
+    assert_eq!(Case::new(tmp.path(), &table).find().unwrap().len(), 1);
+}
+
+/// It notes itself first, but this program can look before that.
+#[test]
+fn a_program_of_this_version_that_just_started_gets_a_moment_to_note_itself() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut id = daemon(tmp.path());
+    id.exe_path = OWN.to_owned();
+    id.start_time_ms = 4_000;
+    let mut table = Table::new([(PID, alive(id.clone()))]);
+    let folder = tmp.path().to_owned();
+    table.change = Box::new(move |look, _| {
+        if look == 2 {
+            note_ours(&folder, 4_000);
+        }
+    });
+    assert_eq!(Case::new(tmp.path(), &table).stop(), Ok(vec![]));
+
+    let silent = tempfile::tempdir().unwrap();
+    id.env_vars = daemon(silent.path()).env_vars;
+    let table = Table::new([(PID, alive(id))]);
+    assert!(Case::new(silent.path(), &table).stop().is_err());
+    assert_eq!(table.signals(), []);
+}
+
+/// What started this program has no right of its own to use the folder. An earlier version
+/// that opened this one gets a moment to end.
+#[test]
+fn the_program_that_started_this_one_is_judged_like_every_other() {
+    const PARENT: u32 = 11;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut window = daemon(tmp.path());
+    window.role = ObservedProcessRole::Window;
+    let mut table = Table::new([(PARENT, alive(window))]);
+    let stop = Case::new(tmp.path(), &table).find().unwrap_err();
+    assert!(stop.cause.contains("window"), "{}", stop.cause);
+    table.looks = Mutex::new(0);
+    table.change = Box::new(|look, live| {
+        if look == 3 {
+            live.remove(&PARENT);
+        }
+    });
+    assert_eq!(Case::new(tmp.path(), &table).find(), Ok(vec![]));
+}
+
+/// The process ID of the old helper went to another program, which even names this folder.
+#[test]
+fn a_program_that_got_the_id_of_the_old_helper_gets_no_signal() {
+    let tmp = tempfile::tempdir().unwrap();
+    record(tmp.path(), OLD);
+    let mut other = daemon(tmp.path());
+    other.exe_path = "/usr/local/bin/backup-tool".to_owned();
+    for (start, blocks) in [(1_500, true), (90_000, false)] {
+        other.start_time_ms = start;
+        let table = Table::new([(PID, alive(other.clone()))]);
+        let result = Case::new(tmp.path(), &table).stop();
+        assert_eq!(result.is_err(), blocks, "{start}: {result:?}");
+        assert_eq!(table.signals(), [], "{start}");
+    }
+}
+
+/// The kernel gives only a name that the program can change. Its command line names it too.
+#[test]
+fn a_hidden_program_is_also_found_by_the_start_of_its_command_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (called, blocks) in [
+        (Some("/opt/x/cashpilot-desktop"), true),
+        (Some("/usr/bin/other"), false),
+        (None, false),
+    ] {
+        let mut table = Table::new([(PID, hidden("worker"))]);
+        table.called = called.map(str::to_owned);
+        let mut case = Case::new(tmp.path(), &table);
+        case.os = TargetOs::Linux;
+        assert_eq!(case.stop().is_err(), blocks, "{called:?}");
+        assert_eq!(table.signals(), []);
+    }
 }
 
 #[test]
@@ -482,6 +602,9 @@ fn only_the_names_and_paths_of_an_old_version_are_looked_at() {
         "/usr/bin/cashpilot-worker",
         "/usr/bin/bash",
         "/tmp/CashPilot-Desktop-windows-amd64-setup.exe",
+        "/usr/bin/cashpilot-desktop-exporter",
+        "/usr/bin/cashpilot-desktop-linux-exporter",
+        "/usr/bin/cashpilot-deskt",
     ] {
         assert_eq!(found(exe, &none), 0, "{exe}");
     }
@@ -749,17 +872,19 @@ fn an_old_helper_with_a_hidden_path_is_recognized_on_linux() {
     }
 }
 
-/// The file was renamed while the helper runs: the record still names the process, and its
-/// folder is proven as always.
+/// The file was renamed while the helper runs. The record still finds the process, but
+/// nothing says that this program is CashPilot, so only the user may end it.
 #[test]
 fn a_helper_whose_program_was_renamed_is_found_by_its_record() {
     let (tmp, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     record(tmp.path(), OLD);
-    for (folder, stopped) in [(tmp.path(), vec![PID]), (other.path(), vec![])] {
+    for (folder, blocks) in [(tmp.path(), true), (other.path(), false)] {
         let mut id = daemon(folder);
         id.exe_path = "/opt/tools/renamed".to_owned();
         let table = Table::new([(PID, alive(id))]);
-        assert_eq!(Case::new(tmp.path(), &table).stop(), Ok(stopped));
+        let result = Case::new(tmp.path(), &table).stop();
+        assert_eq!(result.is_err(), blocks, "{result:?}");
+        assert_eq!(table.signals(), []);
     }
 }
 

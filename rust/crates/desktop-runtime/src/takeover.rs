@@ -243,6 +243,10 @@ pub trait ProcessTable: Send + Sync {
     fn is_of_another_account(&self, _pid: u32) -> bool {
         false
     }
+    /// The program that the command line of this process names, for one that hides its path.
+    fn called_as(&self, _pid: u32) -> Option<String> {
+        None
+    }
     /// The programs other accounts run and whose name is `wanted`, for a note to the user.
     fn of_other_accounts(&self, _wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
         Vec::new()
@@ -3801,6 +3805,10 @@ impl ProcessTable for OsProcessTable {
 
     fn is_of_another_account(&self, pid: u32) -> bool {
         process_probe::is_of_another_account(pid)
+    }
+
+    fn called_as(&self, pid: u32) -> Option<String> {
+        process_probe::called_as(pid)
     }
 
     fn of_other_accounts(&self, wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {

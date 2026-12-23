@@ -1259,6 +1259,21 @@ fn linux_name_of(proc_dir: &std::path::Path) -> Option<String> {
     )
 }
 
+/// The start of the command line of a process, whole. A program can change it.
+pub fn called_as(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let line = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let first = line.split(|&b| b == 0).next()?;
+        (!first.is_empty()).then(|| String::from_utf8_lossy(first).into_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// The programs that other accounts of this computer run and whose name is `wanted`: process
 /// ID, and path or name. Their data folder cannot be read. Only for a note to the user, so
 /// what cannot be listed is left out.

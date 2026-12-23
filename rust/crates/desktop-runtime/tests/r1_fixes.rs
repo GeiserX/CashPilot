@@ -172,6 +172,12 @@ impl UninstallHooks for DummyHooks {
     }
 }
 
+/// The note a helper of the earlier version writes when it starts, here at 100.
+fn note_old_helper(app_dir: &Path, exe: &str, pid: u32) {
+    let note = format!(r#"{{"version":"2.3.0","exe":{exe:?},"pid":{pid},"started":100}}"#);
+    fs::write(app_dir.join("helper-version"), note).unwrap();
+}
+
 #[test]
 fn r1_m01_paths_refuses_duplicate_separator_and_symlink_to_home() {
     let tmp = TempDir::new().unwrap();
@@ -1064,6 +1070,11 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
     fs::write(&cfg_path, r#"{"schema_version":2,"auto_start":true}"#).unwrap();
     let _store = Store::open(&data_dir).unwrap();
     drop(_store);
+    note_old_helper(
+        &app_dir,
+        "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+        4242,
+    );
 
     struct CountingProcTable {
         folder: PathBuf,
@@ -1368,6 +1379,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
     let tmp1 = TempDir::new().unwrap();
     let app1 = tmp1.path().join("CashPilot");
     make_legacy(&app1);
+    note_old_helper(&app1, "/opt/cashpilot/cashpilot-desktop", 5555);
     let env = BTreeMap::new();
     let kc = MemKeychain::default();
     let clock = AdvClock {
@@ -3770,6 +3782,7 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
     let data_dir = app_dir.join("data");
     fs::create_dir_all(&data_dir).unwrap();
     let cfg_path = app_dir.join("config.json");
+    note_old_helper(&app_dir, "/opt/cashpilot/cashpilot-desktop", 4242);
     fs::write(
         &cfg_path,
         r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,

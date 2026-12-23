@@ -149,6 +149,14 @@ pub fn end_the_old_helper(os: TargetOs) -> String {
     }
 }
 
+/// A helper from the place of this program that neither version has noted. This version could
+/// not write its note when the disk was full.
+pub fn helper_without_a_note(steps: &str) -> String {
+    format!(
+        "Free some room on this disk, because a full disk keeps a helper of this version from noting itself. Then end this helper. {steps}"
+    )
+}
+
 /// Take a setup of background earning away that this version cannot judge.
 pub fn turn_background_earning_off(os: TargetOs) -> String {
     match os {

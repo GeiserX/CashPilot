@@ -535,6 +535,31 @@ fn create_go_2x_fixture(app_dir: &Path, with_ciphertext: Option<&MasterKey>) {
     drop(store);
 }
 
+/// The note a helper of the earlier version writes when it starts.
+fn note_old_helper(app_dir: &Path, exe: &str, pid: u32, started: i64) {
+    let record = HelperRecord {
+        version: "2.3.0".to_owned(),
+        exe: exe.to_owned(),
+        pid,
+        started,
+    };
+    write_helper_record(app_dir, &record).unwrap();
+}
+
+/// The note a process of this version writes when it starts.
+fn note_new_process(app_dir: &Path, exe: &str, pid: u32, started: i64) {
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut list: serde_json::Value = fs::read(&path).map_or_else(
+        |_| serde_json::json!({"entries": [], "knownExes": []}),
+        |raw| serde_json::from_slice(&raw).unwrap(),
+    );
+    let entry = serde_json::json!({"pid": pid, "startTimeMs": started});
+    list["entries"].as_array_mut().unwrap().push(entry);
+    list["knownExes"].as_array_mut().unwrap().push(exe.into());
+    fs::write(&path, list.to_string()).unwrap();
+}
+
 fn is_excluded_takeover_rel_path(rel: &Path) -> bool {
     let takeover_state_path = Path::new("data").join("takeover.json");
     rel == Path::new(TAKEOVER_LOCK_FILE)
@@ -843,6 +868,7 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
         let procs = FakeProcessTable::serving(tmp.path());
         procs.insert_alive(600, exe, 6000);
         procs.insert_alive(601, exe, 1000); // old helper
+        note_old_helper(tmp.path(), exe, 601, 1000);
         let reg = FakeRegistrar::with_2x(exe);
         let kc = FakeKeychain::locked();
         let clock = FakeClock::instant();
@@ -887,6 +913,7 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
         let procs = FakeProcessTable::serving(tmp.path());
         procs.insert_alive(610, exe, 6000);
         procs.insert_alive(611, exe, 1000); // old helper
+        note_old_helper(tmp.path(), exe, 611, 1000);
         let reg = FakeRegistrar::with_2x(exe);
         let kc = FakeKeychain::default(); // returns NotFound!
         let clock = FakeClock::instant();
@@ -924,7 +951,7 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
 }
 
 #[test]
-fn t07_old_helper_stopped_precisely_ignoring_self_parent_recorded_3x_and_other_exe() {
+fn t07_only_the_noted_old_helper_is_stopped() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
     create_go_2x_fixture(tmp.path(), Some(&key));
@@ -935,24 +962,26 @@ fn t07_old_helper_stopped_precisely_ignoring_self_parent_recorded_3x_and_other_e
 
     // 1. Our pid (700, start=7000)
     procs.insert_alive(700, exe, 7000);
-    // 2. Our parent (701, start=6900) with same exe (e.g. wrapper/launcher)
+    // 2. Our parent (701, start=6900), of this version and noted
     procs.insert_alive(701, exe, 6900);
     // 3. Recorded 3.0 window (702, start=6800 < own_start) — must NOT be stopped
     procs.insert_alive(702, exe, 6800);
     // 4. Reused recorded pid with another exe (703, recorded 2222, now /usr/bin/other-app) — must NOT be stopped
     procs.insert_alive(703, "/usr/bin/other-app", 6700);
-    // 5. Recorded pid (704) whose start time CHANGED (recorded 1111, live 6600 < own_start) -> counts as unrecorded -> MUST be stopped!
+    // 5. Noted pid (704) whose start time CHANGED: nothing says of which version it is, so it
+    // refuses and nothing is stopped.
     procs.insert_alive(704, exe, 6600);
-    // 6. Real old 2.x helper (705, unrecorded, same exe, start=500 < own_start) -> MUST be stopped!
+    // 6. The old helper (705, same exe), by its own note -> MUST be stopped!
     procs.insert_alive(705, exe, 500);
+    note_old_helper(tmp.path(), exe, 705, 500);
 
-    // Pre-seed `.takeover.run/3x-processes.json` with 702 (matching start), 703 (reused by other exe),
+    // Pre-seed `.takeover.run/3x-processes.json` with 701 and 702 (matching start), 703 (reused by other exe),
     // and 704 (stale start).
     let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
     fs::create_dir_all(&run_dir).unwrap();
     fs::write(
         run_dir.join(PROCESSES_3X_FILE),
-        r#"{"entries":[{"pid":702,"startTimeMs":6800},{"pid":703,"startTimeMs":2222},{"pid":704,"startTimeMs":1111}]}"#,
+        r#"{"entries":[{"pid":701,"startTimeMs":6900},{"pid":702,"startTimeMs":6800},{"pid":703,"startTimeMs":2222},{"pid":704,"startTimeMs":1111}]}"#,
     )
     .unwrap();
 
@@ -982,14 +1011,14 @@ fn t07_old_helper_stopped_precisely_ignoring_self_parent_recorded_3x_and_other_e
     );
 
     let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done);
-    let mut stopped = out.stopped_pids.clone();
-    stopped.sort_unstable();
-    assert_eq!(
-        stopped,
-        vec![704, 705],
-        "only unrecorded same-path old helpers (including start-time-changed 704) should be stopped"
-    );
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert!(out.detail.contains("process 704"), "{}", out.detail);
+    assert!(procs.signalled_pids().is_empty());
+    procs.procs.lock().unwrap().remove(&704);
+
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(out.stopped_pids, vec![705]);
     // Verify self (700), parent (701), recorded 3.0 window (702), other exe (703) all survive.
     for survivor in [700, 701, 702, 703] {
         assert!(
@@ -1414,6 +1443,7 @@ fn f01_linux_deleted_exe_helper_is_stopped() {
         let procs = FakeProcessTable::serving(tmp.path());
         procs.insert_alive(2100, exe, 5000);
         procs.insert_alive(2101, "/usr/bin/cashpilot-desktop (deleted)", 1000);
+        note_old_helper(tmp.path(), exe, 2101, 1000);
         let reg = FakeRegistrar::with_2x(exe);
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -1509,8 +1539,14 @@ fn f03_younger_unrecorded_3x_process_is_never_signalled() {
         &kc,
         &clock,
     );
+    // Nothing says yet of which version they are.
     let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done);
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert!(procs.signalled_pids().is_empty());
+    note_new_process(tmp.path(), exe, 2301, 5000);
+    note_new_process(tmp.path(), exe, 2302, 5001);
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert!(
         procs.signalled_pids().is_empty(),
         "processes started at or after our own start time must NEVER be signalled"
@@ -2504,6 +2540,7 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
         procs.insert_alive_with_role(7000, exe, 5000, ObservedProcessRole::Daemon);
         procs.insert_alive_with_role(7001, exe, 1000, ObservedProcessRole::Daemon);
         procs.insert_alive_with_role(7002, exe, 1000, ObservedProcessRole::Window);
+        note_old_helper(tmp.path(), exe, 7001, 1000);
         let reg = FakeRegistrar::with_2x(exe);
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -3107,6 +3144,7 @@ impl HelperRegistrar for Supervisor {
 }
 
 struct SupervisedTable<'a> {
+    folder: PathBuf,
     helper_env: BTreeMap<String, String>,
     supervisor: &'a Supervisor,
     /// The old helper ignores every stop signal.
@@ -3147,6 +3185,7 @@ impl ProcessTable for SupervisedTable<'_> {
         if g.remove(&pid).is_some() && *self.supervisor.loaded.lock().unwrap() {
             let exe = self.supervisor.registered.lock().unwrap().clone();
             let new_pid = self.next_pid.fetch_add(1, Ordering::SeqCst) as u32;
+            note_new_process(&self.folder, &exe, new_pid, self.own_start + 50);
             g.insert(new_pid, (exe, self.own_start + 50));
         }
         Ok(())
@@ -3169,6 +3208,7 @@ fn run_supervised(mode: SupervisorFence) -> (takeover::TakeoverOutcome, Vec<Stri
     initial.insert(5100, (own_exe.to_owned(), 5000));
     initial.insert(5101, (old_exe.to_owned(), 1000));
     let procs = SupervisedTable {
+        folder: tmp.path().to_owned(),
         helper_env: env_serving(tmp.path()),
         supervisor: &supervisor,
         stubborn: false,
@@ -3280,6 +3320,7 @@ fn r8_failed_fence_refuses_before_any_stop() {
     initial.insert(5100, (own_exe.to_owned(), 5000));
     initial.insert(5101, (old_exe.to_owned(), 1000));
     let procs = SupervisedTable {
+        folder: tmp.path().to_owned(),
         helper_env: env_serving(tmp.path()),
         supervisor: &reg.0,
         stubborn: false,
@@ -3398,6 +3439,7 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
         initial.insert(5100, (own_exe.to_owned(), 5000));
         initial.insert(5101, (old_exe.to_owned(), 1000));
         SupervisedTable {
+            folder: tmp.path().to_owned(),
             helper_env: env_serving(tmp.path()),
             supervisor: &supervisor,
             stubborn,
@@ -4544,6 +4586,7 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let key = generate_master_key();
     create_go_2x_fixture(&real_default_dir, Some(&key));
+    note_old_helper(&real_default_dir, exe, 5501, 1000);
 
     let mut env = BTreeMap::new();
     env.insert("HOME".to_owned(), real_home.to_string_lossy().into_owned());
