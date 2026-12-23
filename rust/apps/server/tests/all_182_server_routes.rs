@@ -3334,8 +3334,8 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
         conn.last_insert_rowid()
     });
 
-    // Valid non-catalog names per PR #1501 rule: my.app and MyApp reach the worker.
-    for slug in ["my.app", "MyApp"] {
+    // Valid non-catalog names: my.app, MyApp, and a..b reach the worker.
+    for slug in ["my.app", "MyApp", "a..b"] {
         let resp = env
             .app
             .clone()
@@ -3356,9 +3356,9 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
             "valid worker service name {slug:?} must reach worker"
         );
     }
-    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(hits.load(Ordering::SeqCst), 3);
 
-    // Invalid names: leading dot, .., /, ?, #, %, \, space, newline -> 400 and send nothing.
+    // Invalid names: leading dot, .., /, ?, #, %, \, space, newline -> 400 "Invalid service slug" and send nothing.
     for bad in [
         ".hidden", "..", "a/b", "a?b", "a#b", "a%20b", "a\\b", "a b", "a\nb",
     ] {
@@ -3381,10 +3381,17 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
             StatusCode::BAD_REQUEST,
             "bad worker service name {bad:?} must return 400"
         );
+        let body: Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+        assert_eq!(
+            body["detail"],
+            json!("Invalid service slug"),
+            "bad worker service name {bad:?} must return 3.x detail"
+        );
     }
     assert_eq!(
         hits.load(Ordering::SeqCst),
-        2,
+        3,
         "invalid names must send nothing to the worker"
     );
 }
@@ -3971,5 +3978,108 @@ async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
     assert!(
         !es_notes.is_empty() && es_notes != en_notes,
         "Spanish breakdown notes must be translated, got: {es_notes:?} (en: {en_notes:?})"
+    );
+}
+
+#[tokio::test]
+async fn unreadable_balances_mark_service_in_use_null() {
+    let env = setup_server(false, true);
+    // Drop earnings table so current_balances fails.
+    env.store.with_connection(|conn| {
+        conn.execute("DROP TABLE earnings", []).unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        body["in_use"],
+        Value::Null,
+        "unreadable balances must make in_use null, not false: {body}"
+    );
+}
+
+#[tokio::test]
+async fn power_currency_loaded_rates_override_fixed_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let mut fiat = std::collections::BTreeMap::new();
+    fiat.insert("USD".to_owned(), 1.0);
+    fiat.insert("TWD".to_owned(), 31.5);
+    let live_rates = cashpilot_server_jobs::LiveRates::from_rates(cashpilot_pricing::Rates {
+        fiat,
+        crypto_usd: std::collections::BTreeMap::new(),
+    });
+    let app = build_routers(ServerRouterConfig {
+        store,
+        secret_key: Secret::new("rates-test-secret-key-0123456789abcdef"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new(READONLY_KEY)),
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: Some(live_rates),
+        fixed_now: None,
+    })
+    .unwrap()
+    .ui;
+
+    // TWD is in loaded rates (not in Frankfurter fixed list) -> 200.
+    let ok_resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "TWD"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ok_resp.status(),
+        StatusCode::OK,
+        "currency present in loaded rates must be accepted"
+    );
+
+    // EUR is in Frankfurter fixed list but absent from loaded rates -> 400.
+    let bad_resp = app
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "EUR"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        bad_resp.status(),
+        StatusCode::BAD_REQUEST,
+        "currency absent from loaded rates must be rejected"
     );
 }

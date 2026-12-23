@@ -206,18 +206,19 @@ fn changed_day(
     }
 }
 
-/// Delete the closes of every platform whose last close is before `cutoff`,
-/// a UTC day since 1970-01-01. A platform with a close on or after the cutoff
-/// keeps all of its closes. Registrations, rules and node registrations stay
-/// for every platform, so a retired account stays retired and a returning
-/// platform keeps its mapping decisions.
+/// Delete the closes of every platform whose `earnings` rows were all written
+/// (`created_at`) before `cutoff`, a UTC day since 1970-01-01. A platform with
+/// any row written on or after the cutoff keeps all of its rows regardless of
+/// reading `date`. Registrations, rules and node registrations stay for every
+/// platform, so a retired account stays retired and a returning platform keeps
+/// its mapping decisions.
 ///
 /// Takes its own immediate transaction and returns at once, writing nothing,
 /// when no platform expired. Before it commits, it rereads every row of
 /// `earnings`, `source_accounts`, `account_rules` and `node_sources` and
 /// requires them to equal the rows from before the delete, apart from the
-/// expired platforms' closes, which must be gone. Then it requires the result
-/// to load. Anything else rolls the whole pass back.
+/// expired platforms' closes, which must be gone. Anything else rolls the
+/// whole pass back.
 ///
 /// Equal rows imply equal reports. `replay` reads only `earnings` joined to
 /// `source_accounts` and `account_rules` joined to `source_accounts`, in
@@ -227,7 +228,8 @@ fn changed_day(
 /// report reads one provider. So a kept platform gets the same closes, rules
 /// and retirements in the same order, and every report it gives, through any
 /// day, is unchanged. Comparing rows also costs O(rows), and unlike comparing
-/// reports it cannot be fooled by a report figure that is NaN.
+/// reports it cannot be fooled by a report figure that is NaN or stopped by an
+/// unrelated invalid reading date.
 pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainError> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let report = retain_in_tx(&tx, cutoff)?;
