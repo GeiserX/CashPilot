@@ -80,7 +80,8 @@ pub async fn collect(
         Err(e) => return Output::unclassified(format!("Bitping earnings request failed: {e}")),
     };
     let mut responses = vec![first.into_collector_response()];
-    if responses[0].status == 401
+    if !client.checking()
+        && responses[0].status == 401
         && let Ok(fresh) = authenticate(base, email, password, client).await
     {
         let auth2 = format!("Bearer {fresh}");

@@ -1094,8 +1094,10 @@ dependencies = [
  "bytes",
  "cashpilot-collectors",
  "cashpilot-store-server",
+ "fastrand",
  "http",
  "http-body-util",
+ "httpdate",
  "hyper",
  "hyper-util",
  "rustls",
@@ -1381,6 +1383,10 @@ dependencies = [
 name = "cashpilot-desktop-earnings"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "cashpilot-catalog",
+ "cashpilot-collectors",
  "cashpilot-collectors-live",
  "cashpilot-desktop-accounts",
  "cashpilot-desktop-app",
@@ -1400,10 +1406,12 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "serde_norway",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tokio-util",
+ "url",
  "uuid",
 ]
 
@@ -1451,6 +1459,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "cashpilot-catalog",
+ "cashpilot-collectors-live",
  "cashpilot-desktop-app",
  "cashpilot-desktop-firewall",
  "cashpilot-desktop-fleet",

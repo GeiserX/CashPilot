@@ -348,3 +348,81 @@ async fn anyone_retries_connection_reset_before_reading() {
     assert_eq!(out.balance, Some(2.5), "{out:?}");
     assert_eq!(hits.load(Ordering::SeqCst), 2, "{out:?}");
 }
+
+#[tokio::test]
+async fn vast_ai_live_collect() {
+    use axum::http::{HeaderMap, StatusCode};
+
+    let router = Router::new().route(
+        "/api/v0/users/me/machine-earnings",
+        get(|headers: HeaderMap| async move {
+            let auth = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            match auth {
+                "Bearer key-earning" => (
+                    StatusCode::OK,
+                    Json(json!({
+                        "summary": {
+                            "total_gpu": 10.0,
+                            "total_stor": 5.0,
+                            "total_bwu": 2.0,
+                            "total_bwd": 1.43219
+                        }
+                    })),
+                ),
+                "Bearer key-zero" => (
+                    StatusCode::OK,
+                    Json(json!({
+                        "machines": []
+                    })),
+                ),
+                _ => (StatusCode::UNAUTHORIZED, Json(json!({"error": "denied"}))),
+            }
+        }),
+    );
+
+    let base = spawn_mock(router).await;
+    let client = HttpClient::default();
+    let overrides = EndpointOverrides::new().with_base("vast-ai", &base);
+
+    // 1. Machine earnings rounded to 4 decimals (half away from zero).
+    let cfg = BTreeMap::from([("api_key".into(), "key-earning".into())]);
+    let out = cashpilot_collectors_live::providers::vast::collect(
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(18.4322));
+
+    // 2. Zero balance.
+    let cfg = BTreeMap::from([("api_key".into(), "key-zero".into())]);
+    let out = cashpilot_collectors_live::providers::vast::collect(
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(0.0));
+
+    // 3. Auth 401 returns error state.
+    let cfg = BTreeMap::from([("api_key".into(), "key-bad".into())]);
+    let out = cashpilot_collectors_live::providers::vast::collect(
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Error, "{out:?}");
+    assert!(out.error.contains("401"), "{out:?}");
+}

@@ -78,14 +78,24 @@ pub fn is_checkable(slug: &str) -> bool {
     CHECK_SLUGS.contains(&slug)
 }
 
-/// Go `classifyCheck` (`check.go:236-258`): the last answer as an outcome.
-pub fn classify_check(ok: bool, requests: u32, status: u16, transport: bool) -> &'static str {
+/// Classify the last response to a login check.
+/// A `shape` error (e.g. IdlePay verification challenge or overview 401/403)
+/// maps to `CHECK_UNEXPECTED`, never `CHECK_REJECTED`.
+pub fn classify_check(
+    ok: bool,
+    error_kind: &str,
+    requests: u32,
+    status: u16,
+    transport: bool,
+) -> &'static str {
     if ok {
         CHECK_OK
     } else if requests == 0 {
         CHECK_MISSING
     } else if transport {
         CHECK_UNREACHABLE
+    } else if error_kind == "shape" {
+        CHECK_UNEXPECTED
     } else if status == 429 {
         CHECK_PROVIDER_BUSY
     } else if status >= 500 {
@@ -272,7 +282,12 @@ impl EarningsApp {
                 retry_after: wait,
             });
         }
-        Ok(checker.check_credentials(slug, &creds).await)
+        Ok(self
+            .app
+            .cancellation_token()
+            .run_until_cancelled(checker.check_credentials(slug, &creds))
+            .await
+            .unwrap_or_else(|| CheckResult::outcome(CHECK_UNREACHABLE)))
     }
 }
 

@@ -16,6 +16,7 @@ test-hooks = []
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 base64 = "0.22"
 cashpilot-catalog = { path = "../catalog" }
+cashpilot-collectors-live = { path = "../collectors-live" }
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-firewall = { path = "../desktop-firewall" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
