@@ -3224,17 +3224,21 @@ async fn deploy_raw_inner(
         refuse_outside_proxy_roots(state, &name, &volumes)?;
 
         ensure_volumes(state, &volumes).await?;
-        wallet_result = wallet_seed::prepare(
-            &state.docker,
-            guards::service_data(state, slug),
-            &name,
-            &spec.image,
-            &mut env,
-            &volumes,
-            spec.wallet_seed.as_ref(),
-        )
-        .await
-        .map_err(DeployError::Wallet)?;
+        wallet_result = if start {
+            wallet_seed::prepare(
+                &state.docker,
+                guards::service_data(state, slug),
+                &name,
+                &spec.image,
+                &mut env,
+                &volumes,
+                spec.wallet_seed.as_ref(),
+            )
+            .await
+            .map_err(DeployError::Wallet)?
+        } else {
+            None
+        };
 
         replaced_running = guards::status_of(&old_c) == "running";
         if spec.settle_seconds > 0.0 && replaced_running {
@@ -3389,17 +3393,21 @@ async fn deploy_raw_inner(
             }
         }
         ensure_volumes(state, &volumes).await?;
-        wallet_result = wallet_seed::prepare(
-            &state.docker,
-            guards::service_data(state, slug),
-            &name,
-            &spec.image,
-            &mut env,
-            &volumes,
-            spec.wallet_seed.as_ref(),
-        )
-        .await
-        .map_err(DeployError::Wallet)?;
+        wallet_result = if start {
+            wallet_seed::prepare(
+                &state.docker,
+                guards::service_data(state, slug),
+                &name,
+                &spec.image,
+                &mut env,
+                &volumes,
+                spec.wallet_seed.as_ref(),
+            )
+            .await
+            .map_err(DeployError::Wallet)?
+        } else {
+            None
+        };
     }
 
     // Build labels (caller can never override managed/service or inject proxy/role).
@@ -3448,7 +3456,7 @@ async fn deploy_raw_inner(
             catalog_ep.as_deref(),
             spec.command.as_deref(),
         );
-    let create_payload = build_create_payload(
+    let mut create_payload = build_create_payload(
         &spec.image,
         &name,
         &env,
@@ -3471,6 +3479,13 @@ async fn deploy_raw_inner(
         state.pids_limit,
         secrets_plan.as_ref().map(secret_env::Plan::mount_json),
     );
+    if guards::fence_gated(state, slug)
+        && let Some(hc) = create_payload
+            .get_mut("HostConfig")
+            .and_then(Value::as_object_mut)
+    {
+        hc.insert("RestartPolicy".into(), json!({"Name": "no"}));
+    }
 
     let began = Instant::now();
     let began_wall = SystemTime::now()
@@ -3526,7 +3541,8 @@ async fn deploy_raw_inner(
                 }
             }
             Err(err)
-                if outcome_unknown(&err)
+                if start
+                    && outcome_unknown(&err)
                     && spec.expect_image.is_empty()
                     && spec.settle_seconds <= 0.0
                     && secrets_plan.is_none() =>
