@@ -49,7 +49,7 @@ pub async fn collect(
     if matches!(auth_resp.status, 400 | 401 | 403) {
         return Output::with_error(
             ErrorKind::Auth,
-            "authentication failed",
+            "Invalid credentials — check Earn.fm email/password in Settings",
         );
     }
     if matches!(auth_resp.status, 429 | 500..=599) {
