@@ -237,6 +237,24 @@ pub struct UsageHourlyRow {
     pub net_seconds: f64,
 }
 
+/// One row from `usage_hourly` for activity spike checks (`rx_bytes` and `tx_bytes`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageHourlyBytesRow {
+    pub container: String,
+    pub hour: i64,
+    pub rx_bytes: Option<i64>,
+    pub tx_bytes: Option<i64>,
+}
+
+/// One hourly connection-opens row from `activity_samples` (`get_activity_opens_hourly`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityOpensHourlyRow {
+    pub worker_id: i64,
+    pub container: String,
+    pub hour: i64,
+    pub opens: Option<i64>,
+}
+
 /// Result of attempting first-owner registration gated by `_setup_token`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegisterOwnerOutcome {
@@ -1499,6 +1517,59 @@ impl ServerStore {
                 slug: row.get(3)?,
                 tx_bytes: row.get(4)?,
                 net_seconds: row.get(5)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:get_usage_hourly(since_hour, worker_id)` for activity spike detection.
+    pub fn get_usage_hourly_bytes_for_worker(
+        &self,
+        since_hour: i64,
+        worker_id: i64,
+    ) -> Result<Vec<UsageHourlyBytesRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT container, hour, rx_bytes, tx_bytes
+             FROM usage_hourly WHERE hour >= ?1 AND worker_id = ?2",
+        )?;
+        let rows = stmt.query_map(params![since_hour, worker_id], |row| {
+            Ok(UsageHourlyBytesRow {
+                container: row.get(0)?,
+                hour: row.get(1)?,
+                rx_bytes: row.get(2)?,
+                tx_bytes: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:get_activity_opens_hourly(since_hour)`.
+    pub fn get_activity_opens_hourly(
+        &self,
+        since_hour: i64,
+    ) -> Result<Vec<ActivityOpensHourlyRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT worker_id, container, (window_end - 1) / 3600 * 3600 AS hour,
+                    CASE WHEN COUNT(opens) * 2 >= COUNT(*) THEN SUM(opens) END AS opens
+             FROM activity_samples WHERE window_end > ?1
+             GROUP BY worker_id, container, hour ORDER BY worker_id, container, hour",
+        )?;
+        let rows = stmt.query_map([since_hour], |row| {
+            Ok(ActivityOpensHourlyRow {
+                worker_id: row.get(0)?,
+                container: row.get(1)?,
+                hour: row.get(2)?,
+                opens: row.get(3)?,
             })
         })?;
         let mut out = Vec::new();
