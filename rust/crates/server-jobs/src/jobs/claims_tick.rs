@@ -12,19 +12,19 @@
 //! 4. Unknown/ambiguous outcomes stay `"unknown"` (never fabricated as `"claimed"` or
 //!    `"not_due"`), and `"captcha"` / `"auth"` pause immediately without retrying.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
 use cashpilot_collectors_live::{
     ClaimAction, ClaimOutcome as LiveClaimOutcome, ClaimResult as LiveClaimResult,
-    MysteriumClaimAdapter, has_credentials, login_fingerprint,
+    MysteriumClaimAdapter, has_credentials, login_changed, login_fingerprint, login_gone_reason,
 };
 use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationStore};
 use cashpilot_scheduler::Outcome;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use rusqlite::params;
+use rusqlite::{TransactionBehavior, params};
 use serde_json::{Value, json};
 
 use crate::ServerJobs;
@@ -121,6 +121,7 @@ impl ClaimAdapterRunner for LiveClaimAdapterRunner {
 struct ClaimStateRow {
     slug: String,
     auto_enabled: bool,
+    enabled_at: Option<String>,
     paused: Option<String>,
     failures: i64,
     posts: i64,
@@ -135,7 +136,7 @@ fn load_claim_states(jobs: &ServerJobs) -> Result<Vec<ClaimStateRow>, String> {
     jobs.store
         .with_connection(|conn| -> rusqlite::Result<Vec<ClaimStateRow>> {
             let mut stmt = conn.prepare(
-                "SELECT slug, auto_enabled, paused, failures, posts, posts_window,
+                "SELECT slug, auto_enabled, enabled_at, paused, failures, posts, posts_window,
                         next_attempt_at, hold_until, notify_pending, login_fp
                  FROM claim_state
                  WHERE auto_enabled = 1
@@ -145,14 +146,15 @@ fn load_claim_states(jobs: &ServerJobs) -> Result<Vec<ClaimStateRow>, String> {
                 Ok(ClaimStateRow {
                     slug: r.get(0)?,
                     auto_enabled: r.get::<_, i64>(1)? != 0,
-                    paused: r.get(2)?,
-                    failures: r.get(3)?,
-                    posts: r.get(4)?,
-                    posts_window: r.get(5)?,
-                    next_attempt_at: r.get(6)?,
-                    hold_until: r.get(7)?,
-                    notify_pending: r.get(8)?,
-                    login_fp: r.get(9)?,
+                    enabled_at: r.get(2)?,
+                    paused: r.get(3)?,
+                    failures: r.get(4)?,
+                    posts: r.get(5)?,
+                    posts_window: r.get(6)?,
+                    next_attempt_at: r.get(7)?,
+                    hold_until: r.get(8)?,
+                    notify_pending: r.get(9)?,
+                    login_fp: r.get(10)?,
                 })
             })?;
             rows.collect()
@@ -164,7 +166,7 @@ fn load_claim_state(jobs: &ServerJobs, slug: &str) -> Result<Option<ClaimStateRo
     jobs.store
         .with_connection(|conn| -> rusqlite::Result<Option<ClaimStateRow>> {
             let mut stmt = conn.prepare(
-                "SELECT slug, auto_enabled, paused, failures, posts, posts_window,
+                "SELECT slug, auto_enabled, enabled_at, paused, failures, posts, posts_window,
                         next_attempt_at, hold_until, notify_pending, login_fp
                  FROM claim_state
                  WHERE slug = ?1",
@@ -173,14 +175,15 @@ fn load_claim_state(jobs: &ServerJobs, slug: &str) -> Result<Option<ClaimStateRo
                 Ok(ClaimStateRow {
                     slug: r.get(0)?,
                     auto_enabled: r.get::<_, i64>(1)? != 0,
-                    paused: r.get(2)?,
-                    failures: r.get(3)?,
-                    posts: r.get(4)?,
-                    posts_window: r.get(5)?,
-                    next_attempt_at: r.get(6)?,
-                    hold_until: r.get(7)?,
-                    notify_pending: r.get(8)?,
-                    login_fp: r.get(9)?,
+                    enabled_at: r.get(2)?,
+                    paused: r.get(3)?,
+                    failures: r.get(4)?,
+                    posts: r.get(5)?,
+                    posts_window: r.get(6)?,
+                    next_attempt_at: r.get(7)?,
+                    hold_until: r.get(8)?,
+                    notify_pending: r.get(9)?,
+                    login_fp: r.get(10)?,
                 })
             })?;
             match rows.next() {
@@ -217,22 +220,92 @@ fn window_key(now: DateTime<Utc>) -> String {
     now.date_naive().to_string()
 }
 
-fn lapse_consent(jobs: &ServerJobs, slug: &str, reason: &str, now: DateTime<Utc>) {
-    let _ = jobs.store.with_connection(|conn| -> rusqlite::Result<()> {
-        conn.execute(
-            "UPDATE claim_state
-             SET auto_enabled = 0, paused = NULL, next_attempt_at = NULL,
-                 notify_pending = NULL, updated_at = datetime('now')
-             WHERE slug = ?1",
-            [slug],
-        )?;
-        conn.execute(
-            "INSERT INTO claim_log (slug, at, trigger, result, detail)
-             VALUES (?1, ?2, 'auto', 'consent_lapsed', ?3)",
-            params![slug, now.to_rfc3339(), reason],
-        )?;
-        Ok(())
-    });
+/// Conditional consent lapse in one `BEGIN IMMEDIATE` transaction (`app/routers/claims.py:_consent_lapsed`).
+///
+/// Only switches off the exact consent that was judged (`enabled_at IS expected_enabled_at`),
+/// so a fresh consent granted meanwhile survives untouched.
+pub fn lapse_consent(
+    jobs: &ServerJobs,
+    slug: &str,
+    reason: &str,
+    expected_enabled_at: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<bool, String> {
+    let res = jobs
+        .store
+        .with_connection_mut(|conn| -> rusqlite::Result<bool> {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let updated = tx.execute(
+                "UPDATE claim_state
+                 SET auto_enabled = 0, paused = NULL, next_attempt_at = NULL,
+                     notify_pending = NULL, updated_at = datetime('now')
+                 WHERE slug = ?1 AND auto_enabled = 1 AND enabled_at IS ?2",
+                params![slug, expected_enabled_at],
+            )?;
+            if updated == 0 {
+                tx.commit()?;
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO claim_log (slug, at, trigger, result, detail)
+                 VALUES (?1, ?2, 'system', 'turned_off', ?3)",
+                params![slug, now.to_rfc3339(), reason],
+            )?;
+            let has_audit: i64 = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_log')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if has_audit == 1 {
+                let _ = tx.execute(
+                    "INSERT INTO audit_log (action, target, outcome, detail, created_at)
+                     VALUES ('reward_auto_off', ?1, 'not_offered', ?2, ?3)",
+                    params![slug, reason, now.to_rfc3339()],
+                );
+            }
+            tx.commit()?;
+            Ok(true)
+        })
+        .map_err(|e| e.to_string());
+    if let Err(err) = &res {
+        eprintln!("ClaimsTick: failed to lapse consent for {slug} ({reason}): {err}");
+    }
+    res
+}
+
+fn load_config_and_unreadable(
+    jobs: &ServerJobs,
+) -> Result<(BTreeMap<String, String>, BTreeSet<String>), String> {
+    let fernet = jobs.store.fernet();
+    jobs.store
+        .with_connection(
+            |conn| -> rusqlite::Result<(BTreeMap<String, String>, BTreeSet<String>)> {
+                let mut config = BTreeMap::new();
+                let mut unreadable = BTreeSet::new();
+                let mut stmt = conn.prepare("SELECT key, value FROM config")?;
+                let rows =
+                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+                for row in rows {
+                    let (k, raw) = row?;
+                    if raw.starts_with("enc:") {
+                        match fernet.decrypt_value(&raw) {
+                            Ok(plain) => {
+                                config.insert(k, plain);
+                            }
+                            Err(_) => {
+                                unreadable.insert(k);
+                            }
+                        }
+                    } else {
+                        config.insert(k, raw);
+                    }
+                }
+                Ok((config, unreadable))
+            },
+        )
+        .map_err(|e| e.to_string())
 }
 
 fn consented_config(
@@ -241,16 +314,31 @@ fn consented_config(
     state: &ClaimStateRow,
     now: DateTime<Utc>,
 ) -> Option<BTreeMap<String, String>> {
-    let config = jobs.store.get_all_config().ok()?;
-    if !has_credentials(slug, &config) {
-        lapse_consent(jobs, slug, "no_credentials", now);
+    let (config, unreadable) = match load_config_and_unreadable(jobs) {
+        Ok(pair) => pair,
+        Err(err) => {
+            eprintln!("ClaimsTick: failed to read config for {slug}: {err}");
+            return None;
+        }
+    };
+    if let Some(reason) = login_gone_reason(slug, state.login_fp.as_deref(), &config, &unreadable) {
+        let _ = lapse_consent(jobs, slug, reason, state.enabled_at.as_deref(), now);
         return None;
     }
-    let current_fp = login_fingerprint(slug, &config);
-    if let Some(expected_fp) = state.login_fp.as_deref().filter(|s| !s.is_empty())
-        && current_fp.as_deref() != Some(expected_fp)
-    {
-        lapse_consent(jobs, slug, "login_changed", now);
+    if !has_credentials(slug, &config) {
+        // Missing only because a `{slug}_*` credential could not be decrypted:
+        // do not lapse as removed by owner, and never send a claim.
+        eprintln!("ClaimsTick: credentials for {slug} could not be decrypted; skipping claim");
+        return None;
+    }
+    if login_changed(slug, state.login_fp.as_deref(), &config) {
+        let _ = lapse_consent(
+            jobs,
+            slug,
+            "login_changed",
+            state.enabled_at.as_deref(),
+            now,
+        );
         return None;
     }
     Some(config)
@@ -518,25 +606,29 @@ async fn attempt_one(
         //    crash, timeout, or restart between send and store NEVER sends a second claim.
         let pre_send_posts = posts + 1;
         let hold_until = (now + ChronoDuration::hours(PRE_SEND_HOLD_HOURS)).to_rfc3339();
-        let persisted = {
+        let persist_res = {
             let store = jobs.store.clone();
             let slug_c = slug.to_owned();
             let win = window.clone();
             let hold = hold_until.clone();
             tokio::task::spawn_blocking(move || {
-                store.with_connection(|c| {
-                    c.execute(
-                        "UPDATE claim_state
-                         SET posts = ?1, posts_window = ?2, hold_until = ?3, updated_at = datetime('now')
-                         WHERE slug = ?4",
-                        params![pre_send_posts, win, hold, slug_c],
-                    )
-                })
+                store
+                    .with_connection(|c| {
+                        c.execute(
+                            "UPDATE claim_state
+                             SET posts = ?1, posts_window = ?2, hold_until = ?3, updated_at = datetime('now')
+                             WHERE slug = ?4",
+                            params![pre_send_posts, win, hold, slug_c],
+                        )
+                    })
+                    .map_err(|e| e.to_string())
             })
             .await
-            .is_ok_and(|r| r.is_ok())
+            .map_err(|e| e.to_string())
+            .and_then(|r| r)
         };
-        if !persisted {
+        if let Err(err) = persist_res {
+            eprintln!("ClaimsTick: failed to persist pre-send hold for {slug}: {err}");
             return None;
         }
         posts = pre_send_posts;

@@ -630,3 +630,181 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
         "already claimed in window must never double-send"
     );
 }
+
+#[tokio::test]
+async fn claims_tick_consent_null_fp_concurrent_reconsent_failed_write_and_unreadable_creds() {
+    use cashpilot_server_jobs::jobs::claims_tick::lapse_consent;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+
+    struct CountingDueRunner {
+        claim_calls: AtomicUsize,
+    }
+    impl ClaimAdapterRunner for CountingDueRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "due".into(),
+                        amount: None,
+                        currency: None,
+                        detail: String::new(),
+                        posts: None,
+                        retry_after_secs: None,
+                    }
+                })
+            } else {
+                self.claim_calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "claimed".into(),
+                        amount: Some(1.0),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: Some(1),
+                        retry_after_secs: None,
+                    }
+                })
+            }
+        }
+    }
+
+    // 1. No stored fingerprint (`login_fp = NULL`) with saved credentials -> counts as login_changed,
+    //    sends ZERO claim POSTs, and ends consent (`auto_enabled = 0`, detail = 'login_changed').
+    store.set_config("mysterium_api_key", "myst-key-1").unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, login_fp)
+                 VALUES ('mysterium', 1, '2026-06-15T10:00:00Z', NULL, 0, 0, NULL)",
+                [],
+            )
+        })
+        .unwrap();
+    let runner = CountingDueRunner {
+        claim_calls: AtomicUsize::new(0),
+    };
+    assert_eq!(
+        run_claims_tick_with(&jobs, now, &runner).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.claim_calls.load(Ordering::SeqCst),
+        0,
+        "missing stored login_fp must send zero claim POSTs"
+    );
+    let (enabled, detail): (i64, String) = store
+        .with_connection(|c| {
+            let e: i64 = c.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )?;
+            let d: String = c.query_row(
+                "SELECT detail FROM claim_log WHERE slug = 'mysterium' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok::<_, rusqlite::Error>((e, d))
+        })
+        .unwrap();
+    assert_eq!(enabled, 0, "null stored login_fp must end consent");
+    assert_eq!(detail, "login_changed");
+
+    // 2. Fresh consent given meanwhile (new `enabled_at`) must survive a stale `lapse_consent` call.
+    let cfg = store.get_all_config().unwrap();
+    let fp = login_fingerprint("mysterium", &cfg);
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE claim_state SET auto_enabled = 1, enabled_at = '2026-06-15T11:00:00Z', login_fp = ?1 WHERE slug = 'mysterium'",
+                params![fp],
+            )
+        })
+        .unwrap();
+    let switched_off = lapse_consent(
+        &jobs,
+        "mysterium",
+        "login_changed",
+        Some("2026-06-15T10:00:00Z"),
+        now,
+    )
+    .unwrap();
+    assert!(
+        !switched_off,
+        "stale enabled_at must not switch off a fresh consent given meanwhile"
+    );
+    let still_on: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(still_on, 1, "fresh consent must survive");
+
+    // 3. Failed write before send (SQLite trigger rejects pre-send hold UPDATE) -> sends ZERO claims!
+    store
+        .with_connection(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER fail_pre_send_hold BEFORE UPDATE OF hold_until ON claim_state
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with(&jobs, now, &runner).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.claim_calls.load(Ordering::SeqCst),
+        0,
+        "failed pre-send write must send zero claims"
+    );
+    store
+        .with_connection(|c| c.execute_batch("DROP TRIGGER fail_pre_send_hold;"))
+        .unwrap();
+
+    // 4. Unreadable/undecryptable credentials (`enc:...` corrupt ciphertext) -> sends ZERO claims
+    //    AND does NOT lapse consent as `no_credentials`.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE config SET value = 'enc:corrupt-unreadable-ciphertext' WHERE key = 'mysterium_api_key'",
+                [],
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_claims_tick_with(&jobs, now, &runner).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        runner.claim_calls.load(Ordering::SeqCst),
+        0,
+        "unreadable credentials must send zero claims"
+    );
+    let still_on_unreadable: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        still_on_unreadable, 1,
+        "unreadable credentials must not be treated as removed by owner"
+    );
+}

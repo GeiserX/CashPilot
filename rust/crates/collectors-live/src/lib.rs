@@ -18,7 +18,7 @@ pub use proxy::{ProxyEnv, matches_no_proxy};
 pub use registry::{
     COLLECTOR_SLUGS, CredentialLifetime, account_setting, collector_args, collector_kwargs,
     credential_lifetime, durable_alternative, fully_configured_slugs, has_credentials,
-    login_fingerprint,
+    login_changed, login_fingerprint, login_gone_reason,
 };
 pub use transport::{
     CookieJar, EndpointOverrides, HttpClient, HttpError, HttpResponse, classify_http_error,
