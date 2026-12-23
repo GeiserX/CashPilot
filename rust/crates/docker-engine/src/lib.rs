@@ -21,7 +21,7 @@ pub use api::{
     LABEL_SERVICE, LABEL_VERSION, PIDS_LIMIT_ENV, ROLE_TUNNEL, SET_ASIDE_SUFFIX, boots_init_system,
     brings_own_init, check_desktop_owned, check_pull_stream_errors, container_name,
     demux_docker_logs, effective_pids_limit, is_desktop_container, is_other_cashpilot_container,
-    is_proxied, normalize_instance, other_owner, parse_memory_bytes,
+    is_proxied, log_tail, normalize_instance, other_owner, parse_memory_bytes,
 };
 pub use api::{
     DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, is_volumes_left,

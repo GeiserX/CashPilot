@@ -18,7 +18,7 @@ use cashpilot_desktop_app::{BoxFuture, DesktopApp, SlugLocker};
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
     LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
-    is_proxied, normalize_instance,
+    is_proxied, log_tail, normalize_instance,
 };
 use chrono::{DateTime, Datelike};
 use http::Method;
@@ -655,8 +655,9 @@ impl DockerHealthAdapter {
         let copy = Wanted::Direct { slug, instance: 1 };
         let own = Self::inspect_copy(session, &name, copy, cancel).await?;
         let path = format!(
-            "/containers/{}/logs?stdout=1&stderr=1&tail={lines}",
-            percent_encode(&own.id)
+            "/containers/{}/logs?stdout=1&stderr=1&tail={}",
+            percent_encode(&own.id),
+            log_tail(lines)
         );
         let resp = tokio::select! {
             biased;

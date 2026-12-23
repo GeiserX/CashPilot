@@ -2827,6 +2827,15 @@ pub async fn remove_copy_volumes(
     }
 }
 
+/// Docker's `tail` for the last `lines` lines of a log; 0 is all of it.
+pub fn log_tail(lines: usize) -> String {
+    if lines == 0 {
+        "all".to_owned()
+    } else {
+        lines.to_string()
+    }
+}
+
 pub async fn fetch_container_logs(
     session: &EngineSession,
     slug: &str,
@@ -2837,11 +2846,7 @@ pub async fn fetch_container_logs(
     // N6: verify Desktop ownership before reading logs (Go desktop_containers.go:73-82).
     let raw = inspect_raw(session, &name).await?;
     check_desktop_owned(&name, &raw.config.labels)?;
-    let tail = if lines == 0 {
-        "all".to_owned()
-    } else {
-        lines.to_string()
-    };
+    let tail = log_tail(lines);
     // By the ID that was checked: the name can go to another container meanwhile.
     let path = format!(
         "/containers/{}/logs?stdout=1&stderr=1&tail={tail}",

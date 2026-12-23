@@ -885,8 +885,13 @@ async fn logs_of_another_container_of_that_name_are_never_read() {
     state.lock().unwrap().labels.clear();
     let last = adapter.last_run_logs("proxybase", 20, cancel.clone()).await;
     assert!(last.unwrap().contains("relay dead 3"));
-    let tail = adapter.logs("proxybase", 20, cancel.clone()).await;
-    assert!(tail.unwrap().contains("relay dead 3"));
+    // No number of lines means all of them, as in the engine.
+    for (lines, asked) in [(0, "tail=all"), (20, "tail=20")] {
+        let tail = adapter.logs("proxybase", lines, cancel.clone()).await;
+        assert!(tail.unwrap().contains("relay dead 3"));
+        let query = state.lock().unwrap().last_logs_query.clone();
+        assert!(query.split('&').any(|p| p == asked), "{query}");
+    }
     adapter
         .copy_logs_matching("proxybase", 0, 7, hour, &any, 5, cancel)
         .await
@@ -894,6 +899,7 @@ async fn logs_of_another_container_of_that_name_are_never_read() {
     assert_eq!(
         state.lock().unwrap().logs_of,
         [
+            "id-cashpilot-proxybase",
             "id-cashpilot-proxybase",
             "id-cashpilot-proxybase",
             "id-cashpilot-proxybase-p7"
