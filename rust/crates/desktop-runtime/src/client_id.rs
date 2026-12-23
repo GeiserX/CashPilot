@@ -83,14 +83,19 @@ impl ClientIdentity {
     }
 
     /// [`Self::load_or_init`] that waits for `.client_id.lock` no longer than `deadline`.
+    /// A lost `.client_id` gets back the id in `recorded_id`, so Fleet keeps one device.
+    /// Whether that id was already merged with `legacy_hostname` is not known, so the merge
+    /// is asked for again.
     pub fn load_or_init_by(
         app_dir: &Path,
         legacy_hostname: Option<&str>,
+        recorded_id: Option<&str>,
         deadline: &LockDeadline<'_>,
     ) -> Result<Self, LockWaitError> {
         Self::load_or_init_locking(
             app_dir,
             legacy_hostname,
+            recorded_id,
             crate::crypto::write_private_atomic_report_published,
             sync_dir,
             &|file| deadline.lock_file(file, "data/.client_id.lock"),
@@ -107,13 +112,14 @@ impl ClientIdentity {
         W: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
         S: Fn(&Path) -> std::io::Result<()>,
     {
-        Self::load_or_init_locking(app_dir, legacy_hostname, writer, sync, &wait_forever)
+        Self::load_or_init_locking(app_dir, legacy_hostname, None, writer, sync, &wait_forever)
             .map_err(|e| e.to_string())
     }
 
     fn load_or_init_locking<W, S>(
         app_dir: &Path,
         legacy_hostname: Option<&str>,
+        recorded_id: Option<&str>,
         writer: W,
         sync: S,
         lock: IdentityLock<'_>,
@@ -141,7 +147,7 @@ impl ClientIdentity {
         })?;
         lock(&lock_file)?;
 
-        let res = Self::load_or_init_locked(app_dir, legacy_hostname, writer);
+        let res = Self::load_or_init_locked(app_dir, legacy_hostname, recorded_id, writer);
         let _ = lock_file.unlock();
         let (identity, wrote) = res.map_err(LockWaitError::Failed)?;
         if !wrote {
@@ -155,6 +161,7 @@ impl ClientIdentity {
     fn load_or_init_locked<W>(
         app_dir: &Path,
         legacy_hostname: Option<&str>,
+        recorded_id: Option<&str>,
         writer: W,
     ) -> Result<(Self, bool), String>
     where
@@ -179,7 +186,10 @@ impl ClientIdentity {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         let identity = Self {
-            id: Uuid::new_v4().to_string(),
+            id: recorded_id
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .unwrap_or_else(Uuid::new_v4)
+                .to_string(),
             merged: legacy.is_none(),
             legacy_hostname: legacy,
             pending_dir_sync: false,

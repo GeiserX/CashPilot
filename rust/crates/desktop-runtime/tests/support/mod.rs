@@ -1,6 +1,9 @@
 //! Helpers for the takeover tests: a 2.x data folder, and pictures of a folder.
 #![allow(dead_code)]
 
+use cashpilot_config::secrets::Secret;
+use cashpilot_desktop_runtime::crypto::MasterKey;
+use cashpilot_desktop_runtime::keychain::{KeychainBackend, KeychainError};
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 use std::fs;
@@ -96,4 +99,64 @@ pub fn tree_bytes(root: &Path) -> u64 {
         .values()
         .map(|b| b.len() as u64)
         .sum()
+}
+
+/// A keychain that holds at most one key and notes every write.
+#[derive(Default)]
+pub struct TestKeychain {
+    pub key: Option<String>,
+    pub writes: std::sync::Mutex<Vec<String>>,
+}
+
+impl TestKeychain {
+    pub fn with_key(key: &MasterKey) -> Self {
+        Self {
+            key: Some(key.to_base64()),
+            ..Self::default()
+        }
+    }
+}
+
+impl KeychainBackend for TestKeychain {
+    fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+        self.key
+            .clone()
+            .map(Secret::new)
+            .ok_or(KeychainError::NotFound)
+    }
+    fn set(&self, _: &str, account: &str, _: &Secret) -> Result<(), KeychainError> {
+        self.writes.lock().unwrap().push(format!("set {account}"));
+        Ok(())
+    }
+    fn delete(&self, _: &str, account: &str) -> Result<(), KeychainError> {
+        self.writes
+            .lock()
+            .unwrap()
+            .push(format!("delete {account}"));
+        Ok(())
+    }
+    fn is_always_present(&self) -> bool {
+        false
+    }
+}
+
+/// Leave the database as a crash in the middle of a write leaves it: some changed pages are
+/// in the file, and the journal that takes them back lies beside it.
+pub fn interrupt_a_write(path: &Path) {
+    let aside = tempfile::tempdir().unwrap();
+    let work = aside.path().join("cashpilot-desktop.db");
+    fs::copy(path, &work).unwrap();
+    let db = Connection::open(&work).unwrap();
+    db.execute_batch(
+        "PRAGMA journal_mode=DELETE; PRAGMA cache_size=1; PRAGMA cache_spill=1;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
+         INSERT INTO earnings(platform,balance,currency,created_at)
+         SELECT 'saved', i, 'USD', hex(zeroblob(400)) FROM n;
+         BEGIN; UPDATE earnings SET platform = 'half done';",
+    )
+    .unwrap();
+    fs::copy(&work, path).unwrap();
+    let journal = |db: &Path| db.with_file_name("cashpilot-desktop.db-journal");
+    fs::copy(journal(&work), journal(path)).unwrap();
+    db.execute_batch("ROLLBACK").unwrap();
 }

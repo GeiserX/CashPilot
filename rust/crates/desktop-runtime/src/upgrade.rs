@@ -1601,84 +1601,76 @@ pub(crate) fn check_db_compatible_no_copy(
     // `-wal` can change them, so the validator reads them through SQLite below.
     drop(file);
 
-    let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
-    let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
-    let journal_path = db_path.with_file_name(format!("{DATABASE_NAME}-journal"));
-    let wal_exists = wal_path.exists();
-    let shm_exists = shm_path.exists();
-    let hot_journal = is_hot_journal(&journal_path)?;
-
-    let validate_conn = |conn: &Connection| -> Result<bool, String> {
-        let res = if strict_schema {
+    match with_database_in_place(db_path, &|conn| {
+        if strict_schema {
             Store::validate_accounts_readonly(conn)
         } else {
             Store::validate_accounts_readonly_allowing_additive_columns(conn)
-        };
-        match res {
-            Ok(()) => Ok(true),
-            Err(cashpilot_store_desktop::Error::Unsupported(_)) => Ok(false),
-            Err(cashpilot_store_desktop::Error::Sqlite(rusqlite::Error::SqliteFailure(err, _)))
+        }
+    }) {
+        Ok(()) => Ok(true),
+        Err(ReadError::Unsupported(_)) => Ok(false),
+        Err(ReadError::Failed(e)) => Err(e),
+    }
+}
+
+/// Why a question to a database has no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReadError {
+    /// It can be read, and it is not a database this version knows.
+    Unsupported(String),
+    /// It cannot be read now.
+    Failed(String),
+}
+
+/// Ask a database a question without changing anything beside it. It is read in place when
+/// no recovery is due: `immutable=1` without a WAL, `readonly_shm=1` while `-wal` and `-shm`
+/// both exist. What a crash left behind (a `-wal` alone, a hot journal) is recovered in a
+/// private copy. The caller has checked that the file is a regular one and not empty.
+pub(crate) fn with_database_in_place<T>(
+    db_path: &Path,
+    ask: &dyn Fn(&Connection) -> cashpilot_store_desktop::Result<T>,
+) -> Result<T, ReadError> {
+    let beside = |suffix: &str| db_path.with_file_name(format!("{DATABASE_NAME}-{suffix}"));
+    let answer = |conn: &Connection| {
+        ask(conn).map_err(|e| match e {
+            cashpilot_store_desktop::Error::Unsupported(why) => ReadError::Unsupported(why),
+            cashpilot_store_desktop::Error::Sqlite(rusqlite::Error::SqliteFailure(err, why))
                 if matches!(
                     err.code,
                     rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
                 ) =>
             {
-                Ok(false)
+                ReadError::Unsupported(why.unwrap_or_else(|| err.to_string()))
             }
-            Err(e) => Err(format!("cannot validate {}: {e}", db_path.display())),
+            e => ReadError::Failed(format!("cannot read {}: {e}", db_path.display())),
+        })
+    };
+    let wal = beside("wal").exists();
+    let hot_journal = is_hot_journal(&beside("journal")).map_err(ReadError::Failed)?;
+    let in_place = match (hot_journal, wal) {
+        (false, false) => "mode=ro&immutable=1",
+        (false, true) if beside("shm").exists() => "mode=ro&readonly_shm=1",
+        _ => {
+            let guard = open_db_readonly_without_sidecars(db_path).map_err(ReadError::Failed)?;
+            return answer(guard.connection());
         }
     };
-
-    if !wal_exists && !hot_journal {
-        let conn = Connection::open_with_flags(
-            sqlite_uri(db_path, "mode=ro&immutable=1"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
-        return validate_conn(&conn);
-    }
-
-    if wal_exists && shm_exists && !hot_journal {
-        let conn = Connection::open_with_flags(
-            sqlite_uri(db_path, "mode=ro&readonly_shm=1"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
-        return validate_conn(&conn);
-    }
-
-    if wal_exists && !shm_exists && !hot_journal {
-        // Crash leftover `-wal` with no `-shm`: fall back once to the private staged
-        // snapshot so SQLite replays the WAL in the staging dir without touching `data/`.
-        let guard = open_db_readonly_without_sidecars(db_path)?;
-        return validate_conn(guard.connection());
-    }
-
-    // Non-empty `-journal` present: stage db + journal into a private temp dir and let
-    // SQLite validate the staged copy without modifying the live directory.
-    let stage_dir = create_private_staging_dir()?;
-    let mut guard = ReadOnlyDbGuard {
-        conn: None,
-        temp_dir: Some(stage_dir.clone()),
-    };
-    let before = (file_stamp(db_path)?, file_stamp(&journal_path)?);
-    let staged_db = stage_dir.join(DATABASE_NAME);
-    copy_regular_nonblocking(db_path, &staged_db)
-        .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
-    copy_regular_nonblocking(
-        &journal_path,
-        &stage_dir.join(format!("{DATABASE_NAME}-journal")),
+    let conn = Connection::open_with_flags(
+        sqlite_uri(db_path, in_place),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )
-    .map_err(|e| format!("failed to stage journal for read-only check: {e}"))?;
-    let after = (file_stamp(db_path)?, file_stamp(&journal_path)?);
-    if before != after {
-        return Err("the database changed while it was being copied".to_owned());
-    }
-    let conn = Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .map_err(|e| format!("cannot open staged {}: {e}", db_path.display()))?;
-    let res = validate_conn(&conn);
-    guard.conn = Some(conn);
-    res
+    .map_err(|e| ReadError::Failed(format!("cannot open {}: {e}", db_path.display())))?;
+    answer(&conn)
+}
+
+/// Open a database nobody writes, such as the one in a published copy. It creates no file.
+pub(crate) fn open_unchanging_database(db_path: &Path) -> Result<Connection, String> {
+    Connection::open_with_flags(
+        sqlite_uri(db_path, "mode=ro&immutable=1"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Copy `src` to a new file `dst`, like `fs::copy`, but open `src` without waiting for

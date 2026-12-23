@@ -242,7 +242,7 @@ fn after_a_kill_at_any_point_the_next_start_makes_a_good_copy() {
                     let made = make_copy(folder).unwrap();
                     assert_eq!(copies(folder).len(), 1, "{point}");
                     assert_eq!(made.is_new, handovers.is_empty(), "{point}");
-                    assert_eq!(data(folder), expected, "{point}");
+                    assert!(data(folder) == expected, "{point} changed the data");
                 }
             });
         }

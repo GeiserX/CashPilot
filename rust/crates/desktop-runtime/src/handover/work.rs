@@ -21,6 +21,8 @@ const OWNER_FILE: &str = "owner";
 const WORK_PREFIX: &str = "copy-";
 /// The name the work folder has while it is tried out in `backups/`.
 const PROBE_PREFIX: &str = ".probe-";
+/// Written and removed by every probe. A kill can leave it; it does not count as data.
+const PROBE_FILE: &str = ".takeover-probe.tmp";
 const COPY_PREFIX: &str = "handover-";
 
 /// The free bytes at a path; tests give their own.
@@ -99,6 +101,12 @@ impl Candidate {
 pub fn remove_abandoned(app_dir: &Path) -> Result<Vec<PathBuf>, Stop> {
     let mut kept = Vec::new();
     let mut run = || -> io::Result<()> {
+        for dir in [app_dir.to_path_buf(), app_dir.join("data")] {
+            match fs::remove_file(dir.join(PROBE_FILE)) {
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(in_path(&dir, &e)),
+                _ => {}
+            }
+        }
         for found in candidates(app_dir)? {
             if found.is_ours()? {
                 remove_work_folder(&found.path)?;
@@ -230,9 +238,21 @@ fn megabytes(bytes: u64) -> String {
     format!("{} MB", bytes.div_ceil(1_000_000))
 }
 
-/// Do in the real places what the copy will need: make a private folder, write and sync a
-/// file in it, move the folder into `backups/` and back. It leaves nothing behind.
+/// Do in the real places what the copy and the update will need: add and remove a file in the
+/// data folder and in `data/`, make a private folder, write and sync a file in it, move the
+/// folder into `backups/` and back. It leaves nothing behind.
 pub fn probe(app_dir: &Path) -> Result<(), Stop> {
+    for dir in [app_dir.to_path_buf(), app_dir.join("data")] {
+        let tried = dir.join(PROBE_FILE);
+        let replace = || -> io::Result<()> {
+            if !dir.is_dir() {
+                return Ok(());
+            }
+            write_new_synced(&tried, b"probe")?;
+            fs::remove_file(&tried)
+        };
+        replace().map_err(|e| write_stop(app_dir, &in_path(&tried, &e)))?;
+    }
     let work = WorkFolder::create(app_dir)?;
     let tried = app_dir
         .join("backups")
@@ -275,8 +295,14 @@ fn write_new_synced(path: &Path, data: &[u8]) -> io::Result<()> {
         .map_err(|e| in_path(path, &e))
 }
 
+/// A new folder for the private files of one step. The caller removes it; after a kill the
+/// next start does.
+pub fn private_folder(app_dir: &Path) -> Result<WorkFolder, Stop> {
+    WorkFolder::create(app_dir)
+}
+
 /// Our work folder, with its proof inside.
-struct WorkFolder {
+pub struct WorkFolder {
     path: PathBuf,
     number: String,
 }
@@ -303,7 +329,11 @@ impl WorkFolder {
         make().map_err(|e| write_stop(app_dir, &e))
     }
 
-    fn remove(self) -> Result<(), Stop> {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn remove(self) -> Result<(), Stop> {
         remove_work_folder(&self.path).map_err(|e| {
             Stop::new(
                 "backup_failed",

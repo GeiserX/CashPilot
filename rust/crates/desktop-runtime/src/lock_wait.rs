@@ -221,17 +221,22 @@ mod tests {
         holder.lock().unwrap();
         let clock = StepClock::default();
         let deadline = LockDeadline::new(&clock, Duration::from_secs(5), POLL);
-        let err = ClientIdentity::load_or_init_by(tmp.path(), Some("host"), &deadline).unwrap_err();
+        let err =
+            ClientIdentity::load_or_init_by(tmp.path(), Some("host"), None, &deadline).unwrap_err();
         assert!(matches!(err, LockWaitError::TimedOut { .. }), "{err:?}");
         assert_eq!(clock.now_ms(), 5_000);
         assert!(!ClientIdentity::file_path(tmp.path()).exists());
 
         holder.unlock().unwrap();
-        let made = ClientIdentity::load_or_init_by(tmp.path(), Some("host"), &deadline).unwrap();
+        let made =
+            ClientIdentity::load_or_init_by(tmp.path(), Some("host"), None, &deadline).unwrap();
         assert_eq!(made.legacy_hostname.as_deref(), Some("host"));
         assert!(!made.merged);
         // An identity that is there is never replaced.
-        let again = ClientIdentity::load_or_init_by(tmp.path(), None, &deadline).unwrap();
+        let again = ClientIdentity::load_or_init_by(tmp.path(), None, None, &deadline).unwrap();
         assert_eq!(again, made);
+        let same = Some("6f1d2c3b-0000-4000-8000-000000000001");
+        let kept = ClientIdentity::load_or_init_by(tmp.path(), None, same, &deadline).unwrap();
+        assert_eq!(kept, made);
     }
 }

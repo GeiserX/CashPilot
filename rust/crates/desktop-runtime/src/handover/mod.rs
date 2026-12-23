@@ -3,6 +3,9 @@
 
 pub mod failure;
 pub mod folder;
+pub mod preflight;
+pub mod start;
+pub mod update;
 pub mod work;
 
 /// Why a step stopped: a code for programs, and for the user the cause and what to do.

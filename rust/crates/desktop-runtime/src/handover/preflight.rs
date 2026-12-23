@@ -1,0 +1,125 @@
+//! Everything a copy and an update need, tried before the old version is touched.
+//!
+//! What can fail and stay failed is found here, while background earning still runs. The
+//! old version may write during these checks, so nothing here replaces the copy's own test.
+
+use super::Stop;
+use super::update::key_stop;
+use super::work::{self, FreeBytes};
+use crate::client_id::CLIENT_ID_FILE;
+use crate::config::CONFIG_LOCK_FILE;
+use crate::final_backup::final_snapshot_spec_for;
+use crate::keychain::{KeychainBackend, preflight_master_key_full_scan};
+use cashpilot_backup::PreUpgradeError;
+use cashpilot_store_desktop::{DATABASE_NAME, Store};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+pub struct Preflight<'a> {
+    pub app_dir: &'a Path,
+    pub keychain: &'a dyn KeychainBackend,
+    pub free: FreeBytes<'a>,
+    /// `--check` reads only: it removes no abandoned folder and does not try a write.
+    pub read_only: bool,
+}
+
+/// Refuse now what would stop the copy or the update later. No key is created.
+pub fn check(p: &Preflight<'_>) -> Result<(), Stop> {
+    // First, and without a look at the free room: what an earlier try left may be what
+    // fills the disk.
+    if p.read_only {
+        let reclaimable = work::reclaimable_bytes(p.app_dir).unwrap_or(0);
+        let free = |path: &Path| Ok((p.free)(path)?.saturating_add(reclaimable));
+        work::check_room(p.app_dir, &free, &[])?;
+    } else {
+        let kept = work::remove_abandoned(p.app_dir)?;
+        work::check_room(p.app_dir, p.free, &kept)?;
+    }
+    cashpilot_backup::check_source_readable(&final_snapshot_spec_for(p.app_dir, "check", None))
+        .map_err(|e| match e {
+            PreUpgradeError::Io(e) => Stop::new(
+                "source_unreadable",
+                e.to_string(),
+                "make sure this computer account may read the named file",
+            ),
+            other => Stop::new(
+                "source_unreadable",
+                other.to_string(),
+                "repair the named file, or move it out of the CashPilot data folder",
+            ),
+        })?;
+    check_write_access(p.app_dir)?;
+    check_database_and_key(p)?;
+    if p.read_only {
+        return Ok(());
+    }
+    work::probe(p.app_dir)
+}
+
+/// The files the update writes in place. Opening them changes nothing, and this process has
+/// no database open yet, so closing them drops no lock of SQLite.
+fn check_write_access(app_dir: &Path) -> Result<(), Stop> {
+    let database = format!("data/{DATABASE_NAME}");
+    for name in [
+        format!("{database}-wal"),
+        format!("{database}-shm"),
+        format!("{database}-journal"),
+        database,
+        CONFIG_LOCK_FILE.to_owned(),
+        format!("data/{CLIENT_ID_FILE}.lock"),
+    ] {
+        let path = app_dir.join(name);
+        match fs::OpenOptions::new().write(true).open(&path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                return Err(Stop::new(
+                    "backup_failed",
+                    format!("cannot write {}: {e}", path.display()),
+                    "make sure this computer account may write the named file, and that no other program locks it",
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The whole database is read once, in a private copy. A damaged page would otherwise show
+/// only in the copy, when the old version is already stopped.
+fn check_database_and_key(p: &Preflight<'_>) -> Result<(), Stop> {
+    let path = p.app_dir.join("data").join(DATABASE_NAME);
+    let unreadable = |why: String| {
+        Stop::new(
+            "database_unreadable",
+            format!("{}: {why}", path.display()),
+            "quit every CashPilot program. If this stays, put a backup of the database there",
+        )
+    };
+    let guard = match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.len() > 0 => {
+            let guard =
+                crate::upgrade::open_db_readonly_without_sidecars(&path).map_err(unreadable)?;
+            let conn = guard.connection();
+            Store::validate_accounts_readonly(conn).map_err(|e| unreadable(e.to_string()))?;
+            let found: String = conn
+                .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+                .map_err(|e| unreadable(e.to_string()))?;
+            if found != "ok" {
+                return Err(unreadable(format!("the database is damaged: {found}")));
+            }
+            Some(guard)
+        }
+        Ok(_) => None,
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(unreadable(e.to_string())),
+    };
+    preflight_master_key_full_scan(
+        p.keychain,
+        p.app_dir,
+        guard
+            .as_ref()
+            .map(crate::upgrade::ReadOnlyDbGuard::connection),
+    )
+    .map(drop)
+    .map_err(|e| key_stop(&e))
+}
