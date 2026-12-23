@@ -575,7 +575,11 @@ async fn deploy_inner(
         }
     }
 
-    // Ensure tunnel is ready via full Part B ensure_tunnel (in-place rewrite, prove, staged
+    // Settle any `-replaced` aside from a prior failed redeploy before touching
+    // tunnels or deploy_raw (which would otherwise treat `-replaced` as a leftover).
+    settle_before_deploy(state, &name, slug, proxy_id, None, false).await?;
+
+    // Ensure tunnel is ready via ensure_tunnel (in-place rewrite, prove, staged
     // promotion, keep-aside, or fresh start).
     let final_tunnel_name = shared_tunnel_name(proxy_id, key);
     let others_in_current = match get_container(state, &final_tunnel_name)
@@ -913,7 +917,89 @@ async fn deploy_inner(
     }))
 }
 
-fn build_proxied_deploy_spec(
+fn held_with_committed_aside(state: &WorkerState, current: &Value, aside: &Value) -> bool {
+    match markers::held(&state.proxied, &state.data_dir) {
+        Ok(held_set) => {
+            held_set.contains(&name_of(current))
+                && super::move_engine::committed_aside(state, current, aside)
+        }
+        Err(_) => false,
+    }
+}
+
+/// Settle an old earner a failed redeploy left aside before a deploy or start touches anything
+/// (`_settle_before_deploy`). The caller holds the proxy's lock.
+async fn settle_before_deploy(
+    state: &WorkerState,
+    name: &str,
+    slug: &str,
+    proxy_id: i64,
+    expected: Option<&str>,
+    for_start: bool,
+) -> Result<(), ProxyError> {
+    let aside_name = format!("{name}{REPLACED_SUFFIX}");
+    let aside = get_container(state, &aside_name)
+        .await
+        .map_err(ProxyError::Docker)?;
+    if !super::recovery::is_aside_of(aside.as_ref(), name) {
+        return Ok(());
+    }
+    let aside_c = aside.unwrap();
+    if let Err(err) = super::recovery::settle_replaced_with_expected(state, &aside_c, expected).await
+    {
+        match err {
+            ProxyError::RecoveryConflict { .. } | ProxyError::DeployTargetChanged { .. } => {
+                return Err(err);
+            }
+            other => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not settle {aside_name} before a deploy: {}",
+                    redact::redact(&other.message(), &[])
+                );
+            }
+        }
+    }
+    let current = get_container(state, name)
+        .await
+        .map_err(ProxyError::Docker)?;
+    let aside_after = get_container(state, &aside_name)
+        .await
+        .map_err(ProxyError::Docker)?;
+    if !super::recovery::is_aside_of(aside_after.as_ref(), name) {
+        return Ok(());
+    }
+    if !(is_ours(current.as_ref(), slug, proxy_id) && is_earner(current.as_ref())) {
+        return Err(ProxyError::tunnel(t(
+            "err.proxy_tunnel.left_previous_copy_could_not",
+            json!({"name": name, "aside_name": aside_name}),
+        )));
+    }
+    let current_c = current.unwrap();
+    let aside_c = aside_after.unwrap();
+    let failed = super::recovery::aside_is_copy(state, &current_c, &aside_c).unwrap_or(true);
+    if !failed && !for_start && held_with_committed_aside(state, &current_c, &aside_c) {
+        let _ = remove_quietly(state, &aside_c, 2, false, false).await;
+        remove_anonymous_volumes(state, &aside_c).await;
+        markers::forget_created(
+            &state.proxied,
+            &state.data_dir,
+            name,
+            id_of(&aside_c),
+            id_of(&current_c),
+        );
+        return Ok(());
+    }
+    if failed || !for_start {
+        return Err(ProxyError::tunnel(t(
+            "err.proxy_tunnel.left_docker_has_not_yet",
+            json!({"name": name, "aside_name": aside_name}),
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn build_proxied_deploy_spec(
     earner: &Map<String, Value>,
     network_mode: &str,
     expected_container: Option<&str>,
@@ -1326,6 +1412,10 @@ pub async fn start(
         .await
         .map_err(ProxyError::Docker)?;
     require_deploy_target(effective_expected, earner.as_ref())?;
+    settle_before_deploy(state, &name, slug, proxy_id, effective_expected, true).await?;
+    let earner = get_container(state, &name)
+        .await
+        .map_err(ProxyError::Docker)?;
     let Some(earner) = earner.filter(|e| is_ours(Some(e), slug, proxy_id)) else {
         return Err(ProxyError::NotFound {
             message: t(

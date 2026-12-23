@@ -954,10 +954,9 @@ async fn isolated_copy_creates_macvlan_gate_and_inner_with_inner_dns() {
     let host = spawn_fake_docker(docker.clone()).await;
     let dir = TempDir::new().unwrap();
     let (state, router) = make_worker(&host, &dir).await;
-    let myst_img = state.catalog.get("mysterium").unwrap().data()["docker"]["image"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let myst_docker = &state.catalog.get("mysterium").unwrap().data()["docker"];
+    let myst_img = myst_docker["image"].as_str().unwrap().to_owned();
+    let myst_cmd = myst_docker["command"].as_str().unwrap().to_owned();
 
     let (status, body) = send_json(
         &router,
@@ -966,6 +965,7 @@ async fn isolated_copy_creates_macvlan_gate_and_inner_with_inner_dns() {
         Some(json!({
             "earner": {
                 "image": myst_img,
+                "command": myst_cmd,
                 "cap_add": ["NET_ADMIN"],
                 "devices": ["/dev/net/tun"],
             },

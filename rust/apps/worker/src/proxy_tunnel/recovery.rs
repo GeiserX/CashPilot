@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 
 use cashpilot_tunnel_spec::{
-    LABEL_GATE_OF, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL, redact,
-    shared_tunnel_name,
+    LABEL_GATE_OF, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL, earner_name,
+    redact, shared_tunnel_name,
 };
 use cashpilot_worker_runtime::DockerError;
 use serde_json::{Value, json};
@@ -18,7 +18,7 @@ use crate::state::WorkerState;
 
 use super::gate;
 use super::markers::{
-    self, CONTAINER_MARKER, CREATED_MARKER, KEPT_MARKER, MOVE_MARKER, NEW_MARKER,
+    self, CONTAINER_MARKER, CREATED_MARKER, FAILED_MARKER, KEPT_MARKER, MOVE_MARKER,
 };
 use super::move_engine::{self, FinishMoveError};
 use super::sidecar::{
@@ -802,19 +802,65 @@ pub fn committed_move(
     }
 }
 
+/// Whether `aside` is `name`'s own earner by its labels (`_is_aside_of`).
+pub fn is_aside_of(aside: Option<&Value>, name: &str) -> bool {
+    let Some(c) = aside else {
+        return false;
+    };
+    if !is_earner(Some(c)) {
+        return false;
+    }
+    let Some(pid_str) = label(c, LABEL_PROXY) else {
+        return false;
+    };
+    let Ok(pid) = pid_str.parse::<i64>() else {
+        return false;
+    };
+    let slug = label(c, LABEL_SERVICE).unwrap_or("");
+    name == earner_name(slug, pid)
+}
+
 /// Settle an old earner left under `-replaced` (`_settle_replaced`).
 pub async fn settle_replaced(
     state: &WorkerState,
     aside: &Value,
 ) -> Result<Option<String>, ProxyError> {
+    settle_replaced_with_expected(state, aside, None).await
+}
+
+/// Settle an old earner left under `-replaced` with an optional `expected` target check.
+pub async fn settle_replaced_with_expected(
+    state: &WorkerState,
+    aside: &Value,
+    expected: Option<&str>,
+) -> Result<Option<String>, ProxyError> {
     let aside_name = name_of(aside);
     let Some(canonical) = aside_name.strip_suffix(REPLACED_SUFFIX) else {
         return Ok(None);
     };
-    if !is_earner(Some(aside)) {
+    if !is_aside_of(Some(aside), canonical) {
         return Ok(None);
     }
+    for suffix in [STAGED_SUFFIX, MOVING_SUFFIX] {
+        let half = format!("{canonical}{suffix}");
+        if sidecar::get_container(state, &half).await?.is_some() {
+            return Ok(None);
+        }
+    }
     let holder = sidecar::get_container(state, canonical).await?;
+    if let Some(exp) = expected {
+        let actual_id = holder
+            .as_ref()
+            .map(id_of)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("none");
+        if actual_id != exp {
+            return Err(ProxyError::DeployTargetChanged {
+                actual: actual_id.to_owned(),
+                message: "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement.".to_owned(),
+            });
+        }
+    }
     let Some(holder_c) = holder else {
         // Name is free: restore the aside container back to canonical name.
         state
@@ -831,42 +877,31 @@ pub async fn settle_replaced(
         );
         return Ok(Some(format!("restored {canonical}")));
     };
-    let is_committed = move_engine::committed_aside(state, &holder_c, aside);
-    if is_committed {
-        // Replacement committed: retire the aside once holder runs in a ready tunnel.
-        if status_of(&holder_c) == "running" {
-            let tid = tunnel_id_of(&holder_c);
-            if !tid.is_empty() && sidecar::ready_run(state, tid, true).await.is_some() {
-                let _ = state.docker.remove_container(id_of(aside), true).await;
-                sidecar::remove_anonymous_volumes(state, aside).await;
-                markers::forget_created(
-                    &state.proxied,
-                    &state.data_dir,
-                    canonical,
-                    id_of(aside),
-                    id_of(&holder_c),
-                );
-                let _ = markers::set_id(
-                    &state.proxied,
-                    &state.data_dir,
-                    KEPT_MARKER,
-                    id_of(aside),
-                    false,
-                    false,
-                );
-                return Ok(Some(format!("removed {aside_name}")));
-            }
-        }
+    if id_of(&holder_c) == id_of(aside) {
         return Ok(None);
     }
-    // Uncommitted / failed replacement: if holder is recorded failed or NEW_MARKER says so, drop it and restore aside.
-    let failed = markers::recorded_failed(&state.data_dir, canonical, id_of(&holder_c))
-        .unwrap_or(false)
-        || markers::read_names(&markers::marker_path(&state.data_dir, NEW_MARKER))
-            .map(|s| s.contains(canonical))
-            .unwrap_or(false);
-    if failed && age_seconds(&holder_c) >= state.proxied.staged_stale_seconds as f64 {
-        let _ = sidecar::remove_quietly(state, &holder_c, 2, false, true).await;
+    let failed = match aside_is_copy(state, &holder_c, aside) {
+        Ok(v) => v,
+        Err(exc) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not read which replacements failed ({exc}); {aside_name} is left aside"
+            );
+            return Ok(None);
+        }
+    };
+    if failed {
+        // Uncommitted / failed replacement: remove failed holder first; if Docker refuses,
+        // both stay as they are so the aside is never lost.
+        sidecar::remove_quietly(state, &holder_c, 2, false, false).await?;
+        let _ = markers::set_id(
+            &state.proxied,
+            &state.data_dir,
+            FAILED_MARKER,
+            id_of(&holder_c),
+            false,
+            false,
+        );
         state
             .docker
             .rename_container(id_of(aside), canonical)
@@ -879,9 +914,38 @@ pub async fn settle_replaced(
             false,
             false,
         );
-        return Ok(Some(format!(
-            "restored {canonical} over failed replacement"
-        )));
+        markers::forget_created(
+            &state.proxied,
+            &state.data_dir,
+            canonical,
+            id_of(aside),
+            id_of(&holder_c),
+        );
+        return Ok(Some(format!("restored {canonical}")));
+    }
+    // Replacement committed: retire the aside once holder runs in a ready tunnel.
+    if status_of(&holder_c) == "running" {
+        let tid = tunnel_id_of(&holder_c);
+        if !tid.is_empty() && sidecar::ready_run(state, tid, true).await.is_some() {
+            let _ = state.docker.remove_container(id_of(aside), true).await;
+            sidecar::remove_anonymous_volumes(state, aside).await;
+            markers::forget_created(
+                &state.proxied,
+                &state.data_dir,
+                canonical,
+                id_of(aside),
+                id_of(&holder_c),
+            );
+            let _ = markers::set_id(
+                &state.proxied,
+                &state.data_dir,
+                KEPT_MARKER,
+                id_of(aside),
+                false,
+                false,
+            );
+            return Ok(Some(format!("removed {aside_name}")));
+        }
     }
     Ok(None)
 }

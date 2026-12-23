@@ -282,6 +282,14 @@ async fn api_proxied_deploy(
     if let Err(resp) = validate_proxied(&state, &slug, proxy_id, obj, earner, proxy).await {
         return resp;
     }
+    // Critical spec check runs last: it spends the signed step-up approval, which
+    // any refusal above must not consume.
+    let critical_spec = crate::proxy_tunnel::ops::build_proxied_deploy_spec(earner, "", None);
+    if let Err(crate::deploy::DeployError::Response(resp)) =
+        crate::deploy::validate_critical_spec(&state, &slug, &critical_spec)
+    {
+        return resp;
+    }
 
     let locale = current_locale();
     let deadline = Instant::now() + state.deploy_deadline;
