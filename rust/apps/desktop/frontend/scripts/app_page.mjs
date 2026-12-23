@@ -29,16 +29,27 @@ assert.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.")
 const policy = (nonce) => `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; img-src 'self'; font-src 'self'; `
   + "connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
 
-/** Runs in the page, before the scenario and the app. */
-function standIn(table) {
-  const report = (text) => {
-    if (parent !== window) parent.postMessage({ violation: text }, "*");
-    else document.querySelector("#violations").textContent += `${text}\n`;
+/** Runs first in the head, so that it sees what the page itself breaks as well. */
+function watch() {
+  const seen = [];
+  const show = () => {
+    const place = document.querySelector("#violations");
+    if (place) place.textContent += seen.splice(0).map((text) => `${text}\n`).join("");
   };
+  const report = (text) => {
+    if (parent !== window) return parent.postMessage({ violation: text }, "*");
+    seen.push(text);
+    show();
+  };
+  addEventListener("DOMContentLoaded", show);
   document.addEventListener("securitypolicyviolation", (event) => report(`${event.violatedDirective} ${event.blockedURI} ${event.sample} ${event.sourceFile}:${event.lineNumber}`));
   addEventListener("error", ({ target }) => {
     if (target instanceof HTMLScriptElement || target instanceof HTMLLinkElement) report(`${target.src || target.href} did not load`);
   }, true);
+}
+
+/** Runs in the page, before the scenario and the app. */
+function standIn(table) {
   // The page's clock runs ahead of the browser, which can still be reading the app's
   // script. No timer fires before the app has started (the load event waits for it).
   const later = window.setTimeout.bind(window);
@@ -99,23 +110,26 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done));
 server.unref();
 const base = `http://127.0.0.1:${server.address().port}`;
 
-/** The app's script as it was built. */
+/** The app's page and its script as they were built. */
+export const indexHtml = readFileSync(join(dist, "index.html"), "utf8");
 export const bundle = readFileSync(join(dist, "assets", readdirSync(join(dist, "assets")).find((name) => name.endsWith(".js"))), "utf8");
 let count = 0;
 
 /**
  * Opens the app with a scenario and returns its result. Options: size "1280,900";
  * frame: the width of a frame the app runs in (a browser window has a smallest width);
- * script: another text for the app's script; html: markup in place of the app.
+ * script: another text for the app's script; html: markup in place of the app;
+ * page: another text for index.html.
  */
-export async function openPage(scenario, argument, { size, frame, script, html } = {}) {
+export async function openPage(scenario, argument, { size, frame, script, html, page = indexHtml } = {}) {
   const id = `/page-${++count}`;
   const nonce = randomBytes(16).toString("base64");
-  const headers = { "content-type": "text/html", "content-security-policy": policy(nonce) };
+  const headers = { "content-type": "text/html; charset=utf-8", "content-security-policy": policy(nonce) };
   const results = `<pre id="result"></pre><pre id="violations"></pre>`;
   const setUp = inline(nonce, `(${standIn})(${JSON.stringify(table)})`);
   const run = inline(nonce, `(${scenario})(${JSON.stringify(argument)})`);
-  let index = readFileSync(join(dist, "index.html"), "utf8");
+  assert.ok(page.includes("<head>"), "index.html has a head");
+  let index = page.replace("<head>", () => `<head>${inline(nonce, `(${watch})()`)}`);
   if (html !== undefined) {
     index = index.replace(/<script type="module"[^>]*><\/script>/, "").replace("</body>", () => `${html}${results}${setUp}${run}</body>`);
   } else {
