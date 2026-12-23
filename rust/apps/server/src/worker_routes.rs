@@ -135,6 +135,31 @@ fn invalid_opt(kind: &str, loc: Value, msg: &str, input: Option<&Value>) -> ApiE
 fn invalid(kind: &str, loc: Value, msg: &str, input: &Value) -> ApiError {
     invalid_opt(kind, loc, msg, Some(input))
 }
+pub(crate) fn collect_422<T>(
+    res: Result<T, ApiError>,
+    errs: &mut Vec<Value>,
+) -> Result<Option<T>, ApiError> {
+    match res {
+        Ok(v) => Ok(Some(v)),
+        Err(err) => {
+            if let Some(items) = err.detail.as_array() {
+                let is_json_invalid = items
+                    .first()
+                    .and_then(|v| v.get("type"))
+                    .and_then(Value::as_str)
+                    == Some("json_invalid");
+                if is_json_invalid {
+                    return Err(err);
+                }
+                errs.extend(items.iter().cloned());
+                Ok(None)
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
 pub(crate) fn integer(raw: &str, source: &str, name: &str) -> Result<i64, ApiError> {
     let include_input = !(source == "path" && name == "proxy_id");
     let raw_val = json!(raw);

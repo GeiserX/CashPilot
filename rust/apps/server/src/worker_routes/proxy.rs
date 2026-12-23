@@ -283,28 +283,8 @@ async fn command_inner(
     let lang = resolve_locale(&headers);
     crate::worker_proxy::validate_slug(&slug, lang)?;
     let mut errs = Vec::new();
-    let pid = match parse(&pid) {
-        Ok(id) => Some(id),
-        Err(e) => {
-            if let Some(items) = e.detail.as_array() {
-                errs.extend(items.iter().cloned());
-            } else {
-                return Err(e);
-            }
-            None
-        }
-    };
-    let wid = match integer(&wid, "path", "worker_id") {
-        Ok(id) => Some(id),
-        Err(e) => {
-            if let Some(items) = e.detail.as_array() {
-                errs.extend(items.iter().cloned());
-            } else {
-                return Err(e);
-            }
-            None
-        }
-    };
+    let pid = collect_422(parse(&pid), &mut errs)?;
+    let wid = collect_422(integer(&wid, "path", "worker_id"), &mut errs)?;
     if !errs.is_empty() {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -372,28 +352,8 @@ async fn remove_inner(
     let lang = resolve_locale(&headers);
     crate::worker_proxy::validate_slug(&slug, lang)?;
     let mut errs = Vec::new();
-    let pid = match parse(&pid) {
-        Ok(id) => Some(id),
-        Err(e) => {
-            if let Some(items) = e.detail.as_array() {
-                errs.extend(items.iter().cloned());
-            } else {
-                return Err(e);
-            }
-            None
-        }
-    };
-    let wid = match integer(&wid, "path", "worker_id") {
-        Ok(id) => Some(id),
-        Err(e) => {
-            if let Some(items) = e.detail.as_array() {
-                errs.extend(items.iter().cloned());
-            } else {
-                return Err(e);
-            }
-            None
-        }
-    };
+    let pid = collect_422(parse(&pid), &mut errs)?;
+    let wid = collect_422(integer(&wid, "path", "worker_id"), &mut errs)?;
     if !errs.is_empty() {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
