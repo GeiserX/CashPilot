@@ -662,7 +662,7 @@ async fn add_inner(
     let result = match t.send(&p, &earner, expected, &acks, false, approve).await {
         Ok(v) => v,
         Err(e) => {
-            if e.status != StatusCode::GATEWAY_TIMEOUT {
+            if !e.outcome_unknown {
                 undo()?
             }
             if body["expected_containers"].is_null()
@@ -688,6 +688,7 @@ async fn add_inner(
     {
         response["device_link"] = step;
     }
+    crate::eligibility::stamp_in_use(t.store(), load_catalog(), t.slug, &mut response);
     Ok(Json(response))
 }
 pub(super) fn record(
