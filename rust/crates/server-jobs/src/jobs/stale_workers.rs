@@ -25,7 +25,7 @@ pub const STALE_WORKER_SECONDS: i64 = 180;
 /// Android phone stale threshold (`app/main.py:STALE_ANDROID_WORKER_SECONDS = 45 * 60`).
 pub const STALE_ANDROID_WORKER_SECONDS: i64 = 45 * 60;
 /// Purge threshold for never-enrolled offline workers (`1 hour`).
-const PURGE_UNENROLLED_AFTER_SECS: i64 = 3600;
+pub const PURGE_UNENROLLED_AFTER_SECS: i64 = 3600;
 
 pub(crate) fn is_android_info(info: &Value) -> bool {
     if info.get("device_type").and_then(Value::as_str) == Some("android") {
@@ -173,7 +173,11 @@ fn run_stale_workers_sync(jobs: &ServerJobs, now_utc: DateTime<Utc>, now_mono: I
                 g.worker_online_streak.remove(&cid);
             }
             if last < purge_cutoff && !w.has_api_key {
-                if let Ok(true) = jobs.store.delete_stale_unenrolled_worker_tx(w.id, last_hb) {
+                let id_keys = jobs.catalog.all_identity_keys();
+                if let Ok(true) = jobs
+                    .store
+                    .delete_stale_unenrolled_worker_with_identities_tx(w.id, last_hb, &id_keys)
+                {
                     eprintln!(
                         "Purged stale unenrolled worker '{}' (id={}) after 1h offline",
                         w.name, w.id

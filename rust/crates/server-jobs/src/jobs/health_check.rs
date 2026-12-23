@@ -30,9 +30,9 @@ pub const CONTAINER_DOWN_GRACE_SECS: i64 = 30 * 60;
 /// Grace period before alerting on a missing deployment (`app/placement.py:272`: `MISSING_GRACE = timedelta(minutes=30)`).
 pub const MISSING_GRACE_SECS: i64 = 30 * 60;
 /// Cooldown for `account_disabled` alerts (1 year, cleared on recovery).
-const ACCOUNT_DISABLED_COOLDOWN_HOURS: u32 = 24 * 365;
-/// Cooldown for `stall` alerts (10 years, cleared on recovery).
-const STALL_COOLDOWN_HOURS: u32 = 24 * 365 * 10;
+pub const ACCOUNT_DISABLED_COOLDOWN_HOURS: u32 = 24 * 365;
+/// Cooldown for `stall` alerts (10 years, cleared on recovery; `app/main.py:1462`).
+pub const STALL_COOLDOWN_HOURS: u32 = 24 * 365 * 10;
 const CONTAINER_PREFIX: &str = "cashpilot-";
 const DOCKER_LOST_DOC: &str = "https://geiserx.github.io/CashPilot/faq/#worker-lost-docker";
 const ACCOUNT_DISABLED: &str = "account_disabled";
@@ -52,6 +52,7 @@ pub(crate) struct WorkerStatus {
     pub fatal: Option<String>,
     pub fatal_at: Option<String>,
     pub held: Option<String>,
+    pub held_reason: Option<Value>,
     pub route_held: bool,
     pub route_proxy_id: Option<i64>,
     pub node: String,
@@ -177,26 +178,19 @@ pub(crate) fn entry_slug(e: &Map<String, Value>) -> String {
         .unwrap_or_default()
 }
 
-/// Reword a worker-supplied English message when a structured `*_wire` `{key, params}`
-/// object is present (`app/i18n.py:reword`).
-fn reword_wire(locale: &str, raw: &str, wire: Option<&Value>) -> String {
-    if let Some(obj) = wire.and_then(Value::as_object)
-        && let Some(key) = obj
-            .get("key")
-            .and_then(Value::as_str)
-            .filter(|k| !k.is_empty())
-    {
-        let params: Vec<(&str, Value)> = obj
-            .get("params")
-            .and_then(Value::as_object)
-            .map(|m| m.iter().map(|(k, v)| (k.as_str(), v.clone())).collect())
-            .unwrap_or_default();
-        let rendered = translate(locale, key, &params);
-        if !rendered.is_empty() && rendered != key {
-            return rendered;
-        }
-    }
-    raw.to_owned()
+/// Proxied copy checks accept both `slug` and `service` (`app/egress.py:container_slug`),
+/// while routed-row collection uses `entry_slug` (`slug` only).
+fn proxied_entry_slug(e: &Map<String, Value>) -> String {
+    e.get("slug")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            e.get("service")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+        })
+        .map(str::to_owned)
+        .unwrap_or_default()
 }
 
 fn fleet_inventory(workers: &[ParsedWorker]) -> (bool, Vec<&ParsedWorker>, Vec<&ParsedWorker>) {
@@ -321,6 +315,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     fatal: c.get("fatal").and_then(Value::as_str).map(str::to_owned),
                     fatal_at: c.get("fatal_at").and_then(Value::as_str).map(str::to_owned),
                     held: c.get("held").and_then(Value::as_str).map(str::to_owned),
+                    held_reason: c.get("held_reason").cloned(),
                     route_held,
                     route_proxy_id,
                     node: node.clone(),
@@ -367,6 +362,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     fatal: e.get("fatal").and_then(Value::as_str).map(str::to_owned),
                     fatal_at: e.get("fatal_at").and_then(Value::as_str).map(str::to_owned),
                     held: None,
+                    held_reason: None,
                     route_held: e.get("held") == Some(&Value::Bool(true)),
                     route_proxy_id: proxy_id,
                     node: node.clone(),
@@ -401,6 +397,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     fatal: None,
                     fatal_at: None,
                     held: None,
+                    held_reason: None,
                     route_held: false,
                     route_proxy_id: None,
                     node: node.clone(),
@@ -701,10 +698,8 @@ fn container_down_message(
         let held: Vec<String> = copies
             .iter()
             .filter_map(|(c, _)| {
-                c.held
-                    .as_deref()
+                crate::notify::reword_reason(c.held.as_deref(), c.held_reason.as_ref(), locale)
                     .filter(|h| !h.is_empty())
-                    .map(str::to_owned)
             })
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -835,13 +830,16 @@ fn container_down_check(
     }
 
     let masks = device_masks(&jobs.catalog, None);
-    let existing = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_subjects("container")
-        })
-        .unwrap_or_default();
+    let existing = match jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.alert_subjects("container")
+    }) {
+        Ok(list) => list,
+        Err(err) => {
+            eprintln!("Health check: container alert subjects read failed: {err}");
+            return;
+        }
+    };
 
     for slug in existing {
         if account_disabled.contains(&slug)
@@ -1026,13 +1024,16 @@ fn missing_deployment_check(
     }
 
     let masks = device_masks(&jobs.catalog, None);
-    let stored = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_subjects("missing")
-        })
-        .unwrap_or_default();
+    let stored = match jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.alert_subjects("missing")
+    }) {
+        Ok(list) => list,
+        Err(err) => {
+            eprintln!("Health check: missing alert subjects read failed: {err}");
+            return;
+        }
+    };
 
     let where_map = reported_by_worker(workers);
     let by_id: BTreeMap<i64, &ParsedWorker> = workers.iter().map(|w| (w.row.id, w)).collect();
@@ -1150,23 +1151,54 @@ fn missing_deployment_check(
             if found.contains_key(&slug) {
                 continue;
             }
-            // Filter by the open alert's scope (app/main.py:1117): if the open alert
-            // covered specific boxes (e.g. box A), only check whether those boxes are
-            // still missing — so box A recovering clears the row and lets box B alert later.
-            let covered_still_missing = match g.missing_bell.get(&slug) {
-                Some(entry) if entry.everywhere == Some(false) && !entry.boxes.is_empty() => {
-                    entry.boxes.iter().any(|(wid, _)| {
-                        g.deployment_first_missing
-                            .contains_key(&(slug.clone(), Some(*wid)))
-                    })
-                }
-                _ => g.deployment_first_missing.keys().any(|(s, _)| s == &slug),
-            };
-            if !covered_still_missing {
+            // Port of `app/main.py:_missing_scope` + narrowing loop:
+            // Keep only keys in the alert's scope that are still in `deployment_first_missing`.
+            // A bare slug (restored at startup, `everywhere == None`) covers the whole service.
+            let scope_is_bare = g
+                .missing_bell
+                .get(&slug)
+                .is_none_or(|entry| entry.everywhere.is_none());
+            let left: Vec<Option<i64>> = g
+                .deployment_first_missing
+                .keys()
+                .filter(|(s, wid)| {
+                    if s != &slug {
+                        return false;
+                    }
+                    if scope_is_bare {
+                        return true;
+                    }
+                    let entry = g.missing_bell.get(&slug).unwrap();
+                    match wid {
+                        None => entry.everywhere == Some(true),
+                        Some(id) => entry.boxes.iter().any(|(bwid, _)| bwid == id),
+                    }
+                })
+                .map(|(_, wid)| *wid)
+                .collect();
+            if left.is_empty() {
                 if stored.contains(&slug) {
                     to_clear.push(slug.clone());
                 }
                 g.missing_bell.remove(&slug);
+                continue;
+            }
+            if let Some(entry) = g.missing_bell.get_mut(&slug)
+                && entry.everywhere.is_some()
+            {
+                let mut wids: Vec<i64> = left.iter().filter_map(|w| *w).collect();
+                wids.sort_unstable();
+                entry.everywhere = Some(left.iter().any(Option::is_none));
+                entry.boxes = wids
+                    .into_iter()
+                    .map(|wid| {
+                        let bname = by_id
+                            .get(&wid)
+                            .map(|w| w.label())
+                            .unwrap_or_else(|| wid.to_string());
+                        (wid, bname)
+                    })
+                    .collect();
             }
         }
 
@@ -1430,24 +1462,35 @@ fn proxied_copy_check(
     workers: &[ParsedWorker],
     placements: &[DeploymentPlacement],
     now: DateTime<Utc>,
-) {
-    let Ok(proxy_infos) = jobs.store.list_proxy_infos() else {
-        return;
+) -> bool {
+    let proxy_infos = match jobs.store.list_proxy_infos() {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Health check: proxies read failed: {err}");
+            return false;
+        }
     };
-    let Ok(copies) = jobs.store.list_proxied_copies() else {
-        return;
+    let copies = match jobs.store.list_proxied_copies() {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Health check: proxied_copies read failed: {err}");
+            return false;
+        }
     };
     let by_id: BTreeMap<i64, &ParsedWorker> = workers.iter().map(|w| (w.row.id, w)).collect();
     let proxy_map: BTreeMap<i64, _> = proxy_infos.into_iter().map(|p| (p.id, p)).collect();
     let locale = background_locale(jobs);
     let masks = device_masks(&jobs.catalog, None);
-    let stored = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_subjects("proxied")
-        })
-        .unwrap_or_default();
+    let stored = match jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.alert_subjects("proxied")
+    }) {
+        Ok(list) => list,
+        Err(err) => {
+            eprintln!("Health check: proxied alert subjects read failed: {err}");
+            return false;
+        }
+    };
 
     let placed: BTreeSet<(String, i64)> = placements
         .iter()
@@ -1492,7 +1535,7 @@ fn proxied_copy_check(
         };
         let entry = entries.into_iter().find(|e| {
             e.get("proxy_id").and_then(Value::as_i64) == Some(copy.proxy_id)
-                && entry_slug(e) == copy.slug
+                && proxied_entry_slug(e) == copy.slug
         });
         let routed = entry.is_some_and(|e| e.get("routed") == Some(&Value::Bool(true)));
         if !placed.contains(&(copy.slug.clone(), copy.worker_id))
@@ -1560,10 +1603,15 @@ fn proxied_copy_check(
             .filter(|s| !s.is_empty())
         {
             let mut f = make_base("recovery_skipped");
-            f.reason = reword_wire(&locale, reason, entry.get("recovery_skipped_wire"))
-                .chars()
-                .take(300)
-                .collect();
+            f.reason = crate::notify::reword_reason(
+                Some(reason),
+                entry.get("recovery_skipped_wire"),
+                &locale,
+            )
+            .unwrap_or_else(|| reason.to_owned())
+            .chars()
+            .take(300)
+            .collect();
             faults.insert(format!("{earner}@{}", copy.worker_id), f);
             continue;
         }
@@ -1585,10 +1633,15 @@ fn proxied_copy_check(
                     .get("reason")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                f.reason = reword_wire(&locale, raw_reason, change.get("reason_wire"))
-                    .chars()
-                    .take(300)
-                    .collect();
+                f.reason = crate::notify::reword_reason(
+                    Some(raw_reason),
+                    change.get("reason_wire"),
+                    &locale,
+                )
+                .unwrap_or_else(|| raw_reason.to_owned())
+                .chars()
+                .take(300)
+                .collect();
                 f
             });
             f.copies.push(earner);
@@ -1682,6 +1735,7 @@ fn proxied_copy_check(
             );
         }
     }
+    true
 }
 
 #[derive(Clone, Copy)]
@@ -2088,6 +2142,7 @@ pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outco
         let jobs = jobs.clone();
         tokio::task::spawn_blocking(move || {
             let Ok(raw_workers) = jobs.store.list_workers_full() else {
+                eprintln!("Health check skipped: workers read failed");
                 return None;
             };
             let parsed: Vec<ParsedWorker> = raw_workers
@@ -2156,11 +2211,33 @@ fn run_health_check_phase2(
         }
     }
 
-    let Ok(deployments) = jobs.store.list_deployments() else {
-        return Outcome::Failed;
+    // Read only the deployment columns needed by health_check (`slug`, `status`, `deployed_at`),
+    // so an unrelated column (e.g. non-text `container_id`) cannot silence downstream checks.
+    let deployments_res: Result<Vec<DeploymentRow>, _> = jobs.store.with_connection(|conn| {
+        let mut stmt = conn.prepare(
+            "SELECT slug, COALESCE(status, ''), deployed_at FROM deployments ORDER BY slug",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(DeploymentRow {
+                slug: r.get(0)?,
+                status: r.get(1)?,
+                deployed_at: r.get(2)?,
+                container_id: String::new(),
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+    });
+    let mut had_error = false;
+    let deployments = match deployments_res {
+        Ok(d) => Some(d),
+        Err(_) => {
+            eprintln!("Health check: deployments read failed");
+            had_error = true;
+            None
+        }
     };
-    if complete {
-        for d in &deployments {
+    if complete && let Some(deps) = &deployments {
+        for d in deps {
             if d.status == "external" || slug_best.contains_key(&d.slug) {
                 continue;
             }
@@ -2172,15 +2249,32 @@ fn run_health_check_phase2(
         }
     }
 
-    let _ = jobs.store.record_health_events(&events);
+    if jobs.store.record_health_events(&events).is_err() {
+        eprintln!("Health check: health_events write failed");
+        had_error = true;
+    }
 
-    let Ok(placements) = jobs.store.list_deployment_placements() else {
-        return Outcome::Failed;
-    };
-    missing_deployment_check(jobs, &workers, &deployments, &placements, now);
-    proxied_copy_check(jobs, &workers, &placements, now);
+    match jobs.store.list_deployment_placements() {
+        Ok(placements) => {
+            if let Some(deps) = &deployments {
+                missing_deployment_check(jobs, &workers, deps, &placements, now);
+            }
+            if !proxied_copy_check(jobs, &workers, &placements, now) {
+                had_error = true;
+            }
+        }
+        Err(_) => {
+            eprintln!("Health check: placements read failed");
+            had_error = true;
+        }
+    }
+    // Stall and Docker checks do not depend on deployments or placements; always run them.
     traffic_stall_check(jobs, &workers, &statuses, now);
     worker_docker_check(jobs, &workers, now);
 
-    Outcome::Success
+    if had_error {
+        Outcome::Failed
+    } else {
+        Outcome::Success
+    }
 }

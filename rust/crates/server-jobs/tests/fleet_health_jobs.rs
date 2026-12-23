@@ -417,7 +417,7 @@ async fn hanging_notify_server_times_out_and_releases_alert_for_retry() {
         run_stale_workers_at(&jobs, now, Instant::now()).await,
         Outcome::Success
     );
-    // M6: background push must not block the sweep itself (returns well before 1.5s push timeout).
+    // Background push must not block the sweep itself (returns well before 1.5s push timeout).
     assert!(
         started.elapsed() < Duration::from_millis(750),
         "sweep must not block waiting on hanging push channel, took {:?}",
@@ -1206,15 +1206,20 @@ fn all_constants_match_reference() {
     };
     use cashpilot_server_jobs::jobs::{
         activity_hourly::{
-            SPIKE_BYTES_FLOOR, SPIKE_COOLDOWN_HOURS, SPIKE_MIN_HOURS, SPIKE_OPENS_FLOOR,
-            SPIKE_RATIO,
+            ACTIVITY_BELL_LIMIT, SPIKE_BYTES_FLOOR, SPIKE_COOLDOWN_HOURS, SPIKE_MIN_HOURS,
+            SPIKE_OPENS_FLOOR, SPIKE_RATIO,
         },
-        health_check::{CONTAINER_DOWN_GRACE_SECS, MISSING_GRACE_SECS},
+        health_check::{
+            ACCOUNT_DISABLED_COOLDOWN_HOURS, CONTAINER_DOWN_GRACE_SECS, MISSING_GRACE_SECS,
+            STALL_COOLDOWN_HOURS,
+        },
         ip_checks::IPGEO_MAX_AGE_SECS,
         retry_device_links::{
             DEVICE_LINK_FIRST_RETRY_SECS, DEVICE_LINK_GIVE_UP_SECS, DEVICE_LINK_MAX_RETRY_SECS,
         },
-        stale_workers::{STALE_ANDROID_WORKER_SECONDS, STALE_WORKER_SECONDS},
+        stale_workers::{
+            PURGE_UNENROLLED_AFTER_SECS, STALE_ANDROID_WORKER_SECONDS, STALE_WORKER_SECONDS,
+        },
         update_check::RELEASES_MAX_PAGES,
         windowed_signals::PROXIED_COPY_KEY,
     };
@@ -1222,8 +1227,11 @@ fn all_constants_match_reference() {
 
     assert_eq!(CONTAINER_DOWN_GRACE_SECS, 30 * 60);
     assert_eq!(MISSING_GRACE_SECS, 30 * 60);
+    assert_eq!(ACCOUNT_DISABLED_COOLDOWN_HOURS, 24 * 365);
+    assert_eq!(STALL_COOLDOWN_HOURS, 24 * 365 * 10);
     assert_eq!(STALE_WORKER_SECONDS, 180);
     assert_eq!(STALE_ANDROID_WORKER_SECONDS, 45 * 60);
+    assert_eq!(PURGE_UNENROLLED_AFTER_SECS, 3600);
     assert_eq!(SUSTAINED_RECOVERY_SWEEPS, 2);
     assert_eq!(WORKER_OFFLINE_PUSH_COOLDOWN, Duration::from_secs(6 * 3600));
     assert_eq!(AUTO_RESTART_COOLDOWN_SECS, 6.0 * 3600.0);
@@ -1240,4 +1248,5 @@ fn all_constants_match_reference() {
     assert_eq!(SPIKE_RATIO, 10.0);
     assert_eq!(SPIKE_BYTES_FLOOR, 1024.0 * 1024.0 * 1024.0);
     assert_eq!(SPIKE_OPENS_FLOOR, 2000.0);
+    assert_eq!(ACTIVITY_BELL_LIMIT, 500);
 }

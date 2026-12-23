@@ -3,14 +3,18 @@
 //! if ever invoked directly (never a fake [`Outcome::Success`]).
 
 pub mod activity_hourly;
+pub mod claims_tick;
 pub mod collect;
 pub mod exchange_rates;
 pub mod health_check;
 pub mod ip_checks;
 pub mod maintenance;
 pub mod network;
+pub mod obligations;
+pub mod proxy_cap_resets;
 pub mod retry_device_links;
 pub mod stale_workers;
+pub mod startup_sync;
 pub mod update_check;
 pub mod windowed_signals;
 
@@ -33,6 +37,9 @@ pub async fn dispatch(jobs: &ServerJobs, job: Job) -> Outcome {
         Job::UpdateCheck => update_check::run_update_check(jobs).await,
         Job::UpdateCheckAndroid => update_check::run_update_check_android(jobs).await,
         Job::UpdateCheckSecurity => update_check::run_update_check_security(jobs).await,
+        Job::ProxyCapResets => proxy_cap_resets::run_proxy_cap_resets(jobs).await,
+        Job::Obligations => obligations::run_obligations(jobs).await,
+        Job::ClaimsTick => claims_tick::run_claims_tick(jobs).await,
         Job::ExchangeRates => exchange_rates::run_exchange_rates(jobs).await,
         Job::ActivityPurge => network::run_activity_purge(jobs).await,
         Job::PrivacyPurge => network::run_privacy_purge(jobs).await,

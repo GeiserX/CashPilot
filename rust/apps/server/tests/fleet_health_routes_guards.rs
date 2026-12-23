@@ -172,9 +172,16 @@ async fn put_notifications_updates_live_fleet_prefs_without_restart() {
     let dir = tempfile::tempdir().unwrap();
     let (_store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
 
-    // Default quiet hours are off; turn quiet hours on (21:00..09:00) via PUT /api/notifications.
+    // Default quiet hours are 21:00..09:00, so 14:00 is NOT in quiet hours initially.
+    let afternoon = cashpilot_notifications::LocalTime::new(0, 14, 0).unwrap();
+    assert!(
+        !jobs.fleet.notification_prefs().in_quiet_hours(afternoon),
+        "14:00 must not be in default quiet hours"
+    );
+
+    // Save non-default quiet hours (13:00..15:00) via PUT /api/notifications.
     let body = json!({
-        "quiet": { "on": true, "from": "21:00", "to": "09:00", "let_through": "none" }
+        "quiet": { "on": true, "from": "13:00", "to": "15:00", "let_through": "none" }
     })
     .to_string();
     let resp = ui
@@ -191,12 +198,11 @@ async fn put_notifications_updates_live_fleet_prefs_without_restart() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 
-    // Live FleetHealthState must reflect the saved preferences immediately without restart.
+    // Live FleetHealthState must reflect the non-default saved preferences immediately without restart.
     let prefs = jobs.fleet.notification_prefs();
-    let late_night = cashpilot_notifications::LocalTime::new(0, 23, 0).unwrap();
     assert!(
-        prefs.in_quiet_hours(late_night),
-        "saving quiet.on=true must update live FleetHealthState immediately"
+        prefs.in_quiet_hours(afternoon),
+        "saving non-default quiet window 13:00..15:00 must update live FleetHealthState immediately"
     );
 }
 
@@ -398,5 +404,429 @@ async fn http_stop_direct_and_proxied_blocks_inflight_windowed_auto_restart() {
         restarts.lock().unwrap().is_empty(),
         "HTTP Stop during log read must prevent auto-restart for both direct and proxied copies, got: {:?}",
         restarts.lock().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn proxied_stop_waits_for_shared_copy_lock_and_cap_release_records_approval() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
+
+    // Mock worker that returns 409 deploy_target_changed on start-checked and 200 on stop.
+    let stop_hits = Arc::new(AtomicUsize::new(0));
+    let stop_hits_srv = stop_hits.clone();
+    let ip = non_loopback_local_ip();
+    let listener = TcpListener::bind((ip, 0)).await.unwrap();
+    let worker_url = format!("http://{}", listener.local_addr().unwrap());
+    let mock_worker = Router::new()
+        .route(
+            "/api/proxied/{slug}/{pid}/start-checked",
+            post(|| async {
+                (
+                    StatusCode::CONFLICT,
+                    axum::Json(json!({
+                        "detail": {
+                            "error": "deploy_target_changed",
+                            "current_container": "a".repeat(64),
+                            "message": "container changed"
+                        }
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/api/proxied/{slug}/{pid}/stop",
+            post(move || {
+                let hits = stop_hits_srv.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::OK, axum::Json(json!({"status": "stopped"})))
+                }
+            }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_worker).await;
+    });
+
+    let enc_key = store.fernet().encrypt_value("worker-secret-key").unwrap();
+    let wid: i64 = store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (client_id, name, url, status, api_key_enc, key_confirmed, system_info)
+                 VALUES ('cid-r3', 'box-r3', ?1, 'online', ?2, 1, '{\"features\":[\"proxy_tunnel\",\"checked_start\"]}')",
+                params![worker_url, enc_key],
+            )?;
+            Ok::<_, rusqlite::Error>(c.last_insert_rowid())
+        })
+        .unwrap();
+    let def = store
+        .fernet()
+        .encrypt_value(
+            &json!({"name": "p19", "kind": "http", "host": "10.0.0.9", "port": 8080}).to_string(),
+        )
+        .unwrap();
+    let state = json!({"capped_at": "2026-06-15T10:00:00Z", "used_bytes": 1000}).to_string();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state) VALUES (19, ?1, ?2)",
+                params![def, state],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap)
+                 VALUES (19, ?1, 'proxybase', 1)",
+                params![wid],
+            )?;
+            Ok::<_, rusqlite::Error>(())
+        })
+        .unwrap();
+
+    // 1. Cap reset calls release(), which gets 409 deploy_target_changed and must record approval needed.
+    let reset_resp = ui
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/proxies/19/reset-usage")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset_resp.status(), StatusCode::OK);
+    assert!(
+        jobs.fleet
+            .inner
+            .lock()
+            .unwrap()
+            .proxy_start_needs_approval
+            .contains(&(19, wid, "proxybase".to_owned())),
+        "cap release 409 deploy_target_changed must record proxy_start_needs_approval"
+    );
+
+    // 2. Hold the shared proxied copy lock; HTTP Stop must wait until it is released,
+    //    and once Stop succeeds it must clear proxy_start_needs_approval.
+    let held_guard = cashpilot_server_jobs::fleet_state::proxied_copy_lock(19, wid, "proxybase")
+        .lock_owned()
+        .await;
+    let ui_stop = ui.clone();
+    let admin_stop = admin_key.clone();
+    let stop_task = tokio::spawn(async move {
+        ui_stop
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/proxies/19/copies/{wid}/proxybase/stop"))
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_stop}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(
+        stop_hits.load(Ordering::SeqCst),
+        0,
+        "HTTP Stop must wait while shared proxied_copy_lock is held"
+    );
+    drop(held_guard);
+    let stop_resp = stop_task.await.unwrap();
+    assert_eq!(stop_resp.status(), StatusCode::OK);
+    assert_eq!(stop_hits.load(Ordering::SeqCst), 1);
+    assert!(
+        !jobs
+            .fleet
+            .inner
+            .lock()
+            .unwrap()
+            .proxy_start_needs_approval
+            .contains(&(19, wid, "proxybase".to_owned())),
+        "successful Stop must clear proxy_start_needs_approval"
+    );
+}
+
+#[tokio::test]
+async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _jobs, app, admin_key) = build_test_app(dir.path(), None);
+
+    // Mock worker that accepts POST /api/containers/proxybase/stop.
+    let stop_hits = Arc::new(AtomicUsize::new(0));
+    let hits_bg = stop_hits.clone();
+    let worker_app = Router::new().route(
+        "/api/containers/proxybase/stop",
+        post(move || {
+            let h = hits_bg.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"status": "stopped"}))
+            }
+        }),
+    );
+    let listener = TcpListener::bind((non_loopback_local_ip(), 0))
+        .await
+        .unwrap();
+    let worker_addr = listener.local_addr().unwrap();
+    let worker_srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, worker_app).await;
+    });
+
+    let api_key_enc = store.fernet().encrypt_value("wk-direct-lock-key").unwrap();
+    let hb = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let containers = json!([
+        {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "worker", "instance": 1}
+    ])
+    .to_string();
+    let wid: i64 = store
+        .with_connection(|c| -> rusqlite::Result<i64> {
+            c.execute(
+                "INSERT INTO workers (client_id, name, url, status, last_heartbeat, containers, apps, system_info, api_key_enc, key_confirmed)
+                 VALUES ('cid-dir', 'box', ?1, 'online', ?2, ?3, '[]', '{\"docker_available\":true}', ?4, 1)",
+                params![format!("http://{worker_addr}"), hb, containers, api_key_enc],
+            )?;
+            Ok(c.last_insert_rowid())
+        })
+        .unwrap();
+
+    // Hold the EXACT shared_copy_lock that WindowedSignals uses around direct auto-restart.
+    let guard = cashpilot_server_jobs::fleet_state::shared_copy_lock("proxybase", wid, 1)
+        .lock_owned()
+        .await;
+
+    let app_c = app.clone();
+    let key_c = admin_key.clone();
+    let mut stop_task = tokio::spawn(async move {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/services/proxybase/stop?worker_id={wid}"))
+            .header(header::AUTHORIZATION, format!("Bearer {key_c}"))
+            .body(Body::empty())
+            .unwrap();
+        app_c.oneshot(req).await.unwrap()
+    });
+
+    // Direct Stop must wait for the shared direct_copy_lock while it is held.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(120), &mut stop_task)
+            .await
+            .is_err(),
+        "direct Stop must wait on the shared direct_copy_lock"
+    );
+    assert_eq!(stop_hits.load(Ordering::SeqCst), 0);
+
+    drop(guard);
+    let resp = tokio::time::timeout(Duration::from_secs(5), stop_task)
+        .await
+        .expect("direct Stop should complete once direct_copy_lock is released")
+        .unwrap();
+    let status = resp.status();
+    let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "direct Stop failed: {}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(stop_hits.load(Ordering::SeqCst), 1);
+    worker_srv.abort();
+}
+
+#[tokio::test]
+async fn bind_worker_caller_attaches_live_caller_and_worker_calls_ignore_http_proxy() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([
+        ("DATA_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_FLEET_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_FLEET_API_KEY", "test-fleet-key-bind"),
+    ]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    assert!(jobs.worker_caller.get().is_none());
+    let shared_settings = jobs.settings.clone();
+    cashpilot_server::listener::bind_worker_caller(&env, &shared_settings, store.clone(), &jobs)
+        .expect("bind_worker_caller must succeed");
+    assert!(
+        jobs.worker_caller.get().is_some(),
+        "bind_worker_caller must bind ServerWorkerCaller onto ServerJobs"
+    );
+
+    // Prove real worker calls bypass HTTP_PROXY even when a trap proxy is configured.
+    let trap_hits = Arc::new(AtomicUsize::new(0));
+    let trap_bg = trap_hits.clone();
+    let trap_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let trap_addr = trap_listener.local_addr().unwrap();
+    let trap_srv = tokio::spawn(async move {
+        while let Ok((mut s, _)) = trap_listener.accept().await {
+            trap_bg.fetch_add(1, Ordering::SeqCst);
+            let _ = tokio::io::AsyncWriteExt::write_all(
+                &mut s,
+                b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n",
+            )
+            .await;
+        }
+    });
+
+    let worker_hits = Arc::new(AtomicUsize::new(0));
+    let wh_bg = worker_hits.clone();
+    let worker_app = Router::new().route(
+        "/api/containers/proxybase/stop",
+        post(move || {
+            let h = wh_bg.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"status": "stopped"}))
+            }
+        }),
+    );
+    let w_listener = TcpListener::bind((non_loopback_local_ip(), 0))
+        .await
+        .unwrap();
+    let w_addr = w_listener.local_addr().unwrap();
+    let w_srv = tokio::spawn(async move {
+        let _ = axum::serve(w_listener, worker_app).await;
+    });
+
+    let dir2 = tempfile::tempdir().unwrap();
+    let (store2, _jobs2, app2, admin_key2) = build_test_app(dir2.path(), None);
+    let api_key_enc = store2.fernet().encrypt_value("wk-noproxy-key").unwrap();
+    let hb = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let wid: i64 = store2
+        .with_connection(|c| -> rusqlite::Result<i64> {
+            c.execute(
+                "INSERT INTO workers (client_id, name, url, status, last_heartbeat, containers, apps, system_info, api_key_enc, key_confirmed)
+                 VALUES ('cid-np', 'box-np', ?1, 'online', ?2, '[]', '[]', '{\"docker_available\":true}', ?3, 1)",
+                params![format!("http://{w_addr}"), hb, api_key_enc],
+            )?;
+            Ok(c.last_insert_rowid())
+        })
+        .unwrap();
+
+    // Set HTTP_PROXY to our trap proxy for the duration of this worker call.
+    let prev_http = std::env::var_os("HTTP_PROXY");
+    let prev_http_lo = std::env::var_os("http_proxy");
+    unsafe {
+        std::env::set_var("HTTP_PROXY", format!("http://{trap_addr}"));
+        std::env::set_var("http_proxy", format!("http://{trap_addr}"));
+    }
+    let resp = app2
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/services/proxybase/stop?worker_id={wid}"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key2}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    unsafe {
+        match prev_http {
+            Some(v) => std::env::set_var("HTTP_PROXY", v),
+            None => std::env::remove_var("HTTP_PROXY"),
+        }
+        match prev_http_lo {
+            Some(v) => std::env::set_var("http_proxy", v),
+            None => std::env::remove_var("http_proxy"),
+        }
+    }
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        trap_hits.load(Ordering::SeqCst),
+        0,
+        "worker calls must never use HTTP_PROXY"
+    );
+    assert_eq!(worker_hits.load(Ordering::SeqCst), 1);
+    trap_srv.abort();
+    w_srv.abort();
+}
+
+#[tokio::test]
+async fn delete_worker_preserves_own_legacy_identity_and_ignores_other_box_legacy_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _jobs, app, admin_key) = build_test_app(dir.path(), None);
+    let enc_own = store
+        .fernet()
+        .encrypt_value(&json!({"env": {"SPIDE_MACHINE_ID": "spide-box1"}}).to_string())
+        .unwrap();
+    let enc_other = store
+        .fernet()
+        .encrypt_value(&json!({"env": {"HONEYGAIN_DEVICE_NAME": "hg-box2"}}).to_string())
+        .unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers)
+                 VALUES (1, 'cid-1', 'box-1', '', 'offline', '[{\"slug\":\"spide\",\"container_id\":\"111111111111\"}]')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers)
+                 VALUES (2, 'cid-2', 'box-2', '', 'online', '[{\"slug\":\"honeygain\",\"container_id\":\"222222222222\"}]')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, spec_encrypted)
+                 VALUES ('spide', '111111111111aaaaaaaaaaaaaaaaaaaa', ?1)",
+                params![enc_own],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, spec_encrypted)
+                 VALUES ('honeygain', '222222222222bbbbbbbbbbbbbbbbbbbb', ?1)",
+                params![enc_other],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/workers/1")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let rows: Vec<(String, String, String)> = store
+        .with_connection(|c| -> rusqlite::Result<Vec<_>> {
+            let mut stmt = c.prepare(
+                "SELECT slug, name, value_encrypted FROM device_identities WHERE worker_id = 1",
+            )?;
+            let mut out = Vec::new();
+            for r in stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })? {
+                let (s, n, v) = r?;
+                out.push((s, n, store.fernet().decrypt_value(&v).unwrap()));
+            }
+            Ok(out)
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![(
+            "spide".to_owned(),
+            "SPIDE_MACHINE_ID".to_owned(),
+            "spide-box1".to_owned()
+        )],
+        "deleting worker 1 must save worker 1's own legacy identity and never take worker 2's legacy row"
     );
 }

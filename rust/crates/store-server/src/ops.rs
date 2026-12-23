@@ -1332,7 +1332,17 @@ impl ServerStore {
     /// transaction: retire active identities, unbind enrollment tokens, clear upgrade mode,
     /// remove the worker, its `proxied_copies`, and its Activity rows under `secure_delete = ON`.
     pub fn delete_worker_tx(&self, worker_id: i64) -> Result<bool, StoreError> {
-        self.delete_worker_inner(worker_id, None)
+        self.delete_worker_inner(worker_id, None, &BTreeMap::new())
+    }
+
+    /// Manual worker deletion that also preserves pre-ledger device identifiers from
+    /// `deployment_specs` and legacy `deployments` rows before removing the worker.
+    pub fn delete_worker_with_identities_tx(
+        &self,
+        worker_id: i64,
+        identity_keys: &BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, None, identity_keys)
     }
 
     /// Conditional stale-worker purge: deletes only when the worker is STILL `offline`,
@@ -1343,13 +1353,25 @@ impl ServerStore {
         worker_id: i64,
         expected_heartbeat: &str,
     ) -> Result<bool, StoreError> {
-        self.delete_worker_inner(worker_id, Some(expected_heartbeat))
+        self.delete_worker_inner(worker_id, Some(expected_heartbeat), &BTreeMap::new())
+    }
+
+    /// Conditional stale-worker purge that also retires pre-ledger device identifiers from
+    /// `deployment_specs` (`app/database.py:_retire_identities`) before removing the worker.
+    pub fn delete_stale_unenrolled_worker_with_identities_tx(
+        &self,
+        worker_id: i64,
+        expected_heartbeat: &str,
+        identity_keys: &BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, Some(expected_heartbeat), identity_keys)
     }
 
     fn delete_worker_inner(
         &self,
         worker_id: i64,
         stale_heartbeat: Option<&str>,
+        identity_keys: &BTreeMap<String, Vec<String>>,
     ) -> Result<bool, StoreError> {
         let mut db = self.connection_lock();
         let prev_secure: i64 = db
@@ -1358,25 +1380,31 @@ impl ServerStore {
         db.execute_batch("PRAGMA secure_delete = ON;")?;
         let outcome = (|| -> Result<bool, StoreError> {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let client_id: Option<String> = if let Some(expected_hb) = stale_heartbeat {
+            let worker_row: Option<(String, String)> = if let Some(expected_hb) = stale_heartbeat {
                 tx.query_row(
-                    "SELECT client_id FROM workers
+                    "SELECT client_id, COALESCE(containers, '[]') FROM workers
                      WHERE id = ?1
                        AND status = 'offline'
                        AND (api_key_enc IS NULL OR api_key_enc = '')
                        AND last_heartbeat = ?2",
                     params![worker_id, expected_hb],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?
             } else {
                 tx.query_row(
-                    "SELECT client_id FROM workers WHERE id = ?1",
+                    "SELECT client_id, COALESCE(containers, '[]') FROM workers WHERE id = ?1",
                     [worker_id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?
             };
+            let client_id = worker_row.as_ref().map(|(cid, _)| cid.clone());
+            let worker_containers = worker_row
+                .as_ref()
+                .map(|(_, c)| c.as_str())
+                .unwrap_or("[]")
+                .to_owned();
             let deleted = if let Some(expected_hb) = stale_heartbeat {
                 tx.execute(
                     "DELETE FROM workers
@@ -1392,6 +1420,120 @@ impl ServerStore {
             if deleted == 0 {
                 tx.commit()?;
                 return Ok(false);
+            }
+            if !identity_keys.is_empty() {
+                let mut spec_stmt = tx.prepare(
+                    "SELECT slug, spec_encrypted FROM deployment_specs WHERE worker_id = ?1",
+                )?;
+                let mut spec_rows: Vec<(String, String)> = spec_stmt
+                    .query_map([worker_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                drop(spec_stmt);
+                // Also include legacy fleet-wide `deployments` rows whose recorded container_id
+                // ran on this worker and is not already covered by `deployment_specs`.
+                let covered_slugs: std::collections::BTreeSet<String> =
+                    spec_rows.iter().map(|(s, _)| s.clone()).collect();
+                if let Ok(serde_json::Value::Array(c_entries)) =
+                    serde_json::from_str::<serde_json::Value>(&worker_containers)
+                {
+                    let mut dep_stmt =
+                        tx.prepare("SELECT slug, container_id, spec_encrypted FROM deployments")?;
+                    let legacy_rows: Vec<(String, String, String)> = dep_stmt
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    drop(dep_stmt);
+                    for (slug, cid, enc) in legacy_rows {
+                        if covered_slugs.contains(&slug) || cid.is_empty() || enc.is_empty() {
+                            continue;
+                        }
+                        let on_worker = c_entries.iter().any(|e| {
+                            e["slug"].as_str() == Some(slug.as_str())
+                                && e["container_id"]
+                                    .as_str()
+                                    .or_else(|| e["id"].as_str())
+                                    .is_some_and(|wcid| wcid.len() >= 12 && cid.starts_with(wcid))
+                        });
+                        if on_worker {
+                            spec_rows.push((slug, enc));
+                        }
+                    }
+                }
+                for (slug, enc) in spec_rows {
+                    let Some(keys) = identity_keys.get(&slug) else {
+                        continue;
+                    };
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    let plain = match self.fernet().decrypt_value(&enc) {
+                        Ok(p) => p,
+                        Err(err) => {
+                            eprintln!(
+                                "delete_worker: could not decrypt spec for {slug} worker={worker_id}: {err}"
+                            );
+                            continue;
+                        }
+                    };
+                    let spec = match serde_json::from_str::<serde_json::Value>(&plain) {
+                        Ok(s) => s,
+                        Err(err) => {
+                            eprintln!(
+                                "delete_worker: invalid spec JSON for {slug} worker={worker_id}: {err}"
+                            );
+                            continue;
+                        }
+                    };
+                    let Some(env) = spec.get("env").and_then(serde_json::Value::as_object) else {
+                        continue;
+                    };
+                    let instance = spec
+                        .get("instance")
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                        })
+                        .filter(|&n| n >= 1)
+                        .unwrap_or(1)
+                        .to_string();
+                    for key in keys {
+                        let raw_val = match env.get(key) {
+                            Some(serde_json::Value::String(s)) => s.trim().to_owned(),
+                            Some(serde_json::Value::Number(n)) => n.to_string(),
+                            Some(serde_json::Value::Bool(b)) => {
+                                if *b { "True" } else { "False" }.to_owned()
+                            }
+                            _ => continue,
+                        };
+                        if raw_val.is_empty() || raw_val.chars().count() > 256 {
+                            continue;
+                        }
+                        let val = raw_val.as_str();
+                        let mut existing_stmt = tx.prepare(
+                            "SELECT value_encrypted FROM device_identities
+                             WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3
+                               AND kind = 'env' AND name = ?4 AND status IN ('active', 'retired')",
+                        )?;
+                        let already = existing_stmt
+                            .query_map(params![slug, worker_id, instance, key], |r| {
+                                r.get::<_, String>(0)
+                            })?
+                            .filter_map(Result::ok)
+                            .any(|ct| self.fernet().decrypt_value(&ct).is_ok_and(|p| p == val));
+                        drop(existing_stmt);
+                        if !already {
+                            let ct = self
+                                .fernet()
+                                .encrypt_value(val)
+                                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+                            tx.execute(
+                                "INSERT INTO device_identities
+                                 (slug, worker_id, instance, kind, name, value_encrypted, source, status, retired_at)
+                                 VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'deploy', 'retired', datetime('now'))",
+                                params![slug, worker_id, instance, key, ct],
+                            )?;
+                        }
+                    }
+                }
             }
             tx.execute(
                 "UPDATE device_identities SET status = 'retired', retired_at = datetime('now')

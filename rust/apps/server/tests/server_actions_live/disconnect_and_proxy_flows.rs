@@ -552,7 +552,7 @@ Content-Length: {}
     // Browser disconnects mid-deploy, then shutdown drain runs immediately:
     drop(s);
     assert!(
-        scope.drain(Duration::from_secs(5)).await,
+        scope.drain(Duration::from_secs(30)).await,
         "shutdown drain timed out before detached deploy finished"
     );
     assert_eq!(

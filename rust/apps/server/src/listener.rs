@@ -360,6 +360,11 @@ pub fn bind_worker_caller(
     jobs: &ServerJobs,
 ) -> Result<(), String> {
     let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir)?;
+    if let Some(secret) = bearer.fleet.as_ref()
+        && !secret.expose().is_empty()
+    {
+        let _ = jobs.fleet_key.set(secret.expose().to_owned());
+    }
     let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
         store,
         fleet_key: bearer.fleet,
@@ -428,6 +433,11 @@ pub async fn prepare_with_store(
     jobs.image_tick
         .set(routers.image_tick)
         .map_err(|_| "image runner already bound".to_owned())?;
+    if let Some(secret) = fleet_key_for_jobs.as_ref()
+        && !secret.expose().is_empty()
+    {
+        let _ = jobs.fleet_key.set(secret.expose().to_owned());
+    }
     let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
         store: store_for_jobs,
         fleet_key: fleet_key_for_jobs,
@@ -435,8 +445,14 @@ pub async fn prepare_with_store(
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
-    let mut fleet_listener =
-        FleetListener::start(&data_dir, bind_ip, fleet_port, Some(ui_port), routers.fleet).await;
+    let mut fleet_listener = FleetListener::start(
+        &data_dir,
+        bind_ip,
+        fleet_port,
+        Some(ui_port),
+        routers.fleet.layer(axum::Extension(jobs.fleet.clone())),
+    )
+    .await;
 
     let addr = SocketAddr::new(bind_ip, ui_port);
     let tcp = match TcpListener::bind(addr).await {
@@ -560,6 +576,103 @@ impl WorkerCaller for ServerWorkerCaller {
             .await
             .map(|_| ())
             .map_err(|e| e.status.as_u16())
+        })
+    }
+
+    fn start_proxied_copy(
+        &self,
+        worker_id: i64,
+        slug: String,
+        proxy_id: i64,
+        proxy_definition: serde_json::Value,
+    ) -> cashpilot_server_jobs::WorkerProxiedStartFuture {
+        let store = self.store.clone();
+        let fleet_key = self.fleet_key.clone();
+        Box::pin(async move {
+            use cashpilot_server_jobs::ProxiedStartError;
+            if proxy_definition["kind"].as_str() == Some("wireguard") {
+                let supports_wg = store
+                    .with_connection(|c| -> rusqlite::Result<bool> {
+                        let raw: String = c.query_row(
+                            "SELECT COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
+                            [worker_id],
+                            |r| r.get(0),
+                        )?;
+                        let info = serde_json::from_str::<serde_json::Value>(&raw)
+                            .unwrap_or(serde_json::Value::Null);
+                        Ok(info["features"].as_array().is_some_and(|a| {
+                            a.iter().any(|f| f.as_str() == Some("proxy_wireguard"))
+                        }))
+                    })
+                    .unwrap_or(false);
+                if !supports_wg {
+                    return Err(ProxiedStartError::Other(409));
+                }
+            }
+            let worker_spec = serde_json::json!({
+                "kind": proxy_definition["kind"],
+                "host": proxy_definition["host"].as_str().unwrap_or(""),
+                "port": proxy_definition["port"].as_i64().unwrap_or(0),
+                "username": proxy_definition["username"].as_str().filter(|s| !s.is_empty()),
+                "password": proxy_definition["password"].as_str().filter(|s| !s.is_empty()),
+                "auth_key": proxy_definition["auth_key"].as_str().filter(|s| !s.is_empty()),
+                "exit_node": proxy_definition["exit_node"].as_str().unwrap_or(""),
+                "login_server": proxy_definition["login_server"].as_str().unwrap_or(""),
+                "wg_config": proxy_definition["wg_config"].as_str().filter(|s| !s.is_empty()),
+            });
+            let checked_body = serde_json::json!({
+                "proxy": worker_spec,
+                "expected_container": serde_json::Value::Null,
+                "unless_tripped": true,
+            });
+            let path = format!("/api/proxied/{slug}/{proxy_id}/start");
+            let res = crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                worker_id,
+                reqwest::Method::POST,
+                &format!("{path}-checked"),
+                None,
+                Some(&checked_body),
+                None,
+                "en",
+                Duration::from_secs(90),
+            )
+            .await;
+            let res = match res {
+                Err(e)
+                    if e.status == axum::http::StatusCode::METHOD_NOT_ALLOWED
+                        || (e.status == axum::http::StatusCode::NOT_FOUND
+                            && e.detail == crate::worker_proxy::worker_failure_text(404)) =>
+                {
+                    let plain_body = serde_json::json!({"proxy": checked_body["proxy"]});
+                    crate::worker_proxy::proxy_to_worker(
+                        &store,
+                        fleet_key.as_ref(),
+                        worker_id,
+                        reqwest::Method::POST,
+                        &path,
+                        None,
+                        Some(&plain_body),
+                        None,
+                        "en",
+                        Duration::from_secs(90),
+                    )
+                    .await
+                }
+                other => other,
+            };
+            match res {
+                Ok(_) => Ok(()),
+                Err(e) if e.status == axum::http::StatusCode::CONFLICT => match e.error_code() {
+                    Some("tunnel_tripped") => Err(ProxiedStartError::TunnelTripped),
+                    Some("deploy_target_changed" | "confirm_proxy_start_targets") => {
+                        Err(ProxiedStartError::NeedsApproval)
+                    }
+                    _ => Err(ProxiedStartError::Other(409)),
+                },
+                Err(e) => Err(ProxiedStartError::Other(e.status.as_u16())),
+            }
         })
     }
 }

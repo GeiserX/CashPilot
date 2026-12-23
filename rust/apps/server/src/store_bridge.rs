@@ -1204,6 +1204,7 @@ fn build_worker_json(
     show_pool_user: bool,
     include_fleet_fields: bool,
     now: DateTime<Utc>,
+    updates: Option<&cashpilot_server_jobs::UpdateCheckState>,
 ) -> Value {
     let containers: Value = serde_json::from_str(&row.containers_raw).unwrap_or(json!([]));
     let apps: Value = serde_json::from_str(&row.apps_raw).unwrap_or(json!([]));
@@ -1255,10 +1256,22 @@ fn build_worker_json(
     if include_fleet_fields {
         let ui_version = &release().current;
         let worker_ver = system_info.get("version").and_then(Value::as_str);
-        let reference: Option<&str> = if android || is_desktop_info(&system_info) {
+        let android_latest = updates.and_then(|u| u.android_tag());
+        let server_latest = updates.and_then(|u| u.latest_tag());
+        let desktop = is_desktop_info(&system_info);
+        let reference: Option<&str> = if android {
+            android_latest.as_deref()
+        } else if desktop {
             None
         } else {
             Some(ui_version.as_str())
+        };
+        let latest: Option<&str> = if android {
+            android_latest.as_deref()
+        } else if desktop {
+            None
+        } else {
+            server_latest.as_deref()
         };
         let upgrade_mode = if row.client_id.is_empty() {
             "announce"
@@ -1313,8 +1326,13 @@ fn build_worker_json(
             "version_skew".to_owned(),
             json!(versions_skewed(reference, worker_ver)),
         );
-        obj.insert("latest_version".to_owned(), Value::Null);
-        obj.insert("update_available".to_owned(), json!(false));
+        obj.insert("latest_version".to_owned(), json!(latest));
+        obj.insert(
+            "update_available".to_owned(),
+            json!(latest.is_some_and(|l| {
+                worker_ver.is_some_and(|w| cashpilot_server_jobs::is_newer_release(l, w))
+            })),
+        );
         obj.insert("upgrade_mode".to_owned(), json!(upgrade_mode));
         obj.insert(
             "upgrade_lock".to_owned(),
@@ -1335,9 +1353,11 @@ fn build_worker_json(
 async fn list_workers(
     State(state): State<WorkerDirectoryState>,
     principal: Option<Extension<Principal>>,
+    updates: Option<Extension<cashpilot_server_jobs::UpdateCheckState>>,
 ) -> Response {
     let show_pool_user = principal.as_ref().is_some_and(|p| p.role == Role::Owner);
     let now = state.fixed_now.unwrap_or_else(Utc::now);
+    let updates_ref = updates.as_ref().map(|Extension(u)| u);
     let res = state.store.with_connection(|conn| -> rusqlite::Result<Vec<Value>> {
         let mut config = BTreeMap::new();
         if let Ok(mut cstmt) = conn.prepare("SELECT key, value FROM config")
@@ -1372,7 +1392,14 @@ async fn list_workers(
         })?;
         let mut out = Vec::new();
         for row in rows {
-            out.push(build_worker_json(row?, &config, show_pool_user, true, now));
+            out.push(build_worker_json(
+                row?,
+                &config,
+                show_pool_user,
+                true,
+                now,
+                updates_ref,
+            ));
         }
         Ok(out)
     });
@@ -1419,6 +1446,7 @@ async fn get_worker(
                 show_pool_user,
                 false,
                 now,
+                None,
             ))),
             Some(Err(e)) => Err(e),
             None => Ok(None),
@@ -1449,7 +1477,12 @@ async fn delete_worker(
     State(state): State<WorkerDirectoryState>,
     Path(worker_id): Path<i64>,
 ) -> Response {
-    match delete_worker_tx(&state.store, worker_id) {
+    let catalog = crate::live_routes::load_catalog();
+    let id_keys = catalog.all_identity_keys();
+    match state
+        .store
+        .delete_worker_with_identities_tx(worker_id, &id_keys)
+    {
         Ok(true) => (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response(),
         Ok(false) => (
             StatusCode::NOT_FOUND,
@@ -1586,5 +1619,75 @@ mod tests {
             "non-secret update must roll back when secret write fails"
         );
         assert_eq!(store.get_config("honeygain_password").unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn workers_route_reports_reference_skew_latest_and_update_available() {
+        let (_dir, store) = make_ephemeral_store();
+        store
+            .with_connection(|conn| -> rusqlite::Result<()> {
+                conn.execute(
+                    "INSERT INTO workers (name, url, client_id, status, system_info) VALUES (?1, ?2, ?3, 'online', ?4)",
+                    rusqlite::params![
+                        "srv-old",
+                        "http://192.168.1.10:9090",
+                        "w-srv-old",
+                        json!({"version": "4.0.0", "os": "Linux"}).to_string(),
+                    ],
+                )?;
+                conn.execute(
+                    "INSERT INTO workers (name, url, client_id, status, system_info) VALUES (?1, ?2, ?3, 'online', ?4)",
+                    rusqlite::params![
+                        "phone-old",
+                        "",
+                        "w-phone-old",
+                        json!({"version": "1.4.0", "device_type": "android", "os": "Android"}).to_string(),
+                    ],
+                )?;
+                conn.execute(
+                    "INSERT INTO workers (name, url, client_id, status, system_info) VALUES (?1, ?2, ?3, 'online', ?4)",
+                    rusqlite::params![
+                        "desk-node",
+                        "",
+                        "w-desk",
+                        json!({"version": "0.9.0", "device_type": "desktop", "os": "Windows"}).to_string(),
+                    ],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let updates = cashpilot_server_jobs::UpdateCheckState::new(true);
+        updates.set_latest_tag("v4.2.0".to_owned());
+        updates.set_android_tag("v1.5.0".to_owned());
+
+        let app = worker_directory_routes(store.clone(), None).layer(axum::Extension(updates));
+        let resp = app
+            .oneshot(Request::get("/api/workers").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let workers: Vec<Value> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(workers.len(), 3);
+
+        let srv = workers.iter().find(|w| w["name"] == "srv-old").unwrap();
+        assert_eq!(srv["reference_version"], json!(release().current));
+        assert_eq!(srv["latest_version"], json!("v4.2.0"));
+        assert_eq!(srv["update_available"], json!(true));
+
+        let phone = workers.iter().find(|w| w["name"] == "phone-old").unwrap();
+        assert_eq!(phone["reference_version"], json!("v1.5.0"));
+        assert_eq!(phone["version_skew"], json!(true));
+        assert_eq!(phone["latest_version"], json!("v1.5.0"));
+        assert_eq!(phone["update_available"], json!(true));
+
+        let desk = workers.iter().find(|w| w["name"] == "desk-node").unwrap();
+        assert_eq!(desk["reference_version"], Value::Null);
+        assert_eq!(desk["version_skew"], json!(false));
+        assert_eq!(desk["latest_version"], Value::Null);
+        assert_eq!(desk["update_available"], json!(false));
     }
 }

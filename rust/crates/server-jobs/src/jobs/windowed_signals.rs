@@ -39,6 +39,20 @@ pub type WorkerJsonFuture = Pin<Box<dyn Future<Output = Result<Value, String>> +
 /// Returns `Ok(())` on success, or `Err(status_code)` (e.g. `504` on gateway timeout).
 pub type WorkerRestartFuture = Pin<Box<dyn Future<Output = Result<(), u16>> + Send>>;
 
+/// Outcome of a cap-triggered proxied-copy start (`app/main.py:_start_proxied_copy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxiedStartError {
+    /// Worker refused with 409 `tunnel_tripped` while the tunnel watchdog holds the copy.
+    TunnelTripped,
+    /// Worker refused with 409 `deploy_target_changed` or `confirm_proxy_start_targets`.
+    NeedsApproval,
+    /// Any other HTTP/transport failure (worker unreachable, timeout, etc.).
+    Other(u16),
+}
+
+pub type WorkerProxiedStartFuture =
+    Pin<Box<dyn Future<Output = Result<(), ProxiedStartError>> + Send>>;
+
 /// Server-to-worker HTTP bridge bound by `cashpilot-server` (or mocked in unit tests).
 pub trait WorkerCaller: Send + Sync {
     fn get_json(
@@ -56,6 +70,16 @@ pub trait WorkerCaller: Send + Sync {
         instance: i64,
         proxy_id: Option<i64>,
     ) -> WorkerRestartFuture;
+
+    fn start_proxied_copy(
+        &self,
+        _worker_id: i64,
+        _slug: String,
+        _proxy_id: i64,
+        _proxy_definition: Value,
+    ) -> WorkerProxiedStartFuture {
+        Box::pin(async { Err(ProxiedStartError::Other(501)) })
+    }
 }
 
 /// Port of `app/producer_state.py:is_windowed`.
@@ -224,7 +248,7 @@ fn private_ipv4(url: &str) -> Option<String> {
     Some(host.to_owned())
 }
 
-fn render_signal_means(
+async fn render_signal_means(
     jobs: &ServerJobs,
     signal: &Value,
     slug: &str,
@@ -250,9 +274,18 @@ fn render_signal_means(
         }
     }
 
-    let recorded = worker
-        .and_then(|w| jobs.store.get_deployment_spec(slug, w.id).ok())
-        .flatten();
+    let recorded = if let Some(w) = worker {
+        let store = jobs.store.clone();
+        let slug_owned = slug.to_owned();
+        let wid = w.id;
+        tokio::task::spawn_blocking(move || store.get_deployment_spec(&slug_owned, wid).ok())
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+    } else {
+        None
+    };
     let mut recorded_env: BTreeMap<String, String> = BTreeMap::new();
     if let Some(rec) = &recorded
         && let Some(map) = rec.get("env").and_then(Value::as_object)
@@ -463,22 +496,28 @@ async fn auto_restart(
         Ok(()) => {
             eprintln!("Auto-restarted {slug} on worker {wid} copy {instance}");
             if *instance < PROXIED_COPY_KEY {
-                let _ = jobs.store.record_health_event(
-                    slug,
-                    "restart",
-                    "",
-                    Some(*wid),
-                    Some(*instance),
-                );
+                let store = jobs.store.clone();
+                let slug = slug.clone();
+                let wid = *wid;
+                let instance = *instance;
+                let _ = tokio::task::spawn_blocking(move || {
+                    store.record_health_event(&slug, "restart", "", Some(wid), Some(instance))
+                })
+                .await;
             }
         }
         Err(504) if *instance < PROXIED_COPY_KEY => {
             eprintln!(
                 "Auto-restart timed out (504) for {slug} on worker {wid} copy {instance}; recording restart event"
             );
-            let _ =
-                jobs.store
-                    .record_health_event(slug, "restart", "", Some(*wid), Some(*instance));
+            let store = jobs.store.clone();
+            let slug = slug.clone();
+            let wid = *wid;
+            let instance = *instance;
+            let _ = tokio::task::spawn_blocking(move || {
+                store.record_health_event(&slug, "restart", "", Some(wid), Some(instance))
+            })
+            .await;
         }
         Err(status) => {
             eprintln!(
@@ -531,6 +570,7 @@ fn proxied_running_copies(workers: &[WorkerFullRow]) -> Vec<(WorkerStatus, Optio
                 fatal: None,
                 fatal_at: None,
                 held: None,
+                held_reason: None,
                 route_held: false,
                 route_proxy_id: Some(pid),
                 node: w.name.clone(),
@@ -550,17 +590,22 @@ fn now_unix_f64() -> f64 {
 }
 
 pub async fn run_windowed_signals(jobs: &ServerJobs) -> Outcome {
-    run_windowed_signals_at(jobs, now_unix_f64()).await
+    run_windowed_signals_inner(jobs, None).await
 }
 
 /// Deterministic entry point for tests.
 pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
+    run_windowed_signals_inner(jobs, Some(now)).await
+}
+
+async fn run_windowed_signals_inner(jobs: &ServerJobs, fixed_now: Option<f64>) -> Outcome {
+    let clock = || fixed_now.unwrap_or_else(now_unix_f64);
     if jobs.worker_caller.get().is_none() {
         eprintln!("WindowedSignals skipped: worker_caller is not bound");
         return Outcome::Failed;
     }
     let _guard = jobs.fleet.windowed_lock.lock().await;
-    let listed_at = now;
+    let listed_at = clock();
     let store_for_list = jobs.store.clone();
     let Ok(Ok(workers)) =
         tokio::task::spawn_blocking(move || store_for_list.list_workers_full()).await
@@ -657,7 +702,9 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
                             }
                             let logs = resp.get("logs").and_then(Value::as_str).unwrap_or_default();
                             if windowed_hit(logs, signal) {
-                                logged.push(render_signal_means(jobs, signal, &c.slug, worker_row));
+                                logged.push(
+                                    render_signal_means(jobs, signal, &c.slug, worker_row).await,
+                                );
                                 if signal.get("restart") == Some(&Value::Bool(true)) {
                                     restart_due = true;
                                 }
@@ -692,7 +739,7 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
             || matches!(c.deployed_by.as_str(), "worker" | "direct")
             || c.route_proxy_id.is_some();
         if restart_due && cashpilot_managed {
-            auto_restart(jobs, &key, listed_at, proxy_id, now).await;
+            auto_restart(jobs, &key, listed_at, proxy_id, clock()).await;
         }
 
         // 2. Container health probe
@@ -735,7 +782,7 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
                             && r.get("instance").and_then(Value::as_i64) == Some(instance)
                     })
                     .collect();
-                let (state, held, unreadable) = probe_step(probe_spec, &mine, &kept_state, now);
+                let (state, held, unreadable) = probe_step(probe_spec, &mine, &kept_state, clock());
                 let checks = probe_spec
                     .get("checks")
                     .and_then(Value::as_array)
@@ -743,7 +790,7 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
                     .unwrap_or(&[]);
                 for i in held {
                     if let Some(chk) = checks.get(i) {
-                        probed.push(render_signal_means(jobs, chk, &c.slug, worker_row));
+                        probed.push(render_signal_means(jobs, chk, &c.slug, worker_row).await);
                     }
                 }
                 if let Some(reason) = unreadable {
@@ -769,7 +816,7 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
                     probe_state.insert(key.clone(), (definition, state));
                 }
             } else {
-                let (kp, kh) = kept_probe(jobs, &key, Some(probe_spec), now);
+                let (kp, kh) = kept_probe(jobs, &key, Some(probe_spec), clock());
                 if let Some(kp) = kp {
                     probe_state.insert(key.clone(), kp);
                 }
@@ -792,8 +839,9 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
         g.signal_hints = signal_hints;
         g.probe_hints = probe_hints;
         g.probe_state = probe_state;
+        let end_now = clock();
         g.auto_restarted_at
-            .retain(|_, at| now - *at < AUTO_RESTART_COOLDOWN_SECS);
+            .retain(|_, at| end_now - *at < AUTO_RESTART_COOLDOWN_SECS);
         g.owner_stopped_at.retain(|_, at| *at >= listed_at);
     }
 

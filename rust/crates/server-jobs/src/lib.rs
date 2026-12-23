@@ -9,9 +9,10 @@
 
 pub mod fleet_state;
 pub mod jobs;
+pub mod network_state;
 pub mod network_stats;
 pub mod notify;
-pub mod part2_state;
+pub mod reward_snapshot;
 pub mod stamps;
 pub mod startup;
 
@@ -30,10 +31,15 @@ use chrono::Utc;
 
 pub use fleet_state::{CopyKey, FleetHealthState, LiveBellEntry, UnlinkedDeviceInfo};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
-pub use jobs::windowed_signals::{WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
+pub use jobs::windowed_signals::{
+    ProxiedStartError, WorkerCaller, WorkerJsonFuture, WorkerProxiedStartFuture,
+    WorkerRestartFuture,
+};
+pub use network_state::{
+    ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState, is_newer_release,
+};
 pub use network_stats::{NetworkStatsState, PoolHashrateReading};
 pub use notify::NotifyConfig;
-pub use part2_state::{ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState};
 pub use stamps::ServerStoreStamps;
 
 /// Jobs faithfully ported from 3.x and registered with the scheduler.
@@ -51,6 +57,9 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::UpdateCheck,
     Job::UpdateCheckAndroid,
     Job::UpdateCheckSecurity,
+    Job::ProxyCapResets,
+    Job::Obligations,
+    Job::ClaimsTick,
     Job::ExchangeRates,
     Job::ActivityPurge,
     Job::PrivacyPurge,
@@ -65,11 +74,13 @@ pub const IMPLEMENTED_STARTUP_STEPS: &[StartupStep] = &[
     StartupStep::ReadIpConfig,
     StartupStep::RestoreLocale,
     StartupStep::LoadNotificationPreferences,
+    StartupStep::WarmSessionEpochs,
     StartupStep::WarmCollectorAlerts,
     StartupStep::RefreshActivityBell,
     StartupStep::TrackConfiguredServices,
     StartupStep::SetupIfNoUsers,
     StartupStep::CheckNotificationChannels,
+    StartupStep::BackfillIdentities,
 ];
 
 /// Shared live runtime health & state updated by startup steps and implemented jobs.
@@ -106,11 +117,14 @@ pub struct ServerJobs {
     pub updates: UpdateCheckState,
     pub ip_checks: IpChecksState,
     pub activity_bell: ActivityBellState,
+    pub session_epochs: Arc<Mutex<BTreeMap<i64, f64>>>,
     pub notify: NotifyConfig,
     pub rates: LiveRates,
     pub network_stats: NetworkStatsState,
     pub image_tick: Arc<OnceLock<ImageTick>>,
     pub worker_caller: Arc<OnceLock<Arc<dyn WorkerCaller>>>,
+    /// Resolved fleet API key (`CASHPILOT_API_KEY` or `.fleet_key`), never logged.
+    pub fleet_key: Arc<OnceLock<String>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -146,12 +160,22 @@ impl ServerJobs {
             updates: UpdateCheckState::new(updates_enabled),
             ip_checks: IpChecksState::new(),
             activity_bell: ActivityBellState::new(),
+            session_epochs: Arc::new(Mutex::new(BTreeMap::new())),
             notify: NotifyConfig::default(),
             rates: LiveRates::with_provider(client, overrides),
             network_stats: NetworkStatsState::new(),
             image_tick: Default::default(),
             worker_caller: Default::default(),
+            fleet_key: Default::default(),
         }
+    }
+
+    pub fn with_fleet_key(self, key: impl Into<String>) -> Self {
+        let k = key.into();
+        if !k.is_empty() {
+            let _ = self.fleet_key.set(k);
+        }
+        self
     }
 
     pub fn with_notify(mut self, notify: NotifyConfig) -> Self {

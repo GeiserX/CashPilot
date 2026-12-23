@@ -110,7 +110,8 @@ async fn try_register(
     device_id: &str,
     name: &str,
 ) -> DeviceRegisterOutcome {
-    let Ok(config) = jobs.store.get_all_config() else {
+    let store = jobs.store.clone();
+    let Ok(Ok(config)) = tokio::task::spawn_blocking(move || store.get_all_config()).await else {
         return DeviceRegisterOutcome::Failed;
     };
     match slug {
@@ -145,22 +146,42 @@ pub async fn run_retry_device_links(jobs: &ServerJobs) -> Outcome {
 /// Deterministic entry point for tests.
 pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcome {
     let now_str = db_time(now);
-    let Ok(rows) = jobs.store.list_due_device_links(&now_str) else {
+    let rows = {
+        let store = jobs.store.clone();
+        let now_s = now_str.clone();
+        tokio::task::spawn_blocking(move || store.list_due_device_links(&now_s))
+            .await
+            .ok()
+            .and_then(Result::ok)
+    };
+    let Some(rows) = rows else {
         return Outcome::Failed;
     };
     let locale = background_locale(jobs);
-    let masks = device_masks(&jobs.catalog, None);
 
     for row in rows {
         if row.gave_up || row.next_at > now_str {
             continue;
         }
-        match device_still_deployed(jobs, &row.slug, &row.device_id) {
+        let still_deployed = {
+            let jobs_c = jobs.clone();
+            let slug = row.slug.clone();
+            let device_id = row.device_id.clone();
+            tokio::task::spawn_blocking(move || device_still_deployed(&jobs_c, &slug, &device_id))
+                .await
+                .map_err(|_| ())
+                .and_then(|r| r.map_err(|_| ()))
+        };
+        match still_deployed {
             Ok(true) => {}
             Ok(false) => {
-                let _ = jobs
-                    .store
-                    .delete_pending_device_link(&row.slug, &row.device_id);
+                let store = jobs.store.clone();
+                let slug = row.slug.clone();
+                let device_id = row.device_id.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    store.delete_pending_device_link(&slug, &device_id)
+                })
+                .await;
                 continue;
             }
             Err(_) => {
@@ -171,32 +192,28 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
 
         let outcome = try_register(jobs, &row.slug, &row.device_id, &row.name).await;
         if outcome == DeviceRegisterOutcome::Registered {
-            let _ = jobs
-                .store
-                .delete_pending_device_link(&row.slug, &row.device_id);
+            let store = jobs.store.clone();
+            let slug = row.slug.clone();
+            let device_id = row.device_id.clone();
             let detail = format!("{} added to the account", row.device_id);
-            let _ = jobs
-                .store
-                .record_health_event(&row.slug, "device_linked", &detail, None, None);
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = store.delete_pending_device_link(&slug, &device_id);
+                let _ = store.record_health_event(&slug, "device_linked", &detail, None, None);
+            })
+            .await;
             continue;
         }
 
         let attempts = row.attempts + 1;
         let first = parse_timestamp(Some(&row.first_at)).unwrap_or(now);
         if (now - first).num_seconds() >= DEVICE_LINK_GIVE_UP_SECS {
-            let _ = jobs.store.update_pending_device_link(
-                &row.slug,
-                &row.device_id,
-                attempts,
-                &row.next_at,
-                true,
-            );
             let svc_name = jobs
                 .catalog
                 .get(&row.slug)
                 .and_then(|s| s.data().get("name").and_then(Value::as_str))
                 .filter(|s| !s.is_empty())
-                .unwrap_or(&row.slug);
+                .unwrap_or(&row.slug)
+                .to_owned();
             let masked = mask_device_id(&row.device_id);
             let base_msg = translate(
                 &locale,
@@ -209,14 +226,29 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
             } else {
                 format!("{base_msg} {in_bell}")
             };
-            let alert_id = jobs
-                .store
-                .with_connection_mut(|conn| {
-                    let mut ns = NotificationStore::new(conn, &masks)?;
-                    ns.record_alert(&StoreAlert::new("notice", &row.slug, &message), now)
+            let alert_id = {
+                let store = jobs.store.clone();
+                let catalog = jobs.catalog.clone();
+                let slug = row.slug.clone();
+                let device_id = row.device_id.clone();
+                let next_at = row.next_at.clone();
+                let msg = message.clone();
+                tokio::task::spawn_blocking(move || {
+                    let masks = device_masks(&catalog, None);
+                    let _ = store
+                        .update_pending_device_link(&slug, &device_id, attempts, &next_at, true);
+                    store
+                        .with_connection_mut(|conn| {
+                            let mut ns = NotificationStore::new(conn, &masks)?;
+                            ns.record_alert(&StoreAlert::new("notice", &slug, &msg), now)
+                        })
+                        .ok()
+                        .flatten()
                 })
+                .await
                 .ok()
-                .flatten();
+                .flatten()
+            };
             if let Some(alert_id) = alert_id {
                 let title = translate(&locale, "alert.title.device", &[("name", json!(svc_name))]);
                 spawn_push_alert(
@@ -232,13 +264,13 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
             .saturating_mul(factor)
             .min(DEVICE_LINK_MAX_RETRY_SECS);
         let next_at = db_time(now + ChronoDuration::seconds(wait_secs));
-        let _ = jobs.store.update_pending_device_link(
-            &row.slug,
-            &row.device_id,
-            attempts,
-            &next_at,
-            false,
-        );
+        let store = jobs.store.clone();
+        let slug = row.slug.clone();
+        let device_id = row.device_id.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            store.update_pending_device_link(&slug, &device_id, attempts, &next_at, false)
+        })
+        .await;
     }
 
     Outcome::Success

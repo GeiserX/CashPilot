@@ -11,15 +11,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::on,
 };
-use cashpilot_claims_api::{
-    self as engine, Caller, Memory, Op, Scene,
-    calendar::Facts,
-    rewards::{Entry, Observation},
-};
-use cashpilot_collectors_live::{collector_args, login_fingerprint};
+use cashpilot_claims_api::{self as engine, Caller, Memory, Op, Scene, rewards::Entry};
 use cashpilot_server_auth::{GuardDeferred, Principal, request_messages};
+use cashpilot_server_jobs::reward_snapshot::{Accounts, build_reward_snapshot, reload_seed};
 use cashpilot_store_server::ServerStore;
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
@@ -27,7 +23,6 @@ use std::{
     sync::Arc,
 };
 
-type Config = BTreeMap<String, String>;
 #[derive(Clone)]
 struct Rewards {
     store: Arc<ServerStore>,
@@ -42,144 +37,6 @@ fn s(v: &Value) -> &str {
 fn list(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten()
 }
-fn local(db: &Connection, now: DateTime<Utc>) -> rusqlite::Result<DateTime<FixedOffset>> {
-    // Like _obligations_now, a missing preference or timezone lookup failure falls back to TZ.
-    let zone = db
-        .query_row(
-            "SELECT p.timezone FROM users u JOIN user_preferences p ON p.user_id=u.id
-         WHERE u.role='owner' ORDER BY u.id LIMIT 1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?;
-    let offset = zone
-        .into_iter()
-        .chain(std::env::var("TZ"))
-        .find_map(|name| {
-            if name.trim().eq_ignore_ascii_case("UTC") {
-                return None;
-            }
-            let tz = jiff::tz::TimeZone::get(name.trim()).ok()?;
-            FixedOffset::east_opt(
-                tz.to_offset(jiff::Timestamp::from_second(now.timestamp()).ok()?)
-                    .seconds(),
-            )
-        })
-        .unwrap_or_else(|| FixedOffset::east_opt(0).unwrap());
-    Ok(now.with_timezone(&offset))
-}
-fn records(db: &Connection, sql: &str) -> rusqlite::Result<Vec<Value>> {
-    let mut stmt = db.prepare(sql)?;
-    let names = stmt
-        .column_names()
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    stmt.query_map([], |row| {
-        let mut v = json!({});
-        for (i, k) in names.iter().enumerate() {
-            use rusqlite::types::ValueRef::*;
-            v[k] = match row.get_ref(i)? {
-                Null => Value::Null,
-                Integer(n) => json!(n),
-                Real(n) => json!(n),
-                Text(_) => json!(row.get::<_, String>(i)?),
-                Blob(_) => return Err(rusqlite::Error::InvalidQuery),
-            };
-        }
-        Ok(v)
-    })?
-    .collect()
-}
-// Account numbers are local to this snapshot. Consent and history always use full
-// 3.x login fingerprints on disk, and neither crosses the response boundary.
-#[derive(Default)]
-struct Accounts(Vec<String>);
-impl Accounts {
-    fn id(&mut self, fp: Option<&str>) -> Option<u64> {
-        let fp = fp?;
-        if let Some(i) = self.0.iter().position(|v| v == fp) {
-            return Some(i as u64);
-        }
-        self.0.push(fp.to_owned());
-        Some((self.0.len() - 1) as u64)
-    }
-    fn fp(&self, id: Option<u64>) -> Option<&str> {
-        self.0.get(id? as usize).map(String::as_str)
-    }
-}
-fn add_credentials(
-    db: &Connection,
-    facts: &mut BTreeMap<String, Facts>,
-    config: &Config,
-    now: DateTime<Utc>,
-    local: DateTime<FixedOffset>,
-    rejected: &BTreeSet<String>,
-) -> rusqlite::Result<()> {
-    use cashpilot_collectors_live::{COLLECTOR_SLUGS, credential_lifetime, durable_alternative};
-    let rows = records(
-        db,
-        "SELECT key,updated_at FROM config WHERE updated_at IS NOT NULL AND value!=''",
-    )?;
-    let stamps: BTreeMap<_, _> = rows
-        .iter()
-        .map(|r| (s(&r["key"]), s(&r["updated_at"])))
-        .collect();
-    for &slug in COLLECTOR_SLUGS {
-        if config.contains_key(&format!("_import_waiting:{slug}")) {
-            continue;
-        }
-        let durable = durable_alternative(slug);
-        let covered = !durable.is_empty()
-            && durable
-                .iter()
-                .all(|k| stamps.contains_key(format!("{slug}_{k}").as_str()));
-        for arg in collector_args(slug).unwrap_or_default() {
-            let field = arg.trim_start_matches('?');
-            let k = format!("{slug}_{field}");
-            let Some(&stamp) = stamps.get(k.as_str()) else {
-                continue;
-            };
-            let Some(value) = config.get(&k) else {
-                continue;
-            };
-            let (issued, expires) = crate::fleet_insights_routes::jwt_times(value);
-            let (deadline, warn) = if let Some(d) = expires {
-                (
-                    d,
-                    issued
-                        .filter(|i| i < &d)
-                        .map(|i| ((d - i) / 4).max(chrono::Duration::hours(48)))
-                        .unwrap_or(chrono::Duration::hours(48)),
-                )
-            } else {
-                let Some(meta) = credential_lifetime(slug, field) else {
-                    continue;
-                };
-                if covered && !meta.durable {
-                    continue;
-                }
-                let Some(hours) = meta.hours else { continue };
-                let Some(at) = engine::schedule::parse(&json!(stamp)) else {
-                    continue;
-                };
-                let span = chrono::Duration::hours(hours.into());
-                (at + span, span / 4)
-            };
-            if deadline - now > warn {
-                continue;
-            }
-            let status = if deadline <= now {
-                "likely_expired"
-            } else {
-                "expiring_soon"
-            };
-            let due = deadline.with_timezone(local.offset()).date_naive();
-            facts.entry(slug.into()).or_default().credentials.push(json!({"field":field,"status":status,"occurrence":stamp,"due":due,"rejected":rejected.contains(slug)}));
-        }
-    }
-    Ok(())
-}
 fn snapshot(
     db: &Connection,
     settings: &cashpilot_store_server::store::ConfigSnapshot,
@@ -189,243 +46,12 @@ fn snapshot(
     locale: &str,
     rejected: &BTreeSet<String>,
 ) -> rusqlite::Result<(Scene, Accounts)> {
-    let config = &settings.values;
     let reminders = matches!(op, Op::Act | Op::Reminders);
-    let mut scene = Scene {
-        now: Some(now.fixed_offset()),
-        local_now: reminders.then(|| local(db, now)).transpose()?,
-        ..Default::default()
-    };
-    let mut accounts = Accounts::default();
-    let mut used = BTreeSet::new();
-    let mut tracking = BTreeSet::new();
-    for d in records(db, "SELECT slug,status FROM deployments")? {
-        if d["status"] == "external" && !reminders {
-            tracking.insert(s(&d["slug"]).to_string());
-        } else {
-            used.insert(s(&d["slug"]).to_string());
-        }
-    }
-    // Partial or stale inventories do not prove that an account is gone.
-    // Keep the uncertainty until a deployment or a balance proves presence.
-    let mut uncertain_docker = false;
-    let mut uncertain_android = false;
-    let mut uncertain_all = false;
-    for w in records(db, "SELECT containers,apps,system_info,status FROM workers")? {
-        let Some(info) = crate::stored_json::object(s(&w["system_info"])) else {
-            uncertain_all = true;
-            continue;
-        };
-        let phone = info["device_type"] == "android"
-            || s(&info["os"]).trim().eq_ignore_ascii_case("android");
-        let inventory = crate::stored_json::array(s(&w[if phone { "apps" } else { "containers" }]))
-            .unwrap_or(Value::Null);
-        let malformed =
-            |v: &Value| !v.is_object() || !(v["slug"].is_null() || v["slug"].is_string());
-        let broken = !inventory.is_array() || list(&inventory).any(malformed);
-        let routed = &info["proxied"];
-        if phone {
-            uncertain_android |= broken || info["apps_listed"] == false;
-        } else {
-            uncertain_docker |= broken
-                || info["routes_read"] == false
-                || info["containers_listed"] == false
-                || info["proxied_listed"] == false
-                || (info.get("proxied").is_some()
-                    && (!routed.is_array() || list(routed).any(malformed)))
-                || (info["device_type"] != "desktop"
-                    && (info["docker_available"] != true
-                        || (info["containers_listed"] != true
-                            && list(&inventory).next().is_none())));
-        }
-        for c in
-            list(&inventory).chain(list(routed).filter(|entry| !phone && entry["routed"] == true))
-        {
-            if !phone && c["status"] == "missing" {
-                continue;
-            }
-            let slug = s(&c["slug"]);
-            if slug.trim().is_empty() {
-                continue;
-            }
-            if w["status"] == "online" {
-                used.insert(slug.to_owned());
-            } else {
-                scene.unknown.insert(slug.to_owned());
-            }
-        }
-    }
-    let mut facts: BTreeMap<String, Facts> = BTreeMap::new();
-    // The same account rules and retired streams used by the earnings dashboard.
-    let ledger = cashpilot_account_history::load(db).map_err(|_| rusqlite::Error::InvalidQuery)?;
-    let through = now.timestamp().div_euclid(86400);
-    for row in records(db, "SELECT DISTINCT platform FROM earnings")? {
-        let slug = s(&row["platform"]);
-        let report = ledger.report(slug, through);
-        if report.total.balances.is_empty() {
-            continue;
-        }
-        if tracking.contains(slug)
-            || (report.total.balances.values().any(|b| *b > 0.)
-                && (reminders || !config.contains_key(&format!("_removed_deployment:{slug}"))))
-        {
-            used.insert(slug.into());
-        }
-        let Some((currency, &balance)) = report.total.balances.iter().next_back() else {
-            continue;
-        };
-        let mut f = Facts {
-            currency: Some(currency.to_uppercase()),
-            balance: Some(balance),
-            balance_usd: rates.to_usd(balance, currency),
-            ..Facts::default()
-        };
-        for (day, figures) in report.days {
-            if let Some(v) = figures.balances.get(currency)
-                && let Some(d) = chrono::NaiveDate::from_epoch_days(
-                    i32::try_from(day).map_err(|_| rusqlite::Error::InvalidQuery)?,
-                )
-            {
-                f.readings.push((d, *v))
-            }
-        }
-        facts.insert(slug.to_string(), f);
-    }
-    if reminders {
-        for p in records(
-            db,
-            "SELECT platform,substr(detected_at,1,10) AS day FROM payouts ORDER BY detected_at",
-        )? {
-            if let Some(f) = facts.get_mut(s(&p["platform"]))
-                && let Some(day) = engine::calendar::date(&p["day"])
-            {
-                f.payouts.push(day)
-            }
-        }
-    }
-    if reminders {
-        add_credentials(
-            db,
-            &mut facts,
-            config,
-            now,
-            scene.local_now.unwrap(),
-            rejected,
-        )?;
-    }
     let (catalog, catalog_source) = loaded_catalog();
     let overlay = catalog_overlay(catalog_source.as_deref(), locale);
-    for svc in catalog.services() {
-        let slug = svc.slug();
-        let data = svc.data();
-        if !used.contains(slug)
-            && (uncertain_all
-                || (uncertain_docker && !s(&data["docker"]["image"]).is_empty())
-                || (uncertain_android && list(&data["platforms"]).any(|v| v == "android")))
-        {
-            scene.unknown.insert(slug.to_owned());
-        }
-        // As in _off_account, a definitely missing field takes precedence
-        // over an unreadable one. Only the latter leaves eligibility unknown.
-        let mut account_unreadable = false;
-        let account_present = list(&data["referral"]["account_fields"]).all(|field| {
-            let key = format!("{slug}_{}", s(field));
-            if settings.unreadable_keys.contains(&key) {
-                account_unreadable = true;
-                return true;
-            }
-            config.get(&key).is_some_and(|v| !v.trim().is_empty())
-        });
-        let on_account = account_present && !account_unreadable;
-        if used.contains(slug) && account_present && account_unreadable {
-            scene.unknown.insert(slug.to_owned());
-        }
-        if used.contains(slug)
-            && (on_account
-                || reminders
-                    && (account_present
-                        || facts
-                            .get(slug)
-                            .and_then(|f| f.balance)
-                            .is_some_and(|v| v > 0.)))
-        {
-            let mut f = facts.remove(slug).unwrap_or_default();
-            f.collected = collector_args(slug).is_some();
-            scene.facts.insert(slug.into(), f);
-        }
-        if data["daily_reward"]["exists"] == true {
-            let fp = login_fingerprint(slug, config);
-            scene.observations.insert(
-                slug.into(),
-                Observation {
-                    adapter: cashpilot_collectors_live::providers::has_claim_adapter(slug),
-                    unreadable_login: settings.unreadable_keys.iter().any(|key| {
-                        key.strip_prefix(slug)
-                            .is_some_and(|field| field.starts_with('_'))
-                    }),
-                    account: accounts.id(fp.as_deref()),
-                    ..Default::default()
-                },
-            );
-        }
-        scene.services.push(overlay.localized(svc));
-    }
-    if !reminders {
-        let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for service in &scene.services {
-            let group = s(&service["referral"]["account_group"]);
-            if !group.is_empty() {
-                groups.entry(group).or_default().push(s(&service["slug"]));
-            }
-        }
-        for members in groups.values() {
-            if members.iter().any(|slug| scene.facts.contains_key(*slug)) {
-                for slug in members {
-                    scene.facts.entry((*slug).to_owned()).or_default();
-                }
-            } else if members.iter().any(|slug| scene.unknown.contains(*slug)) {
-                scene
-                    .unknown
-                    .extend(members.iter().map(|s| (*s).to_owned()));
-            }
-        }
-        scene.unknown.retain(|slug| !scene.facts.contains_key(slug));
-    }
-    reload_seed(db, &mut scene, &mut accounts, reminders)?;
-    Ok((scene, accounts))
-}
-
-fn reload_seed(
-    db: &Connection,
-    scene: &mut Scene,
-    accounts: &mut Accounts,
-    reminders: bool,
-) -> rusqlite::Result<()> {
-    scene.seed.obligation_state.clear();
-    for row in records(db, "SELECT * FROM obligation_state")? {
-        scene
-            .seed
-            .obligation_state
-            .entry(s(&row["slug"]).into())
-            .or_default()
-            .insert(s(&row["rule"]).into(), row);
-    }
-    if !reminders {
-        scene.seed.claim_state.clear();
-        for mut row in records(db, "SELECT * FROM claim_state")? {
-            row["account"] = json!(accounts.id(row["login_fp"].as_str()));
-            row["status_account"] = json!(accounts.id(row["status_fp"].as_str()));
-            scene.seed.claim_state.insert(s(&row["slug"]).into(), row);
-        }
-        scene.seed.claim_log.clear();
-        for row in records(db, "SELECT * FROM claim_log ORDER BY id")? {
-            let mut entry: Entry =
-                serde_json::from_value(row.clone()).map_err(|_| rusqlite::Error::InvalidQuery)?;
-            entry.account = accounts.id(row["login_fp"].as_str());
-            scene.seed.claim_log.push(entry);
-        }
-    }
-    Ok(())
+    build_reward_snapshot(
+        db, settings, catalog, &overlay, rates, now, reminders, rejected,
+    )
 }
 fn insert_log(db: &Connection, entry: &Entry, accounts: &Accounts) -> rusqlite::Result<()> {
     let count = db.execute(
@@ -1024,11 +650,12 @@ pub fn routes(
             ),
         );
     }
+    let lock = cashpilot_server_jobs::jobs::claims_tick::claim_lock(&store);
     r.with_state(Rewards {
         store,
         fixed,
         client,
         rates,
-        lock: Default::default(),
+        lock,
     })
 }

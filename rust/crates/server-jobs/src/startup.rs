@@ -241,8 +241,9 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
 
 pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
     match step {
-        Step::StopScheduler => {
-            // Bounded wait for in-flight background alert pushes before exiting.
+        Step::StopIpChecks => {
+            // Drain in-flight background alert pushes AFTER all scheduled jobs have ended
+            // so a push started late during shutdown is never orphaned.
             jobs.fleet
                 .drain_pushes(std::time::Duration::from_secs(5))
                 .await;
@@ -250,7 +251,7 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
         }
         Step::StartFleetListener
         | Step::StopFleetListener
-        | Step::StopIpChecks
+        | Step::StopScheduler
         | Step::CloseDatabase
         | Step::CloseCollectors => Ok(()),
         other => {
@@ -276,14 +277,14 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
                 .map_err(|_| Failed)
         }
         Step::Startup(StartupStep::ReadIpConfig) => {
-            // Port of `app/main.py:3696-3699`: best-effort IP-check config read at boot.
+            // Port of `app/ip_quality.py:read_config`: best-effort IP-check config read at boot.
             if crate::jobs::ip_checks::read_ip_config(jobs).is_err() {
                 eprintln!("IP checks could not read the config at startup");
             }
             Ok(())
         }
         Step::Startup(StartupStep::RestoreLocale) => {
-            // R1-03: read `_background_locale` at start and apply to runtime state.
+            // Read `_background_locale` at start and apply to runtime state.
             let resolved = jobs
                 .store
                 .get_background_locale()
@@ -295,6 +296,16 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             if let Ok(mut health) = jobs.health.lock() {
                 health.background_locale = resolved;
             }
+            Ok(())
+        }
+        Step::Startup(StartupStep::WarmSessionEpochs) => {
+            if let Err(err) = crate::jobs::startup_sync::warm_session_epochs(jobs) {
+                eprintln!("Could not warm session epochs at startup: {err}");
+            }
+            Ok(())
+        }
+        Step::Startup(StartupStep::BackfillIdentities) => {
+            let _ = crate::jobs::startup_sync::backfill_identities(jobs);
             Ok(())
         }
         Step::Startup(StartupStep::LoadNotificationPreferences) => {
@@ -340,7 +351,6 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             Ok(())
         }
         Step::Startup(StartupStep::SetupIfNoUsers) => {
-            // R1-06 / app/main.py:3876-3882 + app/setup_token.py:
             // While zero users exist: seed from Umbrel token if set, reuse persisted `_setup_token`,
             // or generate `secrets.token_urlsafe(24)` equivalent, persist it, and log with `LOG_MARKER`
             // (matching 3.x, which announces whatever `_setup_token` is active whenever no users exist).

@@ -122,6 +122,18 @@ static LOCALE_TABLES: LazyLock<BTreeMap<String, Value>> = LazyLock::new(|| {
     map
 });
 
+/// Return a `cashpilot_i18n::Catalog` for `locale` (falling back to English).
+pub fn i18n_catalog(locale: &str) -> cashpilot_i18n::Catalog<'static> {
+    let english = LOCALE_TABLES.get("en").unwrap_or(&Value::Null);
+    let resolved = cashpilot_i18n::supported(locale).unwrap_or("en");
+    let translated = if resolved == "en" {
+        &Value::Null
+    } else {
+        LOCALE_TABLES.get(resolved).unwrap_or(&Value::Null)
+    };
+    cashpilot_i18n::Catalog::web(resolved, english, translated)
+}
+
 /// Translate `key` in `locale` (falling back to English), interpolating `params`.
 pub fn translate(locale: &str, key: &str, params: &[(&str, Value)]) -> String {
     let english = LOCALE_TABLES.get("en").unwrap_or(&Value::Null);
@@ -137,6 +149,164 @@ pub fn translate(locale: &str, key: &str, params: &[(&str, Value)]) -> String {
         map.insert((*k).to_owned(), v.clone());
     }
     cat.t(key, &Value::Object(map))
+}
+
+/// Only keys starting with `reason.` may be selected by worker-supplied wire payloads
+/// (`app/i18n/__init__.py:reword`).
+pub const REASON_PREFIX: &str = "reason.";
+
+/// Extract every argument name referenced by an ICU message template (including
+/// inside `plural` / `select` branches), matching `app/i18n/__init__.py:_arg_names`.
+fn extract_icu_arg_names(template: &str) -> std::collections::BTreeSet<String> {
+    fn parse_slice(
+        bytes: &[u8],
+        mut i: usize,
+        out: &mut std::collections::BTreeSet<String>,
+    ) -> usize {
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\'' => {
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                        i += 2;
+                    } else if i + 1 < bytes.len() && matches!(bytes[i + 1], b'{' | b'}' | b'#') {
+                        i += 2;
+                        while i < bytes.len() {
+                            if bytes[i] == b'\'' {
+                                if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                                    i += 2;
+                                } else {
+                                    i += 1;
+                                    break;
+                                }
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+                b'}' => return i,
+                b'{' => {
+                    i += 1;
+                    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    let start = i;
+                    while i < bytes.len()
+                        && !matches!(bytes[i], b',' | b'}')
+                        && !bytes[i].is_ascii_whitespace()
+                    {
+                        i += 1;
+                    }
+                    if i > start
+                        && let Ok(name) = std::str::from_utf8(&bytes[start..i])
+                        && !name.is_empty()
+                        && name != "#"
+                    {
+                        out.insert(name.to_owned());
+                    }
+                    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if i < bytes.len() && bytes[i] == b'}' {
+                        i += 1;
+                        continue;
+                    }
+                    if i < bytes.len() && bytes[i] == b',' {
+                        i += 1;
+                        while i < bytes.len() && !matches!(bytes[i], b',' | b'}') {
+                            i += 1;
+                        }
+                        if i < bytes.len() && bytes[i] == b',' {
+                            i += 1;
+                            while i < bytes.len() {
+                                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                                    i += 1;
+                                }
+                                if i >= bytes.len() || bytes[i] == b'}' {
+                                    if i < bytes.len() {
+                                        i += 1;
+                                    }
+                                    break;
+                                }
+                                while i < bytes.len() && !matches!(bytes[i], b'{' | b'}') {
+                                    i += 1;
+                                }
+                                if i < bytes.len() && bytes[i] == b'{' {
+                                    i = parse_slice(bytes, i + 1, out);
+                                    if i < bytes.len() && bytes[i] == b'}' {
+                                        i += 1;
+                                    }
+                                }
+                            }
+                        } else if i < bytes.len() && bytes[i] == b'}' {
+                            i += 1;
+                        }
+                    }
+                }
+                _ => i += 1,
+            }
+        }
+        i
+    }
+    let mut names = std::collections::BTreeSet::new();
+    parse_slice(template.as_bytes(), 0, &mut names);
+    names
+}
+
+/// Translate a worker-supplied `{"code": "reason....", "params": {...}}` payload into `locale`,
+/// falling back to `text` whenever `wired` is missing, malformed, lacks the `reason.` prefix,
+/// has non-scalar params, or omits any `{arg}` placeholder in the English template.
+///
+/// Port of `app/i18n/__init__.py:reword`.
+pub fn reword_reason(text: Option<&str>, wired: Option<&Value>, locale: &str) -> Option<String> {
+    let fallback = text.map(str::to_owned);
+    let Some(obj) = wired.and_then(Value::as_object) else {
+        return fallback;
+    };
+    let Some(key) = obj.get("code").and_then(Value::as_str) else {
+        return fallback;
+    };
+    if !key.starts_with(REASON_PREFIX) {
+        return fallback;
+    }
+    let en = LOCALE_TABLES.get("en").unwrap_or(&Value::Null);
+    let Some(template) = en.get(key).and_then(Value::as_str) else {
+        return fallback;
+    };
+    let Some(params_obj) = obj.get("params").and_then(Value::as_object) else {
+        return fallback;
+    };
+    if !params_obj.values().all(|v| v.is_string() || v.is_number()) {
+        return fallback;
+    }
+    let required = extract_icu_arg_names(template);
+    if required.iter().any(|name| !params_obj.contains_key(name)) {
+        return fallback;
+    }
+    let resolved = cashpilot_i18n::supported(locale).unwrap_or("en");
+    let translated = if resolved == "en" {
+        &Value::Null
+    } else {
+        LOCALE_TABLES.get(resolved).unwrap_or(&Value::Null)
+    };
+    let cat = Messages::web(resolved, en, translated);
+    Some(cat.t(key, &Value::Object(params_obj.clone())))
+}
+
+/// JSON-value wrapper around [`reword_reason`] for route responses (`app/i18n/__init__.py:reword`).
+pub fn reword_reason_value(text: Option<&Value>, wired: Option<&Value>, locale: &str) -> Value {
+    match reword_reason(text.and_then(Value::as_str), wired, locale) {
+        Some(rendered) if wired.is_some() => {
+            if text.and_then(Value::as_str) == Some(rendered.as_str()) {
+                text.cloned().unwrap_or(Value::Null)
+            } else {
+                Value::String(rendered)
+            }
+        }
+        _ => text.cloned().unwrap_or(Value::Null),
+    }
 }
 
 /// Build `DeviceMasks` from the loaded catalog (`slug = None` covers all unique shapes + claim links).
@@ -253,8 +423,8 @@ async fn deliver_payloads(
             }
         };
         match result {
-            Ok(_) => delivered += 1,
-            Err(_) => {
+            Ok(resp) if (200..300).contains(&resp.status) => delivered += 1,
+            Ok(_) | Err(_) => {
                 let target = match payload {
                     Payload::Ntfy { .. } => "ntfy",
                     Payload::Webhook(_) => "webhook",
@@ -282,7 +452,11 @@ pub async fn push_alert(
 ) -> bool {
     let prefs = jobs.fleet.notification_prefs();
     let local = if prefs.needs_clock(kind) {
-        owner_local_time(jobs, now)
+        let jobs_c = jobs.clone();
+        tokio::task::spawn_blocking(move || owner_local_time(&jobs_c, now))
+            .await
+            .ok()
+            .flatten()
     } else {
         None
     };
@@ -307,10 +481,37 @@ pub async fn push_alert(
         deliver_payloads(&jobs.client, &jobs.notify, plan.payloads()).await
     };
 
-    let settlement = jobs.store.with_connection_mut(|conn| {
-        let ns = NotificationStore::new(conn, &masks)?;
-        ns.settle(alert_id, &plan, delivered)
-    });
+    let settlement = {
+        let store = jobs.store.clone();
+        let catalog = jobs.catalog.clone();
+        let prefs = prefs.clone();
+        let title = title.to_owned();
+        let message = message.to_owned();
+        let kind = kind.to_owned();
+        let subject = subject.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let masks = device_masks(&catalog, None);
+            let settle_plan = prefs.plan(
+                Alert {
+                    title: &title,
+                    message: &message,
+                    kind: &kind,
+                    subject: &subject,
+                },
+                local,
+                urgent,
+                channels,
+                &masks,
+            );
+            store.with_connection_mut(|conn| {
+                let ns = NotificationStore::new(conn, &masks)?;
+                ns.settle(alert_id, &settle_plan, delivered)
+            })
+        })
+        .await
+        .map_err(|_| ())
+        .and_then(|r| r.map_err(|_| ()))
+    };
 
     match settlement {
         Ok(s) => {
@@ -323,7 +524,7 @@ pub async fn push_alert(
             if plan.release_worker_floor(delivered) {
                 jobs.fleet.release_worker_push_floor(subject);
             }
-            false
+            delivered > 0
         }
     }
 }
@@ -340,14 +541,25 @@ pub async fn push_account_disabled_alert(
     if !jobs.fleet.begin_account_disabled_push(alert_id) {
         return;
     }
-    let masks = device_masks(&jobs.catalog, None);
-    let pending = jobs
-        .store
-        .with_connection_mut(|conn| {
-            let ns = NotificationStore::new(conn, &masks)?;
-            ns.alert_push_pending(alert_id)
+    let pending = {
+        let store = jobs.store.clone();
+        let catalog = jobs.catalog.clone();
+        tokio::task::spawn_blocking(move || {
+            let masks = device_masks(&catalog, None);
+            store.with_connection_mut(|conn| {
+                let ns = NotificationStore::new(conn, &masks)?;
+                ns.alert_push_pending(alert_id)
+            })
         })
-        .unwrap_or(false);
+        .await
+        .map_err(|_| ())
+        .and_then(|r| r.map_err(|_| ()))
+    };
+    let Ok(pending) = pending else {
+        // Keep any "already sent" mark so a failed pending read never causes a second push.
+        jobs.fleet.end_account_disabled_push(alert_id);
+        return;
+    };
     if pending {
         let already_sent = jobs.fleet.is_account_disabled_push_sent(alert_id);
         let ok = if already_sent {
@@ -371,11 +583,20 @@ pub async fn push_account_disabled_alert(
             sent
         };
         if ok {
-            let _ = jobs.store.with_connection_mut(|conn| {
-                let ns = NotificationStore::new(conn, &masks)?;
-                ns.acknowledge_alert_push(alert_id)
-            });
-            jobs.fleet.clear_account_disabled_push_sent(alert_id);
+            let store = jobs.store.clone();
+            let catalog = jobs.catalog.clone();
+            let acked = tokio::task::spawn_blocking(move || {
+                let masks = device_masks(&catalog, None);
+                store.with_connection_mut(|conn| {
+                    let ns = NotificationStore::new(conn, &masks)?;
+                    ns.acknowledge_alert_push(alert_id)
+                })
+            })
+            .await
+            .is_ok_and(|r| r.is_ok());
+            if acked {
+                jobs.fleet.clear_account_disabled_push_sent(alert_id);
+            }
         }
     } else {
         jobs.fleet.clear_account_disabled_push_sent(alert_id);
@@ -434,4 +655,69 @@ pub fn spawn_push_account_disabled_alert(
         push_account_disabled_alert(&jobs_cloned, &subject, &title, &message, alert_id, now).await;
     });
     jobs.fleet.track_push_task(handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reword_reason_translates_worker_code_params_in_spanish() {
+        let wired = json!({"code": "reason.fence.incomplete", "params": {}});
+        let out = reword_reason(Some("English fallback"), Some(&wired), "es").unwrap();
+        assert!(
+            out.contains("barrera de la LAN"),
+            "expected Spanish translation for reason.fence.incomplete, got: {out}"
+        );
+    }
+
+    #[test]
+    fn reword_reason_rejects_non_reason_prefix_and_missing_placeholders() {
+        let non_reason = json!({"code": "alert.title.missing_everywhere", "params": {"name": "X"}});
+        assert_eq!(
+            reword_reason(Some("raw English text"), Some(&non_reason), "es").as_deref(),
+            Some("raw English text")
+        );
+        let missing_param = json!({"code": "reason.fence.mode_unread", "params": {}});
+        assert_eq!(
+            reword_reason(Some("raw English text"), Some(&missing_param), "es").as_deref(),
+            Some("raw English text")
+        );
+    }
+
+    #[test]
+    fn reword_reason_translates_all_37_worker_reasons_in_spanish() {
+        let en = LOCALE_TABLES.get("en").unwrap().as_object().unwrap();
+        let reason_keys: Vec<&String> =
+            en.keys().filter(|k| k.starts_with(REASON_PREFIX)).collect();
+        assert!(
+            reason_keys.len() >= 37,
+            "expected at least 37 reason.* keys, found {}",
+            reason_keys.len()
+        );
+        for key in reason_keys {
+            let template = en.get(key).and_then(Value::as_str).unwrap();
+            let args = extract_icu_arg_names(template);
+            let mut params = serde_json::Map::new();
+            for arg in &args {
+                if template.contains(&format!("{{{arg}, plural")) {
+                    params.insert(arg.clone(), json!(2));
+                } else {
+                    params.insert(arg.clone(), json!("sample"));
+                }
+            }
+            let wired = json!({"code": key, "params": params});
+            let en_out = reword_reason(Some("FALLBACK"), Some(&wired), "en").unwrap();
+            let es_out = reword_reason(Some("FALLBACK"), Some(&wired), "es").unwrap();
+            assert_ne!(
+                es_out, "FALLBACK",
+                "Spanish reword_reason fell back to raw text for {key} (args={args:?})"
+            );
+            assert_ne!(
+                es_out, en_out,
+                "Spanish reword_reason stayed English for {key}: {es_out}"
+            );
+        }
+    }
 }

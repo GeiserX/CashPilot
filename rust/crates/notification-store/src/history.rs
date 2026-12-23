@@ -85,6 +85,8 @@ impl Store<'_> {
         });
         let message = if kind == "flatline" {
             alert.message.to_owned()
+        } else if matches!(kind, "obligation" | "reminder") {
+            self.masks.redact_untruncated(alert.message)
         } else {
             self.masks.redact(alert.message)
         };
