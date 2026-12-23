@@ -51,7 +51,7 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
         let date = date_str.parse::<NaiveDate>().ok()?;
         rows.push((date, date_str, row));
     }
-    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    rows.sort_by_key(|a| a.0);
 
     let mut previous: BTreeMap<String, Prev> = BTreeMap::new();
     let mut pending: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -114,9 +114,7 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
 
         if in_window {
             merged_days.insert((date, currency.clone()));
-            if rate.is_none() {
-                return None;
-            }
+            rate?;
         }
         let Some(rate) = rate else {
             previous.remove(series);
@@ -150,7 +148,7 @@ pub fn movement(earnings: &[Value], slug: &str, today: NaiveDate) -> Option<bool
         }
     }
 
-    (merged_days.len() >= 2).then(|| earned_usd > 0.0)
+    (merged_days.len() >= 2).then_some(earned_usd > 0.0)
 }
 
 pub fn exchange_rates(cache: &Value, now: f64) -> Value {

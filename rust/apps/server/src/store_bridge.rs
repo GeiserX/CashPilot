@@ -1103,14 +1103,13 @@ fn recheck_claim_consent(store: &ServerStore) {
             return;
         }
     };
-    let rows_res: rusqlite::Result<Vec<(String, Option<String>, Option<String>)>> = store
-        .with_connection(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT slug, enabled_at, login_fp FROM claim_state WHERE auto_enabled = 1",
-            )?;
-            let mapped = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            mapped.collect()
-        });
+    type ClaimConsentRow = (String, Option<String>, Option<String>);
+    let rows_res: rusqlite::Result<Vec<ClaimConsentRow>> = store.with_connection(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT slug, enabled_at, login_fp FROM claim_state WHERE auto_enabled = 1")?;
+        let mapped = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        mapped.collect()
+    });
     let rows = match rows_res {
         Ok(r) => r,
         Err(_) => {
