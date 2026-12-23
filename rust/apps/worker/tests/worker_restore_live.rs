@@ -36,6 +36,7 @@ struct FakeDocker {
     inner: Arc<Mutex<FakeDockerInner>>,
     put_barrier: Arc<tokio::sync::Notify>,
     put_entered: Arc<tokio::sync::Notify>,
+    vol_create_entered: Arc<tokio::sync::Notify>,
 }
 
 #[derive(Default)]
@@ -54,6 +55,8 @@ struct FakeDockerInner {
     create_container_then_504: bool,
     fail_put_archive: bool,
     fail_start: bool,
+    fail_start_names: HashSet<String>,
+    real_nets: bool,
     mutate_readback_bytes: bool,
     mutate_readback_mode: bool,
     hold_put_archive: bool,
@@ -63,11 +66,15 @@ struct FakeDockerInner {
     mark_existed_before_first_volume_create: Option<bool>,
     check_failed_mark_on_container_create: Option<PathBuf>,
     failed_mark_existed_before_container_create: Option<bool>,
+    check_failed_mark_on_helper_create: Option<PathBuf>,
+    failed_mark_existed_on_helper_create: Option<bool>,
+    remove_unfinished_mark_on_put_archive: Option<PathBuf>,
     swap_nonce_on_container_create: Option<(String, String)>,
     swap_nonce_on_helper_create: Option<(String, String)>,
     swap_volume_nonce_after_get: Option<(String, usize, String)>,
     swap_volume_created_at_after_get: Option<(String, usize, String)>,
     volume_get_counts: HashMap<String, usize>,
+    #[cfg(unix)]
     make_data_dir_readonly_on_get_archive: Option<PathBuf>,
     fence_read_confirmed: bool,
     next_id: usize,
@@ -356,6 +363,13 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                         "created".into()
                     };
                     let running = status == "running";
+                    let net_key = if st.real_nets {
+                        body.pointer("/HostConfig/NetworkMode")
+                            .and_then(Value::as_str)
+                            .unwrap_or("bridge")
+                    } else {
+                        "bridge"
+                    };
                     let container = json!({
                         "Id": id,
                         "Name": format!("/{name}"),
@@ -367,7 +381,7 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                             "Cmd": body.get("Cmd").cloned().unwrap_or(Value::Null),
                         },
                         "HostConfig": body.get("HostConfig").cloned().unwrap_or_else(|| json!({})),
-                        "NetworkSettings": {"Networks": {"bridge": {"IPAddress": "172.17.0.2"}}},
+                        "NetworkSettings": {"Networks": {net_key: {"IPAddress": "172.17.0.2"}}},
                         "Mounts": mounts,
                     });
                     st.containers.insert(id.clone(), container);
@@ -384,11 +398,19 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                         {
                             v["Labels"]["cashpilot.restore"] = json!(new_nonce);
                         }
-                    } else if let Some((vol_name, new_nonce)) =
-                        st.swap_nonce_on_helper_create.clone()
-                        && let Some(v) = st.volumes.get_mut(&vol_name)
-                    {
-                        v["Labels"]["cashpilot.restore"] = json!(new_nonce);
+                    } else {
+                        if let Some(ref p) = st.check_failed_mark_on_helper_create {
+                            st.failed_mark_existed_on_helper_create = Some(
+                                std::fs::read_to_string(p.join(".fence_gated_failed"))
+                                    .map(|t| !t.trim().is_empty())
+                                    .unwrap_or(false),
+                            );
+                        }
+                        if let Some((vol_name, new_nonce)) = st.swap_nonce_on_helper_create.clone()
+                            && let Some(v) = st.volumes.get_mut(&vol_name)
+                        {
+                            v["Labels"]["cashpilot.restore"] = json!(new_nonce);
+                        }
                     }
                     JsonResp(StatusCode::CREATED, json!({"Id": id}))
                 },
@@ -419,7 +441,14 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(id): AxumPath<String>| async move {
                     let mut st = d.inner.lock().unwrap();
                     st.calls.push(format!("POST /containers/{id}/start"));
-                    if st.fail_start {
+                    let cname = st
+                        .containers
+                        .get(&id)
+                        .and_then(|c| c["Name"].as_str())
+                        .unwrap_or("")
+                        .trim_start_matches('/')
+                        .to_owned();
+                    if st.fail_start || st.fail_start_names.contains(&cname) {
                         return JsonResp(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             json!({"message": "start failed"}),
@@ -563,6 +592,9 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     if let Some(v) = vol {
                         st.volume_archives.insert(v, body.to_vec());
                     }
+                    if let Some(dir) = st.remove_unfinished_mark_on_put_archive.take() {
+                        let _ = std::fs::remove_file(dir.join(".restore_unfinished"));
+                    }
                     StatusCode::OK.into_response()
                 },
             )
@@ -612,15 +644,13 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     {
                         c["State"] = json!({"Status": "running", "Running": true});
                     }
+                    #[cfg(unix)]
                     if let Some(dir) = st.make_data_dir_readonly_on_get_archive.take() {
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            let _ = std::fs::set_permissions(
-                                &dir,
-                                std::fs::Permissions::from_mode(0o500),
-                            );
-                        }
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = std::fs::set_permissions(
+                            &dir,
+                            std::fs::Permissions::from_mode(0o500),
+                        );
                     }
                     let rebuilt = encode_tar(&entries);
                     (StatusCode::OK, rebuilt).into_response()
@@ -634,6 +664,7 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     let mut st = d.inner.lock().unwrap();
                     let name = body["Name"].as_str().unwrap_or("").to_owned();
                     st.calls.push(format!("POST /volumes/create?name={name}"));
+                    d.vol_create_entered.notify_waiters();
                     if st.mark_existed_before_first_volume_create.is_none()
                         && let Some(ref p) = st.check_mark_on_first_volume_create
                     {
@@ -1576,10 +1607,15 @@ async fn panic_before_write_answers_restored_false_and_panic_after_write_answers
     assert!(got.get("left").is_none(), "{got}");
     assert!(guards::restore_marks_set(&state).unwrap().is_empty());
 
-    // 2. Panic AFTER write -> 500 with left: ["proxybase_data"], mark stays on disk, start refuses.
+    // 2. Panic AFTER write -> 500 with left: ["proxybase-data"], mark rewritten on disk, start refuses.
     let docker2 = FakeDocker::default();
     let host2 = start_fake_docker(docker2.clone()).await;
     let dir2 = tempfile::tempdir().unwrap();
+    docker2
+        .inner
+        .lock()
+        .unwrap()
+        .remove_unfinished_mark_on_put_archive = Some(dir2.path().to_path_buf());
     let (state2, app2) = make_worker(&host2, dir2.path()).await;
     *state2.restore_fault.lock().unwrap() = Some(restore::RestoreFault::PanicAfterWrite);
 
@@ -2035,11 +2071,29 @@ async fn fence_gated_restore_with_operator_network_sets_failed_mark_and_restart_
     );
     let host = start_fake_docker(docker.clone()).await;
     let dir = tempfile::tempdir().unwrap();
-    docker
-        .inner
-        .lock()
-        .unwrap()
-        .check_failed_mark_on_container_create = Some(dir.path().to_path_buf());
+    {
+        let mut inner = docker.inner.lock().unwrap();
+        inner.check_failed_mark_on_container_create = Some(dir.path().to_path_buf());
+        inner.check_failed_mark_on_helper_create = Some(dir.path().to_path_buf());
+        inner.real_nets = true;
+        // Seed an outside managed container on bridge so refresh_outside_earners populates it.
+        inner.containers.insert(
+            "outside-hg".into(),
+            json!({
+                "Id": "outside-hg",
+                "Name": "/cashpilot-honeygain",
+                "Image": "honeygain/honeygain",
+                "State": {"Status": "running", "Running": true},
+                "Config": {
+                    "Image": "honeygain/honeygain",
+                    "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}
+                },
+                "HostConfig": {"NetworkMode": "bridge"},
+                "NetworkSettings": {"Networks": {"bridge": {"IPAddress": "172.17.0.9"}}},
+                "Mounts": []
+            }),
+        );
+    }
 
     let auth = WorkerAuthConfig {
         worker_key: Some(Secret::new(WORKER_KEY)),
@@ -2055,6 +2109,11 @@ async fn fence_gated_restore_with_operator_network_sets_failed_mark_and_restart_
     state.client_id = "worker-test-id".into();
     state.isolation_env = "off".into();
     state.container_network = Some("op-net".into());
+    {
+        let mut iso = state.isolation.lock().unwrap();
+        iso.mode = Some("operator".into());
+        iso.network = Some("op-net".into());
+    }
     let state = Arc::new(state);
     let app = build_worker_router_with_state(state.clone());
 
@@ -2081,6 +2140,15 @@ async fn fence_gated_restore_with_operator_network_sets_failed_mark_and_restart_
         inner.failed_mark_existed_before_container_create,
         Some(true),
         "fence-gated restore must write .fence_gated_failed before creating the container"
+    );
+    assert_eq!(
+        inner.failed_mark_existed_on_helper_create,
+        Some(true),
+        "create-only deploy must not clear .fence_gated_failed before backup verification"
+    );
+    assert!(
+        !state.isolation.lock().unwrap().earners_outside.is_empty(),
+        "successful restore must refresh earners_outside"
     );
     let container = inner
         .containers
@@ -3325,19 +3393,15 @@ async fn folder_with_nonzero_declared_size_does_not_drop_following_identity_key(
         &[],
     )
     .await;
-    if st == StatusCode::OK {
-        let inner = docker.inner.lock().unwrap();
-        let written = inner.volume_archives.get(PB_VOL).unwrap();
-        let entries = cashpilot_backup::read_entries(written).unwrap();
-        let key = entries
-            .iter()
-            .find(|e| e.name == "volume/identity.key")
-            .expect("200 restored must never omit identity.key");
-        assert_eq!(key.data, b"secret-key!");
-    } else {
-        assert_eq!(st, StatusCode::BAD_REQUEST, "{got}");
-        assert!(docker.calls().is_empty());
-    }
+    assert_eq!(st, StatusCode::OK, "{got}");
+    let inner = docker.inner.lock().unwrap();
+    let written = inner.volume_archives.get(PB_VOL).unwrap();
+    let entries = cashpilot_backup::read_entries(written).unwrap();
+    let key = entries
+        .iter()
+        .find(|e| e.name == "volume/identity.key")
+        .expect("200 restored must never omit identity.key");
+    assert_eq!(key.data, b"secret-key!");
 }
 
 #[cfg(unix)]
@@ -3409,7 +3473,32 @@ async fn unsafe_archives_refused_with_exact_messages_and_zero_docker_calls() {
     let mut huge = encode_raw_tar_header(".proxybase/huge", b'0', 257 * 1024 * 1024, "", b"tiny");
     huge.extend_from_slice(&end);
 
-    let cases: [(&str, Vec<u8>, &str); 7] = [
+    let mut apostrophe = encode_raw_tar_header(".proxybase/it's/../escape", b'0', 3, "", b"abc");
+    apostrophe.extend_from_slice(&end);
+
+    let neg_uid = {
+        let mut block = [0u8; 512];
+        let nb = b".proxybase/neg";
+        block[..nb.len()].copy_from_slice(nb);
+        block[100..108].copy_from_slice(b"0000600\0");
+        block[108..116].fill(0xff); // GNU base-256 uid = -1
+        block[116..124].copy_from_slice(b"0000000\0");
+        block[124..136].copy_from_slice(b"00000000003\0");
+        block[136..148].copy_from_slice(format!("{:011o}\0", 1_700_000_000u64).as_bytes());
+        block[156] = b'0';
+        block[257..263].copy_from_slice(b"ustar\0");
+        block[263..265].copy_from_slice(b"00");
+        block[148..156].copy_from_slice(b"        ");
+        let sum: u32 = block.iter().map(|&b| u32::from(b)).sum();
+        block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        let mut out = Vec::from(block);
+        out.extend_from_slice(b"abc");
+        out.resize(out.len() + 509, 0);
+        out.extend_from_slice(&end);
+        out
+    };
+
+    let cases: [(&str, Vec<u8>, &str); 9] = [
         (
             "absolute",
             abs,
@@ -3445,6 +3534,16 @@ async fn unsafe_archives_refused_with_exact_messages_and_zero_docker_calls() {
             huge,
             "The backup unpacks to more than 256 MB and was not restored (size cap). No export is that large. Nothing was restored.",
         ),
+        (
+            "apostrophe-quotes",
+            apostrophe,
+            "The backup holds an unsafe entry and was not restored: \".proxybase/it's/../escape\" leaves its folder. Nothing was restored.",
+        ),
+        (
+            "negative-uid",
+            neg_uid,
+            "The backup holds an unsafe entry and was not restored: '.proxybase/neg' has a negative owner id. Nothing was restored.",
+        ),
     ];
 
     for (label, raw_tar, expected_detail) in cases {
@@ -3472,5 +3571,472 @@ async fn unsafe_archives_refused_with_exact_messages_and_zero_docker_calls() {
         docker.calls().is_empty(),
         "unsafe archives must never reach Docker: {:?}",
         docker.calls()
+    );
+}
+
+fn make_gated_worker(
+    host: &str,
+    dir: &std::path::Path,
+    isolation: &str,
+    op_net: Option<&str>,
+) -> (Arc<WorkerState>, Router) {
+    let auth = WorkerAuthConfig {
+        worker_key: Some(Secret::new(WORKER_KEY)),
+        fleet_key: None,
+        key_pending: false,
+        worker_name: "test-worker".into(),
+        worker_url: "http://127.0.0.1:8081".into(),
+    };
+    let mut state = WorkerState::new(
+        auth,
+        DockerClient::new(DockerEndpoint::parse(host).unwrap()),
+    );
+    state.docker_host = host.into();
+    state.data_dir = dir.to_path_buf();
+    state.client_id = "worker-test-id".into();
+    state.isolation_env = isolation.into();
+    state.helper_image = Some("cashpilot-worker:test".into());
+    state.container_network = op_net.map(Into::into);
+    let state = Arc::new(state);
+    let app = build_worker_router_with_state(state.clone());
+    (state, app)
+}
+
+fn mysterium_restore_body(state: &WorkerState, nonce: &str) -> (Vec<u8>, Value) {
+    let bundle = make_bundle("mysterium", "mysterium-node", b"myst-key-full", 0, 0o600);
+    let mut body = mysterium_catalog_spec(state);
+    let mut ports = Map::new();
+    ports.insert("4449/tcp".into(), json!(["127.0.0.1", 4449]));
+    for p in 23000..=23029 {
+        ports.insert(format!("{p}/udp"), json!(p));
+    }
+    body["ports"] = Value::Object(ports);
+    body["cap_add"] = json!(["NET_ADMIN"]);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(sign_restore(state, "mysterium", &bundle, nonce));
+    (bundle, body)
+}
+
+fn mysterium_status(docker: &FakeDocker) -> String {
+    docker
+        .inner
+        .lock()
+        .unwrap()
+        .containers
+        .values()
+        .find(|c| c["Name"] == "/cashpilot-mysterium")
+        .and_then(|c| c["State"]["Status"].as_str())
+        .unwrap_or("none")
+        .to_owned()
+}
+
+#[tokio::test]
+async fn panic_after_marks_cleared_does_not_say_undone_or_rewrite_unfinished_mark() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().real_nets = true;
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_gated_worker(&host, dir.path(), "on", None);
+    *state.restore_fault.lock().unwrap() = Some(restore::RestoreFault::PanicAfterMarksCleared);
+
+    let (_bundle, body) = mysterium_restore_body(&state, "n-panic-cleared");
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/mysterium/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{got}");
+    assert_eq!(got["detail"], "Internal server error", "{got}");
+    assert_eq!(got["left"], json!(["mysterium-data"]), "{got}");
+    assert!(
+        guards::restore_marks_set(&state).unwrap().is_empty(),
+        "panic after marks cleared must not rewrite .restore_unfinished"
+    );
+    assert_eq!(mysterium_status(&docker), "created");
+
+    // Once the fence is confirmed, the guard starts the verified container.
+    docker.inner.lock().unwrap().fence_read_confirmed = true;
+    let held = cashpilot_worker::lan_fence::guard(&state).await;
+    assert!(
+        held.is_empty(),
+        "guard should start the verified node: {held:?}"
+    );
+    assert_eq!(mysterium_status(&docker), "running");
+}
+
+#[tokio::test]
+async fn fence_gated_restore_when_docker_unreachable_answers_503_and_keeps_approval() {
+    // Bind and immediately drop a TCP listener to obtain a guaranteed-refused local port.
+    let dead = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_addr = dead.local_addr().unwrap();
+    drop(dead);
+    let dead_host = format!("tcp://{dead_addr}");
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_gated_worker(&dead_host, dir.path(), "on", None);
+
+    let (bundle, body) = mysterium_restore_body(&state, "n-docker-down");
+    let approval = body["approval"].as_str().unwrap().to_owned();
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/mysterium/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{got}");
+    assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        got["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Nothing was restored"),
+        "expected nothing_restored_2 text: {got}"
+    );
+    // Approval must remain valid (unspent).
+    let digest = hex::encode(Sha256::digest(&bundle));
+    assert!(
+        step_up::check(
+            &state.step_up_nonces,
+            Some(WORKER_KEY),
+            Some(approval.as_str()),
+            step_up::ACTION_RESTORE,
+            &step_up::restore_target("mysterium", &state.client_id, &digest),
+            None,
+        )
+        .is_ok(),
+        "approval must remain unspent when Docker is unreachable"
+    );
+
+    // Spec deviation in mode off still returns 403 before mode check.
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir2 = tempfile::tempdir().unwrap();
+    let (state2, app2) = make_gated_worker(&host, dir2.path(), "off", None);
+    let (_b2, mut bad_spec) = mysterium_restore_body(&state2, "n-dev-off");
+    bad_spec["env"]["EXTRA_UNKNOWN"] = json!("1");
+    let (st2, got2) = req(
+        &app2,
+        Method::POST,
+        "/api/containers/mysterium/restore",
+        Some(bad_spec),
+        &[],
+    )
+    .await;
+    assert_eq!(st2, StatusCode::FORBIDDEN, "{got2}");
+}
+
+#[tokio::test]
+async fn fence_gated_restore_waits_for_fence_then_guard_starts_across_restart() {
+    for restart in [false, true] {
+        let docker = FakeDocker::default();
+        docker.inner.lock().unwrap().real_nets = true;
+        let host = start_fake_docker(docker.clone()).await;
+        let dir = tempfile::tempdir().unwrap();
+        // Pre-seed failed, stopped, and identity-mismatch marks on disk and in memory.
+        std::fs::write(
+            dir.path().join(".fence_gated_failed"),
+            "cashpilot-mysterium\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".fence_gated_stopped"),
+            "cashpilot-mysterium\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join(".fence_gated_identity")).unwrap();
+        std::fs::write(
+            dir.path().join(".fence_gated_identity/cashpilot-mysterium"),
+            "MISMATCH old",
+        )
+        .unwrap();
+
+        let (mut state, app) = make_gated_worker(&host, dir.path(), "on", None);
+        cashpilot_worker::lan_fence::remember_identity(
+            &state,
+            "cashpilot-mysterium",
+            Some("MISMATCH old"),
+        );
+        let (_bundle, body) = mysterium_restore_body(&state, &format!("n-wait-{restart}"));
+        let (st, got) = req(
+            &app,
+            Method::POST,
+            "/api/containers/mysterium/restore",
+            Some(body),
+            &[],
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "restart={restart}: {got}");
+        assert_eq!(got["started"], false, "restart={restart}: {got}");
+        assert_eq!(mysterium_status(&docker), "created");
+
+        // While fence is bad, guard holds and start refuses.
+        let held1 = cashpilot_worker::lan_fence::guard(&state).await;
+        assert!(held1.contains_key("cashpilot-mysterium"), "{held1:?}");
+        assert_eq!(mysterium_status(&docker), "created");
+        let (st_start, _) = req(
+            &app,
+            Method::POST,
+            "/api/containers/mysterium/start",
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(st_start, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(mysterium_status(&docker), "created");
+
+        if restart {
+            state = make_gated_worker(&host, dir.path(), "on", None).0;
+        }
+        docker.inner.lock().unwrap().fence_read_confirmed = true;
+        let _ = cashpilot_worker::lan_fence::guard(&state).await;
+        assert_eq!(
+            mysterium_status(&docker),
+            "running",
+            "guard must start restored node once fence is confirmed (restart={restart})"
+        );
+        let held_after = cashpilot_worker::lan_fence::guard(&state).await;
+        assert!(held_after.is_empty(), "{held_after:?}");
+        assert_eq!(mysterium_status(&docker), "running");
+    }
+}
+
+#[tokio::test]
+async fn fence_gated_restore_start_error_after_clear_restores_failed_and_unfinished_marks() {
+    for op in [None, Some("op-net")] {
+        let docker = FakeDocker::default();
+        {
+            let mut inner = docker.inner.lock().unwrap();
+            inner.real_nets = true;
+            inner.fence_read_confirmed = true;
+            inner.fail_start_names.insert("cashpilot-mysterium".into());
+            inner.networks.insert(
+                "op-net".into(),
+                json!({"Name": "op-net", "Id": "net-op-net", "Driver": "bridge"}),
+            );
+        }
+        let host = start_fake_docker(docker.clone()).await;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, app) =
+            make_gated_worker(&host, dir.path(), if op.is_some() { "" } else { "on" }, op);
+        let (_bundle, body) = mysterium_restore_body(&state, "n-start-err");
+        let (st, got) = req(
+            &app,
+            Method::POST,
+            "/api/containers/mysterium/restore",
+            Some(body),
+            &[],
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "op={op:?}: {got}");
+        assert!(
+            got["left"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("mysterium-data")),
+            "{got}"
+        );
+        assert!(
+            cashpilot_worker::lan_fence::deploy_failed(&state)
+                .unwrap()
+                .contains("cashpilot-mysterium"),
+            "failed mark must be restored after start error undo (op={op:?})"
+        );
+        assert!(
+            guards::restore_marks_set(&state)
+                .unwrap()
+                .contains("mysterium"),
+            "unfinished mark must be restored after start error undo (op={op:?})"
+        );
+        assert!(
+            !docker
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("DELETE /volumes")),
+            "undo must never delete restored volume"
+        );
+    }
+}
+
+#[tokio::test]
+async fn fence_gated_restore_waits_for_gated_lock() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().networks.insert(
+        "op-net".into(),
+        json!({"Name": "op-net", "Id": "net-op-net", "Driver": "bridge"}),
+    );
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_gated_worker(&host, dir.path(), "off", Some("op-net"));
+
+    let gated_guard = state.gated_lock.lock().await;
+    let (_bundle, body) = mysterium_restore_body(&state, "n-gated-lock");
+    let app_clone = app.clone();
+    let task = tokio::spawn(async move {
+        req(
+            &app_clone,
+            Method::POST,
+            "/api/containers/mysterium/restore",
+            Some(body),
+            &[],
+        )
+        .await
+    });
+
+    let reached_while_locked = tokio::time::timeout(
+        Duration::from_millis(250),
+        docker.vol_create_entered.notified(),
+    )
+    .await
+    .is_ok();
+    assert!(
+        !reached_while_locked,
+        "gated restore must not create volumes while gated_lock is held"
+    );
+    drop(gated_guard);
+    let (st, got) = task.await.unwrap();
+    assert_eq!(st, StatusCode::OK, "{got}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn fence_gated_restore_refuses_when_failed_mark_file_is_read_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().networks.insert(
+        "op-net".into(),
+        json!({"Name": "op-net", "Id": "net-op-net", "Driver": "bridge"}),
+    );
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let failed_path = dir.path().join(".fence_gated_failed");
+    std::fs::write(&failed_path, "").unwrap();
+    std::fs::set_permissions(&failed_path, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+    let (state, app) = make_gated_worker(&host, dir.path(), "off", Some("op-net"));
+    let (_bundle, body) = mysterium_restore_body(&state, "n-ro-failed");
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/mysterium/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    let _ = std::fs::set_permissions(&failed_path, std::fs::Permissions::from_mode(0o644));
+    assert_eq!(st, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("POST /volumes/create")
+                || c.starts_with("POST /containers/create")),
+        "restore must refuse before creating volumes or containers if failed mark is not on disk"
+    );
+}
+
+#[tokio::test]
+async fn fence_gated_restore_refuses_503_when_failed_marks_unreadable() {
+    let docker = FakeDocker::default();
+    docker.inner.lock().unwrap().networks.insert(
+        "op-net".into(),
+        json!({"Name": "op-net", "Id": "net-op-net", "Driver": "bridge"}),
+    );
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".fence_gated_failed"), [0xffu8, 0xfe]).unwrap();
+
+    let (state, app) = make_gated_worker(&host, dir.path(), "off", Some("op-net"));
+    let (_bundle, body) = mysterium_restore_body(&state, "n-bad-failed");
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/mysterium/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{got}");
+    assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("POST /volumes/create")
+                || c.starts_with("POST /containers/create")),
+        "unreadable failed marks must refuse before mutating Docker"
+    );
+}
+
+#[tokio::test]
+async fn lost_docker_reply_during_put_archive_returns_500_with_left() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let docker = FakeDocker::default();
+    let backend_host = start_fake_docker(docker.clone()).await;
+    let backend_addr = backend_host.strip_prefix("tcp://").unwrap().to_owned();
+
+    // Minimal TCP proxy that drops the connection cleanly on PUT /containers/.../archive
+    // and forwards every other Docker call transparently.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let b_addr = backend_addr.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let Ok(n) = client.read(&mut buf).await else {
+                    return;
+                };
+                if n == 0 {
+                    return;
+                }
+                let head = String::from_utf8_lossy(&buf[..n]);
+                if head.starts_with("PUT /containers/") && head.contains("/archive") {
+                    drop(client);
+                    return;
+                }
+                let Ok(mut upstream) = tokio::net::TcpStream::connect(&b_addr).await else {
+                    return;
+                };
+                let _ = upstream.write_all(&buf[..n]).await;
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+            });
+        }
+    });
+
+    let proxy_host = format!("tcp://{proxy_addr}");
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&proxy_host, dir.path()).await;
+
+    let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"lost-reply-key", 0, 0o600);
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-lost-reply");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{got}");
+    assert_eq!(got["left"], json!([PB_VOL]), "{got}");
+    assert!(
+        got["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("The restore failed and was undone."),
+        "{got}"
     );
 }

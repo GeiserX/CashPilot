@@ -3705,3 +3705,144 @@ async fn deploy_raw_inner(
         image_update,
     })
 }
+
+#[cfg(test)]
+mod create_only_tests {
+    use super::*;
+    use axum::{
+        Router,
+        extract::Path as AxumPath,
+        http::StatusCode,
+        routing::{get, post},
+    };
+    use cashpilot_config::secrets::Secret;
+    use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
+    use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn create_only_deploy_does_not_recover_stopped_replaced_aside() {
+        let inspected_aside = Arc::new(Mutex::new(false));
+        let flag = inspected_aside.clone();
+        let app = Router::new()
+            .route(
+                "/images/create",
+                post(|| async { (StatusCode::OK, "{}\n") }),
+            )
+            .route(
+                "/images/{*rest}",
+                get(|| async {
+                    (
+                        StatusCode::OK,
+                        axum::Json(
+                            json!({"Id": "sha256:img1", "Config": {"Entrypoint": ["/bin/app"]}}),
+                        ),
+                    )
+                }),
+            )
+            .route(
+                "/containers/json",
+                get(|| async { (StatusCode::OK, axum::Json(json!([]))) }),
+            )
+            .route(
+                "/containers/{id}/json",
+                get(move |AxumPath(id): AxumPath<String>| {
+                    let flag = flag.clone();
+                    async move {
+                        if id == "cashpilot-proxybase-xyz-replaced" {
+                            *flag.lock().unwrap() = true;
+                            return (
+                                StatusCode::OK,
+                                axum::Json(json!({
+                                    "Id": "aside-1",
+                                    "Name": "/cashpilot-proxybase-xyz-replaced",
+                                    "State": {"Status": "exited", "Running": false},
+                                    "Config": {
+                                        "Labels": {
+                                            "cashpilot.managed": "true",
+                                            "cashpilot.service": "proxybase-xyz"
+                                        }
+                                    },
+                                    "Mounts": [{
+                                        "Type": "volume",
+                                        "Name": "aside-extra-vol",
+                                        "Destination": "/extra",
+                                        "RW": true
+                                    }]
+                                })),
+                            );
+                        }
+                        if id == "cid-new" {
+                            return (
+                                StatusCode::OK,
+                                axum::Json(json!({
+                                    "Id": "cid-new",
+                                    "Name": "/cashpilot-proxybase-xyz",
+                                    "Image": "sha256:img1",
+                                    "State": {"Status": "created", "Running": false},
+                                    "Config": {"Labels": {}},
+                                    "Mounts": []
+                                })),
+                            );
+                        }
+                        (
+                            StatusCode::NOT_FOUND,
+                            axum::Json(json!({"message": "not found"})),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/volumes/{name}",
+                get(|AxumPath(name): AxumPath<String>| async move {
+                    (
+                        StatusCode::OK,
+                        axum::Json(json!({"Name": name, "Labels": {}})),
+                    )
+                }),
+            )
+            .route(
+                "/containers/create",
+                post(|| async { (StatusCode::CREATED, axum::Json(json!({"Id": "cid-new"}))) }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let host = format!("tcp://{addr}");
+        let dir = tempfile::tempdir().unwrap();
+        let auth = crate::WorkerAuthConfig {
+            worker_key: Some(Secret::new("k")),
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "w".into(),
+            worker_url: "http://127.0.0.1:8081".into(),
+        };
+        let docker = DockerClient::new(DockerEndpoint::parse(&host).unwrap());
+        let mut state = WorkerState::new(auth, docker);
+        state.docker_host = host;
+        state.data_dir = dir.path().to_path_buf();
+        state.isolation_env = "off".into();
+        let state = Arc::new(state);
+        let dc = guards::docker_conf(&state, "proxybase-xyz").unwrap();
+        let val = json!({
+            "image": dc["image"],
+            "command": dc["command"],
+            "volumes": {
+                "proxybase-data": {"bind": "/home/proxybase/.proxybase", "mode": "rw"}
+            }
+        });
+        let spec = extract_deploy_spec(val.as_object().unwrap(), false).unwrap();
+        let cid = deploy_raw_create_only(
+            &state,
+            "proxybase-xyz",
+            spec,
+            Instant::now() + Duration::from_secs(30),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("create_only failed: {}", e.message));
+        assert_eq!(cid, "cid-new");
+        assert!(
+            !*inspected_aside.lock().unwrap(),
+            "create-only deploy must never inspect or recover a set-aside container"
+        );
+    }
+}
