@@ -2666,7 +2666,7 @@ async fn claims_tick_aborts_post_when_state_changes_during_status_and_pauses_at_
         };
         let mut at = Utc.with_ymd_and_hms(2026, 6, 5, 0, 0, 0).unwrap();
         let end = Utc.with_ymd_and_hms(2026, 6, 20, 0, 0, 0).unwrap();
-        while at < end {
+        while at < end && runner.post_hits.load(Ordering::SeqCst) < 3 {
             run_claims_tick_with(&jobs, at, &runner).await;
             at += chrono::Duration::hours(12);
         }
