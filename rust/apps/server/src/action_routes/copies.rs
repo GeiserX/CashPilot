@@ -624,6 +624,19 @@ async fn add_inner(
         .await
         .map_err(|_| internal("deploy lock poisoned"))?;
     let _copy_lock = super::routed::copy_lock(pid, wid, slug).await;
+    for (key, value) in deployment::identifiers(&svc, &earner["env"], true) {
+        let names = t.others(&key, &value)?;
+        if !names.is_empty() {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                tr(
+                    lang,
+                    "api.new_device_id_already_runs",
+                    json!({"value": names.join(", ")}),
+                ),
+            ));
+        }
+    }
     let acks = json!(needs);
     let existed=store.with_connection_mut(|c|->rusqlite::Result<bool>{
         let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
