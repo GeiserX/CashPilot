@@ -650,11 +650,12 @@ pub fn routes(
             ),
         );
     }
+    let lock = cashpilot_server_jobs::jobs::claims_tick::claim_lock(&store);
     r.with_state(Rewards {
         store,
         fixed,
         client,
         rates,
-        lock: cashpilot_server_jobs::jobs::claims_tick::claim_lock(&store),
+        lock,
     })
 }

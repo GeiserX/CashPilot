@@ -1743,7 +1743,7 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
         "ActivityHourly must report Failed when raw purge fails"
     );
 
-    // 2. IpChecksHourly: drop ip_checks_cache so purge fails -> must return Outcome::Failed.
+    // 2. IpChecksHourly: corrupt ipq-cache.sqlite so purge fails -> must return Outcome::Failed.
     let dir2 = tempfile::tempdir().unwrap();
     let (store2, jobs2) = open_jobs(
         dir2.path(),
@@ -1752,9 +1752,7 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
         EndpointOverrides::new(),
     );
     store2.set_config("ip_checks_mode", "off").unwrap();
-    store2
-        .with_connection(|c| c.execute("DROP TABLE ip_checks_cache", []))
-        .unwrap();
+    std::fs::write(dir2.path().join("ipq-cache.sqlite"), b"not-a-sqlite-db").unwrap();
     let ip_res = run_ip_checks_hourly_at(&jobs2, now.timestamp() as u64, None).await;
     assert_eq!(
         ip_res,
