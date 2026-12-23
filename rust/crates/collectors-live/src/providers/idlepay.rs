@@ -69,9 +69,8 @@ pub async fn collect(
         let body = sign_in.json();
         let msg = body
             .get("message")
-            .or_else(|| body.get("error"))
             .and_then(|v| v.as_str())
-            .unwrap_or_else(|| std::str::from_utf8(&sign_in.body).unwrap_or(""))
+            .unwrap_or("")
             .to_ascii_lowercase();
         if msg.contains("verification") {
             return Output::error_with_message(

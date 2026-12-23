@@ -297,3 +297,68 @@ async fn idlepay_plain_400_is_not_an_auth_error() {
     .await;
     assert_eq!(out.error_kind, Some(ErrorKind::Auth), "{out:?}");
 }
+
+#[tokio::test]
+async fn idlepay_verification_only_checks_json_message() {
+    let client = HttpClient::default();
+    let cfg = BTreeMap::from([
+        ("idlepay_email".into(), "a@b.com".into()),
+        ("idlepay_password".into(), "pw".into()),
+    ]);
+    let login_page = || async {
+        (
+            StatusCode::OK,
+            [(axum::http::header::SET_COOKIE, "ipaycsrf=tok123; Path=/")],
+            "ok",
+        )
+    };
+
+    // 400 with "verification" in JSON `error` field (not `message`) must NOT be Shape.
+    let router = Router::new().route("/auth/login", get(login_page)).route(
+        "/api/auth/login",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "verification failed"})),
+            )
+        }),
+    );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("idlepay", &base);
+    let out = collect_one(
+        "idlepay",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_ne!(
+        out.error_kind,
+        Some(ErrorKind::Shape),
+        "error field must not trigger verification shape error: {out:?}"
+    );
+
+    // 400 with "verification" in plain text body must NOT be Shape.
+    let router = Router::new().route("/auth/login", get(login_page)).route(
+        "/api/auth/login",
+        post(|| async { (StatusCode::BAD_REQUEST, "verification required") }),
+    );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("idlepay", &base);
+    let out = collect_one(
+        "idlepay",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_ne!(
+        out.error_kind,
+        Some(ErrorKind::Shape),
+        "plain text body must not trigger verification shape error: {out:?}"
+    );
+}
