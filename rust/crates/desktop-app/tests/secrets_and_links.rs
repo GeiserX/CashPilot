@@ -369,7 +369,7 @@ async fn an_old_address_is_shown_without_its_password_and_stays_stored() {
 
 #[test]
 fn a_pairing_key_that_cannot_be_read_is_not_called_missing() {
-    // A system without a keychain service: the reader takes no answer for an empty keychain.
+    // A system without a keychain service: no answer may not look like "no key".
     let desk = desk_on(FakeKeychain::new(false), old_follower);
     let silent = KeychainError::Unavailable("no answer".into());
     desk.keychain.set_get_error(Some(silent));

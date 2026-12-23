@@ -2931,14 +2931,8 @@ fn pairing_key_saved(
     if read.cred.is_some_and(|cred| !cred.enrolment.is_empty()) {
         return Some(true);
     }
-    if read.shared_unknown || read.override_err.is_some() {
-        return None;
-    }
-    // The reader takes a keychain that does not answer for an empty one.
-    match backend.get(KEYRING_SERVICE, pairing_slot(pairing.alternate).0) {
-        Ok(_) | Err(KeychainError::NotFound) => Some(false),
-        Err(_) => None,
-    }
+    // The keychain did not answer, or the file of this folder could not be read.
+    (!read.shared_unknown && read.override_err.is_none()).then_some(false)
 }
 
 /// The credential this data folder uses for one pairing slot and revision.
