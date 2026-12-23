@@ -85,6 +85,7 @@ pub(crate) fn refresh(state: &ActionState, outcomes: Outcomes) {
 pub(super) struct Update {
     pub image: String,
     pub answer: Arc<Mutex<Option<Value>>>,
+    pub malformed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(super) async fn run(State(state): State<ActionState>) -> Result<Json<Value>, ApiError> {
@@ -386,6 +387,7 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
     let update = Update {
         image: new.to_owned(),
         answer: Default::default(),
+        malformed: Default::default(),
     };
     let body = DeployRequest {
         replace_existing: true,
@@ -422,6 +424,9 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
             event.detail = format!("The old image stays on disk: {kept}.")
         }
         return Ok(state.images.save(store, event, true));
+    }
+    if update.malformed.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok("error");
     }
     let body_bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
