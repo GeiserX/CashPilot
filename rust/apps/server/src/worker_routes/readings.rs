@@ -44,6 +44,7 @@ fn is_definitive_dns_miss(err: &std::io::Error) -> bool {
     }
     msg.contains("nodename nor servname")
         || msg.contains("name or service not known")
+        || msg.contains("name does not resolve")
         || msg.contains("no address associated with hostname")
         || msg.contains("no such host")
         || msg.contains("not known")
@@ -728,14 +729,17 @@ mod tests {
         })];
         let egress = json!({"1": "198.51.100.20"});
 
-        // Definite NXDOMAIN/NODATA -> empty array so readings-api reports "does not resolve".
-        let miss = resolve_advertised_host_with(&containers, &egress, Some(1), |_| async {
-            Ok(Err(std::io::Error::other(
-                "failed to lookup address information: Name or service not known",
-            )))
-        })
-        .await;
-        assert_eq!(miss["missing.example.invalid"], json!([]));
+        // Definite NXDOMAIN/NODATA (glibc & musl) -> empty array so readings-api reports "does not resolve".
+        for msg in [
+            "failed to lookup address information: Name or service not known",
+            "failed to lookup address information: Name does not resolve",
+        ] {
+            let miss = resolve_advertised_host_with(&containers, &egress, Some(1), |_| async {
+                Ok(Err(std::io::Error::other(msg)))
+            })
+            .await;
+            assert_eq!(miss["missing.example.invalid"], json!([]), "{msg}");
+        }
 
         // Timeout -> key omitted (no false mismatch).
         let timeout =
