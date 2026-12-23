@@ -57,8 +57,10 @@ fn is_docker_read_failure(err: &DockerError) -> bool {
 /// (`orchestrator._build_image_slug_map`).
 pub fn build_image_slug_map(state: &WorkerState) -> HashMap<String, String> {
     let mut mapping = HashMap::new();
-    for (slug, svc) in &state.catalog.services {
+    for svc in state.catalog.services() {
+        let slug = svc.slug();
         let Some(image) = svc
+            .data()
             .get("docker")
             .and_then(|d| d.get("image"))
             .and_then(Value::as_str)
@@ -67,11 +69,11 @@ pub fn build_image_slug_map(state: &WorkerState) -> HashMap<String, String> {
         else {
             continue;
         };
-        mapping.insert(image.to_owned(), slug.clone());
+        mapping.insert(image.to_owned(), slug.to_owned());
         if let Some((repo, _)) = image.split_once('@') {
-            mapping.insert(repo.to_owned(), slug.clone());
+            mapping.insert(repo.to_owned(), slug.to_owned());
         } else if !image.contains(':') {
-            mapping.insert(format!("{image}:latest"), slug.clone());
+            mapping.insert(format!("{image}:latest"), slug.to_owned());
         }
     }
     mapping
@@ -117,10 +119,7 @@ fn resolve_image_ref(inspected: &Value, image_info: Option<&Value>) -> String {
     if !created_from.is_empty() {
         return created_from.to_owned();
     }
-    let img_id = inspected
-        .get("Image")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let img_id = inspected.get("Image").and_then(Value::as_str).unwrap_or("");
     img_id
         .strip_prefix("sha256:")
         .unwrap_or(img_id)
@@ -177,8 +176,10 @@ fn parse_stats_json(stats: &Value) -> ContainerStats {
             let mut tx = 0u64;
             for iface in nets.values() {
                 if let Some(obj) = iface.as_object() {
-                    rx = rx.saturating_add(obj.get("rx_bytes").and_then(Value::as_u64).unwrap_or(0));
-                    tx = tx.saturating_add(obj.get("tx_bytes").and_then(Value::as_u64).unwrap_or(0));
+                    rx =
+                        rx.saturating_add(obj.get("rx_bytes").and_then(Value::as_u64).unwrap_or(0));
+                    tx =
+                        tx.saturating_add(obj.get("tx_bytes").and_then(Value::as_u64).unwrap_or(0));
                 }
             }
             (Some(rx), Some(tx))
@@ -519,7 +520,11 @@ async fn fatal_entry(
     if patterns.is_empty() {
         return None;
     }
-    let started = docker_epoch(inspected.pointer("/State/StartedAt").and_then(Value::as_str));
+    let started = docker_epoch(
+        inspected
+            .pointer("/State/StartedAt")
+            .and_then(Value::as_str),
+    );
     let finished_str = inspected
         .pointer("/State/FinishedAt")
         .and_then(Value::as_str)?;
@@ -644,7 +649,11 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
     let stats_targets: Vec<(String, String)> = inspected_labeled
         .iter()
         .map(|(insp, _)| {
-            let id = insp.get("Id").and_then(Value::as_str).unwrap_or("").to_owned();
+            let id = insp
+                .get("Id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let st = insp
                 .pointer("/State/Status")
                 .and_then(Value::as_str)
@@ -664,10 +673,7 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             .pointer("/State/Status")
             .and_then(Value::as_str)
             .unwrap_or("unknown");
-        let img_id = inspected
-            .get("Image")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let img_id = inspected.get("Image").and_then(Value::as_str).unwrap_or("");
         let img_info = if !img_id.is_empty() {
             if !image_cache.contains_key(img_id) {
                 let fetched = state.docker.inspect_image(img_id).await.ok();
@@ -810,10 +816,7 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             if label(&inspected, LABEL_RESTORE) == Some("helper") {
                 continue;
             }
-            let img_id = inspected
-                .get("Image")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let img_id = inspected.get("Image").and_then(Value::as_str).unwrap_or("");
             let img_info = if !img_id.is_empty() {
                 if !image_cache.contains_key(img_id) {
                     let fetched = state.docker.inspect_image(img_id).await.ok();
@@ -837,7 +840,11 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         let ext_stats_targets: Vec<(String, String)> = matched
             .iter()
             .map(|(insp, _, _)| {
-                let id = insp.get("Id").and_then(Value::as_str).unwrap_or("").to_owned();
+                let id = insp
+                    .get("Id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
                 let st = insp
                     .pointer("/State/Status")
                     .and_then(Value::as_str)

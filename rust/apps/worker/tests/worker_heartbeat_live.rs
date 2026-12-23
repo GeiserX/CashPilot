@@ -41,7 +41,10 @@ use tower::ServiceExt;
 
 const TEST_FLEET_KEY: &str = "shared-fleet-key-0123456789abcdef";
 
-async fn spawn_mock_docker(containers: Vec<Value>, info_json: Value) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+async fn spawn_mock_docker(
+    containers: Vec<Value>,
+    info_json: Value,
+) -> (SocketAddr, tokio::task::JoinHandle<()>) {
     let containers = Arc::new(containers);
     let info_json = Arc::new(info_json);
     let c1 = containers.clone();
@@ -177,7 +180,10 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
     let issued_key = state
         .own_worker_key()
         .expect("worker must adopt issued per-worker key");
-    assert!(state.is_key_pending(), "newly enrolled key must start pending");
+    assert!(
+        state.is_key_pending(),
+        "newly enrolled key must start pending"
+    );
     let key_file = worker_dir.path().join(".worker_key");
     assert_eq!(
         std::fs::read_to_string(&key_file).unwrap(),
@@ -208,7 +214,10 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
     // Round 2: Confirm with new per-worker key.
     let r2 = heartbeat::send_heartbeat(&state).await;
     assert_eq!(r2, HeartbeatOutcome::Ok);
-    assert!(!state.is_key_pending(), "confirming heartbeat must clear key_pending");
+    assert!(
+        !state.is_key_pending(),
+        "confirming heartbeat must clear key_pending"
+    );
 
     // Post-cutover: shared fleet key is rejected with 401; own key is accepted.
     let shared_resp = worker_router
@@ -226,7 +235,10 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
         .clone()
         .oneshot(
             Request::get("/api/status")
-                .header(header::AUTHORIZATION, format!("Bearer {}", issued_key.expose()))
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", issued_key.expose()),
+                )
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -236,8 +248,11 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
 
     // Server removes the worker row (deleting its per-worker key).
     store.with_connection_mut(|conn| {
-        conn.execute("DELETE FROM workers WHERE client_id = ?1", [&state.client_id])
-            .unwrap();
+        conn.execute(
+            "DELETE FROM workers WHERE client_id = ?1",
+            [&state.client_id],
+        )
+        .unwrap();
     });
 
     // Round 3: Heartbeat with deleted key returns 401 -> Failed + Unauthorized.
@@ -252,13 +267,19 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
 
     // Remaining 9 consecutive 401s reach AUTH_FAILURE_DISCARD_AFTER (10) -> discards key.
     for _ in 1..AUTH_FAILURE_DISCARD_AFTER {
-        assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Failed);
+        assert_eq!(
+            heartbeat::send_heartbeat(&state).await,
+            HeartbeatOutcome::Failed
+        );
     }
     assert!(
         state.own_worker_key().is_none(),
         "sustained 401s must discard the stale per-worker key"
     );
-    assert!(!key_file.exists(), ".worker_key file must be deleted on discard");
+    assert!(
+        !key_file.exists(),
+        ".worker_key file must be deleted on discard"
+    );
 
     // Next heartbeat re-enrols with the shared key and receives a fresh key.
     let r_reenrol = heartbeat::send_heartbeat(&state).await;
@@ -319,7 +340,10 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         .layers
         .set_last_check(json!({"state": "green", "runtimes": []}));
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Ok
+    );
 
     let payload = captured
         .lock()
@@ -332,7 +356,10 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
     assert_eq!(payload["client_id"], "cid-box-1");
     assert_eq!(payload["url"], "http://127.0.0.1:8081");
     assert!(payload["containers"].is_array());
-    assert!(payload.get("activity").is_none(), "activity must not be sent");
+    assert!(
+        payload.get("activity").is_none(),
+        "activity must not be sent"
+    );
 
     let sys = payload["system_info"].as_object().unwrap();
     for required_key in [
@@ -505,7 +532,9 @@ async fn enrolled_worker_never_adopts_a_second_key_from_reply() {
 async fn persist_failure_does_not_adopt_issued_key() {
     let ui_app = Router::new().route(
         "/api/workers/heartbeat",
-        post(|| async { Json(json!({"status": "ok", "worker_id": 1, "worker_key": "issued-key"})) }),
+        post(|| async {
+            Json(json!({"status": "ok", "worker_id": 1, "worker_key": "issued-key"}))
+        }),
     );
     let ui_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ui_addr = ui_listener.local_addr().unwrap();
@@ -579,7 +608,10 @@ async fn flaky_link_non_401_resets_auth_failure_counter_and_keeps_key() {
     );
 
     for _ in 0..(AUTH_FAILURE_DISCARD_AFTER * 2) {
-        assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Failed);
+        assert_eq!(
+            heartbeat::send_heartbeat(&state).await,
+            HeartbeatOutcome::Failed
+        );
     }
     assert_eq!(state.own_worker_key().unwrap().expose(), "own-key");
     assert!(key_file.exists());
@@ -604,8 +636,14 @@ async fn plain_http_to_public_host_is_refused_and_health_degrades_without_leakin
         None,
     );
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Refused);
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Refused);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Refused
+    );
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Refused
+    );
     {
         let h = state.health.lock().unwrap();
         assert!(!h.ui_connected);
@@ -620,7 +658,9 @@ async fn plain_http_to_public_host_is_refused_and_health_degrades_without_leakin
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let body = axum::body::to_bytes(resp.into_body(), 16 * 1024).await.unwrap();
+    let body = axum::body::to_bytes(resp.into_body(), 16 * 1024)
+        .await
+        .unwrap();
     let text = String::from_utf8_lossy(&body);
     assert!(text.contains("plain http:// to a host"));
     assert!(!text.contains("203.0.113.7"));
@@ -680,7 +720,9 @@ async fn no_secret_or_full_address_in_debug_or_status_page() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let html = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let html = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let html_text = String::from_utf8_lossy(&html);
     assert!(!html_text.contains("hunter2"));
     assert!(html_text.contains("https://ui.internal:8080"));
@@ -726,7 +768,8 @@ async fn real_tls_client_connects_over_https_and_survives_hang_early_close_and_h
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert_der).unwrap();
-    let tls_client = heartbeat::build_http_client_with_roots(roots, Duration::from_secs(5)).unwrap();
+    let tls_client =
+        heartbeat::build_http_client_with_roots(roots, Duration::from_secs(5)).unwrap();
 
     let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
     let worker_dir = tempfile::tempdir().unwrap();
@@ -749,7 +792,10 @@ async fn real_tls_client_connects_over_https_and_survives_hang_early_close_and_h
     raw_state.http_client = tls_client;
     let state = Arc::new(raw_state);
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Ok
+    );
     assert!(state.health.lock().unwrap().ui_connected);
     let _ = tls_server.await;
 
@@ -776,9 +822,11 @@ async fn real_tls_client_connects_over_https_and_survives_hang_early_close_and_h
     hang_state.data_dir = worker_dir.path().to_path_buf();
     hang_state.ui_url = format!("http://{hang_addr}");
     hang_state.egress_detect_off = true;
-    hang_state.http_client =
-        heartbeat::build_http_client_with_roots(heartbeat::default_roots(), Duration::from_millis(300))
-            .unwrap();
+    hang_state.http_client = heartbeat::build_http_client_with_roots(
+        heartbeat::default_roots(),
+        Duration::from_millis(300),
+    )
+    .unwrap();
     let hang_state = Arc::new(hang_state);
     assert_eq!(
         heartbeat::send_heartbeat(&hang_state).await,
@@ -863,8 +911,10 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
                     // Round 0: server returns 500 (error) — loop must survive!
                     0 => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
                     // Round 1: enrols and hands back worker_key.
-                    1 => Json(json!({"status": "ok", "worker_id": 1, "worker_key": "loop-own-key"}))
-                        .into_response(),
+                    1 => {
+                        Json(json!({"status": "ok", "worker_id": 1, "worker_key": "loop-own-key"}))
+                            .into_response()
+                    }
                     // Round 2: immediate confirmation with loop-own-key (must NOT wait 60s!).
                     _ => {
                         let auth = headers
@@ -1075,7 +1125,10 @@ async fn secure_vm_info_reads_guard_files_and_advertises_secure_vm_feature() {
     }
     let state = Arc::new(raw_state);
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Ok
+    );
     let payload = captured.lock().unwrap().clone().unwrap();
     let sys = &payload["system_info"];
     let features: Vec<&str> = sys["features"]
@@ -1168,31 +1221,33 @@ async fn hold_direct_earners_stops_only_non_proxied_containers_when_proxied_only
         )
         .route(
             "/containers/{id}/json",
-            get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
-                if id == "real_tunnel_id" {
-                    Json(json!({
-                        "Id": "real_tunnel_id",
-                        "Config": {
-                            "Labels": {
-                                "cashpilot.managed": "true",
-                                "cashpilot.role": "tunnel"
+            get(
+                |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    if id == "real_tunnel_id" {
+                        Json(json!({
+                            "Id": "real_tunnel_id",
+                            "Config": {
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.role": "tunnel"
+                                }
                             }
-                        }
-                    }))
-                } else {
-                    // Fake tunnel has cashpilot.version (earner label) -> must NOT count as tunnel!
-                    Json(json!({
-                        "Id": id,
-                        "Config": {
-                            "Labels": {
-                                "cashpilot.managed": "true",
-                                "cashpilot.role": "tunnel",
-                                "cashpilot.version": "1"
+                        }))
+                    } else {
+                        // Fake tunnel has cashpilot.version (earner label) -> must NOT count as tunnel!
+                        Json(json!({
+                            "Id": id,
+                            "Config": {
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.role": "tunnel",
+                                    "cashpilot.version": "1"
+                                }
                             }
-                        }
-                    }))
-                }
-            }),
+                        }))
+                    }
+                },
+            ),
         )
         .route(
             "/containers/{id}/stop",
@@ -1317,7 +1372,9 @@ async fn heartbeat_includes_external_containers_real_stats_iso_created_runtime_a
                 |axum::extract::Query(q): axum::extract::Query<
                     std::collections::HashMap<String, String>,
                 >| async move {
-                    if q.get("filters").is_some_and(|f| f.contains("cashpilot.managed=true")) {
+                    if q.get("filters")
+                        .is_some_and(|f| f.contains("cashpilot.managed=true"))
+                    {
                         Json(json!([
                             {
                                 "Id": "managed_run_111111111111",
@@ -1374,111 +1431,117 @@ async fn heartbeat_includes_external_containers_real_stats_iso_created_runtime_a
         )
         .route(
             "/containers/{id}/json",
-            get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
-                match id.as_str() {
-                    "managed_run_111111111111" => Json(json!({
-                        "Id": "managed_run_111111111111",
-                        "Name": "/cashpilot-honeygain",
-                        "Created": "2026-12-01T10:00:00.123456Z",
-                        "Image": "sha256:img_hg",
-                        "State": {"Status": "running", "StartedAt": "2026-12-01T10:00:01Z"},
-                        "Config": {
-                            "Image": "honeygain/honeygain:latest",
-                            "Env": ["DEVICE_NAME=box1"],
-                            "Labels": {
-                                "cashpilot.managed": "true",
-                                "cashpilot.service": "honeygain",
-                                "cashpilot.deployed-by": "worker"
-                            }
-                        },
-                        "HostConfig": {
-                            "Runtime": "runsc-hostnet",
-                            "NetworkMode": "cashpilot-isolated",
-                            "RestartPolicy": {"Name": "unless-stopped"}
-                        },
-                        "Mounts": []
-                    })),
-                    "managed_exit_222222222222" => Json(json!({
-                        "Id": "managed_exit_222222222222",
-                        "Name": "/cashpilot-pawns",
-                        "Created": "2026-12-01T09:00:00Z",
-                        "Image": "sha256:img_pawns",
-                        "State": {
-                            "Status": "exited",
-                            "ExitCode": 137,
-                            "FinishedAt": "2026-12-02T08:30:00Z"
-                        },
-                        "Config": {
-                            "Image": "iproyal/pawns-cli:latest",
-                            "Labels": {
-                                "cashpilot.managed": "true",
-                                "cashpilot.service": "pawns",
-                                "cashpilot.deployed-by": "worker"
-                            }
-                        },
-                        "HostConfig": {
-                            "Runtime": "runc",
-                            "NetworkMode": "bridge",
-                            "RestartPolicy": {"Name": "no"}
-                        },
-                        "Mounts": []
-                    })),
-                    _ => Json(json!({
-                        "Id": "external_storj_333333333",
-                        "Name": "/my-old-storagenode",
-                        "Created": "2026-11-15T12:00:00Z",
-                        "Image": "sha256:img_storj",
-                        "State": {"Status": "running"},
-                        "Config": {
-                            "Image": "storjlabs/storagenode:latest",
-                            "Env": ["ADDRESS=storj.example.com:28967"],
-                            "Labels": {}
-                        },
-                        "HostConfig": {
-                            "Runtime": "runc",
-                            "NetworkMode": "bridge"
-                        },
-                        "Mounts": []
-                    })),
-                }
-            }),
+            get(
+                |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    match id.as_str() {
+                        "managed_run_111111111111" => Json(json!({
+                            "Id": "managed_run_111111111111",
+                            "Name": "/cashpilot-honeygain",
+                            "Created": "2026-12-01T10:00:00.123456Z",
+                            "Image": "sha256:img_hg",
+                            "State": {"Status": "running", "StartedAt": "2026-12-01T10:00:01Z"},
+                            "Config": {
+                                "Image": "honeygain/honeygain:latest",
+                                "Env": ["DEVICE_NAME=box1"],
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.service": "honeygain",
+                                    "cashpilot.deployed-by": "worker"
+                                }
+                            },
+                            "HostConfig": {
+                                "Runtime": "runsc-hostnet",
+                                "NetworkMode": "cashpilot-isolated",
+                                "RestartPolicy": {"Name": "unless-stopped"}
+                            },
+                            "Mounts": []
+                        })),
+                        "managed_exit_222222222222" => Json(json!({
+                            "Id": "managed_exit_222222222222",
+                            "Name": "/cashpilot-pawns",
+                            "Created": "2026-12-01T09:00:00Z",
+                            "Image": "sha256:img_pawns",
+                            "State": {
+                                "Status": "exited",
+                                "ExitCode": 137,
+                                "FinishedAt": "2026-12-02T08:30:00Z"
+                            },
+                            "Config": {
+                                "Image": "iproyal/pawns-cli:latest",
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.service": "pawns",
+                                    "cashpilot.deployed-by": "worker"
+                                }
+                            },
+                            "HostConfig": {
+                                "Runtime": "runc",
+                                "NetworkMode": "bridge",
+                                "RestartPolicy": {"Name": "no"}
+                            },
+                            "Mounts": []
+                        })),
+                        _ => Json(json!({
+                            "Id": "external_storj_333333333",
+                            "Name": "/my-old-storagenode",
+                            "Created": "2026-11-15T12:00:00Z",
+                            "Image": "sha256:img_storj",
+                            "State": {"Status": "running"},
+                            "Config": {
+                                "Image": "storjlabs/storagenode:latest",
+                                "Env": ["ADDRESS=storj.example.com:28967"],
+                                "Labels": {}
+                            },
+                            "HostConfig": {
+                                "Runtime": "runc",
+                                "NetworkMode": "bridge"
+                            },
+                            "Mounts": []
+                        })),
+                    }
+                },
+            ),
         )
         .route(
             "/images/{id}/json",
-            get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
-                let tag = if id.contains("storj") {
-                    "storjlabs/storagenode:latest"
-                } else if id.contains("pawns") {
-                    "iproyal/pawns-cli:latest"
-                } else {
-                    "honeygain/honeygain:latest"
-                };
-                Json(json!({"RepoTags": [tag], "RepoDigests": []}))
-            }),
+            get(
+                |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    let tag = if id.contains("storj") {
+                        "storjlabs/storagenode:latest"
+                    } else if id.contains("pawns") {
+                        "iproyal/pawns-cli:latest"
+                    } else {
+                        "honeygain/honeygain:latest"
+                    };
+                    Json(json!({"RepoTags": [tag], "RepoDigests": []}))
+                },
+            ),
         )
         .route(
             "/containers/{id}/stats",
-            get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
-                if id == "managed_run_111111111111" {
-                    Json(json!({
-                        "cpu_stats": {
-                            "cpu_usage": {"total_usage": 200_000_000u64},
-                            "system_cpu_usage": 2_000_000_000u64,
-                            "online_cpus": 2
-                        },
-                        "precpu_stats": {
-                            "cpu_usage": {"total_usage": 100_000_000u64},
-                            "system_cpu_usage": 1_000_000_000u64
-                        },
-                        "memory_stats": {"usage": 52_428_800u64},
-                        "networks": {
-                            "eth0": {"rx_bytes": 12345u64, "tx_bytes": 67890u64}
-                        }
-                    }))
-                } else {
-                    Json(json!({}))
-                }
-            }),
+            get(
+                |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    if id == "managed_run_111111111111" {
+                        Json(json!({
+                            "cpu_stats": {
+                                "cpu_usage": {"total_usage": 200_000_000u64},
+                                "system_cpu_usage": 2_000_000_000u64,
+                                "online_cpus": 2
+                            },
+                            "precpu_stats": {
+                                "cpu_usage": {"total_usage": 100_000_000u64},
+                                "system_cpu_usage": 1_000_000_000u64
+                            },
+                            "memory_stats": {"usage": 52_428_800u64},
+                            "networks": {
+                                "eth0": {"rx_bytes": 12345u64, "tx_bytes": 67890u64}
+                            }
+                        }))
+                    } else {
+                        Json(json!({}))
+                    }
+                },
+            ),
         );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let docker_addr = listener.local_addr().unwrap();
@@ -1490,9 +1553,16 @@ async fn heartbeat_includes_external_containers_real_stats_iso_created_runtime_a
     let state = make_worker_state(dir.path(), docker_addr, "", Some("own-key"), None);
     let (containers, listed) = cashpilot_worker::status::collect_heartbeat_containers(&state).await;
     assert!(listed);
-    assert_eq!(containers.len(), 3, "must include 2 managed + 1 external container");
+    assert_eq!(
+        containers.len(),
+        3,
+        "must include 2 managed + 1 external container"
+    );
 
-    let hg = containers.iter().find(|c| c["slug"] == "honeygain").unwrap();
+    let hg = containers
+        .iter()
+        .find(|c| c["slug"] == "honeygain")
+        .unwrap();
     assert_eq!(hg["cpu_percent"], json!(20.0));
     assert_eq!(hg["memory_mb"], json!(50.0));
     assert_eq!(hg["net_rx_bytes"], json!(12345));
@@ -1513,7 +1583,10 @@ async fn heartbeat_includes_external_containers_real_stats_iso_created_runtime_a
     let storj = containers.iter().find(|c| c["slug"] == "storj").unwrap();
     assert_eq!(storj["deployed_by"], json!("external"));
     assert_eq!(storj["name"], json!("my-old-storagenode"));
-    assert_eq!(storj["advertised_address"], json!("storj.example.com:28967"));
+    assert_eq!(
+        storj["advertised_address"],
+        json!("storj.example.com:28967")
+    );
 
     docker_handle.abort();
 }
@@ -1690,7 +1763,10 @@ async fn redirects_are_not_followed_and_never_leak_bearer_token() {
         None,
     );
 
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Failed);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Failed
+    );
     assert_eq!(
         target_hits.load(Ordering::SeqCst),
         0,
@@ -1816,15 +1892,15 @@ async fn enrollment_token_end_to_end_and_restart_before_confirm() {
     let (store, _) = ServerStore::open(server_dir.path(), OpenOptions::default()).unwrap();
     let store = Arc::new(store);
 
-    // Seed a valid enrollment token directly into ServerStore.
-    let raw_token = "cp-enroll-test-token-0123456789abcdef";
+    // Seed a valid enrollment token (`cpe_` prefix) directly into ServerStore.
+    let raw_token = "cpe_test_token_0123456789abcdef0123456789abcdef";
     let token_hash = {
         use sha2::{Digest, Sha256};
         hex::encode(Sha256::digest(raw_token.as_bytes()))
     };
     store.with_connection_mut(|conn| {
         conn.execute(
-            "INSERT INTO enrollment_tokens (token_hash, label, upgrade_mode, expires_at) \
+            "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, expires_at) \
              VALUES (?1, 'test', '', '2099-01-01 00:00:00')",
             [&token_hash],
         )
@@ -1879,14 +1955,17 @@ async fn enrollment_token_end_to_end_and_restart_before_confirm() {
         }),
     );
     raw.data_dir = worker_dir.path().to_path_buf();
-    raw.client_id = "cid-tok-box".to_owned();
+    raw.client_id = "0123456789abcdef0123456789abcdef".to_owned();
     raw.ui_url = format!("http://{server_addr}");
     raw.enroll_token = Some(Secret::new(raw_token));
     raw.egress_detect_off = true;
     let state = Arc::new(raw);
 
     // Enrol using the one-time enrollment token (no shared fleet key!).
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Enrolled);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Enrolled
+    );
     let saved_key = std::fs::read_to_string(worker_dir.path().join(".worker_key")).unwrap();
     assert!(!saved_key.is_empty());
 
@@ -1907,7 +1986,7 @@ async fn enrollment_token_end_to_end_and_restart_before_confirm() {
         }),
     );
     restarted.data_dir = worker_dir.path().to_path_buf();
-    restarted.client_id = "cid-tok-box".to_owned();
+    restarted.client_id = "0123456789abcdef0123456789abcdef".to_owned();
     restarted.ui_url = format!("http://{server_addr}");
     restarted.egress_detect_off = true;
     let restarted = Arc::new(restarted);
@@ -1924,7 +2003,10 @@ async fn enrollment_token_end_to_end_and_restart_before_confirm() {
         .unwrap();
     assert_eq!(shared_attempt.status(), StatusCode::UNAUTHORIZED);
 
-    assert_eq!(heartbeat::send_heartbeat(&restarted).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&restarted).await,
+        HeartbeatOutcome::Ok
+    );
     assert!(!restarted.is_key_pending());
 
     server_handle.abort();
@@ -1965,7 +2047,10 @@ async fn basic_auth_ui_url_sends_only_single_bearer_authorization_header() {
         Some("own-key-123"),
         None,
     );
-    assert_eq!(heartbeat::send_heartbeat(&state).await, HeartbeatOutcome::Ok);
+    assert_eq!(
+        heartbeat::send_heartbeat(&state).await,
+        HeartbeatOutcome::Ok
+    );
     let vals = seen_auth.lock().unwrap().clone();
     assert_eq!(
         vals,

@@ -22,7 +22,8 @@ pub const INFO_TTL: Duration = Duration::from_secs(120);
 const INFO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Runtimes allowed by the shipped socket proxy policy (`socket_policy.ALLOWED_RUNTIMES`).
-pub const PROXY_ALLOWED_RUNTIMES: &[&str] = &["runc", "runsc", "runsc-hostnet", "runsc-hostnet-raw"];
+pub const PROXY_ALLOWED_RUNTIMES: &[&str] =
+    &["runc", "runsc", "runsc-hostnet", "runsc-hostnet-raw"];
 
 /// Cached Docker `/info` and last gVisor self-test result.
 #[derive(Default)]
