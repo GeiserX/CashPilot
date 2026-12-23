@@ -42,7 +42,7 @@ pub const PRE_SEND_HOLD_HOURS: i64 = 24;
 /// (`reward_routes`) and the scheduled `ClaimsTick` job (`routers/claims.py:claim_lock`).
 /// Keyed by `store.db_path()` so every route and job on the same server shares
 /// one lock while independent test stores never contend on each other.
-pub fn claim_lock(store: &ServerStore) -> Arc<tokio::sync::Mutex<()>> {
+pub fn claim_lock(store: &cashpilot_store_server::ServerStore) -> Arc<tokio::sync::Mutex<()>> {
     let Some(path) = store.db_path() else {
         return Arc::new(tokio::sync::Mutex::new(()));
     };
