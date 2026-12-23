@@ -132,7 +132,7 @@ async fn status_inner(
     state: &WorkerState,
     bg_state: Option<&Arc<WorkerState>>,
     collect_stats: bool,
-) -> Result<(Vec<Value>, bool, Vec<(Value, i64, String, Option<String>)>), ProxyError> {
+) -> Result<(Vec<Value>, bool, Vec<recovery::DownTunnelStart>), ProxyError> {
     let mut found = list_inspected_proxied(state).await.map_err(|err| {
         ProxyError::tunnel(t(
             "err.proxy_tunnel.could_not_list_proxied_copies",
@@ -140,7 +140,7 @@ async fn status_inner(
         ))
     })?;
 
-    let mut down_tunnels: Vec<(Value, i64, String, Option<String>)> = Vec::new();
+    let mut down_tunnels: Vec<recovery::DownTunnelStart> = Vec::new();
     let mut conflicts: BTreeMap<String, String> = BTreeMap::new();
     let recovered = recovery::recover_moves_collecting(
         state,

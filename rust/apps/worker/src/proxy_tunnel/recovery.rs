@@ -113,6 +113,9 @@ pub async fn recover_moves(
     recover_moves_collecting(state, min_age, conflicts, listed, None).await
 }
 
+/// Queued down-tunnel start `(tunnel, proxy_id, earner_name, optional_clone_id)`.
+pub type DownTunnelStart = (Value, i64, String, Option<String>);
+
 /// Finish interrupted copy moves; when `down_tunnels` is `Some`, queue down-tunnel starts so
 /// the heartbeat can run them in the background after releasing `swap_lock` (`pt.py:7605`).
 pub async fn recover_moves_collecting(
@@ -120,7 +123,7 @@ pub async fn recover_moves_collecting(
     min_age: Option<f64>,
     conflicts: Option<&mut BTreeMap<String, String>>,
     listed: Option<&[Value]>,
-    mut down_tunnels: Option<&mut Vec<(Value, i64, String, Option<String>)>>,
+    mut down_tunnels: Option<&mut Vec<DownTunnelStart>>,
 ) -> Vec<String> {
     let min_age = min_age.unwrap_or(state.proxied.staged_stale_seconds as f64);
     let owned_list;
