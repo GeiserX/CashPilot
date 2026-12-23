@@ -605,7 +605,7 @@ mod tests {
         std::fs::create_dir(&existing).unwrap();
         std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        create_out_dir(existing.to_str().unwrap()).unwrap();
+        super::create_out_dir(existing.to_str().unwrap()).unwrap();
         let mode = std::fs::symlink_metadata(&existing)
             .unwrap()
             .permissions()
@@ -615,6 +615,6 @@ mod tests {
 
         let link = root.path().join("link-out");
         std::os::unix::fs::symlink(&existing, &link).unwrap();
-        create_out_dir(link.to_str().unwrap()).unwrap();
+        super::create_out_dir(link.to_str().unwrap()).unwrap();
     }
 }
