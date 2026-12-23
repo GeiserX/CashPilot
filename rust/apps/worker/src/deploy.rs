@@ -189,7 +189,10 @@ impl DeployError {
             }
             DeployError::Network(msg) => detail(StatusCode::CONFLICT, msg),
             DeployError::CriticalMount(msg) => {
-                let _ = writeln!(std::io::stderr(), "WARNING: Deploy of {slug} refused: {msg}");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Deploy of {slug} refused: {msg}"
+                );
                 detail(
                     StatusCode::FORBIDDEN,
                     json!({"error": "critical_volume_mount", "message": msg}),
@@ -304,7 +307,10 @@ pub struct ResourcesSpec {
 
 fn parse_port_spec(v: &Value) -> Option<PortSpec> {
     match v {
-        Value::Number(n) => n.as_u64().and_then(|p| u16::try_from(p).ok()).map(PortSpec::Port),
+        Value::Number(n) => n
+            .as_u64()
+            .and_then(|p| u16::try_from(p).ok())
+            .map(PortSpec::Port),
         Value::String(s) => s.trim().parse::<u16>().ok().map(PortSpec::Port),
         Value::Array(arr) if arr.len() == 2 => {
             let ip = arr[0].as_str()?.to_owned();
@@ -480,9 +486,12 @@ pub async fn handle_deploy(
         Err(err) => return err.into_response(),
     };
     let expected_explicit = match &parsed {
-        cashpilot_worker_api::lenient_json::PyJson::Object(entries) => {
-            entries.iter().any(|(k, _)| k.as_str() == "expected_container")
-        }
+        cashpilot_worker_api::lenient_json::PyJson::Object(entries) => entries.iter().any(|(k, _)| {
+            matches!(
+                k,
+                cashpilot_worker_api::lenient_json::PyString::Utf8(s) if s == "expected_container"
+            )
+        }),
         _ => false,
     };
     let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::CHECKED_DEPLOY_SHAPE) {
@@ -516,9 +525,8 @@ pub async fn handle_deploy(
     // Run validation + mutating deploy in a spawned task so a client disconnect
     // mid-request never cancels the deploy half-way and leaves a stopped `-replaced` container.
     let state_task = state.clone();
-    let handle = tokio::spawn(async move {
-        run_deploy_container(state_task, slug, spec, deadline).await
-    });
+    let handle =
+        tokio::spawn(async move { run_deploy_container(state_task, slug, spec, deadline).await });
 
     match handle.await {
         Ok(Ok(response_json)) => Json(response_json).into_response(),
@@ -685,22 +693,22 @@ fn validate_gpu(state: &WorkerState, slug: &str, spec: &DeploySpec) -> Result<()
     Ok(())
 }
 
-fn catalog_command_tokens(template: &str, env: &BTreeMap<String, String>) -> Result<Vec<String>, ()> {
+fn catalog_command_tokens(template: &str, env: &BTreeMap<String, String>) -> Option<Vec<String>> {
     static VAR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$\{(\w+)\}").unwrap());
     let tokens = secret_env::shlex_split(template)?;
-    Ok(tokens
-        .into_iter()
-        .map(|tok| {
-            VAR_RE
-                .replace_all(&tok, |caps: &regex::Captures<'_>| {
-                    let key = &caps[1];
-                    env.get(key)
-                        .cloned()
-                        .unwrap_or_else(|| caps[0].to_owned())
-                })
-                .into_owned()
-        })
-        .collect())
+    Some(
+        tokens
+            .into_iter()
+            .map(|tok| {
+                VAR_RE
+                    .replace_all(&tok, |caps: &regex::Captures<'_>| {
+                        let key = &caps[1];
+                        env.get(key).cloned().unwrap_or_else(|| caps[0].to_owned())
+                    })
+                    .into_owned()
+            })
+            .collect(),
+    )
 }
 
 fn norm_mount(path: &str) -> String {
@@ -736,13 +744,13 @@ fn critical_spec_deviations(state: &WorkerState, slug: &str, spec: &DeploySpec) 
         .and_then(Value::as_str)
         .unwrap_or_default();
     let expected = if template.is_empty() {
-        Ok(Vec::new())
+        Some(Vec::new())
     } else {
         catalog_command_tokens(template, &spec.env)
     };
     let sent = match spec.command.as_deref().filter(|c| !c.is_empty()) {
         Some(cmd) => secret_env::shlex_split(cmd),
-        None => Ok(Vec::new()),
+        None => Some(Vec::new()),
     };
     if expected != sent {
         found.push("the command is not the catalog's".to_owned());
@@ -1106,9 +1114,7 @@ fn proxy_allows_runtime(state: &WorkerState, slug: &str, rt: &str) -> Result<(),
     if state.docker_proxied && !layers::PROXY_ALLOWED_RUNTIMES.contains(&rt) {
         return Err(DeployError::Runtime {
             status: StatusCode::FORBIDDEN,
-            message: format!(
-                "The Docker socket proxy does not allow the {rt} runtime for {slug}."
-            ),
+            message: format!("The Docker socket proxy does not allow the {rt} runtime for {slug}."),
         });
     }
     Ok(())
@@ -1188,13 +1194,17 @@ async fn resolve_container_runtime(
             });
         }
         proxy_allows_runtime(state, slug, &rt)?;
-        let info = state.docker.info().await.map_err(|_| DeployError::Runtime {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            message: t(
-                "err.orchestrator.cannot_check_runtime_docker_daemon",
-                json!({"runtime": py_repr(&rt)}),
-            ),
-        })?;
+        let info = state
+            .docker
+            .info()
+            .await
+            .map_err(|_| DeployError::Runtime {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                message: t(
+                    "err.orchestrator.cannot_check_runtime_docker_daemon",
+                    json!({"runtime": py_repr(&rt)}),
+                ),
+            })?;
         let available: BTreeSet<String> = info
             .get("Runtimes")
             .and_then(Value::as_object)
@@ -1277,7 +1287,7 @@ async fn refuse_critical_mounts(
     }
     let mut critical_by_slug: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut named_owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for svc in state.catalog.all() {
+    for svc in state.catalog.services() {
         let s = svc.slug();
         if let Some(targets) = guards::critical_volume_targets(state, s)
             && !targets.is_empty()
@@ -1359,10 +1369,10 @@ async fn refuse_critical_mounts(
                     .captures(source)
                     .and_then(|c| named_owners.get(&c[1]))
             });
-            if let Some(owners) = base_owners {
-                if let Some(other) = owners.iter().find(|o| o.as_str() != slug) {
-                    conflicts.push((source.clone(), other.clone()));
-                }
+            if let Some(owners) = base_owners
+                && let Some(other) = owners.iter().find(|o| o.as_str() != slug)
+            {
+                conflicts.push((source.clone(), other.clone()));
             }
             continue;
         }
@@ -1373,7 +1383,9 @@ async fn refuse_critical_mounts(
             };
             let folder_prefix = format!("{}/", folder.trim_end_matches('/'));
             let path_prefix = format!("{}/", path.trim_end_matches('/'));
-            if path == *folder || path.starts_with(&folder_prefix) || folder.starts_with(&path_prefix)
+            if path == *folder
+                || path.starts_with(&folder_prefix)
+                || folder.starts_with(&path_prefix)
             {
                 conflicts.push((source.clone(), other.clone()));
                 break;
@@ -1394,7 +1406,11 @@ async fn refuse_critical_mounts(
     Ok(())
 }
 
-fn main_program(image_config: &Value, entrypoint: Option<&[String]>, command: Option<&str>) -> String {
+fn main_program(
+    image_config: &Value,
+    entrypoint: Option<&[String]>,
+    command: Option<&str>,
+) -> String {
     if let Some(ep) = entrypoint
         && let Some(first) = ep.first()
     {
@@ -1422,7 +1438,11 @@ fn main_program(image_config: &Value, entrypoint: Option<&[String]>, command: Op
         .to_owned()
 }
 
-fn brings_own_init(image_config: &Value, entrypoint: Option<&[String]>, command: Option<&str>) -> bool {
+fn brings_own_init(
+    image_config: &Value,
+    entrypoint: Option<&[String]>,
+    command: Option<&str>,
+) -> bool {
     let first = main_program(image_config, entrypoint, command);
     if first == "/init" {
         return true;
@@ -1473,8 +1493,10 @@ fn keep_live_mounts(
             m.get("Source").and_then(Value::as_str)
         };
         let dest = m.get("Destination").and_then(Value::as_str);
-        if let (Some(src), Some(dest)) = (src.filter(|s| !s.is_empty()), dest.filter(|d| !d.is_empty()))
-        {
+        if let (Some(src), Some(dest)) = (
+            src.filter(|s| !s.is_empty()),
+            dest.filter(|d| !d.is_empty()),
+        ) {
             let read_only = m.get("RW").and_then(Value::as_bool) == Some(false);
             live.insert(norm_mount(dest), (src.to_owned(), read_only));
         }
@@ -1591,7 +1613,10 @@ async fn remove_container_for_slug(state: &WorkerState, container: &Value, slug:
         .and_then(|m| m.get("Name").and_then(Value::as_str))
         .map(ToOwned::to_owned);
     if slug.starts_with("custom-") {
-        let _ = state.docker.remove_container_and_anonymous_volumes(id).await;
+        let _ = state
+            .docker
+            .remove_container_and_anonymous_volumes(id)
+            .await;
     } else {
         let _ = state.docker.remove_container(id, true).await;
     }
@@ -1608,7 +1633,10 @@ async fn move_aside(
     if let Some(leftover) = leftover_aside(state, old, name).await {
         remove_container_for_slug(state, &leftover, slug).await;
     }
-    state.docker.rename_container(guards::id_of(old), &aside).await?;
+    state
+        .docker
+        .rename_container(guards::id_of(old), &aside)
+        .await?;
     Ok(())
 }
 
@@ -1696,10 +1724,7 @@ async fn await_start(
 async fn stays_running(state: &WorkerState, id: &str) -> Option<String> {
     let stopped = |c: &Value| -> Option<String> {
         let status = guards::status_of(c);
-        let restarting = c
-            .pointer("/State/Restarting")
-            .and_then(Value::as_bool)
-            == Some(true);
+        let restarting = c.pointer("/State/Restarting").and_then(Value::as_bool) == Some(true);
         if status != "running" || restarting {
             let shown = if status.is_empty() {
                 "state unknown"
@@ -1711,9 +1736,8 @@ async fn stays_running(state: &WorkerState, id: &str) -> Option<String> {
             None
         }
     };
-    let restarts = |c: &Value| -> i64 {
-        c.get("RestartCount").and_then(Value::as_i64).unwrap_or(0)
-    };
+    let restarts =
+        |c: &Value| -> i64 { c.get("RestartCount").and_then(Value::as_i64).unwrap_or(0) };
     let mut base = 0i64;
     match state.docker.inspect_container(id).await {
         Ok(c) => {
@@ -1839,7 +1863,10 @@ async fn roll_back(
         );
     }
     let (msg, restored) = start_again(state, old_id, was_running, watch).await;
-    (format!("The previous container was put back and {msg}"), restored)
+    (
+        format!("The previous container was put back and {msg}"),
+        restored,
+    )
 }
 
 fn ephemeral_hint(state: &WorkerState, reason: &str, slug: &str) -> String {
@@ -1911,7 +1938,9 @@ fn format_deploy_failure(
                 );
                 return DeployError::Runtime {
                     status: StatusCode::CONFLICT,
-                    message: format!("Docker refused the container: {reason}{hint} {restored_text}"),
+                    message: format!(
+                        "Docker refused the container: {reason}{hint} {restored_text}"
+                    ),
                 };
             }
             DeployError::Runtime {
@@ -1928,7 +1957,10 @@ fn format_deploy_failure(
 // ---------------------------------------------------------------------------
 
 fn signal_hit(logs: &str, signal: &Value) -> bool {
-    let pattern = signal.get("pattern").and_then(Value::as_str).unwrap_or("(?!)");
+    let pattern = signal
+        .get("pattern")
+        .and_then(Value::as_str)
+        .unwrap_or("(?!)");
     let Ok(re) = Regex::new(&format!("(?i){pattern}")) else {
         return false;
     };
@@ -1964,7 +1996,12 @@ async fn signals_already(
         .unwrap_or(0);
     let Ok(text) = state
         .docker
-        .container_logs_text(container_id, Some(SIGNALS_ALREADY_LINES), Some(since), false)
+        .container_logs_text(
+            container_id,
+            Some(SIGNALS_ALREADY_LINES),
+            Some(since),
+            false,
+        )
         .await
     else {
         return None;
@@ -2060,7 +2097,7 @@ async fn settle(
     let end = Instant::now() + Duration::from_secs_f64(seconds.max(0.0));
     let cutoff = end + state.settle_grace;
     let slack = Duration::from_millis(500);
-    let mut last_unreadable: Option<SettleUnreadable> = None;
+    let mut last_unreadable: Option<SettleUnreadable>;
 
     loop {
         let started = Instant::now();
@@ -2179,8 +2216,7 @@ async fn remove_old_image(state: &WorkerState, image_id: &str) -> String {
     match state.docker.remove_image(image_id).await {
         Ok(()) | Err(DockerError::NotFound(_)) => String::new(),
         Err(err) => {
-            if proxy_refusal(&err).is_some()
-                || matches!(err, DockerError::Api { status: 403, .. })
+            if proxy_refusal(&err).is_some() || matches!(err, DockerError::Api { status: 403, .. })
             {
                 return "the Docker socket proxy does not let CashPilot delete images".to_owned();
             }
@@ -2238,10 +2274,7 @@ pub fn build_create_payload(
     if !cap_add.is_empty() {
         host_config.insert("CapAdd".into(), json!(cap_add));
     }
-    host_config.insert(
-        "SecurityOpt".into(),
-        json!(["no-new-privileges:true"]),
-    );
+    host_config.insert("SecurityOpt".into(), json!(["no-new-privileges:true"]));
     host_config.insert("Privileged".into(), json!(false));
     host_config.insert("PidsLimit".into(), json!(pids_limit));
     host_config.insert("Init".into(), json!(init));
@@ -2360,7 +2393,8 @@ async fn deploy_raw(
     leave_route: bool,
     deadline: Instant,
 ) -> Result<DeployOutcome, DeployError> {
-    let _claim = claim_slug(state, slug, Work::Deploying, "deploy").map_err(DeployError::Response)?;
+    let _claim =
+        claim_slug(state, slug, Work::Deploying, "deploy").map_err(DeployError::Response)?;
     refuse_mid_restore(state, slug, "deploy")
         .await
         .map_err(DeployError::Response)?;
@@ -2408,15 +2442,14 @@ async fn deploy_raw(
 
     let gpu_grant = gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)?;
     let host_gpus = gpu::host_gpus(Path::new("/sys"), &state.docker_host);
-    let gpu_kwargs = gpu::docker_kwargs(gpu_grant.as_ref(), &host_gpus).map_err(|exc| {
-        DeployError::Runtime {
+    let gpu_kwargs =
+        gpu::docker_kwargs(gpu_grant.as_ref(), &host_gpus).map_err(|exc| DeployError::Runtime {
             status: StatusCode::CONFLICT,
             message: t(
                 "err.orchestrator.nothing_deployed_running_container_not",
                 json!({"exc": exc}),
             ),
-        }
-    })?;
+        })?;
     let mut devices = spec.devices.clone();
     devices.extend(gpu_kwargs.devices);
 
@@ -2443,7 +2476,11 @@ async fn deploy_raw(
         past_deadline(deadline, &spec.image, state)?;
         None
     } else {
-        match state.docker.pull_image_with_deadline(&spec.image, remaining).await {
+        match state
+            .docker
+            .pull_image_with_deadline(&spec.image, remaining)
+            .await
+        {
             Ok(()) => None,
             Err(DockerError::Timeout) => {
                 past_deadline(deadline, &spec.image, state)?;
@@ -2467,10 +2504,7 @@ async fn deploy_raw(
             });
         }
     };
-    let pulled_id = pulled_image
-        .get("Id")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let pulled_id = pulled_image.get("Id").and_then(Value::as_str).unwrap_or("");
     if !spec.expect_image.is_empty() && pulled_id != spec.expect_image {
         return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
@@ -2689,16 +2723,21 @@ async fn deploy_raw(
     };
     let eff_command: Option<Vec<String>> = match &secrets_plan {
         Some(sp) => Some(sp.command.clone()),
-        None => match spec.command.as_deref().filter(|c| !c.is_empty()) {
-            Some(cmd) => Some(
+        None => spec
+            .command
+            .as_deref()
+            .filter(|c| !c.is_empty())
+            .map(|cmd| {
                 secret_env::shlex_split(cmd)
-                    .unwrap_or_else(|()| cmd.split_whitespace().map(ToOwned::to_owned).collect()),
-            ),
-            None => None,
-        },
+                    .unwrap_or_else(|| cmd.split_whitespace().map(ToOwned::to_owned).collect())
+            }),
     };
-    let use_init =
-        catalog_init(state, slug) && !brings_own_init(&image_config, catalog_ep.as_deref(), spec.command.as_deref());
+    let use_init = catalog_init(state, slug)
+        && !brings_own_init(
+            &image_config,
+            catalog_ep.as_deref(),
+            spec.command.as_deref(),
+        );
     let create_payload = build_create_payload(
         &spec.image,
         &name,
@@ -2797,7 +2836,10 @@ async fn deploy_raw(
         Err(mut err) => {
             let conflict = spec.expected_container.is_some()
                 && created_id.is_none()
-                && matches!(err, DeployError::Docker(DockerError::Api { status: 409, .. }));
+                && matches!(
+                    err,
+                    DeployError::Docker(DockerError::Api { status: 409, .. })
+                );
             let (restored_text, ok_restored) = roll_back(
                 state,
                 &name,

@@ -33,7 +33,9 @@ pub mod shim_format {
     pub const ENV_NAME: &str = "env";
 
     /// Encode `(key, value)` pairs as `NAME=value\0` records for `cashpilot-env`.
-    pub fn encode_env_records<'a>(records: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<u8> {
+    pub fn encode_env_records<'a>(
+        records: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Vec<u8> {
         let mut out = Vec::new();
         for (key, value) in records {
             out.extend_from_slice(key.as_bytes());
@@ -195,10 +197,11 @@ fn owner(user: &str) -> (u64, u32) {
     if matches!(name, "" | "root" | "0") {
         return (0, 0o400);
     }
-    if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
-        if let Ok(uid) = name.parse::<u64>() {
-            return (uid, 0o400);
-        }
+    if !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(uid) = name.parse::<u64>()
+    {
+        return (uid, 0o400);
     }
     (0, 0o444)
 }
@@ -240,7 +243,7 @@ fn hide(token: &str, values: &BTreeMap<String, String>) -> String {
 }
 
 /// POSIX shell-style command split matching Python `shlex.split`.
-pub fn shlex_split(input: &str) -> Result<Vec<String>, ()> {
+pub fn shlex_split(input: &str) -> Option<Vec<String>> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut in_token = false;
@@ -264,7 +267,7 @@ pub fn shlex_split(input: &str) -> Result<Vec<String>, ()> {
                     cur.push(c);
                 }
                 if !closed {
-                    return Err(());
+                    return None;
                 }
             }
             '"' => {
@@ -276,14 +279,14 @@ pub fn shlex_split(input: &str) -> Result<Vec<String>, ()> {
                         break;
                     }
                     if c == '\\' {
-                        if let Some(&next) = chars.peek() {
-                            if matches!(next, '"' | '\\' | '$' | '`' | '\n') {
-                                chars.next();
-                                if next != '\n' {
-                                    cur.push(next);
-                                }
-                                continue;
+                        if let Some(&next) = chars.peek()
+                            && matches!(next, '"' | '\\' | '$' | '`' | '\n')
+                        {
+                            chars.next();
+                            if next != '\n' {
+                                cur.push(next);
                             }
+                            continue;
                         }
                         cur.push('\\');
                     } else {
@@ -291,17 +294,14 @@ pub fn shlex_split(input: &str) -> Result<Vec<String>, ()> {
                     }
                 }
                 if !closed {
-                    return Err(());
+                    return None;
                 }
             }
             '\\' => {
                 in_token = true;
-                if let Some(next) = chars.next() {
-                    if next != '\n' {
-                        cur.push(next);
-                    }
-                } else {
-                    return Err(());
+                let next = chars.next()?;
+                if next != '\n' {
+                    cur.push(next);
                 }
             }
             other => {
@@ -313,7 +313,7 @@ pub fn shlex_split(input: &str) -> Result<Vec<String>, ()> {
     if in_token {
         out.push(cur);
     }
-    Ok(out)
+    Some(out)
 }
 
 /// Build a file-mode secret plan, or `None` to keep the plain environment (`secret_env.plan`).
@@ -387,7 +387,12 @@ pub fn plan(
         _ => image_config
             .get("Entrypoint")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(ToOwned::to_owned).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
             .unwrap_or_default(),
     };
     if entrypoint.is_some() && base == [""] {
@@ -399,13 +404,18 @@ pub fn plan(
         image_config
             .get("Cmd")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(ToOwned::to_owned).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let tokens = match command.filter(|c| !c.is_empty()) {
         Some(cmd) => match shlex_split(cmd) {
-            Ok(t) => t,
-            Err(()) => {
+            Some(t) => t,
+            None => {
                 let _ = writeln!(
                     std::io::stderr(),
                     "WARNING: The command of {slug} cannot be split; it keeps its credentials in its environment"
@@ -539,7 +549,10 @@ mod tests {
         )
         .expect("plan should build");
 
-        assert_eq!(p.env.get("EMAIL").map(String::as_str), Some("a@example.com"));
+        assert_eq!(
+            p.env.get("EMAIL").map(String::as_str),
+            Some("a@example.com")
+        );
         assert!(!p.env.contains_key("PASS"));
         assert!(!p.env.contains_key("TOKEN"));
         assert_eq!(p.entrypoint, vec![SHIM_PATH]);

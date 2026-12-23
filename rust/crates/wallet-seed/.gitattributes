@@ -1,0 +1,2 @@
+# Keep LF line endings so the SHA-256 of the BIP-39 wordlist matches across platforms.
+src/english.txt -text

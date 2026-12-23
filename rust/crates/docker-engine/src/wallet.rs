@@ -27,7 +27,6 @@ use cashpilot_desktop_app::{ContainerError, MountSpec};
 use http::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::BTreeMap;
 
 pub use cashpilot_wallet_seed::{SIA_WORDS, normalize_phrase, phrase_problem};
 

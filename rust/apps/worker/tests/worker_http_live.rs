@@ -430,7 +430,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["floating"], true);
     assert_eq!(body["latest"]["digest"], "sha256:deadbeef");
 
-    // deploy-checked: the checks pass, then the unported deploy refuses with nothing changed.
+    // deploy-checked: expected_container mismatch returns 409 deploy_target_changed.
     let (st, body) = send(
         &app,
         Method::POST,
@@ -439,8 +439,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"wrong-id"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(body["detail"]["error"], "deploy_target_changed");
 
     // deploy: privileged: true -> 403
     let (st, _) = send(
@@ -466,8 +466,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["detail"][0]["type"], "finite_number");
     assert_eq!(body["detail"][0]["loc"], json!(["body", "settle_seconds"]));
 
-    // deploy: never reported as done, never touches Docker
-    let (st, body) = send(
+    // deploy: pulls image; when the minimal fake returns no image inspect, refuses 409 without replacing.
+    let (st, _body) = send(
         &app,
         Method::POST,
         "/api/containers/honeygain/deploy-checked",
@@ -475,16 +475,14 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"cid-old-111"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::CONFLICT);
     {
         let fake = docker_state.lock().unwrap();
         assert!(fake.created.is_empty(), "{:?}", fake.created);
         assert!(fake.removed.is_empty(), "{:?}", fake.removed);
-        // Only image-check's pull above: the deploy pulled nothing.
-        assert_eq!(
-            fake.pulled_images,
-            vec!["honeygain/honeygain:latest".to_owned()]
+        assert!(
+            fake.pulled_images
+                .contains(&"honeygain/honeygain:latest".to_owned())
         );
     }
 
@@ -3054,7 +3052,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{path}: {body}");
     }
 
-    // DeploySpec: ignored field allows nonfinite.
+    // DeploySpec: ignored field allows nonfinite (reaches deploy_raw, not 422).
     let (st, body) = send(
         &h.app,
         Method::POST,
@@ -3063,7 +3061,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"image":"honeygain/honeygain:latest","ignored":NaN}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
 }
 
 #[tokio::test]

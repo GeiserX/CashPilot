@@ -1,9 +1,6 @@
 //! GPU grant selection, host sysfs probing, and Docker kwargs (`oracle/app/gpu.py`).
 
-use std::{
-    collections::BTreeMap,
-    path::Path,
-};
+use std::{collections::BTreeMap, path::Path};
 
 use serde_json::{Map, Value, json};
 
@@ -99,7 +96,7 @@ pub fn grant(state: &WorkerState, slug: &str) -> Option<GpuGrant> {
 /// All catalog GPU grants for the heartbeat's `system_info.gpu_grants`.
 pub fn catalog_grants(state: &WorkerState) -> Map<String, Value> {
     let mut out = Map::new();
-    for svc in state.catalog.all() {
+    for svc in state.catalog.services() {
         let slug = svc.slug();
         if slug.starts_with("custom-") {
             continue;
@@ -172,7 +169,9 @@ pub fn host_gpus(sysfs: &Path, docker_host: &str) -> HostGpus {
         Err(exc) => {
             return HostGpus {
                 conclusive: false,
-                reason: Some(format!("this machine's GPU devices could not be read ({exc})")),
+                reason: Some(format!(
+                    "this machine's GPU devices could not be read ({exc})"
+                )),
                 ..Default::default()
             };
         }
@@ -228,7 +227,9 @@ pub fn host_gpus(sysfs: &Path, docker_host: &str) -> HostGpus {
         Err(exc) => {
             return HostGpus {
                 conclusive: false,
-                reason: Some(format!("this machine's GPU devices could not be read ({exc})")),
+                reason: Some(format!(
+                    "this machine's GPU devices could not be read ({exc})"
+                )),
                 ..Default::default()
             };
         }
@@ -242,7 +243,9 @@ pub fn host_gpus(sysfs: &Path, docker_host: &str) -> HostGpus {
         Err(exc) => {
             return HostGpus {
                 conclusive: false,
-                reason: Some(format!("this machine's GPU devices could not be read ({exc})")),
+                reason: Some(format!(
+                    "this machine's GPU devices could not be read ({exc})"
+                )),
                 ..Default::default()
             };
         }
@@ -298,10 +301,7 @@ pub fn missing(grant: &GpuGrant, host: &HostGpus) -> Option<String> {
 }
 
 /// Docker device_requests and devices for `grant` (`gpu.docker_kwargs`).
-pub fn docker_kwargs(
-    grant: Option<&GpuGrant>,
-    host: &HostGpus,
-) -> Result<GpuDockerArgs, String> {
+pub fn docker_kwargs(grant: Option<&GpuGrant>, host: &HostGpus) -> Result<GpuDockerArgs, String> {
     let Some(g) = grant else {
         return Ok(GpuDockerArgs::default());
     };

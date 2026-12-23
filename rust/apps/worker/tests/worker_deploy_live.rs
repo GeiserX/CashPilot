@@ -15,15 +15,13 @@ use axum::{
     extract::{Path, Query, State},
     http::{Request, StatusCode, header},
     response::IntoResponse,
-    routing::{delete, get, post, put},
+    routing::{delete, get, post},
 };
 use cashpilot_config::secrets::Secret;
 use cashpilot_worker::{
-    WorkerAuthConfig, WorkerState, build_worker_router_with_state, deploy,
-    secret_env, step_up, tar,
+    WorkerAuthConfig, WorkerState, build_worker_router_with_state, deploy, secret_env, step_up, tar,
 };
 use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
-use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -66,14 +64,14 @@ impl FakeDockerState {
         s.images.insert(
             "honeygain/honeygain:latest".into(),
             json!({
-                "Id": "sha256:img-hg-1",
+                "Id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
                 "Config": {"Entrypoint": ["/app/honeygain"], "Cmd": ["-tou-accept"], "User": "1000"}
             }),
         );
         s.images.insert(
             "honeygain/honeygain".into(),
             json!({
-                "Id": "sha256:img-hg-1",
+                "Id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
                 "Config": {"Entrypoint": ["/app/honeygain"], "Cmd": ["-tou-accept"], "User": "1000"}
             }),
         );
@@ -144,7 +142,9 @@ impl FakeDockerState {
     }
 }
 
-async fn spawn_fake_docker(shared: Arc<Mutex<FakeDockerState>>) -> (DockerClient, tokio::task::JoinHandle<()>) {
+async fn spawn_fake_docker(
+    shared: Arc<Mutex<FakeDockerState>>,
+) -> (DockerClient, tokio::task::JoinHandle<()>) {
     let app = Router::new()
         .route("/_ping", get(|| async { "OK" }))
         .route(
@@ -565,8 +565,11 @@ async fn post_deploy(router: &Router, path: &str, body: Value) -> (StatusCode, V
         .await
         .unwrap();
     let status = resp.status();
-    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-    let json = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}));
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}));
     (status, json)
 }
 
@@ -605,7 +608,9 @@ async fn safety_rule_1_data_volumes_kept_unless_moved() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert_eq!(body["status"], "deployed");
-    let kept = body["kept_mounts"].as_array().expect("kept_mounts must be returned");
+    let kept = body["kept_mounts"]
+        .as_array()
+        .expect("kept_mounts must be returned");
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0]["kept"], "storj_data");
     assert_eq!(kept[0]["requested"], "different_vol");
@@ -620,7 +625,9 @@ async fn safety_rule_1_data_volumes_kept_unless_moved() {
         .unwrap();
     let binds = created["HostConfig"]["Binds"].as_array().unwrap();
     assert!(
-        binds.iter().any(|b| b.as_str() == Some("storj_data:/app/config:rw")),
+        binds
+            .iter()
+            .any(|b| b.as_str() == Some("storj_data:/app/config:rw")),
         "expected original storj_data in Binds, got {binds:?}"
     );
     handle.abort();
@@ -642,7 +649,11 @@ async fn safety_rule_2_fault_injection_at_every_step_restores_old_container() {
         ("create_container", 500, "create failed"),
         ("inspect_created", 500, "inspect failed"),
         ("put_archive_secret", 500, "archive refused"),
-        ("start", 409, "Bind for 0.0.0.0:8080 failed: port is already allocated"),
+        (
+            "start",
+            409,
+            "Bind for 0.0.0.0:8080 failed: port is already allocated",
+        ),
         ("settle_crash", 200, "exited immediately"),
     ];
 
@@ -687,7 +698,7 @@ async fn safety_rule_2_fault_injection_at_every_step_restores_old_container() {
         let state = Arc::new(raw_state);
         let router = build_worker_router_with_state(state);
 
-        let settle = if fault_step == "settle_crash" { 0.05 } else { 0.0 };
+        let settle = if fault_step == "settle_crash" { 1 } else { 0 };
         let (status, body) = post_deploy(
             &router,
             "/api/containers/honeygain/deploy-checked",
@@ -705,6 +716,10 @@ async fn safety_rule_2_fault_injection_at_every_step_restores_old_container() {
             status.is_client_error() || status.is_server_error(),
             "step={fault_step}: expected error, got {status} {body}"
         );
+        if fault_step == "settle_crash" {
+            assert_eq!(status, StatusCode::CONFLICT, "settle_crash body={body}");
+            assert_eq!(body["detail"]["error"], "image_update_rolled_back");
+        }
 
         let g = docker_state.lock().unwrap();
         let old = g
@@ -788,7 +803,10 @@ async fn secret_env_keeps_passwords_out_of_container_config_and_uses_put_archive
         !created_str.contains(secret_pw),
         "secret password leaked into container create JSON: {created_str}"
     );
-    assert_eq!(created["Entrypoint"], json!(["/run/cashpilot-secret/cashpilot-env"]));
+    assert_eq!(
+        created["Entrypoint"],
+        json!(["/run/cashpilot-secret/cashpilot-env"])
+    );
     assert!(
         created["Cmd"]
             .as_array()
@@ -803,7 +821,10 @@ async fn secret_env_keeps_passwords_out_of_container_config_and_uses_put_archive
     assert_eq!(members[0].name, "cashpilot-env");
     assert_eq!(members[1].name, "env");
     let env_data = tar::data(tar_bytes, &members[1]).unwrap();
-    assert_eq!(env_data, format!("HONEYGAIN_PASSWORD={secret_pw}\0").as_bytes());
+    assert_eq!(
+        env_data,
+        format!("HONEYGAIN_PASSWORD={secret_pw}\0").as_bytes()
+    );
     handle.abort();
 }
 
@@ -840,7 +861,10 @@ async fn wallet_seed_import_and_generate_keep_seed_out_of_container_env() {
             !created.to_string().contains(valid_phrase),
             "wallet phrase must never appear in container create JSON"
         );
-        assert!(g.find_id("cashpilot-sia-hostd.wallet").is_none(), "wallet helper must be removed");
+        assert!(
+            g.find_id("cashpilot-sia-hostd.wallet").is_none(),
+            "wallet helper must be removed"
+        );
         assert_eq!(g.written_archives.len(), 1);
     }
 
@@ -870,7 +894,13 @@ async fn wallet_seed_import_and_generate_keep_seed_out_of_container_env() {
     assert_eq!(body2["wallet"]["created"], true);
     assert_eq!(body2["wallet"]["phrase"], valid_phrase);
     assert_eq!(body2["wallet"]["address"], fake_addr);
-    assert!(docker_state2.lock().unwrap().find_id("cashpilot-sia-hostd.wallet-new").is_none());
+    assert!(
+        docker_state2
+            .lock()
+            .unwrap()
+            .find_id("cashpilot-sia-hostd.wallet-new")
+            .is_none()
+    );
 
     // Keep mode refuses wallet_missing when no file exists.
     let docker_state3 = Arc::new(Mutex::new(FakeDockerState::new()));
@@ -939,15 +969,18 @@ async fn image_update_settle_happy_path_and_replaced_identity_digest_and_url_red
         json!({
             "image": "honeygain/honeygain:latest",
             "expected_container": "old-hg-iu",
-            "settle_seconds": 0.05,
-            "expect_image": "sha256:img-hg-1"
+            "settle_seconds": 1,
+            "expect_image": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
         }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert_eq!(body["status"], "deployed");
     assert_eq!(body["image_update"]["old_image"], "sha256:img-old");
-    assert_eq!(body["image_update"]["new_image"], "sha256:img-hg-1");
+    assert_eq!(
+        body["image_update"]["new_image"],
+        "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    );
     let digest = body["replaced_identity_digest"]
         .as_str()
         .expect("replaced_identity_digest must be returned");
@@ -973,8 +1006,14 @@ async fn image_update_settle_happy_path_and_replaced_identity_digest_and_url_red
     .await;
     assert_eq!(err_status, StatusCode::CONFLICT, "err_body={err_body}");
     let err_str = err_body.to_string();
-    assert!(!err_str.contains("supersecret99"), "password leaked: {err_str}");
-    assert!(!err_str.contains("mytopsecret"), "query sig leaked: {err_str}");
+    assert!(
+        !err_str.contains("supersecret99"),
+        "password leaked: {err_str}"
+    );
+    assert!(
+        !err_str.contains("mytopsecret"),
+        "query sig leaked: {err_str}"
+    );
     assert!(err_str.contains("<redacted>"));
 
     handle.abort();
@@ -993,23 +1032,37 @@ async fn refuses_fence_gated_and_isolation_on_and_mid_restore_before_mutation() 
     let router = build_worker_router_with_state(state.clone());
 
     // Fence-gated service (mysterium) refused before pull.
-    let myst_img = state
-        .catalog
-        .get("mysterium")
-        .unwrap()
-        .data()
+    let myst_data = state.catalog.get("mysterium").unwrap().data();
+    let myst_img = myst_data
         .pointer("/docker/image")
         .and_then(Value::as_str)
         .unwrap()
         .to_owned();
-    let (status, _) = post_deploy(
+    let myst_cmd = myst_data
+        .pointer("/docker/command")
+        .and_then(Value::as_str)
+        .unwrap()
+        .replace("${UDP_PORTS}", "10000:10100");
+    let (status, body) = post_deploy(
         &router,
         "/api/containers/mysterium/deploy-checked",
-        json!({"image": myst_img}),
+        json!({
+            "image": myst_img,
+            "command": myst_cmd,
+            "env": {"UDP_PORTS": "10000:10100"}
+        }),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert!(docker_state.lock().unwrap().calls.is_empty(), "must refuse before any Docker call");
+    assert_eq!(status, StatusCode::CONFLICT, "body={body}");
+    assert!(
+        !docker_state
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .any(|(m, _)| matches!(m.as_str(), "POST" | "PUT" | "DELETE")),
+        "must refuse before any mutating Docker call"
+    );
 
     // CASHPILOT_ISOLATION=on refused before pull.
     let mut iso_state = WorkerState::new(
@@ -1107,7 +1160,10 @@ async fn critical_spec_step_up_and_route_approval_and_legacy_target_errors() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     let routed_after = std::fs::read_to_string(tmp.path().join(".routed")).unwrap();
-    assert!(!routed_after.contains("honeygain"), "route_gate.release should clear .routed");
+    assert!(
+        !routed_after.contains("honeygain"),
+        "route_gate.release should clear .routed"
+    );
 
     // Legacy /deploy without expected_container returns plain-string 409 when container exists.
     let (status, body) = post_deploy(
@@ -1117,7 +1173,10 @@ async fn critical_spec_step_up_and_route_approval_and_legacy_target_errors() {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "body={body}");
-    assert!(body["detail"].is_string(), "legacy /deploy must return plain-string detail: {body}");
+    assert!(
+        body["detail"].is_string(),
+        "legacy /deploy must return plain-string detail: {body}"
+    );
 
     // Slow start: 504 on start -> _await_start polls and succeeds without rollback.
     let existing_id = docker_state
@@ -1138,7 +1197,11 @@ async fn critical_spec_step_up_and_route_approval_and_legacy_target_errors() {
         }),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "slow start should succeed via _await_start: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "slow start should succeed via _await_start: {body}"
+    );
     handle.abort();
 }
 
@@ -1152,7 +1215,13 @@ async fn client_disconnect_mid_deploy_still_completes_cleanly() {
     let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
     {
         let mut g = docker_state.lock().unwrap();
-        g.add_container("old-hg-dc", "cashpilot-honeygain", "honeygain", "running", json!([]));
+        g.add_container(
+            "old-hg-dc",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
         g.start_delay = Some(Duration::from_millis(250));
     }
     let (docker, docker_handle) = spawn_fake_docker(docker_state.clone()).await;
@@ -1226,7 +1295,10 @@ async fn crash_mid_deploy_all_four_starting_states_match_3x() {
         .await;
         assert_eq!(status, StatusCode::OK, "state 1: {body}");
         let g = docker_state.lock().unwrap();
-        assert!(g.containers.contains_key("aside-1"), "state 1 must NOT delete <name>-replaced");
+        assert!(
+            g.containers.contains_key("aside-1"),
+            "state 1 must NOT delete <name>-replaced"
+        );
         assert!(g.find_id("cashpilot-honeygain").is_some());
         h.abort();
     }
@@ -1237,8 +1309,20 @@ async fn crash_mid_deploy_all_four_starting_states_match_3x() {
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         {
             let mut g = docker_state.lock().unwrap();
-            g.add_container("aside-2", "cashpilot-honeygain-replaced", "honeygain", "exited", json!([]));
-            g.add_container("unstarted-2", "cashpilot-honeygain", "honeygain", "created", json!([]));
+            g.add_container(
+                "aside-2",
+                "cashpilot-honeygain-replaced",
+                "honeygain",
+                "exited",
+                json!([]),
+            );
+            g.add_container(
+                "unstarted-2",
+                "cashpilot-honeygain",
+                "honeygain",
+                "created",
+                json!([]),
+            );
         }
         let (docker, h) = spawn_fake_docker(docker_state.clone()).await;
         let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
@@ -1261,8 +1345,20 @@ async fn crash_mid_deploy_all_four_starting_states_match_3x() {
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         {
             let mut g = docker_state.lock().unwrap();
-            g.add_container("foreign-aside", "cashpilot-honeygain-replaced", "other-svc", "exited", json!([]));
-            g.add_container("live-2b", "cashpilot-honeygain", "honeygain", "running", json!([]));
+            g.add_container(
+                "foreign-aside",
+                "cashpilot-honeygain-replaced",
+                "other-svc",
+                "exited",
+                json!([]),
+            );
+            g.add_container(
+                "live-2b",
+                "cashpilot-honeygain",
+                "honeygain",
+                "running",
+                json!([]),
+            );
         }
         let (docker, h) = spawn_fake_docker(docker_state.clone()).await;
         let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
@@ -1284,8 +1380,20 @@ async fn crash_mid_deploy_all_four_starting_states_match_3x() {
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         {
             let mut g = docker_state.lock().unwrap();
-            g.add_container("aside-3", "cashpilot-honeygain-replaced", "honeygain", "exited", json!([]));
-            g.add_container("running-3", "cashpilot-honeygain", "honeygain", "running", json!([]));
+            g.add_container(
+                "aside-3",
+                "cashpilot-honeygain-replaced",
+                "honeygain",
+                "exited",
+                json!([]),
+            );
+            g.add_container(
+                "running-3",
+                "cashpilot-honeygain",
+                "honeygain",
+                "running",
+                json!([]),
+            );
         }
         let (docker, h) = spawn_fake_docker(docker_state.clone()).await;
         let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
@@ -1308,8 +1416,17 @@ async fn crash_mid_deploy_all_four_starting_states_match_3x() {
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         {
             let mut g = docker_state.lock().unwrap();
-            g.add_container("leftover-wh", "cashpilot-sia-hostd.wallet", "sia-hostd", "created", json!([]));
-            g.volumes.insert("cashpilot-secret-deadbeef00001111".into(), json!({"Name": "cashpilot-secret-deadbeef00001111"}));
+            g.add_container(
+                "leftover-wh",
+                "cashpilot-sia-hostd.wallet",
+                "sia-hostd",
+                "created",
+                json!([]),
+            );
+            g.volumes.insert(
+                "cashpilot-secret-deadbeef00001111".into(),
+                json!({"Name": "cashpilot-secret-deadbeef00001111"}),
+            );
         }
         let (docker, h) = spawn_fake_docker(docker_state.clone()).await;
         let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
@@ -1340,9 +1457,12 @@ async fn crash_mid_deploy_all_four_starting_states_match_3x() {
 #[test]
 fn create_request_matches_3x_hardening_for_every_catalog_service() {
     let catalog = cashpilot_worker::state::bundled_catalog();
-    assert!(!catalog.all().is_empty(), "bundled catalog must not be empty");
+    assert!(
+        !catalog.services().is_empty(),
+        "bundled catalog must not be empty"
+    );
 
-    for svc in catalog.all() {
+    for svc in catalog.services() {
         let slug = svc.slug();
         let docker_conf = svc.data().get("docker").unwrap_or(&Value::Null);
         let Some(image) = docker_conf.get("image").and_then(Value::as_str) else {
@@ -1355,13 +1475,16 @@ fn create_request_matches_3x_hardening_for_every_catalog_service() {
         }
         let mut ports = BTreeMap::new();
         ports.insert("8080/tcp".into(), deploy::PortSpec::Port(8080));
-        let net_mode = docker_conf
-            .get("network_mode")
-            .and_then(Value::as_str);
+        let net_mode = docker_conf.get("network_mode").and_then(Value::as_str);
         let cap_add: Vec<String> = docker_conf
             .get("cap_add")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(ToOwned::to_owned).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
             .unwrap_or_default();
         let stop_timeout_secs = docker_conf
             .get("stop_timeout")
@@ -1421,7 +1544,10 @@ fn create_request_matches_3x_hardening_for_every_catalog_service() {
             .iter()
             .any(|e| e.as_str() == Some("NVIDIA_VISIBLE_DEVICES=void"));
         let is_nvidia = gpu_grant.as_ref().is_some_and(|g| g.vendor == "nvidia");
-        assert_eq!(has_void, !is_nvidia, "{slug}: NVIDIA_VISIBLE_DEVICES=void mismatch");
+        assert_eq!(
+            has_void, !is_nvidia,
+            "{slug}: NVIDIA_VISIBLE_DEVICES=void mismatch"
+        );
     }
 }
 
@@ -1440,7 +1566,10 @@ async fn live_docker_deploy_replace_and_put_archive() {
             .unwrap_or("unix:///var/run/docker.sock"),
     )
     .expect("valid DOCKER_HOST");
-    docker.ping().await.expect("live Docker daemon must answer ping");
+    docker
+        .ping()
+        .await
+        .expect("live Docker daemon must answer ping");
 
     let tmp = tempfile::tempdir().unwrap();
     let state = make_worker_state(docker.clone(), tmp.path());
@@ -1448,7 +1577,9 @@ async fn live_docker_deploy_replace_and_put_archive() {
     let slug = "cp-s2-deploy-smoke";
     let cname = format!("cashpilot-{slug}");
     let _ = docker.remove_container(&cname, true).await;
-    let _ = docker.remove_container(&format!("{cname}-replaced"), true).await;
+    let _ = docker
+        .remove_container(&format!("{cname}-replaced"), true)
+        .await;
 
     // Deploy busybox/alpine sleeping container via real worker HTTP route.
     let (status, body) = post_deploy(
@@ -1502,5 +1633,7 @@ async fn live_docker_deploy_replace_and_put_archive() {
     // Clean up our test container.
     let _ = docker.remove_container(&cid2, true).await;
     let _ = docker.remove_container(&cname, true).await;
-    let _ = docker.remove_container(&format!("{cname}-replaced"), true).await;
+    let _ = docker
+        .remove_container(&format!("{cname}-replaced"), true)
+        .await;
 }
