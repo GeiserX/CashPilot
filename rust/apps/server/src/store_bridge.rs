@@ -294,17 +294,32 @@ pub(crate) async fn inject_verified_callers(mut request: Request, next: Next) ->
     next.run(request).await
 }
 
+#[derive(Clone)]
+struct ConfigState {
+    store: Arc<ServerStore>,
+    rates: Option<cashpilot_server_jobs::LiveRates>,
+}
+
 /// Real `ServerStore`-backed `/api/config` and `/api/config/{slug}` routes (matching `app/main.py`).
+#[cfg(test)]
 pub(crate) fn config_routes(store: Arc<ServerStore>) -> Router {
+    config_routes_with_rates(store, None)
+}
+
+pub(crate) fn config_routes_with_rates(
+    store: Arc<ServerStore>,
+    rates: Option<cashpilot_server_jobs::LiveRates>,
+) -> Router {
     Router::new()
         .route("/api/config", get(get_config).post(post_config))
         .route("/api/config/{slug}", delete(delete_config_slug))
-        .with_state(store)
+        .with_state(ConfigState { store, rates })
 }
 
 /// Port of `app/database.py:get_config_masked` (`app/main.py:15144`).
 /// Returns non-secret values plus `_secrets: {secret_key: bool}` with NO secret values.
-async fn get_config(State(store): State<Arc<ServerStore>>) -> Response {
+async fn get_config(State(state): State<ConfigState>) -> Response {
+    let store = state.store;
     let res = store.with_connection(|conn| -> rusqlite::Result<Value> {
         let mut stmt = conn.prepare("SELECT key, value FROM config ORDER BY key")?;
         // Read the storage class first: a mapped secret can stay a BLOB and must still report
@@ -502,19 +517,32 @@ fn check_upgrade_modes(data: &mut BTreeMap<String, String>) -> Result<(), Respon
     Ok(())
 }
 
-fn check_power_currency(data: &mut BTreeMap<String, String>) -> Result<(), Response> {
+fn is_supported_fiat(code: &str, rates: Option<&cashpilot_server_jobs::LiveRates>) -> bool {
+    if let Some(live) = rates {
+        let cache = live.cache_snapshot();
+        if cache.fiat_last_fetch > 0.0 || cache.fiat.len() > 1 {
+            return code == "USD" || cache.fiat.contains_key(code);
+        }
+    }
+    FRANKFURTER_CURRENCIES.contains(&code)
+}
+
+fn check_power_currency(
+    data: &mut BTreeMap<String, String>,
+    headers: &axum::http::HeaderMap,
+    rates: Option<&cashpilot_server_jobs::LiveRates>,
+) -> Result<(), Response> {
     let Some(raw) = data.get("power_currency").cloned() else {
         return Ok(());
     };
     let code = tariff_currency_code(&raw);
-    if !code.is_empty()
-        && (!is_three_upper_ascii(&code) || !FRANKFURTER_CURRENCIES.contains(&code.as_str()))
-    {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "detail": format!("Unsupported power currency: {}", raw.trim()) })),
-        )
-            .into_response());
+    if !code.is_empty() && (!is_three_upper_ascii(&code) || !is_supported_fiat(&code, rates)) {
+        let detail = crate::metadata_routes::tr(
+            headers,
+            "api.power_currency_invalid",
+            &json!({ "value": raw.trim() }),
+        );
+        return Err((StatusCode::BAD_REQUEST, Json(json!({ "detail": detail }))).into_response());
     }
     data.insert("power_currency".to_owned(), code);
     Ok(())
@@ -649,7 +677,12 @@ enum ConfigTxOutcome {
 }
 
 /// Port of `app/main.py:api_set_config` (`app/main.py:15286-15383`).
-async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Response {
+async fn post_config(
+    State(state): State<ConfigState>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Response {
+    let store = state.store;
     let Ok(parsed) = serde_json::from_slice::<ConfigUpdate>(&body) else {
         return StatusCode::UNPROCESSABLE_ENTITY.into_response();
     };
@@ -678,7 +711,7 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
     if let Err(resp) = pair_rent_currencies(&mut sanitized) {
         return resp;
     }
-    if let Err(resp) = check_power_currency(&mut sanitized) {
+    if let Err(resp) = check_power_currency(&mut sanitized, &headers, state.rates.as_ref()) {
         return resp;
     }
     if let Err(resp) = check_upgrade_modes(&mut sanitized) {
@@ -867,9 +900,10 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
 /// Deletes only the service's known collector keys (+ signup_bonus + import_waiting),
 /// never `LIKE '{slug}_%'`, and returns 404 for unknown slugs.
 async fn delete_config_slug(
-    State(store): State<Arc<ServerStore>>,
+    State(state): State<ConfigState>,
     Path(slug): Path<String>,
 ) -> Response {
+    let store = state.store;
     let Some(arg_keys) = collector_args_for(&slug) else {
         return (
             StatusCode::NOT_FOUND,

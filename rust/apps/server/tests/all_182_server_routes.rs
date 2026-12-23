@@ -3184,3 +3184,35 @@ async fn producer_state_separates_retired_and_active_accounts() {
         "active account growing 105 -> 110 must read as producing: {body3}"
     );
 }
+
+#[tokio::test]
+async fn power_currency_uses_loaded_rates_and_localized_error() {
+    let env = setup_server(false, true);
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::from(
+                    json!({"data": {"power_currency": "ZZZ"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        !detail.starts_with("Unsupported power currency"),
+        "expected localized api.power_currency_invalid in Spanish, got: {detail}"
+    );
+    assert!(
+        detail.contains("ZZZ"),
+        "localized error must include invalid currency code: {detail}"
+    );
+}

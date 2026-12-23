@@ -410,7 +410,10 @@ pub fn build_routers_with_clients(
             fleet_bridge::ui_worker_ingest_routes(auth.clone())
                 .layer(axum::Extension(activity.clone())),
         )
-        .merge(store_bridge::config_routes(cfg.store.clone()))
+        .merge(store_bridge::config_routes_with_rates(
+            cfg.store.clone(),
+            Some(shared_rates.clone()),
+        ))
         .merge(store_bridge::worker_directory_routes(
             cfg.store.clone(),
             fixed_now,
